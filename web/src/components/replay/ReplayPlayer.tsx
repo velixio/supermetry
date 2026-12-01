@@ -1,7 +1,5 @@
-import { PauseIcon, PlayIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ReplayData } from '@/lib/replay-api'
@@ -11,16 +9,12 @@ import { fitReplayViewport, type ReplaySize } from './replay-fit'
 
 import './ReplayPlayer.css'
 
-const controllerHeight = 80
-
-export type PlaybackState = 'playing' | 'paused'
+// Matches .rr-controller's height in ReplayPlayer.css (raised from rrweb's 80px
+// so the larger play/pause button fits).
+const controllerHeight = 96
 
 export type ReplayPlayerHandle = {
   goto: (milliseconds: number) => void
-  play?: () => void
-  pause?: () => void
-  /** Subscribes to play/pause changes, including the player's own controls; returns an unsubscribe. */
-  onPlaybackChange?: (listener: (state: PlaybackState) => void) => () => void
   destroy?: () => void
   resize?: (stage: ReplaySize) => void
 }
@@ -50,15 +44,12 @@ async function mountRRWebPlayer(target: HTMLElement, events: unknown[]): Promise
     $set: (props: { width: number; height: number; maxScale: number }) => void
     addEventListener: (event: string, handler: (size: unknown) => void) => void
     goto: (milliseconds: number) => void
-    play: () => void
-    pause: () => void
     triggerResize: () => void
   }
-  const playbackListeners = new Set<(state: PlaybackState) => void>()
+  labelPlayButton(target, 'playing')
   instance.addEventListener('ui-update-player-state', (event) => {
     const state = (event as { payload?: unknown } | undefined)?.payload
-    if (state !== 'playing' && state !== 'paused') return
-    for (const listener of playbackListeners) listener(state)
+    if (state === 'playing' || state === 'paused') labelPlayButton(target, state)
   })
 
   const fit = () => {
@@ -84,12 +75,6 @@ async function mountRRWebPlayer(target: HTMLElement, events: unknown[]): Promise
 
   return {
     goto: (milliseconds) => instance.goto(milliseconds),
-    play: () => instance.play(),
-    pause: () => instance.pause(),
-    onPlaybackChange: (listener) => {
-      playbackListeners.add(listener)
-      return () => playbackListeners.delete(listener)
-    },
     resize: (nextStage) => {
       stage = nextStage
       fit()
@@ -114,14 +99,6 @@ export function ReplayPlayer({
 }) {
   const target = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<{ loading: boolean; error?: string; truncated: boolean }>({ loading: true, truncated: false })
-  const [player, setPlayer] = useState<ReplayPlayerHandle | null>(null)
-  // rrweb-player starts playing as soon as it mounts.
-  const [playback, setPlayback] = useState<PlaybackState>('playing')
-
-  useEffect(() => {
-    if (!player?.onPlaybackChange) return
-    return player.onPlaybackChange(setPlayback)
-  }, [player])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -150,7 +127,6 @@ export function ReplayPlayer({
             observer?.disconnect()
             destroyPlayer?.()
           }
-          setPlayer(player)
           onReady?.(player)
         }
         if (!disposed) setState({ loading: false, truncated: data.truncated })
@@ -163,7 +139,6 @@ export function ReplayPlayer({
     return () => {
       disposed = true
       controller.abort()
-      setPlayer(null)
       onReady?.(null)
       destroy?.()
     }
@@ -179,27 +154,18 @@ export function ReplayPlayer({
         data-testid="replay-stage"
         className="replay-player min-h-72 w-full flex-1 overflow-hidden rounded-lg bg-muted"
       />
-      {player?.play && player.pause ? (
-        <div className="flex shrink-0 items-center justify-center gap-2" data-testid="replay-controls">
-          <Button
-            aria-label={playback === 'playing' ? 'Pause replay' : 'Play replay'}
-            aria-pressed={playback === 'playing'}
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => {
-              if (playback === 'playing') player.pause?.()
-              else player.play?.()
-              setPlayback(playback === 'playing' ? 'paused' : 'playing')
-            }}
-          >
-            {playback === 'playing' ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}
-            {playback === 'playing' ? 'Pause' : 'Play'}
-          </Button>
-        </div>
-      ) : null}
     </div>
   )
+}
+
+/** rrweb's play/pause button is icon-only; give it a name that follows its state. */
+function labelPlayButton(target: HTMLElement, state: 'playing' | 'paused') {
+  const button = target.querySelector<HTMLButtonElement>('.rr-controller__btns button:first-child')
+  if (!button) return
+  const label = state === 'playing' ? 'Pause replay' : 'Play replay'
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.dataset.replayPlay = state
 }
 
 function readElementSize(element: HTMLElement): ReplaySize {

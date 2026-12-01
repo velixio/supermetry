@@ -10,6 +10,7 @@
 }
 
 .replay-player .rr-controller {
+  height: 96px !important;
   border-top: 1px solid var(--border) !important;
   border-radius: 0 !important;
   background: var(--background) !important;
@@ -27,6 +28,25 @@
 
 .replay-player .rr-controller__btns button {
   color: var(--foreground) !important;
+}
+
+/* Play/pause: the main control, sized and filled like a media player's. */
+.replay-player .rr-controller__btns button:first-child {
+  width: 44px !important;
+  height: 44px !important;
+  margin-inline-end: 8px;
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+.replay-player .rr-controller__btns button:first-child svg {
+  width: 24px;
+  height: 24px;
+}
+
+.replay-player .rr-controller__btns button:first-child:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
