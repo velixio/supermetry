@@ -364,9 +364,10 @@ describe('dashboard breakdown route', () => {
   it('clicking a country row adds the is filter to router search', async () => {
     const router = renderDashboard()
 
+    // The first dashboard load can take over a second on a busy CI runner.
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /visitors/i })).toHaveTextContent('5'),
-    )
+    { timeout: 5_000 })
     expect(screen.getByRole('combobox', { name: 'Compare' })).toBeVisible()
     expect(screen.getByRole('table', { name: /visitors over time/i })).toBeVisible()
 

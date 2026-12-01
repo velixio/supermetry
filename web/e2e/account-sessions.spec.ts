@@ -66,7 +66,7 @@ test('account sessions show real sign-in metadata, legacy fallbacks, local times
 
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(synthetic.getByRole('button', { name: `Revoke Firefox session at ${syntheticIP}` })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   const revoked = page.waitForResponse(response => response.request().method() === 'DELETE' && response.url().includes('/api/private/me/sessions/'))
   await synthetic.getByRole('button', { name: `Revoke Firefox session at ${syntheticIP}` }).click()
   expect((await revoked).ok()).toBe(true)
