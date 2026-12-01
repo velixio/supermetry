@@ -108,8 +108,13 @@ test('replay modal fills its column and keeps details independently scrollable',
   await expectContained(page)
   await expectDesktopRecording(page)
   expect(await playerRegion.evaluate((element) => getComputedStyle(element).paddingTop)).toBe('0px')
-  const [stageBox, footerBox] = await Promise.all([stage.boundingBox(), footer.boundingBox()])
-  expect(footerBox!.y - (stageBox!.y + stageBox!.height)).toBeLessThanOrEqual(4)
+  // Media-player layout: stage, then the Play/Pause controls, then the footer.
+  const controls = page.getByTestId('replay-controls')
+  const [stageBox, controlsBox, footerBox] = await Promise.all([stage.boundingBox(), controls.boundingBox(), footer.boundingBox()])
+  const stageBottom = stageBox!.y + stageBox!.height
+  expect(controlsBox!.y).toBeGreaterThanOrEqual(stageBottom)
+  expect(controlsBox!.y - stageBottom).toBeLessThanOrEqual(16)
+  expect(footerBox!.y - (controlsBox!.y + controlsBox!.height)).toBeLessThanOrEqual(4)
   expect(await page.getByRole('complementary', { name: 'Replay details' }).evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
 
   await waitForPaint(page)
