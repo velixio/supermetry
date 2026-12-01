@@ -79,7 +79,7 @@ test('mixpanel and amplitude imports: preview, confirm, history and undo', async
   await page.setViewportSize({ width: 1024, height: 900 })
   await page.screenshot({ path: `${shots}/1024-dark.png`, fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: `${shots}/390-dark.png`, fullPage: true })
   await page.emulateMedia({ colorScheme: 'light' })
   await page.setViewportSize({ width: 1440, height: 1000 })
