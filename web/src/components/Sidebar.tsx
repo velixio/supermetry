@@ -120,7 +120,7 @@ export const PIXEL_NAV_SUFFIXES: readonly string[] = ['', '/sites', '/health', '
 /** Pages that exist only for app projects. */
 const APP_ONLY_SUFFIXES: readonly string[] = ['/issues', '/compatibility', '/releases', '/performance', '/users', '/obs/logs', '/obs/metrics']
 
-export const APP_NAV_SUFFIXES: readonly string[] = ['', '/events', '/users', '/issues', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/journeys', '/retention', '/funnels', '/sites', '/health', '/settings']
+export const APP_NAV_SUFFIXES: readonly string[] = ['', '/events', '/users', '/issues', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/journeys', '/retention', '/funnels', '/sites', '/links', '/health', '/github-stars', '/settings']
 
 export type NavigationItem =
   | (typeof coreNavigation)[number]
