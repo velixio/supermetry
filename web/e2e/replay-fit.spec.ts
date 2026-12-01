@@ -110,6 +110,16 @@ test('replay modal fills its column and keeps details independently scrollable',
   expect(await playerRegion.evaluate((element) => getComputedStyle(element).paddingTop)).toBe('0px')
   const [stageBox, footerBox] = await Promise.all([stage.boundingBox(), footer.boundingBox()])
   expect(footerBox!.y - (stageBox!.y + stageBox!.height)).toBeLessThanOrEqual(4)
+
+  // The player's own play/pause is the main control: large, named, and it toggles.
+  const pause = playerRegion.getByRole('button', { name: 'Pause replay' })
+  const pauseBox = await pause.boundingBox()
+  expect(pauseBox!.width).toBeGreaterThanOrEqual(44)
+  expect(pauseBox!.height).toBeGreaterThanOrEqual(44)
+  await pause.click()
+  await expect(playerRegion.getByRole('button', { name: 'Play replay' })).toBeVisible()
+  await playerRegion.getByRole('button', { name: 'Play replay' }).click()
+  await expect(pause).toBeVisible()
   expect(await page.getByRole('complementary', { name: 'Replay details' }).evaluate((element) => getComputedStyle(element).overflowY)).toBe('auto')
 
   await waitForPaint(page)
