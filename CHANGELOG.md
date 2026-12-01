@@ -6,6 +6,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+## v0.1.35 (2026-12-01)
+
+### Changed
+
+- Session replay: the player's own Play/Pause button is larger and labelled for screen readers, like a media player's main control. The separate Play/Pause button added in v0.1.34 is gone.
+
 ## v0.1.34 (2026-11-26)
 
 ### Upgrade note
