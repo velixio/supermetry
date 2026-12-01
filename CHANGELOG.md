@@ -6,6 +6,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+## v0.1.36 (2026-12-01)
+
+### Fixed
+
+- App projects now show Links (with Pixel) and GitHub stars in the sidebar.
+
 ## v0.1.35 (2026-12-01)
 
 ### Changed
