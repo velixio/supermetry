@@ -3,6 +3,7 @@ import { CheckIcon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { uiFlows } from '@/messages/uiFlows'
 
 export type InstallStatus = 'waiting' | 'receiving' | 'quiet'
@@ -19,12 +20,6 @@ function relativeTime(value: string, now: Date): string {
   return formatter.format(Math.round(hours / 24), 'day')
 }
 
-const labels: Record<InstallStatus, string> = {
-  waiting: 'Waiting',
-  receiving: 'Receiving',
-  quiet: 'Quiet',
-}
-
 export function InstallStatusView({
   status,
   lastSeenAt,
@@ -36,12 +31,12 @@ export function InstallStatusView({
 }) {
   const resolved = status ?? (lastSeenAt ? 'receiving' : 'waiting')
   const detail = lastSeenAt
-    ? `Last event ${relativeTime(lastSeenAt, now)}`
-    : 'No event yet.'
+    ? pagesSiteSites.installStatus.lastEvent(relativeTime(lastSeenAt, now))
+    : pagesSiteSites.installStatus.noEvent
   return (
     <div className="flex flex-wrap items-center gap-2" role="status">
       <Badge variant={resolved === 'receiving' ? 'default' : resolved === 'quiet' ? 'secondary' : 'outline'}>
-        {labels[resolved]}
+        {pagesSiteSites.installStatus.labels[resolved]}
       </Badge>
       <span className="text-xs text-muted-foreground">{detail}</span>
     </div>
@@ -58,7 +53,7 @@ export function InstallTroubleshooting({ domainsHref, renderLink, open = false }
   return (
     <details className="rounded-md bg-background px-3 py-2 text-sm" open={open}>
       <summary className="cursor-pointer font-medium select-none">{uiFlows.install.troubleshootTitle}</summary>
-      <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-muted-foreground">
+      <ul className="mt-2 flex list-disc flex-col gap-1.5 ps-5 text-muted-foreground">
         <li>
           {uiFlows.install.tipDomains}{' '}
           {domainsHref && renderLink ? renderLink(domainsHref, uiFlows.install.tipDomainsLink) : null}

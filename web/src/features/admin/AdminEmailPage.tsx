@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import {
   useAdminEmail,
   useRemoveAdminEmail,
@@ -143,7 +144,7 @@ function TestForm() {
         <p role="status" className="text-sm">{en.admin.emailTestOk} <span className="text-muted-foreground">{test.data.note}</span></p>
       ) : null}
       {test.data && !test.data.ok ? (
-        <p role="alert" className="text-sm text-destructive">{en.admin.emailTestFailed}: {test.data.error}</p>
+        <p role="alert" className="text-sm text-destructive">{pagesAdmin.email.testFailed(test.data.error ?? '')}</p>
       ) : null}
     </form>
   )

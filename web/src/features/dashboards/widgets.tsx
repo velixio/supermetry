@@ -22,6 +22,8 @@ import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
 import { en } from '@/messages/en'
 
 import type { DashboardWidget } from './api'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
+import { pagesReportVitals } from '@/messages/pagesReportVitals'
 
 const t = en.dashView
 
@@ -34,24 +36,22 @@ export type WidgetContext = {
   onShorten: (days: number) => void
 }
 
-const kindTitles: Record<DashboardWidget['kind'], string> = {
-  kpi_strip: 'Key figures',
-  time_series: 'Trend',
-  breakdown: 'Breakdown',
-  map: 'Where',
-  weekly_rhythm: 'Weekly rhythm',
-  goals: t.goals,
-  funnel: t.funnel,
-  retention: t.retention,
-  web_vitals: t.vitals,
-  obs_metric: 'Custom metric',
+/** Default title of each widget kind, read at call time so it follows the active language. */
+function kindTitle(kind: DashboardWidget['kind']): string {
+  switch (kind) {
+    case 'goals': return t.goals
+    case 'funnel': return t.funnel
+    case 'retention': return t.retention
+    case 'web_vitals': return t.vitals
+    default: return pagesReportMisc.dashboards.kinds[kind]
+  }
 }
 
 export function widgetTitle(widget: DashboardWidget): string {
   if (widget.title) return widget.title
   if (widget.kind === 'breakdown') return dimensionLabel(widget.config?.dimension ?? '')
   if (widget.kind === 'obs_metric' && widget.config?.query?.name) return widget.config.query.name
-  return kindTitles[widget.kind]
+  return kindTitle(widget.kind)
 }
 
 function dimensionLabel(dimension: string): string {
@@ -93,7 +93,7 @@ function Message({ children }: { children: ReactNode }) {
 function Restricted({ title }: { title: string }) {
   return (
     <WidgetCard title={title}>
-      <Message>Unavailable in anonymous mode because its labels could identify visitors.</Message>
+      <Message>{pagesReportMisc.dashboards.restricted}</Message>
     </WidgetCard>
   )
 }
@@ -174,15 +174,15 @@ function GoalsWidget({ title, query, limit }: { title: string; query: StatsQuery
       {conversions.isError ? <ErrorState detail={conversions.error?.detail} onRetry={() => void conversions.refetch()} /> : (
         <div className="overflow-x-auto" tabIndex={0}>
           <table aria-busy={conversions.isPending} className="w-full text-sm">
-            <thead className="text-left text-muted-foreground">
-              <tr><th className="py-2 pr-3 font-medium">{t.goalName}</th><th className="px-3 py-2 text-right font-medium">{t.goalConversions}</th><th className="py-2 pl-3 text-right font-medium">{t.goalRate}</th></tr>
+            <thead className="text-start text-muted-foreground">
+              <tr><th className="py-2 pe-3 font-medium">{t.goalName}</th><th className="px-3 py-2 text-end font-medium">{t.goalConversions}</th><th className="py-2 ps-3 text-end font-medium">{t.goalRate}</th></tr>
             </thead>
             <tbody>
               {rows.map(({ goal, count }) => (
                 <tr key={goal.id}>
-                  <th className="max-w-48 truncate py-2 pr-3 text-left font-medium" title={goal.name}>{goal.name}</th>
-                  <td className="px-3 py-2 text-right tabular-nums">{conversions.isPending ? '—' : fmt.number(count)}</td>
-                  <td className="py-2 pl-3 text-right tabular-nums">{conversions.isPending ? '—' : fmt.percent(visits > 0 ? (count / visits) * 100 : 0)}</td>
+                  <th className="max-w-48 truncate py-2 pe-3 text-start font-medium" title={goal.name}>{goal.name}</th>
+                  <td className="px-3 py-2 text-end tabular-nums">{conversions.isPending ? '—' : fmt.number(count)}</td>
+                  <td className="py-2 ps-3 text-end tabular-nums">{conversions.isPending ? '—' : fmt.percent(visits > 0 ? (count / visits) * 100 : 0)}</td>
                 </tr>
               ))}
             </tbody>
@@ -208,7 +208,7 @@ function FunnelWidget({ title, query, funnelId }: { title: string; query: StatsQ
         : result.data ? (
           <FunnelChart
             countLabel={result.data.count_by === 'visitors' ? 'Visitors' : 'Sessions'}
-            steps={result.data.steps.map((step, index) => ({ label: steps[index]?.value ?? `Step ${step.step}`, count: step.count }))}
+            steps={result.data.steps.map((step, index) => ({ label: steps[index]?.value ?? pagesReportMisc.dashboards.funnelStep(step.step), count: step.count }))}
           />
         ) : <Loading title={title} />}
     </WidgetCard>
@@ -227,12 +227,13 @@ function RetentionWidget({ title, query }: { title: string; query: StatsQuery })
   )
 }
 
-const vitalDefinitions: Array<{ key: VitalMetricName; name: string }> = [
-  { key: 'lcp', name: 'Largest Contentful Paint' },
-  { key: 'cls', name: 'Cumulative Layout Shift' },
-  { key: 'inp', name: 'Interaction to Next Paint' },
-  { key: 'fcp', name: 'First Contentful Paint' },
-  { key: 'ttfb', name: 'Time to First Byte' },
+// Names live in the Web Vitals catalogue, looked up by key when rendering.
+const vitalDefinitions: Array<{ key: VitalMetricName }> = [
+  { key: 'lcp' },
+  { key: 'cls' },
+  { key: 'inp' },
+  { key: 'fcp' },
+  { key: 'ttfb' },
 ]
 
 function formatP75(metric: VitalMetricName, value: number): string {
@@ -251,7 +252,8 @@ function VitalsWidget({ title, query }: { title: string; query: StatsQuery }) {
   return (
     <WidgetCard title={title}>
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {vitalDefinitions.map(({ key, name }) => {
+        {vitalDefinitions.map(({ key }) => {
+          const name = pagesReportVitals.metrics[key]
           const value = overall[key]
           const good = Math.round(value.good * 100)
           const needs = Math.round(value.needs_improvement * 100)

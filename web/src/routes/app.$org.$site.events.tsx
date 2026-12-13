@@ -21,6 +21,7 @@ import {
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { interpolate } from '@/lib/i18n'
 
 function parseEventsSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -62,7 +63,7 @@ function EventsRoute() {
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         orgId={membership.org.id}
-        removeLabel={(filter) => `Remove ${filter.dimension} filter ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
+        removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
         siteId={site.id}
         onAdd={(filter) => void navigate({ search: firstPage({ ...search, f: addFilter(search, filter).f }) })}
         onApply={(next) => void navigate({ search: firstPage({ ...search, f: replaceFilters(search, next).f }) })}

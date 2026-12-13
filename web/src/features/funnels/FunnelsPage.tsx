@@ -12,6 +12,7 @@ import { useCreateFunnel, useFunnelResult, useFunnels, useUpdateFunnel } from '.
 import { FunnelBuilder } from './FunnelBuilder'
 import { FunnelChart } from './FunnelChart'
 import type { FunnelCountBy, FunnelStep, FunnelWindow } from './types'
+import { pagesReportFunnels } from '@/messages/pagesReportFunnels'
 
 type FunnelsPageProps = {
   siteId: number
@@ -42,10 +43,10 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
 
   return (
     <PageContainer>
-      <PageHeader title="Funnels" description={app ? 'See where sessions or installs continue and where they leave.' : 'See where sessions or visitors continue and where they leave.'} />
+      <PageHeader title={pagesReportFunnels.page.title} description={app ? pagesReportFunnels.page.descriptionApp : pagesReportFunnels.page.description} />
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.5fr)]">
         <section className="flex flex-col gap-4 rounded-lg bg-card p-4">
-          <h2 className="font-medium">Saved funnels</h2>
+          <h2 className="font-medium">{pagesReportFunnels.page.saved}</h2>
           {funnels.data?.length ? (
             <ul className="flex flex-col gap-1">
               {funnels.data.map((funnel) => (
@@ -64,44 +65,44 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
                 </li>
               ))}
             </ul>
-          ) : funnels.isPending ? <p className="text-sm text-muted-foreground" role="status">Loading funnels…</p> : <FeatureEmptyState kind="funnels" onAction={() => document.getElementById('funnel-name')?.focus()} />}
+          ) : funnels.isPending ? <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p> : <FeatureEmptyState kind="funnels" onAction={() => document.getElementById('funnel-name')?.focus()} />}
         </section>
         <section className="flex min-w-0 flex-col gap-5 rounded-lg bg-card p-4">
           <Field>
-            <FieldLabel htmlFor="funnel-count-by">Count by</FieldLabel>
+            <FieldLabel htmlFor="funnel-count-by">{pagesReportFunnels.page.countBy}</FieldLabel>
             <Select value={countBy} onValueChange={(value) => setCountBy(value as FunnelCountBy)}>
-              <SelectTrigger id="funnel-count-by" aria-label="Count by">
+              <SelectTrigger id="funnel-count-by" aria-label={pagesReportFunnels.page.countBy}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="sessions">Sessions</SelectItem>
-                  <SelectItem value="visitors">{app ? 'Installs' : 'Visitors'}</SelectItem>
+                  <SelectItem value="sessions">{pagesReportFunnels.page.sessions}</SelectItem>
+                  <SelectItem value="visitors">{app ? pagesReportFunnels.page.installs : pagesReportFunnels.page.visitors}</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
             <FieldDescription>
-              Profile-linked visitors can continue across sessions. Anonymous visitors only link within one project-local day.
+              {pagesReportFunnels.page.countByHelp}
             </FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="funnel-window">Conversion window</FieldLabel>
+            <FieldLabel htmlFor="funnel-window">{pagesReportFunnels.page.window}</FieldLabel>
             <Select value={window} onValueChange={(value) => setWindow(value as FunnelWindow)}>
-              <SelectTrigger id="funnel-window" aria-label="Conversion window">
+              <SelectTrigger id="funnel-window" aria-label={pagesReportFunnels.page.window}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="session">Same session</SelectItem>
-                  <SelectItem value="1h">1 hour</SelectItem>
-                  <SelectItem value="24h">24 hours</SelectItem>
-                  <SelectItem value="7d">7 days</SelectItem>
+                  <SelectItem value="session">{pagesReportFunnels.page.windows.session}</SelectItem>
+                  <SelectItem value="1h">{pagesReportFunnels.page.windows.hour}</SelectItem>
+                  <SelectItem value="24h">{pagesReportFunnels.page.windows.day}</SelectItem>
+                  <SelectItem value="7d">{pagesReportFunnels.page.windows.week}</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
           </Field>
           <Field>
-            <FieldLabel htmlFor="funnel-name">Funnel name</FieldLabel>
+            <FieldLabel htmlFor="funnel-name">{pagesReportFunnels.page.name}</FieldLabel>
             <Input id="funnel-name" value={name} onChange={(event) => setName(event.target.value)} />
           </Field>
           <FunnelBuilder
@@ -111,7 +112,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
             pending={create.isPending || update.isPending}
             onSubmit={async (nextSteps) => {
               setPreviewSteps(nextSteps)
-              const input = { name: name.trim() || 'Untitled funnel', steps: nextSteps }
+              const input = { name: name.trim() || pagesReportFunnels.page.untitled, steps: nextSteps }
               if (selected) await update.mutateAsync({ id: selected.id, ...input })
               else await create.mutateAsync(input)
             }}
@@ -120,7 +121,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
             <FunnelChart
               countLabel={result.data.count_by === 'visitors' ? (app ? 'Installs' : 'Visitors') : 'Sessions'}
               steps={result.data.steps.map((step, index) => ({
-                label: steps[index]?.value ?? `Step ${step.step}`,
+                label: steps[index]?.value ?? pagesReportFunnels.page.stepFallback(step.step),
                 count: step.count,
               }))}
             />

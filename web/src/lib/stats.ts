@@ -4,6 +4,7 @@ import { api } from './api'
 import type { components } from './api.gen'
 import { serializeFilters } from './search'
 import { activeLocale } from '@/lib/i18n/intl'
+import { dataErrors } from '@/messages/dataErrors'
 
 type DateRange = components['schemas']['DateRange']
 type Metric = components['schemas']['Metric']
@@ -107,7 +108,7 @@ function includesToday(query: StatsQuery): boolean {
 function missingResponse(status: number): Problem {
   return {
     type: 'about:blank',
-    title: 'Empty API response',
+    title: dataErrors.common.emptyApiResponse,
     status,
   }
 }

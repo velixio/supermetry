@@ -6,6 +6,7 @@ import { useOrganization } from '@/features/settings/routeContext'
 import { DeleteOrgDialog } from '@/features/lifecycle/DeleteOrgDialog'
 import { OrgNameForm } from '@/features/lifecycle/OrgNameForm'
 import { useMe } from './app.$org'
+import { routePagesOrg } from '@/messages/routePagesOrg'
 
 export const Route = createFileRoute('/app/$org/settings/')({
   component: OrganizationOverview,
@@ -18,25 +19,25 @@ function OrganizationOverview() {
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
   if (!membership) return null
+  const t = routePagesOrg.overview
   return (
     <PageContainer width="narrow">
-      <PageHeader title={membership.org.name} description="Your organization access" />
+      <PageHeader title={membership.org.name} description={t.description} />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-card px-4 py-3 text-sm">
       <p>
-        Role: <span className="font-medium capitalize">{membership.role}</span>
+        {t.role} <span className="font-medium capitalize">{membership.role}</span>
       </p>
       {!membership.sites.length ? (
         <p className="text-sm text-muted-foreground">
-          No project data access. An organization owner or admin can assign
-          projects to your membership.
+          {t.noProjects}
         </p>
       ) : (
         <Link className="text-primary underline-offset-4 hover:underline" to="/app/$org/sites" params={{ org }}>
-          View your projects
+          {t.viewProjects}
         </Link>
       )}
       <Link className="text-primary underline-offset-4 hover:underline" to="/app/account/profile">
-        Account settings
+        {t.accountSettings}
       </Link>
       </div>
       <OrgNameForm

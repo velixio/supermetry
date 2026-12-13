@@ -23,9 +23,9 @@ export function TimelineItem({ item, onClick }: { item: SessionTimelineItem; onC
     </>
   )
   return (
-    <li className="flex flex-col gap-1 border-l-2 border-border py-1 pl-4">
+    <li className="flex flex-col gap-1 border-s-2 border-border py-1 ps-4">
       {onClick ? (
-        <button className="flex flex-col gap-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" type="button" onClick={onClick}>
+        <button className="flex flex-col gap-1 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring" type="button" onClick={onClick}>
           {content}
         </button>
       ) : content}

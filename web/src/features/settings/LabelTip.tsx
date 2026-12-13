@@ -1,3 +1,4 @@
+import { pagesSettings } from '@/messages/pagesSettings'
 import type { ReactNode } from 'react'
 
 import { InfoTip } from '@/components/InfoTip'
@@ -11,7 +12,7 @@ export function LabelTip({ htmlFor, children, tip, tipLabel }: { htmlFor?: strin
   return (
     <div className="flex items-center gap-1.5">
       <FieldLabel htmlFor={htmlFor}>{children}</FieldLabel>
-      <InfoTip label={tipLabel ?? (typeof children === 'string' ? `About ${children}` : undefined)}>{tip}</InfoTip>
+      <InfoTip label={tipLabel ?? (typeof children === 'string' ? pagesSettings.labelTip.about(children) : undefined)}>{tip}</InfoTip>
     </div>
   )
 }

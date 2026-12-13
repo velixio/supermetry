@@ -1,7 +1,9 @@
-// Strings of the redesigned dashboard (D1 to D13). English only, like fullReport.ts: they live apart from en.ts so the
-// locale catalogues need no matching keys until the copy settles.
+import { fmt, registerCatalogue } from '@/lib/i18n'
+
+// Strings of the redesigned dashboard (D1 to D13). They live apart from en.ts; every locale ships a matching
+// locales/<code>.dashboardView.ts (see locales.test.ts).
 export const dashboardView = {
-  trackingStarted: (date: string) => `Tracking started ${date}`,
+  trackingStarted: fmt('Tracking started {date}', (date: string) => ({ date })),
   todaySoFar: 'Today so far',
   partialPeriod: 'Period so far',
   noDataYet: 'No data yet',
@@ -23,16 +25,16 @@ export const dashboardView = {
     deltaUnchanged: 'unchanged',
     up: 'up',
     down: 'down',
-    vsPrevious: (days: number) => `vs previous ${days} ${days === 1 ? 'day' : 'days'}`,
+    vsPrevious: fmt('vs previous {days, plural, one {# day} other {# days}}', (days: number) => ({ days })),
     vsPreviousYear: 'vs same dates last year',
     /** Footnote under the dashboard figures: what every change is measured against. */
-    changesVs: (reference: string) => `Changes ${reference}`,
-    ariaDelta: (label: string, value: string, direction: string, percent: string, reference: string) => `${label} ${value}, ${direction} ${percent} ${reference}`,
-    ariaFlat: (label: string, value: string, note: string) => `${label} ${value}, ${note}`,
+    changesVs: fmt('Changes {reference}', (reference: string) => ({ reference })),
+    ariaDelta: fmt('{label} {value}, {direction} {percent} {reference}', (label: string, value: string, direction: string, percent: string, reference: string) => ({ label, value, direction, percent, reference })),
+    ariaFlat: fmt('{label} {value}, {note}', (label: string, value: string, note: string) => ({ label, value, note })),
     showOnChart: 'Show on chart',
   },
-  dateButton: (preset: string, range: string) => `${preset} · ${range}`,
-  compareOn: (value: string) => `Compare: ${value}`,
+  dateButton: fmt('{preset} · {range}', (preset: string, range: string) => ({ preset, range })),
+  compareOn: fmt('Compare: {value}', (value: string) => ({ value })),
   viewOptions: 'View options',
   viewOptionsMenu: 'Dashboard view options',
   includeImported: 'Include imported data',
@@ -44,8 +46,10 @@ export const dashboardView = {
     edit: 'Edit dashboard',
   },
   viewAll: 'View all',
-  viewAllLabel: (title: string) => `View all ${title}`,
-  openInNewTab: (target: string) => `Open ${target} in new tab`,
+  viewAllLabel: fmt('View all {title}', (title: string) => ({ title })),
+  openInNewTab: fmt('Open {target} in new tab', (target: string) => ({ target })),
   directNone: 'Direct / none',
   directNoneNote: 'No referrer: typed URL, bookmark, app, or stripped by privacy settings',
 }
+
+registerCatalogue('dashboardView', dashboardView)

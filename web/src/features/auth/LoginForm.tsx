@@ -11,6 +11,7 @@ import { AuthScreen } from './AuthScreen'
 import type { LoginCredentials, LoginResult, SignupMode } from './api'
 import { authProblemMessage } from './api'
 import { safeAuthNext } from './navigation'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 export type LoginNotice = 'reset' | 'invite' | 'impersonation'
 
@@ -55,6 +56,6 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
       {error ? <FieldError>{error}</FieldError> : null}
       <Button type="submit" disabled={pending}>{pending ? <LoaderCircleIcon data-icon="inline-start" /> : null}{needsTOTP ? pending ? en.auth.verifying : en.auth.verify : pending ? en.auth.signingIn : en.auth.signIn}</Button>
     </FieldGroup></form>
-    {signup === 'open' ? <p className="text-sm text-muted-foreground">New to Supermetry? <Link to="/signup">Create an account</Link></p> : null}
+    {signup === 'open' ? <p className="text-sm text-muted-foreground">{pagesReportMisc.auth.signupPrompt} <Link to="/signup">{pagesReportMisc.auth.signupLink}</Link></p> : null}
   </AuthScreen>
 }

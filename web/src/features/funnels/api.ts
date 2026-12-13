@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
 import type { FunnelCountBy, FunnelResult, FunnelStep, FunnelWindow, SavedFunnel } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -59,7 +60,7 @@ export function useCreateFunnel(siteId: number) {
         { params: { path: { site_id: siteId } }, body },
       )
       if (error) throw error
-      if (!data) throw new Error('The funnel response was empty.')
+      if (!data) throw new Error(dataErrors.funnels.empty)
       return data
     },
     onSuccess: async () => {
@@ -77,7 +78,7 @@ export function useUpdateFunnel(siteId: number) {
         body: { name, steps },
       })
       if (error) throw error
-      if (!data) throw new Error('The funnel response was empty.')
+      if (!data) throw new Error(dataErrors.funnels.empty)
       return data
     },
     onSuccess: async () => {
@@ -101,7 +102,7 @@ export function useFunnelResult(
         body: { site_id: siteId, date_range: dateRange, steps, count_by: countBy, window },
       })
       if (error) throw error
-      if (!data) throw new Error('The funnel result was empty.')
+      if (!data) throw new Error(dataErrors.funnels.emptyResult)
       return data
     },
   })

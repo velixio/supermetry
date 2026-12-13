@@ -76,7 +76,7 @@ export function PreviewStep({ preview, loading, error, partial, starting, startE
       {preview.errors.length > 0 ? (
         <section aria-labelledby="preview-errors" className="flex flex-col gap-1 text-sm">
           <h4 id="preview-errors" className="font-medium">{t.errorsHeading}</h4>
-          <ul className="list-disc pl-5 text-muted-foreground">
+          <ul className="list-disc ps-5 text-muted-foreground">
             {preview.errors.slice(0, MAX_ERRORS).map((item) => <li key={`${item.row}-${item.message}`}>{t.errorRow(item.row, item.message)}</li>)}
           </ul>
           {preview.bad_rows > MAX_ERRORS ? <p className="text-xs text-muted-foreground">{t.errorsMore(MAX_ERRORS, preview.bad_rows)}</p> : null}

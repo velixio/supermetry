@@ -110,7 +110,7 @@ export function AppHeader({
           `relative` keeps its sr-only text inside the scroll box, or that text widens the page. */}
       <div
         ref={toolbarRef}
-        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [&>:first-child]:ml-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
+        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [&>:first-child]:ms-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
         data-slot="header-toolbar"
         role="group"
         aria-label={ui.appShell.pageControls}
@@ -124,16 +124,16 @@ export function AppHeader({
             type="button"
             variant="ghost"
             size="sm"
-            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-8 max-md:justify-center max-md:px-0 md:w-64 md:pr-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
+            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-8 max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+K Meta+K"
             aria-label={ui.palette.searchField}
             onClick={onOpenPalette}
           >
             <SearchIcon aria-hidden="true" />
-            <span aria-hidden="true" className="hidden flex-1 truncate text-left md:inline lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:hidden">{ui.palette.searchField}</span>
+            <span aria-hidden="true" className="hidden flex-1 truncate text-start md:inline lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:hidden">{ui.palette.searchField}</span>
           </Button>
-          <kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-sm bg-muted px-1.5 py-0.5 font-sans text-xs font-medium text-muted-foreground md:inline lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:hidden">
+          <kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 inset-e-2 hidden -translate-y-1/2 rounded-sm bg-muted px-1.5 py-0.5 font-sans text-xs font-medium text-muted-foreground md:inline lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:hidden">
             {isApplePlatform() ? ui.palette.keyHintApple : ui.palette.keyHint}
           </kbd>
         </span>

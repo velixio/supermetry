@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
 import { dashboardKeys, type Dashboard, type DashboardLayout } from '../api'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type Problem = components['schemas']['Problem']
 
@@ -33,7 +34,7 @@ function useRefresh(siteId: number) {
 
 function unwrap<T>(result: { data?: T; error?: Problem }): T {
   if (result.error) throw result.error
-  if (result.data === undefined) throw new Error('The dashboards response was empty.')
+  if (result.data === undefined) throw new Error(dataErrors.dashboards.empty)
   return result.data
 }
 

@@ -2,10 +2,11 @@ import type { ReactNode } from 'react'
 
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminSystem } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
 
-const formatBytes = (value: number | null | undefined) => (value === null || value === undefined ? 'n/a' : fmt.bytes(value))
+const formatBytes = (value: number | null | undefined) => (value === null || value === undefined ? pagesAdmin.system.notAvailable : fmt.bytes(value))
 
 export function formatUptime(seconds: number) {
   const d = Math.floor(seconds / 86400)
@@ -33,35 +34,35 @@ export function AdminSystemPage() {
       {system.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {s ? (
         <div className="grid gap-3 md:grid-cols-2">
-          <Card title="Version">
+          <Card title={pagesAdmin.system.version}>
             <p>{s.version}</p>
-            <p className="text-muted-foreground">Schema {s.schema_version} of {s.latest_schema_version}</p>
-            <p className="text-muted-foreground">Uptime {formatUptime(s.uptime_seconds)}</p>
+            <p className="text-muted-foreground">{pagesAdmin.system.schema(s.schema_version, s.latest_schema_version)}</p>
+            <p className="text-muted-foreground">{pagesAdmin.system.uptime(formatUptime(s.uptime_seconds))}</p>
           </Card>
-          <Card title="Database">
+          <Card title={pagesAdmin.system.database}>
             <p>{formatBytes(s.database.size_bytes)}</p>
-            <div role="progressbar" aria-label="Database connections" aria-valuemin={0} aria-valuemax={s.database.max_connections} aria-valuenow={s.database.connections} className="h-2 w-full overflow-hidden rounded bg-muted">
+            <div role="progressbar" aria-label={pagesAdmin.system.connectionsLabel} aria-valuemin={0} aria-valuemax={s.database.max_connections} aria-valuenow={s.database.connections} className="h-2 w-full overflow-hidden rounded bg-muted">
               <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
             </div>
-            <p className="text-muted-foreground">{s.database.connections} of {s.database.max_connections} connections</p>
+            <p className="text-muted-foreground">{pagesAdmin.system.connections(s.database.connections, s.database.max_connections)}</p>
           </Card>
-          <Card title="Disk free">
-            <p>Data: {formatBytes(s.data_dir?.free_bytes)} <span className="text-muted-foreground">{s.data_dir?.path}</span></p>
-            <p>Replays: {formatBytes(s.replay_dir?.free_bytes)} <span className="text-muted-foreground">{s.replay_dir?.path}</span></p>
+          <Card title={pagesAdmin.system.diskFree}>
+            <p>{pagesAdmin.system.dataFree(formatBytes(s.data_dir?.free_bytes))} <span className="text-muted-foreground">{s.data_dir?.path}</span></p>
+            <p>{pagesAdmin.system.replaysFree(formatBytes(s.replay_dir?.free_bytes))} <span className="text-muted-foreground">{s.replay_dir?.path}</span></p>
           </Card>
-          <Card title="Ingest">
-            <p>Queue depth {s.ingest.queue_depth.toLocaleString()}</p>
-            <p>Dropped (503) {s.ingest.drops_503.toLocaleString()}</p>
-            <p className="text-muted-foreground">Accepted {s.ingest.accepted_total.toLocaleString()}</p>
+          <Card title={pagesAdmin.system.ingest}>
+            <p>{pagesAdmin.system.queueDepth(s.ingest.queue_depth.toLocaleString())}</p>
+            <p>{pagesAdmin.system.dropped(s.ingest.drops_503.toLocaleString())}</p>
+            <p className="text-muted-foreground">{pagesAdmin.system.accepted(s.ingest.accepted_total.toLocaleString())}</p>
           </Card>
-          <Card title="Jobs">
-            <ul>{s.jobs.map((job) => <li key={job.name} className="flex justify-between gap-2"><span>{job.name}</span><span className="text-muted-foreground">{formatDate(job.last_run_at, 'Never run')}</span></li>)}</ul>
+          <Card title={pagesAdmin.system.jobs}>
+            <ul>{s.jobs.map((job) => <li key={job.name} className="flex justify-between gap-2"><span>{job.name}</span><span className="text-muted-foreground">{formatDate(job.last_run_at, pagesAdmin.system.neverRun)}</span></li>)}</ul>
           </Card>
-          <Card title="Email and updates">
-            <p>SMTP {s.smtp_configured ? 'configured' : 'not configured'}</p>
-            <p>{s.update.update_available ? `Update available: ${s.update.latest_version ?? ''}` : 'Up to date'}</p>
+          <Card title={pagesAdmin.system.emailAndUpdates}>
+            <p>{s.smtp_configured ? pagesAdmin.system.smtpConfigured : pagesAdmin.system.smtpNotConfigured}</p>
+            <p>{s.update.update_available ? pagesAdmin.system.updateAvailable(s.update.latest_version ?? '') : pagesAdmin.system.upToDate}</p>
             {s.update.check_error ? <p className="text-destructive">{s.update.check_error}</p> : null}
-            <p className="text-muted-foreground">Checked {formatDate(s.update.checked_at, 'never')}</p>
+            <p className="text-muted-foreground">{s.update.checked_at ? pagesAdmin.system.checked(formatDate(s.update.checked_at)) : pagesAdmin.system.checkedNever}</p>
           </Card>
         </div>
       ) : null}

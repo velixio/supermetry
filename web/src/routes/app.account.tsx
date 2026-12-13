@@ -3,6 +3,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { DeletedOrgsList } from '@/features/lifecycle/DeletedOrgsList'
 import { queryClient } from '@/lib/queryClient'
 import { meQueryOptions } from './app.$org'
+import { routePagesAccount } from '@/messages/routePagesAccount'
 
 export const Route = createFileRoute('/app/account')({
   beforeLoad: async ({ location }) => {
@@ -27,10 +28,11 @@ function AccountLayout() {
 }
 
 export function AccountSettingsNavigation() {
+  const t = routePagesAccount.nav
   return (
-    <nav aria-label="Account settings" className="flex flex-wrap gap-1">
+    <nav aria-label={t.label} className="flex flex-wrap gap-1">
       {([
-        ['/app/account/profile', 'Profile'], ['/app/account/security', 'Security'], ['/app/account/sessions', 'Sessions'], ['/app/account/notifications', 'Notifications'],
+        ['/app/account/profile', t.profile], ['/app/account/security', t.security], ['/app/account/sessions', t.sessions], ['/app/account/notifications', t.notifications],
       ] as const).map(([to, label]) => (
         <Link key={to} to={to} className="inline-flex max-sm:min-h-11 items-center rounded-md px-3 text-sm hover:bg-muted" activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>{label}</Link>
       ))}

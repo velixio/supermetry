@@ -1,3 +1,4 @@
+import { pagesSettingsImports } from '@/messages/pagesSettingsImports'
 import { useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -66,9 +67,9 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
     setTest(null)
     try {
       const result = await withReauth(() => privateRequest<{ ok: boolean; error?: string }>('POST', `${base}/${schedule.id}/test`, { orgId }))
-      setTest(result.ok ? { ok: true, message: t.testOk } : { ok: false, message: `${t.testFailed}: ${result.error ?? ''}` })
+      setTest(result.ok ? { ok: true, message: t.testOk } : { ok: false, message: pagesSettingsImports.schedule.testFailedWith(result.error ?? '') })
     } catch (failure) {
-      setTest({ ok: false, message: `${t.testFailed}: ${failure instanceof Error ? failure.message : String(failure)}` })
+      setTest({ ok: false, message: pagesSettingsImports.schedule.testFailedWith(failure instanceof Error ? failure.message : String(failure)) })
     }
   }
 

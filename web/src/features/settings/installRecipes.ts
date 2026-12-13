@@ -2,6 +2,8 @@
 // site's real tracker URL so nothing has to be edited by hand. Frameworks with an
 // official @supermetry package use it with the site id and host filled in.
 
+import { dataInstallRecipes } from '@/messages/dataInstallRecipes'
+
 export type RecipeInput = {
   publicId: string
   /** Absolute tracker URL, e.g. https://stats.supermetry.com/js/script.js */
@@ -54,12 +56,13 @@ export function buildRecipes({ publicId, scriptUrl }: RecipeInput): Recipe[] {
   const host = trackerHost(scriptUrl)
   const props = `${jsxAttr('site', publicId)} ${jsxAttr('host', host)}`
   const options = `site: ${q(publicId)}, host: ${q(host)}`
-  const headNote = 'Paste it inside <head> so it loads on every page.'
+  const { where, notes } = dataInstallRecipes
+  const headNote = notes.head
   return [
-    { id: 'html', label: 'HTML', group: 'browser', where: 'Every page, inside <head>', language: 'html', code: tag },
+    { id: 'html', label: 'HTML', group: 'browser', where: where.html, language: 'html', code: tag },
     {
-      id: 'npm', label: 'JavaScript (npm)', group: 'browser', install: 'npm install @supermetry/tracker', where: 'Your app entry point', language: 'ts',
-      note: 'Loads the tracker once; call track() anywhere afterwards.',
+      id: 'npm', label: 'JavaScript (npm)', group: 'browser', install: 'npm install @supermetry/tracker', where: where.npm, language: 'ts',
+      note: notes.npm,
       code: `import { init } from '@supermetry/tracker'
 
 const supermetry = init({ ${options} })
@@ -68,7 +71,7 @@ supermetry.track('Signup', { plan: 'pro' })`,
     },
     {
       id: 'react', label: 'React', group: 'browser', install: 'npm install @supermetry/react', where: 'src/main.tsx', language: 'tsx',
-      note: 'Route changes are tracked automatically. Call useSupermetry() in any component to send events.',
+      note: notes.react,
       code: `import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SupermetryProvider } from '@supermetry/react'
@@ -100,7 +103,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     },
     {
       id: 'vue', label: 'Vue', group: 'browser', install: 'npm install @supermetry/vue', where: 'src/main.ts', language: 'ts',
-      note: 'Passing the router tracks every route change.',
+      note: notes.vue,
       code: `import { createApp } from 'vue'
 import { Supermetry } from '@supermetry/vue'
 
@@ -125,7 +128,7 @@ createApp(App)
     { id: 'sveltekit', label: 'SvelteKit', group: 'browser', where: 'src/app.html', language: 'html', note: headNote, code: tag },
     {
       id: 'astro', label: 'Astro', group: 'browser', install: 'npm install @supermetry/astro', where: 'src/layouts/Layout.astro', language: 'html',
-      note: 'With View Transitions, add the viewTransitions prop.',
+      note: notes.astro,
       code: `---
 import Supermetry from '@supermetry/astro'
 ---
@@ -160,18 +163,18 @@ export default function App() {
     },
     { id: 'angular', label: 'Angular', group: 'browser', where: 'src/index.html', language: 'html', note: headNote, code: tag },
     {
-      id: 'wordpress', label: 'WordPress', group: 'browser', where: "Your theme's functions.php (or a header-injection plugin)", language: 'php',
-      note: 'Prefer a plugin? The Supermetry WordPress plugin adds a settings page, role exclusions, WooCommerce purchases and an ad blocker proxy: https://github.com/velixio/supermetry-wordpress',
+      id: 'wordpress', label: 'WordPress', group: 'browser', where: where.wordpress, language: 'php',
+      note: notes.wordpress,
       code: `add_action('wp_head', function () {
     echo '<script defer data-site="${publicId}" src="${scriptUrl}"></script>';
 });`,
     },
     {
-      id: 'shopify', label: 'Shopify', group: 'browser', where: 'Online Store → Themes → Edit code → layout/theme.liquid', language: 'liquid',
-      note: 'Paste it just before </head>. To also track checkout and purchases with revenue, add the Supermetry web pixel or app: https://github.com/velixio/supermetry/tree/main/sdk/shopify', code: tag,
+      id: 'shopify', label: 'Shopify', group: 'browser', where: where.shopify, language: 'liquid',
+      note: notes.shopify, code: tag,
     },
     {
-      id: 'gtm', label: 'Google Tag Manager', group: 'browser', where: 'New tag → Custom HTML, trigger: All Pages', language: 'html',
+      id: 'gtm', label: 'Google Tag Manager', group: 'browser', where: where.gtm, language: 'html',
       code: `<script>
   (function () {
     var s = document.createElement('script');
@@ -183,8 +186,8 @@ export default function App() {
 </script>`,
     },
     {
-      id: 'node', label: 'Node.js', group: 'server', install: 'npm install @supermetry/node', where: 'Server code (Node 18+)', language: 'js',
-      note: 'Forward the visitor user agent and IP so the event joins the right session.',
+      id: 'node', label: 'Node.js', group: 'server', install: 'npm install @supermetry/node', where: where.node, language: 'js',
+      note: notes.forwardVisitor,
       code: `import { Supermetry } from '@supermetry/node'
 
 const supermetry = new Supermetry({ ${options} })
@@ -197,7 +200,7 @@ supermetry.track('Signup', {
 })`,
     },
     {
-      id: 'express', label: 'Express', group: 'server', install: 'npm install @supermetry/express', where: 'Your Express app', language: 'ts',
+      id: 'express', label: 'Express', group: 'server', install: 'npm install @supermetry/express', where: where.express, language: 'ts',
       code: `import express from 'express'
 import { supermetry } from '@supermetry/express'
 
@@ -211,8 +214,8 @@ app.post('/api/signup', (req, res) => {
 })`,
     },
     {
-      id: 'curl', label: 'curl', group: 'server', where: 'Any shell or backend job', language: 'sh',
-      note: 'Forward the visitor user agent and IP so the event joins the right session.',
+      id: 'curl', label: 'curl', group: 'server', where: where.curl, language: 'sh',
+      note: notes.forwardVisitor,
       code: `curl -X POST ${events} \\
   -H "Content-Type: application/json" \\
   -H "User-Agent: $ORIGINAL_USER_AGENT" \\
@@ -220,7 +223,7 @@ app.post('/api/signup', (req, res) => {
   -d '{"site":"${publicId}","name":"Signup","url":"https://supermetry.com/signup","props":{"plan":"pro"}}'`,
     },
     {
-      id: 'python', label: 'Python', group: 'server', where: 'Server code (requests)', language: 'python',
+      id: 'python', label: 'Python', group: 'server', where: where.python, language: 'python',
       code: `import requests
 
 def track(name, user_agent, client_ip, url, props=None):
@@ -232,7 +235,7 @@ def track(name, user_agent, client_ip, url, props=None):
     )`,
     },
     {
-      id: 'go', label: 'Go', group: 'server', where: 'Server code (net/http)', language: 'go',
+      id: 'go', label: 'Go', group: 'server', where: where.go, language: 'go',
       code: `func track(name string, r *http.Request, props map[string]string) error {
 	body, err := json.Marshal(map[string]any{
 		"site": ${q(publicId)}, "name": name, "url": "https://" + r.Host + r.URL.RequestURI(), "props": props,
@@ -257,7 +260,7 @@ def track(name, user_agent, client_ip, url, props=None):
     {
       id: 'react-native', label: 'React Native', group: 'mobile', install: 'npm install @supermetry/react-native @react-native-async-storage/async-storage',
       where: 'App.tsx', language: 'tsx',
-      note: 'appUrl is the base URL screens are reported under; its host must be an allowed host of this project.',
+      note: notes.reactNative,
       code: `import AsyncStorage from '@react-native-async-storage/async-storage'
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { SupermetryProvider, createSupermetry, trackNavigation } from '@supermetry/react-native'
@@ -333,16 +336,14 @@ export function firstPartySnippet({ publicId, scriptUrl }: RecipeInput): string 
   return `<script defer src="${PROXY_PREFIX}${scriptDir(scriptUrl)}/${publicId}.js"></script>`
 }
 
-const trustedProxiesNote = 'Self-hosted: add this server\'s address to SUPERMETRY_TRUSTED_PROXIES on your Supermetry server, so it reads the visitor address from X-Forwarded-For instead of counting every visitor as your proxy. If you changed SUPERMETRY_EVENT_PATH, forward that path under /sm too.'
-const proxyKeyNote = 'Keep the proxy key on the server only (config file, environment or secret store). Never put it in HTML or client code.'
-
 export function buildProxyRecipes(input: RecipeInput, { managed }: { managed: boolean }): Recipe[] {
   const host = trackerHost(input.scriptUrl)
   const hostname = new URL(host).host
   const p = PROXY_PREFIX
   // Script directory without its leading slash, as a path segment ("js/").
   const scripts = `${scriptDir(input.scriptUrl).slice(1)}/`
-  const note = managed ? proxyKeyNote : trustedProxiesNote
+  const { labels, where, notes } = dataInstallRecipes
+  const note = managed ? notes.proxyKey : notes.trustedProxies
 
   const nginxKey = managed ? `    proxy_set_header X-Supermetry-Proxy-Key $sm_key;
     proxy_set_header X-Supermetry-Client-IP $remote_addr;   # overwrites any value from the browser
@@ -422,9 +423,9 @@ export const proxy = createSupermetryProxy({
 // and render <Supermetry site=${q(input.publicId)} host="" /> so the script loads from your origin.`
 
   return [
-    { id: 'proxy-nginx', label: 'nginx', group: 'proxy', where: 'Your website\'s server block', language: 'nginx', note, code: nginx },
-    { id: 'proxy-caddy', label: 'Caddy', group: 'proxy', where: 'Your Caddyfile', language: 'caddy', note: managed ? `${proxyKeyNote} Set SUPERMETRY_PROXY_KEY in Caddy's environment.` : note, code: caddy },
-    { id: 'proxy-cloudflare', label: 'Cloudflare Worker', group: 'proxy', where: `A Worker on the route your-site.example${p}/*`, language: 'js', note, code: worker },
-    { id: 'proxy-nextjs', label: 'Next.js proxy', group: 'proxy', install: 'npm install @supermetry/nextjs', where: 'lib/supermetry.ts and four route files', language: 'ts', note, code: nextjs },
+    { id: 'proxy-nginx', label: 'nginx', group: 'proxy', where: where.proxyNginx, language: 'nginx', note, code: nginx },
+    { id: 'proxy-caddy', label: 'Caddy', group: 'proxy', where: where.proxyCaddy, language: 'caddy', note: managed ? notes.proxyKeyCaddy : note, code: caddy },
+    { id: 'proxy-cloudflare', label: 'Cloudflare Worker', group: 'proxy', where: where.proxyCloudflare(`your-site.example${p}/*`), language: 'js', note, code: worker },
+    { id: 'proxy-nextjs', label: labels.nextjsProxy, group: 'proxy', install: 'npm install @supermetry/nextjs', where: where.proxyNextjs, language: 'ts', note, code: nextjs },
   ]
 }

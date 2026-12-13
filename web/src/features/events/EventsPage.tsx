@@ -23,6 +23,7 @@ import type { Filter } from '@/lib/search'
 import { useEvents, useProperties, usePropertyValues } from './api'
 import type { EventExploreItem } from './types'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 type EventRow = EventExploreItem & Partial<{ city: string; os: string }>
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
@@ -55,6 +56,7 @@ export function EventsPage({
   siteId, orgId, dateRange, filters, name, propertyKey, cursor, page,
   onNameChange, onPropertyChange, onFirst, onNext, onPrevious, org, site, replayId, onReplayChange, app = false, toolbar,
 }: EventsPageProps) {
+  const t = pagesSiteProfiles.events
   const canReplay = useCapability('replay.read')
   const [draftName, setDraftName] = useState(name)
   useEffect(() => setDraftName(name), [name])
@@ -84,23 +86,23 @@ export function EventsPage({
 
   return (
     <PageContainer>
-      <PageHeader title="Events" description={app ? 'Inspect recent screen views, custom events, and their properties.' : 'Inspect recent pageviews, custom events, and their properties.'} actions={toolbar} />
+      <PageHeader title={t.title} description={app ? t.appDescription : t.description} actions={toolbar} />
       <form className="flex items-end gap-2" onSubmit={submitName}>
         <FieldGroup className="max-w-sm flex-1">
           <Field>
-            <FieldLabel htmlFor="event-name">Event name</FieldLabel>
-            <Input id="event-name" placeholder="All events" value={draftName} onChange={(event) => setDraftName(event.target.value)} />
+            <FieldLabel htmlFor="event-name">{t.nameLabel}</FieldLabel>
+            <Input id="event-name" placeholder={t.namePlaceholder} value={draftName} onChange={(event) => setDraftName(event.target.value)} />
           </Field>
         </FieldGroup>
-        <Button type="submit" variant="outline">Apply event name</Button>
+        <Button type="submit" variant="outline">{t.applyName}</Button>
       </form>
       <section className="flex flex-col gap-3" aria-labelledby="properties-heading">
-        <h2 id="properties-heading" className="font-medium">Properties</h2>
+        <h2 id="properties-heading" className="font-medium">{t.properties}</h2>
         <div className="flex flex-wrap gap-2">
           {(properties.data ?? []).map((property) => (
             <Button
               key={property.key}
-              aria-label={`Property ${property.key}, ${property.events} events`}
+              aria-label={t.propertyLabel(property.key, property.events)}
               aria-pressed={propertyKey === property.key}
               size="sm"
               type="button"
@@ -113,11 +115,11 @@ export function EventsPage({
         </div>
         {propertyKey ? (
           <div className="rounded-lg bg-card p-4">
-            <h3 className="mb-3 text-sm font-medium">Top values for {propertyKey}</h3>
+            <h3 className="mb-3 text-sm font-medium">{t.topValuesFor(propertyKey)}</h3>
             <div className="flex flex-col gap-2">
               {(values.data ?? []).map((item) => (
                 <div className="flex justify-between gap-4 text-sm" key={item.value}>
-                  <span>{item.value}</span><span className="text-muted-foreground">{item.events} events</span>
+                  <span>{item.value}</span><span className="text-muted-foreground">{t.valueEvents(item.events)}</span>
                 </div>
               ))}
             </div>
@@ -127,27 +129,27 @@ export function EventsPage({
       {events.isError ? (
         <ErrorState level="page" detail={events.error.message} onRetry={() => void events.refetch()} />
       ) : events.isPending ? (
-        <div aria-label="Loading events" className="flex flex-col gap-3">
+        <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" /><Skeleton className="h-64 w-full" />
         </div>
       ) : events.data.data.length === 0 && filters.length === 0 && !name && !cursor ? (
         <FeatureEmptyState kind="events" />
       ) : events.data.data.length === 0 ? (
-        <Empty><EmptyHeader><EmptyTitle>No events found</EmptyTitle><EmptyDescription>Try another date range, event name, or filter.</EmptyDescription></EmptyHeader></Empty>
+        <Empty><EmptyHeader><EmptyTitle>{t.noneTitle}</EmptyTitle><EmptyDescription>{t.noneDescription}</EmptyDescription></EmptyHeader></Empty>
       ) : (
         <div className="overflow-x-auto rounded-lg bg-card">
-          <Table aria-label="Events">
+          <Table aria-label={t.tableLabel}>
             <TableHeader><TableRow>
-              <TableHead>Time</TableHead><TableHead>Kind</TableHead><TableHead>Name</TableHead><TableHead>{app ? 'Screen' : 'Page'}</TableHead>
-              {canReplay ? <TableHead>Replay</TableHead> : null}
-              <TableHead>Properties</TableHead><TableHead>Location</TableHead><TableHead>Browser</TableHead><TableHead>OS</TableHead><TableHead>Device</TableHead>{app ? null : <TableHead>Source</TableHead>}
+              <TableHead>{t.columns.time}</TableHead><TableHead>{t.columns.kind}</TableHead><TableHead>{t.columns.name}</TableHead><TableHead>{app ? t.columns.screen : t.columns.page}</TableHead>
+              {canReplay ? <TableHead>{t.columns.replay}</TableHead> : null}
+              <TableHead>{t.columns.properties}</TableHead><TableHead>{t.columns.location}</TableHead><TableHead>{t.columns.browser}</TableHead><TableHead>{t.columns.os}</TableHead><TableHead>{t.columns.device}</TableHead>{app ? null : <TableHead>{t.columns.source}</TableHead>}
             </TableRow></TableHeader>
             <TableBody>{(events.data.data as EventRow[]).map((event, index) => (
               <TableRow key={`${event.ts}:${event.name}:${event.page}:${index}`}>
                 <TableCell className="whitespace-nowrap">{new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.ts))}</TableCell>
                 <TableCell>{event.kind}</TableCell><TableCell>{event.name}</TableCell><TableCell>{event.page || '—'}</TableCell>
                 {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={event.has_replay} org={org} site={site} sessionId={event.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
-                <TableCell>{event.props ? Object.entries(event.props).map(([key, value]) => <span className="mr-2 whitespace-nowrap" key={key}>{key}: {value}</span>) : '—'}</TableCell>
+                <TableCell>{event.props ? Object.entries(event.props).map(([key, value]) => <span className="me-2 whitespace-nowrap" key={key}>{key}: {value}</span>) : '—'}</TableCell>
                 <TableCell><Location city={event.city} country={event.country} /></TableCell>
                 <TableCell><BrowserLabel value={event.browser} /></TableCell>
                 <TableCell><OsLabel value={event.os} /></TableCell>

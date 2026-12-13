@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
 import type { Goal, GoalInput } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -52,7 +53,7 @@ export function useSaveGoal(siteId: number) {
             body: input,
           })
       if (result.error) throw result.error
-      if (!result.data) throw new Error('The goal response was empty.')
+      if (!result.data) throw new Error(dataErrors.goals.empty)
       return result.data
     },
     onSuccess: async () => {

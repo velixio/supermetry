@@ -11,12 +11,9 @@ import { en } from '@/messages/en'
 import { Flag } from './Flag'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { interpolate } from '@/lib/i18n'
+import { shellDashboard } from '@/messages/shellDashboard'
 
-const WORLD_MAP_LABEL = 'World map'
-const TABLE_LABEL = 'Country visitors'
-const COUNTRY_HEADING = 'Country'
-const VISITORS_HEADING = 'Visitors'
-const VISITORS_SUFFIX = 'visitors'
 const stepClasses = ['fill-muted/40', 'fill-accent/20', 'fill-accent/40', 'fill-accent/60', 'fill-accent/80', 'fill-accent'] as const
 
 type WorldMapProps = {
@@ -65,14 +62,14 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
 
   return (
     <div className="flex w-full min-w-0 flex-col">
-      <svg aria-describedby={describedBy} aria-label={WORLD_MAP_LABEL} className="block w-full lg:min-h-[260px]" role="group" viewBox="0 12 1000 398">
+      <svg aria-describedby={describedBy} aria-label={shellDashboard.map.label} className="block w-full lg:min-h-[260px]" role="group" viewBox="0 12 1000 398">
         {paths.map(([country, path]) => {
           const value = valueByCountry.get(country) ?? 0
           const step = rampStep(value, maximum)
           const share = total > 0 ? (value / total) * 100 : 0
           const label = showLegend
             ? `${countryLabel(country)}: ${fullNumber.format(value)} ${metricSuffix}, ${percentage.format(share)} ${en.map.percent}`
-            : `${countryLabel(country)}: ${fmt.number(value)} ${VISITORS_SUFFIX}`
+            : interpolate(shellDashboard.map.countryVisitors, { country: countryLabel(country), value: fmt.number(value) })
           const interactive = value > 0
           const selected = country === selectedCountry
           const active = country === activeCode
@@ -144,8 +141,8 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
         <span>{metricLabel}</span>
         <span className="tabular-nums">{fullNumber.format(maximum)}</span>
       </div> : null}
-      <ScreenReaderTable aria-label={TABLE_LABEL}>
-        <thead><tr><th scope="col">{COUNTRY_HEADING}</th><th scope="col">{showLegend ? metricLabel : VISITORS_HEADING}</th></tr></thead>
+      <ScreenReaderTable aria-label={shellDashboard.map.tableLabel}>
+        <thead><tr><th scope="col">{shellDashboard.map.country}</th><th scope="col">{showLegend ? metricLabel : shellDashboard.map.visitors}</th></tr></thead>
         <tbody>{data.map((row) => <tr key={row.country}><th scope="row">{countryLabel(row.country)}</th><td>{fmt.number(row[metric])}</td></tr>)}</tbody>
       </ScreenReaderTable>
     </div>

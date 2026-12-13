@@ -121,7 +121,7 @@ describe('SessionsPage', () => {
     render(<SessionsPage cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
 
     expect(screen.getByRole('table', { name: 'Sessions' })).toHaveClass('min-w-[680px]')
-    expect(screen.getByRole('columnheader', { name: 'Started' })).toHaveClass('sticky', 'left-0')
+    expect(screen.getByRole('columnheader', { name: 'Started' })).toHaveClass('sticky', 'inset-s-0')
     expect(screen.getByRole('columnheader', { name: 'Browser' })).toHaveClass('hidden', 'lg:table-cell')
     expect(screen.getByRole('columnheader', { name: 'Location' })).toHaveClass('hidden', 'lg:table-cell')
     expect(screen.getByRole('columnheader', { name: 'Source' })).toHaveClass('hidden', 'xl:table-cell')

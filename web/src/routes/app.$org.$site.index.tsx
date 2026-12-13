@@ -46,6 +46,8 @@ import type { Dashboard } from '../features/dashboards/api'
 import { dashKey, parseDashKey } from '../features/dashboards/layout'
 import type { TemplateKey } from '../features/dashboards/editor/model'
 import { useMe } from './app.$org'
+import { interpolate } from '@/lib/i18n'
+import { routePagesDashboard } from '@/messages/routePagesDashboard'
 
 const loadDashboardBelowFold = () => import('@/components/DashboardBelowFold')
 const DashboardBelowFold = (import.meta as ImportMeta & { env: { MODE: string } }).env.MODE === 'test'
@@ -176,17 +178,17 @@ function WebDashboardStateRoute() {
 
   if (!trackingPolicyKnown(site)) {
     return <PageContainer><PageHeader title={en.navigation.dashboard} /><section className="rounded-lg bg-card p-5 space-y-3" role="status">
-      <h2 className="font-medium">Tracking policy is unavailable</h2>
-      <p className="text-sm text-muted-foreground">Reload the policy before opening analytics. No dashboard data has been requested.</p>
-      <Button variant="outline" onClick={() => void me.refetch()}>Reload tracking policy</Button>
+      <h2 className="font-medium">{routePagesDashboard.policyUnknown.title}</h2>
+      <p className="text-sm text-muted-foreground">{routePagesDashboard.policyUnknown.body}</p>
+      <Button variant="outline" onClick={() => void me.refetch()}>{routePagesDashboard.policyUnknown.reload}</Button>
     </section></PageContainer>
   }
   const anonymous = isAnonymousTracking(site)
   if (anonymous && filters.some((filter) => !isAnonymousFilterAllowed(filter))) {
     return <PageContainer><PageHeader title={en.navigation.dashboard} /><section className="rounded-lg bg-card p-5 space-y-3" role="status">
-      <h2 className="font-medium">These filters are unavailable in anonymous mode</h2>
-      <p className="text-sm text-muted-foreground">The saved URL includes filters that could reveal identifying data. Clear them to view safe aggregate analytics.</p>
-      <Button variant="outline" onClick={() => updateSearch(replaceFilters(search, filters.filter(isAnonymousFilterAllowed)))}>Clear unavailable filters</Button>
+      <h2 className="font-medium">{routePagesDashboard.anonymousFilters.title}</h2>
+      <p className="text-sm text-muted-foreground">{routePagesDashboard.anonymousFilters.body}</p>
+      <Button variant="outline" onClick={() => updateSearch(replaceFilters(search, filters.filter(isAnonymousFilterAllowed)))}>{routePagesDashboard.anonymousFilters.clear}</Button>
     </section></PageContainer>
   }
   const timezone = site.timezone || 'UTC'
@@ -264,8 +266,8 @@ function WebDashboardStateRoute() {
         trailing={dashboardActions}
       >
         {anonymous ? <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p className="text-muted-foreground">Anonymous analytics: filter by a country, channel, browser, OS, or device row. Saved segments and free-text filters are unavailable.</p>
-          {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={`Remove ${filter.dimension} filter`}>{filter.dimension} {filter.operator} {filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')} ×</Button>)}
+          <p className="text-muted-foreground">{routePagesDashboard.anonymousFilters.hint}</p>
+          {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={interpolate(routePagesDashboard.anonymousFilters.remove, { dimension: filter.dimension })}>{filter.dimension} {filter.operator} {filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')} ×</Button>)}
           {dropped.length > 0 ? <p role="status">{en.dashboard.invalidFilter}</p> : null}
         </div> : <FilterBar
           siteId={site.id}
@@ -457,7 +459,7 @@ function WebDashboardStateRoute() {
                 }}
               />
               </div>
-              <DeferredContent className="min-h-[3000px] lg:min-h-[1600px]" label="Dashboard breakdowns">
+              <DeferredContent className="min-h-[3000px] lg:min-h-[1600px]" label={routePagesDashboard.breakdowns}>
                 <Suspense fallback={<Skeleton className="size-full min-h-[inherit] rounded-lg" />}>
                   <DashboardBelowFold
                     allowedHosts={site.allowed_hosts}

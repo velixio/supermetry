@@ -8,6 +8,7 @@ import { en } from '@/messages/en'
 
 import { blankCondition, type DraftCohort, type DraftCondition } from './conditions'
 import { maxConditions, maxWindowDays, type ConditionType } from './types'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 const t = en.cohorts
 
@@ -80,8 +81,8 @@ function ConditionFields({ condition, onChange }: { condition: DraftCondition; o
         <Field>
           <FieldLabel htmlFor={`${id}-relation`}>{t.fields.relation}</FieldLabel>
           <select className={selectClass} id={`${id}-relation`} value={condition.relation} onChange={(event) => set('relation', event.target.value as DraftCondition['relation'])}>
-            <option value="within">{`${t.within} the last…`}</option>
-            <option value="before">{`${t.before} the last…`}</option>
+            <option value="within">{pagesReportMisc.cohorts.relationWithin}</option>
+            <option value="before">{pagesReportMisc.cohorts.relationBefore}</option>
           </select>
         </Field>
         <Field>
@@ -126,7 +127,7 @@ function ConditionRow({
         </label>
         <Button aria-label={t.removeCondition(position)} className="max-md:h-11" disabled={!removable} type="button" variant="outline" onClick={onRemove}>
           <Trash2Icon data-icon="inline-start" />
-          Remove
+          {pagesReportMisc.cohorts.remove}
         </Button>
       </div>
     </fieldset>

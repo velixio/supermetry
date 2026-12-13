@@ -95,7 +95,7 @@ export function LinksPage({ org, siteSlug, siteId, canManage }: Props) {
                     {link.destination}
                   </p>
                 </div>
-                <p className="text-right">
+                <p className="text-end">
                   <span className="block text-2xl font-semibold tabular-nums">{fmt.number(link.clicks)}</span>
                   <span className="text-xs text-muted-foreground">{t.columns.clicks}</span>
                 </p>

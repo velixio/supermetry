@@ -1,4 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
+import { interpolate } from '@/lib/i18n'
+import { shell } from '@/messages/shell'
 
 export type Capability =
   'profiles.read' | 'replay.read' | 'data.export' | 'billing.manage'
@@ -36,8 +38,7 @@ export function useCapability(capability: Capability): boolean {
 export function AccessDenied({ subject }: { subject: string }) {
   return (
     <p role="alert" className="text-sm text-muted-foreground">
-      You don’t have permission to {subject}. Ask an organization owner or admin
-      for access.
+      {interpolate(shell.accessDenied, { subject })}
     </p>
   )
 }

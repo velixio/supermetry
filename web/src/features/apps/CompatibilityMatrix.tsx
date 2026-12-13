@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
+import { appsCore } from '@/messages/appsCore'
 
 import { AppFilters } from './AppFilters'
 import { useAppCompatibility } from './api'
@@ -24,26 +25,27 @@ const TONE_COLOR: Record<Exclude<Tone, 'none'>, string> = { good: 'var(--chart-2
 export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSearch }: {
   org: string; site: string; siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void
 }) {
+  const t = appsCore.compatibility
   const compat = useAppCompatibility(siteId, search, timezone)
-  const chips: [string, string | undefined][] = [['All platforms', undefined], ...APP_PLATFORMS.map((value): [string, string] => [value, value])]
+  const chips: [string, string | undefined][] = [[t.allPlatforms, undefined], ...APP_PLATFORMS.map((value): [string, string] => [value, value])]
   return (
     <PageContainer>
-      <PageHeader title="Compatibility" description="Crashes and installs by platform, OS version, architecture and device class." actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Platform">
+      <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} />
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t.platform}>
         {chips.map(([label, value]) => (
           <Button key={label} type="button" size="sm" variant={search.platform === value ? 'default' : 'outline'} aria-pressed={search.platform === value} onClick={() => onSearch({ ...search, platform: value })}>{label}</Button>
         ))}
       </div>
-      {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading compatibility…</p> : null}
+      {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
       {compat.isError ? <p role="alert" className="text-sm text-destructive">{compat.error.message}</p> : null}
-      {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">No reports in this period.</p> : null}
+      {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noReports}</p> : null}
       {compat.data && compat.data.rows.length > 0 ? (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Platform</TableHead><TableHead>OS version</TableHead><TableHead>Arch</TableHead><TableHead>Device</TableHead>
-              <TableHead className="text-right">Events</TableHead><TableHead className="text-right">Crashes</TableHead><TableHead className="text-right">Installs</TableHead>
-              <TableHead className="text-right">Crash-free users</TableHead><TableHead>Top issues</TableHead>
+              <TableHead>{t.platform}</TableHead><TableHead>{t.osVersion}</TableHead><TableHead>{t.arch}</TableHead><TableHead>{t.device}</TableHead>
+              <TableHead className="text-end">{t.events}</TableHead><TableHead className="text-end">{t.crashes}</TableHead><TableHead className="text-end">{t.installs}</TableHead>
+              <TableHead className="text-end">{t.crashFreeUsers}</TableHead><TableHead>{t.topIssues}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -52,10 +54,10 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
               return (
                 <TableRow key={`${row.platform}/${row.os_version}/${row.arch}/${row.device_class}`}>
                   <TableCell>{row.platform}</TableCell><TableCell>{row.os_version}</TableCell><TableCell>{row.arch}</TableCell><TableCell>{row.device_class}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmt.number(row.events)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmt.number(row.crashes)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmt.number(row.installs)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-end tabular-nums">{fmt.number(row.events)}</TableCell>
+                  <TableCell className="text-end tabular-nums">{fmt.number(row.crashes)}</TableCell>
+                  <TableCell className="text-end tabular-nums">{fmt.number(row.installs)}</TableCell>
+                  <TableCell className="text-end">
                     <span data-tone={tone} className="inline-block rounded px-2 py-0.5 tabular-nums" style={tone === 'none' ? undefined : { backgroundColor: `color-mix(in oklab, ${TONE_COLOR[tone]} 30%, transparent)` }}>{formatRate(row.crash_free_users)}</span>
                   </TableCell>
                   <TableCell className="whitespace-normal">

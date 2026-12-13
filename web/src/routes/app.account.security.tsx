@@ -16,6 +16,7 @@ import { PasswordInput } from "@/features/auth/PasswordInput";
 import { copyText } from "@/lib/clipboard";
 import { uiFlows } from "@/messages/uiFlows";
 import { useMe } from "./app.$org";
+import { routePagesAccount } from "@/messages/routePagesAccount";
 
 type Method = "POST" | "PATCH" | "DELETE";
 type Enrollment = { url: string; recovery_codes: string[] };
@@ -74,11 +75,12 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
     const data = new FormData(event.currentTarget);
     mutation.mutate({ action, body: { current_password: String(data.get("current_password") ?? ""), code: String(data.get("code") ?? "") } });
   };
-  const title = action === "disable" ? "Disable 2FA" : action === "regenerate" ? "Regenerate recovery codes" : "Set up authenticator";
+  const t = routePagesAccount.security;
+  const title = action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateRecoveryCodes : t.setUpAuthenticator;
   return <PageContainer width="narrow">
-    <PageHeader title="Account security" description="Protect your account with an authenticator and offline recovery codes." />
+    <PageHeader title={t.title} description={t.description} />
     <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheckIcon data-icon="inline-start" />Authenticator app</CardTitle><CardDescription>{enabled ? "Two-factor authentication is enabled." : "Require a time-based code when signing in."}</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheckIcon data-icon="inline-start" />{t.authenticatorApp}</CardTitle><CardDescription>{enabled ? t.enabled : t.notEnabled}</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-4">
         {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
         {enrollment ? <div className="flex flex-col gap-4">
@@ -96,13 +98,13 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
               <FieldDescription id="totp-confirm-help">{uiFlows.totp.confirmHelp}</FieldDescription>
               {confirm.error ? <FieldError id="totp-confirm-error">{confirm.error.message}</FieldError> : null}
             </Field>
-            <Button type="submit" className="self-start" disabled={confirm.isPending || !savedCodes}>{confirm.isPending ? uiFlows.totp.confirming : "Confirm"}</Button>
+            <Button type="submit" className="self-start" disabled={confirm.isPending || !savedCodes}>{confirm.isPending ? uiFlows.totp.confirming : t.confirm}</Button>
           </form>
         </div> : null}
       </CardContent>
-      {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button variant="outline" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("regenerate"); }}>Regenerate recovery codes</Button><Button variant="destructive" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("disable"); }}>Disable authenticator</Button></> : <Button onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("setup"); }}>Set up authenticator</Button>}</CardFooter> : null}
+      {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button variant="outline" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("regenerate"); }}>{t.regenerateRecoveryCodes}</Button><Button variant="destructive" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("disable"); }}>{t.disableAuthenticator}</Button></> : <Button onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("setup"); }}>{t.setUpAuthenticator}</Button>}</CardFooter> : null}
     </Card>
-    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) { setAction(null); setRecoveryCodes(null); mutation.reset(); } }}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Enter your current password{enabled ? " and a current authenticator or recovery code" : ""}.</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={() => { setAction(null); setRecoveryCodes(null); }}>Done</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">Current password</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <Field><FieldLabel htmlFor="totp-current-code">Authentication or recovery code</FieldLabel><Input id="totp-current-code" name="code" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required /><FieldDescription>Each authenticator code can be used only once.</FieldDescription></Field> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={() => setAction(null)}>Cancel</Button><Button type="submit" variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? "Disable 2FA" : action === "regenerate" ? "Regenerate codes" : "Continue"}</Button></DialogFooter></form>}</DialogContent></Dialog>
+    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) { setAction(null); setRecoveryCodes(null); mutation.reset(); } }}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={() => { setAction(null); setRecoveryCodes(null); }}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <Field><FieldLabel htmlFor="totp-current-code">{t.code}</FieldLabel><Input id="totp-current-code" name="code" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required /><FieldDescription>{t.codeOnce}</FieldDescription></Field> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={() => setAction(null)}>{t.cancel}</Button><Button type="submit" variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
   </PageContainer>;
 }
 

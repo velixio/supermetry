@@ -1,4 +1,5 @@
 import { createApi } from '@/lib/api'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type Problem = {
   type?: string
@@ -85,7 +86,7 @@ function problemFrom(value: unknown, response: Response): ShareProblem {
   const detail =
     typeof problem.detail === 'string'
       ? problem.detail
-      : 'The shared dashboard could not be opened.'
+      : dataErrors.share.unavailable
   return new ShareProblem(type, detail, response.status)
 }
 
@@ -139,7 +140,7 @@ export function createShareApi(fetcher?: typeof globalThis.fetch) {
       if (!isSummary(result.data)) {
         throw new ShareProblem(
           'share-invalid-response',
-          'The shared dashboard returned an invalid response.',
+          dataErrors.share.invalidDashboard,
           result.response.status,
         )
       }
@@ -152,7 +153,7 @@ export function createShareApi(fetcher?: typeof globalThis.fetch) {
         throw problemFrom(result.error, result.response)
       }
       if (!isQueryResult(result.data)) {
-        throw new ShareProblem('share-invalid-response', 'The shared section returned an invalid response.', result.response.status)
+        throw new ShareProblem('share-invalid-response', dataErrors.share.invalidSection, result.response.status)
       }
       return result.data
     },
@@ -173,7 +174,7 @@ export function createShareApi(fetcher?: typeof globalThis.fetch) {
         throw new Error(problem.message)
       }
       if (!isCreatedSite(result.data)) {
-        throw new Error('The project was created, but its response was invalid.')
+        throw new Error(dataErrors.share.invalidProject)
       }
       return result.data
     },

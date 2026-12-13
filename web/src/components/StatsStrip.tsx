@@ -125,7 +125,7 @@ function Delta({ metric, value, reference }: { metric: StatMetric; value?: numbe
   const trend = deltaTrend(metric, value)
   if (value === undefined || trend === 'neutral') {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums" data-trend="neutral" title={reference}>
+      <span dir="ltr" className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums" data-trend="neutral" title={reference}>
         {value === undefined ? null : <MinusIcon aria-hidden="true" className="size-3" />}
         {value === undefined ? '\u2014' : formatDelta(value)}
       </span>
@@ -133,7 +133,9 @@ function Delta({ metric, value, reference }: { metric: StatMetric; value?: numbe
   }
   const Arrow = value > 0 ? ArrowUpIcon : ArrowDownIcon
   return (
+    // dir="ltr": the arrow and signed number read left to right in every language, Arabic included.
     <span
+      dir="ltr"
       className={`flex items-center gap-1 text-xs font-medium tabular-nums ${trend === 'good' ? 'text-success' : 'text-destructive'}`}
       data-trend={trend}
       title={reference}
@@ -215,8 +217,8 @@ export function StatsStrip({
     const delta = comparison.data && current.data ? deltaValue(value, comparison.data.totals[metric] ?? 0) : undefined
     const isSelected = selected === metric
     const className = tabs
-      ? 'relative flex h-full min-w-0 flex-col items-start gap-1 px-4 py-3 text-left text-card-foreground'
-      : 'flex h-full min-w-0 flex-col items-start gap-2 rounded-lg bg-card p-4 text-left text-card-foreground'
+      ? 'relative flex h-full min-w-0 flex-col items-start gap-1 px-4 py-3 text-start text-card-foreground'
+      : 'flex h-full min-w-0 flex-col items-start gap-2 rounded-lg bg-card p-4 text-start text-card-foreground'
     const content = (
       <>
         <span className={`w-full truncate text-muted-foreground ${tabs ? 'text-xs font-medium' : 'text-sm'}`}>{metricLabel(metric)}</span>

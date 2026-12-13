@@ -1,3 +1,5 @@
+import { pagesSettings } from '@/messages/pagesSettings'
+
 const version = 6;
 const size = version * 4 + 17;
 const dataCodewords = 136;
@@ -48,7 +50,7 @@ function remainder(data: Uint8Array, polynomial: Uint8Array): Uint8Array {
 function payload(value: string): boolean[] {
   const bytes = new TextEncoder().encode(value);
   if (bytes.length > 134)
-    throw new Error("The authenticator URL is too long to encode");
+    throw new Error(pagesSettings.totp.urlTooLong);
   const bits: boolean[] = [];
   appendBits(bits, 0b0100, 4);
   appendBits(bits, bytes.length, 8);
@@ -210,7 +212,7 @@ export function TotpQr({ uri }: { uri: string }) {
   const matrix = encodeQrMatrix(uri);
   return (
     <svg
-      aria-label="Authenticator setup QR code"
+      aria-label={pagesSettings.totp.qrLabel}
       className="size-48 bg-white p-2"
       role="img"
       viewBox={`-4 -4 ${size + 8} ${size + 8}`}

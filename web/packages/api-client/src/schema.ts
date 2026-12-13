@@ -6040,10 +6040,10 @@ export interface components {
             /** @description True hides the plain-language summary above the dashboard metrics; absent or false shows it. */
             summary_collapsed?: boolean;
             /**
-             * @description Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+             * @description Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
              * @enum {string}
              */
-            locale?: "" | "en" | "es" | "de" | "bn" | "en-XA";
+            locale?: "" | "en" | "es" | "de" | "bn" | "hi" | "ru" | "zh" | "fr" | "pt" | "it" | "nl" | "pl" | "tr" | "id" | "ja" | "ko" | "ar" | "en-XA";
         };
         UpdateCurrentUserRequest: {
             name?: string;
@@ -6056,10 +6056,10 @@ export interface components {
                 last_site_id?: number | null;
                 summary_collapsed?: boolean;
                 /**
-                 * @description Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+                 * @description Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
                  * @enum {string}
                  */
-                locale?: "" | "en" | "es" | "de" | "bn" | "en-XA";
+                locale?: "" | "en" | "es" | "de" | "bn" | "hi" | "ru" | "zh" | "fr" | "pt" | "it" | "nl" | "pl" | "tr" | "id" | "ja" | "ko" | "ar" | "en-XA";
             };
         };
         SitesOverviewResponse: {

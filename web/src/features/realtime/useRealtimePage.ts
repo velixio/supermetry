@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
 import { liveSummaryKey } from './useLiveSummary'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 type Realtime = components['schemas']['RealtimeResponse']
@@ -26,7 +27,7 @@ export function useRealtimePage(siteId: number) {
         params: { query: { site_id: siteId } },
       })
       if (error) throw error
-      if (!data) throw new Error('The realtime response was empty.')
+      if (!data) throw new Error(dataErrors.realtime.empty)
       queryClient.setQueryData(liveSummaryKey(siteId), {
         active_visitors: data.active_visitors,
         visitors_last_30m: data.visitors_last_30m,

@@ -7,6 +7,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 
 import type { FunnelStep } from './types'
+import { pagesReportFunnels } from '@/messages/pagesReportFunnels'
 
 const blankStep = (): FunnelStep => ({ type: 'page', match: 'exact', value: '' })
 const defaultSteps = [blankStep()]
@@ -54,11 +55,11 @@ export function FunnelBuilder({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (steps.length < 2) {
-      setError('Add at least two steps.')
+      setError(pagesReportFunnels.builder.errors.twoSteps)
       return
     }
     if (steps.some((step) => step.value.trim() === '')) {
-      setError('Every step needs a value.')
+      setError(pagesReportFunnels.builder.errors.stepValue)
       return
     }
     setError('')
@@ -71,10 +72,10 @@ export function FunnelBuilder({
         {steps.map((step, index) => (
           <Field key={index}>
             <div className="flex items-center justify-between gap-3">
-              <FieldLabel htmlFor={`funnel-step-${index}`}>Step {index + 1}</FieldLabel>
+              <FieldLabel htmlFor={`funnel-step-${index}`}>{pagesReportFunnels.builder.step(index + 1)}</FieldLabel>
               <div className="flex items-center gap-1">
                 <Button
-                  aria-label={`Move step ${index + 1} up`}
+                  aria-label={pagesReportFunnels.builder.moveUp(index + 1)}
                   disabled={index === 0}
                   size="icon-sm"
                   type="button"
@@ -84,7 +85,7 @@ export function FunnelBuilder({
                   <ArrowUp />
                 </Button>
                 <Button
-                  aria-label={`Move step ${index + 1} down`}
+                  aria-label={pagesReportFunnels.builder.moveDown(index + 1)}
                   disabled={index === steps.length - 1}
                   size="icon-sm"
                   type="button"
@@ -94,7 +95,7 @@ export function FunnelBuilder({
                   <ArrowDown />
                 </Button>
                 <Button
-                  aria-label={`Remove step ${index + 1}`}
+                  aria-label={pagesReportFunnels.builder.remove(index + 1)}
                   disabled={steps.length === 1}
                   size="icon-sm"
                   type="button"
@@ -111,27 +112,27 @@ export function FunnelBuilder({
             </div>
             <div className="grid grid-cols-[minmax(6rem,0.7fr)_minmax(7rem,0.8fr)_minmax(0,2fr)] gap-2 max-sm:grid-cols-1">
               <select
-                aria-label={`Step ${index + 1} type`}
+                aria-label={pagesReportFunnels.builder.stepType(index + 1)}
                 className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={step.type}
                 onChange={(event) =>
                   update(index, { type: event.target.value as FunnelStep['type'] })
                 }
               >
-                <option value="page">Page</option>
-                <option value="event">Event</option>
+                <option value="page">{pagesReportFunnels.builder.types.page}</option>
+                <option value="event">{pagesReportFunnels.builder.types.event}</option>
               </select>
               <select
-                aria-label={`Step ${index + 1} match`}
+                aria-label={pagesReportFunnels.builder.stepMatch(index + 1)}
                 className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 value={step.match}
                 onChange={(event) =>
                   update(index, { match: event.target.value as FunnelStep['match'] })
                 }
               >
-                <option value="exact">Exact</option>
-                <option value="prefix">Prefix</option>
-                <option value="wildcard">Wildcard</option>
+                <option value="exact">{pagesReportFunnels.builder.matches.exact}</option>
+                <option value="prefix">{pagesReportFunnels.builder.matches.prefix}</option>
+                <option value="wildcard">{pagesReportFunnels.builder.matches.wildcard}</option>
               </select>
               <Input
                 id={`funnel-step-${index}`}
@@ -155,10 +156,10 @@ export function FunnelBuilder({
           onClick={() => setSteps((current) => [...current, blankStep()])}
         >
           <Plus data-icon="inline-start" />
-          Add step
+          {pagesReportFunnels.builder.addStep}
         </Button>
         <Button disabled={pending} type="submit">
-          Save funnel
+          {pagesReportFunnels.builder.save}
         </Button>
       </div>
     </form>

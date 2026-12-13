@@ -12,6 +12,8 @@ import { currentCursor, firstPage, nextPage, parseDashboardSearch, parseFilters,
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { interpolate } from '@/lib/i18n'
+import { routePagesSite } from '@/messages/routePagesSite'
 
 // metric, include_imported, and live are deliberate compatibility no-ops here.
 // Shared navigation and old bookmarks may still send them; parsing them keeps
@@ -55,7 +57,7 @@ function SessionsRoute() {
             filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
             filters={filters}
             invalidNotice={en.dashboard.invalidFilter}
-            removeLabel={(filter) => `Remove ${filter.dimension} filter ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
+            removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
             onRemove={(index) => void navigate({ search: firstPage({ ...search, ...removeFilter(search, index) }) })}
             siteId={site.id}
             canEdit={membership?.role !== 'viewer'}
@@ -68,7 +70,7 @@ function SessionsRoute() {
           />
         {canReplay ? <Field className="w-auto max-sm:min-h-11" orientation="horizontal">
           <Checkbox id="sessions-has-replay" checked={search.has_replay ?? false} onCheckedChange={(checked) => void navigate({ search: firstPage({ ...search, has_replay: checked === true }) })} />
-          <FieldLabel htmlFor="sessions-has-replay">Has replay</FieldLabel>
+          <FieldLabel htmlFor="sessions-has-replay">{routePagesSite.sessions.hasReplay}</FieldLabel>
         </Field> : null}
           </ResponsiveFilters>
   )

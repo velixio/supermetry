@@ -108,7 +108,7 @@ export function MenuEntry({
         </SidebarMenuAction>
       ) : null}
       {kids.length > 0 && open ? (
-        <SidebarMenuSub className="mx-0 ml-4 gap-0.5 py-0.5 pr-0 pl-2" id={subId}>
+        <SidebarMenuSub className="mx-0 ms-4 gap-0.5 py-0.5 pe-0 ps-2" id={subId}>
           {kids.map((child) => (
             <SidebarMenuSubItem key={child.key}>{row(child)}</SidebarMenuSubItem>
           ))}
@@ -146,7 +146,7 @@ export function MenuGroup({
           {fixed ? <span>{label}</span> : <button
             aria-controls={contentId}
             aria-expanded={open}
-            className="flex h-full w-full items-center justify-between rounded-md text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex h-full w-full items-center justify-between rounded-md text-start outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50"
             onClick={onToggle}
             data-nav-group=""
             data-nav-item=""

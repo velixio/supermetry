@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { copyText } from '@/lib/clipboard'
+import { appsMoreSetup as t } from '@/messages/appsMoreSetup'
 
 import { useAppOverview } from './api'
 
@@ -31,19 +32,19 @@ export function TestReportCheck({ appId, siteId, timezone, origin = window.locat
   const snippet = testReportSnippet(origin, appId)
   const state = received ? 'received' : timedOut ? 'timed-out' : 'waiting'
   return (
-    <ol className="flex flex-col gap-3 text-sm" aria-label="Setup steps">
-      <li><strong>1. Add the key to your build.</strong> Keep it in your app's build configuration.</li>
+    <ol className="flex flex-col gap-3 text-sm" aria-label={t.testReport.steps}>
+      <li><strong>{t.testReport.addKey.title}</strong> {t.testReport.addKey.body}</li>
       <li className="flex flex-col gap-2">
-        <span><strong>2. Send a test report.</strong> Replace the placeholder with your key and run it:</span>
+        <span><strong>{t.testReport.send.title}</strong> {t.testReport.send.body}</span>
         <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
-        <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(snippet)}>Copy command</Button></div>
+        <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(snippet)}>{t.testReport.copyCommand}</Button></div>
       </li>
       <li className="flex flex-wrap items-center gap-2">
-        <strong>3. Check it arrived.</strong>
+        <strong>{t.testReport.check.title}</strong>
         <span role="status" data-state={state} className={received ? 'font-medium text-chart-2' : 'text-muted-foreground'}>
-          {received ? 'First report received' : timedOut ? 'No report yet. Check the key and the command.' : 'Waiting for first report…'}
+          {received ? t.testReport.received : timedOut ? t.testReport.timedOut : t.testReport.waiting}
         </span>
-        {timedOut ? <Button type="button" size="sm" variant="outline" onClick={() => { setTimedOut(false); setAttempt(attempt + 1) }}>Check again</Button> : null}
+        {timedOut ? <Button type="button" size="sm" variant="outline" onClick={() => { setTimedOut(false); setAttempt(attempt + 1) }}>{t.testReport.checkAgain}</Button> : null}
       </li>
     </ol>
   )

@@ -2,10 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
+import { Direction } from 'radix-ui'
 
 import { queryClient } from './lib/queryClient'
 import { router } from './router'
-import { initI18n, syncAccountLocale } from './lib/i18n'
+import { initI18n, isRightToLeft, syncAccountLocale } from './lib/i18n'
 import { installSessionLifecycle } from './lib/session-lifecycle'
 import './index.css'
 
@@ -22,9 +23,12 @@ queryClient.getQueryCache().subscribe((event) => {
 void initI18n().finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
+      {/* Menus, submenus and sliders follow the text direction (Arabic is right to left). */}
+      <Direction.Provider dir={isRightToLeft() ? 'rtl' : 'ltr'}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </Direction.Provider>
     </StrictMode>,
   )
 })

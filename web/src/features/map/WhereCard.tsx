@@ -14,6 +14,7 @@ import { en } from '@/messages/en'
 import { CountryDetails } from './CountryDetails'
 import { CountryTable, type CountryMetricRow } from './CountryTable'
 import type { TrafficMetric } from './trafficGrid'
+import { pagesReportMap } from '@/messages/pagesReportMap'
 
 const WorldMap = lazy(() => import('@/components/WorldMap').then((module) => ({ default: module.WorldMap })))
 
@@ -37,15 +38,15 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
   const total = ranked.reduce((sum, row) => sum + row[metric], 0)
   const leader = ranked[0]
   const low = ranked.at(-1)
-  const metricLabel = metric === 'visitors' ? 'visitors' : 'pageviews'
+  const metricLabel = pagesReportMap.metricNoun[metric]
   const countryValue = (row: CountryMetricRow | undefined) => row
     ? en.a11y2.countryValue.replace('{country}', countryLabel(row.country)).replace('{value}', fmt.number(row[metric]))
     : '0'
   const summary = en.a11y2.dataSummary
-    .replace('{title}', 'Where')
+    .replace('{title}', pagesReportMap.where.title)
     .replace('{from}', fmt.date(query.dateRange.from, query.timezone ?? 'UTC'))
     .replace('{to}', fmt.date(query.dateRange.to, query.timezone ?? 'UTC'))
-    .replace('{total}', `${fmt.number(total)} ${metricLabel}`)
+    .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
     .replace('{peak}', countryValue(leader))
     .replace('{low}', countryValue(low))
   const leaderHeadline = leader
@@ -58,13 +59,13 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
   return (
     <Card className="min-w-0 overflow-hidden" aria-labelledby="where-title">
       <CardHeader >
-        <CardTitle id="where-title">Where</CardTitle>
+        <CardTitle id="where-title">{pagesReportMap.where.title}</CardTitle>
         <CardDescription className="sr-only" id="where-summary">{summary}</CardDescription>
         {leaderHeadline ? <p className="text-sm font-medium">{leaderHeadline}</p> : null}
       </CardHeader>
       <CardContent className="p-0">
         {countries.isPending ? (
-          <div className="grid min-h-80 gap-4 p-4 lg:grid-cols-[minmax(0,3fr)_minmax(9rem,2fr)]" role="status" aria-label="Loading geography">
+          <div className="grid min-h-80 gap-4 p-4 lg:grid-cols-[minmax(0,3fr)_minmax(9rem,2fr)]" role="status" aria-label={pagesReportMap.where.loading}>
             <Skeleton className="aspect-2/1 w-full self-center" />
             <div className="space-y-2">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-9 w-full" />)}</div>
           </div>

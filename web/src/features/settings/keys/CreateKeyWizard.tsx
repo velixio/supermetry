@@ -1,3 +1,4 @@
+import { pagesSettings } from '@/messages/pagesSettings'
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangleIcon, CheckIcon, CopyIcon } from 'lucide-react'
@@ -177,7 +178,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                   <Field orientation="horizontal"><RadioGroupItem value="selected" id="wizard-sites-selected" /><FieldLabel htmlFor="wizard-sites-selected">{t.onlySites}</FieldLabel></Field>
                 </RadioGroup>
                 {siteMode === 'selected' ? (
-                  <FieldGroup data-slot="checkbox-group" className="gap-2 pl-6">
+                  <FieldGroup data-slot="checkbox-group" className="gap-2 ps-6">
                     {sites.map((site) => (
                       <Field orientation="horizontal" key={site.id}>
                         <Checkbox
@@ -248,7 +249,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             ) : (
               <section className="flex flex-col gap-2" aria-label={t.curlTitle}>
                 <h3 className="text-sm font-medium">{t.curlTitle}</h3>
-                <CopyBlock value={curl} what="curl command" />
+                <CopyBlock value={curl} what={pagesSettings.keys.curlCommand} />
               </section>
             )}
             <DialogFooter>

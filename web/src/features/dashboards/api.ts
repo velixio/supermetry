@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type Dashboard = components['schemas']['Dashboard']
 export type DashboardLayout = components['schemas']['DashboardLayout']
@@ -22,7 +23,7 @@ export function useDashboards(siteId: number) {
         signal,
       })
       if (error) throw error
-      if (!data) throw new Error('The dashboards response was empty.')
+      if (!data) throw new Error(dataErrors.dashboards.empty)
       return data.data
     },
     staleTime: 60_000,

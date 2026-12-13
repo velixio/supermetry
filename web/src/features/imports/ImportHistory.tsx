@@ -36,36 +36,36 @@ export function ImportHistory({ siteId, orgId, items, loading, onReview }: Props
       {items?.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p> : null}
       {items?.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead className="text-muted-foreground">
               <tr>
-                <th scope="col" className="py-2 pr-4 font-medium">{t.file}</th>
-                <th scope="col" className="hidden py-2 pr-4 font-medium sm:table-cell">{t.source}</th>
-                <th scope="col" className="py-2 pr-4 font-medium">{t.status}</th>
-                <th scope="col" className="hidden py-2 pr-4 font-medium sm:table-cell">{t.rows}</th>
-                <th scope="col" className="hidden py-2 pr-4 font-medium sm:table-cell">{t.range}</th>
+                <th scope="col" className="py-2 pe-4 font-medium">{t.file}</th>
+                <th scope="col" className="hidden py-2 pe-4 font-medium sm:table-cell">{t.source}</th>
+                <th scope="col" className="py-2 pe-4 font-medium">{t.status}</th>
+                <th scope="col" className="hidden py-2 pe-4 font-medium sm:table-cell">{t.rows}</th>
+                <th scope="col" className="hidden py-2 pe-4 font-medium sm:table-cell">{t.range}</th>
                 <th scope="col"><span className="sr-only">{t.actions}</span></th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="">
-                  <td className="py-3 pr-4">
+                  <td className="py-3 pe-4">
                     <p className="break-all font-medium">{item.file_name}</p>
                     {item.progress && (item.status === 'running' || item.status === 'pending') ? (
                       <p className="text-xs text-muted-foreground tabular-nums">{t.progress(item.progress.done_days, item.progress.total_days)}</p>
                     ) : null}
                     {item.error ? <p className="text-xs text-destructive">{item.error}</p> : null}
                   </td>
-                  <td className="hidden py-3 pr-4 sm:table-cell">{t.sources[item.source] ?? item.source}</td>
-                  <td className="py-3 pr-4">
+                  <td className="hidden py-3 pe-4 sm:table-cell">{t.sources[item.source] ?? item.source}</td>
+                  <td className="py-3 pe-4">
                     <StatusChip variant={item.status === 'completed' ? 'success' : item.status === 'failed' ? 'danger' : 'neutral'}>
                       {importWizard.run.status[item.status]}
                     </StatusChip>
                   </td>
-                  <td className="hidden py-3 pr-4 tabular-nums sm:table-cell">{fmt.number(item.rows)}</td>
-                  <td className="hidden py-3 pr-4 tabular-nums sm:table-cell">{range(item)}</td>
-                  <td className="py-3 text-right">
+                  <td className="hidden py-3 pe-4 tabular-nums sm:table-cell">{fmt.number(item.rows)}</td>
+                  <td className="hidden py-3 pe-4 tabular-nums sm:table-cell">{range(item)}</td>
+                  <td className="py-3 text-end">
                     <div className="flex justify-end gap-1">
                       {item.status === 'completed' ? (
                         <Button type="button" variant="ghost" className="max-sm:min-h-11 max-sm:min-w-11" aria-label={t.reviewFor(item.file_name)} onClick={() => onReview(item)}>{t.review}</Button>

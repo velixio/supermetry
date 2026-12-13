@@ -1,6 +1,7 @@
 import type { components } from '@/lib/api.gen'
 
 import type { DashboardLayout, DashboardWidget } from '../api'
+import { dataDashboards } from '@/messages/dataDashboards'
 
 /** The limits the server enforces on every layout; the editor checks the same ones before saving. */
 export const limits = {
@@ -251,32 +252,33 @@ export type TemplateKey = 'standard' | 'marketing' | 'product' | 'performance' |
 
 /** Starting points for a new dashboard; the standard one mirrors the built-in layout. */
 export function templateLayout(key: TemplateKey): DashboardLayout {
+  const t = dataDashboards.templateWidgets
   switch (key) {
     case 'standard':
       return template([
         { kind: 'kpi_strip', config: { metrics: ['visitors', 'visits', 'pageviews', 'views_per_visit', 'bounce_rate', 'visit_duration'] } },
         { kind: 'time_series' },
-        breakdown('page', 'Pages'), breakdown('source', 'Sources'), breakdown('country', 'Location'), breakdown('device', 'Environment'),
+        breakdown('page', t.pages), breakdown('source', t.sources), breakdown('country', t.location), breakdown('device', t.environment),
         { kind: 'map' }, { kind: 'weekly_rhythm' }, { kind: 'goals', w: 12 },
       ])
     case 'marketing':
       return template([
         { kind: 'kpi_strip', config: { metrics: ['visitors', 'visits', 'bounce_rate'] } },
         { kind: 'time_series' },
-        breakdown('channel', 'Channels'), breakdown('source', 'Sources'), breakdown('utm_campaign', 'Campaigns'), breakdown('page', 'Landing pages'),
+        breakdown('channel', t.channels), breakdown('source', t.sources), breakdown('utm_campaign', t.campaigns), breakdown('page', t.landingPages),
         { kind: 'goals', w: 12 },
       ])
     case 'product':
       return template([
         { kind: 'kpi_strip', config: { metrics: ['visitors', 'views_per_visit', 'visit_duration', 'bounce_rate'] } },
         { kind: 'time_series', config: { metric: 'pageviews' } },
-        breakdown('page', 'Pages'), breakdown('device', 'Devices'), { kind: 'retention' }, { kind: 'weekly_rhythm' }, { kind: 'goals', w: 12 },
+        breakdown('page', t.pages), breakdown('device', t.devices), { kind: 'retention' }, { kind: 'weekly_rhythm' }, { kind: 'goals', w: 12 },
       ], '91d')
     case 'performance':
       return template([
         { kind: 'web_vitals', w: 12 },
         { kind: 'time_series' },
-        breakdown('page', 'Pages'), breakdown('browser', 'Browsers'), breakdown('device', 'Devices'), breakdown('country', 'Countries'),
+        breakdown('page', t.pages), breakdown('browser', t.browsers), breakdown('device', t.devices), breakdown('country', t.countries),
       ], '28d')
     case 'blank':
       return { schema_version: 1, period: '30d', compare: 'off', widgets: [] }

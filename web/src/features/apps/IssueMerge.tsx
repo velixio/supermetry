@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { fmt } from '@/lib/format'
+import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useMergedIssues, useMergeMutations } from './api'
 
@@ -28,18 +29,18 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Merged issues <InfoTip label="About merged issues">Events of merged issues count here, and new events with their fingerprints land on this issue.</InfoTip></CardTitle>
+        <CardTitle>{t.merge.title} <InfoTip label={t.merge.about}>{t.merge.tip}</InfoTip></CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {merged.isSuccess && rows.length === 0 ? <p className="text-sm text-muted-foreground">No issues are merged into this one.</p> : null}
+        {merged.isSuccess && rows.length === 0 ? <p className="text-sm text-muted-foreground">{t.merge.empty}</p> : null}
         <ul className="flex flex-col gap-2">
           {rows.map((row) => (
             <li key={row.hash} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card p-3 text-sm">
               <span className="min-w-0">
                 <span className="block truncate font-medium">{row.title}</span>
-                <span className="text-xs text-muted-foreground">Issue {row.issue_id} · {fmt.number(row.events)} events here · <code title={row.hash}>{row.hash.slice(0, 12)}</code></span>
+                <span className="text-xs text-muted-foreground">{t.merge.row(row.issue_id, fmt.number(row.events))}{' · '}<code title={row.hash}>{row.hash.slice(0, 12)}</code></span>
               </span>
-              {canEdit ? <Button type="button" size="sm" variant="outline" disabled={unmerge.isPending} aria-label={`Unmerge ${row.title}`} onClick={() => unmerge.mutate(row.hash)}>Unmerge</Button> : null}
+              {canEdit ? <Button type="button" size="sm" variant="outline" disabled={unmerge.isPending} aria-label={t.merge.unmergeLabel(row.title)} onClick={() => unmerge.mutate(row.hash)}>{t.merge.unmerge}</Button> : null}
             </li>
           ))}
         </ul>
@@ -47,10 +48,10 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
         {canEdit ? (
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (ids) merge.mutate(ids, { onSuccess: () => setDraft('') }) }}>
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">Merge issues into this one (ids, comma separated)</span>
-              <Input aria-label="Issue ids to merge in" value={draft} inputMode="numeric" onChange={(event) => setDraft(event.target.value)} placeholder="12, 15" />
+              <span className="text-muted-foreground">{t.merge.field}</span>
+              <Input aria-label={t.merge.input} value={draft} inputMode="numeric" onChange={(event) => setDraft(event.target.value)} placeholder="12, 15" />
             </label>
-            <Button type="submit" disabled={merge.isPending || ids === null}>Merge</Button>
+            <Button type="submit" disabled={merge.isPending || ids === null}>{t.merge.submit}</Button>
           </form>
         ) : null}
       </CardContent>

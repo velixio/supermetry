@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { PlayIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 export function ReplayLink({
   hasReplay,
@@ -21,14 +22,14 @@ export function ReplayLink({
   if (!allowed || !hasReplay) return null
   if (sessionId && onOpen) {
     return (
-      <Button aria-label="Play replay" size="icon-sm" type="button" variant="ghost" onClick={() => onOpen(sessionId)}>
+      <Button aria-label={pagesSiteReplay.link.play} size="icon-sm" type="button" variant="ghost" onClick={() => onOpen(sessionId)}>
         <PlayIcon />
       </Button>
     )
   }
   const search = { period: '30d' as const, compare: 'off' as const, f: [], metric: 'visitors' as const, include_imported: true }
   return (
-    <Button asChild aria-label="Play replay" size="icon-sm" variant="ghost">
+    <Button asChild aria-label={pagesSiteReplay.link.play} size="icon-sm" variant="ghost">
       {sessionId ? (
         <Link to="/app/$org/$site/replays/$id" params={{ org, site, id: sessionId }} search={search}>
           <PlayIcon />

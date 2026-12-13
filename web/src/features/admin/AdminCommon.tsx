@@ -89,5 +89,5 @@ export function LoadMore({ query }: { query: { hasNextPage?: boolean; isFetching
   return <Button type="button" variant="outline" className="self-start max-sm:min-h-11" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage?.()}>{query.isFetchingNextPage ? en.admin.loading : en.admin.loadMore}</Button>
 }
 
-export const tableClass = 'w-full min-w-[40rem] text-left text-sm'
+export const tableClass = 'w-full min-w-[40rem] text-start text-sm'
 export const cellClass = 'px-3 py-2 align-top'

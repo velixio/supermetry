@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminUser, useRevokeUserSessions, useSendPasswordReset, type AdminPasswordReset } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
@@ -27,7 +28,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
   const u = user.data
   const busy = revoke.isPending || reset.isPending
   const run = () => {
-    revoke.mutate(userId, { onSuccess: () => { setConfirm(null); setNotice('Sessions revoked.') } })
+    revoke.mutate(userId, { onSuccess: () => { setConfirm(null); setNotice(pagesAdmin.userDetail.sessionsRevoked) } })
   }
   const closeReset = () => {
     if (reset.isPending) return
@@ -39,7 +40,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
     const data = new FormData(event.currentTarget)
     reset.mutate(
       { id: userId, password: String(data.get('password') ?? ''), totpCode: String(data.get('totp_code') ?? '') || undefined },
-      { onSuccess: (r) => { setConfirm(null); setResult(r); setNotice(r.sent ? 'Password reset email sent.' : '') } },
+      { onSuccess: (r) => { setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
     )
   }
   return (
@@ -51,18 +52,18 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
         <div className="flex flex-col gap-4">
           <div className="text-sm">
             <p className="break-all text-muted-foreground">{u.email}</p>
-            <p>Last sign-in: {formatDate(u.last_login_at)}</p>
-            <p>Active sessions: {u.active_sessions}</p>
-            <p>Two-factor exempt: {u.two_factor_exempt ? 'yes' : 'no'}</p>
+            <p>{pagesAdmin.userDetail.lastSignIn(formatDate(u.last_login_at))}</p>
+            <p>{pagesAdmin.userDetail.activeSessions(u.active_sessions)}</p>
+            <p>{u.two_factor_exempt ? pagesAdmin.userDetail.twoFactorExemptYes : pagesAdmin.userDetail.twoFactorExemptNo}</p>
           </div>
           <section aria-labelledby="user-memberships" className="flex flex-col gap-1">
-            <h2 id="user-memberships" className="text-sm font-semibold">Memberships ({u.memberships.length})</h2>
+            <h2 id="user-memberships" className="text-sm font-semibold">{pagesAdmin.userDetail.memberships(u.memberships.length)}</h2>
             {u.memberships.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
             <ul className="text-sm">{u.memberships.map((m) => <li key={m.org_id}>{m.org_name} <span className="text-muted-foreground">{m.role}</span></li>)}</ul>
           </section>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>Revoke sessions</Button>
-            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>Send password reset</Button>
+            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>{pagesAdmin.userDetail.revokeSessions}</Button>
+            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
@@ -80,8 +81,8 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
       <AlertDialog open={confirm === 'revoke'} onOpenChange={(open) => { if (!open && !busy) setConfirm(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke all sessions?</AlertDialogTitle>
-            <AlertDialogDescription>The user is signed out everywhere and must sign in again.</AlertDialogDescription>
+            <AlertDialogTitle>{pagesAdmin.userDetail.revokeTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{pagesAdmin.userDetail.revokeBody}</AlertDialogDescription>
           </AlertDialogHeader>
           <ErrorLine error={revoke.error} />
           <AlertDialogFooter>
@@ -93,8 +94,8 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
       <Dialog open={confirm === 'reset'} onOpenChange={(open) => { if (!open) closeReset() }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Send a password reset?</DialogTitle>
-            <DialogDescription>A one-time link to set a new password is emailed, or shown here when no email is configured. Confirm it is you first.</DialogDescription>
+            <DialogTitle>{pagesAdmin.userDetail.resetTitle}</DialogTitle>
+            <DialogDescription>{pagesAdmin.userDetail.resetBody}</DialogDescription>
           </DialogHeader>
           <form className="flex flex-col gap-4" onSubmit={submitReset}>
             <FieldGroup>

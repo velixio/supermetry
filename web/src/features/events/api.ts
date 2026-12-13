@@ -6,6 +6,7 @@ import { serializeFilters, type Filter } from '@/lib/search'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { EventExploreList, PropertyKeyCount, PropertyValueCount, Suggestion } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -34,7 +35,7 @@ async function request<T>(path: string, orgId: number, query: Record<string, unk
     params: { header: { 'X-Supermetry-Org': String(orgId) }, query },
   })
   if (error || !response.ok) throw apiProblem(response, error)
-  if (data === undefined) throw new Error('The response was empty.')
+  if (data === undefined) throw new Error(dataErrors.common.emptyResponse)
   return data
 }
 

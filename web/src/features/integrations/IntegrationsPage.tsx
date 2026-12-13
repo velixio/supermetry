@@ -32,12 +32,12 @@ export function connectionState(connection?: IntegrationConnection): ConnectionS
   return connection.last_error ? 'error' : 'active'
 }
 
-const stateLabel: Record<ConnectionState, string> = {
+const stateLabels = (): Record<ConnectionState, string> => ({
   none: t.statusNone,
   active: t.statusActive,
   reauth: t.statusReauth,
   error: t.statusError,
-}
+})
 
 const stateClass: Record<ConnectionState, string> = {
   none: 'bg-muted text-muted-foreground',
@@ -133,7 +133,7 @@ function ProviderCard({
         <h3 className="font-semibold" id={headingId}>{entry.name}</h3>
         <span className={`inline-flex min-h-7 items-center rounded-sm bg-muted px-3 text-sm font-medium ${stateClass[state]}`}>
           <span className="sr-only">{t.statusLabel}: </span>
-          {stateLabel[state]}
+          {stateLabels()[state]}
         </span>
       </header>
 

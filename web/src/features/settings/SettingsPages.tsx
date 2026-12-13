@@ -1,3 +1,4 @@
+import { pagesSettingsSite } from "@/messages/pagesSettingsSite";
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import type { TrackingPolicy } from "@/features/sites/types";
@@ -132,12 +133,13 @@ type ShareConfig = {
   embed: { enabled: boolean; allowed_origins: string[]; confirm_wildcard: boolean };
 };
 type SavedSegment = { id: number; name: string };
-const shareSectionOptions: { value: ShareSection; label: string }[] = [
-  { value: "kpis", label: "KPIs" }, { value: "chart", label: "Chart" },
-  { value: "pages", label: "Pages" }, { value: "sources", label: "Sources" },
-  { value: "locations", label: "Locations" }, { value: "devices", label: "Devices" },
-  { value: "where", label: "Where" }, { value: "weekly_rhythm", label: "Weekly rhythm" },
-  { value: "goals", label: "Goals" },
+// Labels are in pagesSettingsSite.shares.sections, read when rendering.
+const shareSectionOptions: { value: ShareSection & keyof typeof pagesSettingsSite.shares.sections }[] = [
+  { value: "kpis" }, { value: "chart" },
+  { value: "pages" }, { value: "sources" },
+  { value: "locations" }, { value: "devices" },
+  { value: "where" }, { value: "weekly_rhythm" },
+  { value: "goals" },
 ];
 type Report = { id: number; cadence: string; last_sent_at?: string };
 type AuditEntry = {
@@ -243,7 +245,7 @@ export function SiteGeneralPage({
     save.mutate(body);
   }
   return (
-    <Page title="Project settings">
+    <Page title={pagesSettingsSite.general.title}>
       <Surface>
         {site.data ? (
           <>
@@ -259,7 +261,7 @@ export function SiteGeneralPage({
             <form className="flex max-w-2xl flex-col gap-3" onSubmit={submit}>
               <FieldGroup className="gap-3">
                 <Field>
-                  <FieldLabel htmlFor="site-name">Name</FieldLabel>
+                  <FieldLabel htmlFor="site-name">{pagesSettingsSite.general.name}</FieldLabel>
                   <Input
                     id="site-name"
                     name="name"
@@ -268,7 +270,7 @@ export function SiteGeneralPage({
                 </Field>
                 {site.data.slug !== undefined ? (
                   <Field>
-                    <LabelTip htmlFor="site-slug" tip="Used in this project's address. Lowercase letters, digits and single hyphens. Older links by project id keep working.">URL name</LabelTip>
+                    <LabelTip htmlFor="site-slug" tip={pagesSettingsSite.general.slugTip}>{pagesSettingsSite.general.slug}</LabelTip>
                     <Input
                       id="site-slug"
                       name="slug"
@@ -282,7 +284,7 @@ export function SiteGeneralPage({
                 ) : null}
                 {isApp ? null : <RevenueCurrencySettings site={site.data} role={role} />}
                 {isApp ? null : <Field>
-                  <LabelTip htmlFor="site-hosts" tip={<>Separate multiple hosts with commas.{config.data?.managed === true ? ` ${uiFlows.site.domainHintManaged}` : ""}</>}>Allowed hosts</LabelTip>
+                  <LabelTip htmlFor="site-hosts" tip={<>{pagesSettingsSite.general.hostsTip}{config.data?.managed === true ? ` ${uiFlows.site.domainHintManaged}` : ""}</>}>{pagesSettingsSite.general.hosts}</LabelTip>
                   <Input
                     id="site-hosts"
                     name="hosts"
@@ -324,7 +326,7 @@ export function SiteGeneralPage({
                 disabled={save.isPending}
                 type="submit"
               >
-                {save.isPending ? uiFlows.common.saving : "Save changes"}
+                {save.isPending ? uiFlows.common.saving : pagesSettingsSite.general.save}
               </Button>
             </form>
             <AlertDialog open={pendingLower !== null} onOpenChange={(open) => { if (!open) setPendingLower(null); }}>
@@ -355,7 +357,7 @@ export function SiteGeneralPage({
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Loading project settings…
+            {pagesSettingsSite.general.loading}
           </p>
         )}
       </Surface>
@@ -367,14 +369,14 @@ export function RevenueCurrencySettings({ site, role }: { site: Site; role: Role
   if (site.revenue_currency_state === "conflict") {
     return (
       <div role="alert" className="rounded-md bg-muted/50 p-3 text-sm">
-        <strong className="text-destructive">Revenue paused.</strong> Historical data mixes currencies. Other analytics are unaffected.
+        <strong className="text-destructive">{pagesSettingsSite.revenue.pausedTitle}</strong> {pagesSettingsSite.revenue.pausedBody}
       </div>
     );
   }
   if (site.revenue_currency_state === "configured") {
     return (
       <Field>
-        <LabelTip htmlFor="site-revenue-currency" tip="This currency is permanent for the project.">Revenue currency</LabelTip>
+        <LabelTip htmlFor="site-revenue-currency" tip={pagesSettingsSite.revenue.permanentTip}>{pagesSettingsSite.revenue.currency}</LabelTip>
         <Input id="site-revenue-currency" value={site.revenue_currency ?? ""} readOnly />
       </Field>
     );
@@ -382,7 +384,7 @@ export function RevenueCurrencySettings({ site, role }: { site: Site; role: Role
   const allowed = role === "owner" || role === "admin";
   return (
     <Field>
-      <LabelTip htmlFor="site-revenue-currency" tip={allowed ? "Three-letter code for all project revenue. Permanent once chosen." : "An owner or admin must choose the permanent project currency."}>Revenue currency</LabelTip>
+      <LabelTip htmlFor="site-revenue-currency" tip={allowed ? pagesSettingsSite.revenue.chooseTip : pagesSettingsSite.revenue.unauthorizedTip}>{pagesSettingsSite.revenue.currency}</LabelTip>
       <Input
         id="site-revenue-currency"
         name="revenue_currency"
@@ -426,12 +428,12 @@ export function InstallationPage({
     enabled: !isDemo,
   });
   return (
-    <Page title="Installation">
+    <Page title={pagesSettingsSite.installation.title}>
       <Surface>
         {isDemo ? (
           <Alert>
-            <AlertTitle>Demo project</AlertTitle>
-            <AlertDescription>Demo projects don't accept real traffic.</AlertDescription>
+            <AlertTitle>{pagesSettingsSite.installation.demoTitle}</AlertTitle>
+            <AlertDescription>{pagesSettingsSite.installation.demoBody}</AlertDescription>
           </Alert>
         ) : <InstallGuide
           publicId={publicId}
@@ -465,16 +467,16 @@ export function SiteLinksPage({
   site: string;
   kind: "goals" | "funnels";
 }) {
-  const label = kind === "goals" ? "Goals" : "Funnels";
+  const m = pagesSettingsSite.links;
   return (
-    <Page title={`${label} settings`}>
+    <Page title={kind === "goals" ? m.goalsTitle : m.funnelsTitle}>
       <Surface>
         <Button asChild className="self-start">
           <Link
             to={kind === "goals" ? "/app/$org/$site/goals" : "/app/$org/$site/funnels"}
             params={{ org, site }}
           >
-            {`Open ${kind}`}
+            {kind === "goals" ? m.openGoals : m.openFunnels}
             <ExternalLinkIcon data-icon="inline-end" />
           </Link>
         </Button>
@@ -561,8 +563,9 @@ export function SharesPage({
     .map((origin) => origin.trim())
     .filter(Boolean);
   const canCreate = sections.length > 0 && (!embedding || origins.length > 0 || confirmWildcard);
+  const m = pagesSettingsSite.shares;
   return (
-    <Page title="Shared dashboards">
+    <Page title={m.title}>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.75fr)]">
       <Surface>
         <form
@@ -599,83 +602,83 @@ export function SharesPage({
 						? [...current, section.value]
 						: current.filter((value) => value !== section.value))}
 					/>
-					{section.label}
+					{m.sections[section.value]}
 				  </label>
 				))}
 			  </div>
 			</FieldSet>
 			<div className="grid gap-4 sm:grid-cols-2">
 			  <Field>
-				<FieldLabel htmlFor="share-theme">Theme</FieldLabel>
+				<FieldLabel htmlFor="share-theme">{m.theme}</FieldLabel>
 				<Select value={theme} onValueChange={(value) => setTheme(value as ShareConfig["theme"])}>
 				  <SelectTrigger id="share-theme" className="max-sm:min-h-11"><SelectValue /></SelectTrigger>
 				  <SelectContent><SelectGroup>
-					<SelectItem value="system">System</SelectItem>
-					<SelectItem value="light">Light</SelectItem>
-					<SelectItem value="dark">Dark</SelectItem>
+					<SelectItem value="system">{m.themes.system}</SelectItem>
+					<SelectItem value="light">{m.themes.light}</SelectItem>
+					<SelectItem value="dark">{m.themes.dark}</SelectItem>
 				  </SelectGroup></SelectContent>
 				</Select>
 			  </Field>
 			  <Field>
-				<FieldLabel htmlFor="share-date-mode">Date range</FieldLabel>
+				<FieldLabel htmlFor="share-date-mode">{m.dateRange}</FieldLabel>
 				<Select value={dateMode} onValueChange={(value) => setDateMode(value as "rolling" | "fixed")}>
 				  <SelectTrigger id="share-date-mode" className="max-sm:min-h-11"><SelectValue /></SelectTrigger>
 				  <SelectContent><SelectGroup>
-					<SelectItem value="rolling">Rolling</SelectItem>
-					<SelectItem value="fixed">Fixed</SelectItem>
+					<SelectItem value="rolling">{m.dateModes.rolling}</SelectItem>
+					<SelectItem value="fixed">{m.dateModes.fixed}</SelectItem>
 				  </SelectGroup></SelectContent>
 				</Select>
 			  </Field>
 			</div>
 			{dateMode === "rolling" ? (
 			  <Field>
-				<FieldLabel htmlFor="share-days">Rolling days</FieldLabel>
+				<FieldLabel htmlFor="share-days">{m.rollingDays}</FieldLabel>
 				<Input id="share-days" className="max-sm:min-h-11" type="number" min={1} max={366} value={rollingDays} onChange={(event) => setRollingDays(Number(event.target.value))} />
 			  </Field>
 			) : (
 			  <div className="grid gap-4 sm:grid-cols-2">
-				<Field><FieldLabel htmlFor="share-from">From</FieldLabel><Input id="share-from" className="max-sm:min-h-11" type="date" required value={fixedFrom} onChange={(event) => setFixedFrom(event.target.value)} /></Field>
-				<Field><FieldLabel htmlFor="share-to">To</FieldLabel><Input id="share-to" className="max-sm:min-h-11" type="date" required value={fixedTo} onChange={(event) => setFixedTo(event.target.value)} /></Field>
+				<Field><FieldLabel htmlFor="share-from">{m.from}</FieldLabel><Input id="share-from" className="max-sm:min-h-11" type="date" required value={fixedFrom} onChange={(event) => setFixedFrom(event.target.value)} /></Field>
+				<Field><FieldLabel htmlFor="share-to">{m.to}</FieldLabel><Input id="share-to" className="max-sm:min-h-11" type="date" required value={fixedTo} onChange={(event) => setFixedTo(event.target.value)} /></Field>
 			  </div>
 			)}
 			<Field>
-			  <LabelTip htmlFor="share-max-days" tip="Wider ranges are rejected by the server.">Max range (days)</LabelTip>
+			  <LabelTip htmlFor="share-max-days" tip={m.maxDaysTip}>{m.maxDays}</LabelTip>
 			  <Input id="share-max-days" className="max-sm:min-h-11" type="number" min={1} max={366} value={maxDays} onChange={(event) => setMaxDays(Number(event.target.value))} />
 			</Field>
 			<Field>
-			  <LabelTip htmlFor="share-country" tip="Visitors cannot remove or replace this filter.">Locked country</LabelTip>
-			  <Input id="share-country" className="max-sm:min-h-11" maxLength={2} disabled={segmentId !== null} placeholder="e.g. IN" value={country} onChange={(event) => setCountry(event.target.value)} />
+			  <LabelTip htmlFor="share-country" tip={m.countryTip}>{m.country}</LabelTip>
+			  <Input id="share-country" className="max-sm:min-h-11" maxLength={2} disabled={segmentId !== null} placeholder={m.countryPlaceholder} value={country} onChange={(event) => setCountry(event.target.value)} />
 			</Field>
 			<Field>
-			  <LabelTip htmlFor="share-segment" tip="The segment is snapshotted when the link is created.">Saved segment</LabelTip>
+			  <LabelTip htmlFor="share-segment" tip={m.segmentTip}>{m.segment}</LabelTip>
 			  <Select value={segmentId === null ? "none" : String(segmentId)} onValueChange={(value) => { setSegmentId(value === "none" ? null : Number(value)); if (value !== "none") setCountry(""); }}>
 				<SelectTrigger id="share-segment" className="max-sm:min-h-11"><SelectValue /></SelectTrigger>
 				<SelectContent><SelectGroup>
-				  <SelectItem value="none">No saved segment</SelectItem>
+				  <SelectItem value="none">{m.noSegment}</SelectItem>
 				  {(Array.isArray(segments.data) ? segments.data : []).map((segment) => <SelectItem value={String(segment.id)} key={segment.id}>{segment.name}</SelectItem>)}
 				</SelectGroup></SelectContent>
 			  </Select>
 			</Field>
 			<Field className="rounded-md bg-muted/40 p-3">
 			  <div className="flex max-sm:min-h-11 items-center justify-between gap-4">
-				<FieldLabel htmlFor="share-embed">Allow embedding</FieldLabel>
-				<Switch id="share-embed" aria-label="Allow embedding" checked={embedding} onCheckedChange={setEmbedding} />
+				<FieldLabel htmlFor="share-embed">{m.allowEmbedding}</FieldLabel>
+				<Switch id="share-embed" aria-label={m.allowEmbedding} checked={embedding} onCheckedChange={setEmbedding} />
 			  </div>
 			  {embedding ? (
 				<div className="mt-3 flex flex-col gap-3">
-				  <FieldLabel htmlFor="share-origins">Allowed origins</FieldLabel>
+				  <FieldLabel htmlFor="share-origins">{m.allowedOrigins}</FieldLabel>
 				  <Textarea id="share-origins" placeholder="https://status.supermetry.com" value={allowedOrigins} onChange={(event) => setAllowedOrigins(event.target.value)} />
-				  <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmWildcard} onCheckedChange={(checked) => setConfirmWildcard(checked === true)} />Allow embedding on any origin</label>
-				  {origins.length === 0 && confirmWildcard ? <Alert><AlertTitle>Public embedding</AlertTitle><AlertDescription>{en.shares.wildcardWarning}</AlertDescription></Alert> : null}
+				  <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmWildcard} onCheckedChange={(checked) => setConfirmWildcard(checked === true)} />{m.anyOrigin}</label>
+				  {origins.length === 0 && confirmWildcard ? <Alert><AlertTitle>{m.publicEmbedding}</AlertTitle><AlertDescription>{en.shares.wildcardWarning}</AlertDescription></Alert> : null}
 				</div>
 			  ) : null}
 			</Field>
 			<Field>
-			  <LabelTip htmlFor="share-password" tip={en.auth.passwordPolicy}>Password (optional)</LabelTip>
+			  <LabelTip htmlFor="share-password" tip={en.auth.passwordPolicy}>{m.password}</LabelTip>
 			  <Input id="share-password" name="password" type="password" minLength={6} />
 			</Field>
 			<Field>
-			  <FieldLabel htmlFor="share-expiry">Expiry</FieldLabel>
+			  <FieldLabel htmlFor="share-expiry">{m.expiry}</FieldLabel>
 			  <Select
 			    value={expiresInDays === null ? "never" : String(expiresInDays)}
 			    onValueChange={(value) => setExpiresInDays(value === "never" ? null : Number(value))}
@@ -685,16 +688,16 @@ export function SharesPage({
 			    </SelectTrigger>
 			    <SelectContent>
 			      <SelectGroup>
-			        <SelectItem value="never">Never</SelectItem>
-			        <SelectItem value="7">7 days</SelectItem>
-			        <SelectItem value="30">30 days</SelectItem>
-			        <SelectItem value="90">90 days</SelectItem>
-			        <SelectItem value="365">365 days</SelectItem>
+			        <SelectItem value="never">{m.expiryOptions.never}</SelectItem>
+			        <SelectItem value="7">{m.expiryOptions["7"]}</SelectItem>
+			        <SelectItem value="30">{m.expiryOptions["30"]}</SelectItem>
+			        <SelectItem value="90">{m.expiryOptions["90"]}</SelectItem>
+			        <SelectItem value="365">{m.expiryOptions["365"]}</SelectItem>
 			      </SelectGroup>
 			    </SelectContent>
 			  </Select>
 			</Field>
-			<Button type="submit" disabled={create.isPending || !canCreate}>Create link</Button>
+			<Button type="submit" disabled={create.isPending || !canCreate}>{m.create}</Button>
 			<Message error={create.error} />
 		  </FieldGroup>
         </form>
@@ -705,14 +708,14 @@ export function SharesPage({
               variant="secondary"
               onClick={() => void copyText(createdLink)}
             >
-              Copy link
+              {m.copyLink}
             </Button>
             {embedding ? (
               <Button
                 variant="secondary"
                 onClick={() => void copyText(`<iframe src="${createdLink}" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0" title="Shared analytics dashboard"></iframe>`)}
               >
-                Copy embed code
+                {m.copyEmbed}
               </Button>
             ) : null}
           </div>
@@ -725,18 +728,18 @@ export function SharesPage({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm">
-                  Link {share.id}
-                  {share.password_protected ? " · Password protected" : ""}
+                  {m.link(share.id)}
+                  {share.password_protected ? ` · ${m.passwordProtected}` : ""}
                 </span>
-                {share.config ? <Badge variant="outline">{share.config.sections.length} sections · {share.config.theme}</Badge> : null}
+                {share.config ? <Badge variant="outline">{m.sectionsCount(share.config.sections.length)} · {share.config.theme}</Badge> : null}
                 {share.expires_at ? (
                   new Date(share.expires_at).getTime() <= Date.now() ? (
-                    <Badge variant="destructive">Expired</Badge>
+                    <Badge variant="destructive">{m.expired}</Badge>
                   ) : (
-                    <Badge variant="secondary">Expires {fmt.date(share.expires_at, Intl.DateTimeFormat().resolvedOptions().timeZone)}</Badge>
+                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</Badge>
                   )
                 ) : (
-                  <Badge variant="outline">Never expires</Badge>
+                  <Badge variant="outline">{m.neverExpires}</Badge>
                 )}
               </div>
               <div className="flex gap-2">
@@ -747,7 +750,7 @@ export function SharesPage({
                     disabled={extend.isPending}
                     onClick={() => extend.mutate(share.id)}
                   >
-                    Extend 90 days
+                    {m.extend}
                   </Button>
                 ) : null}
                 <Button
@@ -756,7 +759,7 @@ export function SharesPage({
                   disabled={Boolean(share.revoked_at) || revoke.isPending}
                   onClick={() => revoke.mutate(share.id)}
                 >
-                  Revoke
+                  {m.revoke}
                 </Button>
               </div>
             </li>
@@ -765,12 +768,12 @@ export function SharesPage({
       </Surface>
       <aside className="h-fit rounded-lg bg-muted/40 p-4 lg:sticky lg:top-17">
         <h2 className="text-sm font-medium">{en.shares.preview}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Read-only · {dateMode === "rolling" ? `Last ${rollingDays} days` : `${fixedFrom || "From"} to ${fixedTo || "To"}`}</p>
-        <div className="mt-4 flex flex-wrap gap-2"><Badge variant="secondary">{theme} theme</Badge>{country ? <Badge variant="secondary">Country: {country.toUpperCase()}</Badge> : null}{segmentId !== null ? <Badge variant="secondary">Saved segment</Badge> : null}{embedding ? <Badge variant="secondary">Embeddable</Badge> : null}</div>
+        <p className="mt-1 text-sm text-muted-foreground">{m.preview.readOnly} · {dateMode === "rolling" ? m.preview.lastDays(rollingDays) : m.preview.fixedRange(fixedFrom || m.from, fixedTo || m.to)}</p>
+        <div className="mt-4 flex flex-wrap gap-2"><Badge variant="secondary">{m.preview.themes[theme]}</Badge>{country ? <Badge variant="secondary">{m.preview.country(country.toUpperCase())}</Badge> : null}{segmentId !== null ? <Badge variant="secondary">{m.segment}</Badge> : null}{embedding ? <Badge variant="secondary">{m.preview.embeddable}</Badge> : null}</div>
         <ul className="mt-5 grid gap-2">
-          {shareSectionOptions.filter(({ value }) => sections.includes(value)).map(({ value, label }) => <li className="rounded-md bg-background px-3 py-2 text-sm" key={value}>{label}</li>)}
+          {shareSectionOptions.filter(({ value }) => sections.includes(value)).map(({ value }) => <li className="rounded-md bg-background px-3 py-2 text-sm" key={value}>{m.sections[value]}</li>)}
         </ul>
-        {sections.length === 0 ? <p className="mt-4 text-sm text-destructive">Select at least one section.</p> : null}
+        {sections.length === 0 ? <p className="mt-4 text-sm text-destructive">{m.preview.noSections}</p> : null}
       </aside>
       </div>
     </Page>
@@ -813,14 +816,14 @@ export function ReportsPage({
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
   });
   return (
-    <Page title="Email reports">
+    <Page title={pagesSettingsSite.reports.title}>
       <Surface>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => subscribe.mutate("weekly")}>
-            Subscribe weekly
+            {pagesSettingsSite.reports.subscribeWeekly}
           </Button>
           <Button variant="secondary" onClick={() => subscribe.mutate("monthly")}>
-            Subscribe monthly
+            {pagesSettingsSite.reports.subscribeMonthly}
           </Button>
         </div>
         <ul className="flex flex-col">
@@ -832,7 +835,7 @@ export function ReportsPage({
               <span className="text-sm capitalize">
                 {report.cadence}
                 {report.last_sent_at
-                  ? ` · Last sent ${fmt.date(report.last_sent_at, "UTC")}`
+                  ? ` · ${pagesSettingsSite.reports.lastSent(fmt.date(report.last_sent_at, "UTC"))}`
                   : ""}
               </span>
               <Button
@@ -840,7 +843,7 @@ export function ReportsPage({
                 variant="secondary"
                 onClick={() => remove.mutate(report.id)}
               >
-                Unsubscribe
+                {pagesSettingsSite.reports.unsubscribe}
               </Button>
             </li>
           ))}
@@ -872,30 +875,30 @@ export function AuditPage({ orgId }: { orgId: number }) {
         .includes(filter.toLowerCase()),
     ) ?? [];
   return (
-    <Page title="Audit log">
+    <Page title={pagesSettingsSite.audit.title}>
       <Surface>
         <Input
-          aria-label="Filter audit log"
-          placeholder="Filter actions"
+          aria-label={pagesSettingsSite.audit.filterLabel}
+          placeholder={pagesSettingsSite.audit.filterPlaceholder}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
         <div className="overflow-x-auto" tabIndex={0}>
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead>
               <tr>
-                <th className="py-2">When</th>
-                <th>Action</th>
-                <th>Target</th>
+                <th className="py-2">{pagesSettingsSite.audit.columns.when}</th>
+                <th>{pagesSettingsSite.audit.columns.action}</th>
+                <th>{pagesSettingsSite.audit.columns.target}</th>
               </tr>
             </thead>
             <tbody>
               {entries.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="py-3 pr-4">
+                  <td className="py-3 pe-4">
                     {fmt.date(entry.created_at, "UTC")}
                   </td>
-                  <td className="pr-4">{entry.action}</td>
+                  <td className="pe-4">{entry.action}</td>
                   <td>
                     {entry.target_type} {entry.target_id}
                   </td>
@@ -918,20 +921,20 @@ export function AccountProfilePage({
 }) {
   return (
     <Page
-      title="Profile"
+      title={pagesSettingsSite.accountProfile.title}
     >
       <Surface>
         <FieldGroup>
           <Field>
-            <FieldLabel>Name</FieldLabel>
+            <FieldLabel>{pagesSettingsSite.accountProfile.name}</FieldLabel>
             <Input value={name} readOnly />
           </Field>
           <Field>
-            <FieldLabel>Email</FieldLabel>
+            <FieldLabel>{pagesSettingsSite.accountProfile.email}</FieldLabel>
             <Input value={email} readOnly />
           </Field>
         </FieldGroup>
-        <FieldDescription>Read-only on this server version.</FieldDescription>
+        <FieldDescription>{pagesSettingsSite.accountProfile.readOnly}</FieldDescription>
       </Surface>
     </Page>
   );
@@ -957,21 +960,21 @@ export function AccountSecurityPage() {
   });
   return (
     <Page
-      title="Account security"
+      title={pagesSettingsSite.accountSecurity.title}
     >
       <Surface>
         <div className="flex items-center gap-3">
           <ShieldCheckIcon />
           <div>
-            <h2 className="font-medium">Authenticator app</h2>
-            <p className="text-sm text-muted-foreground">QR code is generated in this browser.</p>
+            <h2 className="font-medium">{pagesSettingsSite.accountSecurity.authenticator}</h2>
+            <p className="text-sm text-muted-foreground">{pagesSettingsSite.accountSecurity.qrNote}</p>
           </div>
         </div>
         {enrollment ? (
           <div className="flex flex-col gap-4">
             <TotpQr uri={enrollment.url} />
             <div>
-              <p className="text-sm font-medium">Recovery codes — shown once</p>
+              <p className="text-sm font-medium">{pagesSettingsSite.accountSecurity.recoveryCodes}</p>
               <ul className="grid grid-cols-2 gap-1 font-mono text-xs">
                 {enrollment.recovery_codes.map((code) => (
                   <li key={code}>{code}</li>
@@ -988,23 +991,23 @@ export function AccountSecurityPage() {
               }}
             >
               <Input
-                aria-label="Authentication code"
+                aria-label={pagesSettingsSite.accountSecurity.code}
                 name="code"
                 inputMode="numeric"
                 required
               />
-              <Button type="submit">Confirm</Button>
+              <Button type="submit">{pagesSettingsSite.accountSecurity.confirm}</Button>
             </form>
           </div>
         ) : (
           <Button className="self-start" onClick={() => enroll.mutate()}>
-            Set up authenticator
+            {pagesSettingsSite.accountSecurity.setUp}
           </Button>
         )}
       </Surface>
       <Surface>
-        <h2 className="font-medium">Password</h2>
-        <p className="text-sm text-muted-foreground">Not available on this server version.</p>
+        <h2 className="font-medium">{pagesSettingsSite.accountSecurity.password}</h2>
+        <p className="text-sm text-muted-foreground">{pagesSettingsSite.accountSecurity.passwordUnavailable}</p>
       </Surface>
     </Page>
   );

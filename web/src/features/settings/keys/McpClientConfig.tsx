@@ -1,3 +1,4 @@
+import { pagesSettings } from '@/messages/pagesSettings'
 import { useState } from 'react'
 
 import { SegmentedControl } from '@/components/SegmentedControl'
@@ -18,7 +19,7 @@ export function McpClientConfig({ apiKey }: { apiKey: string }) {
       <SegmentedControl aria-label={t.clientLabel} value={client} onValueChange={setClient} options={options} panelId="mcp-config-panel" />
       <div id="mcp-config-panel" role="tabpanel" className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground">{t.intro[client]}</p>
-        <CopyBlock value={mcpConfig(apiKey)} what={`${t.clients[client]} configuration`} />
+        <CopyBlock value={mcpConfig(apiKey)} what={pagesSettings.keys.clientConfiguration(t.clients[client])} />
       </div>
     </div>
   )

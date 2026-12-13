@@ -14,6 +14,7 @@ import { applyPreferredTheme } from '@/lib/theme'
 import { AuthScreen } from '@/features/auth/AuthScreen'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { authProblemMessage, createAuthConfigApi, postPrivate, type LoginResult, type SignupMode } from '@/features/auth/api'
+import { routePagesAuth } from '@/messages/routePagesAuth'
 
 export type SignupInput = {
   email: string
@@ -89,7 +90,7 @@ export function SignupPageContent({
         <p role="alert" className="text-sm text-destructive">{uiFlows.auth.signupConfigFailed}</p>
         {onRetryConfig ? <Button type="button" variant="outline" onClick={onRetryConfig}>{uiFlows.common.retry}</Button> : null}
         <p className="text-sm text-muted-foreground">
-          Already have an account? <Link to="/login">{en.auth.backToLogin}</Link>
+          {routePagesAuth.signup.haveAccount} <Link to="/login">{en.auth.backToLogin}</Link>
         </p>
       </AuthScreen>
     )
@@ -98,7 +99,7 @@ export function SignupPageContent({
   if (signup === undefined) {
     return (
       <AuthScreen title={en.auth.signupHeading} description={en.auth.signupDescription}>
-        <p role="status" className="text-sm text-muted-foreground">Loading signup settings…</p>
+        <p role="status" className="text-sm text-muted-foreground">{routePagesAuth.signup.loadingSettings}</p>
       </AuthScreen>
     )
   }
@@ -107,7 +108,7 @@ export function SignupPageContent({
     return (
       <AuthScreen title={en.auth.signupHeading} description={en.auth.inviteOnly}>
         <p className="text-sm text-muted-foreground">
-          Already have an account? <Link to="/login">{en.auth.backToLogin}</Link>
+          {routePagesAuth.signup.haveAccount} <Link to="/login">{en.auth.backToLogin}</Link>
         </p>
       </AuthScreen>
     )
@@ -166,7 +167,7 @@ export function SignupPageContent({
         </FieldGroup>
       </form>
       <p className="text-sm text-muted-foreground">
-        Already have an account? <Link to="/login">{en.auth.backToLogin}</Link>
+        {routePagesAuth.signup.haveAccount} <Link to="/login">{en.auth.backToLogin}</Link>
       </p>
     </AuthScreen>
   )

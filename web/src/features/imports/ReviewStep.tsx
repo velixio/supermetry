@@ -57,16 +57,16 @@ export function ReviewStep({ siteId, orgId, item, onUndone, onAnother }: Props) 
       {compare.data && rows.length === 0 ? <p className="text-sm">{t.noOverlap}</p> : null}
       {rows.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <caption className="sr-only">{t.heading}</caption>
             <thead className="text-muted-foreground">
               <tr>
-                <th scope="col" className="py-2 pr-4 font-medium">{t.month}</th>
-                <th scope="col" className="py-2 pr-4 text-right font-medium">{t.comparedDays}</th>
-                <th scope="col" className="py-2 pr-4 text-right font-medium">{t.importedVisitors}</th>
-                <th scope="col" className="py-2 pr-4 text-right font-medium">{t.collectedVisitors}</th>
-                <th scope="col" className="py-2 pr-4 text-right font-medium">{t.importedPageviews}</th>
-                <th scope="col" className="py-2 pr-4 text-right font-medium">{t.collectedPageviews}</th>
+                <th scope="col" className="py-2 pe-4 font-medium">{t.month}</th>
+                <th scope="col" className="py-2 pe-4 text-end font-medium">{t.comparedDays}</th>
+                <th scope="col" className="py-2 pe-4 text-end font-medium">{t.importedVisitors}</th>
+                <th scope="col" className="py-2 pe-4 text-end font-medium">{t.collectedVisitors}</th>
+                <th scope="col" className="py-2 pe-4 text-end font-medium">{t.importedPageviews}</th>
+                <th scope="col" className="py-2 pe-4 text-end font-medium">{t.collectedPageviews}</th>
                 <th scope="col" className="py-2 font-medium">{t.visitorsDiff}</th>
               </tr>
             </thead>
@@ -75,12 +75,12 @@ export function ReviewStep({ siteId, orgId, item, onUndone, onAnother }: Props) 
                 const tolerance = monthTolerance(row)
                 return (
                   <tr key={row.month} className="">
-                    <th scope="row" className="py-2 pr-4 font-medium tabular-nums">{row.month}</th>
-                    <td className="py-2 pr-4 text-right tabular-nums">{row.comparedDays}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(row.importedVisitors)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(row.nativeVisitors)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(row.importedPageviews)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(row.nativePageviews)}</td>
+                    <th scope="row" className="py-2 pe-4 font-medium tabular-nums">{row.month}</th>
+                    <td className="py-2 pe-4 text-end tabular-nums">{row.comparedDays}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(row.importedVisitors)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(row.nativeVisitors)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(row.importedPageviews)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(row.nativePageviews)}</td>
                     <td className="py-2">
                       <StatusChip variant={toleranceVariant[tolerance]}>
                         {t.tolerance[tolerance]}

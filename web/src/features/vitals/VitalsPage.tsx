@@ -29,6 +29,7 @@ import type { Filter } from '@/lib/search'
 import { useVitals, type VitalMetric, type VitalMetricName, type VitalsDimension, type VitalsResponse } from './api'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { pagesReportVitals } from '@/messages/pagesReportVitals'
 
 type VitalsPageProps = {
   siteId: number
@@ -38,20 +39,19 @@ type VitalsPageProps = {
   toolbar?: ReactNode
 }
 
-const metrics: Array<{ key: VitalMetricName; name: string; short: string }> = [
-  { key: 'lcp', name: 'Largest Contentful Paint', short: 'LCP' },
-  { key: 'cls', name: 'Cumulative Layout Shift', short: 'CLS' },
-  { key: 'inp', name: 'Interaction to Next Paint', short: 'INP' },
-  { key: 'fcp', name: 'First Contentful Paint', short: 'FCP' },
-  { key: 'ttfb', name: 'Time to First Byte', short: 'TTFB' },
+// Full names live in the catalogue under metrics, looked up by key when rendering.
+const metrics: Array<{ key: VitalMetricName; short: string }> = [
+  { key: 'lcp', short: 'LCP' },
+  { key: 'cls', short: 'CLS' },
+  { key: 'inp', short: 'INP' },
+  { key: 'fcp', short: 'FCP' },
+  { key: 'ttfb', short: 'TTFB' },
 ]
 
-const breakdownDimensions: Array<{ value: VitalsDimension; label: string }> = [
-  { value: 'page', label: 'Page' },
-  { value: 'device', label: 'Device' },
-  { value: 'country', label: 'Country' },
-  { value: 'browser', label: 'Browser' },
-]
+// Labels live in the catalogue under breakdown.dimensions.
+const breakdownDimensions: VitalsDimension[] = ['page', 'device', 'country', 'browser']
+
+type Rating = keyof typeof pagesReportVitals.ratings
 
 function thresholds(metric: VitalMetricName): [number, number] {
   if (metric === 'lcp') return [2500, 4000]
@@ -61,11 +61,11 @@ function thresholds(metric: VitalMetricName): [number, number] {
   return [800, 1800]
 }
 
-function rating(metric: VitalMetricName, value?: number): 'Good' | 'Needs improvement' | 'Poor' | 'No data' {
-  if (value === undefined) return 'No data'
+function rating(metric: VitalMetricName, value?: number): Rating {
+  if (value === undefined) return 'noData'
   const [good, poor] = thresholds(metric)
-  if (value <= good) return 'Good'
-  return value <= poor ? 'Needs improvement' : 'Poor'
+  if (value <= good) return 'good'
+  return value <= poor ? 'needsImprovement' : 'poor'
 }
 
 function formatP75(metric: VitalMetricName, value?: number): string {
@@ -81,7 +81,7 @@ function Distribution({ value }: { value: VitalMetric }) {
   const poor = Math.round(value.poor * 100)
   return (
     <div
-      aria-label={`${good}% good, ${needs}% needs improvement, ${poor}% poor`}
+      aria-label={pagesReportVitals.distribution(good, needs, poor)}
       className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
       role="img"
     >
@@ -98,12 +98,12 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
     <Card aria-label={name} role="region">
       <CardHeader>
         <CardTitle>{name}</CardTitle>
-        <CardDescription>{short} · p75 from {value.samples.toLocaleString()} samples</CardDescription>
+        <CardDescription>{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">
           <strong className="text-3xl font-semibold tabular-nums">{formatP75(metric, value.p75)}</strong>
-          <span className={cn('text-sm font-medium', state === 'Good' && 'text-success', state === 'Needs improvement' && 'text-warning', state === 'Poor' && 'text-destructive', state === 'No data' && 'text-muted-foreground')}>{state}</span>
+          <span className={cn('text-sm font-medium', state === 'good' && 'text-success', state === 'needsImprovement' && 'text-warning', state === 'poor' && 'text-destructive', state === 'noData' && 'text-muted-foreground')}>{pagesReportVitals.ratings[state]}</span>
         </div>
         <Distribution value={value} />
       </CardContent>
@@ -112,7 +112,7 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
 }
 
 function LoadingState() {
-  return <div className="flex flex-col gap-4" aria-label="Loading Web Vitals"><div className="grid gap-4 md:grid-cols-3">{metrics.map(({ key }) => <Skeleton className="h-40 rounded-lg" key={key} />)}</div><Skeleton className="h-80 rounded-lg" /></div>
+  return <div className="flex flex-col gap-4" aria-label={pagesReportVitals.loading}><div className="grid gap-4 md:grid-cols-3">{metrics.map(({ key }) => <Skeleton className="h-40 rounded-lg" key={key} />)}</div><Skeleton className="h-80 rounded-lg" /></div>
 }
 
 function BreakdownValue({ dimension, value }: { dimension: VitalsDimension; value: string }) {
@@ -134,17 +134,17 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
   const points = timeseries.map((point) => ({ date: point.date, ...point[metric] }))
 
   return (
-    <Card aria-label="Web Vitals trend" role="region">
+    <Card aria-label={pagesReportVitals.trend.label} role="region">
       <CardHeader className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-        <div><CardTitle>Daily trend <InfoTip label="About daily trend">p50, p75 and p95 per day in the project time zone, from retained raw samples.</InfoTip></CardTitle></div>
+        <div><CardTitle>{pagesReportVitals.trend.title} <InfoTip label={pagesReportVitals.trend.tipLabel}>{pagesReportVitals.trend.tip}</InfoTip></CardTitle></div>
         <Tabs className="w-full sm:w-auto" value={metric} onValueChange={(value) => setMetric(value as VitalMetricName)}>
-          <TabsList aria-label="Vitals trend metric" className="grid h-auto w-full grid-cols-3 sm:grid-cols-5 sm:w-auto">
+          <TabsList aria-label={pagesReportVitals.trend.metricTabs} className="grid h-auto w-full grid-cols-3 sm:grid-cols-5 sm:w-auto">
             {metrics.map((item) => <TabsTrigger key={item.key} value={item.key}>{item.short}</TabsTrigger>)}
           </TabsList>
         </Tabs>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="h-64 min-h-64 w-full" aria-label={`${definition.name} daily percentiles`} role="img">
+        <div className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
               <CartesianGrid vertical={false} />
@@ -154,7 +154,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
               <Tooltip
                 labelFormatter={(value) => formatDay(String(value))}
                 formatter={(value, name) => name === 'samples'
-                  ? [Number(value).toLocaleString(), 'Samples']
+                  ? [Number(value).toLocaleString(), pagesReportVitals.trend.samplesSeries]
                   : [formatP75(metric, Number(value)), String(name).toUpperCase()]}
               />
               <ReferenceLine yAxisId="value" y={good} stroke="var(--success)" strokeDasharray="4 4" />
@@ -167,11 +167,11 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
           </ResponsiveContainer>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="flex flex-wrap items-center gap-3"><span><i className="mr-1 inline-block h-0.5 w-3 bg-chart-3 align-middle" />p50</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-chart-1 align-middle" />p75</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-chart-4 align-middle" />p95</span><span><span className="font-medium text-chart-2">Good</span> ≤ {formatP75(metric, good)} · <span className="font-medium text-destructive">Poor</span> &gt; {formatP75(metric, poor)}</span></span>
-          <span>{points.reduce((sum, point) => sum + point.samples, 0).toLocaleString()} samples shown</span>
+          <span className="flex flex-wrap items-center gap-3"><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-3 align-middle" />p50</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-1 align-middle" />p75</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-4 align-middle" />p95</span><span><span className="font-medium text-chart-2">{pagesReportVitals.trend.good}</span> ≤ {formatP75(metric, good)} · <span className="font-medium text-destructive">{pagesReportVitals.trend.poor}</span> {'>'} {formatP75(metric, poor)}</span></span>
+          <span>{pagesReportVitals.trend.samplesShown(points.reduce((sum, point) => sum + point.samples, 0).toLocaleString())}</span>
         </div>
-        <ScreenReaderTable aria-label={`${definition.name} daily trend data`}>
-          <thead><tr><th>Date</th><th>p50</th><th>p75</th><th>p95</th><th>Samples</th></tr></thead>
+        <ScreenReaderTable aria-label={pagesReportVitals.trend.tableLabel(pagesReportVitals.metrics[definition.key])}>
+          <thead><tr><th>{pagesReportVitals.trend.date}</th><th>p50</th><th>p75</th><th>p95</th><th>{pagesReportVitals.trend.samples}</th></tr></thead>
           <tbody>{points.map((point) => <tr key={point.date}><th>{point.date}</th><td>{formatP75(metric, point.p50)}</td><td>{formatP75(metric, point.p75)}</td><td>{formatP75(metric, point.p95)}</td><td>{point.samples}</td></tr>)}</tbody>
         </ScreenReaderTable>
       </CardContent>
@@ -183,36 +183,36 @@ export function VitalsPage({ siteId, dateRange, filters, toolbar }: VitalsPagePr
   const [dimension, setDimension] = useState<VitalsDimension>('page')
   const result = useVitals({ siteId, dateRange, filters, dimension })
   const totalSamples = result.data ? metrics.reduce((sum, metric) => sum + result.data.overall[metric.key].samples, 0) : 0
-  const dimensionLabel = breakdownDimensions.find((item) => item.value === dimension)?.label ?? dimension
+  const dimensionLabel = pagesReportVitals.breakdown.dimensions[dimension]
 
   return (
     <PageContainer>
-      <PageHeader title="Web Vitals" description="Real-user loading, stability, and responsiveness at the 75th percentile." actions={toolbar} />
+      <PageHeader title={pagesReportVitals.title} description={pagesReportVitals.description} actions={toolbar} />
       {result.isPending ? <LoadingState /> : result.isError ? (
-        <Empty role="alert"><EmptyHeader><EmptyTitle>Web Vitals could not be loaded</EmptyTitle><EmptyDescription>{result.error.detail ?? 'Try again in a moment.'}</EmptyDescription></EmptyHeader></Empty>
+        <Empty role="alert"><EmptyHeader><EmptyTitle>{pagesReportVitals.loadFailed}</EmptyTitle><EmptyDescription>{result.error.detail ?? pagesReportVitals.tryAgain}</EmptyDescription></EmptyHeader></Empty>
       ) : totalSamples === 0 ? (
         <FeatureEmptyState kind="vitals" />
       ) : result.data ? (
         <>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-            {metrics.map((metric) => <MetricCard key={metric.key} metric={metric.key} name={metric.name} short={metric.short} value={result.data.overall[metric.key]} />)}
+            {metrics.map((metric) => <MetricCard key={metric.key} metric={metric.key} name={pagesReportVitals.metrics[metric.key]} short={metric.short} value={result.data.overall[metric.key]} />)}
           </div>
           <TrendChart timeseries={result.data.timeseries} />
-          <Card aria-label={`Web Vitals by ${dimension}`} role="region">
+          <Card aria-label={pagesReportVitals.breakdown.label[dimension]} role="region">
             <CardHeader className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-              <div><CardTitle>Breakdown</CardTitle><CardDescription>p75 and samples by {dimension}</CardDescription></div>
+              <div><CardTitle>{pagesReportVitals.breakdown.title}</CardTitle><CardDescription>{pagesReportVitals.breakdown.description[dimension]}</CardDescription></div>
               <Tabs className="w-full sm:w-auto" value={dimension} onValueChange={(value) => setDimension(value as VitalsDimension)}>
-                <TabsList aria-label="Vitals breakdown" className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-auto">
+                <TabsList aria-label={pagesReportVitals.breakdown.tabs} className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-auto">
                   {breakdownDimensions.map((item) => (
-                    <TabsTrigger key={item.value} value={item.value}>{item.label}</TabsTrigger>
+                    <TabsTrigger key={item} value={item}>{pagesReportVitals.breakdown.dimensions[item]}</TabsTrigger>
                   ))}
                 </TabsList>
               </Tabs>
             </CardHeader>
             <CardContent>
-              <Table aria-label={`Web Vitals by ${dimension}`}>
-                <TableHeader><TableRow><TableHead>{dimensionLabel}</TableHead>{metrics.map((metric) => <TableHead key={metric.key}>{metric.short} p75 <span className="sr-only">and samples</span></TableHead>)}</TableRow></TableHeader>
-                <TableBody>{result.data.breakdown.map((row) => <TableRow key={row.value}><TableCell className="max-w-72 truncate font-medium" title={row.value}><BreakdownValue dimension={dimension} value={row.value} /></TableCell>{metrics.map((metric) => <TableCell key={metric.key}><span className="tabular-nums">{formatP75(metric.key, row[metric.key].p75)}</span><span className="ml-2 text-xs text-muted-foreground">{row[metric.key].samples} samples</span></TableCell>)}</TableRow>)}</TableBody>
+              <Table aria-label={pagesReportVitals.breakdown.label[dimension]}>
+                <TableHeader><TableRow><TableHead>{dimensionLabel}</TableHead>{metrics.map((metric) => <TableHead key={metric.key}>{metric.short} p75 <span className="sr-only">{pagesReportVitals.breakdown.andSamples}</span></TableHead>)}</TableRow></TableHeader>
+                <TableBody>{result.data.breakdown.map((row) => <TableRow key={row.value}><TableCell className="max-w-72 truncate font-medium" title={row.value}><BreakdownValue dimension={dimension} value={row.value} /></TableCell>{metrics.map((metric) => <TableCell key={metric.key}><span className="tabular-nums">{formatP75(metric.key, row[metric.key].p75)}</span><span className="ms-2 text-xs text-muted-foreground">{pagesReportVitals.breakdown.samples(row[metric.key].samples)}</span></TableCell>)}</TableRow>)}</TableBody>
               </Table>
             </CardContent>
           </Card>

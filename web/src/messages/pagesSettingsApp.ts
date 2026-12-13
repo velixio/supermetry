@@ -1,0 +1,121 @@
+import { fmt, registerCatalogue } from '@/lib/i18n'
+
+// Strings of the app project settings page: report settings, ingest keys, user data erasure,
+// issue rules, issue webhooks and the link from a website project to an app project.
+// Read them when rendering, never at module scope.
+export const pagesSettingsApp = {
+  settings: {
+    tagAllowlist: 'Tag allowlist',
+    tagAllowlistHelp: 'Comma or line separated. Reports may only carry these tags.',
+    maxReportAge: 'Max report age (days)',
+    environments: 'Environments',
+    environmentsHelp: 'Comma or line separated, for example production, staging.',
+    inboundFilters: 'Inbound filters',
+    inboundFiltersHelp: 'Events matching an enabled filter are dropped before they are stored.',
+    filterExtensions: 'Browser extensions',
+    filterExtensionsHint: 'Errors raised by code from a browser extension.',
+    filterCrawlers: 'Crawlers',
+    filterCrawlersHint: 'Events sent by search engine and other bots.',
+    filterLocalhost: 'Localhost',
+    filterLocalhostHintDefaultOn: 'Events raised on a developer machine. Server default: on.',
+    filterLocalhostHintDefaultOff: 'Events raised on a developer machine. Server default: off.',
+    nativeCrashes: 'Native crashes',
+    electronSymbols: "Fetch Electron's public symbols",
+    electronSymbolsHint: 'Sends only Electron module names and ids to symbols.electronjs.org.',
+    logsAndMetrics: 'Logs and metrics',
+    logsAndMetricsHelp: 'Raw logs are dropped after the retention period. Over a daily quota, new records are rejected until the next UTC day; 0 means no limit.',
+    logRetention: 'Log retention (days)',
+    logQuota: 'Log records per day',
+    metricQuota: 'Metric points per day',
+    save: 'Save',
+  },
+  ingestKeys: {
+    title: 'Ingest keys',
+    created: fmt('Created {date}', (date: string) => ({ date })),
+    createdValidUntil: fmt('Created {created}, valid until {expires}', (created: string, expires: string) => ({ created, expires })),
+    rotateNote: 'The current key keeps working for 7 days.',
+    rotate: 'Rotate',
+    rotateKey: 'Rotate key',
+  },
+  erase: {
+    title: "Erase a user's data",
+    description: "Deletes the stored event bodies of this user's events and clears the user hash on their event rows. Aggregate counts stay, without any link to the user.",
+    userId: 'User id',
+    // One sentence around a code word: "The user id your SDK reports with <setUser>."
+    userIdHelp: { beforeCode: 'The user id your SDK reports with', afterCode: '.' },
+    submit: 'Erase data',
+    failed: 'Erasure failed. Run it again to retry.',
+    failedWith: fmt('Erasure failed: {error}. Run it again to retry.', (error: string) => ({ error })),
+    // The numbers are printed as they are, so these are functions and not plural templates.
+    running: fmt('Erasing in the background. {bodies, plural, one {# stored event body} other {# stored event bodies}} deleted and {events, plural, one {# event} other {# events}} anonymized so far.', (bodies: number, events: number) => ({ bodies, events })),
+    done: fmt('Erased {bodies, plural, one {# stored event body} other {# stored event bodies}} and anonymized {events, plural, one {# event} other {# events}}.', (bodies: number, events: number) => ({ bodies, events })),
+    confirmTitle: "Erase this user's data?",
+    confirmBody: "This permanently deletes the stored event bodies of this user's events. It cannot be undone.",
+    confirm: 'Erase',
+  },
+  rules: {
+    label: 'Issue rules',
+    matcher: 'Matcher',
+    tagKey: 'Tag key',
+    pattern: 'Pattern',
+    up: 'Up',
+    down: 'Down',
+    save: 'Save rules',
+    saveFailed: 'Could not save the rules',
+    saved: 'Saved',
+    ownership: {
+      title: 'Ownership',
+      // One paragraph around two glob characters: "… Values are globs: <*> any run, <?> one character."
+      description: {
+        beforeStar: 'Assign a new issue to a member when an in-app frame or a tag matches. The first matching rule wins; existing issues are never re-assigned. Values are globs:',
+        afterStar: 'any run,',
+        afterQuestionMark: 'one character.',
+      },
+      ruleLabel: fmt('Ownership rule {position}', (position: number) => ({ position })),
+      owner: 'Owner',
+      chooseOwner: 'Choose owner',
+      moveUp: 'Move ownership rule up',
+      moveDown: 'Move ownership rule down',
+      remove: 'Remove ownership rule',
+      add: 'Add ownership rule',
+    },
+    grouping: {
+      title: 'Grouping',
+      // One paragraph around a code word: "… Use <{{ default }}> in the fingerprint to keep …".
+      description: {
+        beforeCode: 'Force a fingerprint for matching events, so different stacks land in one issue. Use',
+        afterCode: 'in the fingerprint to keep the default grouping and append to it. Applies to new events only.',
+      },
+      ruleLabel: fmt('Grouping rule {position}', (position: number) => ({ position })),
+      fingerprint: 'Fingerprint',
+      moveUp: 'Move grouping rule up',
+      moveDown: 'Move grouping rule down',
+      remove: 'Remove grouping rule',
+      add: 'Add grouping rule',
+    },
+  },
+  webhooks: {
+    title: 'Issue webhooks',
+    description: 'Send issue events to notification channels you already set up. Webhook channels get a signed JSON body; email, chat and Telegram channels get one line of text.',
+    channels: 'Channels',
+    noChannels: 'No notification channels yet. Add one under Notifications.',
+    events: 'Events',
+    kinds: {
+      created: 'New issue',
+      resolved: 'Resolved',
+      regressed: 'Regressed',
+      assigned: 'Assigned',
+      escalated: 'Escalated',
+      github_linked: 'GitHub issue linked',
+    },
+    saved: 'Saved.',
+    save: 'Save webhooks',
+  },
+  appLink: {
+    label: 'Send diagnostic reports to app',
+    none: 'None',
+    description: 'Diagnostic reports this project receives are stored in the chosen app project as crash and error reports, not as custom events.',
+  },
+}
+
+registerCatalogue('pagesSettingsApp', pagesSettingsApp)

@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 import type { Filter } from '@/lib/search'
 
 import type { SessionDetail, SessionsResponse } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 
@@ -41,7 +42,7 @@ export function useSessions(
         signal,
       })
       if (error) throw error
-      if (!data) throw new Error('The sessions response was empty.')
+      if (!data) throw new Error(dataErrors.sessions.emptyList)
       return data
     },
   })
@@ -60,7 +61,7 @@ export function useSession(siteId: number, sessionId?: string) {
         signal,
       })
       if (error) throw error
-      if (!data) throw new Error('The session response was empty.')
+      if (!data) throw new Error(dataErrors.sessions.empty)
       return data
     },
   })

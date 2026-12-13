@@ -5,6 +5,7 @@ import { appSearchInput, parseAppSearch } from '@/features/apps/search'
 import { useSite } from '@/features/settings/routeContext'
 
 import { useMe } from './app.$org'
+import { routePages } from '@/messages/routePages'
 
 export const Route = createFileRoute('/app/$org/$site/users')({
   validateSearch: appSearchInput,
@@ -18,7 +19,7 @@ function UsersRoute() {
   const { site } = useSite(org, slug)
   const me = useMe()
   const role = me.data?.memberships.find((item) => item.org.slug === org)?.role
-  if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">This page is only for apps.</p>
+  if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
   return (
     <ActiveUsersPage
       siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} canEdit={role !== undefined && role !== 'viewer'}

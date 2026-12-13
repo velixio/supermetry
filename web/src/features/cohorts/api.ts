@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { Cohort, CohortDefinition, CohortEvaluation, PowerMetric, PowerUsers } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 
@@ -28,7 +29,7 @@ export function useCohorts(siteId: number, enabled = true) {
         params: { path: { site: siteId } },
         signal,
       })
-      if (error) throw failure(error, 'Could not load cohorts.', response)
+      if (error) throw failure(error, dataErrors.cohorts.load, response)
       return data?.data ?? []
     },
   })
@@ -47,8 +48,8 @@ export function useSaveCohort(siteId: number) {
             params: { path: { cohort: id } },
             body: { name, definition },
           })
-      if (result.error) throw failure(result.error as Problem, 'Could not save the cohort.', result.response)
-      if (!result.data) throw new Error('The cohort response was empty.')
+      if (result.error) throw failure(result.error as Problem, dataErrors.cohorts.save, result.response)
+      if (!result.data) throw new Error(dataErrors.cohorts.empty)
       return result.data as Cohort
     },
     onSuccess: async () => {
@@ -64,8 +65,8 @@ export function useDuplicateCohort(siteId: number) {
       const { data, error, response } = await api.POST('/api/private/cohorts/{cohort}/duplicate', {
         params: { path: { cohort: id } },
       })
-      if (error) throw failure(error as Problem, 'Could not duplicate the cohort.', response)
-      if (!data) throw new Error('The cohort response was empty.')
+      if (error) throw failure(error as Problem, dataErrors.cohorts.duplicate, response)
+      if (!data) throw new Error(dataErrors.cohorts.empty)
       return data as Cohort
     },
     onSuccess: async () => {
@@ -81,7 +82,7 @@ export function useDeleteCohort(siteId: number) {
       const { error, response } = await api.DELETE('/api/private/cohorts/{cohort}', {
         params: { path: { cohort: id } },
       })
-      if (error) throw failure(error as Problem, 'Could not delete the cohort.', response)
+      if (error) throw failure(error as Problem, dataErrors.cohorts.remove, response)
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: cohortKeys.site(siteId), exact: true })
@@ -103,7 +104,7 @@ export function useCohortEvaluation(siteId: number, subject: EvaluationSubject |
     gcTime: 60_000,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!subject) throw new Error('Nothing to evaluate.')
+      if (!subject) throw new Error(dataErrors.cohorts.nothingToEvaluate)
       const body = subject.kind === 'saved'
         ? { cohort_id: subject.id, sample_limit: sampleLimit }
         : { definition: subject.definition, sample_limit: sampleLimit }
@@ -112,8 +113,8 @@ export function useCohortEvaluation(siteId: number, subject: EvaluationSubject |
         body,
         signal,
       })
-      if (error) throw failure(error as Problem, 'Could not evaluate the cohort.', response)
-      if (!data) throw new Error('The evaluation response was empty.')
+      if (error) throw failure(error as Problem, dataErrors.cohorts.evaluate, response)
+      if (!data) throw new Error(dataErrors.cohorts.emptyEvaluation)
       return data
     },
   })
@@ -135,8 +136,8 @@ export function usePowerUsers(
         params: { path: { site: siteId }, query: { from: range.from, to: range.to, metric, min, limit: 25 } },
         signal,
       })
-      if (error) throw failure(error as Problem, 'Could not load power users.', response)
-      if (!data) throw new Error('The power users response was empty.')
+      if (error) throw failure(error as Problem, dataErrors.cohorts.powerUsers, response)
+      if (!data) throw new Error(dataErrors.cohorts.emptyPowerUsers)
       return data
     },
   })

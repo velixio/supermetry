@@ -2457,17 +2457,32 @@ func (e UpdateCurrentUserRequestPreferencesLandingPage) Valid() bool {
 
 // Defines values for UpdateCurrentUserRequestPreferencesLocale.
 const (
+	UpdateCurrentUserRequestPreferencesLocaleAr    UpdateCurrentUserRequestPreferencesLocale = "ar"
 	UpdateCurrentUserRequestPreferencesLocaleBn    UpdateCurrentUserRequestPreferencesLocale = "bn"
 	UpdateCurrentUserRequestPreferencesLocaleDe    UpdateCurrentUserRequestPreferencesLocale = "de"
 	UpdateCurrentUserRequestPreferencesLocaleEmpty UpdateCurrentUserRequestPreferencesLocale = ""
 	UpdateCurrentUserRequestPreferencesLocaleEn    UpdateCurrentUserRequestPreferencesLocale = "en"
 	UpdateCurrentUserRequestPreferencesLocaleEnXA  UpdateCurrentUserRequestPreferencesLocale = "en-XA"
 	UpdateCurrentUserRequestPreferencesLocaleEs    UpdateCurrentUserRequestPreferencesLocale = "es"
+	UpdateCurrentUserRequestPreferencesLocaleFr    UpdateCurrentUserRequestPreferencesLocale = "fr"
+	UpdateCurrentUserRequestPreferencesLocaleHi    UpdateCurrentUserRequestPreferencesLocale = "hi"
+	UpdateCurrentUserRequestPreferencesLocaleId    UpdateCurrentUserRequestPreferencesLocale = "id"
+	UpdateCurrentUserRequestPreferencesLocaleIt    UpdateCurrentUserRequestPreferencesLocale = "it"
+	UpdateCurrentUserRequestPreferencesLocaleJa    UpdateCurrentUserRequestPreferencesLocale = "ja"
+	UpdateCurrentUserRequestPreferencesLocaleKo    UpdateCurrentUserRequestPreferencesLocale = "ko"
+	UpdateCurrentUserRequestPreferencesLocaleNl    UpdateCurrentUserRequestPreferencesLocale = "nl"
+	UpdateCurrentUserRequestPreferencesLocalePl    UpdateCurrentUserRequestPreferencesLocale = "pl"
+	UpdateCurrentUserRequestPreferencesLocalePt    UpdateCurrentUserRequestPreferencesLocale = "pt"
+	UpdateCurrentUserRequestPreferencesLocaleRu    UpdateCurrentUserRequestPreferencesLocale = "ru"
+	UpdateCurrentUserRequestPreferencesLocaleTr    UpdateCurrentUserRequestPreferencesLocale = "tr"
+	UpdateCurrentUserRequestPreferencesLocaleZh    UpdateCurrentUserRequestPreferencesLocale = "zh"
 )
 
 // Valid indicates whether the value is a known member of the UpdateCurrentUserRequestPreferencesLocale enum.
 func (e UpdateCurrentUserRequestPreferencesLocale) Valid() bool {
 	switch e {
+	case UpdateCurrentUserRequestPreferencesLocaleAr:
+		return true
 	case UpdateCurrentUserRequestPreferencesLocaleBn:
 		return true
 	case UpdateCurrentUserRequestPreferencesLocaleDe:
@@ -2479,6 +2494,30 @@ func (e UpdateCurrentUserRequestPreferencesLocale) Valid() bool {
 	case UpdateCurrentUserRequestPreferencesLocaleEnXA:
 		return true
 	case UpdateCurrentUserRequestPreferencesLocaleEs:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleFr:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleHi:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleId:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleIt:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleJa:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleKo:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleNl:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocalePl:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocalePt:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleRu:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleTr:
+		return true
+	case UpdateCurrentUserRequestPreferencesLocaleZh:
 		return true
 	default:
 		return false
@@ -2550,17 +2589,32 @@ func (e UserPreferencesLandingPage) Valid() bool {
 
 // Defines values for UserPreferencesLocale.
 const (
+	UserPreferencesLocaleAr    UserPreferencesLocale = "ar"
 	UserPreferencesLocaleBn    UserPreferencesLocale = "bn"
 	UserPreferencesLocaleDe    UserPreferencesLocale = "de"
 	UserPreferencesLocaleEmpty UserPreferencesLocale = ""
 	UserPreferencesLocaleEn    UserPreferencesLocale = "en"
 	UserPreferencesLocaleEnXA  UserPreferencesLocale = "en-XA"
 	UserPreferencesLocaleEs    UserPreferencesLocale = "es"
+	UserPreferencesLocaleFr    UserPreferencesLocale = "fr"
+	UserPreferencesLocaleHi    UserPreferencesLocale = "hi"
+	UserPreferencesLocaleId    UserPreferencesLocale = "id"
+	UserPreferencesLocaleIt    UserPreferencesLocale = "it"
+	UserPreferencesLocaleJa    UserPreferencesLocale = "ja"
+	UserPreferencesLocaleKo    UserPreferencesLocale = "ko"
+	UserPreferencesLocaleNl    UserPreferencesLocale = "nl"
+	UserPreferencesLocalePl    UserPreferencesLocale = "pl"
+	UserPreferencesLocalePt    UserPreferencesLocale = "pt"
+	UserPreferencesLocaleRu    UserPreferencesLocale = "ru"
+	UserPreferencesLocaleTr    UserPreferencesLocale = "tr"
+	UserPreferencesLocaleZh    UserPreferencesLocale = "zh"
 )
 
 // Valid indicates whether the value is a known member of the UserPreferencesLocale enum.
 func (e UserPreferencesLocale) Valid() bool {
 	switch e {
+	case UserPreferencesLocaleAr:
+		return true
 	case UserPreferencesLocaleBn:
 		return true
 	case UserPreferencesLocaleDe:
@@ -2572,6 +2626,30 @@ func (e UserPreferencesLocale) Valid() bool {
 	case UserPreferencesLocaleEnXA:
 		return true
 	case UserPreferencesLocaleEs:
+		return true
+	case UserPreferencesLocaleFr:
+		return true
+	case UserPreferencesLocaleHi:
+		return true
+	case UserPreferencesLocaleId:
+		return true
+	case UserPreferencesLocaleIt:
+		return true
+	case UserPreferencesLocaleJa:
+		return true
+	case UserPreferencesLocaleKo:
+		return true
+	case UserPreferencesLocaleNl:
+		return true
+	case UserPreferencesLocalePl:
+		return true
+	case UserPreferencesLocalePt:
+		return true
+	case UserPreferencesLocaleRu:
+		return true
+	case UserPreferencesLocaleTr:
+		return true
+	case UserPreferencesLocaleZh:
 		return true
 	default:
 		return false
@@ -6695,7 +6773,7 @@ type UpdateCurrentUserRequest struct {
 		LandingPage *UpdateCurrentUserRequestPreferencesLandingPage `json:"landing_page,omitempty"`
 		LastSiteId  *int32                                          `json:"last_site_id,omitempty"`
 
-		// Locale Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+		// Locale Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
 		Locale           *UpdateCurrentUserRequestPreferencesLocale    `json:"locale,omitempty"`
 		SitesView        *UpdateCurrentUserRequestPreferencesSitesView `json:"sites_view,omitempty"`
 		SummaryCollapsed *bool                                         `json:"summary_collapsed,omitempty"`
@@ -6705,7 +6783,7 @@ type UpdateCurrentUserRequest struct {
 // UpdateCurrentUserRequestPreferencesLandingPage defines model for UpdateCurrentUserRequest.Preferences.LandingPage.
 type UpdateCurrentUserRequestPreferencesLandingPage string
 
-// UpdateCurrentUserRequestPreferencesLocale Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+// UpdateCurrentUserRequestPreferencesLocale Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
 type UpdateCurrentUserRequestPreferencesLocale string
 
 // UpdateCurrentUserRequestPreferencesSitesView defines model for UpdateCurrentUserRequest.Preferences.SitesView.
@@ -6745,7 +6823,7 @@ type UserPreferences struct {
 	LandingPage UserPreferencesLandingPage `json:"landing_page"`
 	LastSiteId  *int32                     `json:"last_site_id,omitempty"`
 
-	// Locale Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+	// Locale Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
 	Locale    *UserPreferencesLocale   `json:"locale,omitempty"`
 	SitesView UserPreferencesSitesView `json:"sites_view"`
 
@@ -6756,7 +6834,7 @@ type UserPreferences struct {
 // UserPreferencesLandingPage defines model for UserPreferences.LandingPage.
 type UserPreferencesLandingPage string
 
-// UserPreferencesLocale Interface language; empty follows the browser. Bengali uses Latin digits; en-XA is a pseudo-locale for layout testing.
+// UserPreferencesLocale Interface language; empty follows the browser. Bengali, Hindi and Arabic use Latin digits; pt is Brazilian Portuguese; en-XA is a pseudo-locale for layout testing.
 type UserPreferencesLocale string
 
 // UserPreferencesSitesView defines model for UserPreferences.SitesView.

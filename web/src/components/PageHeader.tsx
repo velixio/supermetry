@@ -5,6 +5,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 import { HeaderToolbar, useHeaderToolbar } from './HeaderToolbar'
+import { interpolate } from '@/lib/i18n'
+import { shell } from '@/messages/shell'
 
 /**
  * The single h1 of a page, with an optional description and actions, in one compact row:
@@ -85,7 +87,7 @@ function InlinePageHeader({ title, description, actions, className, titleId, inl
       {/* The title, with its description one hover, focus or tap away in an InfoTip (D104). */}
       <div className={cn('flex min-w-0 flex-1 items-center gap-x-2', inlineActions && 'max-sm:shrink-0')}>
         <h1 id={titleId} className="min-w-0 shrink-0 wrap-anywhere text-base leading-tight font-semibold tracking-tight">{title}</h1>
-        {typeof description === 'string' && description ? <TooltipProvider><InfoTip label={typeof title === 'string' ? `About ${title}` : undefined}>{description}</InfoTip></TooltipProvider> : null}
+        {typeof description === 'string' && description ? <TooltipProvider><InfoTip label={typeof title === 'string' ? interpolate(shell.infoTip.about, { title }) : undefined}>{description}</InfoTip></TooltipProvider> : null}
         {description && typeof description !== 'string' ? <div className="min-w-0 truncate text-sm text-muted-foreground max-md:hidden">{description}</div> : null}
       </div>
       {actions ? (

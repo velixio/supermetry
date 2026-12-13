@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { ProfileResponse, ProfilesResponse } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Method = 'GET' | 'POST' | 'DELETE'
 type ApiResult = { data?: unknown; error?: unknown; response: Response }
@@ -75,7 +76,7 @@ export function useProfile(profileId: number, orgId: number, siteId: number, cur
     enabled: siteId > 0 && orgId > 0,
     queryFn: async ({ signal }) => {
       const profile = await profilesRequest<ProfileResponse>('GET', `/api/private/profiles/${profileId}`, orgId, { cursor, limit: 50 }, signal)
-      if (profile.site_id !== siteId) throw new Error('This profile does not belong to the selected site.')
+      if (profile.site_id !== siteId) throw new Error(dataErrors.profiles.wrongSite)
       return profile
     },
   })

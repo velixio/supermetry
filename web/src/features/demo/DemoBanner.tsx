@@ -17,6 +17,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { deleteSite, getSite } from '@/features/sites/api'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { heartbeatDemo } from './api'
 
 type DemoSiteSummary = {
@@ -42,6 +43,7 @@ export function DemoBanner({
   org: { id: number; slug: string }
   site: DemoSiteSummary
 }) {
+  const t = pagesSiteSites.demo.banner
   useDemoHeartbeat(site.id)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -86,20 +88,22 @@ export function DemoBanner({
   const currentSite = current.data as DemoSiteSummary
   const failed = currentSite.demo_failed === true
   const ready = currentSite.demo_ready !== false
-  const title = failed ? 'Demo data could not be generated.' : ready ? "You're viewing demo data" : 'Generating demo data…'
+  const title = failed ? t.failedTitle : ready ? t.readyTitle : t.generatingTitle
   const description = failed
-    ? 'Remove this demo project and try creating it again.'
+    ? t.failedDescription
     : ready
-      ? 'Everything here is synthetic and safe to explore.'
-      : 'The dashboard will fill in as the project is prepared.'
-  const expiry = useDemoExpiry(currentSite.demo_expires_at)
-  const expiryShort = expiry?.replace('Demo expires in ', '')
+      ? t.readyDescription
+      : t.generatingDescription
+  const expiryShort = useDemoExpiry(currentSite.demo_expires_at)
+  const expiry = expiryShort ? t.expiresIn(expiryShort) : undefined
 
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
   // A compact chip in the app header: the page keeps its full height for data. The chip names the state
   // (and the remaining lifetime); the explanation and the remove action are one click away.
-  const chipLabel = failed ? 'Demo failed' : ready ? (expiryShort ? `Demo · ${expiryShort}` : 'Demo') : 'Generating demo…'
+  const chipLabel = failed ? t.chipFailed : ready ? (expiryShort ? t.chipReadyWithExpiry(expiryShort) : t.chipReady) : t.chipGenerating
+  // The plain ready chip adds nothing to the title, so the accessible name leaves it out.
+  const plainChip = !failed && ready && !expiryShort
 
   return (
     <>
@@ -109,7 +113,7 @@ export function DemoBanner({
             type="button"
             size="sm"
             variant="ghost"
-            aria-label={`${title} ${chipLabel === 'Demo' ? '' : `(${chipLabel})`}`.trim()}
+            aria-label={plainChip ? title : t.chipLabel(title, chipLabel)}
             className={cn(
               'gap-1.5 rounded-md px-2 text-sm font-normal',
               failed ? 'text-destructive hover:text-destructive' : 'text-muted-foreground hover:text-foreground',
@@ -128,27 +132,27 @@ export function DemoBanner({
           {expiry ? <p className="text-xs text-muted-foreground tabular-nums">{expiry}</p> : null}
           <div className="flex justify-end pt-1">
             <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-muted-foreground" onClick={() => { setOpen(false); setConfirming(true) }}>
-              Remove demo project
+              {t.removeProject}
             </Button>
           </div>
-          {remove.isError ? <p role="alert" className="text-destructive">The demo project could not be removed.</p> : null}
+          {remove.isError ? <p role="alert" className="text-destructive">{t.removeFailed}</p> : null}
         </PopoverContent>
       </Popover>
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove demo project?</DialogTitle>
-            <DialogDescription>This deletes the demo project and all of its synthetic data.</DialogDescription>
+            <DialogTitle>{t.confirmTitle}</DialogTitle>
+            <DialogDescription>{t.confirmDescription}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
+            <DialogClose asChild><Button type="button" variant="outline">{t.cancel}</Button></DialogClose>
             <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              {remove.isPending ? 'Removing…' : 'Remove demo'}
+              {remove.isPending ? t.removing : t.removeDemo}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {remove.isError && !open ? <span role="alert" className="sr-only">The demo project could not be removed.</span> : null}
+      {remove.isError && !open ? <span role="alert" className="sr-only">{t.removeFailed}</span> : null}
     </>
   )
 }
@@ -157,6 +161,7 @@ function isNotFound(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 404
 }
 
+/** The remaining lifetime of the demo, worded as a short duration such as "45m" or "2h 5m". */
 function useDemoExpiry(expiresAt?: string): string | undefined {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -166,8 +171,8 @@ function useDemoExpiry(expiresAt?: string): string | undefined {
   }, [expiresAt])
   if (!expiresAt) return undefined
   const remainingMinutes = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 60_000))
-  if (remainingMinutes < 60) return `Demo expires in ${remainingMinutes}m`
-  return `Demo expires in ${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m`
+  if (remainingMinutes < 60) return pagesSiteSites.demo.banner.remainingMinutes(remainingMinutes)
+  return pagesSiteSites.demo.banner.remainingHours(Math.floor(remainingMinutes / 60), remainingMinutes % 60)
 }
 
 function useDemoHeartbeat(siteId: number) {

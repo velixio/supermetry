@@ -1,3 +1,5 @@
+import { fmt, registerCatalogue } from '@/lib/i18n'
+
 export const obsLogs = {
   title: 'Logs',
   description: 'Search the logs your app sends over OpenTelemetry or Sentry.',
@@ -11,7 +13,7 @@ export const obsLogs = {
   loading: 'Loading logs…',
   loadMore: 'Load more',
   loadingMore: 'Loading…',
-  syntaxError: (position: number, message: string) => `Search problem at character ${position + 1}: ${message}`,
+  syntaxError: fmt('Search problem at character {position}: {message}', (position: number, message: string) => ({ position: position + 1, message })),
   time: 'Time',
   severity: 'Severity',
   service: 'Service',
@@ -27,3 +29,5 @@ export const obsLogs = {
   expand: 'Show details',
   collapse: 'Hide details',
 }
+
+registerCatalogue('obsLogs', obsLogs)

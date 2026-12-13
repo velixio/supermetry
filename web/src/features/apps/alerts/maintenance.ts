@@ -1,3 +1,5 @@
+import { activeLocale, activeLocaleCode } from '@/lib/i18n/intl'
+
 // Next occurrences of a weekly maintenance window, computed in its time zone
 // the way the server does: the wall-clock start on each matching local date.
 
@@ -39,5 +41,6 @@ export function nextOccurrences(weekdays: number[], startTime: string, durationM
 }
 
 export function formatInZone(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+  // English keeps the day-first form it has always shown; other languages use their own.
+  return new Intl.DateTimeFormat(activeLocaleCode() === 'en' || activeLocaleCode() === 'en-XA' ? 'en-GB' : activeLocale(), { timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
 }

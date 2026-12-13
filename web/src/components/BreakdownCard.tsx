@@ -145,11 +145,11 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
       ) : displayedMetrics.length > 1 ? (
         <div className="min-w-0 overflow-x-auto p-2">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
+            <thead className="text-start text-xs text-muted-foreground">
               <tr>
                 <th className="px-2 py-2 font-medium">{metricLabel(activeTab.dimension)}</th>
                 {displayedMetrics.map((metric) => (
-                  <th key={metric} className="px-3 py-2 text-right font-medium">{metricLabel(metric)}</th>
+                  <th key={metric} className="px-3 py-2 text-end font-medium">{metricLabel(metric)}</th>
                 ))}
               </tr>
             </thead>
@@ -178,7 +178,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                         <div className="relative flex min-w-0 items-center gap-1">
                           <button
                             aria-describedby={`${filterDescriptionId}-${index}`}
-                            className="h-8 min-w-0 flex-1 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-8 min-w-0 flex-1 rounded-md px-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             type="button"
                             onClick={() => onFilter({
                               dimension: activeTab.dimension,
@@ -188,7 +188,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                                 : [label],
                             })}
                           >
-                            <span className="block min-w-0 truncate font-medium" title={display}>{display}</span>
+                            <span className="block min-w-0 truncate font-medium" title={display}><bdi>{display}</bdi></span>
                           </button>
                           {rowActions(activeTab.dimension, label, placeCountry, accessible)}
                         </div>
@@ -196,7 +196,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                       )}
                     </td>
                     {displayedMetrics.map((metric) => (
-                      <td key={metric} className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                      <td key={metric} className="px-3 py-2 text-end tabular-nums text-muted-foreground">
                         {formatBreakdownMetric(metric, row)}
                       </td>
                     ))}
@@ -222,13 +222,13 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
               <li key={`${label}:${index}`} className="min-w-0">
                 {label === '' || !allowFilter || placeWithoutCountry ? (
                   <div className={`${topListRowClass} flex w-full min-w-0 items-center gap-1`}>
-                    <div className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 text-left text-foreground">
+                    <div className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 text-start text-foreground">
                       <TopListBar width={width} />
                       <span className="relative flex min-w-0 items-center gap-2 text-sm text-foreground">
                         {icon}
                         <RowLabel className="text-foreground" dimension={activeTab.dimension} value={label} display={display} />
                       </span>
-                      <span className="relative text-right text-sm tabular-nums">{fmt.number(value)}</span>
+                      <span className="relative text-end text-sm tabular-nums">{fmt.number(value)}</span>
                     </div>
                     {rowActions(activeTab.dimension, label, country, accessible, false)}
                   </div>
@@ -240,7 +240,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                   <div className={`${topListRowClass} flex min-w-0 items-center gap-1`}>
                     <button
                       aria-describedby={`${filterDescriptionId}-${index}`}
-                      className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       type="button"
                       onClick={() =>
                         onFilter({
@@ -255,9 +255,9 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                       <TopListBar width={width} />
                       <span className="relative flex min-w-0 items-center gap-2 text-sm">
                         {icon}
-                        <span className="min-w-0 truncate" title={display}>{display}</span>
+                        <span dir="auto" className="min-w-0 truncate" title={display}>{display}</span>
                       </span>
-                      <span className="relative text-right text-sm tabular-nums text-foreground">
+                      <span className="relative text-end text-sm tabular-nums text-foreground">
                         {fmt.number(value)}
                       </span>
                     </button>

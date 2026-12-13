@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { shell } from '@/messages/shell'
 
 type Source = 'dbip' | 'maxmind'
 
@@ -37,13 +38,13 @@ export function GeolocationCredit() {
         target="_blank"
         title={maxmindNotice}
       >
-        IP geolocation by MaxMind
+        {shell.geolocation.maxmind}
       </a>
     )
   }
   return (
     <a className="underline-offset-4 hover:text-foreground hover:underline" href="https://db-ip.com">
-      IP geolocation by DB-IP.com
+      {shell.geolocation.dbip}
     </a>
   )
 }

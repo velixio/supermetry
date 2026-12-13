@@ -9,46 +9,53 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { SiteSettings } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 function ReplayStatus({ settings }: { settings: SiteSettings }) {
+  const t = pagesSiteReplay.settings
+  const states = pagesSiteReplay.state
   return (
     <Field>
-      <FieldLabel>Effective recording</FieldLabel>
-      <Badge className="self-start" variant={settings.enabled ? 'default' : 'secondary'}>{settings.enabled ? 'On' : 'Off'}</Badge>
-      <FieldDescription>Project opt-in: {settings.configured_enabled ? 'on' : 'off'}. Instance permission: {settings.instance_enabled ? 'on' : 'off'}.</FieldDescription>
-      {settings.instance_enabled === false ? <FieldDescription>Instance replay is off. An instance administrator must enable replay and restart the server before a project can opt in.</FieldDescription> : null}
-      {settings.restrictions?.includes('project_replay_disabled') ? <FieldDescription>This project has not opted in to recording.</FieldDescription> : null}
-      {settings.instance_enabled === undefined ? <FieldDescription>Instance policy is unavailable. Reload settings before enabling replay.</FieldDescription> : null}
-      <FieldDescription>Recording requires both permissions and visitor consent rules. Identified tracking alone does not enable replay. Changes below take effect after saving.</FieldDescription>
+      <FieldLabel>{t.effectiveRecording}</FieldLabel>
+      <Badge className="self-start" variant={settings.enabled ? 'default' : 'secondary'}>{settings.enabled ? t.on : t.off}</Badge>
+      <FieldDescription>{t.permission(settings.configured_enabled ? states.on : states.off, settings.instance_enabled ? states.on : states.off)}</FieldDescription>
+      {settings.instance_enabled === false ? <FieldDescription>{t.instanceOff}</FieldDescription> : null}
+      {settings.restrictions?.includes('project_replay_disabled') ? <FieldDescription>{t.projectNotOptedIn}</FieldDescription> : null}
+      {settings.instance_enabled === undefined ? <FieldDescription>{t.policyUnavailable}</FieldDescription> : null}
+      <FieldDescription>{t.requirements}</FieldDescription>
     </Field>
   )
 }
 
 function ConstraintNote({ setting }: { setting: SiteSettings['sample_rate'] }) {
+  const t = pagesSiteReplay.settings
   return <>
-    {setting.configured !== undefined ? <FieldDescription>Configured: {setting.configured}. Effective: {setting.value}.</FieldDescription> : null}
+    {setting.configured !== undefined ? <FieldDescription>{t.configuredEffective(setting.configured, setting.value)}</FieldDescription> : null}
     {setting.maximum !== undefined && setting.restriction === 'org_retention_capped'
-      ? <FieldDescription>Organization maximum: {setting.maximum} days, set by your plan. This project can choose a lower value.</FieldDescription>
-      : setting.maximum !== undefined ? <FieldDescription>Instance maximum: {setting.maximum}. This project can choose a lower value.</FieldDescription> : null}
+      ? <FieldDescription>{t.organizationMaximum(setting.maximum)}</FieldDescription>
+      : setting.maximum !== undefined ? <FieldDescription>{t.instanceMaximum(setting.maximum)}</FieldDescription> : null}
   </>
 }
 
 function ToggleField({
   checked,
   disabled,
+  id,
   label,
   onCheckedChange,
 }: {
   checked: boolean
   disabled?: boolean
+  /** A fixed element id: the label is translated, so the id cannot be derived from it. */
+  id: string
   label: string
   onCheckedChange: (checked: boolean) => void
 }) {
   return (
     <Field data-disabled={disabled || undefined} orientation="horizontal">
-      <FieldLabel htmlFor={`replay-${label.toLowerCase().replaceAll(' ', '-')}`}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Switch
-        id={`replay-${label.toLowerCase().replaceAll(' ', '-')}`}
+        id={id}
         aria-label={label}
         checked={checked}
         disabled={disabled}
@@ -69,6 +76,8 @@ export function ReplaySettingsForm({
   editable?: boolean
   onSave: (settings: SiteSettings) => void
 }) {
+  const t = pagesSiteReplay.settings
+  const states = pagesSiteReplay.state
   const [draft, setDraft] = useState(settings)
   useEffect(() => setDraft(settings), [settings])
 
@@ -84,7 +93,7 @@ export function ReplaySettingsForm({
     <form onSubmit={submit}>
       <Card>
         <CardHeader>
-          <CardTitle>Session replay <InfoTip label="About session replay">Capture sampled browser sessions within instance privacy limits.</InfoTip></CardTitle>
+          <CardTitle>{t.title} <InfoTip label={t.tipLabel}>{t.tip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent>
           <FieldGroup>
@@ -92,21 +101,23 @@ export function ReplaySettingsForm({
             <ToggleField
               checked={draft.configured_enabled ?? false}
               disabled={!editable || saving || (settings.instance_enabled !== true && !draft.configured_enabled)}
-              label="Enable session replay for this project"
+              id="replay-enable-session-replay-for-this-project"
+              label={t.enable}
               onCheckedChange={(configured_enabled) => setDraft((current) => ({ ...current, configured_enabled }))}
             />
             <Field data-disabled={draft.mask.locked || !editable || undefined}>
               <ToggleField
                 checked={draft.mask.value}
                 disabled={draft.mask.locked || !editable}
-                label="Mask page content"
+                id="replay-mask-page-content"
+                label={t.mask}
                 onCheckedChange={(value) => setDraft((current) => ({ ...current, mask: { ...current.mask, value } }))}
               />
-              {settings.mask.configured !== undefined ? <FieldDescription>Configured masking: {settings.mask.configured ? 'on' : 'off'}. Effective masking: {settings.mask.value ? 'on' : 'off'}.</FieldDescription> : null}
-              {draft.mask.locked ? <FieldDescription>Masking is required by the instance.</FieldDescription> : null}
+              {settings.mask.configured !== undefined ? <FieldDescription>{t.maskingStatus(settings.mask.configured ? states.on : states.off, settings.mask.value ? states.on : states.off)}</FieldDescription> : null}
+              {draft.mask.locked ? <FieldDescription>{t.maskRequired}</FieldDescription> : null}
             </Field>
             <Field data-disabled={!editable || saving || undefined}>
-              <FieldLabel htmlFor="replay-sample-rate">Sample rate (%)</FieldLabel>
+              <FieldLabel htmlFor="replay-sample-rate">{t.sampleRate}</FieldLabel>
               <Input
                 id="replay-sample-rate"
                 type="number"
@@ -119,7 +130,7 @@ export function ReplaySettingsForm({
               <ConstraintNote setting={settings.sample_rate} />
             </Field>
             <Field data-disabled={!editable || saving || undefined}>
-              <FieldLabel htmlFor="replay-retention">Retention (days)</FieldLabel>
+              <FieldLabel htmlFor="replay-retention">{t.retention}</FieldLabel>
               <Input
                 id="replay-retention"
                 type="number"
@@ -132,7 +143,7 @@ export function ReplaySettingsForm({
               <ConstraintNote setting={settings.retention_days} />
             </Field>
             <Field data-disabled={!editable || saving || undefined}>
-              <FieldLabel htmlFor="replay-quota">Quota (bytes)</FieldLabel>
+              <FieldLabel htmlFor="replay-quota">{t.quota}</FieldLabel>
               <Input
                 id="replay-quota"
                 type="number"
@@ -145,15 +156,15 @@ export function ReplaySettingsForm({
               <ConstraintNote setting={settings.quota_bytes} />
             </Field>
             <FieldSet>
-              <FieldLegend>Recording triggers</FieldLegend>
-              <FieldDescription>Triggered capture is unavailable under the sampling ceiling; enabled sampled sessions are recorded in full. Stored trigger settings are preserved.</FieldDescription>
-              <ToggleField checked={draft.triggers.error} disabled label="JavaScript errors" onCheckedChange={(value) => updateTrigger('error', value)} />
-              <ToggleField checked={draft.triggers.rage_click} disabled label="Rage clicks" onCheckedChange={(value) => updateTrigger('rage_click', value)} />
-              <ToggleField checked={draft.triggers.url} disabled label="Matching URLs" onCheckedChange={(value) => updateTrigger('url', value)} />
-              <ToggleField checked={draft.triggers.manual} disabled label="Manual trigger" onCheckedChange={(value) => updateTrigger('manual', value)} />
+              <FieldLegend>{t.triggers}</FieldLegend>
+              <FieldDescription>{t.triggersHint}</FieldDescription>
+              <ToggleField checked={draft.triggers.error} disabled id="replay-javascript-errors" label={t.triggerError} onCheckedChange={(value) => updateTrigger('error', value)} />
+              <ToggleField checked={draft.triggers.rage_click} disabled id="replay-rage-clicks" label={t.triggerRageClick} onCheckedChange={(value) => updateTrigger('rage_click', value)} />
+              <ToggleField checked={draft.triggers.url} disabled id="replay-matching-urls" label={t.triggerUrl} onCheckedChange={(value) => updateTrigger('url', value)} />
+              <ToggleField checked={draft.triggers.manual} disabled id="replay-manual-trigger" label={t.triggerManual} onCheckedChange={(value) => updateTrigger('manual', value)} />
             </FieldSet>
             <Field>
-              <FieldLabel htmlFor="replay-url-patterns">URL patterns</FieldLabel>
+              <FieldLabel htmlFor="replay-url-patterns">{t.urlPatterns}</FieldLabel>
               <Textarea
                 id="replay-url-patterns"
                 disabled
@@ -166,7 +177,7 @@ export function ReplaySettingsForm({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="replay-consent">Consent</FieldLabel>
+              <FieldLabel htmlFor="replay-consent">{t.consent}</FieldLabel>
               <select
                 id="replay-consent"
                 className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
@@ -174,12 +185,12 @@ export function ReplaySettingsForm({
                 value={draft.consent}
                 onChange={(event) => setDraft((current) => ({ ...current, consent: event.target.value as SiteSettings['consent'] }))}
               >
-                <option value="auto">Automatic</option>
-                <option value="always">Always require consent</option>
-                <option value="never">Never record</option>
+                <option value="auto">{t.consentAuto}</option>
+                <option value="always">{t.consentAlways}</option>
+                <option value="never">{t.consentNever}</option>
               </select>
             </Field>
-            {editable ? <Button disabled={saving} type="submit">{saving ? 'Saving…' : 'Save replay settings'}</Button> : null}
+            {editable ? <Button disabled={saving} type="submit">{saving ? t.saving : t.save}</Button> : null}
           </FieldGroup>
         </CardContent>
       </Card>

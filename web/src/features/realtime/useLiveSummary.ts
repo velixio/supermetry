@@ -14,6 +14,7 @@ class LiveSummaryError extends Error {
 }
 
 import { liveSummaryKey } from './liveSummaryKey'
+import { dataErrors } from '@/messages/dataErrors'
 
 export { liveSummaryKey }
 
@@ -37,7 +38,7 @@ export function useLiveSummary(siteId: number) {
         throw new LiveSummaryError(status, result.error.detail ?? result.error.title)
       }
       if (!result.data) {
-        throw new LiveSummaryError(status, 'The realtime summary response was empty.')
+        throw new LiveSummaryError(status, dataErrors.realtime.emptySummary)
       }
       return result.data
     },

@@ -5,6 +5,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
+import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
 
 import { AppFilters } from '../AppFilters'
 import { formatDay } from '../format'
@@ -29,8 +30,8 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const active = useActiveUsers(siteId, search, timezone)
-  const header = <PageHeader title="Sessions & users" description="Daily, weekly and monthly active installs, engagement and feature adoption." actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
-  if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">Loading users…</p></PageContainer>
+  const header = <PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.activeUsers.loading}</p></PageContainer>
   if (active.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{active.error.message}</p></PageContainer>
   const data = active.data
   const last = data.series.at(-1)
@@ -39,27 +40,27 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   return (
     <PageContainer>
       {header}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-5" aria-label="Active installs">
-        <Tile label="DAU (latest day)">{fmt.number(last?.dau ?? 0)}</Tile>
-        <Tile label="WAU">{fmt.number(last?.wau ?? 0)}</Tile>
-        <Tile label="MAU">{fmt.number(last?.mau ?? 0)}</Tile>
-        <Tile label="Stickiness">{formatStickiness(data.stickiness)}</Tile>
-        <Tile label="New installs">{fmt.number(newInstalls)}</Tile>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5" aria-label={t.activeUsers.activeInstalls}>
+        <Tile label={t.activeUsers.dauLatest}>{fmt.number(last?.dau ?? 0)}</Tile>
+        <Tile label={t.activeUsers.wau}>{fmt.number(last?.wau ?? 0)}</Tile>
+        <Tile label={t.activeUsers.mau}>{fmt.number(last?.mau ?? 0)}</Tile>
+        <Tile label={t.activeUsers.stickiness}>{formatStickiness(data.stickiness)}</Tile>
+        <Tile label={t.activeUsers.newInstalls}>{fmt.number(newInstalls)}</Tile>
       </div>
       <Card>
-        <CardHeader><CardTitle>Active installs <InfoTip label="About active installs">Distinct installs per day, over the last 7 days and over the last 30 days.</InfoTip></CardTitle></CardHeader>
+        <CardHeader><CardTitle>{t.activeUsers.activeInstalls} <InfoTip label={t.activeUsers.aboutActiveInstalls}>{t.activeUsers.activeInstallsTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
-          {chart.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">No activity in this period.</p> : (
-            <div className="h-64" role="img" aria-label="Daily, weekly and monthly active installs">
+          {chart.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.activeUsers.empty}</p> : (
+            <div className="h-64" role="img" aria-label={t.activeUsers.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <Tooltip />
-                  <Line dataKey="dau" name="DAU" stroke="var(--chart-1)" dot={false} />
-                  <Line dataKey="wau" name="WAU" stroke="var(--chart-2)" dot={false} />
-                  <Line dataKey="mau" name="MAU" stroke="var(--chart-3)" dot={false} />
+                  <Line dataKey="dau" name={t.activeUsers.dau} stroke="var(--chart-1)" dot={false} />
+                  <Line dataKey="wau" name={t.activeUsers.wau} stroke="var(--chart-2)" dot={false} />
+                  <Line dataKey="mau" name={t.activeUsers.mau} stroke="var(--chart-3)" dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>

@@ -20,6 +20,7 @@ import type { Me, Site } from '@/lib/me'
 import { DeletedSitesSection } from '@/features/lifecycle/DeletedSitesSection'
 import { InstallStatusView } from '@/features/sites/InstallStatus'
 import { queryClient } from '@/lib/queryClient'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 export type SiteAction = 'edit' | 'installation' | 'delete'
 type SiteWithInstallStatus = Site & {
@@ -48,6 +49,7 @@ export function SitesPage({
   sites: SiteWithInstallStatus[]
   onDelete: (siteId: number) => Promise<void>
 }) {
+  const t = pagesSiteSites.list
   const [pendingDelete, setPendingDelete] = useState<Site>()
   const [deleting, setDeleting] = useState(false)
   const actions = siteActions(role)
@@ -63,9 +65,9 @@ export function SitesPage({
     return (
       <PageContainer>
         <PageHeader
-          title="No projects yet"
-          description="Add a project when you are ready to start collecting analytics."
-          actions={role === 'owner' || role === 'admin' ? <Button asChild><Link to="/app/$org/sites/new" params={{ org }}>Add your first project</Link></Button> : undefined}
+          title={t.emptyTitle}
+          description={t.emptyDescription}
+          actions={role === 'owner' || role === 'admin' ? <Button asChild><Link to="/app/$org/sites/new" params={{ org }}>{t.addFirstProject}</Link></Button> : undefined}
         />
         {deletedSites}
       </PageContainer>
@@ -75,9 +77,9 @@ export function SitesPage({
   return (
     <PageContainer>
       <PageHeader
-        title="Projects"
-        description="Manage the projects you can access in this organization."
-        actions={role === 'owner' || role === 'admin' ? <Button asChild><Link to="/app/$org/sites/new" params={{ org }}>Add project</Link></Button> : undefined}
+        title={t.title}
+        description={t.description}
+        actions={role === 'owner' || role === 'admin' ? <Button asChild><Link to="/app/$org/sites/new" params={{ org }}>{t.addProject}</Link></Button> : undefined}
       />
       <ul className="flex flex-col overflow-hidden rounded-lg bg-card">
         {sites.map((site) => {
@@ -93,11 +95,11 @@ export function SitesPage({
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {actions.includes('edit') ? <Button size="sm" variant="outline" asChild><Link to="/app/$org/$site/settings/general" params={{ org, site: slug }}>Edit</Link></Button> : null}
-                {actions.includes('installation') ? <Button size="sm" variant="outline" asChild><Link to="/app/$org/$site/settings/installation" params={{ org, site: slug }}>Installation</Link></Button> : null}
+                {actions.includes('edit') ? <Button size="sm" variant="outline" asChild><Link to="/app/$org/$site/settings/general" params={{ org, site: slug }}>{t.edit}</Link></Button> : null}
+                {actions.includes('installation') ? <Button size="sm" variant="outline" asChild><Link to="/app/$org/$site/settings/installation" params={{ org, site: slug }}>{t.installation}</Link></Button> : null}
                 {actions.includes('delete') ? (
-                  <Button size="sm" variant="outline" aria-label={`Delete ${site.name}`} onClick={() => setPendingDelete(site)}>
-                    <Trash2Icon data-icon="inline-start" />Delete
+                  <Button size="sm" variant="outline" aria-label={t.deleteLabel(site.name)} onClick={() => setPendingDelete(site)}>
+                    <Trash2Icon data-icon="inline-start" />{t.delete}
                   </Button>
                 ) : null}
               </div>
@@ -109,15 +111,15 @@ export function SitesPage({
       <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => !open && setPendingDelete(undefined)}>
         <DialogContent role="alertdialog">
           <DialogHeader>
-            <DialogTitle>Delete {pendingDelete?.name}?</DialogTitle>
+            <DialogTitle>{t.deleteTitle(pendingDelete?.name ?? '')}</DialogTitle>
             <DialogDescription>
               {pendingDelete?.is_demo
-                ? 'The demo project and its data are deleted now.'
-                : 'The project stops collecting data now. You can restore it for 7 days; after that its data is permanently deleted.'}
+                ? t.deleteDemoDescription
+                : t.deleteDescription}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+            <DialogClose asChild><Button variant="outline">{t.cancel}</Button></DialogClose>
             <Button
               variant="destructive"
               disabled={deleting}
@@ -132,7 +134,7 @@ export function SitesPage({
                 }
               }}
             >
-              Delete project
+              {t.deleteProject}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,3 +1,4 @@
+import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -27,7 +28,7 @@ export function AppLinkSetting({ orgId, siteId }: { orgId: number; siteId: numbe
 
   return (
     <Field>
-      <FieldLabel htmlFor="app-link">Send diagnostic reports to app</FieldLabel>
+      <FieldLabel htmlFor="app-link">{pagesSettingsApp.appLink.label}</FieldLabel>
       <select
         id="app-link"
         className={nativeSelectClass}
@@ -35,13 +36,13 @@ export function AppLinkSetting({ orgId, siteId }: { orgId: number; siteId: numbe
         disabled={save.isPending}
         onChange={(event) => save.mutate(event.target.value === '' ? null : Number(event.target.value))}
       >
-        <option value="">None</option>
+        <option value="">{pagesSettingsApp.appLink.none}</option>
         {apps.map((app) => (
           <option key={app.id} value={app.id}>{app.name}</option>
         ))}
       </select>
       <FieldDescription>
-        Diagnostic reports this project receives are stored in the chosen app project as crash and error reports, not as custom events.
+        {pagesSettingsApp.appLink.description}
       </FieldDescription>
       {save.error ? <FieldError>{save.error.message}</FieldError> : null}
     </Field>

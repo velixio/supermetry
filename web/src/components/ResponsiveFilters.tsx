@@ -13,7 +13,7 @@ import { en } from '@/messages/en'
  */
 export function ResponsiveFilters({ children, className, lead, trailing }: { children: ReactNode; className?: string; lead?: ReactNode; trailing?: ReactNode }) {
   const mobile = useIsMobile()
-  const end = trailing ? <div className="ml-auto flex shrink-0 items-center gap-1" data-testid="filters-trailing">{trailing}</div> : null
+  const end = trailing ? <div className="ms-auto flex shrink-0 items-center gap-1" data-testid="filters-trailing">{trailing}</div> : null
   if (!mobile) return <div className={cn('flex flex-wrap items-center justify-end gap-2', className)}>{lead}{children}{end}</div>
 
   return (

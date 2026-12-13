@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { parseSitesOverviewSearch } from '@/features/sites/overviewSearch'
 import { canCreateSites } from '@/components/Sidebar'
 import { useMe } from './app.$org'
+import { routePages } from '@/messages/routePages'
 
 export const Route = createFileRoute('/app/$org/sites/')({ validateSearch: parseSitesOverviewSearch, component: SitesRoute })
 
@@ -18,7 +19,7 @@ function SitesRoute() {
   if (!membership) return null
 
   return (
-    <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-muted" aria-label="Loading projects" role="status" />}><SitesOverview
+    <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-muted" aria-label={routePages.loadingProjects} role="status" />}><SitesOverview
       canAdd={canCreateSites(membership.role)}
       orgs={[{ ...membership.org, canCreate: canCreateSites(membership.role) }]}
       org={org}

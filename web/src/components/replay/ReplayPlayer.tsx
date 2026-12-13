@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ReplayData } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { rehydrateCSS } from './css-rehydrate'
 import { fitReplayViewport, type ReplaySize } from './replay-fit'
@@ -133,7 +134,7 @@ export function ReplayPlayer({
       })
       .catch((error: unknown) => {
         if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) {
-          setState({ loading: false, truncated: false, error: error instanceof Error ? error.message : 'Could not load replay.' })
+          setState({ loading: false, truncated: false, error: error instanceof Error ? error.message : pagesSiteReplay.player.loadFailed })
         }
       })
     return () => {
@@ -146,9 +147,9 @@ export function ReplayPlayer({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-4">
-      {state.loading ? <Skeleton aria-label="Loading replay" className="h-96 w-full" /> : null}
-      {state.error ? <Card role="alert"><CardHeader><CardTitle>Replay unavailable</CardTitle></CardHeader><CardContent>{state.error}</CardContent></Card> : null}
-      {state.truncated ? <Card role="status"><CardHeader><CardTitle>Recording truncated</CardTitle></CardHeader><CardContent>The replay ends at the last complete event.</CardContent></Card> : null}
+      {state.loading ? <Skeleton aria-label={pagesSiteReplay.player.loading} className="h-96 w-full" /> : null}
+      {state.error ? <Card role="alert"><CardHeader><CardTitle>{pagesSiteReplay.player.unavailable}</CardTitle></CardHeader><CardContent>{state.error}</CardContent></Card> : null}
+      {state.truncated ? <Card role="status"><CardHeader><CardTitle>{pagesSiteReplay.player.truncatedTitle}</CardTitle></CardHeader><CardContent>{pagesSiteReplay.player.truncated}</CardContent></Card> : null}
       <div
         ref={target}
         data-testid="replay-stage"
@@ -162,7 +163,7 @@ export function ReplayPlayer({
 function labelPlayButton(target: HTMLElement, state: 'playing' | 'paused') {
   const button = target.querySelector<HTMLButtonElement>('.rr-controller__btns button:first-child')
   if (!button) return
-  const label = state === 'playing' ? 'Pause replay' : 'Play replay'
+  const label = state === 'playing' ? pagesSiteReplay.player.pause : pagesSiteReplay.player.play
   button.setAttribute('aria-label', label)
   button.title = label
   button.dataset.replayPlay = state

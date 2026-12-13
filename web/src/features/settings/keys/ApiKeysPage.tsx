@@ -1,3 +1,4 @@
+import { pagesSettings } from '@/messages/pagesSettings'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRoundIcon, MoreHorizontalIcon } from 'lucide-react'
@@ -63,8 +64,8 @@ function LastUsed({ apiKey }: { apiKey: ApiKeyItem }) {
   const t = uiSettings.keys
   if (!apiKey.last_used_at) return <span className="text-muted-foreground">{t.neverUsed}</span>
   const parts = [fmt.date(apiKey.last_used_at, 'UTC')]
-  if (apiKey.last_used_client) parts.push(`${t.lastUsedTooltip.client}: ${t.clients[apiKey.last_used_client]}`)
-  if (apiKey.last_used_country) parts.push(`${t.lastUsedTooltip.country}: ${apiKey.last_used_country}`)
+  if (apiKey.last_used_client) parts.push(pagesSettings.keys.lastUsedClient(t.clients[apiKey.last_used_client]))
+  if (apiKey.last_used_country) parts.push(pagesSettings.keys.lastUsedCountry(apiKey.last_used_country))
   const detail = parts.join(' · ')
   return (
     <Tooltip>

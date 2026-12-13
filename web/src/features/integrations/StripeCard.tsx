@@ -27,12 +27,12 @@ export function stripeState(status?: StripeIntegration): StripeState {
   return status.last_error ? 'error' : 'active'
 }
 
-const stateLabel: Record<StripeState, string> = {
+const stateLabels = (): Record<StripeState, string> => ({
   off: s.statusOff,
   pending: s.statusPending,
   active: s.statusActive,
   error: s.statusError,
-}
+})
 
 const stateClass: Record<StripeState, string> = {
   off: 'bg-muted text-muted-foreground',
@@ -204,7 +204,7 @@ export function StripeCard({ siteId, orgId, canManage }: { siteId: number; orgId
         {status ? (
           <span className={`inline-flex min-h-7 items-center rounded-sm bg-muted px-3 text-sm font-medium ${stateClass[state]}`}>
             <span className="sr-only">{t.statusLabel}: </span>
-            {stateLabel[state]}
+            {stateLabels()[state]}
           </span>
         ) : null}
       </header>
@@ -236,7 +236,7 @@ export function StripeCard({ siteId, orgId, canManage }: { siteId: number; orgId
           <StatusDetails status={status} />
 
           {canManage ? (
-            <ol className="flex list-decimal flex-col gap-4 pl-5 text-sm">
+            <ol className="flex list-decimal flex-col gap-4 ps-5 text-sm">
               <li className="flex flex-col gap-2">
                 <span>{s.step1}</span>
                 {status.webhook_url ? <WebhookURL url={status.webhook_url} /> : null}

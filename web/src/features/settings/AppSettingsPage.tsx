@@ -1,3 +1,5 @@
+import { uiFlows } from '@/messages/uiFlows'
+import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 
@@ -131,128 +133,126 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
     save.mutate()
   }
 
+  const m = pagesSettingsApp
   return (
     <div className="flex flex-col gap-6">
       <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="app-tags">Tag allowlist</FieldLabel>
+            <FieldLabel htmlFor="app-tags">{m.settings.tagAllowlist}</FieldLabel>
             <Textarea id="app-tags" value={tags} onChange={(event) => setTags(event.target.value)} />
-            <FieldDescription>Comma or line separated. Reports may only carry these tags.</FieldDescription>
+            <FieldDescription>{m.settings.tagAllowlistHelp}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="app-age">Max report age (days)</FieldLabel>
+            <FieldLabel htmlFor="app-age">{m.settings.maxReportAge}</FieldLabel>
             <Input id="app-age" type="number" min={1} max={30} value={age} onChange={(event) => setAge(event.target.value)} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="app-environments">Environments</FieldLabel>
+            <FieldLabel htmlFor="app-environments">{m.settings.environments}</FieldLabel>
             <Textarea id="app-environments" value={environments} onChange={(event) => setEnvironments(event.target.value)} />
-            <FieldDescription>Comma or line separated, for example production, staging.</FieldDescription>
+            <FieldDescription>{m.settings.environmentsHelp}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel>Inbound filters</FieldLabel>
-            <FieldDescription>Events matching an enabled filter are dropped before they are stored.</FieldDescription>
-            <FilterSwitch id="filter-extensions" label="Browser extensions" checked={extensions} onChange={setExtensions}
-              hint="Errors raised by code from a browser extension." />
-            <FilterSwitch id="filter-crawlers" label="Crawlers" checked={crawlers} onChange={setCrawlers}
-              hint="Events sent by search engine and other bots." />
-            <FilterSwitch id="filter-localhost" label="Localhost" checked={localhost}
+            <FieldLabel>{m.settings.inboundFilters}</FieldLabel>
+            <FieldDescription>{m.settings.inboundFiltersHelp}</FieldDescription>
+            <FilterSwitch id="filter-extensions" label={m.settings.filterExtensions} checked={extensions} onChange={setExtensions}
+              hint={m.settings.filterExtensionsHint} />
+            <FilterSwitch id="filter-crawlers" label={m.settings.filterCrawlers} checked={crawlers} onChange={setCrawlers}
+              hint={m.settings.filterCrawlersHint} />
+            <FilterSwitch id="filter-localhost" label={m.settings.filterLocalhost} checked={localhost}
               onChange={(value) => { setLocalhost(value); setLocalhostTouched(true) }}
-              hint={`Events raised on a developer machine. Server default: ${settings.data?.filter_localhost_default ? 'on' : 'off'}.`} />
+              hint={settings.data?.filter_localhost_default ? m.settings.filterLocalhostHintDefaultOn : m.settings.filterLocalhostHintDefaultOff} />
           </Field>
           <Field>
-            <FieldLabel>Native crashes</FieldLabel>
-            <FilterSwitch id="electron-symbols" label="Fetch Electron's public symbols" checked={electronSymbols} onChange={setElectronSymbols}
-              hint="Sends only Electron module names and ids to symbols.electronjs.org." />
+            <FieldLabel>{m.settings.nativeCrashes}</FieldLabel>
+            <FilterSwitch id="electron-symbols" label={m.settings.electronSymbols} checked={electronSymbols} onChange={setElectronSymbols}
+              hint={m.settings.electronSymbolsHint} />
           </Field>
           {canErase ? (
             <Field>
-              <FieldLabel>Logs and metrics</FieldLabel>
-              <FieldDescription>Raw logs are dropped after the retention period. Over a daily quota, new records are rejected until the next UTC day; 0 means no limit.</FieldDescription>
-              <FieldLabel htmlFor="app-log-days">Log retention (days)</FieldLabel>
+              <FieldLabel>{m.settings.logsAndMetrics}</FieldLabel>
+              <FieldDescription>{m.settings.logsAndMetricsHelp}</FieldDescription>
+              <FieldLabel htmlFor="app-log-days">{m.settings.logRetention}</FieldLabel>
               <Input id="app-log-days" type="number" min={1} max={30} value={logDays} onChange={(event) => setLogDays(event.target.value)} />
-              <FieldLabel htmlFor="app-log-quota">Log records per day</FieldLabel>
+              <FieldLabel htmlFor="app-log-quota">{m.settings.logQuota}</FieldLabel>
               <Input id="app-log-quota" type="number" min={0} value={logQuota} onChange={(event) => setLogQuota(event.target.value)} />
-              <FieldLabel htmlFor="app-metric-quota">Metric points per day</FieldLabel>
+              <FieldLabel htmlFor="app-metric-quota">{m.settings.metricQuota}</FieldLabel>
               <Input id="app-metric-quota" type="number" min={0} value={metricQuota} onChange={(event) => setMetricQuota(event.target.value)} />
             </Field>
           ) : null}
           {save.error ? <FieldError>{save.error.message}</FieldError> : null}
         </FieldGroup>
-        <div><Button type="submit" disabled={save.isPending}>Save</Button></div>
+        <div><Button type="submit" disabled={save.isPending}>{m.settings.save}</Button></div>
       </form>
 
       <IssueWebhooks orgId={orgId} siteId={siteId} canEdit={role === 'owner' || role === 'admin' || role === 'editor'} />
 
-      <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label="Ingest keys">
-        <h3 className="text-sm font-medium">Ingest keys</h3>
+      <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.ingestKeys.title}>
+        <h3 className="text-sm font-medium">{m.ingestKeys.title}</h3>
         <ul className="text-sm">
           {(keys.data?.keys ?? []).map((key) => (
             <li key={key.prefix} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <code>{`smk_${key.prefix}…`}</code>
               <span className="text-muted-foreground">
-                Created {date(key.created_at)}{key.expires_at ? `, valid until ${date(key.expires_at)}` : ''}
+                {key.expires_at ? m.ingestKeys.createdValidUntil(date(key.created_at), date(key.expires_at)) : m.ingestKeys.created(date(key.created_at))}
               </span>
             </li>
           ))}
         </ul>
         {confirming ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm">The current key keeps working for 7 days.</p>
-            <Button type="button" disabled={rotate.isPending} onClick={() => rotate.mutate()}>Rotate</Button>
-            <Button type="button" variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
+            <p className="text-sm">{m.ingestKeys.rotateNote}</p>
+            <Button type="button" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{m.ingestKeys.rotate}</Button>
+            <Button type="button" variant="outline" onClick={() => setConfirming(false)}>{uiFlows.common.cancel}</Button>
           </div>
         ) : (
-          <div><Button type="button" variant="outline" onClick={() => setConfirming(true)}>Rotate key</Button></div>
+          <div><Button type="button" variant="outline" onClick={() => setConfirming(true)}>{m.ingestKeys.rotateKey}</Button></div>
         )}
         {rotate.error ? <p role="alert" className="text-sm text-destructive">{rotate.error.message}</p> : null}
       </section>
       {canErase ? (
-        <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label="Erase a user's data">
-          <h3 className="text-sm font-medium">Erase a user&apos;s data</h3>
+        <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.erase.title}>
+          <h3 className="text-sm font-medium">{m.erase.title}</h3>
           <p className="text-sm text-muted-foreground">
-            Deletes the stored event bodies of this user&apos;s events and clears the user hash on their event rows.
-            Aggregate counts stay, without any link to the user.
+            {m.erase.description}
           </p>
           <Field>
-            <FieldLabel htmlFor="erase-user-id">User id</FieldLabel>
+            <FieldLabel htmlFor="erase-user-id">{m.erase.userId}</FieldLabel>
             <Input id="erase-user-id" value={eraseId} maxLength={512} autoComplete="off"
               onChange={(event) => { setEraseId(event.target.value); erase.reset(); setErasureId(null) }} />
-            <FieldDescription>The user id your SDK reports with <code>setUser</code>.</FieldDescription>
+            <FieldDescription>{m.erase.userIdHelp.beforeCode} <code>setUser</code>{m.erase.userIdHelp.afterCode}</FieldDescription>
           </Field>
           <div>
             <Button type="button" variant="destructive" disabled={!eraseId.trim() || working} onClick={() => setErasing(true)}>
-              Erase data
+              {m.erase.submit}
             </Button>
           </div>
           {erase.error ? <p role="alert" className="text-sm text-destructive">{erase.error.message}</p> : null}
           {erasure.error ? <p role="alert" className="text-sm text-destructive">{erasure.error.message}</p> : null}
           {progress?.status === 'failed' ? (
-            <p role="alert" className="text-sm text-destructive">Erasure failed{progress.last_error ? `: ${progress.last_error}` : ''}. Run it again to retry.</p>
+            <p role="alert" className="text-sm text-destructive">{progress.last_error ? m.erase.failedWith(progress.last_error) : m.erase.failed}</p>
           ) : null}
           {progress && (progress.status === 'pending' || progress.status === 'running') ? (
             <p role="status" className="text-sm">
-              Erasing in the background. {progress.bodies_deleted} stored event {progress.bodies_deleted === 1 ? 'body' : 'bodies'} deleted
-              and {progress.events_anonymized} {progress.events_anonymized === 1 ? 'event' : 'events'} anonymized so far.
+              {m.erase.running(progress.bodies_deleted, progress.events_anonymized)}
             </p>
           ) : null}
           {progress?.status === 'done' ? (
             <p role="status" className="text-sm">
-              Erased {progress.bodies_deleted} stored event {progress.bodies_deleted === 1 ? 'body' : 'bodies'} and
-              anonymized {progress.events_anonymized} {progress.events_anonymized === 1 ? 'event' : 'events'}.
+              {m.erase.done(progress.bodies_deleted, progress.events_anonymized)}
             </p>
           ) : null}
           <AlertDialog open={erasing} onOpenChange={setErasing}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Erase this user&apos;s data?</AlertDialogTitle>
+                <AlertDialogTitle>{m.erase.confirmTitle}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This permanently deletes the stored event bodies of this user&apos;s events. It cannot be undone.
+                  {m.erase.confirmBody}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={() => erase.mutate()}>Erase</AlertDialogAction>
+                <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={() => erase.mutate()}>{m.erase.confirm}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

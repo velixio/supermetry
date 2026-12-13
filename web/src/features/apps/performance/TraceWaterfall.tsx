@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TraceLogs } from '@/features/obs/logs/TraceLogs'
+import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 import { obsLogs as logsText } from '@/messages/obsLogs'
 
 import { formatMs } from '../format'
@@ -32,8 +33,8 @@ export function TraceWaterfall({ org, site, trace }: { org: string; site: string
   for (const error of trace.errors) if (error.span_id) errorsBySpan.set(error.span_id, (errorsBySpan.get(error.span_id) ?? 0) + 1)
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {trace.truncated ? <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm">Showing the first 10,000 spans.</p> : null}
-      <ol className="flex min-w-0 flex-col rounded-lg bg-card" aria-label="Spans">
+      {trace.truncated ? <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm">{t.trace.truncated}</p> : null}
+      <ol className="flex min-w-0 flex-col rounded-lg bg-card" aria-label={t.trace.spans}>
         {trace.spans.map((span) => {
           const failed = spanFailed(span) || errorsBySpan.has(span.span_id)
           const { left, width } = barGeometry(span, total)
@@ -44,26 +45,26 @@ export function TraceWaterfall({ org, site, trace }: { org: string; site: string
                 <div className="flex min-w-0 items-center gap-2">
                   {span.op ? <span className="shrink-0 text-xs text-muted-foreground">{span.op}</span> : null}
                   <span className="truncate font-medium" title={span.description || label}>{label}</span>
-                  {failed ? <Badge variant="destructive">error</Badge> : null}
+                  {failed ? <Badge variant="destructive">{t.trace.error}</Badge> : null}
                 </div>
                 {span.description && span.description !== label ? <p className="truncate font-mono text-xs text-muted-foreground" title={span.description}>{span.description}</p> : null}
               </div>
-              <div className="relative h-5 rounded bg-muted" role="img" aria-label={`${label}: starts at ${formatMs(span.start_offset_ms)}, lasts ${formatMs(span.duration_ms)}`}>
+              <div className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
                 <div
                   data-testid="span-bar"
                   data-left={left.toFixed(1)}
                   className={`absolute top-0 h-full rounded ${failed ? 'bg-destructive' : span.is_segment ? 'bg-chart-1' : 'bg-chart-2'}`}
                   style={{ left: `${left}%`, width: `${width}%` }}
                 />
-                <span className="absolute inset-y-0 right-1 flex items-center text-xs tabular-nums text-foreground">{formatMs(span.duration_ms)}</span>
+                <span className="absolute inset-y-0 inset-e-1 flex items-center text-xs tabular-nums text-foreground">{formatMs(span.duration_ms)}</span>
               </div>
             </li>
           )
         })}
       </ol>
       {trace.errors.length > 0 ? (
-        <section aria-label="Errors in this trace" className="flex flex-col gap-2">
-          <h2 className="text-base font-semibold">Errors in this trace</h2>
+        <section aria-label={t.trace.errors} className="flex flex-col gap-2">
+          <h2 className="text-base font-semibold">{t.trace.errors}</h2>
           <ul className="flex flex-col gap-1 text-sm">
             {trace.errors.map((error) => (
               <li key={error.event_id} className="flex flex-wrap items-baseline gap-2">
@@ -83,13 +84,13 @@ export function TraceWaterfall({ org, site, trace }: { org: string; site: string
 /** The trace page: loads one trace and shows its waterfall. */
 export function TraceView({ org, site, siteId, traceId, timezone = 'UTC' }: { org: string; site: string; siteId: number; traceId: string; timezone?: string }) {
   const trace = useTrace(siteId, traceId)
-  const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/performance" params={{ org, site }}>Back to performance</Link>
+  const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/performance" params={{ org, site }}>{t.common.backToPerformance}</Link>
   return (
     <PageContainer>
-      <PageHeader title="Trace" description={trace.data ? <span><span className="font-mono">{trace.data.trace_id}</span> · {formatMs(trace.data.duration_ms)} · {trace.data.spans.length} spans</span> : <span className="font-mono">{traceId}</span>} />
+      <PageHeader title={t.trace.title} description={trace.data ? <span><span className="font-mono">{trace.data.trace_id}</span> · {formatMs(trace.data.duration_ms)} · {t.trace.spanCount(trace.data.spans.length)}</span> : <span className="font-mono">{traceId}</span>} />
       {back}
-      {trace.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading trace…</p> : null}
-      {trace.isError ? <p role="alert" className="text-sm text-destructive">Trace not found. Raw spans are kept for 14 days at most: {trace.error.message}</p> : null}
+      {trace.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.trace.loading}</p> : null}
+      {trace.isError ? <p role="alert" className="text-sm text-destructive">{t.trace.notFound(trace.error.message)}</p> : null}
       {trace.data ? (
         <Tabs defaultValue="spans">
           <TabsList>

@@ -12,7 +12,7 @@ import { PixelPlaces } from './PixelPlaces'
 
 const t = en.linksUi
 
-const periods: { value: Period; label: string }[] = [
+const periods = (): { value: Period; label: string }[] => [
   { value: 'today', label: t.pixelToday },
   { value: 'yesterday', label: t.periodYesterday },
   { value: '7d', label: t.last7 },
@@ -78,7 +78,7 @@ export function PixelStatsSection({ siteId, timezone, tag }: Props) {
               value={period}
               onChange={(event) => choosePeriod(event.target.value as Period)}
             >
-              {periods.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              {periods().map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </div>
         </div>

@@ -14,32 +14,33 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { downloadStatsCSV } from '@/lib/csv'
 import type { StatsQuery } from '@/lib/stats'
+import { shellDashboard } from '@/messages/shellDashboard'
 
 type ExportOption = {
-  label: string
-  dimension: string
+  dimension: keyof typeof shellDashboard.exportMenu.options
   metric: StatsQuery['metrics'][number]
 }
 
 const exportOptions: ExportOption[] = [
-  { label: 'Timeseries', dimension: 'time', metric: 'visitors' },
-  { label: 'Pages', dimension: 'page', metric: 'visitors' },
-  { label: 'Entry', dimension: 'entry', metric: 'visitors' },
-  { label: 'Exit', dimension: 'exit', metric: 'visitors' },
-  { label: 'Sources', dimension: 'source', metric: 'visitors' },
-  { label: 'UTM', dimension: 'utm_source', metric: 'visitors' },
-  { label: 'Countries', dimension: 'country', metric: 'visitors' },
-  { label: 'Regions', dimension: 'region', metric: 'visitors' },
-  { label: 'Cities', dimension: 'city', metric: 'visitors' },
-  { label: 'Browsers', dimension: 'browser', metric: 'visitors' },
-  { label: 'OS', dimension: 'os', metric: 'visitors' },
-  { label: 'Devices', dimension: 'device', metric: 'visitors' },
-  { label: 'Events', dimension: 'event', metric: 'events' },
+  { dimension: 'time', metric: 'visitors' },
+  { dimension: 'page', metric: 'visitors' },
+  { dimension: 'entry', metric: 'visitors' },
+  { dimension: 'exit', metric: 'visitors' },
+  { dimension: 'source', metric: 'visitors' },
+  { dimension: 'utm_source', metric: 'visitors' },
+  { dimension: 'country', metric: 'visitors' },
+  { dimension: 'region', metric: 'visitors' },
+  { dimension: 'city', metric: 'visitors' },
+  { dimension: 'browser', metric: 'visitors' },
+  { dimension: 'os', metric: 'visitors' },
+  { dimension: 'device', metric: 'visitors' },
+  { dimension: 'event', metric: 'events' },
 ]
 
 export function DashboardExportMenu({ query, anonymous = false }: { query: StatsQuery; anonymous?: boolean }) {
   const canExport = useCapability('data.export')
   const [exporting, setExporting] = useState(false)
+  const t = shellDashboard.exportMenu
 
   const exportCSV = async (option: ExportOption) => {
     if (!canExport) return
@@ -57,7 +58,7 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
       toast.error(
         typeof problem === 'object' && problem && 'detail' in problem
           ? String(problem.detail)
-          : 'CSV export failed.',
+          : t.failed,
       )
     } finally {
       setExporting(false)
@@ -68,13 +69,13 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button className="text-muted-foreground hover:text-foreground max-sm:size-11" size="icon" title="Export CSV" type="button" variant="ghost" disabled={exporting}>
+        <Button className="text-muted-foreground hover:text-foreground max-sm:size-11" size="icon" title={t.exportCsv} type="button" variant="ghost" disabled={exporting}>
           <DownloadIcon aria-hidden="true" />
-          <span className="sr-only">{exporting ? 'Exporting…' : 'Export CSV'}</span>
+          <span className="sr-only">{exporting ? t.exporting : t.exportCsv}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {anonymous ? <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">Safe aggregate categories only.</p> : null}
+        {anonymous ? <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">{t.safeOnly}</p> : null}
         <DropdownMenuGroup>
           {exportOptions.filter((option) => !anonymous || isAnonymousDimensionAllowed(option.dimension) || option.dimension === 'page').map((option) => (
             <DropdownMenuItem
@@ -82,7 +83,7 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
               disabled={exporting || (anonymous && option.dimension === 'page' && query.filters.length > 0)}
               onSelect={() => void exportCSV(option)}
             >
-              {anonymous && option.dimension === 'page' ? 'Verified pages (partial)' : option.label}
+              {anonymous && option.dimension === 'page' ? t.verifiedPages : t.options[option.dimension]}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>

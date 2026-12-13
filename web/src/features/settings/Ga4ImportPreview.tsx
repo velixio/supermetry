@@ -19,7 +19,7 @@ export function Ga4Format() {
   return (
     <div className="flex flex-col gap-2 rounded-lg bg-muted/40 p-4 text-sm">
       <h3 className="font-medium">{t.formatTitle}</h3>
-      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+      <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
         <li>{t.formatDate}</li>
         <li>{t.formatMetrics}</li>
         <li>{t.formatDimensions}</li>
@@ -78,7 +78,7 @@ export function Ga4ImportPreview({
       {preview.errors.length ? (
         <div className="flex flex-col gap-1">
           <h4 className="text-sm font-medium">{t.errorsHeading}</h4>
-          <ul className="list-disc space-y-0.5 pl-5 text-sm text-destructive">
+          <ul className="list-disc space-y-0.5 ps-5 text-sm text-destructive">
             {preview.errors.map((error) => (
               <li key={`${error.row}-${error.message}`}>{t.errorRow(error.row, error.message)}</li>
             ))}

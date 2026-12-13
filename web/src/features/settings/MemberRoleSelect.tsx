@@ -1,11 +1,6 @@
-export type MemberRole = "owner" | "admin" | "editor" | "viewer";
+import { pagesSettingsMembers } from "@/messages/pagesSettingsMembers";
 
-const roleLabels: Record<MemberRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  editor: "Editor",
-  viewer: "Viewer",
-};
+export type MemberRole = "owner" | "admin" | "editor" | "viewer";
 
 export function MemberRoleSelect({
   actorRole,
@@ -27,7 +22,7 @@ export function MemberRoleSelect({
 
   return (
     <select
-      aria-label="Member role"
+      aria-label={pagesSettingsMembers.roles.label}
       className="h-9 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       disabled={disabled}
       value={value}
@@ -35,7 +30,7 @@ export function MemberRoleSelect({
     >
       {roles.map((role) => (
         <option key={role} value={role}>
-          {roleLabels[role]}
+          {pagesSettingsMembers.roles[role]}
         </option>
       ))}
     </select>

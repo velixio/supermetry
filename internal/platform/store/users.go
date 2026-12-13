@@ -43,7 +43,7 @@ type UserPreferences struct {
 
 // SupportedLocales lists the English, Spanish, German and Bengali interface
 // languages a user may choose. en-XA is a pseudo-locale used to test layouts.
-var SupportedLocales = map[string]bool{"": true, "en": true, "es": true, "de": true, "bn": true, "en-XA": true}
+var SupportedLocales = map[string]bool{"": true, "en": true, "es": true, "de": true, "bn": true, "hi": true, "ru": true, "zh": true, "fr": true, "pt": true, "it": true, "nl": true, "pl": true, "tr": true, "id": true, "ja": true, "ko": true, "ar": true, "en-XA": true}
 
 type DBTX interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)

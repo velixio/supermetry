@@ -10,6 +10,7 @@ import { currentCursor, firstPage, nextPage, previousPage, resolveRange } from '
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { routePagesSite } from '@/messages/routePagesSite'
 
 export { parseReplaySearch }
 
@@ -28,7 +29,7 @@ function ReplaysRoute() {
   const allowed = hasCapability(membership, 'replay.read')
   const replay = useReplayAvailability(allowed ? site?.id : undefined)
   if (!site) return null
-  if (!allowed) return <AccessDenied subject="watch replays" />
+  if (!allowed) return <AccessDenied subject={routePagesSite.replays.accessSubject} />
   const range = resolveRange(search.period, site.timezone || 'UTC', new Date(), search.from, search.to)
   const layout = search.layout ?? readReplayLayout(me?.user?.id ?? 0)
   const changeLayout = (next: ReplayLayout) => {

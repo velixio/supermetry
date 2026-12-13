@@ -57,7 +57,7 @@ export function StarsEvents({ repoId }: { repoId: number }) {
                   <TableCell><Badge variant={row.action === 'starred' ? 'secondary' : 'outline'}>{row.action === 'starred' ? en.githubStars.starred : en.githubStars.unstarred}</Badge></TableCell>
                   <TableCell>{formatDate(row.occurred_at)}</TableCell>
                   <TableCell>{row.source}</TableCell>
-                  {canManage ? <TableCell className="text-right">
+                  {canManage ? <TableCell className="text-end">
                     <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11" aria-label={en.githubStars.eraseRow(row.login)} onClick={() => ask(row.login)}>{en.githubStars.erase}</Button>
                   </TableCell> : null}
                 </TableRow>

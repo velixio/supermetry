@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
+import { pagesSitePixels } from '@/messages/pagesSitePixels'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { BrandLogo } from '@/components/BrandLogo'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
@@ -36,20 +37,15 @@ type SharedDashboardProps = {
   loadSection?: (slug: string, section: ShareSection) => Promise<ShareQueryResult>
 }
 
-const sectionLabels: Record<Exclude<ShareSection, 'kpis'>, string> = {
-  chart: 'Traffic trend',
-  pages: 'Pages',
-  sources: 'Sources',
-  locations: 'Locations',
-  devices: 'Devices',
-  where: 'Where',
-  weekly_rhythm: 'Weekly rhythm',
-  goals: 'Goals',
+/** The heading of a section, read from the catalogue when rendering. */
+function sectionLabel(section: Exclude<ShareSection, 'kpis'>): string {
+  const labels: Record<Exclude<ShareSection, 'kpis'>, string> = pagesSitePixels.share.sections
+  return labels[section]
 }
 
 function displayValue(value: unknown): string {
   if (typeof value === 'number') return fmt.number(value)
-  if (typeof value === 'string') return value || 'Unknown'
+  if (typeof value === 'string') return value || pagesSitePixels.share.unknown
   return '—'
 }
 
@@ -58,13 +54,14 @@ function numericValue(value: unknown): number {
 }
 
 function TrafficChart({ result }: { result: ShareQueryResult }) {
+  const t = pagesSitePixels.share
   const rows = result.rows.slice(0, 8)
   const maximum = Math.max(1, ...rows.flatMap((row) => [numericValue(row.visitors), numericValue(row.pageviews)]))
   return (
-    <figure className="mt-3" aria-label="Visitors and pageviews over time">
+    <figure className="mt-3" aria-label={t.chartLabel}>
       <div className="mb-3 flex gap-4 text-xs text-muted-foreground" aria-hidden="true">
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-1" />Visitors</span>
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-2" />Pageviews</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-1" />{t.visitors}</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-2" />{t.pageviews}</span>
       </div>
       <div className="grid gap-2" aria-hidden="true">
         {rows.map((row, index) => (
@@ -78,8 +75,8 @@ function TrafficChart({ result }: { result: ShareQueryResult }) {
         ))}
       </div>
       <ScreenReaderTable>
-        <caption>Traffic trend values</caption>
-        <thead><tr><th>Time</th><th>Visitors</th><th>Pageviews</th></tr></thead>
+        <caption>{t.chartCaption}</caption>
+        <thead><tr><th>{t.time}</th><th>{t.visitors}</th><th>{t.pageviews}</th></tr></thead>
         <tbody>{rows.map((row, index) => <tr key={index}><td>{displayValue(row.time)}</td><td>{displayValue(row.visitors)}</td><td>{displayValue(row.pageviews)}</td></tr>)}</tbody>
       </ScreenReaderTable>
     </figure>
@@ -87,34 +84,27 @@ function TrafficChart({ result }: { result: ShareQueryResult }) {
 }
 
 function SectionPanel({ section, result, pending }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean }) {
+  const t = pagesSitePixels.share
   const columns = result?.columns ?? []
   return (
     <section className="min-w-0 rounded-lg bg-card p-4" aria-busy={pending}>
-      <h2 className="text-base font-semibold">{sectionLabels[section]}</h2>
+      <h2 className="text-base font-semibold">{sectionLabel(section)}</h2>
       {pending ? <Skeleton className="mt-4 h-28 w-full" /> : result?.rows.length && section === 'chart' ? (
         <TrafficChart result={result} />
       ) : result?.rows.length ? (
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">{sectionLabels[section]} data</caption>
-            <thead><tr>{columns.map((column) => <th className="pb-2 pr-4 font-medium text-muted-foreground" key={column}>{column.replaceAll('_', ' ')}</th>)}</tr></thead>
-            <tbody>{result.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pr-4 tabular-nums" key={column}>{displayValue(row[column])}</td>)}</tr>)}</tbody>
+          <table className="w-full text-start text-sm">
+            <caption className="sr-only">{t.sectionData(sectionLabel(section))}</caption>
+            <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{column.replaceAll('_', ' ')}</th>)}</tr></thead>
+            <tbody>{result.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{displayValue(row[column])}</td>)}</tr>)}</tbody>
           </table>
         </div>
-      ) : <p className="mt-3 text-sm text-muted-foreground">No data in this range.</p>}
+      ) : <p className="mt-3 text-sm text-muted-foreground">{t.noData}</p>}
     </section>
   )
 }
 
-const metrics = [
-  ['visitors', 'Visitors'],
-  ['visits', 'Visits'],
-  ['pageviews', 'Pageviews'],
-  ['views_per_visit', 'Views per visit'],
-  ['bounce_rate', 'Bounce rate'],
-  ['visit_duration', 'Visit duration'],
-  ['engagement_time', 'Engagement time'],
-] as const
+const metrics = ['visitors', 'visits', 'pageviews', 'views_per_visit', 'bounce_rate', 'visit_duration', 'engagement_time'] as const
 
 function metricValue(metric: string, value: number): string {
   if (metric === 'bounce_rate') return fmt.percent(value)
@@ -135,6 +125,7 @@ function PasswordPrompt({
   openShare: (slug: string, password: string) => Promise<void>
   onOpened: () => Promise<unknown>
 }) {
+  const t = pagesSitePixels.share
   const [password, setPassword] = useState('')
   const mutation = useMutation({
     mutationFn: () => openShare(slug, password),
@@ -150,11 +141,11 @@ function PasswordPrompt({
       <form className="w-full max-w-sm" onSubmit={submit}>
         <FieldGroup>
           <div className="flex flex-col gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Shared dashboard</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
             <p className="text-sm text-muted-foreground">{detail}</p>
           </div>
           <Field data-invalid={mutation.isError || undefined}>
-            <FieldLabel htmlFor="share-password">Password</FieldLabel>
+            <FieldLabel htmlFor="share-password">{t.password}</FieldLabel>
             <Input
               id="share-password"
               type="password"
@@ -163,17 +154,17 @@ function PasswordPrompt({
               aria-invalid={mutation.isError || undefined}
               onChange={(event) => setPassword(event.target.value)}
             />
-            <FieldDescription>This link is protected by its owner.</FieldDescription>
+            <FieldDescription>{t.passwordHint}</FieldDescription>
             <FieldError>
               {mutation.isError
                 ? mutation.error instanceof Error
                   ? mutation.error.message
-                  : 'The password could not be checked.'
+                  : t.passwordFailed
                 : null}
             </FieldError>
           </Field>
           <Button type="submit" disabled={mutation.isPending || password.length === 0}>
-            {mutation.isPending ? 'Opening…' : 'Open dashboard'}
+            {mutation.isPending ? t.opening : t.open}
           </Button>
         </FieldGroup>
       </form>
@@ -187,6 +178,7 @@ export function SharedDashboard({
   openShare = openSharedDashboard,
   loadSection = loadShareSection,
 }: SharedDashboardProps) {
+  const t = pagesSitePixels.share
   const summary = useQuery({
     queryKey: ['share', slug, 'summary', '7d'],
     queryFn: () => loadSummary(slug),
@@ -235,9 +227,9 @@ export function SharedDashboard({
     return (
       <main className="grid min-h-dvh place-items-center px-6">
         <div className="max-w-md">
-          <h1 className="text-2xl font-semibold tracking-tight">Link unavailable</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t.unavailableTitle}</h1>
           <p role="alert" className="mt-2 text-sm text-muted-foreground">
-            This shared dashboard is unavailable.
+            {t.unavailable}
           </p>
         </div>
       </main>
@@ -249,18 +241,18 @@ export function SharedDashboard({
       <header className="flex items-end justify-between gap-4">
         <div className="flex flex-col items-start gap-1">
           <BrandLogo className="h-6 w-auto" />
-          <h1 className="text-2xl font-semibold tracking-tight">Shared dashboard</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         </div>
-        <p className="text-sm text-muted-foreground">{summary.data?.date_label ?? 'Loading range…'}</p>
+        <p className="text-sm text-muted-foreground">{summary.data?.date_label ?? t.loadingRange}</p>
       </header>
       {summary.data?.sections.includes('kpis') || summary.isPending ? <section
         aria-busy={summary.isPending}
-        aria-label="Analytics summary"
+        aria-label={t.summaryLabel}
         className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7"
       >
-        {metrics.map(([metric, label]) => (
+        {metrics.map((metric) => (
           <div key={metric} className="flex min-w-0 flex-col gap-1 px-3 py-4">
-            <span className="truncate text-xs text-muted-foreground">{label}</span>
+            <span className="truncate text-xs text-muted-foreground">{t.metrics[metric]}</span>
             {summary.isPending ? (
               <Skeleton className="h-7 w-16" />
             ) : (

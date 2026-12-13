@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import {
   useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, useUpdateAdminUser,
@@ -194,7 +195,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           <table className={tableClass}>
             <caption className="sr-only">{en.admin.users}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-              <tr><SortHeader field="email" label="User" sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>Status</th><SortHeader field="created_at" label="Created" sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>Last sign-in</th><th scope="col" className={cellClass}>Actions</th></tr>
+              <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.lastSignIn}</th><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
             </thead>
             <tbody>
               {users.data.data.map((user) => {
@@ -216,18 +217,18 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                     <td className={cellClass}>
                       <div className="flex flex-wrap gap-1">
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || self}
-                          aria-label={`${user.disabled ? en.admin.enable : en.admin.disable} ${user.email}`}
+                          aria-label={user.disabled ? pagesAdmin.users.enableFor(user.email) : pagesAdmin.users.disableFor(user.email)}
                           onClick={() => user.disabled
                             ? act(user, { disabled: false })
                             : setPending({ user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
                           {user.disabled ? en.admin.enable : en.admin.disable}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || user.password_reset_required}
-                          aria-label={`${en.admin.requireReset}: ${user.email}`} onClick={() => act(user, { password_reset_required: true })}>
+                          aria-label={pagesAdmin.users.requireResetFor(user.email)} onClick={() => act(user, { password_reset_required: true })}>
                           {en.admin.requireReset}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || (self && user.instance_admin)}
-                          aria-label={`${user.instance_admin ? en.admin.demote : en.admin.promote}: ${user.email}`}
+                          aria-label={user.instance_admin ? pagesAdmin.users.demoteFor(user.email) : pagesAdmin.users.promoteFor(user.email)}
                           onClick={() => user.instance_admin
                             ? setPending({ user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
                             : act(user, { instance_admin: true })}>

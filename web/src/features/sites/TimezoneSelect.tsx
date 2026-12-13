@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { InfoTip } from '@/components/InfoTip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { uiFlows } from '@/messages/uiFlows'
 
 const TimezoneList = lazy(() => import('./TimezoneList'))
@@ -66,7 +67,7 @@ export function TimezoneSelect({
     <Field data-invalid={Boolean(error) || undefined}>
       <div className="flex items-center gap-1.5">
         <FieldLabel htmlFor={id}>{uiFlows.site.timezone}</FieldLabel>
-        {tip ? <InfoTip label={`About ${uiFlows.site.timezone}`}>{tip}</InfoTip> : null}
+        {tip ? <InfoTip label={pagesSiteSites.timezone.aboutField(uiFlows.site.timezone)}>{tip}</InfoTip> : null}
       </div>
       <input type="hidden" name={name} value={current} />
       <Popover open={open} onOpenChange={setOpen}>
