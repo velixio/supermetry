@@ -114,6 +114,7 @@ func (w *Writer) Run(ctx context.Context) error {
 		fc, cancel := context.WithTimeout(context.WithoutCancel(c), shutdownTimeout)
 		_ = w.flushRetry(fc, batch) // failures are counted and logged there
 		cancel()
+		w.in.handled.Add(int64(len(batch)))
 		batch = batch[:0]
 	}
 	for {

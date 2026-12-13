@@ -80,12 +80,15 @@ type Outcome struct {
 // Intake applies the per-event checks and hands accepted events to a bounded
 // queue. It never touches the database.
 type Intake struct {
-	ch        chan Queued
-	closed    atomic.Bool
-	dropStats *dropstats.Recorder
-	dedup     *ttlSet
-	budgets   *budgetMap
-	tagCaps   *tagCaps
+	ch     chan Queued
+	closed atomic.Bool
+	// queued counts events put on the queue; handled counts those a Writer
+	// has finished flushing (stored or given up on). See Settled.
+	queued, handled atomic.Int64
+	dropStats       *dropstats.Recorder
+	dedup           *ttlSet
+	budgets         *budgetMap
+	tagCaps         *tagCaps
 }
 
 // NewIntake builds an intake with a bounded queue.
@@ -211,11 +214,17 @@ func (in *Intake) Gate(site sites.Site, budgetKey string, now time.Time, id stri
 	return Outcome{}, release
 }
 
+// Settled reports whether every queued event has been through a Writer's flush,
+// so tests can wait for the database instead of sleeping.
+func (in *Intake) Settled() bool { return in.handled.Load() == in.queued.Load() }
+
 func (in *Intake) enqueue(q Queued) bool {
+	in.queued.Add(1) // before the send, so Settled never sees an event handled but not yet counted
 	select {
 	case in.ch <- q:
 		return true
 	default:
+		in.queued.Add(-1) // queue full: the event is dropped, not queued
 		return false
 	}
 }

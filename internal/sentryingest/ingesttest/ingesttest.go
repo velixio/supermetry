@@ -35,6 +35,7 @@ type Env struct {
 	Site    sites.Site
 	Now     time.Time
 	handler *sentryingest.Handler
+	intake  *appingest.Intake
 }
 
 type registry struct{ site sites.Site }
@@ -75,17 +76,22 @@ values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
 	go func() { _ = writer.Run(wctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	h := sentryingest.NewHandler(registry{site}, intake, nil, nil, nil, func() time.Time { return now }).WithIPLimit(-1)
-	return &Env{Pool: pool, Site: site, Now: now, handler: h}
+	return &Env{Pool: pool, Site: site, Now: now, handler: h, intake: intake}
 }
 
-// Post sends an envelope to the front door and returns the HTTP status; it
-// then waits until the writer has stored everything that was accepted.
+// Post sends an envelope to the front door, waits until the writer has stored
+// everything that was accepted, and returns the HTTP status.
 func (e *Env) Post(t *testing.T, envelope string) int {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/api/42/envelope/?sentry_version=7&sentry_key="+Key, strings.NewReader(envelope))
 	w := httptest.NewRecorder()
 	e.handler.ServeHTTP(w, r)
-	time.Sleep(200 * time.Millisecond) // writer flushes every 10 ms
+	// Wait for the writer, however slow the machine: a fixed sleep failed on busy CI runners.
+	for deadline := time.Now().Add(10 * time.Second); !e.intake.Settled(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the writer did not store the accepted events within 10s")
+		}
+	}
 	return w.Code
 }
 
