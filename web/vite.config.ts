@@ -49,6 +49,10 @@ export default defineConfig({
         // Keep the universally-needed runtime in two stable requests while
         // leaving charts and route-only libraries behind dynamic boundaries.
         manualChunks(id) {
+          // One file per interface language: a translated start-up loads its whole language in a single request
+          // instead of one request per catalogue. English is in the catalogues themselves and never loads these.
+          const locale = /[\\/]src[\\/]messages[\\/]locales[\\/]([a-z]{2})\.json$/.exec(id)
+          if (locale) return `locale-${locale[1]}`
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react'
           if (/[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core|react-router|router-core|history|react-store|store)[\\/]/.test(id)) return 'vendor-tanstack'
           if (/[\\/]node_modules[\\/](@radix-ui|radix-ui)[\\/]/.test(id)) return 'vendor-ui'

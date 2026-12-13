@@ -85,7 +85,7 @@ export function ChartTooltip({ anchor, avoid, children, className }: {
         aria-hidden="true"
         className={cn(
           'absolute size-2 -translate-x-1/2 rotate-45 bg-popover ring-border',
-          position.placement === 'above' ? '-bottom-1 border-b border-r' : '-top-1 border-l border-t',
+          position.placement === 'above' ? '-bottom-1 border-b border-e' : '-top-1 border-s border-t',
         )}
         style={{ left: position.arrowLeft }}
       /> : null}

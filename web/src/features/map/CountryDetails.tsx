@@ -16,10 +16,10 @@ type CountryDetailsProps = {
 }
 
 const detailDimensions = [
-  ['page', en.map.topPages],
-  ['region', en.map.regions],
-  ['city', en.map.cities],
-  ['source', en.map.sources],
+  ['page', 'topPages'],
+  ['region', 'regions'],
+  ['city', 'cities'],
+  ['source', 'sources'],
 ] as const
 
 function CountryDetailsBody({ country, query, onClear, onFilter, sticky = false }: CountryDetailsProps & { sticky?: boolean }) {
@@ -120,7 +120,8 @@ function CountryDetailsBody({ country, query, onClear, onFilter, sticky = false 
         ))}
       </div>
       <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
-        {detailDimensions.map(([dimension, title], index) => {
+        {detailDimensions.map(([dimension, titleKey], index) => {
+          const title = en.map[titleKey]
           const rows = breakdowns[index].data?.rows ?? []
           if (rows.length === 0) return null
           return <section key={dimension} aria-label={title}>

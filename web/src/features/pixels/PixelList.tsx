@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 
 import { useDeletePixel, useUpdatePixel, type Pixel } from './api'
 import { formatViews } from './format'
+import { pagesSitePixels } from '@/messages/pagesSitePixels'
 import { pixelSnippets } from './snippets'
 
 function copy(text: string) {
@@ -25,14 +26,15 @@ function copy(text: string) {
 }
 
 export function PixelList({ siteId, pixels, homepage }: { siteId: number; pixels: Pixel[]; homepage: string }) {
+  const t = pagesSitePixels.list
   const update = useUpdatePixel(siteId)
   const remove = useDeletePixel(siteId)
   return (
     <section aria-labelledby="pixel-list-title" className="rounded-lg bg-card">
-      <div className="p-4"><h2 className="font-medium" id="pixel-list-title">Pixels</h2></div>
-      {pixels.length === 0 ? <p className="p-6 text-sm text-muted-foreground">Create a pixel to start counting views.</p> : (
+      <div className="p-4"><h2 className="font-medium" id="pixel-list-title">{t.title}</h2></div>
+      {pixels.length === 0 ? <p className="p-6 text-sm text-muted-foreground">{t.empty}</p> : (
         <Table>
-          <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Total</TableHead><TableHead>30 days</TableHead><TableHead>Enabled</TableHead><TableHead>Badge</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{t.columns.name}</TableHead><TableHead>{t.columns.total}</TableHead><TableHead>{t.columns.last30}</TableHead><TableHead>{t.columns.enabled}</TableHead><TableHead>{t.columns.badge}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead></TableRow></TableHeader>
           <TableBody>
             {pixels.map((pixel) => {
               const snippets = pixelSnippets(pixel, homepage)
@@ -41,25 +43,25 @@ export function PixelList({ siteId, pixels, homepage }: { siteId: number; pixels
                   <TableCell className="font-medium">{pixel.name}</TableCell>
                   <TableCell className="tabular-nums">{formatViews(pixel.total)}</TableCell>
                   <TableCell className="tabular-nums">{formatViews(pixel.views_30d)}</TableCell>
-                  <TableCell><Switch aria-label={`${pixel.name} enabled`} checked={pixel.enabled} disabled={update.isPending} onCheckedChange={(enabled) => update.mutate({ id: pixel.id, enabled })} /></TableCell>
-                  <TableCell><img src={`${pixel.svg_url}?preview=1`} alt={`${pixel.name} badge preview`} height={20} /></TableCell>
+                  <TableCell><Switch aria-label={t.enabledLabel(pixel.name)} checked={pixel.enabled} disabled={update.isPending} onCheckedChange={(enabled) => update.mutate({ id: pixel.id, enabled })} /></TableCell>
+                  <TableCell><img src={`${pixel.svg_url}?preview=1`} alt={t.badgePreview(pixel.name)} height={20} /></TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <DropdownMenu>
-                        <DropdownMenuTrigger asChild><Button variant="outline" size="sm" aria-label="Copy linked Markdown badge and more">Copy <ChevronDownIcon /></Button></DropdownMenuTrigger>
+                        <DropdownMenuTrigger asChild><Button variant="outline" size="sm" aria-label={t.copyMenuLabel}>{t.copy} <ChevronDownIcon /></Button></DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => void copy(snippets.linkedMarkdown)}>Copy linked Markdown badge</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.statsMarkdown)}>Copy stats badge (total, today, graph)</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.markdown)}>Copy Markdown badge</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.invisibleMarkdown)}>Copy invisible Markdown pixel</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.html)}>Copy HTML &lt;img&gt;</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copy(snippets.linkedMarkdown)}>{t.copyLinkedMarkdown}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copy(snippets.statsMarkdown)}>{t.copyStatsBadge}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copy(snippets.markdown)}>{t.copyMarkdown}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copy(snippets.invisibleMarkdown)}>{t.copyInvisible}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copy(snippets.html)}>{t.copyHtml}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                       <AlertDialog>
-                        <AlertDialogTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`Delete ${pixel.name}`}><Trash2Icon /></Button></AlertDialogTrigger>
+                        <AlertDialogTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={t.deleteLabel(pixel.name)}><Trash2Icon /></Button></AlertDialogTrigger>
                         <AlertDialogContent>
-                          <AlertDialogHeader><AlertDialogTitle>Delete {pixel.name}?</AlertDialogTitle><AlertDialogDescription>Its badge will keep rendering, but it will no longer count views.</AlertDialogDescription></AlertDialogHeader>
-                          <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove.mutate(pixel.id)}>Delete pixel</AlertDialogAction></AlertDialogFooter>
+                          <AlertDialogHeader><AlertDialogTitle>{t.deleteTitle(pixel.name)}</AlertDialogTitle><AlertDialogDescription>{t.deleteDescription}</AlertDialogDescription></AlertDialogHeader>
+                          <AlertDialogFooter><AlertDialogCancel>{t.cancel}</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove.mutate(pixel.id)}>{t.deletePixel}</AlertDialogAction></AlertDialogFooter>
                         </AlertDialogContent>
                       </AlertDialog>
                     </div>

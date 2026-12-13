@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 import { useCreateDemo, useDismissDemoPrompt, type DemoOrganization } from './useDemo'
 
@@ -10,22 +11,23 @@ export function DemoChoice({
   org: DemoOrganization
   onDismissed: () => void
 }) {
+  const t = pagesSiteSites.demo.choice
   const create = useCreateDemo(org)
   const dismiss = useDismissDemoPrompt()
   const error = create.error ?? dismiss.error
 
   return (
     <Alert>
-      <AlertTitle>Explore with demo data</AlertTitle>
+      <AlertTitle>{t.title}</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
-        <p>Open a ready-to-use analytics project while you set up your own project.</p>
+        <p>{t.description}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             disabled={create.isPending || dismiss.isPending}
             onClick={() => create.mutate()}
           >
-            {create.isPending ? 'Creating demo project…' : 'Explore with demo data'}
+            {create.isPending ? t.creating : t.explore}
           </Button>
           <Button
             type="button"
@@ -33,10 +35,10 @@ export function DemoChoice({
             disabled={create.isPending || dismiss.isPending}
             onClick={() => dismiss.mutate(undefined, { onSuccess: onDismissed })}
           >
-            Skip for now
+            {t.skip}
           </Button>
         </div>
-        {error ? <p role="alert">{error instanceof Error ? error.message : 'The request failed.'}</p> : null}
+        {error ? <p role="alert">{error instanceof Error ? error.message : t.failed}</p> : null}
       </AlertDescription>
     </Alert>
   )

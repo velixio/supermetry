@@ -13,6 +13,7 @@ import { en } from '@/messages/en'
 import { usePowerUsers } from './api'
 import { thresholdChoices, type PowerMetric } from './types'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 const t = en.cohorts
 const selectClass = 'max-sm:min-h-11 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9'
@@ -57,7 +58,7 @@ function PowerUsersContent({
       {users.isError ? (
         <ErrorState detail={users.error.message} onRetry={() => void users.refetch()} />
       ) : users.isPending ? (
-        <div aria-label="Loading power users" className="flex flex-col gap-3">
+        <div aria-label={pagesReportMisc.cohorts.powerUsersLoading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-32 w-full" />
         </div>
@@ -79,8 +80,8 @@ function PowerUsersContent({
                   <TableRow>
                     <TableHead>{t.powerRank}</TableHead>
                     <TableHead>{t.colExternalId}</TableHead>
-                    <TableHead className="text-right">{t.colSessions}</TableHead>
-                    <TableHead className="text-right">{t.colEvents}</TableHead>
+                    <TableHead className="text-end">{t.colSessions}</TableHead>
+                    <TableHead className="text-end">{t.colEvents}</TableHead>
                     <TableHead>{t.colLastSeen}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -89,8 +90,8 @@ function PowerUsersContent({
                     <TableRow key={user.id}>
                       <TableCell className="tabular-nums">{index + 1}</TableCell>
                       <TableCell className="font-medium">{user.external_id}</TableCell>
-                      <TableCell className="text-right tabular-nums">{fmt.number(user.sessions)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{fmt.number(user.events)}</TableCell>
+                      <TableCell className="text-end tabular-nums">{fmt.number(user.sessions)}</TableCell>
+                      <TableCell className="text-end tabular-nums">{fmt.number(user.events)}</TableCell>
                       <TableCell>{formatDate(user.last_seen_at)}</TableCell>
                     </TableRow>
                   ))}

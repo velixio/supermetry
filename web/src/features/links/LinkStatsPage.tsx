@@ -20,7 +20,7 @@ import type { LinkCount } from './types'
 
 const t = en.linksUi
 
-const periods: { value: Period; label: string }[] = [
+const periods = (): { value: Period; label: string }[] => [
   { value: '7d', label: t.last7 },
   { value: '30d', label: t.last30 },
   { value: '91d', label: t.last90 },
@@ -72,7 +72,7 @@ export function LinkStatsPage({ org, siteSlug, siteId, linkId, timezone }: Props
             value={period}
             onChange={(event) => setPeriod(event.target.value as Period)}
           >
-            {periods.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            {periods().map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
         </div>
         <dl className="flex gap-6">

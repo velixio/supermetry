@@ -24,6 +24,7 @@ import {
   type TrafficCell,
   type TrafficMetric,
 } from './trafficGrid'
+import { pagesReportMap } from '@/messages/pagesReportMap'
 
 type TrafficGridProps = {
   dateRange?: { from: string; to: string }
@@ -65,8 +66,8 @@ function retentionDays(detail?: string): number | undefined {
   return match ? Number(match[1]) : undefined
 }
 
-function cellLabel(cell: TrafficCell, weekday: string, metric: string, locale?: string): string {
-  return `${weekday} ${hourLabel(cell.hour, locale)}: ${fmt.number(cell.value)} ${metric}`
+function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, locale?: string): string {
+  return pagesReportMap.weekly.cell(weekday, hourLabel(cell.hour, locale), pagesReportMap.count[metric](fmt.number(cell.value)))
 }
 
 export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
@@ -103,16 +104,16 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
     : '0'
   const dataSummary = dateRange
     ? en.a11y2.dataSummary
-      .replace('{title}', 'Weekly rhythm')
+      .replace('{title}', pagesReportMap.weekly.title)
       .replace('{from}', rangeLabel.from)
       .replace('{to}', rangeLabel.to)
-      .replace('{total}', `${fmt.number(total)} ${metricLabel}`)
+      .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
       .replace('{peak}', trafficValue(peak, peakDay))
       .replace('{low}', trafficValue(low, lowDay))
     : en.a11y2.selectedDataSummary
-      .replace('{title}', 'Weekly rhythm')
+      .replace('{title}', pagesReportMap.weekly.title)
       .replace('{range}', rangeLabel.from)
-      .replace('{total}', `${fmt.number(total)} ${metricLabel}`)
+      .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
       .replace('{peak}', trafficValue(peak, peakDay))
       .replace('{low}', trafficValue(low, lowDay))
 
@@ -143,7 +144,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
   }
 
   const summary = selectedCell
-    ? cellLabel(selectedCell, weekdays[Math.floor(touchedIndex! / 24)].name, metricLabel, locale)
+    ? cellLabel(selectedCell, weekdays[Math.floor(touchedIndex! / 24)].name, metric, locale)
     : peak
       ? en.map.busiest
         .replace('{weekday}', weekdays.find((day) => day.index === peak.weekday)?.name ?? '')
@@ -155,12 +156,12 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
   return (
     <Card className="flex min-w-0 self-start flex-col" aria-labelledby="weekly-rhythm-title">
       <CardHeader className="gap-1">
-        <CardTitle id="weekly-rhythm-title">Weekly rhythm</CardTitle>
+        <CardTitle id="weekly-rhythm-title">{pagesReportMap.weekly.title}</CardTitle>
         <CardDescription>{en.map.trafficCaption.replace('{timezone}', timezoneLabel(timezone, locale))}</CardDescription>
         <p className="sr-only" id={summaryId}>{dataSummary}</p>
         {inspect ? <p className="sr-only" id={inspectHintId}>{ui.inspector.cellHint}</p> : null}
         {summary ? <p className="text-sm font-medium" aria-live="polite">{summary}</p> : null}
-        {quietestName ? <p className="text-xs text-muted-foreground">Quietest weekday: {quietestName}</p> : null}
+        {quietestName ? <p className="text-xs text-muted-foreground">{pagesReportMap.weekly.quietest(quietestName)}</p> : null}
       </CardHeader>
       <CardContent className="flex min-h-0 flex-col gap-4 overflow-visible pt-4">
         {isLoading ? (
@@ -177,9 +178,9 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
         ) : (
           <>
             {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status"><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></div> : null}
-            <div aria-describedby={summaryId} aria-label="Weekly traffic by weekday and hour" className="relative min-w-0" role="grid">
+            <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="relative min-w-0" role="grid">
               <div ref={axisRef} className="grid grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px pb-1" role="row">
-                <span className="sr-only" role="columnheader">Weekday</span>
+                <span className="sr-only" role="columnheader">{pagesReportMap.weekly.weekday}</span>
                 {Array.from({ length: 24 }, (_, hour) => (
                   <span key={hour} className="min-w-0 text-center text-xs leading-4 text-muted-foreground" role="columnheader">
                     <span className="sr-only">{hourLabel(hour, locale)}</span>
@@ -190,14 +191,14 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
                         : ''}
                   </span>
                 ))}
-                <span className="sr-only" role="columnheader">Day total</span>
+                <span className="sr-only" role="columnheader">{pagesReportMap.weekly.dayTotal}</span>
               </div>
               {weekdays.map((weekday, row) => (
                 <div key={weekday.index} className="grid min-h-7 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] items-center gap-px" data-weekday-row role="row">
-                  <span className="truncate pr-1 text-xs text-muted-foreground" role="rowheader" title={weekday.name}>{weekday.short}</span>
+                  <span className="truncate pe-1 text-xs text-muted-foreground" role="rowheader" title={weekday.name}>{weekday.short}</span>
                   {cells.slice(row * 24, row * 24 + 24).map((cell, hour) => {
                     const index = row * 24 + hour
-                    const label = cellLabel(cell, weekday.name, metricLabel, locale)
+                    const label = cellLabel(cell, weekday.name, metric, locale)
                     const busiest = peak?.weekday === cell.weekday && peak.hour === cell.hour
                     const target = inspectTargetFor('weekday_hour', [String(cell.weekday), String(cell.hour)])
                     const inspectTarget = target && inspect?.can(target) ? target : undefined
@@ -229,24 +230,24 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
                         onMouseLeave={hideTooltip}
                         onPointerDown={(event) => { if (event.pointerType === 'touch') setTouchedIndex(index) }}
                       >
-                        {busiest ? <span aria-hidden="true" className="absolute right-0 top-0 size-1 rounded-full bg-foreground" /> : null}
+                        {busiest ? <span aria-hidden="true" className="absolute inset-e-0 top-0 size-1 rounded-full bg-foreground" /> : null}
                       </button>
                     )
                   })}
-                  <span aria-label={`${weekday.name} total: ${fmt.number(totals.weekday[row])} ${metricLabel}`} className="relative h-5 overflow-hidden rounded-sm bg-muted text-right text-xs leading-5 tabular-nums" role="gridcell">
-                    <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-chart-1/50" style={{ width: `${maximum > 0 ? (totals.weekday[row] / Math.max(...totals.weekday)) * 100 : 0}%` }} />
+                  <span aria-label={pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](fmt.number(totals.weekday[row])))} className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
+                    <span aria-hidden="true" className="absolute inset-y-0 inset-s-0 bg-chart-1/50" style={{ width: `${maximum > 0 ? (totals.weekday[row] / Math.max(...totals.weekday)) * 100 : 0}%` }} />
                     <span className="relative px-1">{fmt.number(totals.weekday[row])}</span>
                   </span>
                 </div>
               ))}
               <div className="mt-1 grid min-h-10 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px" role="row">
-                <span className="sr-only" role="rowheader">Hourly totals</span>
+                <span className="sr-only" role="rowheader">{pagesReportMap.weekly.hourlyTotals}</span>
                 {totals.hour.map((value, hour) => (
-                  <span key={hour} aria-label={`${hourLabel(hour, locale)} total: ${fmt.number(value)} ${metricLabel}`} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
+                  <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](fmt.number(value)))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-sm bg-chart-1/50" style={{ height: `${Math.max(...totals.hour) > 0 ? (value / Math.max(...totals.hour)) * 100 : 0}%` }} />
                   </span>
                 ))}
-                <span aria-label="All hours" role="gridcell" />
+                <span aria-label={pagesReportMap.weekly.allHours} role="gridcell" />
               </div>
             </div>
             {tooltipIndex !== undefined ? <ChartTooltip anchor={tooltipAnchor} avoid={tooltipAvoid} className="flex items-center gap-1">
@@ -256,29 +257,29 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
                 </ChartTooltip> : null}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <span>{en.map.fewer}</span>
-              <span aria-label="Traffic intensity legend" className="flex gap-1" role="img">{[1, 2, 3, 4, 5].map((step) => <span key={step} aria-hidden="true" className={cn('size-3 rounded-[2px]', stepClasses[step])} />)}</span>
+              <span aria-label={pagesReportMap.weekly.legend} className="flex gap-1" role="img">{[1, 2, 3, 4, 5].map((step) => <span key={step} aria-hidden="true" className={cn('size-3 rounded-[2px]', stepClasses[step])} />)}</span>
               <span>{en.map.more}</span>
             </div>
             <section className="pt-4" aria-labelledby="peak-windows-title">
-              <h3 id="peak-windows-title" className="text-sm font-medium">Peak windows</h3>
+              <h3 id="peak-windows-title" className="text-sm font-medium">{pagesReportMap.weekly.peakWindows}</h3>
               {peaks.length > 0 ? <ol className="mt-3 space-y-3">
                 {peaks.map((window) => {
                   const weekday = weekdays.find((day) => day.index === window.weekday)?.name ?? ''
                   return <li key={`${window.weekday}:${window.hour}`} className="text-xs">
-                    <span>{weekday} {hourLabel(window.hour, locale)}, {fmt.number(window.value)} {metricLabel}</span>
+                    <span>{pagesReportMap.weekly.peakWindow(weekday, hourLabel(window.hour, locale), pagesReportMap.count[metric](fmt.number(window.value)))}</span>
                     <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded-full bg-muted">
                       <span className="block h-full rounded-full bg-chart-1" style={{ width: `${maximum > 0 ? (window.value / maximum) * 100 : 0}%` }} />
                     </span>
                   </li>
                 })}
-              </ol> : <p className="mt-2 text-xs text-muted-foreground">No busy windows in this range.</p>}
+              </ol> : <p className="mt-2 text-xs text-muted-foreground">{pagesReportMap.weekly.noBusyWindows}</p>}
               <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                <div><p>Weekdays {weekparts.weekdays}%</p><span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chart-1" style={{ width: `${weekparts.weekdays}%` }} /></span></div>
-                <div><p>Weekends {weekparts.weekends}%</p><span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chart-2" style={{ width: `${weekparts.weekends}%` }} /></span></div>
+                <div><p>{pagesReportMap.weekly.weekdaysShare(weekparts.weekdays)}</p><span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chart-1" style={{ width: `${weekparts.weekdays}%` }} /></span></div>
+                <div><p>{pagesReportMap.weekly.weekendsShare(weekparts.weekends)}</p><span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chart-2" style={{ width: `${weekparts.weekends}%` }} /></span></div>
               </div>
             </section>
-            <ScreenReaderTable aria-label="Weekly traffic data">
-              <thead><tr><th>Weekday</th><th>Hour</th><th>{metric === 'visitors' ? en.map.visitors : en.map.pageviews}</th></tr></thead>
+            <ScreenReaderTable aria-label={pagesReportMap.weekly.tableLabel}>
+              <thead><tr><th>{pagesReportMap.weekly.weekday}</th><th>{pagesReportMap.weekly.hour}</th><th>{metric === 'visitors' ? en.map.visitors : en.map.pageviews}</th></tr></thead>
               <tbody>{cells.map((cell, index) => <tr key={`${cell.weekday}:${cell.hour}`}><th>{weekdays[Math.floor(index / 24)].name}</th><td>{hourLabel(cell.hour, locale)}</td><td>{cell.value}</td></tr>)}</tbody>
             </ScreenReaderTable>
           </>

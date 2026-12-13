@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { Annotation, AnnotationInput } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = { detail?: string }
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -47,7 +48,7 @@ export function useAnnotations(siteId: number, from: string, to: string) {
       const result = await annotationApi.GET('/api/private/sites/{site}/annotations', {
         params: { path: { site: siteId }, query: { from, to } },
       })
-      const data = requireData(result, 'Could not load annotations.')
+      const data = requireData(result, dataErrors.annotations.load)
       return Array.isArray(data) ? data : []
     },
   })
@@ -61,7 +62,7 @@ export function useCreateAnnotation(siteId: number) {
         params: { path: { site: siteId } },
         body,
       }),
-      'Could not create the annotation.',
+      dataErrors.annotations.create,
     ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(siteId) })
@@ -77,7 +78,7 @@ export function useUpdateAnnotation(siteId: number) {
         params: { path: { id } },
         body: input,
       }),
-      'Could not update the annotation.',
+      dataErrors.annotations.update,
     ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(siteId) })
@@ -92,7 +93,7 @@ export function useDeleteAnnotation(siteId: number) {
       const result = await annotationApi.DELETE('/api/private/annotations/{id}', {
         params: { path: { id } },
       })
-      if (result.error) throw apiProblem(result.response, result.error, 'Could not delete the annotation.')
+      if (result.error) throw apiProblem(result.response, result.error, dataErrors.annotations.remove)
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(siteId) })

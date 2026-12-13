@@ -16,6 +16,7 @@ import { useStats } from '@/lib/stats'
 import { useHeatmapReport, useHeatmapSite } from './api'
 import type { HeatmapCell, HeatmapDevice, ScrollBand } from './types'
 import { previewURL } from './previewURL'
+import { pagesReportHeatmaps } from '@/messages/pagesReportHeatmaps'
 
 const frameWidths: Record<HeatmapDevice, number> = {
   mobile: 390,
@@ -76,7 +77,7 @@ function ClickCanvas({ cells, height, width }: { cells: HeatmapCell[]; height: n
   return (
     <canvas
       ref={canvasRef}
-      aria-label="Click density overlay"
+      aria-label={pagesReportHeatmaps.clickOverlay}
       className="pointer-events-none absolute inset-0 h-full w-full blur-[1px]"
     />
   )
@@ -84,7 +85,7 @@ function ClickCanvas({ cells, height, width }: { cells: HeatmapCell[]; height: n
 
 function ScrollOverlay({ bands }: { bands: ScrollBand[] }) {
   return (
-    <div aria-label="Scroll reach overlay" className="pointer-events-none absolute inset-0">
+    <div aria-label={pagesReportHeatmaps.scrollOverlay} className="pointer-events-none absolute inset-0">
       {bands.map((item) => {
         const percentage = Math.round(item.share * 100)
         return (
@@ -93,8 +94,8 @@ function ScrollOverlay({ bands }: { bands: ScrollBand[] }) {
             className="absolute inset-x-0 bg-chart-1/10"
             style={{ top: `${Math.max(0, item.band - 10)}%`, height: '10%' }}
           >
-            <span className="absolute right-2 top-1 rounded-md bg-background/90 px-2 py-1 text-xs font-medium">
-              {item.band}% depth · {percentage}% reached
+            <span className="absolute inset-e-2 top-1 rounded-md bg-background/90 px-2 py-1 text-xs font-medium">
+              {pagesReportHeatmaps.scrollBand(item.band, percentage)}
             </span>
           </div>
         )
@@ -141,14 +142,14 @@ function Preview({
       <div className="mx-auto" style={{ width: `${width}px`, maxWidth: '100%' }}>
         {frameState === 'blocked' || source === '' ? (
           <div className="mb-3 rounded-md bg-muted/50 px-3 py-2 text-sm">
-            <p className="font-medium">Page preview blocked</p>
+            <p className="font-medium">{pagesReportHeatmaps.blockedTitle}</p>
             <p className="mt-1 text-muted-foreground">
-              The website may block embedding with X-Frame-Options or CSP. Allow Supermetry&apos;s host in the website&apos;s frame-ancestors directive to show the live page.
+              {pagesReportHeatmaps.blockedBody}
             </p>
           </div>
         ) : null}
         <div
-          aria-label={frameState === 'blocked' || source === '' ? 'Page outline' : undefined}
+          aria-label={frameState === 'blocked' || source === '' ? pagesReportHeatmaps.pageOutline : undefined}
           className="relative overflow-hidden rounded-lg bg-background"
           style={{ height: `${height}px` }}
         >
@@ -158,7 +159,7 @@ function Preview({
               sandbox="allow-same-origin allow-scripts"
               src={source}
               style={{ width: `${width}px` }}
-              title={`Live preview of ${path}`}
+              title={pagesReportHeatmaps.livePreview(path)}
               onError={() => finishLoading('blocked')}
               onLoad={() => finishLoading('loaded')}
             />
@@ -203,7 +204,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   const report = useHeatmapReport(siteId, dateRange, selectedPath, device, enabled)
 
   if (site.isPending) {
-    return <Skeleton aria-label="Loading heatmaps" className="h-80 w-full" />
+    return <Skeleton aria-label={pagesReportHeatmaps.loading} className="h-80 w-full" />
   }
 
   if (site.isError) {
@@ -223,8 +224,8 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   return (
     <PageContainer>
       <PageHeader
-        title="Heatmaps"
-        description="See aggregated clicks and how far visitors scroll, without recording sessions."
+        title={pagesReportHeatmaps.title}
+        description={pagesReportHeatmaps.description}
         actions={
           <>
             {toolbar}
@@ -234,18 +235,18 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
               aria-pressed={showScroll}
               onClick={() => setShowScroll((current) => !current)}
             >
-              Scroll map
+              {pagesReportHeatmaps.scrollMap}
             </Button>
           </>
         }
       />
       <Card>
         <CardHeader>
-          <CardTitle>Page preview <InfoTip label="About page preview">Choose a popular page and viewport.</InfoTip></CardTitle>
+          <CardTitle>{pagesReportHeatmaps.preview} <InfoTip label={pagesReportHeatmaps.previewTipLabel}>{pagesReportHeatmaps.previewTip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-4">
           <Field className="min-w-56 flex-1">
-            <FieldLabel htmlFor="heatmap-page">Page</FieldLabel>
+            <FieldLabel htmlFor="heatmap-page">{pagesReportHeatmaps.page}</FieldLabel>
             <select
               id="heatmap-page"
               className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -256,24 +257,24 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
             </select>
           </Field>
           <Tabs value={device}>
-            <TabsList aria-label="Device">
-              <TabsTrigger value="mobile" onClick={() => onChange({ device: 'mobile', path: selectedPath })}>Mobile</TabsTrigger>
-              <TabsTrigger value="tablet" onClick={() => onChange({ device: 'tablet', path: selectedPath })}>Tablet</TabsTrigger>
-              <TabsTrigger value="desktop" onClick={() => onChange({ device: 'desktop', path: selectedPath })}>Desktop</TabsTrigger>
+            <TabsList aria-label={pagesReportHeatmaps.device}>
+              <TabsTrigger value="mobile" onClick={() => onChange({ device: 'mobile', path: selectedPath })}>{pagesReportHeatmaps.devices.mobile}</TabsTrigger>
+              <TabsTrigger value="tablet" onClick={() => onChange({ device: 'tablet', path: selectedPath })}>{pagesReportHeatmaps.devices.tablet}</TabsTrigger>
+              <TabsTrigger value="desktop" onClick={() => onChange({ device: 'desktop', path: selectedPath })}>{pagesReportHeatmaps.devices.desktop}</TabsTrigger>
             </TabsList>
           </Tabs>
-          <p className="text-sm tabular-nums text-muted-foreground">{totalClicks} clicks · {pageviews} pageviews sampled</p>
+          <p className="text-sm tabular-nums text-muted-foreground">{pagesReportHeatmaps.totals(totalClicks, pageviews)}</p>
         </CardContent>
       </Card>
       {report.isError ? (
         <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
       ) : report.isPending || report.isLoading ? (
-        <Skeleton aria-label="Loading heatmap report" className="h-96 w-full" />
+        <Skeleton aria-label={pagesReportHeatmaps.loadingReport} className="h-96 w-full" />
       ) : totalClicks === 0 && pageviews === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>No heatmap data for this selection</EmptyTitle>
-            <EmptyDescription>Try another page, device, or date range.</EmptyDescription>
+            <EmptyTitle>{pagesReportHeatmaps.emptyTitle}</EmptyTitle>
+            <EmptyDescription>{pagesReportHeatmaps.emptyDescription}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (

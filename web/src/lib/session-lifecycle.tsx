@@ -2,6 +2,7 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { queryClient } from './queryClient'
+import { shell } from '@/messages/shell'
 
 type Status = 'active' | 'pending' | 'failed' | 'leaving'
 const signalKey = 'supermetry-session-change'
@@ -186,15 +187,16 @@ const activeStatus = (): Status => 'active'
 export function SessionBoundary({ children, session = lifecycle }: { children: ReactNode; session?: ReturnType<typeof createSessionLifecycle> }) {
   const status = useSyncExternalStore(session?.subscribe ?? noopSubscribe, session?.getStatus ?? activeStatus)
   if (status === 'active') return children
+  const t = shell.session
   return (
     <main className="grid min-h-dvh place-items-center bg-background px-5 text-foreground">
       <section className="flex max-w-sm flex-col gap-4" aria-live="polite">
-        <h1 className="text-xl font-semibold">{status === 'failed' ? 'Log out could not be confirmed' : 'Logging out…'}</h1>
+        <h1 className="text-xl font-semibold">{status === 'failed' ? t.logoutFailedTitle : t.loggingOut}</h1>
         {status === 'failed' ? <>
-          <p className="text-sm text-muted-foreground">Your session may still be active. Check your connection and retry.</p>
-          <Button autoFocus onClick={() => void session?.requestLogout()}>Retry log out</Button>
-          <Button variant="outline" onClick={() => session?.returnToApp()}>Return to app</Button>
-        </> : <p className="text-sm text-muted-foreground">Closing this session.</p>}
+          <p className="text-sm text-muted-foreground">{t.logoutFailedBody}</p>
+          <Button autoFocus onClick={() => void session?.requestLogout()}>{t.retryLogout}</Button>
+          <Button variant="outline" onClick={() => session?.returnToApp()}>{t.returnToApp}</Button>
+        </> : <p className="text-sm text-muted-foreground">{t.closing}</p>}
       </section>
     </main>
   )

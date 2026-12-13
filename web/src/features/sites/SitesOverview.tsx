@@ -25,6 +25,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { copyText } from '@/lib/clipboard'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 import { deleteSite, listSitesOverview, type OverviewPeriod, type OverviewSite } from './api'
 import { InstallStatusView } from './InstallStatus'
@@ -40,13 +41,13 @@ export type { SitesOverviewSort, SitesOverviewView } from './overviewSearch'
 export const sitesOverviewKey = (period: OverviewPeriod) => ['sites', 'overview', { period, limit: 200 }] as const
 
 function changeLabel(site: OverviewSite): string {
-  if (site.change_percent === null) return 'No previous-period comparison'
+  if (site.change_percent === null) return pagesSiteSites.overview.noComparison
   const prefix = site.change_percent > 0 ? '+' : ''
-  return `${prefix}${fmt.percent(site.change_percent)} vs previous period`
+  return pagesSiteSites.overview.changeVsPrevious(`${prefix}${fmt.percent(site.change_percent)}`)
 }
 
 function lastEvent(site: OverviewSite): string {
-  if (!site.last_event_at) return 'No accepted events'
+  if (!site.last_event_at) return pagesSiteSites.overview.noAcceptedEvents
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(site.last_event_at))
 }
 
@@ -61,9 +62,9 @@ function Sparkline({ site }: { site: OverviewSite }) {
     const y = 30 - (value / high) * 26
     return `${x},${y}`
   }).join(' ')
-  const summary = `Low ${low} visitors; peak ${peak} visitors across ${values.length} traffic buckets.`
+  const summary = pagesSiteSites.overview.sparklineSummary(low, peak, values.length)
   return (
-    <div className="h-9 w-full" role="img" aria-label={`Traffic for ${site.name}`} aria-describedby={descriptionId}>
+    <div className="h-9 w-full" role="img" aria-label={pagesSiteSites.overview.trafficFor(site.name)} aria-describedby={descriptionId}>
       <svg aria-hidden="true" className="size-full" preserveAspectRatio="none" viewBox="0 0 100 32">
         <polyline fill="none" points={points} stroke="var(--chart-1)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
@@ -84,18 +85,19 @@ function siteSearch(site: OverviewSite) {
 function SiteActions({ site, onDelete }: { site: OverviewSite; onDelete(site: OverviewSite): void }) {
   const canEdit = site.role !== 'viewer'
   const canDelete = site.role === 'owner' || site.role === 'admin'
+  const t = pagesSiteSites.overview
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="icon" variant="ghost" aria-label={`Actions for ${site.name}`}><EllipsisIcon /></Button>
+        <Button type="button" size="icon" variant="ghost" aria-label={t.actionsFor(site.name)}><EllipsisIcon /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
-          <DropdownMenuItem asChild><Link to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>Open dashboard</Link></DropdownMenuItem>
-          {canEdit ? <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/general" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>Project settings</Link></DropdownMenuItem> : null}
-          <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/installation" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>Installation</Link></DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyText(site.tracking_snippet)}>Copy tracking snippet</DropdownMenuItem>
-          {canDelete ? <DropdownMenuItem variant="destructive" onSelect={() => onDelete(site)}>Delete project</DropdownMenuItem> : null}
+          <DropdownMenuItem asChild><Link to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{t.openDashboard}</Link></DropdownMenuItem>
+          {canEdit ? <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/general" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.projectSettings}</Link></DropdownMenuItem> : null}
+          <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/installation" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.installation}</Link></DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void copyText(site.tracking_snippet)}>{t.copySnippet}</DropdownMenuItem>
+          {canDelete ? <DropdownMenuItem variant="destructive" onSelect={() => onDelete(site)}>{t.deleteProject}</DropdownMenuItem> : null}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -104,7 +106,10 @@ function SiteActions({ site, onDelete }: { site: OverviewSite; onDelete(site: Ov
 
 function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSite; multipleOrganizations: boolean; onDelete(site: OverviewSite): void }) {
   const highlights = highlightsSummary(site)
-  const accessibleName = `${site.name}, ${site.visitors} visitors, ${site.live_visitors} live, ${changeLabel(site)}${highlights ? `, ${highlights}` : ''}`
+  const t = pagesSiteSites.overview
+  const accessibleName = highlights
+    ? t.cardNameWithHighlights(site.name, site.visitors, site.live_visitors, changeLabel(site), highlights)
+    : t.cardName(site.name, site.visitors, site.live_visitors, changeLabel(site))
   return (
     <Card data-testid="site-overview-card" className="h-80 content-auto [contain-intrinsic-size:320px]">
       <CardHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
@@ -113,14 +118,14 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
           <CardTitle className="text-base"><Link aria-label={accessibleName} className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link></CardTitle>
           <p className="truncate text-sm text-muted-foreground">{site.domain}</p>
           {multipleOrganizations ? <p className="truncate text-xs text-muted-foreground">{site.organization.name} · {site.role}</p> : <p className="text-xs capitalize text-muted-foreground">{site.role}</p>}
-          <p className="text-xs text-muted-foreground">Created {fmt.date(site.created_at, site.timezone)}</p>
+          <p className="text-xs text-muted-foreground">{t.created(fmt.date(site.created_at, site.timezone))}</p>
           <ProjectHighlights className="mt-1" site={site} />
         </div>
         <SiteActions site={site} onDelete={onDelete} />
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-4">
-        <div><p className="text-xs text-muted-foreground">Visitors</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.visitors)}</p></div>
-        <div><p className="text-xs text-muted-foreground">Live</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.live_visitors)}</p></div>
+        <div><p className="text-xs text-muted-foreground">{t.visitors}</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.visitors)}</p></div>
+        <div><p className="text-xs text-muted-foreground">{t.live}</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.live_visitors)}</p></div>
         <div className="col-span-2"><Sparkline site={site} /></div>
       </CardContent>
       <CardFooter className="mt-auto flex-wrap justify-between gap-2">
@@ -132,10 +137,11 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
 }
 
 function SitesTable({ sites, multipleOrganizations, onDelete }: { sites: OverviewSite[]; multipleOrganizations: boolean; onDelete(site: OverviewSite): void }) {
+  const t = pagesSiteSites.overview
   return (
     <div className="rounded-lg bg-card">
-      <Table aria-label="Projects overview"><TableHeader><TableRow>
-        <TableHead>Project</TableHead>{multipleOrganizations ? <TableHead>Organization</TableHead> : null}<TableHead>Created</TableHead><TableHead>Visitors</TableHead><TableHead>Change</TableHead><TableHead>Traffic</TableHead><TableHead>Live</TableHead><TableHead>Last event</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead>
+      <Table aria-label={t.tableLabel}><TableHeader><TableRow>
+        <TableHead>{t.columns.project}</TableHead>{multipleOrganizations ? <TableHead>{t.columns.organization}</TableHead> : null}<TableHead>{t.columns.created}</TableHead><TableHead>{t.columns.visitors}</TableHead><TableHead>{t.columns.change}</TableHead><TableHead>{t.columns.traffic}</TableHead><TableHead>{t.columns.live}</TableHead><TableHead>{t.columns.lastEvent}</TableHead><TableHead>{t.columns.status}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead>
       </TableRow></TableHeader><TableBody>{sites.map((site) => (
         <TableRow className="h-24" key={site.id}>
           <TableCell><div className="flex items-center gap-3"><SiteIcon iconUrl={site.icon_url} name={site.name} size={32} /><div className="min-w-0"><Link className="font-medium hover:underline" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link><p className="max-w-52 truncate text-xs text-muted-foreground">{site.domain}</p><ProjectHighlights className="max-w-72" site={site} /></div></div></TableCell>
@@ -161,6 +167,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   onOrgChange(value: string): void
   onViewChange?(value: SitesOverviewView): void
 }) {
+  const t = pagesSiteSites.overview
   const [enabled, setEnabled] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<OverviewSite>()
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase())
@@ -196,22 +203,22 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
       <PageHeader
         title={en.sitesOverview.title}
         description={en.sitesOverview.description}
-        actions={canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}><PlusIcon data-icon="inline-start" />Add project</Link></Button> : undefined}
+        actions={canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}><PlusIcon data-icon="inline-start" />{t.addProject}</Link></Button> : undefined}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="min-w-48 flex-1 sm:max-w-xs" aria-label="Search projects" type="search" placeholder="Search name or domain" value={query} onChange={(event) => onSearchChange(event.target.value)} />
-        {orgs.length > 1 ? <Select value={org || 'all'} onValueChange={(value) => onOrgChange(value === 'all' ? '' : value)}><SelectTrigger aria-label="Organization"><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">All organizations</SelectItem>{orgs.map((item) => <SelectItem key={item.id} value={item.slug}>{item.name}</SelectItem>)}</SelectGroup></SelectContent></Select> : null}
-        <Select value={period} onValueChange={(value) => onPeriodChange(value as OverviewPeriod)}><SelectTrigger aria-label="Period"><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="24h">24 hours</SelectItem><SelectItem value="7d">7 days</SelectItem><SelectItem value="30d">30 days</SelectItem></SelectGroup></SelectContent></Select>
-        <Select value={sort} onValueChange={(value) => onSortChange(value as SitesOverviewSort)}><SelectTrigger aria-label="Sort projects"><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="visitors">Most visitors</SelectItem><SelectItem value="change">Biggest change</SelectItem><SelectItem value="name">Name</SelectItem><SelectItem value="created">Newest</SelectItem><SelectItem value="last_event">Latest event</SelectItem></SelectGroup></SelectContent></Select>
-        <ToggleGroup aria-label="Project view" type="single" value={view} onValueChange={(value) => { if (value) viewPreference.mutate(value as SitesOverviewView) }}><ToggleGroupItem value="cards" aria-label="Card view"><LayoutGridIcon /></ToggleGroupItem><ToggleGroupItem value="table" aria-label="Table view"><ListIcon /></ToggleGroupItem></ToggleGroup>
+        <Input className="min-w-48 flex-1 sm:max-w-xs" aria-label={t.searchLabel} type="search" placeholder={t.searchPlaceholder} value={query} onChange={(event) => onSearchChange(event.target.value)} />
+        {orgs.length > 1 ? <Select value={org || 'all'} onValueChange={(value) => onOrgChange(value === 'all' ? '' : value)}><SelectTrigger aria-label={t.organizationFilter}><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="all">{t.allOrganizations}</SelectItem>{orgs.map((item) => <SelectItem key={item.id} value={item.slug}>{item.name}</SelectItem>)}</SelectGroup></SelectContent></Select> : null}
+        <Select value={period} onValueChange={(value) => onPeriodChange(value as OverviewPeriod)}><SelectTrigger aria-label={t.periodFilter}><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="24h">{t.periods.day}</SelectItem><SelectItem value="7d">{t.periods.week}</SelectItem><SelectItem value="30d">{t.periods.month}</SelectItem></SelectGroup></SelectContent></Select>
+        <Select value={sort} onValueChange={(value) => onSortChange(value as SitesOverviewSort)}><SelectTrigger aria-label={t.sortLabel}><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="visitors">{t.sort.visitors}</SelectItem><SelectItem value="change">{t.sort.change}</SelectItem><SelectItem value="name">{t.sort.name}</SelectItem><SelectItem value="created">{t.sort.created}</SelectItem><SelectItem value="last_event">{t.sort.lastEvent}</SelectItem></SelectGroup></SelectContent></Select>
+        <ToggleGroup aria-label={t.viewLabel} type="single" value={view} onValueChange={(value) => { if (value) viewPreference.mutate(value as SitesOverviewView) }}><ToggleGroupItem value="cards" aria-label={t.cardView}><LayoutGridIcon /></ToggleGroupItem><ToggleGroupItem value="table" aria-label={t.tableView}><ListIcon /></ToggleGroupItem></ToggleGroup>
       </div>
-      {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading projects">{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
+      {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
         : overview.isError ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
-          : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>No projects yet</EmptyTitle><EmptyDescription>Add a project to start collecting analytics.</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>Add your first project</Link></Button> : null}</Empty>
-            : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>No projects match these filters.</EmptyTitle><EmptyDescription>Change the search or organization filter to see your projects.</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => { onSearchChange(''); onOrgChange('') }}>Clear filters</Button></Empty>
+          : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.emptyTitle}</EmptyTitle><EmptyDescription>{t.emptyDescription}</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>{t.addFirstProject}</Link></Button> : null}</Empty>
+            : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => { onSearchChange(''); onOrgChange('') }}>{t.clearFilters}</Button></Empty>
               : view === 'cards' ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>
                 : <SitesTable sites={filtered} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />}
-      <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(undefined) }}><DialogContent role="alertdialog"><DialogHeader><DialogTitle>Delete {pendingDelete?.name}?</DialogTitle><DialogDescription>The project stops collecting data now. You can restore it for 7 days.</DialogDescription></DialogHeader><DialogFooter><DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose><Button variant="destructive" disabled={deletion.isPending} onClick={async () => { if (!pendingDelete) return; await deletion.mutateAsync(pendingDelete); setPendingDelete(undefined) }}>Delete project</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(undefined) }}><DialogContent role="alertdialog"><DialogHeader><DialogTitle>{t.deleteTitle(pendingDelete?.name ?? '')}</DialogTitle><DialogDescription>{t.deleteDescription}</DialogDescription></DialogHeader><DialogFooter><DialogClose asChild><Button variant="outline">{t.cancel}</Button></DialogClose><Button variant="destructive" disabled={deletion.isPending} onClick={async () => { if (!pendingDelete) return; await deletion.mutateAsync(pendingDelete); setPendingDelete(undefined) }}>{t.deleteProject}</Button></DialogFooter></DialogContent></Dialog>
     </PageContainer>
   )
 }

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type RevenueReportData = components['schemas']['RevenueReport']
 export type RevenueReportRow = components['schemas']['RevenueReportRow']
@@ -66,7 +67,7 @@ async function revenueFetch(path: string, orgId: number, accept: string): Promis
     } catch {
       // The body is not a problem document.
     }
-    throw new RevenueRequestError(response.status, detail || `Request failed (${response.status})`)
+    throw new RevenueRequestError(response.status, detail || dataErrors.common.requestFailed(response.status))
   }
   return response
 }

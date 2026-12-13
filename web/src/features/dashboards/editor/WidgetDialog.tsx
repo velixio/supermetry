@@ -188,7 +188,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
             {rule.obs ? <ObsFields config={config} metrics={obsMetricList.data ?? []} onChange={(query, chart) => setConfig({ query, chart })} /> : null}
           </FieldGroup>
           {errors.length > 0 ? (
-            <ul className="list-disc pl-5 text-sm text-destructive" role="alert">{errors.map((message) => <li key={message}>{message}</li>)}</ul>
+            <ul className="list-disc ps-5 text-sm text-destructive" role="alert">{errors.map((message) => <li key={message}>{message}</li>)}</ul>
           ) : null}
           <DialogFooter className="gap-2">
             <Button className="max-sm:min-h-11" type="button" variant="outline" onClick={onClose}>{t.cancel}</Button>

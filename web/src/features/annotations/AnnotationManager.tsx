@@ -11,6 +11,7 @@ import {
   useUpdateAnnotation,
 } from './api'
 import type { Annotation, AnnotationInput } from './types'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 type AnnotationActions = {
   /** The "Add annotation" button, for the chart card's header; null without edit rights. */
@@ -65,7 +66,7 @@ export function AnnotationManager({
   const addButton = canEdit ? (
     <Button size="sm" variant="outline" onClick={startAdd}>
       <PlusIcon data-icon="inline-start" />
-      Add annotation
+      {pagesReportMisc.annotations.add}
     </Button>
   ) : null
 

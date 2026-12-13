@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { TimezoneSelect } from '@/features/sites/SiteForm'
 import type { PixelSiteInput } from '@/features/sites/types'
 import { en } from '@/messages/en'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 export function PixelProjectForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit: (input: PixelSiteInput) => Promise<void> }) {
   const [name, setName] = useState('')
@@ -20,7 +21,7 @@ export function PixelProjectForm({ submitLabel, onSubmit }: { submitLabel: strin
     try {
       await onSubmit({ kind: 'pixel', name: name.trim(), timezone, retention_days: 365 })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The project could not be created.')
+      setError(cause instanceof Error ? cause.message : pagesSiteSites.pixelForm.createFailed)
     } finally {
       setBusy(false)
     }
@@ -36,7 +37,7 @@ export function PixelProjectForm({ submitLabel, onSubmit }: { submitLabel: strin
         </Field>
         <TimezoneSelect value={timezone} onChange={setTimezone} />
       </FieldGroup>
-      <Button type="submit" disabled={busy || name.trim() === ''}>{busy ? 'Creating…' : submitLabel}</Button>
+      <Button type="submit" disabled={busy || name.trim() === ''}>{busy ? pagesSiteSites.pixelForm.creating : submitLabel}</Button>
     </form>
   )
 }

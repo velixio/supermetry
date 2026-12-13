@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ReplayApiError } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { useReplayStorage, useSaveReplayStorage } from './api'
 import { ReplayStorageForm } from './ReplayStorageForm'
@@ -19,7 +20,7 @@ export function ReplayStoragePage() {
       saving={save.isPending}
       settings={storage.data}
       onSave={(settings, migrate) => save.mutate({ settings, migrate }, {
-        onSuccess: () => toast.success(migrate ? 'Storage migration started' : 'Replay storage saved'),
+        onSuccess: () => toast.success(migrate ? pagesSiteReplay.storage.migrationStarted : pagesSiteReplay.storage.saved),
         onError: (error) => toast.error(error.message),
       })}
     />

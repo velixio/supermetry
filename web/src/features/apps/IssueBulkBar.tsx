@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useAppAssignees, useBulkIssues, type AppIssueChange, type BulkTarget } from './api'
 
@@ -20,26 +21,26 @@ export function IssueBulkBar({ siteId, count, matching, target, onDone }: {
   const run = (change: AppIssueChange) => {
     bulk.mutate({ target, change }, {
       onSuccess: (result) => {
-        onDone(`Updated ${result.updated.length}${result.skipped.length > 0 ? `, skipped ${result.skipped.length}` : ''}.`)
+        onDone(result.skipped.length > 0 ? t.bulk.updatedSkipped(result.updated.length, result.skipped.length) : t.bulk.updated(result.updated.length))
       },
     })
   }
   return (
-    <div role="toolbar" aria-label="Bulk actions" className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-2 text-sm">
-      <span className="font-medium">{matching ? `All ${count} matching issues` : `${count} selected`}</span>
-      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'resolved' })}>Resolve</Button>
-      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'ignored' })}>Ignore</Button>
-      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ archive: true })}>Archive</Button>
-      <select className={selectClass} aria-label="Assign selected to" value="" disabled={bulk.isPending}
+    <div role="toolbar" aria-label={t.bulk.toolbar} className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-2 text-sm">
+      <span className="font-medium">{matching ? t.bulk.allMatching(count) : t.bulk.selected(count)}</span>
+      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'resolved' })}>{t.bulk.resolve}</Button>
+      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'ignored' })}>{t.bulk.ignore}</Button>
+      <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ archive: true })}>{t.bulk.archive}</Button>
+      <select className={selectClass} aria-label={t.bulk.assignLabel} value="" disabled={bulk.isPending}
         onChange={(event) => { if (event.target.value !== '') run({ assignee: Number(event.target.value) }) }}>
-        <option value="">Assign to…</option>
-        <option value={0}>Unassigned</option>
+        <option value="">{t.bulk.assignTo}</option>
+        <option value={0}>{t.common.unassigned}</option>
         {(assignees.data?.members ?? []).map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}
       </select>
-      <select className={selectClass} aria-label="Set priority of selected" value="" disabled={bulk.isPending}
+      <select className={selectClass} aria-label={t.bulk.priorityLabel} value="" disabled={bulk.isPending}
         onChange={(event) => { if (event.target.value !== '') run({ priority: event.target.value as 'high' | 'medium' | 'low' }) }}>
-        <option value="">Priority…</option>
-        <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+        <option value="">{t.bulk.priority}</option>
+        <option value="high">{t.common.priority.high}</option><option value="medium">{t.common.priority.medium}</option><option value="low">{t.common.priority.low}</option>
       </select>
       {bulk.isError ? <span role="alert" className="text-destructive">{bulk.error.message}</span> : null}
     </div>

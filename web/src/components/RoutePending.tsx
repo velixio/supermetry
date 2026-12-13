@@ -1,10 +1,11 @@
 import { Skeleton } from '@/components/ui/skeleton'
+import { shell } from '@/messages/shell'
 
 export function RoutePending() {
   return (
     <section
       aria-busy="true"
-      aria-label="Loading page"
+      aria-label={shell.routePending.label}
       className="flex w-full flex-col gap-6"
       role="status"
     >

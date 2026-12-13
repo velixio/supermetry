@@ -1,3 +1,4 @@
+import { pagesSettingsImports } from '@/messages/pagesSettingsImports'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useCapability } from '@/lib/authorization'
@@ -77,7 +78,7 @@ export function ImportsExportPage({ siteId, orgId, search, onSearchChange }: Pag
 
   return (
     <PageContainer width="narrow">
-      <PageHeader title="Imports &amp; export" description="Bring historical aggregate data into this project or download a portable ZIP." />
+      <PageHeader title={pagesSettingsImports.page.title} description={pagesSettingsImports.page.description} />
 
       <ImportWizard siteId={siteId} orgId={orgId} search={search} onSearchChange={onSearchChange} reviewTarget={reviewTarget} />
       <div className="rounded-lg bg-card p-4 text-card-foreground md:p-5">
@@ -87,21 +88,21 @@ export function ImportsExportPage({ siteId, orgId, search, onSearchChange }: Pag
         <SwitchOverPanel siteId={siteId} orgId={orgId} />
       </div>
 
-      {canExport ? <Surface title="Export project data" description="Download daily totals, dimensions, and custom events as CSV files in one ZIP.">
+      {canExport ? <Surface title={pagesSettingsImports.export.title} description={pagesSettingsImports.export.description}>
         <form className="flex flex-col gap-5" onSubmit={submitExport}>
           <FieldGroup className="sm:flex-row">
             <Field>
-              <FieldLabel htmlFor="export-from">Export from</FieldLabel>
+              <FieldLabel htmlFor="export-from">{pagesSettingsImports.export.from}</FieldLabel>
               <Input id="export-from" name="from" type="date" required defaultValue={today()} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="export-to">Export to</FieldLabel>
+              <FieldLabel htmlFor="export-to">{pagesSettingsImports.export.to}</FieldLabel>
               <Input id="export-to" name="to" type="date" required defaultValue={today()} />
             </Field>
           </FieldGroup>
           <Button className="self-start" disabled={exportData.isPending} type="submit">
             <DownloadIcon data-icon="inline-start" />
-            Download ZIP
+            {pagesSettingsImports.export.download}
           </Button>
           {exportData.error ? <p role="alert" className="text-sm text-destructive">{exportData.error.message}</p> : null}
         </form>

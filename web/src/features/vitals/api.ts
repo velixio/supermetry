@@ -3,6 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 import type { Filter } from '@/lib/search'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type VitalMetric = components['schemas']['VitalMetric']
 export type VitalTrendMetric = components['schemas']['VitalTrendMetric']
@@ -36,7 +37,7 @@ export function useVitals(query: VitalsQuery): UseQueryResult<VitalsResponse, Pr
       const result = await api.POST('/api/private/vitals/query', { body, signal })
       if (result.error) throw result.error
       if (!result.data || typeof result.data === 'string') {
-        throw { title: 'Empty API response' } satisfies Problem
+        throw { title: dataErrors.common.emptyApiResponse } satisfies Problem
       }
       return result.data
     },

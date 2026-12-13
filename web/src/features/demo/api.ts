@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type DemoSite = components['schemas']['Site']
 
@@ -25,8 +26,8 @@ export async function createDemo(orgId: number, timezone: string): Promise<DemoS
   if (!response.ok || !data) {
     throw new DemoApiError(
       demoError?.error === 'invalid_timezone'
-        ? 'Your browser time zone is not supported.'
-        : 'The demo project could not be created.',
+        ? dataErrors.demo.timezone
+        : dataErrors.demo.create,
       response.status,
     )
   }
@@ -37,7 +38,7 @@ export async function dismissDemoPrompt(): Promise<void> {
   const { error, response } = await api.POST('/api/private/me/demo-prompt/dismiss', {})
   if (!response.ok) {
     throw new DemoApiError(
-      'The demo prompt could not be dismissed.',
+      dataErrors.demo.dismiss,
       response.status,
     )
   }
@@ -49,7 +50,7 @@ export async function heartbeatDemo(siteId: number): Promise<void> {
     params: { path: { site: siteId } },
   })
   if (!response.ok) {
-    throw new DemoApiError('The demo heartbeat could not be recorded.', response.status)
+    throw new DemoApiError(dataErrors.demo.heartbeat, response.status)
   }
   if (error) throw error
 }

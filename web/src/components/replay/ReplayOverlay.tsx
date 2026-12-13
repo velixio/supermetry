@@ -21,6 +21,7 @@ import { TimelineItem } from '@/features/sessions/TimelineItem'
 import { useSession } from '@/features/sessions/api'
 import { getReplayCSS, getReplayData } from '@/lib/replay-api'
 import { en } from '@/messages/en'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { ReplayPlayer, type MountPlayer, type ReplayPlayerHandle } from './ReplayPlayer'
 import { activeLocale } from '@/lib/i18n/intl'
@@ -39,7 +40,7 @@ export type ReplayOverlayRow = {
 }
 
 function formatDate(value?: string): string {
-  if (!value) return 'Start time unavailable'
+  if (!value) return pagesSiteReplay.overlay.noStartTime
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
@@ -71,6 +72,7 @@ function ReplayOverlayContent({
   onOpenChange: (open: boolean) => void
   onSessionChange: (sessionId: string) => void
 }) {
+  const t = pagesSiteReplay.overlay
   const detail = useSession(siteId, open ? sessionId : undefined)
   const [player, setPlayer] = useState<ReplayPlayerHandle | null>(null)
   const currentIndex = sessionId ? rows.findIndex((row) => row.sessionId === sessionId) : -1
@@ -100,13 +102,13 @@ function ReplayOverlayContent({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-lg">
-        <DialogHeader className="shrink-0 px-5 py-4 pr-12">
-          <DialogTitle>Session replay</DialogTitle>
+        <DialogHeader className="shrink-0 px-5 py-4 pe-12">
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>{formatDate(startedAt)}</DialogDescription>
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-          <section aria-label="Replay player" className="flex h-[calc(100dvh-5.5rem)] min-h-88 min-w-0 shrink-0 sm:h-[min(60dvh,32rem)] lg:h-auto lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          <section aria-label={t.playerLabel} className="flex h-[calc(100dvh-5.5rem)] min-h-88 min-w-0 shrink-0 sm:h-[min(60dvh,32rem)] lg:h-auto lg:min-h-0 lg:flex-1 lg:overflow-hidden">
             {sessionId ? (
               <ReplayPlayer
                 key={sessionId}
@@ -120,26 +122,26 @@ function ReplayOverlayContent({
 
           <aside aria-label={en.a11y2.replayDetails} className="flex w-full shrink-0 flex-col gap-6 p-4 lg:min-h-0 lg:w-80 lg:overflow-y-auto">
             <section className="flex flex-col gap-3" aria-labelledby="replay-visitor-heading">
-              <h2 className="font-medium" id="replay-visitor-heading">Visitor details</h2>
+              <h2 className="font-medium" id="replay-visitor-heading">{t.visitorDetails}</h2>
               <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-sm">
-                <dt className="text-muted-foreground">Location</dt><dd><Location city={row?.city ?? session?.city} country={row?.country ?? session?.country} /></dd>
-                <dt className="text-muted-foreground">Browser</dt><dd><BrowserLabel value={row?.browser ?? session?.browser} /></dd>
-                <dt className="text-muted-foreground">OS</dt><dd><OsLabel value={row?.os ?? session?.os} /></dd>
-                <dt className="text-muted-foreground">Device</dt><dd><DeviceLabel value={row?.device ?? session?.device} /></dd>
-                <dt className="text-muted-foreground">Duration</dt><dd className="tabular-nums">{formatDuration(durationMs)}</dd>
-                <dt className="text-muted-foreground">Actions</dt><dd className="tabular-nums">{actions ?? '—'}</dd>
-                <dt className="text-muted-foreground">Pages</dt><dd className="tabular-nums">{pages ?? '—'}</dd>
+                <dt className="text-muted-foreground">{t.location}</dt><dd><Location city={row?.city ?? session?.city} country={row?.country ?? session?.country} /></dd>
+                <dt className="text-muted-foreground">{t.browser}</dt><dd><BrowserLabel value={row?.browser ?? session?.browser} /></dd>
+                <dt className="text-muted-foreground">{t.os}</dt><dd><OsLabel value={row?.os ?? session?.os} /></dd>
+                <dt className="text-muted-foreground">{t.device}</dt><dd><DeviceLabel value={row?.device ?? session?.device} /></dd>
+                <dt className="text-muted-foreground">{t.duration}</dt><dd className="tabular-nums">{formatDuration(durationMs)}</dd>
+                <dt className="text-muted-foreground">{t.actions}</dt><dd className="tabular-nums">{actions ?? '—'}</dd>
+                <dt className="text-muted-foreground">{t.pages}</dt><dd className="tabular-nums">{pages ?? '—'}</dd>
               </dl>
             </section>
 
             <section className="flex flex-col gap-3" aria-labelledby="replay-timeline-heading">
-              <h2 className="font-medium" id="replay-timeline-heading">Session timeline</h2>
+              <h2 className="font-medium" id="replay-timeline-heading">{t.timeline}</h2>
               {detail.isPending ? (
-                <div className="flex flex-col gap-2" aria-label="Loading session timeline"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>
+                <div className="flex flex-col gap-2" aria-label={t.timelineLoading}><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>
               ) : detail.isError ? (
-                <p className="text-sm text-destructive" role="alert">Could not load the session timeline.</p>
+                <p className="text-sm text-destructive" role="alert">{t.timelineFailed}</p>
               ) : timeline.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No retained timeline events.</p>
+                <p className="text-sm text-muted-foreground">{t.timelineEmpty}</p>
               ) : (
                 <ol className="flex flex-col gap-4">
                   {timeline.map((item, index) => (
@@ -162,12 +164,12 @@ function ReplayOverlayContent({
 
         <DialogFooter className="m-0 shrink-0 rounded-none px-4 py-3">
           <div className="flex flex-1 gap-2">
-            <Button disabled={currentIndex <= 0} type="button" variant="outline" onClick={() => onSessionChange(rows[currentIndex - 1].sessionId)}>Previous replay</Button>
-            <Button disabled={currentIndex < 0 || currentIndex >= rows.length - 1} type="button" variant="outline" onClick={() => onSessionChange(rows[currentIndex + 1].sessionId)}>Next replay</Button>
+            <Button disabled={currentIndex <= 0} type="button" variant="outline" onClick={() => onSessionChange(rows[currentIndex - 1].sessionId)}>{t.previous}</Button>
+            <Button disabled={currentIndex < 0 || currentIndex >= rows.length - 1} type="button" variant="outline" onClick={() => onSessionChange(rows[currentIndex + 1].sessionId)}>{t.next}</Button>
           </div>
           {sessionId ? (
             <Button asChild variant="outline">
-              <Link params={{ org, site, id: sessionId }} search={search} to="/app/$org/$site/replays/$id">Open in new page</Link>
+              <Link params={{ org, site, id: sessionId }} search={search} to="/app/$org/$site/replays/$id">{t.openInPage}</Link>
             </Button>
           ) : null}
         </DialogFooter>

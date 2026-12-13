@@ -3,9 +3,13 @@ import { en } from '@/messages/en'
 
 type BreakdownRow = Record<string, unknown>
 
+/** The heading for a metric or dimension column, in the current language; unknown names are title-cased. */
 export function metricLabel(metric: string): string {
-  if (metric === 'time_on_page') return en.dashboard.metrics.timeOnPage
-  if (metric === 'exit_rate') return en.dashboard.metrics.exitRate
+  const { metrics, columns } = en.dashboard
+  if (metric === 'time_on_page') return metrics.timeOnPage
+  if (metric === 'exit_rate') return metrics.exitRate
+  const known = metrics[metric as keyof typeof metrics] ?? columns[metric as keyof typeof columns]
+  if (known) return known
   return metric
     .split('_')
     .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)

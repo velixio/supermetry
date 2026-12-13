@@ -56,3 +56,4 @@ tools/**/node_modules/
 docs/superpowers/
 tools/sentry-fixtures/**/.venv/
 tools/sentry-fixtures/**/dist/
+web/i18n-todo.json

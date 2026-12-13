@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // Strings of the account profile and sessions pages; split from ui.ts so the initial bundle does not carry them.
 export const uiAccount = {
@@ -15,7 +15,7 @@ export const uiAccount = {
     lastSite: 'Last visited project',
     landingHint: 'One project opens directly; several open the overview.',
     emailTitle: 'Email address',
-    emailNote: (email: string) => `Now ${email}. The new address gets a one-hour confirmation link.`,
+    emailNote: fmt('Now {email}. The new address gets a one-hour confirmation link.', (email: string) => ({ email })),
     newEmail: 'New email',
     emailPassword: 'Email change password',
     emailSent: 'Check the new address for a confirmation link.',
@@ -42,7 +42,7 @@ export const uiAccount = {
     note: 'Recorded at sign-in: IP, approximate country, browser. Last active updates at most once a minute; background polling is ignored.',
     signOutAll: 'Sign out others',
     signOutAllTitle: 'Sign out all other devices?',
-    signOutBody: (count: number) => `This signs out ${count} other ${count === 1 ? 'login session' : 'login sessions'} on your account. This session stays signed in.`,
+    signOutBody: fmt('This signs out {count, plural, one {# other login session} other {# other login sessions}} on your account. This session stays signed in.', (count: number) => ({ count })),
     signOutFailed: 'Could not sign out the other sessions. Try again.',
     cancel: 'Cancel',
     signingOut: 'Signing out…',
@@ -56,7 +56,7 @@ export const uiAccount = {
     unknownBrowser: 'Unknown browser',
     current: 'Current session',
     revokeCurrent: 'Revoke current session',
-    revokeAria: (browser: string, ip: string) => `Revoke ${browser} session${ip ? ` at ${ip}` : ''}`,
+    revokeAria: fmt('Revoke {browser} session{ip, select, none {} other { at {ip}}}', (browser: string, ip: string) => ({ browser, ip })),
     revoking: 'Revoking…',
     revoke: 'Revoke',
     ip: 'IP at sign-in',

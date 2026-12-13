@@ -15,6 +15,7 @@ import { en } from '@/messages/en'
 import { defaultSearch } from '@/lib/search'
 import { retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import { useMe } from './app.$org'
+import { routePagesOrg } from '@/messages/routePagesOrg'
 
 export const Route = createFileRoute('/app/$org/sites/new')({ component: NewSiteRoute })
 
@@ -29,7 +30,7 @@ function NewSiteRoute() {
   const config = useInstanceConfig()
 
   if (!membership || (membership.role !== 'owner' && membership.role !== 'admin')) {
-    return <p role="alert" className="text-sm text-muted-foreground">You do not have permission to add projects.</p>
+    return <p role="alert" className="text-sm text-muted-foreground">{routePagesOrg.newProject.noPermission}</p>
   }
 
   async function submit(input: SiteInput) {
@@ -60,7 +61,7 @@ function NewSiteRoute() {
 
   return (
     <PageContainer width="narrow">
-      <PageHeader title={en.pixels.measureTitle} description="Choose web analytics or count views where JavaScript cannot run." />
+      <PageHeader title={en.pixels.measureTitle} description={routePagesOrg.newProject.description} />
       <section className="flex flex-col gap-4 rounded-lg bg-card p-4 md:p-5">
         <KindChoice value={kind} onChange={setKind} />
         {kind === 'app'
@@ -75,7 +76,7 @@ function NewSiteRoute() {
             />
           : kind === 'pixel'
           ? <PixelProjectForm submitLabel={en.pixels.createProject} onSubmit={submit} />
-          : <SiteForm submitLabel="Add project" onSubmit={submit} retention={config.data ? retentionPolicy(config.data) : undefined} requireDomain={config.data?.managed === true} />}
+          : <SiteForm submitLabel={routePagesOrg.newProject.submit} onSubmit={submit} retention={config.data ? retentionPolicy(config.data) : undefined} requireDomain={config.data?.managed === true} />}
       </section>
     </PageContainer>
   )

@@ -3,18 +3,20 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiProblem } from '@/lib/apiProblem'
+import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useSavedViewMutations, useSavedViews } from './api'
 
-const SYNTAX: [string, string][] = [
-  ['is:unresolved', 'is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned'],
-  ['assigned:me', 'assigned: me, none, or a member email'],
-  ['release:1.4.0', 'release:, environment:, platform:, level:'],
-  ['kind:crash', 'kind: and priority: (high, medium, low)'],
-  ['first-seen:-24h', 'first-seen: and last-seen: with -24h, -7d, +30d or 2026-11-01'],
-  ['events:>10', 'events: and users: with >N, <N, >=N, <=N'],
-  ['!is:ignored', 'a leading ! negates a term'],
-  ['"null pointer"', 'bare words match the title or culprit; quote values with spaces'],
+// An example query and the key of its hint in the catalogue.
+const SYNTAX: [string, keyof typeof t.search.syntax][] = [
+  ['is:unresolved', 'is'],
+  ['assigned:me', 'assigned'],
+  ['release:1.4.0', 'release'],
+  ['kind:crash', 'kind'],
+  ['first-seen:-24h', 'seen'],
+  ['events:>10', 'counts'],
+  ['!is:ignored', 'negate'],
+  ['"null pointer"', 'words'],
 ]
 
 /** Marks the character a syntax error points at. */
@@ -49,41 +51,41 @@ export function IssueSearchBar({ siteId, value, error, canEdit, onSubmit }: {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <form role="search" className="flex flex-1 gap-2" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()) }}>
-          <Input aria-label="Search query" aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-64 flex-1 font-mono" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
-          <Button type="submit" variant="secondary">Search</Button>
+          <Input aria-label={t.search.query} aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-64 flex-1 font-mono" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
+          <Button type="submit" variant="secondary">{t.search.submit}</Button>
         </form>
-        <Button type="button" variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp(!help)}>Syntax help</Button>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp(!help)}>{t.search.help}</Button>
         <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Views</span>
-          <select className="h-9 rounded-lg border border-input bg-background px-2 text-sm" aria-label="Saved views" value={current?.id ?? ''}
+          <span className="text-muted-foreground">{t.search.views}</span>
+          <select className="h-9 rounded-lg border border-input bg-background px-2 text-sm" aria-label={t.search.savedViews} value={current?.id ?? ''}
             onChange={(event) => { const view = list.find((item) => item.id === Number(event.target.value)); if (view) { setText(view.query); onSubmit(view.query) } }}>
-            <option value="">{list.length === 0 ? 'No saved views' : 'Choose a view…'}</option>
-            {list.map((view) => <option key={view.id} value={view.id}>{view.name}{view.shared ? ' (shared)' : ''}</option>)}
+            <option value="">{list.length === 0 ? t.search.noViews : t.search.chooseView}</option>
+            {list.map((view) => <option key={view.id} value={view.id}>{view.name}{view.shared ? t.search.sharedSuffix : ''}</option>)}
           </select>
         </label>
         {current?.mine && canEdit ? (
-          <Button type="button" variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(current.id)}>Delete view</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(current.id)}>{t.search.deleteView}</Button>
         ) : null}
-        {canEdit && !saving ? <Button type="button" variant="outline" size="sm" onClick={() => setSaving(true)}>Save view</Button> : null}
+        {canEdit && !saving ? <Button type="button" variant="outline" size="sm" onClick={() => setSaving(true)}>{t.search.saveView}</Button> : null}
       </div>
       {saving ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
           event.preventDefault()
           create.mutate({ name: name.trim(), query: text.trim(), shared }, { onSuccess: () => { setSaving(false); setName(''); setShared(false) } })
         }}>
-          <Input aria-label="View name" className="w-56" maxLength={80} placeholder="Name this view" value={name} onChange={(event) => setName(event.target.value)} />
-          <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} /> Share with the project</label>
-          <Button type="submit" size="sm" disabled={name.trim() === '' || create.isPending}>Save</Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSaving(false)}>Cancel</Button>
+          <Input aria-label={t.search.viewName} className="w-56" maxLength={80} placeholder={t.search.viewNamePlaceholder} value={name} onChange={(event) => setName(event.target.value)} />
+          <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} /> {t.search.share}</label>
+          <Button type="submit" size="sm" disabled={name.trim() === '' || create.isPending}>{t.search.save}</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSaving(false)}>{t.search.cancel}</Button>
           {create.isError ? <span role="alert" className="text-sm text-destructive">{create.error.message}</span> : null}
         </form>
       ) : null}
       {problem ? <ErrorPointer text={value} position={problem.position!} message={problem.message} /> : null}
       {error && !problem ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : null}
       {help ? (
-        <dl className="grid gap-x-4 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-[max-content_1fr]" aria-label="Search syntax">
+        <dl className="grid gap-x-4 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-[max-content_1fr]" aria-label={t.search.syntaxLabel}>
           {SYNTAX.map(([example, hint]) => (
-            <div key={example} className="contents"><dt className="font-mono text-xs">{example}</dt><dd className="text-muted-foreground">{hint}</dd></div>
+            <div key={example} className="contents"><dt className="font-mono text-xs">{example}</dt><dd className="text-muted-foreground">{t.search.syntax[hint]}</dd></div>
           ))}
         </dl>
       ) : null}

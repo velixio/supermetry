@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminOrganization, type AdminSort, useAdminOrganizations, useDeleteAdminOrganization, useRestoreAdminOrganization, type AdminOrganization, type AdminOrganizationDetail } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
@@ -26,7 +27,7 @@ function DeleteOrganization({ organization, onDeleted }: { organization: AdminOr
       <AlertDialog open={open} onOpenChange={(next) => { if (!next && !remove.isPending) setOpen(false) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{uiFlows.admin.deleteOrg}: {organization.name}</AlertDialogTitle>
+            <AlertDialogTitle>{pagesAdmin.organizations.deleteTitle(organization.name)}</AlertDialogTitle>
             <AlertDialogDescription>{uiFlows.admin.deleteOrgBody(organization.sites.length, organization.members.length)}</AlertDialogDescription>
           </AlertDialogHeader>
           <Field>
@@ -51,9 +52,9 @@ function DeleteOrganization({ organization, onDeleted }: { organization: AdminOr
 
 function deletionAttribution(organization: AdminOrganization): string | null {
   if (!organization.deleted_at) return null
-  const actor = organization.deleted_by_name || (organization.deleted_by_user_id ? `user${organization.deleted_by_user_id}` : 'unknown user')
-  const kind = organization.deleted_by_kind === 'instance_admin' ? 'admin' : 'user'
-  return `Deleted by ${kind} / ${actor}`
+  const m = pagesAdmin.organizations
+  const actor = organization.deleted_by_name || (organization.deleted_by_user_id ? m.actorById(organization.deleted_by_user_id) : m.unknownUser)
+  return organization.deleted_by_kind === 'instance_admin' ? m.deletedByAdmin(actor) : m.deletedByUser(actor)
 }
 
 function OrganizationDetail({ id, onClose, onDeleted, onRestored }: { id: number; onClose: () => void; onDeleted: (name: string) => void; onRestored: (name: string) => void }) {
@@ -65,7 +66,7 @@ function OrganizationDetail({ id, onClose, onDeleted, onRestored }: { id: number
   return (
     <section aria-labelledby="admin-org-detail-title" className="flex flex-col gap-3 rounded-lg bg-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="admin-org-detail-title" ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{detail.data ? `${detail.data.name} ${en.admin.details}` : en.admin.loading}</h2>
+        <h2 id="admin-org-detail-title" ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{detail.data ? pagesAdmin.organizations.detailsHeading(detail.data.name) : en.admin.loading}</h2>
         <Button variant="outline" className="max-sm:min-h-11" onClick={onClose}>{en.admin.close}</Button>
       </div>
       <ErrorLine error={detail.error} />
@@ -74,11 +75,11 @@ function OrganizationDetail({ id, onClose, onDeleted, onRestored }: { id: number
           {deletionAttribution(detail.data) ? <p className="text-sm font-medium">{deletionAttribution(detail.data)}</p> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <h3 className="mb-1 text-sm font-medium">{en.admin.members} ({detail.data.members.length})</h3>
+              <h3 className="mb-1 text-sm font-medium">{pagesAdmin.organizations.membersCount(detail.data.members.length)}</h3>
               <ul className="flex flex-col gap-1 text-sm">{detail.data.members.map((member) => <li key={member.id} className="break-all">{member.name} <span className="text-muted-foreground">{member.email}</span></li>)}</ul>
             </div>
             <div>
-              <h3 className="mb-1 text-sm font-medium">{en.admin.sites} ({detail.data.sites.length})</h3>
+              <h3 className="mb-1 text-sm font-medium">{pagesAdmin.organizations.sitesCount(detail.data.sites.length)}</h3>
               <ul className="flex flex-col gap-1 text-sm">{detail.data.sites.map((site) => (
                 <li key={site.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
                   <span className="min-w-0">{site.name} <span className="text-muted-foreground">{formatDate(site.last_event_at, uiFlows.admin.noEventsYet)}</span></span>
@@ -91,7 +92,7 @@ function OrganizationDetail({ id, onClose, onDeleted, onRestored }: { id: number
             <div className="flex flex-col items-start gap-2">
               <ErrorLine error={restore.error} />
               <Button type="button" variant="outline" disabled={restore.isPending} onClick={() => restore.mutate(detail.data.id, { onSuccess: () => onRestored(detail.data.name) })}>
-                {restore.isPending ? 'Restoring…' : 'Restore organization'}
+                {restore.isPending ? pagesAdmin.organizations.restoring : pagesAdmin.organizations.restore}
               </Button>
             </div>
           ) : <DeleteOrganization organization={detail.data} onDeleted={onDeleted} />}
@@ -125,7 +126,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
           <table className={tableClass}>
             <caption className="sr-only">{en.admin.organizations}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-              <tr><SortHeader field="name" label="Organization" sort={sort} onSort={setSort} /><SortHeader field="members" label={en.admin.members} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.quota}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}><span className="sr-only">{en.admin.details}</span></th></tr>
+              <tr><SortHeader field="name" label={pagesAdmin.organizations.column} sort={sort} onSort={setSort} /><SortHeader field="members" label={en.admin.members} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.quota}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}><span className="sr-only">{en.admin.details}</span></th></tr>
             </thead>
             <tbody>
               {organizations.data.data.map((org) => (
@@ -137,7 +138,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
                   <td className={cellClass}>
                     <Button
                       ref={(element) => { if (element) detailsButtons.current.set(org.id, element); else detailsButtons.current.delete(org.id) }}
-                      size="sm" variant="outline" className="max-sm:min-h-11" aria-label={`${en.admin.details}: ${org.name}`} aria-expanded={selected === org.id}
+                      size="sm" variant="outline" className="max-sm:min-h-11" aria-label={pagesAdmin.organizations.detailsFor(org.name)} aria-expanded={selected === org.id}
                       onClick={() => { setNotice(''); setSelected(org.id) }}
                     >
                       {en.admin.details}

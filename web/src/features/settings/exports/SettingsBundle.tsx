@@ -1,3 +1,4 @@
+import { pagesSettingsImports } from '@/messages/pagesSettingsImports'
 import { useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -105,7 +106,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
             type="file"
             accept="application/json,.json"
             aria-label={t.importLabel}
-            className="text-sm file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
+            className="text-sm file:me-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
             onChange={(event) => void onFile(event.target.files?.[0])}
           />
         </Field>
@@ -135,8 +136,13 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
               <ul className="text-sm">
                 {report.sites.map((site, index) => (
                   <li key={`${site.slug ?? site.name}-${index}`}>
-                    {site.name ?? site.slug}: {site.action}
-                    {site.goals ? `, ${site.goals} goals` : ''}{site.funnels ? `, ${site.funnels} funnels` : ''}{site.segments ? `, ${site.segments} segments` : ''}{site.alerts ? `, ${site.alerts} alerts` : ''}
+                    {[
+                      pagesSettingsImports.bundle.siteAction(site.name ?? site.slug ?? '', site.action ?? ''),
+                      site.goals ? pagesSettingsImports.bundle.goals(site.goals) : '',
+                      site.funnels ? pagesSettingsImports.bundle.funnels(site.funnels) : '',
+                      site.segments ? pagesSettingsImports.bundle.segments(site.segments) : '',
+                      site.alerts ? pagesSettingsImports.bundle.alerts(site.alerts) : '',
+                    ].filter(Boolean).join(', ')}
                     {site.error ? ` (${site.error})` : ''}
                   </li>
                 ))}
@@ -154,7 +160,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
           {report.warnings.length ? (
             <div>
               <h4 className="text-xs font-medium text-muted-foreground">{t.warningsHeading}</h4>
-              <ul className="list-disc pl-5 text-sm">{report.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+              <ul className="list-disc ps-5 text-sm">{report.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
             </div>
           ) : null}
           <div className="flex gap-2">

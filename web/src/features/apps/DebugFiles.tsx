@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
+import { appsCore } from '@/messages/appsCore'
 
 import { useAppDebugFiles, useDeleteDebugFile } from './api'
 
@@ -18,31 +19,32 @@ function size(bytes: number): string {
 
 /** The Symbols settings: uploaded debug files and the images events still miss. role gates deleting. */
 export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) {
+  const t = appsCore.debugFiles
   const files = useAppDebugFiles(siteId)
   const remove = useDeleteDebugFile(siteId)
   const canEdit = role === 'owner' || role === 'admin' || role === 'editor'
   const canEditOrgWide = role === 'owner' || role === 'admin'
-  if (files.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading debug files…</p>
+  if (files.isPending) return <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>
   if (files.isError) return <p role="alert" className="text-sm text-destructive">{files.error.message}</p>
   const { files: uploaded, missing } = files.data
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle>Missing symbols <InfoTip label="About missing symbols">Debug files and ProGuard mappings that recent events needed and no upload covered. A row disappears when the file is uploaded.</InfoTip></CardTitle>
+          <CardTitle>{t.missingTitle} <InfoTip label={t.aboutMissing}>{t.missingTip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent>
-          {missing.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is missing.</p> : (
-            <Table aria-label="Missing symbols">
-              <TableHeader><TableRow><TableHead>Kind</TableHead><TableHead>File</TableHead><TableHead>Debug ID</TableHead><TableHead>Arch</TableHead><TableHead className="text-right">Events</TableHead><TableHead>Last seen</TableHead></TableRow></TableHeader>
+          {missing.length === 0 ? <p className="text-sm text-muted-foreground">{t.nothingMissing}</p> : (
+            <Table aria-label={t.missingTitle}>
+              <TableHeader><TableRow><TableHead>{t.kind}</TableHead><TableHead>{t.file}</TableHead><TableHead>{t.debugId}</TableHead><TableHead>{t.arch}</TableHead><TableHead className="text-end">{t.events}</TableHead><TableHead>{t.lastSeen}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {missing.map((m) => (
                   <TableRow key={`${m.kind}-${m.debug_id}`}>
-                    <TableCell>{m.kind === 'proguard' ? 'ProGuard mapping' : m.kind}</TableCell>
+                    <TableCell>{m.kind === 'proguard' ? t.proguardMapping : m.kind}</TableCell>
                     <TableCell>{m.code_file || '—'}</TableCell>
                     <TableCell><code className="font-mono text-xs" title={m.debug_id}>{shortId(m.debug_id)}</code></TableCell>
                     <TableCell>{m.arch || '—'}</TableCell>
-                    <TableCell className="text-right tabular-nums">{fmt.number(m.events)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{fmt.number(m.events)}</TableCell>
                     <TableCell>{m.last_seen.slice(0, 10)}</TableCell>
                   </TableRow>
                 ))}
@@ -53,37 +55,37 @@ export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) 
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Debug files</CardTitle>
-          <CardDescription>Uploaded with <code>sentry-cli debug-files upload</code>, <code>sentry-cli upload-proguard</code> or the Gradle plugin and Xcode build phase.</CardDescription>
+          <CardTitle>{t.title}</CardTitle>
+          <CardDescription>{t.uploadedWith.beforeCommands} <code>sentry-cli debug-files upload</code>{t.uploadedWith.betweenCommands} <code>sentry-cli upload-proguard</code> {t.uploadedWith.afterCommands}</CardDescription>
         </CardHeader>
         <CardContent>
           {remove.isError ? <p role="alert" className="mb-2 text-sm text-destructive">{remove.error.message}</p> : null}
-          {uploaded.length === 0 ? <p className="text-sm text-muted-foreground">No debug files uploaded yet.</p> : (
-            <Table aria-label="Debug files">
-              <TableHeader><TableRow><TableHead>Kind</TableHead><TableHead>Name</TableHead><TableHead>Debug ID</TableHead><TableHead>Arch</TableHead><TableHead>State</TableHead><TableHead className="text-right">Size</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+          {uploaded.length === 0 ? <p className="text-sm text-muted-foreground">{t.noneUploaded}</p> : (
+            <Table aria-label={t.title}>
+              <TableHeader><TableRow><TableHead>{t.kind}</TableHead><TableHead>{t.name}</TableHead><TableHead>{t.debugId}</TableHead><TableHead>{t.arch}</TableHead><TableHead>{t.state}</TableHead><TableHead className="text-end">{t.size}</TableHead><TableHead><span className="sr-only">{t.actions}</span></TableHead></TableRow></TableHeader>
               <TableBody>
                 {uploaded.map((f) => (
                   <TableRow key={f.id}>
-                    <TableCell>{f.kind}{f.org_wide ? <Badge className="ml-2" variant="outline">org-wide</Badge> : null}</TableCell>
+                    <TableCell>{f.kind}{f.org_wide ? <Badge className="ms-2" variant="outline">{t.orgWide}</Badge> : null}</TableCell>
                     <TableCell className="max-w-[16rem] truncate" title={f.object_name}>{f.object_name || '—'}</TableCell>
                     <TableCell><code className="font-mono text-xs" title={f.debug_id}>{shortId(f.debug_id)}</code></TableCell>
                     <TableCell>{f.arch || '—'}</TableCell>
                     <TableCell><Badge variant={f.cache_state === 'error' ? 'destructive' : 'secondary'}>{f.cache_state}</Badge></TableCell>
-                    <TableCell className="text-right tabular-nums">{size(f.size)}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end tabular-nums">{size(f.size)}</TableCell>
+                    <TableCell className="text-end">
                       {canEdit && (!f.org_wide || canEditOrgWide) ? (
                         <AlertDialog>
-                          <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm" aria-label={`Delete ${f.object_name || shortId(f.debug_id)}`}>Delete</Button></AlertDialogTrigger>
+                          <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm" aria-label={t.deleteNamed(f.object_name || shortId(f.debug_id))}>{t.delete}</Button></AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Delete this debug file?</AlertDialogTitle>
+                              <AlertDialogTitle>{t.deleteTitle}</AlertDialogTitle>
                               <AlertDialogDescription>
-                                {f.org_wide ? 'It is shared by every project of the organization. ' : ''}New events stop resolving through it; stored events are not changed.
+                                {f.org_wide ? t.deleteDescriptionOrgWide : t.deleteDescription}
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => remove.mutate(f.id)}>Delete file</AlertDialogAction>
+                              <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => remove.mutate(f.id)}>{t.deleteFile}</AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>

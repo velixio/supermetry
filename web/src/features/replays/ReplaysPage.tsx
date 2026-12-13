@@ -22,6 +22,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useCapability, AccessDenied } from '@/lib/authorization'
 import type { ReplayListItem, ReplayListQuery } from '@/lib/replay-api'
 import { en } from '@/messages/en'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { useReplays, useSetReplaySaved } from './api'
 import type { ReplayLayout } from './search'
@@ -58,7 +59,7 @@ function ReplayCard({ replay, org, site, saving, onReplayChange, onSavedChange }
 }) {
   const started = formatDate(replay.started_at)
   return (
-    <li aria-label={`${en.replays.started} ${started}`}>
+    <li aria-label={pagesSiteReplay.list.startedAt(started)}>
       <Card className="gap-3 py-3">
         <CardHeader className="flex items-start justify-between gap-2">
           <CardTitle><time dateTime={replay.started_at}>{started}</time></CardTitle>
@@ -121,16 +122,16 @@ function ReplaysPageContent({ siteId, org, site, from, to, cursor, page, replayI
       {/* One dense toolbar row so the list keeps the height; labels stay as accessible names. */}
       <section aria-label={en.replays.filters} className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
-          <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label={en.replays.search} className="h-8 pl-8 text-sm" id="replay-search" maxLength={200} role="searchbox" value={search} placeholder={en.replays.searchPlaceholder} onChange={(event) => setSearch(event.currentTarget.value)} />
+          <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-s-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label={en.replays.search} className="h-8 ps-8 text-sm" id="replay-search" maxLength={200} role="searchbox" value={search} placeholder={en.replays.searchPlaceholder} onChange={(event) => setSearch(event.currentTarget.value)} />
         </div>
         <ToggleGroup aria-label={en.replays.view} className="h-8" type="single" value={filters.saved ? 'saved' : 'all'} onValueChange={(value) => value && onFiltersChange({ saved: value === 'saved' ? true : undefined })}><ToggleGroupItem className="text-xs" value="all">{en.replays.all}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="saved">{en.replays.saved}</ToggleGroupItem></ToggleGroup>
         <ToggleGroup aria-label={en.replays.layout} className="hidden h-8 md:inline-flex" type="single" value={layout} onValueChange={(value) => (value === 'table' || value === 'cards') && onLayoutChange(value)}><ToggleGroupItem className="text-xs" value="table">{en.replays.table}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="cards">{en.replays.cards}</ToggleGroupItem></ToggleGroup>
         <ToggleGroup aria-label={en.replays.events} className="h-8" type="single" value={filters.has_events === undefined ? 'any' : filters.has_events ? 'yes' : 'no'} onValueChange={(value) => value && onFiltersChange({ has_events: value === 'any' ? undefined : value === 'yes' })}><ToggleGroupItem className="text-xs" value="any">{en.replays.any}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="yes">{en.replays.hasEvents}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="no">{en.replays.noEvents}</ToggleGroupItem></ToggleGroup>
         <div role="group" aria-label={en.replays.duration} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="text-xs text-muted-foreground">{en.replays.duration}</span>
-          <Input aria-label={en.replays.minimumDuration} className="h-8 w-20 text-xs" id="replay-min-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder="Min s" value={filters.min_duration ?? ''} onChange={(event) => updateDuration('min_duration', event.currentTarget.value)} />
-          <Input aria-label={en.replays.maximumDuration} className="h-8 w-20 text-xs" id="replay-max-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder="Max s" value={filters.max_duration ?? ''} onChange={(event) => updateDuration('max_duration', event.currentTarget.value)} />
+          <Input aria-label={en.replays.minimumDuration} className="h-8 w-20 text-xs" id="replay-min-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder={pagesSiteReplay.list.minDurationPlaceholder} value={filters.min_duration ?? ''} onChange={(event) => updateDuration('min_duration', event.currentTarget.value)} />
+          <Input aria-label={en.replays.maximumDuration} className="h-8 w-20 text-xs" id="replay-max-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder={pagesSiteReplay.list.maxDurationPlaceholder} value={filters.max_duration ?? ''} onChange={(event) => updateDuration('max_duration', event.currentTarget.value)} />
         </div>
       </section>
       {saved.isError ? <p role="alert" className="text-sm text-destructive">{saved.error.message} {en.replays.saveRetry}</p> : null}
@@ -162,6 +163,6 @@ const ignoreLayout: ReplaysPageContentProps['onLayoutChange'] = () => undefined
 
 export function ReplaysPage({ filters = {}, layout = 'table', onFiltersChange = ignoreFilters, onLayoutChange = ignoreLayout, ...props }: ReplaysPageProps) {
   const allowed = useCapability('replay.read')
-  if (!allowed) return <AccessDenied subject="watch replays" />
+  if (!allowed) return <AccessDenied subject={pagesSiteReplay.deniedSubject} />
   return <ReplaysPageContent {...props} filters={filters} layout={layout} onFiltersChange={onFiltersChange} onLayoutChange={onLayoutChange} />
 }

@@ -9,6 +9,7 @@ import { retentionLabel } from '@/features/sites/SiteForm'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig, type RetentionPolicy } from '@/lib/instanceConfig'
 import { nativeSelectClass } from '@/lib/nativeSelect'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminSites, type AdminSort, useSetAdminSiteRetention, type AdminSite } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
@@ -29,7 +30,7 @@ function RetentionCell({ site, policy, onSaved }: { site: AdminSite; policy: Ret
         </select>
         {value !== site.retention_days ? (
           <Button type="button" size="sm" className="max-sm:min-h-11" disabled={save.isPending}
-            aria-label={`${uiFlows.admin.saveRetention}: ${uiFlows.admin.retentionFor(site.name)}`}
+            aria-label={pagesAdmin.sites.saveRetentionFor(site.name)}
             onClick={() => (lowersRetention(site.retention_days, value) ? setConfirming(true) : submit())}>
             {save.isPending ? uiFlows.common.saving : uiFlows.admin.saveRetention}
           </Button>
@@ -40,7 +41,7 @@ function RetentionCell({ site, policy, onSaved }: { site: AdminSite; policy: Ret
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{uiFlows.site.lowerTitle(value)}</AlertDialogTitle>
-            <AlertDialogDescription>{site.name}: {uiFlows.site.lowerBody(value)}</AlertDialogDescription>
+            <AlertDialogDescription>{pagesAdmin.sites.lowerBodyFor(site.name, uiFlows.site.lowerBody(value))}</AlertDialogDescription>
           </AlertDialogHeader>
           <ErrorLine error={save.error} />
           <AlertDialogFooter>
@@ -75,7 +76,7 @@ export function AdminSitesPage({ search: urlSearch, onSearch, sort: urlSort, onS
             <caption className="sr-only">{en.admin.sites}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>
-                <SortHeader field="name" label="Project" sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>Organization</th>
+                <SortHeader field="name" label={pagesAdmin.sites.columns.project} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.sites.columns.organization}</th>
                 <th scope="col" className={cellClass}>{en.admin.usage}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.lastEvent}</th><th scope="col" className={cellClass}>{en.admin.retention}</th>
               </tr>
             </thead>

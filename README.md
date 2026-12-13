@@ -16,19 +16,15 @@
   <a href="https://github.com/velixio/supermetry/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/velixio/supermetry?style=flat-square&logo=github&label=release&color=6d5dfc"></a>
   <a href="https://github.com/velixio/supermetry/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/velixio/supermetry/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3b82f6?style=flat-square"></a>
-  <img alt="Go and PostgreSQL" src="https://img.shields.io/badge/Go%20%2B%20PostgreSQL-00ADD8?style=flat-square&logo=go&logoColor=white">
-  <img alt="Tracker about 1.2 KB gzipped" src="https://img.shields.io/badge/tracker-~1.2%20KB-22c55e?style=flat-square">
-  <a href="https://github.com/velixio/supermetry/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/velixio/supermetry?style=flat-square&logo=github&color=f5b301"></a>
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img alt="Self-host" src="https://img.shields.io/badge/Self--host-6d5dfc?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iOCIgeD0iMiIgeT0iMiIgcng9IjIiIHJ5PSIyIi8%2BPHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjgiIHg9IjIiIHk9IjE0IiByeD0iMiIgcnk9IjIiLz48cGF0aCBkPSJNNiA2aC4wMU02IDE4aC4wMSIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
-  <a href="https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-badge"><img alt="Live demo" src="https://img.shields.io/badge/Live%20demo-6d5dfc?style=for-the-badge"></a>
-  <a href="https://supermetry.com/docs/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=docs-badge"><img alt="Docs" src="https://img.shields.io/badge/Docs-18181b?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNMTIgNXYxNm04LjAwMS0yQTIgMiAwIDAgMCAyMiAxN1Y1YTIgMiAwIDAgMC0xLjk5OS0yTDE2IDMuMDAyQTUgNSAwIDAgMCAxMiA1YTUgNSAwIDAgMC00LTJINGEyIDIgMCAwIDAtMiAydjEyYTIgMiAwIDAgMCAxLjk5OSAySDhhNSA1IDAgMCAxIDQgMmE1IDUgMCAwIDEgNC0yeiIvPjwvc3ZnPg%3D%3D&logoColor=white"></a>
-  <a href="https://supermetry.com/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=website-badge"><img alt="Website" src="https://img.shields.io/badge/Website-18181b?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0xMiAyYTE0LjUgMTQuNSAwIDAgMCAwIDIwYTE0LjUgMTQuNSAwIDAgMCAwLTIwTTIgMTJoMjAiLz48L2c%2BPC9zdmc%2B&logoColor=white"></a>
-  <a href="#supermetry-vs-plausible-umami-and-google-analytics"><img alt="Compare" src="https://img.shields.io/badge/Compare-18181b?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTIgM3YxOG03LTEzbDMgOGE1IDUgMCAwIDEtNiAwelY3Ii8%2BPHBhdGggZD0iTTMgN2gxYTE3IDE3IDAgMCAwIDgtMmExNyAxNyAwIDAgMCA4IDJoMU01IDhsMyA4YTUgNSAwIDAgMS02IDB6VjdtMiAxNGgxMCIvPjwvZz48L3N2Zz4%3D&logoColor=white"></a>
-  <a href="https://app.supermetry.com/signup?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=cloud-badge"><img alt="EU Cloud" src="https://img.shields.io/badge/EU%20Cloud-18181b?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIiBkPSJNMTcuNSAxOUg5YTcgNyAwIDEgMSA2LjcxLTloMS43OWE0LjUgNC41IDAgMSAxIDAgOSIvPjwvc3ZnPg%3D%3D&logoColor=white"></a>
-  <a href="https://github.com/velixio/supermetry/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Download-18181b?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48cGF0aCBkPSJNMTIgMTVWM205IDEydjRhMiAyIDAgMCAxLTIgMkg1YTIgMiAwIDAgMS0yLTJ2LTQiLz48cGF0aCBkPSJtNyAxMGw1IDVsNS01Ii8%2BPC9nPjwvc3ZnPg%3D%3D&logoColor=white"></a>
+  <a href="#quick-start"><b>Self-host</b></a> ·
+  <a href="https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-link">Live demo</a> ·
+  <a href="https://supermetry.com/docs/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=docs-top">Docs</a> ·
+  <a href="https://app.supermetry.com/signup?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=cloud-link">EU Cloud</a> ·
+  <a href="#supermetry-vs-plausible-umami-and-google-analytics">Compare</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
@@ -44,16 +40,12 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 ## Why Supermetry
 
-Most analytics tools make you pick two: **privacy**, **depth**, or **easy hosting**. Supermetry gives you all three.
-
-|  |  |
-|---|---|
-| 🪶 **Simple to run** | One Go binary and a PostgreSQL database. Redis is not needed. Installers for Linux, macOS and Windows, plus backup and restore commands. |
-| 🔒 **Private by design** | No cookies, no fingerprinting, no raw IP addresses stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured. |
-| ⚡ **Light on servers and pages** | The tracker is about 1.2 KB gzipped. In a 4-hour test one process ingested 200 events per second, 2.88 million events in all, with no loss, no errors, a worst-case p99 latency of 23 ms and under 190 MiB of memory ([details](tools/bench/soak/README.md)). |
-| ✅ **Numbers you can check** | Side by side with Plausible Community Edition on identical real-browser traffic, every metric and breakdown matched, in both products and against hand-computed truth ([details](tools/bench/accuracy/ab/README.md)). |
-| 🧭 **More than pageviews** | Goals, funnels, revenue, retention, user journeys, Web Vitals, heatmaps and session replay, all in the open-source release. No feature locks. |
-| 🔓 **Yours to leave** | Apache-2.0, a REST API, an MCP endpoint for AI assistants, CSV export and imports from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude. |
+- **Simple to run.** One Go binary and a PostgreSQL database. Redis is not needed. Installers for Linux, macOS and Windows, plus backup and restore commands.
+- **Private by design.** No cookies, no fingerprinting, no raw IP addresses stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
+- **Light on servers and pages.** The tracker is about 1.2 KB gzipped. In a 4-hour test one process ingested 200 events per second, 2.88 million events in all, with no loss, no errors, a worst-case p99 latency of 23 ms and under 190 MiB of memory ([details](tools/bench/soak/README.md)).
+- **Numbers you can check.** Side by side with Plausible Community Edition on identical real-browser traffic, every metric and breakdown matched, in both products and against hand-computed truth ([details](tools/bench/accuracy/ab/README.md)).
+- **More than pageviews.** Goals, funnels, revenue, retention, user journeys, Web Vitals, heatmaps and session replay, all in the open-source release. No feature locks.
+- **Yours to leave.** Apache-2.0, a REST API, an MCP endpoint for AI assistants, CSV export, scheduled exports to S3-compatible storage, and imports from Google Analytics 4, Plausible, Matomo, Umami, Mixpanel and Amplitude.
 
 ## A quick tour
 
@@ -96,6 +88,7 @@ Most analytics tools make you pick two: **privacy**, **depth**, or **easy hostin
 - Visitors, visits, pageviews, bounce rate, visit duration and time on page, with a realtime view and comparison with the previous period or year.
 - Breakdowns by page, entry and exit page, source, channel, UTM parameters, country, region, city, language, browser, operating system and device. Filters on any dimension, and saved segments.
 - Custom events and properties, goals, funnels, revenue, retention cohorts, user journeys and annotations on the chart.
+- Short links with UTM tags, expiry, click limits and a QR code, and tracking pixels and badges for places a script cannot run, such as emails and READMEs.
 
 **Product analytics**
 - Web Vitals (LCP, CLS, INP, FCP, TTFB), heatmaps with click and scroll maps, and session replay, each opt-in per project.
@@ -106,13 +99,16 @@ Most analytics tools make you pick two: **privacy**, **depth**, or **easy hostin
 - See [docs/features.md](docs/features.md) for the full list.
 
 **Teams and integrations**
-- Organizations and projects, roles, two-factor sign-in, shareable links and API keys.
+- Organizations and projects, roles, two-factor sign-in, shareable links and API keys. Sensitive actions ask for your password again.
+- The dashboard in 17 languages: English, Spanish, German, French, Brazilian Portuguese, Italian, Dutch, Polish, Turkish, Russian, Arabic (right to left), Hindi, Bengali, Indonesian, Simplified Chinese, Japanese and Korean. The translations are machine-assisted and not yet reviewed by native speakers.
 - Alerts with email, webhook, Slack, Discord and Telegram delivery, and scheduled email reports.
-- A REST API and an MCP endpoint, CSV export, and imports from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude.
+- A REST API and an MCP endpoint, CSV export, and scheduled exports to S3-compatible storage.
+- Imports with a preview and undo: files from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude, or pulled straight from the Plausible, Matomo and Google Analytics 4 APIs.
 
 **Operations**
 - PostgreSQL only, with time partitions that are dropped for retention instead of bulk deletes.
 - Backup and restore commands, a protected metrics endpoint and a data health page.
+- An instance admin console for users, organizations, sites, storage and email settings, with an audit log.
 - Country lookups from a bundled [DB-IP](https://db-ip.com) database, with optional region and city detail from [MaxMind GeoLite](https://www.maxmind.com).
 
 ## Quick start
@@ -224,7 +220,7 @@ The tracker sends events to neutral, per-site URLs with ordinary requests, which
 <details>
 <summary><b>Can I move my existing data in?</b></summary>
 
-Yes. Import from Google Analytics 4, Plausible, Umami, Mixpanel or Amplitude in the project settings, then export to CSV whenever you like.
+Yes. The import wizard takes files from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude, and can pull history straight from the Plausible, Matomo and Google Analytics 4 APIs. Each import shows a preview first and can be undone. You can export to CSV at any time, or on a schedule to S3-compatible storage.
 </details>
 
 <details>
@@ -251,6 +247,10 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
   - Mobile: [iOS (Swift)](sdk/ios/README.md), [Android (Kotlin)](sdk/android/README.md), [React Native](sdk/react-native/README.md)
   - Platforms: [Ghost](sdk/ghost/README.md), [Shopify](sdk/shopify/README.md)
 - [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md): import your history and swap the script
+- [Migrate from Sentry](docs/guide/migrate-from-sentry.md), [source maps](docs/guide/source-maps.md) and [observability](docs/guide/observability.md) for App Monitoring
+- [Collect errors without changing the app](docs/guide/collect-without-code.md)
+- [Instance admin API](docs/guide/instance-admin-api.md)
+- [Changelog](CHANGELOG.md) and the [full feature list](docs/features.md)
 - [Tracking and privacy](docs/tracking-privacy.md)
 - [API](docs/api.md) and [API authentication](docs/api-auth.md)
 - [Authorization](docs/authorization.md)
@@ -292,7 +292,7 @@ Dashboard code is in `web/` and uses Bun (`bun install --frozen-lockfile`, `bun 
 
 Issues and pull requests are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md). Report vulnerabilities privately as described in [SECURITY.md](.github/SECURITY.md).
 
-If Supermetry is useful to you, a ⭐ helps other people find it.
+If Supermetry is useful to you, a star helps other people find it.
 
 ## License
 

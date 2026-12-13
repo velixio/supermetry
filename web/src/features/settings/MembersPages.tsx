@@ -1,3 +1,4 @@
+import { pagesSettingsMembers } from '@/messages/pagesSettingsMembers'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -162,7 +163,7 @@ function MemberRow({ member, isSelf, actorRole, sites, orgId, onSaved, onRemoved
     <li className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium">{member.name}{isSelf ? <span className="ml-1 font-normal text-muted-foreground">{uiFlows.members.you}</span> : null}</p>
+          <p className="text-sm font-medium">{member.name}{isSelf ? <span className="ms-1 font-normal text-muted-foreground">{uiFlows.members.you}</span> : null}</p>
           <p className="break-all text-xs text-muted-foreground">{member.email}</p>
         </div>
         {!isSelf && !locked ? (
@@ -255,8 +256,8 @@ export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUser
   })
   if (!canManage) {
     return (
-      <Page title="Members" description="Assign roles, project access, and sensitive data permissions.">
-        <p role="alert">Only organization owners and admins can manage members.</p>
+      <Page title={pagesSettingsMembers.members.title} description={pagesSettingsMembers.members.description}>
+        <p role="alert">{pagesSettingsMembers.members.unauthorized}</p>
         <LeaveOrganization orgId={orgId} orgName={orgName} />
       </Page>
     )
@@ -264,7 +265,7 @@ export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUser
   const list = members.data?.data ?? []
   const others = list.filter((member) => member.user_id !== currentUserId)
   return (
-    <Page title="Members" description="Assign roles, project access, and sensitive data permissions.">
+    <Page title={pagesSettingsMembers.members.title} description={pagesSettingsMembers.members.description}>
       <div className="flex flex-col gap-6">
         <Surface>
           <ErrorLine error={members.error} />
@@ -362,10 +363,10 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
       void queryClient.invalidateQueries({ queryKey: key })
     },
   })
-  if (!canManage) return <p role="alert">Only organization owners and admins can manage invitations.</p>
+  if (!canManage) return <p role="alert">{pagesSettingsMembers.invitations.unauthorized}</p>
   const list = invitations.data?.data ?? []
   return (
-    <Page title="Invitations" description="Invite a teammate with the project access and permissions they need.">
+    <Page title={pagesSettingsMembers.invitations.title} description={pagesSettingsMembers.invitations.description}>
       <div className="flex flex-col gap-6">
         <Surface>
           <form
@@ -378,7 +379,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
             }}
           >
             <Field data-invalid={Boolean(create.error) || undefined}>
-              <FieldLabel htmlFor="invite-email">Email</FieldLabel>
+              <FieldLabel htmlFor="invite-email">{pagesSettingsMembers.invitations.email}</FieldLabel>
               <Input
                 id="invite-email"
                 name="email"
@@ -401,7 +402,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
               disabled={create.isPending}
               onChange={(changes) => setAccess((current) => ({ ...current, ...changes }))}
             />
-            <Button className="self-start" type="submit" disabled={create.isPending}>{create.isPending ? uiFlows.common.saving : 'Invite'}</Button>
+            <Button className="self-start" type="submit" disabled={create.isPending}>{create.isPending ? uiFlows.common.saving : pagesSettingsMembers.invitations.invite}</Button>
           </form>
           {notice ? <Notice>{notice}</Notice> : null}
           {link ? (

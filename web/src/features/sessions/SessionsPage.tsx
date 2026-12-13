@@ -23,8 +23,10 @@ import { BrowserLabel } from '@/components/visitor/BrowserLabel'
 import { DeviceLabel } from '@/components/visitor/DeviceLabel'
 import { Location } from '@/components/visitor/Location'
 import { OsLabel } from '@/components/visitor/OsLabel'
+import { interpolate } from '@/lib/i18n'
 import type { Filter } from '@/lib/search'
 import { en } from '@/messages/en'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 import { PlayIcon } from 'lucide-react'
 
 import { useSession, useSessions } from './api'
@@ -47,10 +49,6 @@ function formatDuration(milliseconds: number): string {
   return `${minutes}m ${remainder}s`
 }
 
-function formatCount(value: number, singular: string, plural: string): string {
-  return `${value.toLocaleString()} ${value === 1 ? singular : plural}`
-}
-
 function SessionCard({
   session,
   canReadProfiles,
@@ -68,17 +66,18 @@ function SessionCard({
   onReplayChange?: (sessionId?: string, options?: { replace?: boolean }) => void
   onSelect: (sessionId?: string) => void
 }) {
+  const t = pagesSiteProfiles.sessions
   const started = formatDate(session.started_at)
   const hasReplay = (session as SessionSummary & { has_replay?: boolean }).has_replay
 
   return (
-    <li aria-label={`${en.sessions.card.sessionStarted} ${started}`}>
+    <li aria-label={t.sessionStartedAt(started)}>
       <Card className="gap-3 py-3">
         <CardHeader className="flex items-start justify-between gap-2">
           <CardTitle>
             <Button
-              aria-label={`View session ${session.id}`}
-              className="max-sm:min-h-11 justify-start px-0 text-left whitespace-normal"
+              aria-label={t.viewSession(session.id)}
+              className="max-sm:min-h-11 justify-start px-0 text-start whitespace-normal"
               variant="link"
               onClick={() => onSelect(session.id)}
             >
@@ -87,7 +86,7 @@ function SessionCard({
           </CardTitle>
           {canReplay && org && site ? (
             onReplayChange && hasReplay ? (
-              <Button aria-label="Play replay" className="max-sm:size-11" size="icon" type="button" variant="ghost" onClick={() => onReplayChange(session.id)}>
+              <Button aria-label={t.playReplay} className="max-sm:size-11" size="icon" type="button" variant="ghost" onClick={() => onReplayChange(session.id)}>
                 <PlayIcon />
               </Button>
             ) : (
@@ -107,15 +106,15 @@ function SessionCard({
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted-foreground">{en.sessions.card.source}</dt>
-            <dd className="[overflow-wrap:anywhere]">{session.source || 'Direct'}</dd>
+            <dd className="[overflow-wrap:anywhere]">{session.source || t.directSource}</dd>
             <dt className="text-muted-foreground">{en.sessions.card.profile}</dt>
-            <dd className="[overflow-wrap:anywhere]">{(canReadProfiles ? session.external_id : undefined) ?? 'Anonymous'}</dd>
+            <dd className="[overflow-wrap:anywhere]">{(canReadProfiles ? session.external_id : undefined) ?? t.anonymous}</dd>
           </dl>
         </CardContent>
         <CardFooter className="flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground tabular-nums">
           <span>{formatDuration(session.duration_ms)}</span>
-          <span>{formatCount(session.pageviews, en.sessions.card.page, en.sessions.card.pages)}</span>
-          <span>{formatCount(session.events, en.sessions.card.event, en.sessions.card.events)}</span>
+          <span>{interpolate(t.pageCount, { count: session.pageviews })}</span>
+          <span>{interpolate(t.eventCount, { count: session.events })}</span>
         </CardFooter>
       </Card>
     </li>
@@ -158,6 +157,7 @@ export function SessionsPage({
   /** Filter and date controls, placed in the page header row. */
   toolbar?: ReactNode
 }) {
+  const t = pagesSiteProfiles.sessions
   const canReplay = useCapability('replay.read')
   const canReadProfiles = useCapability('profiles.read')
   const sessions = useSessions(siteId, dateRange, filters, cursor, canReplay && hasReplayOnly)
@@ -180,11 +180,11 @@ export function SessionsPage({
 
   return (
     <PageContainer>
-      <PageHeader title="Sessions" description="Inspect anonymous visits without linking people across days." actions={toolbar} />
+      <PageHeader title={t.title} description={t.description} actions={toolbar} />
       {sessions.isError ? (
         <ErrorState level="page" detail={sessions.error?.detail} onRetry={() => void sessions.refetch()} />
       ) : sessions.isPending ? (
-        <div aria-label="Loading sessions" className="flex flex-col gap-3">
+        <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-52 w-full" />
         </div>
@@ -193,13 +193,13 @@ export function SessionsPage({
       ) : sessions.data.data.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>No sessions found</EmptyTitle>
-            <EmptyDescription>Try a wider date range or remove a filter.</EmptyDescription>
+            <EmptyTitle>{t.noneTitle}</EmptyTitle>
+            <EmptyDescription>{t.noneDescription}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <section className="flex min-w-0 max-w-full flex-col gap-4">
-          <ol aria-label="Sessions" className="flex flex-col gap-3 md:hidden">
+          <ol aria-label={t.listLabel} className="flex flex-col gap-3 md:hidden">
             {sessions.data.data.map((session) => (
               <SessionCard
                 key={`${session.started_at}:${session.id}`}
@@ -214,40 +214,40 @@ export function SessionsPage({
             ))}
           </ol>
           <div className="hidden min-w-0 max-w-full overflow-hidden rounded-lg bg-card md:block">
-            <Table aria-label="Sessions" className="min-w-[680px] lg:min-w-[980px] xl:min-w-[1450px]">
+            <Table aria-label={t.listLabel} className="min-w-[680px] lg:min-w-[980px] xl:min-w-[1450px]">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="sticky left-0 bg-card">Started</TableHead>
-                  {canReplay ? <TableHead>Replay</TableHead> : null}
-                  <TableHead>Entry → exit</TableHead>
-                  <TableHead className="hidden xl:table-cell">Source</TableHead>
-                  <TableHead className="hidden lg:table-cell">Location</TableHead>
-                  <TableHead className="hidden lg:table-cell">Browser</TableHead>
-                  <TableHead className="hidden lg:table-cell">OS</TableHead>
-                  <TableHead className="hidden xl:table-cell">Device</TableHead>
-                  <TableHead className="hidden xl:table-cell">Profile</TableHead>
-                  <TableHead className="text-right">Duration</TableHead>
-                  <TableHead className="text-right">Views / events</TableHead>
+                  <TableHead className="sticky inset-s-0 bg-card">{t.columns.started}</TableHead>
+                  {canReplay ? <TableHead>{t.columns.replay}</TableHead> : null}
+                  <TableHead>{t.columns.entryExit}</TableHead>
+                  <TableHead className="hidden xl:table-cell">{t.columns.source}</TableHead>
+                  <TableHead className="hidden lg:table-cell">{t.columns.location}</TableHead>
+                  <TableHead className="hidden lg:table-cell">{t.columns.browser}</TableHead>
+                  <TableHead className="hidden lg:table-cell">{t.columns.os}</TableHead>
+                  <TableHead className="hidden xl:table-cell">{t.columns.device}</TableHead>
+                  <TableHead className="hidden xl:table-cell">{t.columns.profile}</TableHead>
+                  <TableHead className="text-end">{t.columns.duration}</TableHead>
+                  <TableHead className="text-end">{t.columns.viewsEvents}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {sessions.data.data.map((session) => (
                   <TableRow key={`${session.started_at}:${session.id}`}>
-                    <TableCell className="sticky left-0 bg-card">
-                      <Button aria-label={`View session ${session.id}`} className="h-auto p-0" variant="link" onClick={() => onSelect(session.id)}>
+                    <TableCell className="sticky inset-s-0 bg-card">
+                      <Button aria-label={t.viewSession(session.id)} className="h-auto p-0" variant="link" onClick={() => onSelect(session.id)}>
                         <time dateTime={session.started_at}>{formatDate(session.started_at)}</time>
                       </Button>
                     </TableCell>
                     {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={(session as SessionSummary & { has_replay?: boolean }).has_replay} org={org} site={site} sessionId={session.id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
                     <TableCell>{session.entry_page} → {session.exit_page}</TableCell>
-                    <TableCell className="hidden xl:table-cell">{session.source || 'Direct'}</TableCell>
+                    <TableCell className="hidden xl:table-cell">{session.source || t.directSource}</TableCell>
                     <TableCell className="hidden lg:table-cell"><Location city={session.city} country={session.country} /></TableCell>
                     <TableCell className="hidden lg:table-cell"><BrowserLabel value={session.browser} /></TableCell>
                     <TableCell className="hidden lg:table-cell"><OsLabel value={session.os} /></TableCell>
                     <TableCell className="hidden xl:table-cell"><DeviceLabel value={session.device} /></TableCell>
-                    <TableCell className="hidden xl:table-cell">{(canReadProfiles ? session.external_id : undefined) ?? 'Anonymous'}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatDuration(session.duration_ms)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{session.pageviews} / {session.events}</TableCell>
+                    <TableCell className="hidden xl:table-cell">{(canReadProfiles ? session.external_id : undefined) ?? t.anonymous}</TableCell>
+                    <TableCell className="text-end tabular-nums">{formatDuration(session.duration_ms)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{session.pageviews} / {session.events}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -274,13 +274,13 @@ export function SessionsPage({
       <Sheet open={Boolean(selectedSessionId)} onOpenChange={(open) => !open && onSelect(undefined)}>
         <SheetContent className="overflow-y-auto sm:max-w-lg">
           <SheetHeader>
-            <SheetTitle>Session timeline</SheetTitle>
-            <SheetDescription>Session IDs reset daily.</SheetDescription>
+            <SheetTitle>{t.timelineTitle}</SheetTitle>
+            <SheetDescription>{t.timelineDescription}</SheetDescription>
           </SheetHeader>
           {detail.isError ? (
             <div className="px-4"><ErrorState detail={detail.error?.detail} onRetry={() => void detail.refetch()} /></div>
           ) : detail.isPending ? (
-            <div aria-label="Loading session timeline" className="flex flex-col gap-3 px-4">
+            <div aria-label={t.timelineLoading} className="flex flex-col gap-3 px-4">
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-16 w-full" />
             </div>

@@ -11,6 +11,7 @@ import { useStats, type StatsQuery } from '@/lib/stats'
 import { RevenueBreakdown } from './RevenueBreakdown'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { pagesReportRevenue } from '@/messages/pagesReportRevenue'
 
 type RevenueReportProps = {
   siteId: number
@@ -42,11 +43,11 @@ function numeric(value: unknown): number {
 
 function comparisonText(current: number, previous: number, compare: Compare): string | undefined {
   if (compare === 'off') return undefined
-  if (previous === 0) return current === 0 ? 'No change vs previous period' : 'New vs previous period'
+  if (previous === 0) return current === 0 ? pagesReportRevenue.comparison.noChange : pagesReportRevenue.comparison.isNew
   const change = ((current - previous) / Math.abs(previous)) * 100
   const sign = change > 0 ? '+' : ''
-  const label = compare === 'previous_year' ? 'previous year' : 'previous period'
-  return `${sign}${fmt.number(change)}% vs ${label}`
+  const signed = `${sign}${fmt.number(change)}`
+  return compare === 'previous_year' ? pagesReportRevenue.comparison.vsPreviousYear(signed) : pagesReportRevenue.comparison.vsPreviousPeriod(signed)
 }
 
 function MetricCard({
@@ -69,14 +70,14 @@ function MetricCard({
 
 function Trend({ query, currency }: { query: ReturnType<typeof useStats>; currency: string }) {
   const formatter = currencyFormatter(currency)
-  if (query.isError) return <Card aria-label="Revenue over time"><ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /></Card>
+  if (query.isError) return <Card aria-label={pagesReportRevenue.trend.title}><ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /></Card>
   const rows = query.data?.rows ?? []
   const comparisonRows = query.data?.comparison?.rows ?? []
   const maximum = Math.max(1, ...rows.map((row) => numeric(row.total_revenue)), ...comparisonRows.map((row) => numeric(row.total_revenue)))
-  return <Card aria-busy={query.isPending} aria-label="Revenue over time">
+  return <Card aria-busy={query.isPending} aria-label={pagesReportRevenue.trend.title}>
     <CardHeader>
-      <CardTitle>Revenue over time</CardTitle>
-      <CardDescription>Revenue is grouped in {query.data?.rows.some((row) => String(row.time).includes('T')) ? 'hourly' : 'daily'} buckets using the project timezone.</CardDescription>
+      <CardTitle>{pagesReportRevenue.trend.title}</CardTitle>
+      <CardDescription>{query.data?.rows.some((row) => String(row.time).includes('T')) ? pagesReportRevenue.trend.hourlyBuckets : pagesReportRevenue.trend.dailyBuckets}</CardDescription>
     </CardHeader>
     <CardContent>
       <div className="flex h-48 items-end gap-1 overflow-hidden" aria-hidden="true">
@@ -85,10 +86,10 @@ function Trend({ query, currency }: { query: ReturnType<typeof useStats>; curren
           {comparisonRows[index] ? <div className="min-w-0 flex-1 rounded-t bg-muted-foreground/30" style={{ height: `${Math.max(2, numeric(comparisonRows[index].total_revenue) / maximum * 100)}%` }} /> : null}
         </div>)}
       </div>
-      {comparisonRows.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">Muted bars: comparison range.</p> : null}
+      {comparisonRows.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">{pagesReportRevenue.trend.mutedBars}</p> : null}
       <div className="overflow-x-auto" tabIndex={0}>
-        <ScreenReaderTable aria-label="Revenue over time">
-          <thead><tr><th scope="col">Date</th><th scope="col">Revenue</th>{comparisonRows.length > 0 ? <th scope="col">Comparison revenue</th> : null}</tr></thead>
+        <ScreenReaderTable aria-label={pagesReportRevenue.trend.title}>
+          <thead><tr><th scope="col">{pagesReportRevenue.trend.date}</th><th scope="col">{pagesReportRevenue.trend.revenue}</th>{comparisonRows.length > 0 ? <th scope="col">{pagesReportRevenue.trend.comparisonRevenue}</th> : null}</tr></thead>
           <tbody>{rows.map((row, index) => <tr key={String(row.time)}><th scope="row">{fmt.date(String(row.time), 'UTC')}</th><td>{formatter.format(numeric(row.total_revenue))}</td>{comparisonRows.length > 0 ? <td>{formatter.format(numeric(comparisonRows[index]?.total_revenue))}</td> : null}</tr>)}</tbody>
         </ScreenReaderTable>
       </div>
@@ -111,16 +112,16 @@ function Breakdown({
   return <Card aria-busy={query.isPending}>
     <CardHeader>
       <CardTitle>{title}</CardTitle>
-      <CardDescription>Top 10 by event-time revenue</CardDescription>
+      <CardDescription>{pagesReportRevenue.breakdown.description}</CardDescription>
     </CardHeader>
     {query.isError ? <ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /> : <CardContent className="space-y-3">
-      {limited ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">Partial: legacy events are excluded.</p> : null}
+      {limited ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
       <div className="overflow-x-auto" tabIndex={0}>
         <table className="w-full min-w-72 text-sm">
-          <thead><tr className="text-left text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 text-right font-medium" scope="col">Revenue</th><th className="pb-2 text-right font-medium" scope="col">Average</th></tr></thead>
+          <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
           <tbody>{(query.data?.rows ?? []).map((row, index) => {
-            const label = typeof row[dimension] === 'string' && row[dimension] ? String(row[dimension]) : 'Unknown'
-            return <tr key={`${label}-${index}`}><th className="py-2 text-left font-normal" scope="row">{label}</th><td className="py-2 text-right tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 text-right tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
+            const label = typeof row[dimension] === 'string' && row[dimension] ? String(row[dimension]) : pagesReportRevenue.breakdown.unknown
+            return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
           })}</tbody>
         </table>
       </div>
@@ -150,31 +151,31 @@ export function RevenueReport(props: RevenueReportProps) {
 
   if (trend.isPending && !trend.data) {
     return <PageContainer>
-      <PageHeader title="Revenue" description={<>All amounts use the project’s permanent {props.currency} currency.</>} actions={props.toolbar} />
-      <section className="rounded-lg bg-card p-5" role="status">Loading revenue report…</section>
+      <PageHeader title={pagesReportRevenue.title} description={<>{pagesReportRevenue.description(props.currency)}</>} actions={props.toolbar} />
+      <section className="rounded-lg bg-card p-5" role="status">{pagesReportRevenue.loading}</section>
     </PageContainer>
   }
 
   if (trend.isError) {
     return <PageContainer>
-      <PageHeader title="Revenue" description={<>All amounts use the project’s permanent {props.currency} currency.</>} actions={props.toolbar} />
+      <PageHeader title={pagesReportRevenue.title} description={<>{pagesReportRevenue.description(props.currency)}</>} actions={props.toolbar} />
       <Card><ErrorState detail={trend.error?.detail} onRetry={() => void trend.refetch()} /></Card>
     </PageContainer>
   }
 
   return <PageContainer>
-    <PageHeader title="Revenue" description={<>All amounts use the project’s permanent {props.currency} currency.</>} actions={props.toolbar} />
-    {trendLimited ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">Partial: legacy events are excluded.</p> : null}
+    <PageHeader title={pagesReportRevenue.title} description={<>{pagesReportRevenue.description(props.currency)}</>} actions={props.toolbar} />
+    {trendLimited ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
     {trend.data && trend.data.rows.length === 0 && props.filters.length === 0 ? <FeatureEmptyState kind="revenue" /> : <>
     <div className="grid gap-3 sm:grid-cols-2">
-      <MetricCard label="Total revenue" value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={props.compare} />
-      <MetricCard label="Average revenue" value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={props.compare} />
+      <MetricCard label={pagesReportRevenue.metrics.total} value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={props.compare} />
+      <MetricCard label={pagesReportRevenue.metrics.average} value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={props.compare} />
     </div>
     <Trend query={trend} currency={props.currency} />
     <div className="grid gap-4 xl:grid-cols-3">
-      <Breakdown title="Source" dimension="source" query={source} currency={props.currency} />
-      <Breakdown title="Channel" dimension="channel" query={channel} currency={props.currency} />
-      <Breakdown title="Campaign" dimension="utm_campaign" query={campaign} currency={props.currency} />
+      <Breakdown title={pagesReportRevenue.breakdown.source} dimension="source" query={source} currency={props.currency} />
+      <Breakdown title={pagesReportRevenue.breakdown.channel} dimension="channel" query={channel} currency={props.currency} />
+      <Breakdown title={pagesReportRevenue.breakdown.campaign} dimension="utm_campaign" query={campaign} currency={props.currency} />
     </div>
     {props.orgId ? <RevenueBreakdown siteId={props.siteId} orgId={props.orgId} currency={props.currency} timezone={props.timezone} from={props.dateRange.from} to={props.dateRange.to} /> : null}
     </>}

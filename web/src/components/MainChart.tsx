@@ -39,6 +39,8 @@ import { lastBucketIsPartial, splitSeries } from '@/lib/chart-ranges'
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion'
 import { dashboardView } from '@/messages/dashboardView'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { interpolate } from '@/lib/i18n'
+import { shellDashboard } from '@/messages/shellDashboard'
 
 export { autoInterval, type ChartInterval } from '@/lib/chart'
 
@@ -227,12 +229,12 @@ function ChartHoverCard({
       <p className="mb-1 text-muted-foreground">{timeBucketLabel(point.time, interval, timezone)}</p>
       <p className="text-sm font-medium tabular-nums">
         {point.value === null ? '–' : metricValue(metric, point.value)}
-        <span className="ml-1.5 font-normal text-muted-foreground">{metricLabel(metric)}</span>
+        <span className="ms-1.5 font-normal text-muted-foreground">{metricLabel(metric)}</span>
       </p>
       {point.partialBucket ? <p className="mt-1 text-muted-foreground">{interval === 'hour' || interval === 'day' ? dashboardView.todaySoFar : dashboardView.partialPeriod}</p> : null}
       {point.noData ? <p className="mt-1 text-muted-foreground">{dashboardView.noDataYet}</p> : null}
       {showComparison && point.comparison !== undefined ? (
-        <p className="mt-1 tabular-nums text-muted-foreground">{metricValue(metric, point.comparison)} compared</p>
+        <p className="mt-1 tabular-nums text-muted-foreground">{interpolate(shellDashboard.chart.compared, { value: metricValue(metric, point.comparison) })}</p>
       ) : null}
     </div>
   )
@@ -277,7 +279,7 @@ function AnnotationMarkers({
 
   return (
     <TooltipProvider>
-      <div className="pointer-events-none absolute inset-x-10 top-1 z-10 h-8" aria-label="Chart annotations">
+      <div className="pointer-events-none absolute inset-x-10 top-1 z-10 h-8" aria-label={shellDashboard.chart.annotations}>
         {marked.map(({ day, left, items }) => {
           const label = fmt.date(day, timezone)
           return (
@@ -288,7 +290,7 @@ function AnnotationMarkers({
                   style={{ left: `${left}%` }}
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`${items.length} ${items.length === 1 ? 'annotation' : 'annotations'} on ${label}`}
+                  aria-label={interpolate(shellDashboard.chart.annotationsOn, { count: items.length, date: label })}
                 >
                   <FlagIcon />
                 </Button>
@@ -301,7 +303,7 @@ function AnnotationMarkers({
                     {canEdit ? (
                       <span className="flex gap-1">
                         <Button
-                          aria-label={`Edit ${annotation.text}`}
+                          aria-label={interpolate(shellDashboard.chart.editAnnotation, { text: annotation.text })}
                           size="icon-xs"
                           variant="secondary"
                           onClick={() => onEdit?.(annotation)}
@@ -309,7 +311,7 @@ function AnnotationMarkers({
                           <PencilIcon />
                         </Button>
                         <Button
-                          aria-label={`Delete ${annotation.text}`}
+                          aria-label={interpolate(shellDashboard.chart.deleteAnnotation, { text: annotation.text })}
                           size="icon-xs"
                           variant="destructive"
                           onClick={() => onDelete?.(annotation)}
@@ -401,7 +403,7 @@ export function MainChart({
   const drawnRange = lastBucket && lastBucket.slice(0, 10) < query.dateRange.to
     ? { from: query.dateRange.from, to: lastBucket.slice(0, 10) }
     : query.dateRange
-  const label = `${metricLabel(chartMetric)} over time`
+  const label = interpolate(shellDashboard.chart.overTime, { metric: metricLabel(chartMetric) })
   const measured = points.filter((point): point is ChartPoint & { value: number } => point.value !== null)
   const peak = measured.reduce<(ChartPoint & { value: number }) | undefined>((best, point) => !best || point.value > best.value ? point : best, undefined)
   const low = measured.reduce<(ChartPoint & { value: number }) | undefined>((best, point) => !best || point.value < best.value ? point : best, undefined)
@@ -430,7 +432,7 @@ export function MainChart({
       className={embedded ? 'group/chart p-4 text-card-foreground' : 'rounded-lg bg-card p-4 text-card-foreground'}
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <ul aria-label="Chart notes" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <ul aria-label={shellDashboard.chart.notes} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <li className="font-medium text-foreground">{dashboardView.kpi.labels[chartMetric] ?? metricLabel(chartMetric)}</li>
           {trackingStarted ? (
             <li className="flex items-center gap-1.5" data-testid="tracking-started">
@@ -455,15 +457,15 @@ export function MainChart({
         {controls}
         {headerActions}
         <Select value={resolvedInterval} onValueChange={(value) => chooseInterval(value as ChartInterval)}>
-          <SelectTrigger aria-label="Chart interval" size="sm">
+          <SelectTrigger aria-label={shellDashboard.chart.interval} size="sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
-              <SelectItem disabled={!intervalAllowed('hour', query.dateRange.from, query.dateRange.to)} value="hour">Hour</SelectItem>
-              <SelectItem value="day">Day</SelectItem>
-              <SelectItem value="week">Week</SelectItem>
-              <SelectItem value="month">Month</SelectItem>
+              <SelectItem disabled={!intervalAllowed('hour', query.dateRange.from, query.dateRange.to)} value="hour">{shellDashboard.chart.intervals.hour}</SelectItem>
+              <SelectItem value="day">{shellDashboard.chart.intervals.day}</SelectItem>
+              <SelectItem value="week">{shellDashboard.chart.intervals.week}</SelectItem>
+              <SelectItem value="month">{shellDashboard.chart.intervals.month}</SelectItem>
             </SelectGroup>
           </SelectContent>
         </Select>
@@ -546,7 +548,7 @@ export function MainChart({
       <ScreenReaderTable aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">time</th>
+            <th scope="col">{shellDashboard.chart.timeColumn}</th>
             <th scope="col">{metricLabel(chartMetric)}</th>
             {compare === 'off' ? null : <th scope="col">{compare}</th>}
           </tr>

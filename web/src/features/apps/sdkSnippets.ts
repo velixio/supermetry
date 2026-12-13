@@ -1,5 +1,7 @@
+import { dataApps } from '@/messages/dataApps'
+
 /** Per-SDK setup for unmodified Sentry SDKs: only the DSN and the release are set. */
-export const RELEASE_SENTENCE = 'Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.'
+export const releaseSentence = (): string => dataApps.sdk.releaseSentence
 
 export type SdkSnippet = { value: string; label: string; note: string; code: string }
 
@@ -7,9 +9,10 @@ export type SdkSnippet = { value: string; label: string; note: string; code: str
 export const dsnPlaceholder = 'https://<public key>@<host>/<project id>'
 
 export function sdkSnippets(dsn: string): SdkSnippet[] {
+  const { labels, notes } = dataApps.sdk
   return [
     {
-      value: 'browser', label: 'JavaScript (browser)', note: 'npm install @sentry/browser',
+      value: 'browser', label: labels.browser, note: 'npm install @sentry/browser',
       code: `import * as Sentry from "@sentry/browser";
 
 Sentry.init({
@@ -27,7 +30,7 @@ Sentry.init({
 });`,
     },
     {
-      value: 'electron', label: 'Electron', note: 'npm install @sentry/electron. Call init in the main process, before app ready.',
+      value: 'electron', label: 'Electron', note: notes.electron,
       code: `const Sentry = require("@sentry/electron/main");
 
 Sentry.init({
@@ -52,14 +55,14 @@ sentry_sdk.init(
 })`,
     },
     {
-      value: 'android', label: 'Android', note: 'Add io.sentry:sentry-android to your Gradle dependencies.',
+      value: 'android', label: 'Android', note: notes.android,
       code: `SentryAndroid.init(this) { options ->
     options.dsn = "${dsn}"
     options.release = "my-app@1.0.0" // your app's version
 }`,
     },
     {
-      value: 'cocoa', label: 'Cocoa (iOS, macOS)', note: 'Add the Sentry package with Swift Package Manager or CocoaPods.',
+      value: 'cocoa', label: labels.cocoa, note: notes.cocoa,
       code: `SentrySDK.start { options in
     options.dsn = "${dsn}"
     options.releaseName = "my-app@1.0.0" // your app's version
@@ -82,11 +85,12 @@ OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer ${key}`
 
 /** Turning on transactions in Sentry SDKs that already have the DSN; 1.0 sends every transaction, so lower it for busy apps. */
 export function tracingSnippets(): { value: string; label: string; code: string }[] {
+  const { labels } = dataApps.sdk
   return [
-    { value: 'browser', label: 'JavaScript (browser, Node)', code: 'Sentry.init({\n  // dsn and release as above\n  tracesSampleRate: 1.0,\n});' },
+    { value: 'browser', label: labels.browserAndNode, code: 'Sentry.init({\n  // dsn and release as above\n  tracesSampleRate: 1.0,\n});' },
     { value: 'python', label: 'Python', code: 'sentry_sdk.init(\n    # dsn and release as above\n    traces_sample_rate=1.0,\n)' },
     { value: 'go', label: 'Go', code: 'sentry.Init(sentry.ClientOptions{\n    // Dsn and Release as above\n    EnableTracing:    true,\n    TracesSampleRate: 1.0,\n})' },
     { value: 'android', label: 'Android', code: 'options.tracesSampleRate = 1.0' },
-    { value: 'cocoa', label: 'Cocoa (iOS, macOS)', code: 'options.tracesSampleRate = 1.0' },
+    { value: 'cocoa', label: labels.cocoa, code: 'options.tracesSampleRate = 1.0' },
   ]
 }

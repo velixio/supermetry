@@ -17,38 +17,16 @@ import { Input } from '@/components/ui/input'
 import { useSuggestions } from '@/features/events/api'
 import { CHANNELS } from '@/lib/channels'
 import type { Filter, FilterOperator } from '@/lib/search'
+import { interpolate } from '@/lib/i18n'
+import { shellFilters } from '@/messages/shellFilters'
 
+// Labels come from the shellFilters catalogue at render time, keyed by these values.
 const dimensions = [
-  { value: 'page', label: 'Page' },
-  { value: 'source', label: 'Source' },
-  { value: 'channel', label: 'Channel' },
-  { value: 'country', label: 'Country' },
-  { value: 'region', label: 'Region' },
-  { value: 'city', label: 'City' },
-  { value: 'browser', label: 'Browser' },
-  { value: 'browser_version', label: 'Browser version' },
-  { value: 'os', label: 'OS' },
-  { value: 'os_version', label: 'OS version' },
-  { value: 'device', label: 'Device' },
-  { value: 'screen_size', label: 'Screen size' },
-  { value: 'language', label: 'Language' },
-  { value: 'hostname', label: 'Hostname' },
-  { value: 'utm_source', label: 'UTM source' },
-  { value: 'utm_medium', label: 'UTM medium' },
-  { value: 'utm_campaign', label: 'UTM campaign' },
-  { value: 'utm_content', label: 'UTM content' },
-  { value: 'utm_term', label: 'UTM term' },
-  { value: 'event', label: 'Event' },
-  { value: 'property', label: 'Property' },
+  'page', 'source', 'channel', 'country', 'region', 'city', 'browser', 'browser_version', 'os', 'os_version', 'device',
+  'screen_size', 'language', 'hostname', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'event', 'property',
 ] as const
 
-const screenSizes = [
-  { value: 'mobile', label: 'Mobile' },
-  { value: 'tablet', label: 'Tablet' },
-  { value: 'laptop', label: 'Laptop' },
-  { value: 'desktop', label: 'Desktop' },
-  { value: 'large', label: 'Large' },
-] as const
+const screenSizes = ['mobile', 'tablet', 'laptop', 'desktop', 'large'] as const
 
 const suggestionDelayMs = 250
 
@@ -63,12 +41,7 @@ function useDebounced<T>(value: T, delayMs: number): T {
   return debounced
 }
 
-const operators: { label: string; value: FilterOperator }[] = [
-  { label: 'is', value: 'is' },
-  { label: 'is not', value: 'is_not' },
-  { label: 'contains', value: 'contains' },
-  { label: 'starts with', value: 'starts_with' },
-]
+const operators: FilterOperator[] = ['is', 'is_not', 'contains', 'starts_with']
 
 export function AddFilterPicker({
   siteId,
@@ -81,6 +54,7 @@ export function AddFilterPicker({
   dateRange: { from: string; to: string }
   onAdd: (filter: Filter) => void
 }) {
+  const t = shellFilters.picker
   const [open, setOpen] = useState(false)
   const [dimension, setDimension] = useState<string>('page')
   const [propertyKey, setPropertyKey] = useState('')
@@ -114,9 +88,9 @@ export function AddFilterPicker({
       )
     : []
   const screenSizeSuggestions = actualDimension === 'screen_size'
-    ? screenSizes.filter((size) =>
-        size.label.toLowerCase().includes(value.trim().toLowerCase()),
-      )
+    ? screenSizes
+        .map((size) => ({ value: size, label: shellFilters.screenSizes[size] }))
+        .filter((size) => size.label.toLowerCase().includes(value.trim().toLowerCase()))
     : []
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -137,18 +111,18 @@ export function AddFilterPicker({
       <DialogTrigger asChild>
         <Button className="text-muted-foreground hover:text-foreground" type="button" variant="ghost">
           <PlusIcon data-icon="inline-start" />
-          Add filter
+          {t.addFilter}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <form className="contents" onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>Add filter</DialogTitle>
-            <DialogDescription>Choose a dimension, operator, and value.</DialogDescription>
+            <DialogTitle>{t.addFilter}</DialogTitle>
+            <DialogDescription>{t.description}</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="filter-dimension">Dimension</FieldLabel>
+              <FieldLabel htmlFor="filter-dimension">{t.dimension}</FieldLabel>
               <select
                 id="filter-dimension"
                 className="h-9 rounded-lg border bg-background px-3 text-sm"
@@ -161,13 +135,13 @@ export function AddFilterPicker({
                 }}
               >
                 {dimensions.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
+                  <option key={item} value={item}>{shellFilters.dimensions[item]}</option>
                 ))}
               </select>
             </Field>
             {dimension === 'property' ? (
               <Field>
-                <FieldLabel htmlFor="filter-property-key">Property key</FieldLabel>
+                <FieldLabel htmlFor="filter-property-key">{t.propertyKey}</FieldLabel>
                 <Input
                   id="filter-property-key"
                   autoComplete="off"
@@ -178,7 +152,7 @@ export function AddFilterPicker({
             ) : null}
             {placeNeedsCountry ? (
               <Field>
-                <FieldLabel htmlFor="filter-country-code">Country code</FieldLabel>
+                <FieldLabel htmlFor="filter-country-code">{t.countryCode}</FieldLabel>
                 <Input
                   id="filter-country-code"
                   autoComplete="off"
@@ -192,21 +166,21 @@ export function AddFilterPicker({
               </Field>
             ) : null}
             <Field>
-              <FieldLabel htmlFor="filter-operator">Operator</FieldLabel>
+              <FieldLabel htmlFor="filter-operator">{t.operator}</FieldLabel>
               <select
                 id="filter-operator"
                 className="h-9 rounded-lg border bg-background px-3 text-sm"
                 value={operator}
                 onChange={(event) => setOperator(event.target.value as FilterOperator)}
               >
-                {operators.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                {operators.map((item) => <option key={item} value={item}>{shellFilters.operators[item]}</option>)}
               </select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="filter-value">Value</FieldLabel>
+              <FieldLabel htmlFor="filter-value">{t.value}</FieldLabel>
               <Input id="filter-value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
               {actualDimension === 'channel' ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested values">
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
                   {channelSuggestions.map((channel) => (
                     <Button
                       key={channel}
@@ -221,7 +195,7 @@ export function AddFilterPicker({
                   ))}
                 </div>
               ) : actualDimension === 'screen_size' ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested values">
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
                   {screenSizeSuggestions.map((size) => (
                     <Button
                       key={size.value}
@@ -236,11 +210,11 @@ export function AddFilterPicker({
                   ))}
                 </div>
               ) : suggestions.data && suggestions.data.length > 0 ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested values">
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
                   {suggestions.data.map((suggestion) => (
                     <Button
                       key={suggestion.value}
-                      aria-label={`${suggestion.value}, ${suggestion.count} events`}
+                      aria-label={interpolate(t.suggestionCount, { value: suggestion.value, count: suggestion.count })}
                       size="sm"
                       type="button"
                       variant="secondary"
@@ -254,8 +228,8 @@ export function AddFilterPicker({
             </Field>
           </FieldGroup>
           <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button disabled={value.trim() === '' || actualDimension === '' || (placeNeedsCountry && !validCountry)} type="submit">Apply filter</Button>
+            <DialogClose asChild><Button type="button" variant="outline">{t.cancel}</Button></DialogClose>
+            <Button disabled={value.trim() === '' || actualDimension === '' || (placeNeedsCountry && !validCountry)} type="submit">{t.apply}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

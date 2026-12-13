@@ -1,5 +1,6 @@
 import { en } from '@/messages/en'
 import { ApiProblem, readApiProblem } from '@/lib/apiProblem'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type LoginCredentials = {
   email: string
@@ -56,7 +57,7 @@ async function responseSignedIn(response: Response): Promise<boolean> {
 export function createAuthConfigApi(fetcher = globalThis.fetch) {
   return async (): Promise<AuthConfig> => {
     const response = await request('/api/private/auth/config', { method: 'GET' }, fetcher)
-    if (!response.ok) throw new Error('Authentication configuration is unavailable')
+    if (!response.ok) throw new Error(dataErrors.common.authUnavailable)
     return response.json() as Promise<AuthConfig>
   }
 }

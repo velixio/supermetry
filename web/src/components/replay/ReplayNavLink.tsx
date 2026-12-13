@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { PlaySquareIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { defaultSearch } from '@/lib/search'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 type ReplayNavLinkProps = { enabled: boolean; org: string; site: string } & Omit<
   ComponentProps<'a'>,
@@ -15,13 +16,13 @@ export function ReplayNavLink({ enabled, org, site, ...props }: ReplayNavLinkPro
   return (
     <Link
       {...props}
-      aria-label="Replays"
+      aria-label={pagesSiteReplay.nav.replays}
       to="/app/$org/$site/replays"
       params={{ org, site }}
       search={defaultSearch()}
     >
       <PlaySquareIcon />
-      <span>Replays</span>
+      <span>{pagesSiteReplay.nav.replays}</span>
     </Link>
   )
 }

@@ -9,6 +9,8 @@ import { en } from '@/messages/en'
 import { dashboardView } from '@/messages/dashboardView'
 import { compareValues, periodValues, type Compare, type DashboardSearch, type Period } from '../lib/search'
 import { activeLocale, weekStart } from '@/lib/i18n/intl'
+import { interpolate } from '@/lib/i18n'
+import { shellDashboard } from '@/messages/shellDashboard'
 
 export type DatePickerLabels = {
   period: string
@@ -129,7 +131,7 @@ export function DatePicker({ search, dateRange, labels, onChange, showCompare = 
                   const endpoint = value === selectedFrom || value === selectedTo
                   return <Button
                     key={value}
-                    aria-label={`Choose ${fullDay.format(day)}`}
+                    aria-label={interpolate(shellDashboard.datePicker.chooseDay, { day: fullDay.format(day) })}
                     aria-pressed={endpoint}
                     className={cn('max-sm:size-11 p-0 tabular-nums', outside ? 'text-muted-foreground opacity-50' : null, inRange ? 'bg-muted' : null)}
                     size="icon"

@@ -7,6 +7,7 @@ import { en } from '@/messages/en'
 import { NoOrgScreen } from '@/features/lifecycle/NoOrgScreen'
 import { parseSitesOverviewSearch } from '@/features/sites/overviewSearch'
 import { useMe } from './app.$org'
+import { routePages } from '@/messages/routePages'
 
 export const Route = createFileRoute('/app/')({
   validateSearch: parseSitesOverviewSearch,
@@ -28,7 +29,7 @@ export function IndexPage() {
   )
 
   if (me.isError) {
-    return <OnboardingError detail="Your account could not be loaded." />
+    return <OnboardingError detail={routePages.accountLoadFailed} />
   }
   // AppLayout waits for me.data; a failed background refetch keeps it, so isError can be set with data.
   if (!me.data) return null
@@ -38,7 +39,7 @@ export function IndexPage() {
   if (!membership) return <NoOrgScreen navigate={navigate} />
   if (allSites.length > 0) {
     return (
-      <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-muted" aria-label="Loading projects" role="status" />}><SitesOverviewLanding me={me.data} /></Suspense>
+      <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-muted" aria-label={routePages.loadingProjects} role="status" />}><SitesOverviewLanding me={me.data} /></Suspense>
     )
   }
   return (

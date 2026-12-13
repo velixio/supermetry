@@ -1,3 +1,4 @@
+import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -11,14 +12,8 @@ import { useChannels } from './notificationApi'
 type Settings = components['schemas']['AppIssueWebhooks']
 type Kind = Settings['kinds'][number]
 
-const KINDS: { kind: Kind; label: string }[] = [
-  { kind: 'created', label: 'New issue' },
-  { kind: 'resolved', label: 'Resolved' },
-  { kind: 'regressed', label: 'Regressed' },
-  { kind: 'assigned', label: 'Assigned' },
-  { kind: 'escalated', label: 'Escalated' },
-  { kind: 'github_linked', label: 'GitHub issue linked' },
-]
+// Labels are in pagesSettingsApp.webhooks.kinds, read when rendering.
+const KINDS: (Kind & keyof typeof pagesSettingsApp.webhooks.kinds)[] = ['created', 'resolved', 'regressed', 'assigned', 'escalated', 'github_linked']
 
 /** Sends issue events to existing notification channels; webhook channels are signed like alert webhooks. */
 export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteId: number; canEdit: boolean }) {
@@ -40,13 +35,14 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
   })
   const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
   const list = channels.data?.data ?? []
+  const m = pagesSettingsApp.webhooks
   return (
-    <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label="Issue webhooks">
-      <h3 className="text-sm font-medium">Issue webhooks</h3>
-      <FieldDescription>Send issue events to notification channels you already set up. Webhook channels get a signed JSON body; email, chat and Telegram channels get one line of text.</FieldDescription>
+    <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.title}>
+      <h3 className="text-sm font-medium">{m.title}</h3>
+      <FieldDescription>{m.description}</FieldDescription>
       <fieldset className="flex flex-col gap-1" disabled={!canEdit}>
-        <legend className="text-sm font-medium">Channels</legend>
-        {list.length === 0 ? <p className="text-sm text-muted-foreground">No notification channels yet. Add one under Notifications.</p> : null}
+        <legend className="text-sm font-medium">{m.channels}</legend>
+        {list.length === 0 ? <p className="text-sm text-muted-foreground">{m.noChannels}</p> : null}
         {list.map((channel) => (
           <label key={channel.id} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={chosen.includes(channel.id)} onChange={() => setChosen(toggle(chosen, channel.id))} />
@@ -55,17 +51,17 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
         ))}
       </fieldset>
       <fieldset className="flex flex-col gap-1" disabled={!canEdit}>
-        <legend className="text-sm font-medium">Events</legend>
-        {KINDS.map(({ kind, label }) => (
+        <legend className="text-sm font-medium">{m.events}</legend>
+        {KINDS.map((kind) => (
           <label key={kind} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={kinds.includes(kind)} onChange={() => setKinds(toggle(kinds, kind))} />
-            {label}
+            {m.kinds[kind]}
           </label>
         ))}
       </fieldset>
       {save.error ? <FieldError>{save.error.message}</FieldError> : null}
-      {save.isSuccess ? <p role="status" className="text-sm text-muted-foreground">Saved.</p> : null}
-      {canEdit ? <div><Button type="button" disabled={save.isPending} onClick={() => save.mutate()}>Save webhooks</Button></div> : null}
+      {save.isSuccess ? <p role="status" className="text-sm text-muted-foreground">{m.saved}</p> : null}
+      {canEdit ? <div><Button type="button" disabled={save.isPending} onClick={() => save.mutate()}>{m.save}</Button></div> : null}
     </section>
   )
 }

@@ -98,7 +98,7 @@ export function DailyBars({ from, to, daily, hourly = [], unit, title, granulari
           })}
         </svg>
       </div>
-      <div aria-hidden="true" className="ml-12 flex justify-between text-xs text-muted-foreground tabular-nums">
+      <div aria-hidden="true" className="ms-12 flex justify-between text-xs text-muted-foreground tabular-nums">
         <span>{granularity === 'hour' ? days[0].day : from}</span>
         <span>{granularity === 'hour' ? days[days.length - 1].day : to}</span>
       </div>

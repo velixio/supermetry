@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { LinkInput, LinkStats, PixelSnippet, PixelStats, ShortLink, TrackingPixel, TrackingPixelInput } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = { detail?: string }
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -65,7 +66,7 @@ export function useLinks(siteId: number) {
     queryFn: async () =>
       requireData(
         await linksApi.GET('/api/private/sites/{site}/links', { params: { path: { site: siteId } } }),
-        'Could not load links.',
+        dataErrors.links.load,
       ),
   })
 }
@@ -76,7 +77,7 @@ export function useLink(siteId: number, id: number) {
     queryFn: async () =>
       requireData(
         await linksApi.GET('/api/private/links/{link}', { params: { path: { link: id } } }),
-        'Could not load the link.',
+        dataErrors.links.loadOne,
       ),
   })
 }
@@ -87,7 +88,7 @@ export function useLinkStats(id: number, range: Range) {
     queryFn: async () =>
       requireData(
         await linksApi.GET('/api/private/links/{link}/stats', { params: { path: { link: id }, query: range } }),
-        'Could not load click statistics.',
+        dataErrors.links.clickStats,
       ),
   })
 }
@@ -101,7 +102,7 @@ export function usePixelSnippet(siteId: number, campaign: string, enabled = true
         await linksApi.GET('/api/private/sites/{site}/pixel', {
           params: { path: { site: siteId }, query: campaign ? { campaign } : {} },
         }),
-        'Could not build the pixel snippet.',
+        dataErrors.links.pixelSnippet,
       ),
   })
 }
@@ -114,7 +115,7 @@ export function usePixelStats(siteId: number, range: Range, tag: string) {
         await linksApi.GET('/api/private/sites/{site}/pixel/stats', {
           params: { path: { site: siteId }, query: { ...range, campaign: tag } },
         }),
-        'Could not load impression statistics.',
+        dataErrors.links.impressionStats,
       ),
   })
 }
@@ -124,7 +125,7 @@ export function useTrackingPixels(siteId: number) {
     queryKey: linkKeys.trackingPixels(siteId),
     queryFn: async () => requireData(
       await linksApi.GET('/api/private/sites/{site}/tracking-pixels', { params: { path: { site: siteId } } }),
-      'Could not load tracking pixels.',
+      dataErrors.links.loadPixels,
     ),
   })
 }
@@ -134,7 +135,7 @@ export function useTrackingPixel(siteId: number, id: number) {
     queryKey: linkKeys.trackingPixel(siteId, id),
     queryFn: async () => requireData(
       await linksApi.GET('/api/private/tracking-pixels/{id}', { params: { path: { id } } }),
-      'Could not load the tracking pixel.',
+      dataErrors.links.loadPixel,
     ),
   })
 }
@@ -145,11 +146,11 @@ export function useSaveTrackingPixel(siteId: number) {
     mutationFn: async ({ id, input }) => id === undefined
       ? requireData(
           await linksApi.POST('/api/private/sites/{site}/tracking-pixels', { params: { path: { site: siteId } }, body: input }),
-          'Could not create the tracking pixel.',
+          dataErrors.links.createPixel,
         )
       : requireData(
           await linksApi.PATCH('/api/private/tracking-pixels/{id}', { params: { path: { id } }, body: { name: input.name } }),
-          'Could not rename the tracking pixel.',
+          dataErrors.links.renamePixel,
         ),
     onSuccess: (pixel) => {
       client.setQueryData(linkKeys.trackingPixel(siteId, pixel.id), pixel)
@@ -163,7 +164,7 @@ export function useDeleteTrackingPixel(siteId: number) {
   return useMutation<void, Error, number>({
     mutationFn: async (id) => {
       const result = await linksApi.DELETE('/api/private/tracking-pixels/{id}', { params: { path: { id } } })
-      if (result.error) throw apiProblem(result.response, result.error, 'Could not delete the tracking pixel.')
+      if (result.error) throw apiProblem(result.response, result.error, dataErrors.links.deletePixel)
     },
     onSuccess: (_data, id) => {
       client.removeQueries({ queryKey: linkKeys.trackingPixel(siteId, id) })
@@ -182,11 +183,11 @@ export function useSaveLink(siteId: number) {
               params: { path: { site: siteId } },
               body: input as LinkInput,
             }),
-            'Could not create the link.',
+            dataErrors.links.create,
           )
         : requireData(
             await linksApi.PATCH('/api/private/links/{link}', { params: { path: { link: id } }, body: input }),
-            'Could not save the link.',
+            dataErrors.links.save,
           ),
     onSuccess: () => client.invalidateQueries({ queryKey: linkKeys.all(siteId) }),
   })
@@ -197,7 +198,7 @@ export function useDeleteLink(siteId: number) {
   return useMutation<void, Error, number>({
     mutationFn: async (id) => {
       const result = await linksApi.DELETE('/api/private/links/{link}', { params: { path: { link: id } } })
-      if (result.error) throw apiProblem(result.response, result.error, 'Could not delete the link.')
+      if (result.error) throw apiProblem(result.response, result.error, dataErrors.links.remove)
     },
     onSuccess: () => client.invalidateQueries({ queryKey: linkKeys.all(siteId) }),
   })

@@ -7,13 +7,14 @@ import { PageHeader } from '@/components/PageHeader'
 
 import { ReplayPlayer } from './ReplayPlayer'
 import { getReplayCSS, getReplayData } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 function ReplayPlayerPageContent({ siteId, sessionId }: { siteId: number; sessionId: string }) {
   const load = useCallback((signal: AbortSignal) => getReplayData(siteId, sessionId, signal), [siteId, sessionId])
   const fetchCSS = useCallback((hash: string) => getReplayCSS(siteId, hash), [siteId])
   return (
     <PageContainer className="min-h-[calc(100dvh-10rem)]">
-      <PageHeader title="Session replay" description={`Session ${sessionId}`} />
+      <PageHeader title={pagesSiteReplay.playerPage.title} description={pagesSiteReplay.playerPage.session(sessionId)} />
       <ReplayPlayer load={load} fetchCSS={fetchCSS} />
     </PageContainer>
   )
@@ -21,6 +22,6 @@ function ReplayPlayerPageContent({ siteId, sessionId }: { siteId: number; sessio
 
 export function ReplayPlayerPage(props: ComponentProps<typeof ReplayPlayerPageContent>) {
   const allowed = useCapability('replay.read')
-  if (!allowed) return <AccessDenied subject="watch replays" />
+  if (!allowed) return <AccessDenied subject={pagesSiteReplay.deniedSubject} />
   return <ReplayPlayerPageContent {...props} />
 }

@@ -1,3 +1,4 @@
+import { pagesSettingsTracking } from '@/messages/pagesSettingsTracking'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -51,15 +52,15 @@ export function SiteIconSettings({
       queryClient.setQueriesData<CachedMe>({ queryKey: ['me'] }, (me) =>
         updateMeIcon(me, siteId, site.icon_url ?? ''),
       )
-      if (site.icon_url) toast.success('Icon updated')
-      else toast.info('No icon found')
+      if (site.icon_url) toast.success(pagesSettingsTracking.icon.updated)
+      else toast.info(pagesSettingsTracking.icon.notFound)
     },
     onError: (error) => {
       if (typeof error === 'object' && error && 'status' in error && error.status === 429) {
-        toast.error('Please wait a few seconds')
+        toast.error(pagesSettingsTracking.icon.rateLimited)
         return
       }
-      toast.error(error instanceof Error ? error.message : 'Icon update failed')
+      toast.error(error instanceof Error ? error.message : pagesSettingsTracking.icon.failed)
     },
   })
   const canRefetch = role === 'owner' || role === 'admin'
@@ -68,8 +69,8 @@ export function SiteIconSettings({
     <section aria-labelledby="site-icon-heading" className="flex flex-wrap items-center gap-3">
       <SiteIcon iconUrl={iconUrl} name={name} size={40} />
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <h2 id="site-icon-heading" className="text-sm font-medium">Project icon</h2>
-        <InfoTip label="About project icon">Fetched from your website's pages.</InfoTip>
+        <h2 id="site-icon-heading" className="text-sm font-medium">{pagesSettingsTracking.icon.heading}</h2>
+        <InfoTip label={pagesSettingsTracking.icon.about}>{pagesSettingsTracking.icon.tip}</InfoTip>
       </div>
       {canRefetch ? (
         <Button
@@ -78,30 +79,31 @@ export function SiteIconSettings({
           disabled={refetch.isPending}
           onClick={() => refetch.mutate()}
         >
-          {refetch.isPending ? 'Refetching…' : 'Refetch'}
+          {refetch.isPending ? pagesSettingsTracking.icon.refetching : pagesSettingsTracking.icon.refetch}
         </Button>
       ) : null}
     </section>
   )
 }
 
+// Tab labels are in pagesSettingsTracking.tabs, read when rendering.
 const settingsTabs = [
-  ['general', 'General', '/app/$org/$site/settings/general'],
-  ['installation', 'Installation', '/app/$org/$site/settings/installation'],
-  ['symbols', 'Symbols', '/app/$org/$site/settings/symbols'],
-  ['integrations', 'Integrations', '/app/$org/$site/settings/integrations'],
-  ['tracking', 'Tracking', '/app/$org/$site/settings/tracking'],
-  ['replay', 'Replay', '/app/$org/$site/settings/replay'],
-  ['goals', 'Goals', '/app/$org/$site/settings/goals'],
-  ['funnels', 'Funnels', '/app/$org/$site/settings/funnels'],
-  ['shares', 'Shares', '/app/$org/$site/settings/shares'],
-  ['reports', 'Reports', '/app/$org/$site/settings/reports'],
-  ['alerts', 'Alerts', '/app/$org/$site/settings/alerts'],
-  ['alert-silences', 'Silences', '/app/$org/$site/settings/alert-silences'],
-  ['monitors', 'Cron monitors', '/app/$org/$site/settings/monitors'],
-  ['notification-history', 'History', '/app/$org/$site/settings/notification-history'],
-  ['imports', 'Imports & export', '/app/$org/$site/settings/imports'],
-  ['app', 'App', '/app/$org/$site/settings/app'],
+  ['general', '/app/$org/$site/settings/general'],
+  ['installation', '/app/$org/$site/settings/installation'],
+  ['symbols', '/app/$org/$site/settings/symbols'],
+  ['integrations', '/app/$org/$site/settings/integrations'],
+  ['tracking', '/app/$org/$site/settings/tracking'],
+  ['replay', '/app/$org/$site/settings/replay'],
+  ['goals', '/app/$org/$site/settings/goals'],
+  ['funnels', '/app/$org/$site/settings/funnels'],
+  ['shares', '/app/$org/$site/settings/shares'],
+  ['reports', '/app/$org/$site/settings/reports'],
+  ['alerts', '/app/$org/$site/settings/alerts'],
+  ['alert-silences', '/app/$org/$site/settings/alert-silences'],
+  ['monitors', '/app/$org/$site/settings/monitors'],
+  ['notification-history', '/app/$org/$site/settings/notification-history'],
+  ['imports', '/app/$org/$site/settings/imports'],
+  ['app', '/app/$org/$site/settings/app'],
 ] as const
 
 /** Tabs that apply to an app: general settings (name, time zone, retention, danger zone), alerts and its own page. */
@@ -109,9 +111,9 @@ const appSettingsTabs: readonly string[] = ['general', 'installation', 'symbols'
 
 export function SiteSettingsTabs({ org, site, current, showReplay = false, trackingRestricted = false, kind }: { org: string; site: string; current: string; showReplay?: boolean; trackingRestricted?: boolean; kind?: string }) {
   return (
-    <nav aria-label="Project settings" className="overflow-x-auto">
+    <nav aria-label={pagesSettingsTracking.tabs.label} className="overflow-x-auto">
       <div className="flex min-w-max gap-1">
-        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || !['imports', 'goals', 'funnels'].includes(value))).map(([value, label, to]) => (
+        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || !['imports', 'goals', 'funnels'].includes(value))).map(([value, to]) => (
           <Link
             key={value}
             aria-current={current === value ? 'page' : undefined}
@@ -119,7 +121,7 @@ export function SiteSettingsTabs({ org, site, current, showReplay = false, track
             to={to}
             params={{ org, site }}
           >
-            {label}
+            {pagesSettingsTracking.tabs[value]}
           </Link>
         ))}
       </div>
@@ -132,42 +134,31 @@ export function installationStatusInterval(status?: InstallStatus): number {
   return status === 'receiving' || status === 'quiet' ? 30_000 : 5_000
 }
 
-const featureSetup: { feature: string; needs: string; code?: string }[] = [
-  { feature: 'Pageviews, sources, countries, devices', needs: 'Either script. Nothing to do.' },
-  { feature: 'Outbound links, file downloads, data-supermetry-event clicks', needs: 'Enable in Tracking settings.' },
-  { feature: 'Web Vitals (LCP, CLS, INP)', needs: 'Enable in Tracking settings. Data arrives after a visitor leaves.' },
-  { feature: '404 pages', needs: 'Enable 404 tracking, then add to your 404 page:', code: '<meta name="supermetry:404">' },
-  { feature: 'Custom events', needs: 'Either script. Call:', code: "supermetry.track('Signup', { plan: 'pro' })" },
-  {
-    feature: 'Revenue',
-    needs: 'Either script. Send amount and currency, then add a revenue goal:',
-    code: "supermetry.track('Purchase', { plan: 'pro' }, { revenue: { amount: '49.90', currency: 'USD' } })",
-  },
-  { feature: 'Heatmaps', needs: 'Enable heatmaps and click tracking in Tracking settings.' },
-  {
-    feature: 'Visitor opt-out',
-    needs: 'For an opt-out link or button. Stores only supermetry_ignore in localStorage; supermetry.optIn() resumes:',
-    code: 'supermetry.optOut()',
-  },
-  {
-    feature: 'User profiles',
-    needs: 'Either script. Enable profiles in General settings (needs user consent), then call on each page load:',
-    code: "supermetry.identify('user-123', { plan: 'pro' })",
-  },
+// Feature names and instructions are in pagesSettingsTracking.featureSetup.items, read when rendering.
+const featureSetup: { id: keyof typeof pagesSettingsTracking.featureSetup.items; code?: string }[] = [
+  { id: 'pageviews' },
+  { id: 'clicks' },
+  { id: 'vitals' },
+  { id: 'notFound', code: '<meta name="supermetry:404">' },
+  { id: 'events', code: "supermetry.track('Signup', { plan: 'pro' })" },
+  { id: 'revenue', code: "supermetry.track('Purchase', { plan: 'pro' }, { revenue: { amount: '49.90', currency: 'USD' } })" },
+  { id: 'heatmaps' },
+  { id: 'optOut', code: 'supermetry.optOut()' },
+  { id: 'profiles', code: "supermetry.identify('user-123', { plan: 'pro' })" },
 ]
 
 function FeatureSetup({ currency }: { currency?: string }) {
   return (
-    <section aria-label="Feature setup" className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">Feature setup</h3>
+    <section aria-label={pagesSettingsTracking.featureSetup.heading} className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium">{pagesSettingsTracking.featureSetup.heading}</h3>
       <ul className="text-sm">
         {featureSetup.map((item) => (
-          <li key={item.feature} className="flex flex-col gap-1 py-3 first:pt-0">
-            <span className="font-medium">{item.feature}</span>
-            <span className="text-muted-foreground">{item.needs}</span>
+          <li key={item.id} className="flex flex-col gap-1 py-3 first:pt-0">
+            <span className="font-medium">{pagesSettingsTracking.featureSetup.items[item.id].feature}</span>
+            <span className="text-muted-foreground">{pagesSettingsTracking.featureSetup.items[item.id].needs}</span>
             {item.code ? (
               <pre className="overflow-x-auto rounded-md bg-muted p-2 text-xs select-all" tabIndex={0}>
-                <code>{item.feature === 'Revenue' && currency ? item.code.replace("'USD'", `'${currency}'`) : item.code}</code>
+                <code>{item.id === 'revenue' && currency ? item.code.replace("'USD'", `'${currency}'`) : item.code}</code>
               </pre>
             ) : null}
           </li>
@@ -203,8 +194,8 @@ export function InstallGuide({ publicId, snippet, fullSnippet, installStatus, la
       <InstallRecipes publicId={publicId} snippet={snippet} verify={verify} troubleshooting={troubleshooting} />
       <FeatureSetup currency={revenueCurrency} />
       <aside className="rounded-md bg-muted/50 p-3 text-sm">
-        <p className="font-medium">Track custom clicks</p>
-        <p className="text-muted-foreground">Add an event name to any button, link or form.</p>
+        <p className="font-medium">{pagesSettingsTracking.customClicks.title}</p>
+        <p className="text-muted-foreground">{pagesSettingsTracking.customClicks.body}</p>
         <pre className="mt-2 overflow-x-auto rounded-md bg-background p-3 text-xs select-all" tabIndex={0}><code>{'<button data-supermetry-event="Signup" data-supermetry-prop-plan="pro">Start free trial</button>'}</code></pre>
       </aside>
       <AdBlockerSetup publicId={publicId} snippet={snippet} managed={managed} />

@@ -61,7 +61,7 @@ Look for the `good first issue` label. Good places to start:
 
 - Fix or extend a document in `docs/`.
 - Add a test for an existing metric, using a small hand-computed fixture.
-- Add a missing install recipe, referrer entry or translation string.
+- Add a missing install recipe, referrer entry or translation string (see [web/src/messages/README.md](../web/src/messages/README.md)), or review a machine-assisted translation in a language you speak.
 - Improve an error message or an empty state in the dashboard.
 
 Comment on the issue before you start, so two people do not do the same work. Ask questions in [Discussions](https://github.com/velixio/supermetry/discussions).

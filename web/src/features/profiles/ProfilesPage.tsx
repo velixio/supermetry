@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 
 import { useProfiles } from './api'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
 
@@ -48,16 +49,17 @@ function ProfilesPageContent({
   onPrevious: () => void
   onNext: (cursor: string) => void
 }) {
+  const t = pagesSiteProfiles.profiles
   const profiles = useProfiles(siteId, orgId, search, cursor)
   const data = profiles.data as Paged<NonNullable<typeof profiles.data>> | undefined
 
   return (
     <PageContainer>
-      <PageHeader title="Profiles" description="Understand identified users across sessions and events." />
+      <PageHeader title={t.title} description={t.description} />
       {profiles.isError ? (
         <ErrorState level="page" detail={profiles.error?.message} onRetry={() => void profiles.refetch?.()} />
       ) : profiles.isPending ? (
-        <div aria-label="Loading profiles" className="flex flex-col gap-3">
+        <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-52 w-full" />
         </div>
@@ -65,20 +67,20 @@ function ProfilesPageContent({
         <Empty>
           <UserRoundIcon aria-hidden="true" />
           <EmptyHeader>
-            <EmptyTitle>Profiles are disabled</EmptyTitle>
-            <EmptyDescription>Enable profiles in project settings, then identify users.</EmptyDescription>
+            <EmptyTitle>{t.disabledTitle}</EmptyTitle>
+            <EmptyDescription>{t.disabledDescription}</EmptyDescription>
           </EmptyHeader>
           <code className="max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 text-sm">supermetry.identify(&quot;user-123&quot;, {'{ plan: "pro" }'});</code>
-          <p className="text-sm text-muted-foreground">Call on every page load.</p>
+          <p className="text-sm text-muted-foreground">{t.callOnEveryPage}</p>
         </Empty>
       ) : (
         <section className="flex flex-col gap-4">
           <div className="relative max-w-md">
-            <SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              aria-label="Search profiles"
-              className="pl-9"
-              placeholder="Search external ID"
+              aria-label={t.searchLabel}
+              className="ps-9"
+              placeholder={t.searchPlaceholder}
               role="searchbox"
               value={search}
               onChange={(event) => onSearchChange(event.target.value)}
@@ -89,19 +91,19 @@ function ProfilesPageContent({
           ) : profiles.data.data.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No profiles found</EmptyTitle>
-                <EmptyDescription>{search ? 'Try a different external ID.' : 'Profiles appear after your first identify call.'}</EmptyDescription>
+                <EmptyTitle>{t.noneTitle}</EmptyTitle>
+                <EmptyDescription>{search ? t.noneForSearch : t.noneYet}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
             <div className="rounded-lg bg-card">
-              <Table aria-label="Profiles">
+              <Table aria-label={t.tableLabel}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>External ID</TableHead>
-                    <TableHead>Last seen</TableHead>
-                    <TableHead className="text-right">Sessions</TableHead>
-                    <TableHead className="text-right">Events</TableHead>
+                    <TableHead>{t.columns.externalId}</TableHead>
+                    <TableHead>{t.columns.lastSeen}</TableHead>
+                    <TableHead className="text-end">{t.columns.sessions}</TableHead>
+                    <TableHead className="text-end">{t.columns.events}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -113,8 +115,8 @@ function ProfilesPageContent({
                         </Link>
                       </TableCell>
                       <TableCell>{formatDate(profile.last_seen_at)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{profile.sessions}</TableCell>
-                      <TableCell className="text-right tabular-nums">{profile.events}</TableCell>
+                      <TableCell className="text-end tabular-nums">{profile.sessions}</TableCell>
+                      <TableCell className="text-end tabular-nums">{profile.events}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -141,6 +143,6 @@ function ProfilesPageContent({
 
 export function ProfilesPage(props: ComponentProps<typeof ProfilesPageContent>) {
   const allowed = useCapability('profiles.read')
-  if (!allowed) return <AccessDenied subject="read profiles" />
+  if (!allowed) return <AccessDenied subject={pagesSiteProfiles.profiles.deniedSubject} />
   return <ProfilesPageContent {...props} />
 }

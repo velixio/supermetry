@@ -61,29 +61,29 @@ export function SwitchOverPanel({ siteId, orgId, today = new Date() }: { siteId:
             </StatusChip>
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <caption className="sr-only">{t.heading}</caption>
               <thead className="text-muted-foreground">
                 <tr>
-                  <th scope="col" className="py-2 pr-4 font-medium">{t.day}</th>
-                  <th scope="col" className="py-2 pr-4 text-right font-medium">{t.oldVisitors}</th>
-                  <th scope="col" className="py-2 pr-4 text-right font-medium">{t.newVisitors}</th>
-                  <th scope="col" className="py-2 pr-4 text-right font-medium">{t.visitorsDiff}</th>
-                  <th scope="col" className="py-2 pr-4 text-right font-medium">{t.oldPageviews}</th>
-                  <th scope="col" className="py-2 pr-4 text-right font-medium">{t.newPageviews}</th>
-                  <th scope="col" className="py-2 text-right font-medium">{t.pageviewsDiff}</th>
+                  <th scope="col" className="py-2 pe-4 font-medium">{t.day}</th>
+                  <th scope="col" className="py-2 pe-4 text-end font-medium">{t.oldVisitors}</th>
+                  <th scope="col" className="py-2 pe-4 text-end font-medium">{t.newVisitors}</th>
+                  <th scope="col" className="py-2 pe-4 text-end font-medium">{t.visitorsDiff}</th>
+                  <th scope="col" className="py-2 pe-4 text-end font-medium">{t.oldPageviews}</th>
+                  <th scope="col" className="py-2 pe-4 text-end font-medium">{t.newPageviews}</th>
+                  <th scope="col" className="py-2 text-end font-medium">{t.pageviewsDiff}</th>
                 </tr>
               </thead>
               <tbody>
                 {days.map((day) => (
                   <tr key={day.day} className="">
-                    <th scope="row" className="py-2 pr-4 font-medium tabular-nums">{day.day}</th>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(day.imported.visitors)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(day.native?.visitors ?? 0)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{signedPercent(day.visitors_diff_pct, t.n)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(day.imported.pageviews)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{fmt.number(day.native?.pageviews ?? 0)}</td>
-                    <td className="py-2 text-right tabular-nums">{signedPercent(day.pageviews_diff_pct, t.n)}</td>
+                    <th scope="row" className="py-2 pe-4 font-medium tabular-nums">{day.day}</th>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(day.imported.visitors)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(day.native?.visitors ?? 0)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{signedPercent(day.visitors_diff_pct, t.n)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(day.imported.pageviews)}</td>
+                    <td className="py-2 pe-4 text-end tabular-nums">{fmt.number(day.native?.pageviews ?? 0)}</td>
+                    <td className="py-2 text-end tabular-nums">{signedPercent(day.pageviews_diff_pct, t.n)}</td>
                   </tr>
                 ))}
               </tbody>

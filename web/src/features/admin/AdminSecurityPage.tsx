@@ -3,10 +3,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { en } from '@/messages/en'
+import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminUsers, useRemoveExemption, useSetExemption, useTwoFactorPolicy, useUpdateTwoFactorPolicy, type AdminTwoFactorPolicy } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
 
-const scopes: { value: AdminTwoFactorPolicy['scope']; label: string }[] = [
+// A function, so the labels are read when rendering, after the translation is applied.
+const scopes = (): { value: AdminTwoFactorPolicy['scope']; label: string }[] => [
   { value: 'off', label: en.admin.scopeOff },
   { value: 'instance_admins', label: en.admin.scopeAdmins },
   { value: 'owners_admins', label: en.admin.scopeOwners },
@@ -34,7 +36,7 @@ function PolicyForm() {
       <ErrorLine error={policy.error ?? save.error} />
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-sm font-medium">{en.admin.policyScope}</legend>
-        {scopes.map((item) => (
+        {scopes().map((item) => (
           <label key={item.value} className="flex max-sm:min-h-11 items-center gap-3 text-sm">
             <input type="radio" name="two-factor-scope" className="size-5" value={item.value} checked={scope === item.value} onChange={() => setScope(item.value)} />
             {item.label}
@@ -73,7 +75,7 @@ function ExemptionForm() {
       <label className="flex flex-col gap-1 text-sm font-medium">
         {en.admin.exemptionUser}
         <select className="max-sm:min-h-11  rounded-lg border-input bg-background px-3" value={userId} onChange={(event) => setUserId(event.target.value)}>
-          <option value="">Choose a user</option>
+          <option value="">{pagesAdmin.security.chooseUser}</option>
           {users.data?.data.map((user) => <option key={user.id} value={user.id}>{user.email}</option>)}
         </select>
       </label>

@@ -84,7 +84,7 @@ Last updated 2026-11-18. Comparison cells marked `?` have not been checked again
 | Per-site access | ✓ | ✓ | ? | ✅ |
 | Two-factor auth (TOTP) | ✓ | ✓ | ? | ✅ |
 | Instance admin console and a two-factor policy | ✓ (enterprise) | ? | ? | ✅ (users, organizations, sites, estimated site/organization storage, settings, security, and Email (SMTP) with a test email; policy for nobody, instance admins, owners and admins, or everyone with a grace period and audited exemptions) |
-| Interface languages | ? | ? | ? | ✅ (English, plus machine-assisted Spanish and German; pseudo-locale for layout tests; some text is not translated yet) |
+| Interface languages | ? | ? | ? | ✅ (English plus 16 machine-assisted translations, not yet reviewed by native speakers; Arabic is laid out right to left; every message catalogue is translated and a test keeps it so; country names follow the language; pseudo-locale for layout tests; emails, alerts and reports are still English) |
 | Account self-service: edit name, change email or password, delete account | ✓ | ✓ | ✓ | ✅ |
 | Invite-only signup by default | ✓ (`DISABLE_REGISTRATION`) | – | – | ✅ (`SUPERMETRY_SIGNUP=open` to allow) |
 | Audit log | ? | – | – | ✅ |

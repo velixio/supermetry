@@ -192,7 +192,7 @@ export function DashboardSummary(props: DashboardSummaryProps) {
   if (collapsed) {
     return (
       <section aria-label={en.dashboardSummary.title} data-testid="dashboard-summary">
-        <Button aria-controls={regionId} aria-expanded={false} className="-ml-2 h-7 px-2 text-xs text-muted-foreground" size="sm" type="button" variant="ghost" onClick={() => preference.mutate(false)}>
+        <Button aria-controls={regionId} aria-expanded={false} className="-ms-2 h-7 px-2 text-xs text-muted-foreground" size="sm" type="button" variant="ghost" onClick={() => preference.mutate(false)}>
           <ChevronRightIcon data-icon="inline-start" />
           {en.dashboardSummary.show}
         </Button>

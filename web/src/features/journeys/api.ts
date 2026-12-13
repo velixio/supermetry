@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 import type { Filter } from '@/lib/search'
 
 import type { JourneyDirection, JourneyResponse } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 
@@ -30,7 +31,7 @@ export function useJourneyReport(
     queryFn: async ({ signal }) => {
       const { data, error } = await api.POST('/api/private/journeys/query', { body, signal })
       if (error) throw error
-      if (!data) throw new Error('The journey response was empty.')
+      if (!data) throw new Error(dataErrors.journeys.empty)
       return data
     },
   })

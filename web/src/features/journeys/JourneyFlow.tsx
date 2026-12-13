@@ -66,7 +66,9 @@ export function JourneyFlow({ nodes, links }: { nodes: JourneyNode[]; links: Jou
   const maximumLink = Math.max(1, ...links.map((link) => link.visitors))
 
   return (
-    <section aria-label={t.results} className="min-w-0 overflow-x-auto rounded-lg bg-card p-4 focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
+    // dir="ltr": the diagram runs left to right in every language, Arabic included. Without it, right-to-left pages
+    // start the scroll at the far end, anchor labels on the wrong side of each node and show paths as "pricing/".
+    <section aria-label={t.results} dir="ltr" className="min-w-0 overflow-x-auto rounded-lg bg-card p-4 focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
       <svg
         aria-label={t.diagram}
         className="min-w-[60rem]"

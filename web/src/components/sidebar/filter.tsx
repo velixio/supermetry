@@ -73,7 +73,7 @@ export function SidebarFilterField({
   }
   return (
     <div className="relative">
-      <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 inset-s-2 size-4 -translate-y-1/2 text-muted-foreground" />
       <input
         ref={inputRef}
         aria-activedescendant={query.trim() && count > 0 ? activeId : undefined}
@@ -81,7 +81,7 @@ export function SidebarFilterField({
         aria-keyshortcuts={FILTER_SHORTCUT}
         aria-label={ui.sidebar.filterLabel}
         autoComplete="off"
-        className="h-11 w-full rounded-md bg-muted/60 pr-7 pl-8 text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 md:h-8"
+        className="h-11 w-full rounded-md bg-muted/60 pe-7 ps-8 text-[13px] text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 md:h-8"
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder={ui.sidebar.filterLabel}
@@ -91,7 +91,7 @@ export function SidebarFilterField({
         value={query}
       />
       {query === '' ? (
-        <kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2 hidden h-4 min-w-4 -translate-y-1/2 items-center justify-center rounded-sm bg-background/80 px-1 text-[10px] font-medium text-muted-foreground md:inline-flex">
+        <kbd aria-hidden="true" className="pointer-events-none absolute top-1/2 inset-e-2 hidden h-4 min-w-4 -translate-y-1/2 items-center justify-center rounded-sm bg-background/80 px-1 text-[10px] font-medium text-muted-foreground md:inline-flex">
           {FILTER_SHORTCUT}
         </kbd>
       ) : null}

@@ -378,7 +378,7 @@ function EditorBody({ siteId, siteKind, orgId, anonymous, base, timezone, dashbo
       {issues.length > 0 || serverIssues.length > 0 ? (
         <section className="rounded-lg bg-card p-4" role="alert">
           <h2 className="mb-2 font-medium">{serverIssues.length > 0 ? t.serverProblemsTitle : t.problemsTitle}</h2>
-          <ul className="list-disc pl-5 text-sm text-destructive outline-none" ref={issuesRef} tabIndex={-1}>
+          <ul className="list-disc ps-5 text-sm text-destructive outline-none" ref={issuesRef} tabIndex={-1}>
             {[...issues, ...serverIssues].map((message, index) => <li key={`${message}-${index}`}>{message}</li>)}
           </ul>
         </section>

@@ -16,6 +16,7 @@ import { fullReport as t } from '@/messages/fullReport'
 import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { downloadStatsJSON } from './fullReportExport'
+import { shell } from '@/messages/shell'
 
 type Row = Record<string, unknown>
 
@@ -30,7 +31,7 @@ export type FullReportDialogProps = {
 
 function label(dimension: string, row: Row): string {
   const raw = String(row[dimension] ?? '')
-  if (raw === '') return 'Unknown'
+  if (raw === '') return shell.unknown
   return dimension === 'country' ? countryLabel(raw) : raw
 }
 
@@ -152,13 +153,13 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
             loaded.length === 0 ? <EmptyState /> : <p className="py-12 text-center text-sm text-muted-foreground">{t.empty}</p>
           ) : (
             <table aria-label={t.tableLabel(title)} className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted text-left">
+              <thead className="sticky top-0 bg-muted text-start">
                 <tr>
                   {columns.map((column) => (
                     <th
                       key={column}
                       aria-sort={sort.column === column ? (sort.desc ? 'descending' : 'ascending') : 'none'}
-                      className={column === dimension ? 'px-3 py-2 font-medium' : 'px-3 py-2 text-right font-medium'}
+                      className={column === dimension ? 'px-3 py-2 font-medium' : 'px-3 py-2 text-end font-medium'}
                       scope="col"
                     >
                       <button
@@ -178,7 +179,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
                   <tr key={`${String(row[dimension])}:${String(row.country ?? '')}:${index}`} >
                     <td className="max-w-[16rem] px-3 py-2"><span className="block truncate" title={label(dimension, row)}>{label(dimension, row)}</span></td>
                     {metrics.map((metric) => (
-                      <td key={metric} className="px-3 py-2 text-right tabular-nums">{formatBreakdownMetric(metric, row)}</td>
+                      <td key={metric} className="px-3 py-2 text-end tabular-nums">{formatBreakdownMetric(metric, row)}</td>
                     ))}
                   </tr>
                 ))}

@@ -25,6 +25,7 @@ import { en } from '@/messages/en'
 
 import { useRealtimePage } from './useRealtimePage'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesReportRealtime } from '@/messages/pagesReportRealtime'
 
 type RealtimePageProps = {
   siteId: number
@@ -68,17 +69,17 @@ function chartLabel(value: string, interval: VisitorChartInterval, timezone: str
   }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`))
 }
 
-function RankedList({ items, empty = 'No activity yet.' }: { items: RankedItem[]; empty?: string }) {
+function RankedList({ items, empty = pagesReportRealtime.ranked.empty }: { items: RankedItem[]; empty?: string }) {
   if (items.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>
   const maximum = Math.max(...items.map((item) => item.value), 1)
   return (
     <ol className="flex flex-col gap-1">
       {items.slice(0, 10).map((item, index) => (
         <li className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-1.5 text-sm" key={`${item.label}:${index}`}>
-          <span aria-hidden="true" className="absolute inset-y-1 left-0 min-w-1.5 rounded-sm bg-chart-1/10 dark:bg-chart-1/15" style={{ width: `${Math.max(2, (item.value / maximum) * 100)}%` }} />
+          <span aria-hidden="true" className="absolute inset-y-1 inset-s-0 min-w-1.5 rounded-sm bg-chart-1/10 dark:bg-chart-1/15" style={{ width: `${Math.max(2, (item.value / maximum) * 100)}%` }} />
           <span className="relative flex min-w-0 items-center gap-2 truncate" title={item.label}>
             {item.countryCode ? <Flag code={item.countryCode} /> : null}
-            <span className="truncate">{item.label}</span>
+            <span dir="auto" className="truncate">{item.label}</span>
           </span>
           <span className="relative tabular-nums text-muted-foreground">{fmt.number(item.value)}</span>
         </li>
@@ -93,10 +94,10 @@ function RankedPanel({ title, children }: { title: string; children: ReactNode }
 
 function relativeTime(timestamp: string, now: number): string {
   const elapsed = Math.max(0, Math.floor((now - new Date(timestamp).getTime()) / 1_000))
-  if (elapsed < 60) return `${elapsed}s ago`
+  if (elapsed < 60) return pagesReportRealtime.ago.seconds(elapsed)
   const minutes = Math.floor(elapsed / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  return `${Math.floor(minutes / 60)}h ago`
+  if (minutes < 60) return pagesReportRealtime.ago.minutes(minutes)
+  return pagesReportRealtime.ago.hours(Math.floor(minutes / 60))
 }
 
 function DeviceIcon({ device }: { device: string }) {
@@ -126,20 +127,20 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
     <section aria-labelledby="recent-activity-title" className="py-4">
       <header className="mb-3 flex items-center justify-between gap-3">
         <div>
-          <h2 id="recent-activity-title" className="font-medium">Recent activity</h2>
-          <p className="text-sm text-muted-foreground">Newest pageviews and events from active visitors.</p>
+          <h2 id="recent-activity-title" className="font-medium">{pagesReportRealtime.activity.title}</h2>
+          <p className="text-sm text-muted-foreground">{pagesReportRealtime.activity.description}</p>
         </div>
         <ActivityIcon aria-hidden="true" className="text-muted-foreground" />
       </header>
       {activity.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">Waiting for the next pageview or event.</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">{pagesReportRealtime.activity.waiting}</p>
       ) : (
         <ol>
           {activity.map((item, index) => (
-            <li aria-label="Recent activity item" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3" key={`${item.timestamp}:${item.kind}:${index}`}>
+            <li aria-label={pagesReportRealtime.activity.item} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3" key={`${item.timestamp}:${item.kind}:${index}`}>
               <span className="flex items-center gap-2 text-muted-foreground">
                 <Flag code={item.country_code} />
-                <span className="hidden sm:inline">{item.city || 'Unknown'}</span>
+                <span className="hidden sm:inline">{item.city || pagesReportRealtime.activity.unknownCity}</span>
                 <span className="[&_svg]:size-4"><DeviceIcon device={item.device} /></span>
               </span>
               <span className="min-w-0">
@@ -147,7 +148,7 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
                   {item.kind === 'custom' ? <MousePointerClickIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : null}
                   <span className="truncate text-sm font-medium">{item.kind === 'custom' ? item.event_name : item.page}</span>
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">{item.browser} on {item.device} · {item.source || 'Direct'}{item.kind === 'custom' && item.page ? ` · ${item.page}` : ''}</span>
+                <span className="block truncate text-xs text-muted-foreground">{pagesReportRealtime.activity.browserOnDevice(item.browser, item.device)} · {item.source || pagesReportRealtime.activity.directSource}{item.kind === 'custom' && item.page ? ` · ${item.page}` : ''}</span>
               </span>
               <time className="text-xs tabular-nums text-muted-foreground" dateTime={item.timestamp}>{relativeTime(item.timestamp, now)}</time>
             </li>
@@ -189,7 +190,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
 
   if (realtime.isPending) {
     return (
-      <div aria-label="Loading realtime analytics" className="flex flex-col gap-4">
+      <div aria-label={pagesReportRealtime.loading} className="flex flex-col gap-4">
         <Skeleton className="h-8 w-40" />
         <div className="grid gap-4 lg:grid-cols-[minmax(14rem,0.7fr)_minmax(0,2fr)]">
           <Skeleton className="h-64 w-full" />
@@ -220,34 +221,18 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
           label: chartLabel(time, chartInterval, timezone),
         }
       })
-  const chartCopy = chartInterval === 'minute'
-    ? {
-        title: 'Visitors per minute',
-        description: 'The last 30 minutes, newest minute on the right.',
-        label: 'Visitors per minute during the last 30 minutes',
-      }
-    : chartInterval === 'hour'
-      ? {
-          title: 'Visitors per hour',
-          description: 'Today in the project’s timezone.',
-          label: 'Visitors per hour today',
-        }
-      : {
-          title: 'Visitors per day',
-          description: 'The last 30 days in the project’s timezone.',
-          label: 'Visitors per day during the last 30 days',
-        }
+  const chartCopy = pagesReportRealtime.chart[chartInterval]
   const chartPending = chartInterval !== 'minute' && historical.isPending
   const chartError = chartInterval !== 'minute' && historical.isError
 
   return (
     <PageContainer>
-      <PageHeader title="Realtime" description="A live view of the last 30 minutes. Updates every 5 seconds." />
+      <PageHeader title={pagesReportRealtime.title} description={pagesReportRealtime.description} />
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(17rem,0.9fr)_minmax(0,2fr)]">
         <Card className="overflow-hidden bg-primary/[0.03]" data-testid="live-visitors-card">
           <CardHeader className="sr-only">
-            <CardTitle>Live visitors <InfoTip label="About live visitors">Visitor counts from the last 5 and 30 minutes.</InfoTip></CardTitle>
+            <CardTitle>{pagesReportRealtime.live.title} <InfoTip label={pagesReportRealtime.live.tipLabel}>{pagesReportRealtime.live.tip}</InfoTip></CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-6">
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
@@ -257,17 +242,17 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
                     <span className="absolute inline-flex size-full rounded-full bg-chart-1 opacity-50 motion-safe:animate-ping" />
                     <span className="relative inline-flex size-2 rounded-full bg-chart-1" />
                   </span>
-                  Live now
+                  {pagesReportRealtime.live.now}
                 </h2>
                 <output aria-live="polite" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.active_visitors)}</output>
                 {/* How "live" is counted: kept for screen readers, not printed on the page. */}
                 <p className="sr-only" id="live-now-note">{en.liveAccuracy.definition} {en.liveAccuracy.exclusions}</p>
               </section>
               <section className="flex flex-col gap-2" aria-labelledby="last-thirty-title">
-                <h2 className="text-sm font-medium" id="last-thirty-title">Last 30 minutes</h2>
-                <p className="text-sm text-muted-foreground">Visitors</p>
+                <h2 className="text-sm font-medium" id="last-thirty-title">{pagesReportRealtime.live.lastThirty}</h2>
+                <p className="text-sm text-muted-foreground">{pagesReportRealtime.live.visitors}</p>
                 <output aria-live="polite" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.visitors_last_30m)}</output>
-                <p className="text-sm text-muted-foreground">{fmt.number(data.pageviews_last_30m)} pageviews</p>
+                <p className="text-sm text-muted-foreground">{pagesReportRealtime.live.pageviews(fmt.number(data.pageviews_last_30m))}</p>
               </section>
             </div>
           </CardContent>
@@ -280,20 +265,20 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
               <CardDescription>{chartCopy.description}</CardDescription>
             </div>
             <ToggleGroup
-              aria-label="Visitor chart interval"
+              aria-label={pagesReportRealtime.chart.intervalLabel}
               onValueChange={(value) => {
                 if (value === 'minute' || value === 'hour' || value === 'day') setChartInterval(value)
               }}
               type="single"
               value={chartInterval}
             >
-              <ToggleGroupItem aria-label="Minute" className="max-sm:h-11 px-3" value="minute">Minute</ToggleGroupItem>
-              <ToggleGroupItem aria-label="Hour" className="max-sm:h-11 px-3" value="hour">Hour</ToggleGroupItem>
-              <ToggleGroupItem aria-label="Day" className="max-sm:h-11 px-3" value="day">Day</ToggleGroupItem>
+              <ToggleGroupItem aria-label={pagesReportRealtime.chart.intervals.minute} className="max-sm:h-11 px-3" value="minute">{pagesReportRealtime.chart.intervals.minute}</ToggleGroupItem>
+              <ToggleGroupItem aria-label={pagesReportRealtime.chart.intervals.hour} className="max-sm:h-11 px-3" value="hour">{pagesReportRealtime.chart.intervals.hour}</ToggleGroupItem>
+              <ToggleGroupItem aria-label={pagesReportRealtime.chart.intervals.day} className="max-sm:h-11 px-3" value="day">{pagesReportRealtime.chart.intervals.day}</ToggleGroupItem>
             </ToggleGroup>
           </CardHeader>
           <CardContent>
-            {chartPending ? <Skeleton aria-label={`Loading ${chartCopy.title.toLowerCase()}`} className="h-44 w-full" /> : null}
+            {chartPending ? <Skeleton aria-label={chartCopy.loading} className="h-44 w-full" /> : null}
             {chartError ? <ErrorState detail={historical.error?.detail} onRetry={() => void historical.refetch()} /> : null}
             {!chartPending && !chartError && chartPoints.every((point) => point.visitors === 0) ? (
               <p className="flex h-44 w-full items-center justify-center rounded-md bg-muted/50 px-4 text-center text-sm text-muted-foreground" data-testid="realtime-empty">
@@ -316,29 +301,29 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
       </div>
 
       <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <BreakdownCard className="xl:col-span-2" title="Top pages"><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title="Entry pages"><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title="Sources"><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title="Countries"><RankedList items={data.countries.map((item) => ({ label: countryName(item.country_code), countryCode: item.country_code, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title="Locations">
+        <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.topPages}><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
+        <BreakdownCard title={pagesReportRealtime.cards.entryPages}><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
+        <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard>
+        <BreakdownCard title={pagesReportRealtime.cards.countries}><RankedList items={data.countries.map((item) => ({ label: countryName(item.country_code), countryCode: item.country_code, value: item.visitors }))} /></BreakdownCard>
+        <BreakdownCard title={pagesReportRealtime.cards.locations}>
           <div className="grid gap-5 sm:grid-cols-2">
-            <RankedPanel title="Regions"><RankedList items={data.regions.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>
-            <RankedPanel title="Cities"><RankedList items={data.cities.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>
+            <RankedPanel title={pagesReportRealtime.cards.regions}><RankedList items={data.regions.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>
+            <RankedPanel title={pagesReportRealtime.cards.cities}><RankedList items={data.cities.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>
           </div>
         </BreakdownCard>
-        <BreakdownCard className="xl:col-span-2" title="Technology">
+        <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.technology}>
           <Tabs defaultValue="devices">
             <TabsList>
-              <TabsTrigger value="devices">Devices</TabsTrigger>
-              <TabsTrigger value="browsers">Browsers</TabsTrigger>
-              <TabsTrigger value="operating-systems">Operating systems</TabsTrigger>
+              <TabsTrigger value="devices">{pagesReportRealtime.cards.devices}</TabsTrigger>
+              <TabsTrigger value="browsers">{pagesReportRealtime.cards.browsers}</TabsTrigger>
+              <TabsTrigger value="operating-systems">{pagesReportRealtime.cards.operatingSystems}</TabsTrigger>
             </TabsList>
             <TabsContent value="devices"><RankedList items={data.devices.map((item) => ({ label: item.label, value: item.visitors }))} /></TabsContent>
             <TabsContent value="browsers"><RankedList items={data.browsers.map((item) => ({ label: item.label, value: item.visitors }))} /></TabsContent>
             <TabsContent value="operating-systems"><RankedList items={data.operating_systems.map((item) => ({ label: item.label, value: item.visitors }))} /></TabsContent>
           </Tabs>
         </BreakdownCard>
-        <BreakdownCard title="Events & goals"><RankedList items={data.events.map((item) => ({ label: item.name, value: item.count }))} empty="No events or goals yet." /></BreakdownCard>
+        <BreakdownCard title={pagesReportRealtime.cards.eventsAndGoals}><RankedList items={data.events.map((item) => ({ label: item.name, value: item.count }))} empty={pagesReportRealtime.ranked.emptyEvents} /></BreakdownCard>
       </div>
 
       <ActivityFeed items={data.recent_activity} />

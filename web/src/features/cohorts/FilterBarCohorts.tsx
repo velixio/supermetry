@@ -2,6 +2,7 @@ import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSep
 import type { Filter } from '@/lib/search'
 
 import { useCohorts } from './api'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 export function isCohortFilter(filter: Filter): boolean {
   return filter.dimension === 'cohort'
@@ -20,10 +21,10 @@ export function CohortMenuItems({ siteId, filters, onApply }: { siteId: number; 
   return (
     <>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>Cohorts</DropdownMenuLabel>
+      <DropdownMenuLabel>{pagesReportMisc.cohorts.filterMenuLabel}</DropdownMenuLabel>
       <DropdownMenuGroup>
-        {cohorts.isPending ? <DropdownMenuItem disabled>Loading…</DropdownMenuItem> : null}
-        {cohorts.data?.length === 0 ? <DropdownMenuItem disabled>No saved cohorts</DropdownMenuItem> : null}
+        {cohorts.isPending ? <DropdownMenuItem disabled>{pagesReportMisc.cohorts.filterMenuLoading}</DropdownMenuItem> : null}
+        {cohorts.data?.length === 0 ? <DropdownMenuItem disabled>{pagesReportMisc.cohorts.filterMenuEmpty}</DropdownMenuItem> : null}
         {cohorts.data?.map((cohort) => (
           <DropdownMenuItem key={cohort.id} onSelect={() => onApply(withCohort(filters, cohort.id))}>
             {cohort.name}

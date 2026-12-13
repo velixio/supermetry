@@ -13,6 +13,7 @@ import { SiteForm } from '@/features/sites/SiteForm'
 import { SiteInstallStep } from '@/features/sites/SiteInstallStep'
 import type { ManagedSite, SiteInput, SiteKind } from '@/features/sites/types'
 import { en } from '@/messages/en'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import type { Me } from '@/routes/app.$org'
 
@@ -21,6 +22,7 @@ export function Onboarding({ me, createSite, navigate }: {
   createSite?: (input: SiteInput) => Promise<ManagedSite>
   navigate: (path: string, replace?: boolean) => void
 }) {
+  const t = pagesSiteSites.onboarding
   const [kind, setKind] = useState<SiteKind>('web')
   // The web site just created: its install step stays on screen until the person leaves it.
   const [created, setCreated] = useState<ManagedSite | null>(null)
@@ -39,7 +41,7 @@ export function Onboarding({ me, createSite, navigate }: {
   if (!membership) {
     return (
       <PageContainer width="narrow">
-        <PageHeader title="No organization access" description="Ask an organization owner for an invitation. Your account settings are available from the Account menu." />
+        <PageHeader title={t.noAccessTitle} description={t.noAccessDescription} />
       </PageContainer>
     )
   }
@@ -62,7 +64,7 @@ export function Onboarding({ me, createSite, navigate }: {
     <div className="flex justify-center py-6 md:py-10">
       <section className="flex w-full max-w-md flex-col gap-5 rounded-lg bg-card p-6 text-card-foreground">
         {me.demo_prompt_dismissed === false ? <DemoChoice org={{ id: membership.org.id, slug: membership.org.slug }} onDismissed={() => navigate(`/app/${membership.org.slug}/sites`)} /> : null}
-        <PageHeader title={en.pixels.measureTitle} description="Choose web analytics or count views where JavaScript cannot run." />
+        <PageHeader title={en.pixels.measureTitle} description={t.measureDescription} />
         <KindChoice value={kind} onChange={setKind} />
         {kind === 'app' ? (
           <AppCreateFlow
@@ -81,13 +83,13 @@ export function Onboarding({ me, createSite, navigate }: {
           />
         ) : (
           <SiteForm
-            submitLabel="Create project"
+            submitLabel={t.createProject}
             retention={config.data ? retentionPolicy(config.data) : undefined}
             requireDomain={config.data?.managed === true}
             onSubmit={async (input) => {
               setCreated(await (createSite ?? ((value) => createManagedSite(value, membership.org.id)))(input))
             }}
-            secondaryAction={me.demo_prompt_dismissed !== false ? <Button type="button" variant="ghost" onClick={() => navigate(`/app/${membership.org.slug}/sites`)}>Skip for now</Button> : undefined}
+            secondaryAction={me.demo_prompt_dismissed !== false ? <Button type="button" variant="ghost" onClick={() => navigate(`/app/${membership.org.slug}/sites`)}>{t.skip}</Button> : undefined}
           />
         )}
       </section>

@@ -1,5 +1,7 @@
 import { ReferenceLine } from 'recharts'
 
+import { appsCore } from '@/messages/appsCore'
+
 import type { AppDeployRow } from './api'
 import { dayInZone } from './format'
 
@@ -27,10 +29,10 @@ export function deployReferenceLines(markers: readonly DeployMarker[], yAxisId?:
 export function DeployList({ deploys, timezone }: { deploys: readonly AppDeployRow[]; timezone: string }) {
   if (deploys.length === 0) return null
   return (
-    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Deploys">
+    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label={appsCore.deploys.listLabel}>
       {deploys.map((deploy) => (
         <li key={deploy.id}>
-          <span aria-hidden className="mr-1 inline-block h-3 w-0.5 bg-chart-5 align-middle" />
+          <span aria-hidden className="me-1 inline-block h-3 w-0.5 bg-chart-5 align-middle" />
           <span className="font-medium text-foreground">{deploy.release}</span> {dayInZone(deploy.at, timezone)}
           {deploy.environment ? ` · ${deploy.environment}` : ''}
           {deploy.name ? ` · ${deploy.name}` : ''}

@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { privateRequest } from "@/features/settings/privateApi";
 import type { components } from "@/lib/api.gen";
 import { fmt } from "@/lib/format";
+import { pagesReportHealth } from "@/messages/pagesReportHealth";
 
 type ObsIngestHealth = components["schemas"]["ObsIngestHealth"];
 
@@ -19,31 +20,31 @@ export function ObsIngestCard({ siteId, name }: { siteId: number; name: string }
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{name}: logs and metrics</CardTitle>
-        <CardDescription>Accepted and rejected per UTC day. Rejected means over the daily quota.</CardDescription>
+        <CardTitle>{pagesReportHealth.obsCard.title(name)}</CardTitle>
+        <CardDescription>{pagesReportHealth.obsCard.description}</CardDescription>
       </CardHeader>
       <CardContent>
         {ingest.isError ? <p role="alert" className="text-sm text-destructive">{ingest.error.message}</p> : null}
-        {ingest.isSuccess && !active ? <p className="text-sm text-muted-foreground">No logs or metrics in the last 7 days.</p> : null}
+        {ingest.isSuccess && !active ? <p className="text-sm text-muted-foreground">{pagesReportHealth.obsCard.empty}</p> : null}
         {active ? (
-          <table className="w-full text-sm" aria-label={`${name} logs and metrics intake`}>
+          <table className="w-full text-sm" aria-label={pagesReportHealth.obsCard.tableLabel(name)}>
             <thead>
-              <tr className="text-left text-xs text-muted-foreground">
-                <th scope="col" className="font-normal">Day</th>
-                <th scope="col" className="text-right font-normal">Logs accepted</th>
-                <th scope="col" className="text-right font-normal">Logs rejected</th>
-                <th scope="col" className="text-right font-normal">Metrics accepted</th>
-                <th scope="col" className="text-right font-normal">Metrics rejected</th>
+              <tr className="text-start text-xs text-muted-foreground">
+                <th scope="col" className="font-normal">{pagesReportHealth.obsCard.day}</th>
+                <th scope="col" className="text-end font-normal">{pagesReportHealth.obsCard.logsAccepted}</th>
+                <th scope="col" className="text-end font-normal">{pagesReportHealth.obsCard.logsRejected}</th>
+                <th scope="col" className="text-end font-normal">{pagesReportHealth.obsCard.metricsAccepted}</th>
+                <th scope="col" className="text-end font-normal">{pagesReportHealth.obsCard.metricsRejected}</th>
               </tr>
             </thead>
             <tbody>
               {[...days].reverse().map((d) => (
                 <tr key={d.day}>
-                  <th scope="row" className="text-left font-normal">{d.day}</th>
-                  <td className="text-right tabular-nums">{fmt.number(d.logs_accepted)}</td>
-                  <td className="text-right tabular-nums">{fmt.number(d.logs_rejected)}</td>
-                  <td className="text-right tabular-nums">{fmt.number(d.metrics_accepted)}</td>
-                  <td className="text-right tabular-nums">{fmt.number(d.metrics_rejected)}</td>
+                  <th scope="row" className="text-start font-normal">{d.day}</th>
+                  <td className="text-end tabular-nums">{fmt.number(d.logs_accepted)}</td>
+                  <td className="text-end tabular-nums">{fmt.number(d.logs_rejected)}</td>
+                  <td className="text-end tabular-nums">{fmt.number(d.metrics_accepted)}</td>
+                  <td className="text-end tabular-nums">{fmt.number(d.metrics_rejected)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,3 +1,4 @@
+import { dataErrors } from '@/messages/dataErrors'
 export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number }
 
 export class ApiProblem extends Error {
@@ -11,7 +12,7 @@ export class ApiProblem extends Error {
   readonly position?: number
 
   constructor(status: number, body: ApiProblemBody = {}, fallback?: string) {
-    super(body.detail || body.title || fallback || `Request failed (${status})`)
+    super(body.detail || body.title || fallback || dataErrors.common.requestFailed(status))
     this.name = 'ApiProblem'
     this.status = status
     this.type = body.type

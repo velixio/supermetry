@@ -18,6 +18,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { deleteOrganization, type DeletionResult, type SensitiveAction } from './api'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesReportLifecycle } from '@/messages/pagesReportLifecycle'
 
 function localDate(value: string): string {
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium' }).format(new Date(value))
@@ -44,7 +45,7 @@ export function DeleteOrgDialog({
     onSuccess: (result) => {
       setOpen(false)
       if (result.scheduled && result.purge_at) {
-        toast.success(`Organization scheduled for deletion on ${localDate(result.purge_at)}`)
+        toast.success(pagesReportLifecycle.deleteOrg.scheduled(localDate(result.purge_at)))
         navigate('/app/account')
         return
       }
@@ -65,41 +66,41 @@ export function DeleteOrgDialog({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Danger zone</CardTitle>
-        <CardDescription>Delete this organization and its projects.</CardDescription>
+        <CardTitle>{pagesReportLifecycle.deleteOrg.title}</CardTitle>
+        <CardDescription>{pagesReportLifecycle.deleteOrg.description}</CardDescription>
       </CardHeader>
       <CardContent>
         <p className="text-sm font-medium">{orgName}</p>
       </CardContent>
       <CardFooter>
         <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) mutation.reset() }}>
-          <DialogTrigger asChild><Button variant="destructive">Delete organization</Button></DialogTrigger>
+          <DialogTrigger asChild><Button variant="destructive">{pagesReportLifecycle.deleteOrg.trigger}</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete {orgName}?</DialogTitle>
+              <DialogTitle>{pagesReportLifecycle.deleteOrg.dialogTitle(orgName)}</DialogTitle>
               <DialogDescription>
                 {hasNonDemoSites
-                  ? 'The organization stops collecting data now. You can restore it for 7 days; after that its data is permanently deleted.'
-                  : 'The organization and any demo project data are deleted now.'}
+                  ? pagesReportLifecycle.deleteOrg.bodyRestorable
+                  : pagesReportLifecycle.deleteOrg.bodyImmediate}
               </DialogDescription>
             </DialogHeader>
             <form className="flex flex-col gap-4" onSubmit={submit}>
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="delete-organization-password">Current password</FieldLabel>
+                  <FieldLabel htmlFor="delete-organization-password">{pagesReportLifecycle.deleteOrg.password}</FieldLabel>
                   <Input id="delete-organization-password" name="password" type="password" autoComplete="current-password" required />
                 </Field>
                 {totpEnabled ? (
                   <Field>
-                    <FieldLabel htmlFor="delete-organization-totp">Authentication code</FieldLabel>
+                    <FieldLabel htmlFor="delete-organization-totp">{pagesReportLifecycle.deleteOrg.totp}</FieldLabel>
                     <Input id="delete-organization-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" required />
                   </Field>
                 ) : null}
                 {mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}
               </FieldGroup>
               <DialogFooter>
-                <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-                <Button type="submit" variant="destructive" disabled={mutation.isPending}>Confirm deletion</Button>
+                <DialogClose asChild><Button type="button" variant="outline">{pagesReportLifecycle.deleteOrg.cancel}</Button></DialogClose>
+                <Button type="submit" variant="destructive" disabled={mutation.isPending}>{pagesReportLifecycle.deleteOrg.confirm}</Button>
               </DialogFooter>
             </form>
           </DialogContent>

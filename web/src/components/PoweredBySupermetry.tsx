@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { loadPublicConfig } from '@/lib/publicConfig'
+import { shell } from '@/messages/shell'
 
 const defaultHomepage = 'https://supermetry.com'
 
@@ -17,7 +18,7 @@ export function PoweredBySupermetry({ className = '' }: { className?: string }) 
 
   return (
     <a className={className} href={homepage} rel="noreferrer" target="_blank">
-      Powered by Supermetry
+      {shell.poweredBy}
     </a>
   )
 }

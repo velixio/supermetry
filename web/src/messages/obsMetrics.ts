@@ -1,3 +1,5 @@
+import { fmt, registerCatalogue } from '@/lib/i18n'
+
 export const obsMetrics = {
   title: 'Metrics',
   description: 'Chart any custom metric your app sends over OpenTelemetry.',
@@ -24,7 +26,7 @@ export const obsMetrics = {
   pickMetric: 'Choose a metric to chart it.',
   noData: 'No data in this range.',
   failed: 'The metric query failed.',
-  summary: (label: string) => `Latest values for ${label}`,
+  summary: fmt('Latest values for {label}', (label: string) => ({ label })),
   widgetMissing: 'This widget has no metric query.',
   aggs: {
     avg: 'Average', sum: 'Sum', min: 'Minimum', max: 'Maximum', last: 'Last value', rate: 'Rate per second',
@@ -32,5 +34,7 @@ export const obsMetrics = {
   },
   ranges: { '1h': 'Last hour', '6h': 'Last 6 hours', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' },
   intervals: { '1m': '1 minute', '5m': '5 minutes', '1h': '1 hour', '1d': '1 day' },
-  seriesCount: (n: number) => `${n} ${n === 1 ? 'series' : 'series'}`,
+  seriesCount: fmt('{n, plural, one {# series} other {# series}}', (n: number) => ({ n })),
 } as const
+
+registerCatalogue('obsMetrics', obsMetrics)

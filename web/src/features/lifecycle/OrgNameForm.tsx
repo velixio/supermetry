@@ -8,19 +8,20 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { renameOrganization, type Organization } from './api'
+import { pagesReportLifecycle } from '@/messages/pagesReportLifecycle'
 
 const controlCharacters = /[\u0000-\u001f\u007f]/
 
 function validateName(value: string): string | undefined {
-  if (!value.trim()) return 'Enter an organization name.'
-  if ([...value.trim()].length > 100) return 'Use 100 characters or fewer.'
-  if (controlCharacters.test(value)) return 'Remove control characters from the name.'
+  if (!value.trim()) return pagesReportLifecycle.orgName.errors.empty
+  if ([...value.trim()].length > 100) return pagesReportLifecycle.orgName.errors.tooLong
+  if (controlCharacters.test(value)) return pagesReportLifecycle.orgName.errors.controlCharacters
   return undefined
 }
 
 function renameError(error: unknown): string {
-  if (error instanceof Error && error.message === 'invalid_name') return 'Enter a valid organization name.'
-  return 'The organization could not be renamed.'
+  if (error instanceof Error && error.message === 'invalid_name') return pagesReportLifecycle.orgName.errors.invalid
+  return pagesReportLifecycle.orgName.errors.failed
 }
 
 export function OrgNameForm({
@@ -40,7 +41,7 @@ export function OrgNameForm({
   const mutation = useMutation({
     mutationFn: (nextName: string) => rename(orgId, nextName),
     onSuccess: async () => {
-      toast.success('Organization renamed')
+      toast.success(pagesReportLifecycle.orgName.renamed)
       await queryClient.invalidateQueries({ queryKey: ['me'] })
     },
   })
@@ -50,8 +51,8 @@ export function OrgNameForm({
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Name</CardTitle>
-          <CardDescription>Organization names are managed by owners and admins.</CardDescription>
+          <CardTitle>{pagesReportLifecycle.orgName.title}</CardTitle>
+          <CardDescription>{pagesReportLifecycle.orgName.readOnlyDescription}</CardDescription>
         </CardHeader>
         <CardContent><p className="text-sm font-medium">{name}</p></CardContent>
       </Card>
@@ -71,14 +72,14 @@ export function OrgNameForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Name</CardTitle>
-        <CardDescription>This name appears in the organization switcher.</CardDescription>
+        <CardTitle>{pagesReportLifecycle.orgName.title}</CardTitle>
+        <CardDescription>{pagesReportLifecycle.orgName.description}</CardDescription>
       </CardHeader>
       <form onSubmit={submit}>
         <CardContent>
           <FieldGroup>
             <Field data-invalid={Boolean(error)}>
-              <FieldLabel htmlFor="organization-name">Name</FieldLabel>
+              <FieldLabel htmlFor="organization-name">{pagesReportLifecycle.orgName.label}</FieldLabel>
               <Input
                 id="organization-name"
                 value={value}
@@ -93,7 +94,7 @@ export function OrgNameForm({
           </FieldGroup>
         </CardContent>
         <CardFooter className="pt-4">
-          <Button disabled={mutation.isPending || value.trim() === name}>Save changes</Button>
+          <Button disabled={mutation.isPending || value.trim() === name}>{pagesReportLifecycle.orgName.save}</Button>
         </CardFooter>
       </form>
     </Card>

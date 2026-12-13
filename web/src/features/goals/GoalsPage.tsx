@@ -11,6 +11,7 @@ import { useGoals, useSaveGoal } from './api'
 import { GoalEditor } from './GoalEditor'
 import type { Goal } from './types'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesReportGoals } from '@/messages/pagesReportGoals'
 
 type GoalsPageProps = {
   siteId: number
@@ -41,11 +42,11 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
 
   return (
     <PageContainer>
-      <PageHeader title="Goals" description="Track the pages and events that matter." />
+      <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} />
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <section className="overflow-hidden rounded-lg bg-card">
           <table className="w-full text-sm">
-            <thead className="text-left text-muted-foreground"><tr><th className="px-4 py-3 font-medium">Goal</th><th className="px-4 py-3 text-right font-medium">Conversions</th><th className="px-4 py-3 text-right font-medium">Rate</th><th className="px-4 py-3 text-right font-medium">Revenue</th><th className="px-4 py-3 text-right font-medium">Average revenue</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead className="text-start text-muted-foreground"><tr><th className="px-4 py-3 font-medium">{pagesReportGoals.page.columns.goal}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.conversions}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.rate}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.revenue}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.averageRevenue}</th><th><span className="sr-only">{pagesReportGoals.page.columns.actions}</span></th></tr></thead>
             <tbody>
               {(goals.data ?? []).map((goal) => <GoalRow
                 conversionsQuery={conversions}
@@ -60,8 +61,8 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
               />)}
             </tbody>
           </table>
-          {goals.isPending ? <p className="p-5 text-sm text-muted-foreground" role="status">Loading goals…</p> : null}
-          {goals.isError ? <div className="p-5" role="alert">Goals could not be loaded. <Button variant="outline" size="sm" onClick={() => void goals.refetch()}>Retry goals</Button></div> : null}
+          {goals.isPending ? <p className="p-5 text-sm text-muted-foreground" role="status">{pagesReportGoals.page.loading}</p> : null}
+          {goals.isError ? <div className="p-5" role="alert">{pagesReportGoals.page.loadFailed} <Button variant="outline" size="sm" onClick={() => void goals.refetch()}>{pagesReportGoals.page.retryGoals}</Button></div> : null}
           {!goals.isPending && !goals.isError && goals.data?.length === 0 ? <FeatureEmptyState kind="goals" onAction={() => document.getElementById('goal-name')?.focus()} /> : null}
         </section>
         <GoalEditor
@@ -93,20 +94,20 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
 }) {
   const rate = conversions === undefined || visits === undefined || !Number.isFinite(conversions) || !Number.isFinite(visits)
     ? undefined : visits > 0 ? (conversions / visits) * 100 : 0
-  const description = goal.kind === 'scroll' ? `Scroll ≥ ${goal.scroll_threshold}% on ${goal.value}` : null
+  const description = goal.kind === 'scroll' ? pagesReportGoals.page.scrollDescription(String(goal.scroll_threshold), goal.value) : null
   return (
     <tr >
-      <th className="max-w-56 px-4 py-3 text-left font-medium" title={goal.name}>
+      <th className="max-w-56 px-4 py-3 text-start font-medium" title={goal.name}>
         <span className="block truncate">{goal.name}</span>
         {description ? <span className="block truncate text-xs font-normal text-muted-foreground">{description}</span> : null}
       </th>
-      <MetricCell label="conversions" queries={[conversionsQuery]} value={conversions} format={fmt.number} />
-      <MetricCell label="conversion rate" queries={[conversionsQuery]} value={rate} format={fmt.percent} />
+      <MetricCell metric="conversions" queries={[conversionsQuery]} value={conversions} format={fmt.number} />
+      <MetricCell metric="conversionRate" queries={[conversionsQuery]} value={rate} format={fmt.percent} />
       {goal.currency ? goal.kind === 'event'
         ? <RevenueCells currency={goal.currency} dateRange={dateRange} goal={goal} siteId={siteId} timezone={timezone} />
-        : <td colSpan={2} className="px-4 py-3 text-right text-muted-foreground">Revenue unavailable for this goal</td>
-        : <><td className="px-4 py-3 text-right text-muted-foreground">—</td><td className="px-4 py-3 text-right text-muted-foreground">—</td></>}
-      <td className="px-4 py-2 text-right"><Button size="sm" type="button" variant="ghost" onClick={onEdit}>Edit</Button></td>
+        : <td colSpan={2} className="px-4 py-3 text-end text-muted-foreground">{pagesReportGoals.page.revenueUnavailable}</td>
+        : <><td className="px-4 py-3 text-end text-muted-foreground">—</td><td className="px-4 py-3 text-end text-muted-foreground">—</td></>}
+      <td className="px-4 py-2 text-end"><Button size="sm" type="button" variant="ghost" onClick={onEdit}>{pagesReportGoals.page.edit}</Button></td>
     </tr>
   )
 }
@@ -124,30 +125,30 @@ function RevenueCells({ goal, siteId, dateRange, currency, timezone }: { goal: G
   })
   const formatter = new Intl.NumberFormat(activeLocale(), { style: 'currency', currency })
   if (revenue.isPending || revenue.isFetching || revenue.isError || !Number.isFinite(revenue.data?.totals?.total_revenue) || !Number.isFinite(revenue.data?.totals?.average_revenue)) {
-    return <MetricCell label="revenue" queries={[revenue]} value={undefined} format={formatter.format} colSpan={2} />
+    return <MetricCell metric="revenue" queries={[revenue]} value={undefined} format={formatter.format} colSpan={2} />
   }
   return <>
-    <MetricCell label="revenue" queries={[revenue]} value={revenue.data?.totals?.total_revenue} format={formatter.format} />
-    <MetricCell label="average revenue" queries={[revenue]} value={revenue.data?.totals?.average_revenue} format={formatter.format} />
+    <MetricCell metric="revenue" queries={[revenue]} value={revenue.data?.totals?.total_revenue} format={formatter.format} />
+    <MetricCell metric="averageRevenue" queries={[revenue]} value={revenue.data?.totals?.average_revenue} format={formatter.format} />
   </>
 }
 
-function MetricCell({ label, queries, value, format, colSpan }: {
+function MetricCell({ metric, queries, value, format, colSpan }: {
   colSpan?: number
-  label: string
+  metric: keyof typeof pagesReportGoals.metrics
   queries: ReturnType<typeof useStats>[]
   value: number | undefined
   format: (value: number) => string
 }) {
-  const title = label.charAt(0).toUpperCase() + label.slice(1)
+  const text = pagesReportGoals.metrics[metric]
   const pending = queries.some((query) => query.isPending || query.isFetching)
   const failed = queries.some((query) => query.isError)
   const missing = value === undefined || !Number.isFinite(value)
-  return <td colSpan={colSpan} className="px-4 py-3 text-right tabular-nums">
-    {pending ? <span className="text-muted-foreground" role="status">Loading {label}…</span>
+  return <td colSpan={colSpan} className="px-4 py-3 text-end tabular-nums">
+    {pending ? <span className="text-muted-foreground" role="status">{text.loading}</span>
       : failed || missing ? <span className="text-muted-foreground">
-        <span role={failed ? 'alert' : undefined}>{failed ? `Could not load ${label}` : `${title} unavailable`}</span>
-        <Button className="ml-2" size="sm" type="button" variant="outline" aria-label={`Retry ${label}`} onClick={() => { for (const query of queries) void query.refetch() }}>Retry</Button>
+        <span role={failed ? 'alert' : undefined}>{failed ? text.failed : text.unavailable}</span>
+        <Button className="ms-2" size="sm" type="button" variant="outline" aria-label={text.retry} onClick={() => { for (const query of queries) void query.refetch() }}>{pagesReportGoals.page.retry}</Button>
       </span>
       : format(value)}
   </td>

@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
+import { appsCore } from '@/messages/appsCore'
 
 import { dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
 import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, tracingSnippets } from './sdkSnippets'
@@ -82,12 +83,13 @@ npm install /path/to/supermetry/sdk/typescript/supermetry-app-health-*.tgz`,
 } as const
 
 const kits = [
-  { value: 'typescript', label: 'TypeScript', note: 'Node 18+, Electron, Bun, Deno and browsers.', folder: 'typescript', install: kitInstall.typescript },
-  { value: 'python', label: 'Python', note: 'Python 3.9 and newer.', folder: 'python', install: kitInstall.python },
-  { value: 'http', label: 'HTTP', note: 'Any other language: up to 20 events and 16 KB per request.', folder: '', install: '' },
+  { value: 'typescript', label: 'TypeScript', folder: 'typescript', install: kitInstall.typescript },
+  { value: 'python', label: 'Python', folder: 'python', install: kitInstall.python },
+  { value: 'http', label: 'HTTP', folder: '', install: '' },
 ] as const
 
 export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezone }: { org: string; site: string; orgId: number; siteId: number; publicId: string; timezone: string }) {
+  const t = appsCore.install
   const host = window.location.origin
   const snippets = useMemo(() => appInstallSnippets(publicId, host), [publicId, host])
   const dsnKeys = useDsnKeys(orgId, siteId)
@@ -100,27 +102,27 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
     queryFn: () => privateRequest<{ keys: IngestKey[] }>('GET', `/api/private/sites/${siteId}/ingest-keys`, { orgId }),
   })
   const fields = [
-    { label: 'App ID', value: publicId, copy: 'Copy app ID' },
-    { label: 'Host', value: host, copy: 'Copy host' },
+    { label: t.legacy.appId, value: publicId, copy: t.legacy.copyAppId },
+    { label: t.legacy.host, value: host, copy: t.legacy.copyHost },
   ]
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <section aria-labelledby="app-dsn-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-dsn-title" className="text-lg font-semibold">Your DSN</h2>
+        <h2 id="app-dsn-title" className="text-lg font-semibold">{t.dsn.title}</h2>
         <p className="text-sm text-muted-foreground">
-          Point any Sentry SDK at Supermetry by changing its DSN. The DSN is public by design: it can only send reports, so it is safe to ship inside your app.
+          {t.dsn.intro}
         </p>
-        {dsnKeys.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading DSN…</p> : null}
+        {dsnKeys.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.dsn.loading}</p> : null}
         {dsnKeys.isError ? <p role="alert" className="text-sm text-destructive">{dsnKeys.error.message}</p> : null}
         {primary ? <PrimaryDsn dsn={dsn} /> : null}
-        {dsnKeys.isSuccess && !primary ? <p className="text-sm text-muted-foreground">No DSN key yet. Create one below.</p> : null}
+        {dsnKeys.isSuccess && !primary ? <p className="text-sm text-muted-foreground">{t.dsn.none}</p> : null}
       </section>
 
       <section aria-labelledby="app-traces-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-traces-title" className="text-lg font-semibold">Performance and traces</h2>
+        <h2 id="app-traces-title" className="text-lg font-semibold">{t.traces.title}</h2>
         <OtlpSetup endpoint={otlpEndpoint(host, siteId)} apiKey={primary?.public_key} />
         <p className="text-sm text-muted-foreground">
-          Logs and metrics use the same two variables: the OpenTelemetry SDK sends them to <code>/v1/logs</code> and <code>/v1/metrics</code> under the endpoint above. With a Sentry SDK, set <code>enableLogs: true</code> in <code>Sentry.init</code> to send logs over the DSN.
+          {t.traces.logsHelp.beforeLogsPath} <code>/v1/logs</code> {t.traces.logsHelp.betweenPaths} <code>/v1/metrics</code> {t.traces.logsHelp.beforeEnableLogs} <code>enableLogs: true</code> {t.traces.logsHelp.beforeInit} <code>Sentry.init</code> {t.traces.logsHelp.afterInit}
         </p>
         <Tabs defaultValue="env" className="min-w-0">
           <TabsList className="h-auto flex-wrap justify-start">
@@ -139,12 +141,12 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
       </section>
 
       <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-sdk-title" className="text-lg font-semibold">Add your SDK</h2>
+        <h2 id="app-sdk-title" className="text-lg font-semibold">{t.sdk.title}</h2>
         <p className="text-sm text-muted-foreground">
-          Use the official Sentry SDK for your platform with its default settings. Only the DSN and the release change. Sentry SDKs send sessions only when <code>release</code> is set in <code>Sentry.init</code>. Without it, crash-free rates fall back to error events.
+          {t.sdk.intro.beforeRelease} <code>release</code> {t.sdk.intro.beforeInit} <code>Sentry.init</code>{t.sdk.intro.afterInit}
         </p>
         <p className="text-sm text-muted-foreground">
-          Sentry SDKs count an app open per session when <code>release</code> is set and the SDK sends a device id (mobile and desktop SDKs do; browser SDKs do not). Use <code>track()</code> and <code>screen()</code> from the Supermetry kits for custom events and screens.
+          {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
         </p>
         <Tabs defaultValue="browser" className="min-w-0">
           <TabsList className="h-auto flex-wrap justify-start">
@@ -153,39 +155,39 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
           {sdks.map((sdk) => (
             <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
               <p className="text-sm text-muted-foreground">{sdk.note}</p>
-              <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={`${sdk.label} setup`}><code>{sdk.code}</code></pre>
-              <CopyButton value={sdk.code} label={`Copy ${sdk.label} code`} />
+              <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
+              <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
             </TabsContent>
           ))}
         </Tabs>
         <p className="text-sm text-muted-foreground">
-          Coming from Sentry or GlitchTip? See the{' '}
-          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">migration guide</a>.
+          {t.sdk.migration.beforeLink}{' '}
+          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">{t.sdk.migration.link}</a>{t.sdk.migration.afterLink}
         </p>
       </section>
 
       <section aria-labelledby="app-keys-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-keys-title" className="text-lg font-semibold">DSN keys</h2>
+        <h2 id="app-keys-title" className="text-lg font-semibold">{t.keysTitle}</h2>
         {dsnKeys.isSuccess ? <DsnKeys orgId={orgId} siteId={siteId} keys={dsnKeys.data.keys} /> : null}
       </section>
 
       <UploadTokenSection org={org} orgId={orgId} siteId={siteId} />
 
       <section aria-labelledby="app-check-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-check-title" className="text-lg font-semibold">Check it works</h2>
+        <h2 id="app-check-title" className="text-lg font-semibold">{t.checkTitle}</h2>
         {/* Keyed by app: switching apps restarts the check instead of keeping the last app's result. */}
         <TestReportCheck key={siteId} appId={publicId} siteId={siteId} timezone={timezone} />
       </section>
 
 
       <details className="group min-w-0 rounded-lg bg-card p-4">
-        <summary className="cursor-pointer text-lg font-semibold">Legacy kits</summary>
+        <summary className="cursor-pointer text-lg font-semibold">{t.legacy.summary}</summary>
         <div className="mt-4 flex min-w-0 flex-col gap-8">
-          <p className="text-sm text-muted-foreground">The TypeScript and Python kits and the HTTP API still work. New projects should use a Sentry SDK above.</p>
+          <p className="text-sm text-muted-foreground">{t.legacy.intro}</p>
         <section aria-labelledby="app-details-title" className="flex min-w-0 flex-col gap-3">
-          <h2 id="app-details-title" className="text-lg font-semibold">Your app details</h2>
+          <h2 id="app-details-title" className="text-lg font-semibold">{t.legacy.detailsTitle}</h2>
           <p className="text-sm text-muted-foreground">
-            Every report needs all three: the app ID and host go in the kit&apos;s options, and the ingest key goes in the <code>X-Supermetry-Key</code> header. The key can only send reports, so it is safe to ship inside your app.
+            {t.legacy.detailsIntro.beforeHeaderName} <code>X-Supermetry-Key</code> {t.legacy.detailsIntro.afterHeaderName}
           </p>
           <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
             {fields.map((field) => (
@@ -196,32 +198,32 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
               </div>
             ))}
             <div className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 p-3 sm:col-span-2">
-              <dt className="text-sm font-medium">Ingest key</dt>
+              <dt className="text-sm font-medium">{t.legacy.ingestKey}</dt>
               <dd className="flex flex-wrap gap-2 font-mono text-sm">
                 {(keys.data?.keys ?? []).map((key) => (
                   <span key={key.prefix} className="flex items-center gap-2">
                     <code className="rounded-md bg-muted px-3 py-2">{`smk_${key.prefix}…`}</code>
-                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">valid until {new Date(key.expires_at).toLocaleDateString()}</span> : null}
+                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(new Date(key.expires_at).toLocaleDateString())}</span> : null}
                   </span>
                 ))}
-                {keys.isSuccess && keys.data.keys.length === 0 ? <span className="font-sans text-muted-foreground">No active key.</span> : null}
+                {keys.isSuccess && keys.data.keys.length === 0 ? <span className="font-sans text-muted-foreground">{t.legacy.noActiveKey}</span> : null}
               </dd>
               <dd className="text-sm text-muted-foreground">
-                The full key is shown only once, when the app is created or its key is rotated. Lost it?{' '}
-                <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>Rotate the key in App settings</Link>
-                . The old key keeps working for 7 days.
+                {t.legacy.lostKey.beforeLink}{' '}
+                <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>{t.legacy.lostKey.link}</Link>
+                {t.legacy.lostKey.afterLink}
               </dd>
             </div>
           </dl>
         </section>
 
         <section aria-labelledby="app-kit-title" className="flex min-w-0 flex-col gap-3">
-          <h2 id="app-kit-title" className="text-lg font-semibold">Add the client kit</h2>
+          <h2 id="app-kit-title" className="text-lg font-semibold">{t.legacy.kitTitle}</h2>
           <p className="text-sm text-muted-foreground">
-            The kits have no runtime dependencies and are MIT licensed. They are not on npm or PyPI yet: install them from{' '}
-            <a className="font-medium text-foreground underline" href={sdkURL} target="_blank" rel="noreferrer">sdk/ in the Supermetry repository</a>
-            . They never send exception messages. Details are in the{' '}
-            <a className="font-medium text-foreground underline" href={guideURL} target="_blank" rel="noreferrer">apps guide</a>.
+            {t.legacy.kitIntro.beforeRepoLink}{' '}
+            <a className="font-medium text-foreground underline" href={sdkURL} target="_blank" rel="noreferrer">{t.legacy.kitIntro.repoLink}</a>
+            {t.legacy.kitIntro.beforeGuideLink}{' '}
+            <a className="font-medium text-foreground underline" href={guideURL} target="_blank" rel="noreferrer">{t.legacy.kitIntro.guideLink}</a>{t.legacy.kitIntro.afterGuideLink}
           </p>
           <Tabs defaultValue="typescript" className="min-w-0">
             <TabsList>
@@ -230,19 +232,19 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
             {kits.map((kit) => (
               <TabsContent key={kit.value} value={kit.value} className="flex min-w-0 flex-col gap-3">
                 <p className="text-sm text-muted-foreground">
-                  {kit.note}
-                  {kit.folder ? <> Kit: <a className="underline" href={`${sdkURL}/${kit.folder}`} target="_blank" rel="noreferrer"><code>sdk/{kit.folder}</code></a>.</> : null}
+                  {t.legacy.kitNotes[kit.value]}
+                  {kit.folder ? <> {t.legacy.kitFolder.beforeLink} <a className="underline" href={`${sdkURL}/${kit.folder}`} target="_blank" rel="noreferrer"><code>sdk/{kit.folder}</code></a>{t.legacy.kitFolder.afterLink}</> : null}
                 </p>
                 {kit.install ? (
                   <>
-                    <h3 className="text-sm font-medium">Install</h3>
-                    <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={`${kit.label} install`}><code>{kit.install}</code></pre>
-                    <CopyButton value={kit.install} label={`Copy ${kit.label} install`} />
-                    <h3 className="text-sm font-medium">Set up</h3>
+                    <h3 className="text-sm font-medium">{t.legacy.installHeading}</h3>
+                    <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.legacy.installLabel(kit.label)}><code>{kit.install}</code></pre>
+                    <CopyButton value={kit.install} label={t.legacy.copyInstall(kit.label)} />
+                    <h3 className="text-sm font-medium">{t.legacy.setUpHeading}</h3>
                   </>
                 ) : null}
-                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={`${kit.label} setup`}><code>{snippets[kit.value]}</code></pre>
-                <CopyButton value={snippets[kit.value]} label={`Copy ${kit.label} code`} />
+                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.sdk.setupLabel(kit.label)}><code>{snippets[kit.value]}</code></pre>
+                <CopyButton value={snippets[kit.value]} label={t.sdk.copyCode(kit.label)} />
               </TabsContent>
             ))}
           </Tabs>

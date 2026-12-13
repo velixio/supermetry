@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getDeletedSites, restoreSite } from './api'
 import { activeLocale } from '@/lib/i18n/intl'
+import { pagesReportLifecycle } from '@/messages/pagesReportLifecycle'
 
 function localDate(value: string): string {
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium' }).format(new Date(value))
@@ -12,9 +13,9 @@ function localDate(value: string): string {
 
 function restoreError(error: unknown): string {
   const code = error instanceof Error ? error.message : ''
-  if (code === 'not_restorable') return 'This can no longer be restored.'
-  if (code === 'site_limit') return 'Your organization is at its project limit.'
-  return 'The project could not be restored.'
+  if (code === 'not_restorable') return pagesReportLifecycle.restore.notRestorable
+  if (code === 'site_limit') return pagesReportLifecycle.restore.siteLimit
+  return pagesReportLifecycle.deletedSites.failed
 }
 
 export function DeletedSitesSection({
@@ -33,7 +34,7 @@ export function DeletedSitesSection({
   const restore = useMutation({
     mutationFn: (siteId: number) => restoreSite(siteId, orgId!),
     onSuccess: async () => {
-      toast.success('Project restored')
+      toast.success(pagesReportLifecycle.deletedSites.restored)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['lifecycle', 'deleted-sites', orgId] }),
         queryClient.invalidateQueries({ queryKey: ['me'] }),
@@ -46,8 +47,8 @@ export function DeletedSitesSection({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Scheduled for deletion</CardTitle>
-        <CardDescription>Restore a project before its permanent deletion date.</CardDescription>
+        <CardTitle>{pagesReportLifecycle.deletedSites.title}</CardTitle>
+        <CardDescription>{pagesReportLifecycle.deletedSites.description}</CardDescription>
       </CardHeader>
       <CardContent>
         {restore.error ? <p role="alert" className="mb-3 text-sm text-destructive">{restoreError(restore.error)}</p> : null}
@@ -56,16 +57,16 @@ export function DeletedSitesSection({
             <li key={site.id} className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{site.name}</p>
-                <p className="text-sm text-muted-foreground">Deletes on {localDate(site.purge_at)}</p>
+                <p className="text-sm text-muted-foreground">{pagesReportLifecycle.restore.deletesOn(localDate(site.purge_at))}</p>
               </div>
               <Button
                 size="sm"
                 variant="outline"
-                aria-label={`Restore ${site.name}`}
+                aria-label={pagesReportLifecycle.restore.restoreNamed(site.name)}
                 disabled={restore.isPending}
                 onClick={() => restore.mutate(site.id)}
               >
-                Restore
+                {pagesReportLifecycle.restore.restore}
               </Button>
             </li>
           ))}

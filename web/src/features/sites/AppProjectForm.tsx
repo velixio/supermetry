@@ -7,6 +7,7 @@ import { TimezoneSelect, retentionLabel } from '@/features/sites/SiteForm'
 import type { AppSiteInput, RetentionDays } from '@/features/sites/types'
 import { retentionOptions, retentionPolicy, type RetentionPolicy } from '@/lib/instanceConfig'
 import { en } from '@/messages/en'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm'
 
@@ -29,7 +30,7 @@ export function AppProjectForm({ submitLabel, onSubmit, retention }: {
     try {
       await onSubmit({ kind: 'app', name: name.trim(), timezone, retention_days: days as RetentionDays })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The app could not be created.')
+      setError(cause instanceof Error ? cause.message : pagesSiteSites.appForm.createFailed)
     } finally {
       setBusy(false)
     }
@@ -39,7 +40,7 @@ export function AppProjectForm({ submitLabel, onSubmit, retention }: {
     <form className="flex flex-col gap-5" onSubmit={(event) => void submit(event)}>
       <FieldGroup>
         <Field data-invalid={Boolean(error) || undefined}>
-          <FieldLabel htmlFor="app-project-name">App name</FieldLabel>
+          <FieldLabel htmlFor="app-project-name">{pagesSiteSites.appForm.name}</FieldLabel>
           <Input id="app-project-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
           <FieldError>{error}</FieldError>
         </Field>
@@ -53,7 +54,7 @@ export function AppProjectForm({ submitLabel, onSubmit, retention }: {
           </select>
         </Field>
       </FieldGroup>
-      <Button type="submit" disabled={busy || name.trim() === ''}>{busy ? 'Creating…' : submitLabel}</Button>
+      <Button type="submit" disabled={busy || name.trim() === ''}>{busy ? pagesSiteSites.appForm.creating : submitLabel}</Button>
     </form>
   )
 }

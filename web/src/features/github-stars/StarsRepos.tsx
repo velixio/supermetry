@@ -60,7 +60,7 @@ export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: 
       <SecretField label={t.webhookSecret} value={reveal.webhook_secret} />
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-semibold">{t.setupTitle}</h3>
-        <ol className="list-decimal pl-5 text-sm text-muted-foreground">
+        <ol className="list-decimal ps-5 text-sm text-muted-foreground">
           {[t.setup1, t.setup2, t.setup3, t.setup4, t.setup5].map((step) => <li key={step}>{step}</li>)}
         </ol>
       </div>
@@ -270,7 +270,7 @@ export function RepoPanel({ repo, onReveal, onRemoved }: { repo: StarsRepo; onRe
       {repo.last_error ? <p role="alert" className="text-sm text-destructive">{t.lastError}: {repo.last_error}</p> : null}
       {canManage ? (
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={switchId} className="flex max-sm:min-h-11 items-center gap-2 pr-2 text-sm">
+        <label htmlFor={switchId} className="flex max-sm:min-h-11 items-center gap-2 pe-2 text-sm">
           <Switch id={switchId} checked={repo.enabled} disabled={update.isPending}
             onCheckedChange={(enabled) => update.mutate({ id: repo.id, patch: { enabled } })} />
           {t.enabled}

@@ -80,7 +80,7 @@ function Section({ id, title, collapsed, onToggle, children }: { id: string; tit
   return (
     <section aria-labelledby={`${listId}-title`} className="flex flex-col gap-0.5">
       <h3 className="m-0 text-xs font-medium text-muted-foreground" id={`${listId}-title`}>
-        <button aria-controls={listId} aria-expanded={!collapsed} className="flex h-6 w-full items-center gap-1 rounded-md px-2 text-left outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-11" onClick={onToggle} type="button">
+        <button aria-controls={listId} aria-expanded={!collapsed} className="flex h-6 w-full items-center gap-1 rounded-md px-2 text-start outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-11" onClick={onToggle} type="button">
           <ChevronRightIcon aria-hidden="true" className={cn('size-3 shrink-0 transition-transform', !collapsed && 'rotate-90')} />
           {title}
         </button>

@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // Strings of the organization settings screens: navigation, API keys, MCP and exports.
 export const uiSettings = {
@@ -30,8 +30,8 @@ export const uiSettings = {
     columns: { name: 'Name', access: 'Access', lastUsed: 'Last used', expires: 'Expires', actions: 'Actions' },
     neverUsed: 'Never used',
     allSites: 'All projects',
-    sitesCount: (n: number) => `${n} ${n === 1 ? 'project' : 'projects'}`,
-    scopesMore: (n: number) => `+${n} more`,
+    sitesCount: fmt('{n, plural, one {# project} other {# projects}}', (n: number) => ({ n })),
+    scopesMore: fmt('+{n} more', (n: number) => ({ n })),
     unused: 'Unused 90 days',
     status: {
       active: 'Active',
@@ -42,12 +42,12 @@ export const uiSettings = {
     },
     clients: { mcp: 'MCP', curl: 'curl', 'sdk-js': 'JavaScript SDK', 'sdk-python': 'Python SDK', browser: 'Browser', other: 'Other client' },
     lastUsedTooltip: { client: 'Client', country: 'Country' },
-    rowMenu: (name: string) => `Actions for ${name}`,
+    rowMenu: fmt('Actions for {name}', (name: string) => ({ name })),
     details: 'Details',
     roll: 'Roll key',
     revoke: 'Revoke',
-    revokeTitle: (name: string) => `Revoke ${name}?`,
-    revokeBody: (name: string) => `Anything using the key "${name}" stops working immediately. This cannot be undone.`,
+    revokeTitle: fmt('Revoke {name}?', (name: string) => ({ name })),
+    revokeBody: fmt('Anything using the key "{name}" stops working immediately. This cannot be undone.', (name: string) => ({ name })),
     revokeConfirm: 'Revoke key',
     detailsTitle: 'Key details',
     detail: { prefix: 'Prefix', created: 'Created', expires: 'Expires', lastUsed: 'Last used', scopes: 'Scopes', sites: 'Projects', never: 'Never' },
@@ -55,19 +55,19 @@ export const uiSettings = {
     cancel: 'Cancel',
   },
   roll: {
-    title: (name: string) => `Roll ${name}`,
+    title: fmt('Roll {name}', (name: string) => ({ name })),
     description: 'The current key can keep working briefly while you switch.',
     graceLabel: 'Keep old key for',
     options: { '0': 'Stop it now', '1': '1 hour', '24': '24 hours', '168': '7 days' },
     submit: 'Roll key',
     doneTitle: 'Your new key',
-    oldKeyEnds: (when: string) => `The old key stops working ${when}.`,
+    oldKeyEnds: fmt('The old key stops working {when}.', (when: string) => ({ when })),
     oldKeyNow: 'The old key no longer works.',
   },
   wizard: {
     title: 'Create API key',
     steps: ['Purpose', 'Access', 'Connect'],
-    stepOf: (n: number, total: number, name: string) => `Step ${n} of ${total}: ${name}`,
+    stepOf: fmt('Step {n} of {total}: {name}', (n: number, total: number, name: string) => ({ n, total, name })),
     purposeQuestion: 'Key purpose',
     purposes: {
       stats: { label: 'Stats API', hint: 'Read stats from code or dashboards.', name: 'Stats API' },
@@ -118,7 +118,7 @@ export const uiSettings = {
     copy: 'Copy',
     copied: 'Copied',
     copyFailed: 'Select the text and press Ctrl+C to copy',
-    blockLabel: (what: string) => `Copy ${what}`,
+    blockLabel: fmt('Copy {what}', (what: string) => ({ what })),
     docsLink: 'API authentication guide',
   },
   exports: {
@@ -132,17 +132,17 @@ export const uiSettings = {
     columns: { name: 'Name', destination: 'Destination', frequency: 'Frequency', lastRun: 'Last run', status: 'Status', actions: 'Actions' },
     frequency: { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' },
     status: { succeeded: 'Succeeded', failed: 'Failed', skipped: 'Skipped', running: 'Running', never: 'Not run yet', paused: 'Paused' },
-    nextRun: (when: string) => `Next run ${when}`,
+    nextRun: fmt('Next run {when}', (when: string) => ({ when })),
     allSites: 'All projects',
     runNow: 'Run now',
     runQueued: 'Export queued.',
     history: 'Run history',
     edit: 'Edit',
     delete: 'Delete',
-    deleteTitle: (name: string) => `Delete ${name}?`,
+    deleteTitle: fmt('Delete {name}?', (name: string) => ({ name })),
     deleteBody: 'Removes the schedule and run history. Bucket files stay.',
     deleteConfirm: 'Delete schedule',
-    historyTitle: (name: string) => `Run history for ${name}`,
+    historyTitle: fmt('Run history for {name}', (name: string) => ({ name })),
     historyEmpty: 'No runs yet.',
     historyColumns: { started: 'Started', status: 'Status', range: 'Days', size: 'Size', error: 'Error' },
     form: {

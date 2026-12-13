@@ -11,6 +11,7 @@ import type { Filter } from '@/lib/search'
 import { useRetentionReport } from './api'
 import { RetentionHeatmap } from './RetentionHeatmap'
 import type { RetentionIdentity, RetentionInterval } from './types'
+import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
 type RetentionPageProps = {
   siteId: number
@@ -32,42 +33,42 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity, prof
   return (
     <PageContainer>
       <PageHeader
-        title="Retention"
+        title={pagesReportRetention.page.title}
         description={
           identity === 'profile'
-            ? 'See how many identified users return in later cohort periods.'
-            : app ? 'See how many installs return in later cohort periods.' : 'See how many daily identities return for another session on the same day.'
+            ? pagesReportRetention.page.descriptionProfile
+            : app ? pagesReportRetention.page.descriptionApp : pagesReportRetention.page.descriptionAnonymous
         }
         actions={
           <>
             {toolbar}
             {profilesEnabled ? (
               <Field className="w-auto">
-                <FieldLabel htmlFor="retention-identity" className="sr-only">Identify visitors by</FieldLabel>
+                <FieldLabel htmlFor="retention-identity" className="sr-only">{pagesReportRetention.page.identifyBy}</FieldLabel>
                 <select
                   className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   id="retention-identity"
-                  title="Identify visitors by"
+                  title={pagesReportRetention.page.identifyBy}
                   value={identity}
                   onChange={(event) => onIdentityChange(event.target.value as RetentionIdentity)}
                 >
-                  <option value="anonymous">Anonymous day</option>
-                  <option value="profile">Identity profile</option>
+                  <option value="anonymous">{pagesReportRetention.page.identities.anonymous}</option>
+                  <option value="profile">{pagesReportRetention.page.identities.profile}</option>
                 </select>
               </Field>
             ) : null}
             <Field className="w-auto">
-              <FieldLabel htmlFor="retention-interval" className="sr-only">Group cohorts by</FieldLabel>
+              <FieldLabel htmlFor="retention-interval" className="sr-only">{pagesReportRetention.page.groupBy}</FieldLabel>
               <select
                 className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 id="retention-interval"
-                title="Group cohorts by"
+                title={pagesReportRetention.page.groupBy}
                 value={interval}
                 onChange={(event) => onIntervalChange(event.target.value as RetentionInterval)}
               >
-                <option value="day">Day</option>
-                <option value="week">Week</option>
-                <option value="month">Month</option>
+                <option value="day">{pagesReportRetention.page.intervals.day}</option>
+                <option value="week">{pagesReportRetention.page.intervals.week}</option>
+                <option value="month">{pagesReportRetention.page.intervals.month}</option>
               </select>
             </Field>
           </>
@@ -76,7 +77,7 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity, prof
       {report.isError ? (
         <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
       ) : report.isPending || report.isLoading ? (
-        <div aria-label="Loading retention" className="flex flex-col gap-3 rounded-lg bg-card p-4">
+        <div aria-label={pagesReportRetention.page.loading} className="flex flex-col gap-3 rounded-lg bg-card p-4">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-4/5" />
           <Skeleton className="h-10 w-3/5" />

@@ -10,12 +10,12 @@ export function PasswordInput(props: Omit<ComponentProps<typeof Input>, 'type'>)
   const [visible, setVisible] = useState(false)
   return (
     <div className="relative">
-      <Input {...props} type={visible ? 'text' : 'password'} className="pr-11" spellCheck={false} autoCapitalize="none" />
+      <Input {...props} type={visible ? 'text' : 'password'} className="pe-11" spellCheck={false} autoCapitalize="none" />
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="absolute inset-y-0 right-0 h-full w-10 text-muted-foreground"
+        className="absolute inset-y-0 inset-e-0 h-full w-10 text-muted-foreground"
         aria-label={visible ? uiFlows.common.hidePassword : uiFlows.common.showPassword}
         aria-pressed={visible}
         aria-controls={props.id}

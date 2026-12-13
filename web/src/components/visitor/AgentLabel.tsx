@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { shell } from '@/messages/shell'
 
 type AgentLabelProps = {
   icon: string
@@ -8,7 +9,9 @@ type AgentLabelProps = {
 
 export function AgentLabel({ icon, value, format }: AgentLabelProps) {
   const [failedIcon, setFailedIcon] = useState<string>()
-  const name = value?.trim() || 'Unknown'
+  // 'Unknown' is also what the API sends for an unrecognised agent; both cases show the translated word.
+  const raw = value?.trim()
+  const name = raw && raw !== 'Unknown' ? raw : undefined
 
   return (
     <span className="flex items-center gap-2 whitespace-nowrap">
@@ -25,7 +28,7 @@ export function AgentLabel({ icon, value, format }: AgentLabelProps) {
           onError={() => setFailedIcon(icon)}
         />
       ) : null}
-      <span>{format && name !== 'Unknown' ? format(name) : name}</span>
+      <span>{name === undefined ? shell.unknown : format ? format(name) : name}</span>
     </span>
   )
 }

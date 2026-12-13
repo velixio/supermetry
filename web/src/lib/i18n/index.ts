@@ -1,12 +1,13 @@
 import { cloneMessages, mergeMessages, restoreMessages, type MessageTree } from './catalogue'
-import { activeLocaleCode, isLocaleCode, setActiveLocaleCode, storageKey, type LocaleCode } from './intl'
+import { activeLocaleCode, isLocaleCode, isRightToLeft, setActiveLocaleCode, storageKey, type LocaleCode } from './intl'
 import { manifest, type LocaleOverlay } from './manifest'
 import { pseudoMessages } from './pseudo'
 
-export { interpolate } from './interpolate'
-export { activeLocale, activeLocaleCode, formatCurrency, formatDateTime, formatNumber, formatRelativeTime, isLocaleCode, weekStart } from './intl'
+export { fmt, interpolate, isTemplateMessage } from './interpolate'
+export type { MessageValues, TemplateMessage } from './interpolate'
+export { activeLocale, activeLocaleCode, formatCurrency, formatDateTime, formatNumber, formatRelativeTime, isLocaleCode, isRightToLeft, weekStart } from './intl'
 export type { LocaleCode } from './intl'
-export { manifest, pickerLocales } from './manifest'
+export { languageWordInEnglish, localeOptionLabel, manifest, pickerLocales } from './manifest'
 
 // Each message module registers its live catalogue object. Translations are laid
 // over those objects in place, so no component has to change how it reads text.
@@ -31,6 +32,11 @@ export function registerCatalogue(name: string, tree: object): void {
   apply(name)
 }
 
+/** Names of the catalogues registered so far; the locale test uses it to prove none is left out. */
+export function registeredCatalogues(): string[] {
+  return [...live.keys()]
+}
+
 /** Loads the active language's messages and applies them. Call once before the first render. */
 export async function initI18n(): Promise<LocaleCode> {
   const code = activeLocaleCode()
@@ -38,7 +44,10 @@ export async function initI18n(): Promise<LocaleCode> {
   pseudo = Boolean(info.pseudo)
   overlay = pseudo ? {} : await info.load()
   for (const name of live.keys()) apply(name)
-  if (typeof document !== 'undefined') document.documentElement.lang = code === 'en-XA' ? 'en' : code
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = code === 'en-XA' ? 'en' : code
+    document.documentElement.dir = isRightToLeft(code) ? 'rtl' : 'ltr'
+  }
   return code
 }
 

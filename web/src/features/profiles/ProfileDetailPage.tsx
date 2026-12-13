@@ -25,6 +25,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Role } from '@/components/Sidebar'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureStatus } from './api'
 
@@ -49,20 +50,21 @@ function ProfileErasureState({
   retrying: boolean
   status: ErasureStatus
 }) {
+  const t = pagesSiteProfiles.profile.erasure
   const failed = status === 'failed'
   const done = status === 'done'
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Profile deletion <InfoTip label="About profile deletion">The erasure request is processed in the background and remains safe across restarts.</InfoTip></CardTitle>
+        <CardTitle>{t.title} <InfoTip label={t.tipLabel}>{t.tip}</InfoTip></CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col items-start gap-3">
         <Badge variant={failed ? 'destructive' : done ? 'outline' : 'secondary'}>
-          {failed ? 'Failed' : done ? 'Deleted' : 'Deletion in progress'}
+          {failed ? t.failed : done ? t.done : t.inProgress}
         </Badge>
         {failed && lastError ? <p className="text-sm text-muted-foreground">{lastError}</p> : null}
-        {failed ? <Button disabled={retrying} onClick={() => onRetry(erasureId)}>Retry</Button> : null}
-        {done ? <Button variant="outline" onClick={onDeleted}>Back to profiles</Button> : null}
+        {failed ? <Button disabled={retrying} onClick={() => onRetry(erasureId)}>{t.retry}</Button> : null}
+        {done ? <Button variant="outline" onClick={onDeleted}>{t.back}</Button> : null}
       </CardContent>
     </Card>
   )
@@ -99,6 +101,7 @@ function ProfileDetailPageContent({
   onNext: (cursor: string) => void
   onReplayChange?: (sessionId?: string, options?: { replace?: boolean }) => void
 }) {
+  const t = pagesSiteProfiles.profile
   const canReplay = useCapability('replay.read')
   const profile = useProfile(profileId, orgId, siteId, cursor)
   const remove = useDeleteProfile(siteId, orgId)
@@ -109,14 +112,14 @@ function ProfileDetailPageContent({
 
   if (profile.isError) return <ErrorState level="page" detail={profile.error?.message} onRetry={() => void profile.refetch?.()} />
   if (profile.isPending || !profile.data) return <Skeleton className="h-72 w-full" />
-  if (profile.data.site_id !== siteId) return <AccessDenied subject="read this profile from the selected project" />
+  if (profile.data.site_id !== siteId) return <AccessDenied subject={t.deniedOtherProjectSubject} />
   const data = profile.data as Paged<typeof profile.data>
   const erasureStatus = erasure.data?.status ?? remove.data?.status
 
   if (erasureId && erasureStatus) {
     return (
       <PageContainer>
-        <PageHeader title={profile.data.external_id} description="Profile" />
+        <PageHeader title={profile.data.external_id} description={t.kind} />
         <ProfileErasureState
           erasureId={erasureId}
           lastError={erasure.data?.last_error}
@@ -142,21 +145,21 @@ function ProfileDetailPageContent({
     <PageContainer>
       <PageHeader
         title={profile.data.external_id}
-        description="Profile"
+        description={t.kind}
         actions={
           <>
           {org && site ? <ReplayLink hasReplay={Boolean(firstReplayId)} org={org} site={site} sessionId={firstReplayId} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}
           {canDelete ? (
             <AlertDialog>
-              <AlertDialogTrigger asChild><Button variant="destructive">Delete profile</Button></AlertDialogTrigger>
+              <AlertDialogTrigger asChild><Button variant="destructive">{t.delete}</Button></AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Delete {profile.data.external_id}?</AlertDialogTitle>
-                  <AlertDialogDescription>This permanently erases this profile and its events. Historical aggregate rollups cannot be un-counted. This action cannot be undone.</AlertDialogDescription>
+                  <AlertDialogTitle>{t.deleteTitle(profile.data.external_id)}</AlertDialogTitle>
+                  <AlertDialogDescription>{t.deleteDescription}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction disabled={remove.isPending} variant="destructive" onClick={() => remove.mutate(profileId)}>Delete profile permanently</AlertDialogAction>
+                  <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+                  <AlertDialogAction disabled={remove.isPending} variant="destructive" onClick={() => remove.mutate(profileId)}>{t.deleteConfirm}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -166,11 +169,11 @@ function ProfileDetailPageContent({
       />
       <Card>
         <CardHeader>
-          <CardTitle>Traits <InfoTip label="About traits">Latest properties supplied by identify.</InfoTip></CardTitle>
+          <CardTitle>{t.traits} <InfoTip label={t.traitsTipLabel}>{t.traitsTip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent>
           {Object.keys(profile.data.traits).length === 0 ? (
-            <p className="text-sm text-muted-foreground">No traits recorded.</p>
+            <p className="text-sm text-muted-foreground">{t.noTraits}</p>
           ) : (
             <dl className="grid gap-3 sm:grid-cols-2">
               {Object.entries(profile.data.traits).map(([key, value]) => (
@@ -185,15 +188,15 @@ function ProfileDetailPageContent({
       </Card>
       <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold">Recent events</h2>
-          <p className="text-sm text-muted-foreground">Events still available in the raw-data hot tier.</p>
+          <h2 className="text-lg font-semibold">{t.recentEvents}</h2>
+          <p className="text-sm text-muted-foreground">{t.recentEventsDescription}</p>
         </header>
         {profile.data.timeline.length === 0 ? (
-          <Empty><EmptyHeader><EmptyTitle>No retained events</EmptyTitle><EmptyDescription>This profile has no events in the hot tier.</EmptyDescription></EmptyHeader></Empty>
+          <Empty><EmptyHeader><EmptyTitle>{t.noEventsTitle}</EmptyTitle><EmptyDescription>{t.noEventsDescription}</EmptyDescription></EmptyHeader></Empty>
         ) : (
           <div className="rounded-lg bg-card">
-            <Table aria-label="Profile event timeline">
-              <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Event</TableHead><TableHead>Path</TableHead>{canReplay ? <TableHead>Replay</TableHead> : null}</TableRow></TableHeader>
+            <Table aria-label={t.timelineLabel}>
+              <TableHeader><TableRow><TableHead>{t.columns.time}</TableHead><TableHead>{t.columns.event}</TableHead><TableHead>{t.columns.path}</TableHead>{canReplay ? <TableHead>{t.columns.replay}</TableHead> : null}</TableRow></TableHeader>
               <TableBody>
                 {profile.data.timeline.map((event, index) => (
                   <TableRow key={`${event.ts}-${event.name}-${index}`}>
@@ -238,6 +241,6 @@ function ProfileDetailPageContent({
 
 export function ProfileDetailPage(props: ComponentProps<typeof ProfileDetailPageContent>) {
   const allowed = useCapability('profiles.read')
-  if (!allowed) return <AccessDenied subject="read profiles" />
+  if (!allowed) return <AccessDenied subject={pagesSiteProfiles.profile.deniedSubject} />
   return <ProfileDetailPageContent {...props} />
 }

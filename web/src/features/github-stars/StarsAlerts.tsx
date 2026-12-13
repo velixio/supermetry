@@ -84,7 +84,7 @@ export function StarsAlerts({ org, repoId }: { org: string; repoId: number }) {
                   />
                   <label className="text-sm" htmlFor={`stars-alert-channel-${channel.id}`}>
                     {channel.name}
-                    <span className="ml-2 text-muted-foreground capitalize">{channel.kind}{channel.enabled ? '' : ` · ${alertsText.disabled}`}</span>
+                    <span className="ms-2 text-muted-foreground capitalize">{channel.kind}{channel.enabled ? '' : ` · ${alertsText.disabled}`}</span>
                   </label>
                 </div>
               ))}

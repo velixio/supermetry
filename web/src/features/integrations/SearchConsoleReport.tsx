@@ -148,7 +148,7 @@ export function SearchConsoleReport({ siteId, orgId }: { siteId: number; orgId: 
                       return (
                         <TableHead
                           aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-                          className="text-right"
+                          className="text-end"
                           key={column.key}
                           scope="col"
                         >
@@ -171,7 +171,7 @@ export function SearchConsoleReport({ siteId, orgId }: { siteId: number; orgId: 
                     <TableRow key={row.key}>
                       <TableCell className="max-w-[16rem] break-words whitespace-normal" title={row.key}>{row.key}</TableCell>
                       {columns.map((column) => (
-                        <TableCell className="text-right tabular-nums" key={column.key}>{column.format(row)}</TableCell>
+                        <TableCell className="text-end tabular-nums" key={column.key}>{column.format(row)}</TableCell>
                       ))}
                     </TableRow>
                   ))}

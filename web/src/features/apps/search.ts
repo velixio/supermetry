@@ -1,8 +1,9 @@
 import { resolveRange, type Period } from '@/lib/search'
+import { dataApps } from '@/messages/dataApps'
 
-export const APP_PERIODS: readonly [Period, string][] = [
-  ['today', 'Today'], ['7d', 'Last 7 days'], ['28d', 'Last 28 days'], ['30d', 'Last 30 days'], ['91d', 'Last 91 days'], ['6mo', 'Last 6 months'], ['12mo', 'Last 12 months'],
-]
+export const APP_PERIODS = ['today', '7d', '28d', '30d', '91d', '6mo', '12mo'] as const satisfies readonly Period[]
+/** The period options with their names in the active language; call it when rendering. */
+export const appPeriods = (): [Period, string][] => APP_PERIODS.map((period) => [period, dataApps.periods[period]])
 export const APP_PLATFORMS = ['windows', 'macos', 'linux', 'ios', 'android', 'web', 'other'] as const
 /** Electron process types; the server normalises the SDK's value to one of these. */
 export const APP_PROCESSES = ['main', 'renderer', 'gpu', 'utility', 'other'] as const
@@ -20,7 +21,7 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined => list.find((item) => item === value)
 
 export function parseAppSearch(search: Record<string, unknown>): AppSearch {
-  const period = APP_PERIODS.find(([value]) => value === search.period)?.[0] ?? '30d'
+  const period = APP_PERIODS.find((value) => value === search.period) ?? '30d'
   return { period, release: text(search.release), environment: text(search.environment), platform: oneOf(APP_PLATFORMS, search.platform), process: oneOf(APP_PROCESSES, search.process) }
 }
 

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { ReleaseCompare } from '@/features/apps/ReleaseCompare'
 import { appSearchInput, parseAppSearch } from '@/features/apps/search'
 import { useSite } from '@/features/settings/routeContext'
+import { routePages } from '@/messages/routePages'
 
 const version = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 64) : undefined)
 
@@ -17,7 +18,7 @@ function ReleaseCompareRoute() {
   const search = parseAppSearch(raw)
   const navigate = Route.useNavigate()
   const { site } = useSite(org, slug)
-  if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">This page is only for apps.</p>
+  if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
   return (
     <ReleaseCompare
       org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} a={raw.a ?? ''} b={raw.b ?? ''}

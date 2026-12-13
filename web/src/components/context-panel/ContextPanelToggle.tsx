@@ -33,7 +33,7 @@ export function ContextPanelToggle() {
       </TooltipTrigger>
       <TooltipContent>
         {t.label}
-        <kbd className="ml-2 rounded-sm bg-background/20 px-1 text-[10px] font-medium">{hint}</kbd>
+        <kbd className="ms-2 rounded-sm bg-background/20 px-1 text-[10px] font-medium">{hint}</kbd>
       </TooltipContent>
     </Tooltip>
   )

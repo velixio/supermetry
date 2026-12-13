@@ -1,83 +1,49 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareCatalogue, type MessageTree } from '@/lib/i18n/catalogue'
-import { en } from '@/messages/en'
-import { dashEdit } from '@/messages/dashEdit'
-import { ui } from '@/messages/ui'
-import { uiAccount } from '@/messages/uiAccount'
-import { uiFlows } from '@/messages/uiFlows'
-import { uiAlerts } from '@/messages/uiAlerts'
-import { contextPanel } from '@/messages/contextPanel'
-import de from './de'
-import deDashEdit from './de.dashEdit'
-import es from './es'
-import esDashEdit from './es.dashEdit'
-import deUi from './de.ui'
-import deUiAccount from './de.uiAccount'
-import esUi from './es.ui'
-import esUiAccount from './es.uiAccount'
-import bn from './bn'
-import bnDashEdit from './bn.dashEdit'
-import bnUi from './bn.ui'
-import bnUiAccount from './bn.uiAccount'
-import esUiFlows from './es.uiFlows'
-import deUiFlows from './de.uiFlows'
-import bnUiFlows from './bn.uiFlows'
-import esUiAlerts from './es.uiAlerts'
-import deUiAlerts from './de.uiAlerts'
-import bnUiAlerts from './bn.uiAlerts'
-import esContextPanel from './es.contextPanel'
-import deContextPanel from './de.contextPanel'
-import bnContextPanel from './bn.contextPanel'
+import { registeredCatalogues } from '@/lib/i18n'
+import { checkTranslation, type MessageTree } from '@/lib/i18n/catalogue'
+import { englishMessages, languageFiles, translatedFrom } from '@/lib/i18n/sources'
 
-const english = en as unknown as MessageTree
-const englishDashEdit = dashEdit as unknown as MessageTree
-const englishUi = ui as unknown as MessageTree
-const englishUiAccount = uiAccount as unknown as MessageTree
-const englishUiFlows = uiFlows as unknown as MessageTree
-const englishUiAlerts = uiAlerts as unknown as MessageTree
-const englishContextPanel = contextPanel as unknown as MessageTree
+// One file per language, messages/locales/<code>.json: "catalogue.path.to.key" -> translation.
+// English lives in the catalogues (messages/*.ts); scripts/i18n.ts lists what is missing or out of date.
+const englishFiles = import.meta.glob<Record<string, MessageTree>>('../*.ts', { eager: true })
+const english = englishMessages(englishFiles)
+const languages = languageFiles(import.meta.glob<Record<string, string | string[]>>('./*.json', { eager: true, import: 'default' }))
 
-describe.each([
-  ['es', es, esDashEdit, esUi, esUiAccount, esUiFlows, esUiAlerts, esContextPanel],
-  ['de', de, deDashEdit, deUi, deUiAccount, deUiFlows, deUiAlerts, deContextPanel],
-  ['bn', bn, bnDashEdit, bnUi, bnUiAccount, bnUiFlows, bnUiAlerts, bnContextPanel],
-] as const)('%s catalogue', (_code, main, editor, uiTree, accountTree, flowsTree, alertsTree, panelTree) => {
-  it('has every English key, no extras, and matching placeholders and function arguments', () => {
-    expect(compareCatalogue(english, main)).toEqual([])
+describe('English catalogues', () => {
+  it('each export the object named after the file and register it for translation', () => {
+    const names = Object.keys(englishFiles).map((path) => path.slice(3, -3)).map((file) => (file === 'en' ? 'main' : file))
+    expect(names.length).toBeGreaterThan(10)
+    expect(registeredCatalogues()).toEqual(expect.arrayContaining(names))
   })
 
-  it('covers the dashboard editor catalogue the same way', () => {
-    expect(compareCatalogue(englishDashEdit, editor)).toEqual([])
+  it('never put a dot in a key, because the language files join paths with dots', () => {
+    expect([...english.keys()].filter((path) => path.split('.').some((part) => part === ''))).toEqual([])
   })
 
-  it('covers the ui catalogue the same way', () => {
-    expect(compareCatalogue(englishUi, uiTree)).toEqual([])
-    expect(compareCatalogue(englishUiAccount, accountTree)).toEqual([])
-    expect(compareCatalogue(englishUiFlows, flowsTree)).toEqual([])
-    expect(compareCatalogue(englishUiAlerts, alertsTree)).toEqual([])
-    expect(compareCatalogue(englishContextPanel, panelTree)).toEqual([])
+  it('record which English every translation was made from', () => {
+    const record = translatedFrom()
+    const stale = [...english].filter(([path, m]) => record[path] !== undefined && JSON.stringify(record[path]) !== JSON.stringify(m.english)).map(([path]) => path)
+    expect(stale, 'English changed since these were translated: run bun scripts/i18n.ts todo').toEqual([])
+  })
+})
+
+describe.each(Object.keys(languages))('%s', (code) => {
+  const flat = languages[code]!
+
+  it('translates every English message with matching placeholders and valid plural forms', () => {
+    expect(checkTranslation(english, flat, code), 'run bun scripts/i18n.ts todo').toEqual([])
   })
 
   it('translates rather than copying English for most strings', () => {
-    const flat = (tree: MessageTree, other: MessageTree): [number, number] => {
-      let total = 0
-      let same = 0
-      for (const [key, value] of Object.entries(tree)) {
-        const counterpart = other[key]
-        if (typeof value === 'string') {
-          total += 1
-          if (counterpart === value) same += 1
-        } else if (typeof value === 'object' && value !== null && typeof counterpart === 'object' && counterpart !== null) {
-          const [t, s] = flat(value as MessageTree, counterpart as MessageTree)
-          total += t
-          same += s
-        }
-      }
-      return [total, same]
+    let total = 0
+    let same = 0
+    for (const [path, m] of english) {
+      if (typeof m.english !== 'string') continue
+      total += 1
+      if (flat[path] === m.english) same += 1
     }
-    const [total, same] = flat(english, main)
-    // Brand names, units and codes legitimately stay identical; a copied catalogue does not.
+    // Brand names, units and codes legitimately stay identical; a copied file does not.
     expect(same / total).toBeLessThan(0.25)
   })
 })

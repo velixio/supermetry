@@ -16,9 +16,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import type { ReplayStorageSettings } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 function EnvironmentNote({ locked }: { locked: boolean }) {
-  return locked ? <FieldDescription>Set by environment variable</FieldDescription> : null
+  return locked ? <FieldDescription>{pagesSiteReplay.storage.environmentLocked}</FieldDescription> : null
 }
 
 export function ReplayStorageForm({
@@ -30,6 +31,7 @@ export function ReplayStorageForm({
   saving: boolean
   onSave: (settings: ReplayStorageSettings, migrate: boolean) => void
 }) {
+  const t = pagesSiteReplay.storage
   const [draft, setDraft] = useState(settings)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => setDraft(settings), [settings])
@@ -49,12 +51,12 @@ export function ReplayStorageForm({
       <form onSubmit={submit}>
         <Card>
           <CardHeader>
-            <CardTitle>Replay storage <InfoTip label="About replay storage">Store replay blobs on local disk or S3-compatible object storage.</InfoTip></CardTitle>
+            <CardTitle>{t.title} <InfoTip label={t.tipLabel}>{t.tip}</InfoTip></CardTitle>
           </CardHeader>
           <CardContent>
             <FieldGroup>
               <Field data-disabled={draft.backend.locked || undefined}>
-                <FieldLabel htmlFor="replay-backend">Backend</FieldLabel>
+                <FieldLabel htmlFor="replay-backend">{t.backend}</FieldLabel>
                 <select
                   id="replay-backend"
                   className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm"
@@ -62,13 +64,13 @@ export function ReplayStorageForm({
                   value={draft.backend.value}
                   onChange={(event) => setDraft((current) => ({ ...current, backend: { ...current.backend, value: event.target.value as 'disk' | 's3' } }))}
                 >
-                  <option value="disk">Disk</option>
-                  <option value="s3">S3-compatible</option>
+                  <option value="disk">{t.backendDisk}</option>
+                  <option value="s3">{t.backendS3}</option>
                 </select>
                 <EnvironmentNote locked={draft.backend.locked} />
               </Field>
               <Field data-disabled={draft.dir.locked || undefined}>
-                <FieldLabel htmlFor="replay-directory">Replay directory</FieldLabel>
+                <FieldLabel htmlFor="replay-directory">{t.directory}</FieldLabel>
                 <Input id="replay-directory" disabled={draft.dir.locked} value={draft.dir.value} onChange={(event) => setDraft((current) => ({ ...current, dir: { ...current.dir, value: event.target.value } }))} />
                 <EnvironmentNote locked={draft.dir.locked} />
               </Field>
@@ -76,7 +78,7 @@ export function ReplayStorageForm({
                 <FieldGroup>
                   {(['endpoint', 'bucket', 'region', 'access_key', 'prefix'] as const).map((key) => (
                     <Field data-disabled={draft.s3.locked || undefined} key={key}>
-                      <FieldLabel htmlFor={`replay-s3-${key}`}>{key.replace('_', ' ')}</FieldLabel>
+                      <FieldLabel htmlFor={`replay-s3-${key}`}>{t.s3Fields[key]}</FieldLabel>
                       <Input
                         id={`replay-s3-${key}`}
                         disabled={draft.s3.locked}
@@ -85,11 +87,11 @@ export function ReplayStorageForm({
                       />
                     </Field>
                   ))}
-                  <FieldDescription>{draft.s3.value.secret_key_set ? 'A secret key is configured.' : 'No secret key is configured.'}</FieldDescription>
+                  <FieldDescription>{draft.s3.value.secret_key_set ? t.secretSet : t.secretMissing}</FieldDescription>
                   <EnvironmentNote locked={draft.s3.locked} />
                 </FieldGroup>
               ) : null}
-              <Button disabled={saving} type="submit">{saving ? 'Saving…' : 'Save storage settings'}</Button>
+              <Button disabled={saving} type="submit">{saving ? t.saving : t.save}</Button>
             </FieldGroup>
           </CardContent>
         </Card>
@@ -97,13 +99,13 @@ export function ReplayStorageForm({
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Migrate existing replays?</AlertDialogTitle>
-            <AlertDialogDescription>New recordings use the new backend immediately. Existing recordings can move in the background or remain where they are.</AlertDialogDescription>
+            <AlertDialogTitle>{t.migrateTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{t.migrateDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={saving} variant="outline" onClick={() => save(false)}>Leave in place</AlertDialogAction>
-            <AlertDialogAction disabled={saving} onClick={() => save(true)}>Migrate in background</AlertDialogAction>
+            <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+            <AlertDialogAction disabled={saving} variant="outline" onClick={() => save(false)}>{t.leaveInPlace}</AlertDialogAction>
+            <AlertDialogAction disabled={saving} onClick={() => save(true)}>{t.migrate}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

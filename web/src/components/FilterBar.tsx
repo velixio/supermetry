@@ -41,6 +41,8 @@ import { serializeFilters, type Filter } from '@/lib/search'
 import { Flag } from './Flag'
 import { AddFilterPicker } from './AddFilterPicker'
 import { ui } from '@/messages/ui'
+import { interpolate } from '@/lib/i18n'
+import { shellFilters } from '@/messages/shellFilters'
 
 type FilterBarProps = {
   siteId: number
@@ -84,6 +86,7 @@ export function FilterBar({
   dateRange,
   onAdd,
 }: FilterBarProps) {
+  const t = shellFilters.bar
   const segments = useSegments(siteId)
   const canReadProfiles = useCapability('profiles.read')
   const cohortName = useCohortFilterName(siteId, filters)
@@ -141,7 +144,7 @@ export function FilterBar({
       {dropped.length > 0 ? (
         <p
           aria-live="polite"
-          className="fixed right-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
+          className="fixed inset-e-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
           role="status"
         >
           {invalidNotice}
@@ -150,13 +153,13 @@ export function FilterBar({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            aria-label={activeSegment ? `Segments: ${activeSegment.name}` : 'Segments'}
+            aria-label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}
             className={activeSegment ? 'bg-accent' : 'text-muted-foreground hover:text-foreground'}
             type="button"
             size="sm"
             variant="ghost"
           >
-            {activeSegment?.name ?? 'Segments'}
+            {activeSegment?.name ?? t.segments}
             <ChevronDownIcon data-icon="inline-end" />
           </Button>
         </DropdownMenuTrigger>
@@ -181,7 +184,7 @@ export function FilterBar({
                 {segments.data.map((segment) => (
                   <DropdownMenuItem key={`rename-${segment.id}`} onSelect={() => openEditor(segment)}>
                     <PencilIcon data-icon="inline-start" />
-                    Rename {segment.name}
+                    {interpolate(t.renameSegment, { name: segment.name })}
                   </DropdownMenuItem>
                 ))}
                 {segments.data.map((segment) => (
@@ -191,7 +194,7 @@ export function FilterBar({
                     onSelect={() => setDeleting(segment)}
                   >
                     <Trash2Icon data-icon="inline-start" />
-                    Delete {segment.name}
+                    {interpolate(t.deleteSegment, { name: segment.name })}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
@@ -201,7 +204,7 @@ export function FilterBar({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem disabled={!canEdit || filters.length === 0} onSelect={() => openEditor()}>
-              Save current filters as segment…
+              {t.saveAsSegment}
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
@@ -210,7 +213,7 @@ export function FilterBar({
       {filters.map((filter, index) => (
         <Button
           key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
-          aria-label={isCohortFilter(filter) ? `Remove cohort filter ${cohortName(filter)}` : removeLabel(filter)}
+          aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeLabel(filter)}
           type="button"
           variant="secondary"
           onClick={() => onRemove(index)}
@@ -220,7 +223,7 @@ export function FilterBar({
               {filter.values.map((code) => <Flag key={code} code={code} />)}
             </span>
           ) : null}
-          {isCohortFilter(filter) ? `Cohort: ${cohortName(filter)}` : filterLabel(filter)}
+          {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterLabel(filter)}
           <span aria-hidden="true" className="text-muted-foreground">×</span>
         </Button>
       ))}

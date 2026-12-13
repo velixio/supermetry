@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
 import type { Annotation, AnnotationInput } from './types'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 type AnnotationEditorProps = {
   annotation?: Annotation
@@ -49,7 +50,7 @@ export function AnnotationEditor({
     event.preventDefault()
     const trimmed = text.trim()
     if (trimmed.length < 1 || trimmed.length > 200) {
-      setValidation('Annotation text must be between 1 and 200 characters.')
+      setValidation(pagesReportMisc.annotations.lengthError)
       return
     }
     setValidation('')
@@ -60,15 +61,15 @@ export function AnnotationEditor({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{annotation ? 'Edit annotation' : 'Add annotation'}</DialogTitle>
+          <DialogTitle>{annotation ? pagesReportMisc.annotations.editTitle : pagesReportMisc.annotations.addTitle}</DialogTitle>
           <DialogDescription>
-            Add context to the dashboard chart for this project-local day.
+            {pagesReportMisc.annotations.description}
           </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={submit}>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="annotation-day">Day</FieldLabel>
+              <FieldLabel htmlFor="annotation-day">{pagesReportMisc.annotations.day}</FieldLabel>
               <Input
                 id="annotation-day"
                 type="date"
@@ -78,7 +79,7 @@ export function AnnotationEditor({
               />
             </Field>
             <Field data-invalid={validation !== ''}>
-              <FieldLabel htmlFor="annotation-text">Annotation</FieldLabel>
+              <FieldLabel htmlFor="annotation-text">{pagesReportMisc.annotations.text}</FieldLabel>
               <Textarea
                 id="annotation-text"
                 aria-invalid={validation !== ''}
@@ -91,7 +92,7 @@ export function AnnotationEditor({
           </FieldGroup>
           {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : null}
           <DialogFooter>
-            <Button type="submit" disabled={pending}>Save annotation</Button>
+            <Button type="submit" disabled={pending}>{pagesReportMisc.annotations.save}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

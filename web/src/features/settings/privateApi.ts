@@ -1,6 +1,7 @@
 import { registerPrivateTask } from "@/lib/session-lifecycle";
 import { api } from "@/lib/api";
 import { apiProblem } from "@/lib/apiProblem";
+import { dataErrors } from "@/messages/dataErrors";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type ApiResult = { data?: unknown; error?: unknown; response: Response };
@@ -107,13 +108,13 @@ export function uploadSiteImport<T>(
           cleanup();
           resolve(result);
         } catch {
-          fail(new Error("The server returned an invalid import response"));
+          fail(new Error(dataErrors.imports.invalidResponse));
         }
         return;
       }
-      fail(new Error(problemDetail(request.responseText) ?? `Upload failed (${request.status})`));
+      fail(new Error(problemDetail(request.responseText) ?? dataErrors.imports.uploadFailedStatus(request.status)));
     };
-    const error = () => fail(new Error("Upload failed"));
+    const error = () => fail(new Error(dataErrors.imports.uploadFailed));
     const abort = () => fail(new DOMException("Session changed", "AbortError"));
     try {
       unregister = register(() => {
@@ -193,7 +194,7 @@ export async function previewSiteImport(
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new Error(problemDetail(await response.text()) ?? `Preview failed (${response.status})`);
+      throw new Error(problemDetail(await response.text()) ?? dataErrors.imports.previewFailed(response.status));
     }
     return (await response.json()) as ImportPreview;
   } finally {
@@ -213,7 +214,7 @@ export async function downloadSiteExport(
     headers,
     credentials: "same-origin",
   });
-  if (!response.ok) throw new Error(`Export failed (${response.status})`);
+  if (!response.ok) throw new Error(dataErrors.imports.exportFailed(response.status));
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;

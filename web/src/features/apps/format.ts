@@ -1,10 +1,12 @@
+import { dataApps } from '@/messages/dataApps'
+
 export function formatRate(rate: number | null | undefined): string {
-  return rate === null || rate === undefined ? 'n/a' : `${(rate * 100).toFixed(1)}%`
+  return rate === null || rate === undefined ? dataApps.notAvailable : `${(rate * 100).toFixed(1)}%`
 }
 
 /** Milliseconds with one decimal, e.g. `97.2 ms`. */
 export function formatMs(ms: number | null | undefined): string {
-  return ms === null || ms === undefined || !Number.isFinite(ms) ? 'n/a' : `${ms.toFixed(1)} ms`
+  return ms === null || ms === undefined || !Number.isFinite(ms) ? dataApps.notAvailable : `${ms.toFixed(1)} ms`
 }
 
 export function formatDay(iso: string): string {
@@ -13,7 +15,7 @@ export function formatDay(iso: string): string {
 
 /** A signed percentage-point change, e.g. -0.03 -> "−3.0 pp"; "n/a" when either side has no rate. */
 export function formatDeltaPp(delta: number | null | undefined): string {
-  if (delta === null || delta === undefined) return 'n/a'
+  if (delta === null || delta === undefined) return dataApps.notAvailable
   const pp = Math.round(delta * 1000) / 10
   if (pp === 0) return '0.0 pp'
   return `${pp < 0 ? '−' : '+'}${Math.abs(pp).toFixed(1)} pp`

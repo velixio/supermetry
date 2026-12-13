@@ -41,6 +41,7 @@ import {
   type OpenAPIDocument,
   type ReferenceOperation,
 } from "./reference";
+import { pagesReportApiDocs } from "@/messages/pagesReportApiDocs";
 
 const t = en.apiDocs;
 
@@ -51,9 +52,7 @@ async function loadOpenAPI(): Promise<OpenAPIDocument> {
     credentials: "same-origin",
   });
   if (!response.ok)
-    throw new Error(
-      `OpenAPI document could not be loaded (${response.status})`,
-    );
+    throw new Error(pagesReportApiDocs.loadFailed(response.status));
   return response.json() as Promise<OpenAPIDocument>;
 }
 
@@ -83,7 +82,7 @@ function OperationNavigation({
 }) {
   return (
     <nav
-      aria-label="API endpoints"
+      aria-label={pagesReportApiDocs.endpointsNav}
       className="flex max-h-[60vh] min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain lg:max-h-[75vh]"
     >
       {groups.length === 0 ? (
@@ -95,7 +94,7 @@ function OperationNavigation({
           <div className="flex flex-col gap-1">
             {group.operations.map((operation) => (
               <Button
-                className="h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
+                className="h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-start whitespace-normal"
                 key={`${operation.method}-${operation.path}`}
                 aria-current={selected.id === operation.id ? "page" : undefined}
                 variant={selected.id === operation.id ? "secondary" : "ghost"}
@@ -122,7 +121,7 @@ function CodeExamples({
   const samples = buildCodeSamples(operation, window.location.origin, siteId);
   return (
     <Tabs defaultValue="curl">
-      <TabsList aria-label="Request language">
+      <TabsList aria-label={pagesReportApiDocs.requestLanguage}>
         <TabsTrigger value="curl">curl</TabsTrigger>
         <TabsTrigger value="javascript">JavaScript</TabsTrigger>
         <TabsTrigger value="python">Python</TabsTrigger>
@@ -199,7 +198,7 @@ function TryRequest({
         `${response.status} ${response.statusText}\n${formatted}`.trim(),
       );
     } catch (error) {
-      setResult(error instanceof Error ? error.message : "Request failed");
+      setResult(error instanceof Error ? error.message : pagesReportApiDocs.tryRequest.failed);
     } finally {
       setPending(false);
     }
@@ -208,7 +207,7 @@ function TryRequest({
   if (!prepared) {
     return (
       <p className="text-sm text-muted-foreground">
-        Try it is available for read operations with a private dashboard equivalent.
+        {pagesReportApiDocs.tryRequest.unavailable}
       </p>
     );
   }
@@ -217,7 +216,7 @@ function TryRequest({
     <div className="flex flex-col gap-4">
       <FieldGroup>
         <Field>
-          <FieldLabel htmlFor="api-docs-site">Project</FieldLabel>
+          <FieldLabel htmlFor="api-docs-site">{pagesReportApiDocs.tryRequest.project}</FieldLabel>
           <select
             className="h-9 rounded-md border bg-background px-3 text-sm"
             id="api-docs-site"
@@ -263,7 +262,7 @@ function TryRequest({
         {operation.requestSchema ? (
           <Field>
             <FieldLabel htmlFor={`api-docs-${operation.id}-body`}>
-              JSON body
+              {pagesReportApiDocs.tryRequest.jsonBody}
             </FieldLabel>
             <Textarea
               className="min-h-32 font-mono text-xs"
@@ -279,11 +278,11 @@ function TryRequest({
         disabled={pending || !siteId}
         onClick={() => void sendRequest()}
       >
-        {pending ? "Sending…" : "Send request"}
+        {pending ? pagesReportApiDocs.tryRequest.sending : pagesReportApiDocs.tryRequest.send}
       </Button>
       {result ? (
         <pre
-          aria-label="Response"
+          aria-label={pagesReportApiDocs.tryRequest.response}
           className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs"
         >
           <code>{result}</code>
@@ -322,15 +321,15 @@ function OperationReference({
       </header>
       <Separator />
       <section className="flex flex-col gap-3">
-        <h3 className="font-semibold">Parameters</h3>
+        <h3 className="font-semibold">{pagesReportApiDocs.reference.parameters}</h3>
         {operation.parameters.length ? (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Required</TableHead>
-                <TableHead>Description</TableHead>
+                <TableHead>{pagesReportApiDocs.reference.name}</TableHead>
+                <TableHead>{pagesReportApiDocs.reference.location}</TableHead>
+                <TableHead>{pagesReportApiDocs.reference.required}</TableHead>
+                <TableHead>{pagesReportApiDocs.reference.description}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -340,22 +339,22 @@ function OperationReference({
                     {parameter.name}
                   </TableCell>
                   <TableCell>{parameter.in}</TableCell>
-                  <TableCell>{parameter.required ? "Yes" : "No"}</TableCell>
+                  <TableCell>{parameter.required ? pagesReportApiDocs.reference.yes : pagesReportApiDocs.reference.no}</TableCell>
                   <TableCell>{parameter.description ?? "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         ) : (
-          <p className="text-sm text-muted-foreground">No parameters.</p>
+          <p className="text-sm text-muted-foreground">{pagesReportApiDocs.reference.noParameters}</p>
         )}
       </section>
       <section className="flex flex-col gap-3">
-        <h3 className="font-semibold">Example request</h3>
+        <h3 className="font-semibold">{pagesReportApiDocs.reference.exampleRequest}</h3>
         <CodeExamples operation={operation} siteId={sites[0]?.id ?? 1} />
       </section>
       <section className="flex flex-col gap-3">
-        <h3 className="font-semibold">Example responses</h3>
+        <h3 className="font-semibold">{pagesReportApiDocs.reference.exampleResponses}</h3>
         {operation.responseExamples.length ? (
           operation.responseExamples.map((response) => (
             <div className="flex flex-col gap-1" key={response.status}>
@@ -367,13 +366,13 @@ function OperationReference({
           ))
         ) : (
           <p className="text-sm text-muted-foreground">
-            The response has no example in the specification.
+            {pagesReportApiDocs.reference.noResponseExample}
           </p>
         )}
       </section>
       {operation.schemaNames.length ? (
         <section className="flex flex-col gap-3">
-          <h3 className="font-semibold">Schemas</h3>
+          <h3 className="font-semibold">{pagesReportApiDocs.reference.schemas}</h3>
           {operation.schemaNames.map((name) => (
             <details className="rounded-lg bg-muted/40 p-3" key={name}>
               <summary className="cursor-pointer font-mono text-sm">
@@ -387,10 +386,9 @@ function OperationReference({
         </section>
       ) : null}
       <section className="flex flex-col gap-3">
-        <h3 className="font-semibold">Try it</h3>
+        <h3 className="font-semibold">{pagesReportApiDocs.reference.tryIt}</h3>
         <p className="text-sm text-muted-foreground">
-          Uses your signed-in session and the private API. API keys are never
-          exposed in the browser.
+          {pagesReportApiDocs.reference.tryItNote}
         </p>
         <TryRequest
           key={operation.id}
@@ -469,7 +467,7 @@ export function ApiDocsPage({
         detail={
           query.error instanceof Error
             ? query.error.message
-            : "The API reference is empty."
+            : pagesReportApiDocs.empty
         }
         onRetry={() => void query.refetch()}
       />

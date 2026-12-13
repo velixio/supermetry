@@ -5,6 +5,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
 import type { HeatmapDevice, HeatmapResponse, HeatmapSite } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type DateRange = { from: string; to: string }
 type Problem = components['schemas']['Problem']
@@ -34,7 +35,7 @@ export function useHeatmapReport(
     queryFn: async ({ signal }) => {
       const result = await api.POST('/api/private/heatmaps/query', { body, signal })
       if (result.error) throw result.error
-      if (!result.data) throw new Error('The heatmap response was empty.')
+      if (!result.data) throw new Error(dataErrors.heatmaps.empty)
       return result.data
     },
     enabled: enabled && path !== '',

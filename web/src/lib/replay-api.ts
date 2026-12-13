@@ -1,6 +1,7 @@
 import { api } from './api'
 
 import type { components } from './api.gen'
+import { dataErrors } from '@/messages/dataErrors'
 
 export type SiteSettings = components['schemas']['ReplaySiteSettings']
 export type ReplayListItem = Omit<components['schemas']['ReplaySummary'], 'session_id'> & {
@@ -31,14 +32,14 @@ export class ReplayApiError extends Error {
 
 function resultError(result: { error?: unknown; response: Response }): ReplayApiError {
   const detail = (result.error as { detail?: string } | undefined)?.detail
-  return new ReplayApiError(result.response.status, detail ?? `Request failed (${result.response.status})`)
+  return new ReplayApiError(result.response.status, detail ?? dataErrors.common.requestFailed(result.response.status))
 }
 
 function requireData<T>(result: { data?: T; error?: unknown; response: Response }): T {
   if (!result.response.ok) {
     throw resultError(result)
   }
-  if (result.data === undefined) throw new ReplayApiError(result.response.status, 'The replay response was empty.')
+  if (result.data === undefined) throw new ReplayApiError(result.response.status, dataErrors.replay.empty)
   return result.data
 }
 
@@ -128,7 +129,7 @@ export function parseReplayNDJSON(value: string): ReplayData {
       events.push(JSON.parse(line) as unknown)
     } catch {
       if (index === lastContent) return { events, truncated: true }
-      throw new Error(`Invalid replay event on line ${index + 1}`)
+      throw new Error(dataErrors.replay.invalidEvent(index + 1))
     }
   }
   return { events, truncated: false }

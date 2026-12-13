@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 
 import type { Goal, GoalInput } from './types'
+import { pagesReportGoals } from '@/messages/pagesReportGoals'
 
 type GoalEditorProps = {
   goal?: Goal
@@ -30,11 +31,11 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!input.name.trim() || !input.value.trim()) {
-      setError('Enter a name and value.')
+      setError(pagesReportGoals.editor.errors.nameAndValue)
       return
     }
     if (input.kind === 'scroll' && (!Number.isInteger(input.scroll_threshold) || input.scroll_threshold! < 1 || input.scroll_threshold! > 100)) {
-      setError('Enter a scroll threshold from 1 to 100.')
+      setError(pagesReportGoals.editor.errors.scrollThreshold)
       return
     }
     setError('')
@@ -47,14 +48,14 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
 
   return (
     <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
-      <h2 className="font-medium">{goal ? 'Edit goal' : 'Create a goal'}</h2>
+      <h2 className="font-medium">{goal ? pagesReportGoals.editor.editTitle : pagesReportGoals.editor.createTitle}</h2>
       <FieldGroup>
         <Field data-invalid={error !== '' && !input.name.trim()}>
-          <FieldLabel htmlFor="goal-name">Goal name</FieldLabel>
+          <FieldLabel htmlFor="goal-name">{pagesReportGoals.editor.name}</FieldLabel>
           <Input id="goal-name" aria-invalid={error !== '' && !input.name.trim()} value={input.name} onChange={(event) => setInput((current) => ({ ...current, name: event.target.value }))} />
         </Field>
         <Field>
-          <FieldLabel htmlFor="goal-kind">Goal type</FieldLabel>
+          <FieldLabel htmlFor="goal-kind">{pagesReportGoals.editor.type}</FieldLabel>
           <select id="goal-kind" className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" value={input.kind} onChange={(event) => {
             const kind = event.target.value as GoalInput['kind']
             setInput((current) => {
@@ -63,17 +64,17 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
               return { ...current, kind, currency: undefined, scroll_threshold: undefined }
             })
           }}>
-            <option value="page">Page</option><option value="event">Event</option><option value="scroll">Scroll depth</option>
+            <option value="page">{pagesReportGoals.editor.kinds.page}</option><option value="event">{pagesReportGoals.editor.kinds.event}</option><option value="scroll">{pagesReportGoals.editor.kinds.scroll}</option>
           </select>
         </Field>
         <Field>
-          <FieldLabel htmlFor="goal-match">Match</FieldLabel>
+          <FieldLabel htmlFor="goal-match">{pagesReportGoals.editor.match}</FieldLabel>
           <select id="goal-match" className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" value={input.match} onChange={(event) => setInput((current) => ({ ...current, match: event.target.value as GoalInput['match'] }))}>
-            <option value="exact">Exact</option><option value="prefix">Prefix</option><option value="wildcard">Wildcard</option>
+            <option value="exact">{pagesReportGoals.editor.matches.exact}</option><option value="prefix">{pagesReportGoals.editor.matches.prefix}</option><option value="wildcard">{pagesReportGoals.editor.matches.wildcard}</option>
           </select>
         </Field>
         <Field data-invalid={error !== '' && !input.value.trim()}>
-          <FieldLabel htmlFor="goal-value">Goal value</FieldLabel>
+          <FieldLabel htmlFor="goal-value">{pagesReportGoals.editor.value}</FieldLabel>
           <Input id="goal-value" aria-invalid={error !== '' && !input.value.trim()} value={input.value} onChange={(event) => setInput((current) => ({ ...current, value: event.target.value }))} />
           {suggest && input.match !== 'wildcard' ? (
             <SeenValuePicker
@@ -86,7 +87,7 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
         </Field>
         {input.kind === 'scroll' ? (
           <Field data-invalid={error !== '' && (!Number.isInteger(input.scroll_threshold) || input.scroll_threshold! < 1 || input.scroll_threshold! > 100)}>
-            <FieldLabel htmlFor="goal-scroll-threshold">Scroll threshold (%)</FieldLabel>
+            <FieldLabel htmlFor="goal-scroll-threshold">{pagesReportGoals.editor.scrollThreshold}</FieldLabel>
             <Input
               id="goal-scroll-threshold"
               aria-invalid={error !== '' && (!Number.isInteger(input.scroll_threshold) || input.scroll_threshold! < 1 || input.scroll_threshold! > 100)}
@@ -100,14 +101,14 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
                 scroll_threshold: event.target.value === '' ? undefined : event.target.valueAsNumber,
               }))}
             />
-            <FieldDescription>Counts a visit when someone scrolls at least this far on a matching page</FieldDescription>
+            <FieldDescription>{pagesReportGoals.editor.scrollThresholdHelp}</FieldDescription>
           </Field>
         ) : null}
         {input.kind === 'event' ? (
           <Field>
             <label className="flex items-center gap-2 text-sm">
               <input
-                aria-label="Track revenue"
+                aria-label={pagesReportGoals.editor.trackRevenue}
                 type="checkbox"
                 checked={Boolean(input.currency)}
                 disabled={currencyState !== 'configured' && !input.currency}
@@ -116,24 +117,24 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
                   currency: event.target.checked ? projectCurrency : undefined,
                 }))}
               />
-              Track revenue{projectCurrency ? ` in ${projectCurrency}` : ''}
+              {projectCurrency ? pagesReportGoals.editor.trackRevenueIn(projectCurrency) : pagesReportGoals.editor.trackRevenue}
             </label>
             <FieldDescription>
               {currencyState === 'conflict'
-                ? 'Revenue goals are paused because historical currencies conflict.'
+                ? pagesReportGoals.editor.currencyConflict
                 : currencyState !== 'configured'
-                  ? 'Set the project currency before enabling revenue.'
+                  ? pagesReportGoals.editor.currencyUnconfigured
                   : goal?.currency && goal.currency !== projectCurrency
-                    ? `This legacy goal uses ${goal.currency}. Disable revenue explicitly before editing it.`
-                    : `Revenue uses the project's permanent ${projectCurrency} currency.`}
+                    ? pagesReportGoals.editor.legacyCurrency(goal.currency)
+                    : pagesReportGoals.editor.projectCurrency(String(projectCurrency))}
             </FieldDescription>
           </Field>
         ) : null}
       </FieldGroup>
       {error ? <FieldError>{error}</FieldError> : null}
       <div className="flex items-center gap-2">
-        <Button disabled={pending} type="submit">{goal ? 'Save changes' : 'Create goal'}</Button>
-        {goal ? <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button> : null}
+        <Button disabled={pending} type="submit">{goal ? pagesReportGoals.editor.save : pagesReportGoals.editor.create}</Button>
+        {goal ? <Button type="button" variant="ghost" onClick={onCancel}>{pagesReportGoals.editor.cancel}</Button> : null}
       </div>
     </form>
   )

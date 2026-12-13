@@ -82,6 +82,7 @@ import { defaultSearch, stringifySearch } from '@/lib/search'
 import { useSidebarPrefs } from '@/lib/shellPrefs'
 import { isOrgScopedPath } from './routeCrumbs'
 import { orgSwitchTarget, siteSwitchTarget, type CurrentRoute } from '@/lib/switchTarget'
+import { shell } from '@/messages/shell'
 
 export type Role = 'owner' | 'admin' | 'editor' | 'viewer'
 
@@ -347,26 +348,26 @@ function navigationLink(
 /** A small data-colored dot on an icon: something is happening there right now. Decorative; the row carries aria-description. */
 function LiveDot({ count }: { count?: number }) {
   if (!count) return null
-  return <span aria-hidden="true" className="absolute top-2.5 left-[18px] size-2 rounded-full border-2 border-sidebar bg-chart-1 md:top-1" data-testid="live-dot" />
+  return <span aria-hidden="true" className="absolute top-2.5 inset-s-[18px] size-2 rounded-full border-2 border-sidebar bg-chart-1 md:top-1" data-testid="live-dot" />
 }
 
 /** The go-to chord, muted and right-aligned, only while the row is hovered or focused. Drawn by CSS so it never enters the row's text. */
 function ChordHint({ chord }: { chord?: string }) {
   if (!chord) return null
-  return <span aria-hidden="true" className="ml-auto hidden text-[11px] text-muted-foreground before:content-[attr(data-chord)] group-focus-within/menu-item:inline group-hover/menu-item:inline group-data-[collapsible=icon]:hidden" data-chord={chordLabel(chord)} />
+  return <span aria-hidden="true" className="ms-auto hidden text-[11px] text-muted-foreground before:content-[attr(data-chord)] group-focus-within/menu-item:inline group-hover/menu-item:inline group-data-[collapsible=icon]:hidden" data-chord={chordLabel(chord)} />
 }
 
 /** Rail tooltip: the label, then the chord as a small key hint. */
 function tipFor(label: string, chord?: string, live?: number) {
   const text = live ? `${label} · ${ui.sidebar.liveNow(live)}` : label
   if (!chord) return text
-  return { children: <>{text}<kbd className="ml-2 rounded-sm bg-background/20 px-1 text-[10px] font-medium">{chordLabel(chord)}</kbd></> }
+  return { children: <>{text}<kbd className="ms-2 rounded-sm bg-background/20 px-1 text-[10px] font-medium">{chordLabel(chord)}</kbd></> }
 }
 
 /** The brand link at the top of every sidebar. It leads to the sites overview. */
 export function SidebarBrandLink({ onClick }: { onClick: () => void }) {
   return (
-    <Link aria-label="Supermetry home" className="flex h-8 items-center gap-2 rounded-md px-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" to="/app" onClick={onClick}>
+    <Link aria-label={shell.sidebar.brandHome} className="flex h-8 items-center gap-2 rounded-md px-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" to="/app" onClick={onClick}>
       <BrandLogo decorative mark size="sm" />
       <span className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">{en.navigation.brand}</span>
     </Link>
@@ -399,7 +400,7 @@ function SwitcherGlyph({ children, dashed = false }: { children: ReactNode; dash
 function CurrentMark() {
   return (
     <>
-      <CheckIcon aria-hidden="true" className="ml-auto size-4 text-foreground" />
+      <CheckIcon aria-hidden="true" className="ms-auto size-4 text-foreground" />
       <span className="sr-only">{ui.sidebar.current}</span>
     </>
   )
@@ -549,14 +550,14 @@ export function SupermetrySidebar({
         const replayActive = pathname.startsWith(`/app/${org}/${currentSite}/replays`)
         entries.push({
           key: 'nav:/replays',
-          label: 'Replays',
+          label: shell.sidebar.replays,
           href: replaysUrl(org, currentSite),
           active: replayActive,
           pinnable: true,
           chord: NAV_CHORDS['/replays'],
           // ReplayNavLink draws its own fixed label, so the filter match is not highlighted on this row.
           render: ({ id, kbd }) => (
-            <SidebarMenuButton asChild className={rowClass} data-kbd={kbd || undefined} data-nav-item="" id={id} isActive={replayActive} tooltip={tipFor('Replays', NAV_CHORDS['/replays'])}>
+            <SidebarMenuButton asChild className={rowClass} data-kbd={kbd || undefined} data-nav-item="" id={id} isActive={replayActive} tooltip={tipFor(shell.sidebar.replays, NAV_CHORDS['/replays'])}>
               <ReplayNavLink enabled org={org} site={currentSite} onClick={closeMobile} />
             </SidebarMenuButton>
           ),
@@ -733,17 +734,17 @@ export function SupermetrySidebar({
             <SidebarMenuButton size="lg" className="h-11 gap-2 px-2 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! md:h-9 data-[state=open]:bg-accent data-[state=open]:text-foreground hover:bg-accent/60 hover:text-foreground" tooltip={switcherTooltip}>
               {orgScope ? <Building2Icon aria-hidden="true" /> : site ? <SiteIcon iconUrl={site.icon_url} name={site.name} size={20} className="rounded-md" /> : null}
               {orgScope ? (
-                <span className="flex min-w-0 flex-col text-left leading-4 group-data-[collapsible=icon]:hidden" data-scope="org">
+                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:hidden" data-scope="org">
                   <span className="truncate font-medium">{ui.sidebar.organizationScope}: {membership.org.name}</span>
                   {site ? <span className="truncate text-xs text-muted-foreground" data-testid="switcher-site-dimmed">{site.name}</span> : null}
                 </span>
               ) : (
-                <span className="flex min-w-0 flex-col text-left leading-4 group-data-[collapsible=icon]:hidden" data-scope="site">
+                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:hidden" data-scope="site">
                   <span className="truncate font-medium">{site?.name ?? en.navigation.site}</span>
                   <span className="truncate text-xs text-muted-foreground">{membership.org.name}</span>
                 </span>
               )}
-              <ChevronsUpDownIcon aria-hidden="true" className="ml-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
+              <ChevronsUpDownIcon aria-hidden="true" className="ms-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-64 max-w-80">

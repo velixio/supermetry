@@ -7,6 +7,7 @@ import { rotateAppIngestKey } from '@/features/sites/api'
 import type { AppSiteInput, ManagedSite } from '@/features/sites/types'
 import type { RetentionPolicy } from '@/lib/instanceConfig'
 import { en } from '@/messages/en'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 /** Creates the app, then issues its first ingest key and shows it once. `onDone` runs when the dialog closes. */
 export function AppCreateFlow({ orgId, createSite, retention, onDone }: {
@@ -15,6 +16,7 @@ export function AppCreateFlow({ orgId, createSite, retention, onDone }: {
   retention?: RetentionPolicy
   onDone: (site: ManagedSite) => void
 }) {
+  const t = pagesSiteSites.appCreate
   const [site, setSite] = useState<ManagedSite | null>(null)
   const [key, setKey] = useState('')
   const [keyError, setKeyError] = useState('')
@@ -26,7 +28,7 @@ export function AppCreateFlow({ orgId, createSite, retention, onDone }: {
     try {
       setKey((await rotateAppIngestKey(target.id, orgId)).key)
     } catch (cause) {
-      setKeyError(cause instanceof Error ? cause.message : 'The ingest key could not be created.')
+      setKeyError(cause instanceof Error ? cause.message : t.keyFailed)
     } finally {
       setBusy(false)
     }
@@ -35,9 +37,9 @@ export function AppCreateFlow({ orgId, createSite, retention, onDone }: {
   if (site && !key) {
     return (
       <div className="flex flex-col gap-3">
-        <p role="alert" className="text-sm text-destructive">{keyError || 'Creating the ingest key…'}</p>
-        <p className="text-sm text-muted-foreground">The app “{site.name}” was created, but it has no ingest key yet.</p>
-        <Button type="button" disabled={busy} onClick={() => void issueKey(site)}>Create key</Button>
+        <p role="alert" className="text-sm text-destructive">{keyError || t.creatingKey}</p>
+        <p className="text-sm text-muted-foreground">{t.noKeyYet(site.name)}</p>
+        <Button type="button" disabled={busy} onClick={() => void issueKey(site)}>{t.createKey}</Button>
       </div>
     )
   }

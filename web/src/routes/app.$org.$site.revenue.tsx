@@ -11,6 +11,8 @@ import { dashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRan
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { interpolate } from '@/lib/i18n'
+import { routePagesSite } from '@/messages/routePagesSite'
 
 export const Route = createFileRoute('/app/$org/$site/revenue')({
   validateSearch: (search) => dashboardSearch.parse(search),
@@ -28,13 +30,14 @@ function RevenueRoute() {
 
   if (site.revenue_currency_state !== 'configured' || !site.revenue_currency) {
     const conflict = site.revenue_currency_state === 'conflict'
+    const t = routePagesSite.revenue
     return <PageContainer>
-      <PageHeader title="Revenue report unavailable" />
+      <PageHeader title={t.unavailableTitle} />
       <section className="flex max-w-2xl flex-col items-start gap-4 rounded-lg bg-card p-5" role="status">
         <p className="text-sm text-muted-foreground">{conflict
-          ? 'This project has mixed historical currencies. Revenue totals stay unavailable until the conflict is resolved without converting or merging amounts.'
-          : 'Choose the project’s permanent revenue currency before viewing totals and breakdowns.'}</p>
-        <Button asChild variant="outline"><Link to="/app/$org/$site/settings/general" params={{ org, site: siteSlug }}>Open project settings</Link></Button>
+          ? t.currencyConflict
+          : t.currencyMissing}</p>
+        <Button asChild variant="outline"><Link to="/app/$org/$site/settings/general" params={{ org, site: siteSlug }}>{t.openSettings}</Link></Button>
       </section>
     </PageContainer>
   }
@@ -48,7 +51,7 @@ function RevenueRoute() {
         filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
-        removeLabel={(filter) => `Remove ${filter.dimension} filter ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
+        removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
         onRemove={(index) => void navigate({ search: { ...search, ...removeFilter(search, index) } })}
         siteId={site.id}
         canEdit={membership?.role !== 'viewer'}

@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 import { apiProblem } from '@/lib/apiProblem'
 
 import type { Segment, SegmentInput } from './types'
+import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -44,7 +45,7 @@ export function useSegments(siteId: number) {
       const { data, error, response } = await segmentApi.GET('/api/private/sites/{site_id}/segments', {
         params: { path: { site_id: siteId } },
       })
-      if (error) throw apiError(error, 'Could not load segments.', response)
+      if (error) throw apiError(error, dataErrors.segments.load, response)
       return Array.isArray(data) ? data : []
     },
   })
@@ -63,8 +64,8 @@ export function useSaveSegment(siteId: number) {
             params: { path: { segment_id: id } },
             body: input,
           })
-      if (result.error) throw apiError(result.error, 'Could not save the segment.', result.response)
-      if (!result.data) throw new Error('The segment response was empty.')
+      if (result.error) throw apiError(result.error, dataErrors.segments.save, result.response)
+      if (!result.data) throw new Error(dataErrors.segments.empty)
       return result.data
     },
     onSuccess: async () => {
@@ -80,7 +81,7 @@ export function useDeleteSegment(siteId: number) {
       const { error, response } = await segmentApi.DELETE('/api/private/segments/{segment_id}', {
         params: { path: { segment_id: segmentId } },
       })
-      if (error) throw apiError(error, 'Could not delete the segment.', response)
+      if (error) throw apiError(error, dataErrors.segments.remove, response)
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: segmentKeys.site(siteId), exact: true })

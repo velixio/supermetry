@@ -63,7 +63,7 @@ export function PixelPage({ org, siteSlug, siteId, canManage }: Props) {
                   <h2 className="text-base font-medium">{pixel.name}</h2>
                   <Badge className="mt-1" variant="secondary"><code>{pixel.tag}</code></Badge>
                 </div>
-                <dl className="flex gap-6 text-right">
+                <dl className="flex gap-6 text-end">
                   <div>
                     <dt className="text-xs text-muted-foreground">{t.pixelLast30Total}</dt>
                     <dd className="text-2xl font-semibold tabular-nums">{fmt.number(pixel.views_30d)}</dd>

@@ -1,3 +1,5 @@
+import { uiFlows } from '@/messages/uiFlows'
+import { pagesSettingsTracking } from '@/messages/pagesSettingsTracking'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, CopyIcon } from 'lucide-react'
@@ -24,14 +26,15 @@ import { copyText } from '@/lib/clipboard'
 
 type TrackerKey = keyof TrackerSettingsValue
 
-const controls: Array<{ key: TrackerKey; label: string; help: string }> = [
-  { key: 'outbound', label: 'Track outbound links', help: 'Records clicks that leave your site.' },
-  { key: 'downloads', label: 'Track file downloads', help: 'Records clicks on common downloadable file types.' },
-  { key: 'forms', label: 'Track form submissions', help: 'Records successful form submissions as custom events.' },
-  { key: 'vitals', label: 'Track Web Vitals', help: 'Measures LCP, CLS, and INP when a visitor leaves.' },
-  { key: 'not_found', label: 'Track 404 pages', help: 'Records visits to pages marked with the Supermetry 404 tag.' },
-  { key: 'hash', label: 'Track hash routes', help: 'Treats URL hash changes as navigation in hash-based apps.' },
-  { key: 'clicks', label: 'Track heatmap clicks', help: 'Clicks follow Heatmaps unless changed' },
+// Labels and help texts are in pagesSettingsTracking.tracker.controls, read when rendering.
+const controls: Array<{ key: keyof typeof pagesSettingsTracking.tracker.controls & TrackerKey }> = [
+  { key: 'outbound' },
+  { key: 'downloads' },
+  { key: 'forms' },
+  { key: 'vitals' },
+  { key: 'not_found' },
+  { key: 'hash' },
+  { key: 'clicks' },
 ]
 
 function changedFields(
@@ -130,6 +133,7 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
     setCopied((await copyText(site.data.tracker_url)) ? 'yes' : 'manual')
   }
 
+  const m = pagesSettingsTracking.tracker
   return (
     <section
       aria-labelledby="tracking-settings-heading"
@@ -137,22 +141,22 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
     >
       <header className="flex flex-col gap-1">
         <h2 id="tracking-settings-heading" className="text-lg font-semibold">
-          Tracking
+          {m.heading}
         </h2>
         <p className="text-sm text-muted-foreground">
-          Choose which browser events this project's generated script collects. Snippet attributes override these settings.
+          {m.description}
         </p>
       </header>
       {settings && savedSettings ? (
         <form className="flex flex-col gap-5" onSubmit={submit}>
           <FieldSet>
-            <FieldLegend variant="label">Tracker features</FieldLegend>
+            <FieldLegend variant="label">{m.featuresLegend}</FieldLegend>
             <FieldGroup className="gap-4">
               {controls.map((control) => (
                 <Field key={control.key} orientation="horizontal">
                   <FieldContent>
-                    <FieldLabel htmlFor={`tracker-${control.key}`}>{control.label}</FieldLabel>
-                    <FieldDescription>{control.help}</FieldDescription>
+                    <FieldLabel htmlFor={`tracker-${control.key}`}>{m.controls[control.key].label}</FieldLabel>
+                    <FieldDescription>{m.controls[control.key].help}</FieldDescription>
                   </FieldContent>
                   <Switch
                     id={`tracker-${control.key}`}
@@ -169,13 +173,13 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
             </FieldGroup>
           </FieldSet>
           <FieldSet>
-            <FieldLegend variant="label">Traffic protection</FieldLegend>
+            <FieldLegend variant="label">{m.protectionLegend}</FieldLegend>
             <FieldGroup className="gap-4">
               <Field orientation="horizontal">
                 <FieldContent>
-                  <FieldLabel htmlFor="strict-origin">Require browser origin</FieldLabel>
+                  <FieldLabel htmlFor="strict-origin">{m.strictOrigin}</FieldLabel>
                   <FieldDescription>
-                    Accept events only when Origin, or Referer as a fallback, matches an allowed host.
+                    {m.strictOriginHelp}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -186,7 +190,7 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="blocked-referrers">Blocked referrers</FieldLabel>
+                <FieldLabel htmlFor="blocked-referrers">{m.blockedReferrers}</FieldLabel>
                 <Textarea
                   id="blocked-referrers"
                   value={blockedReferrers}
@@ -194,18 +198,18 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
                   placeholder="spam.example"
                   onChange={(event) => setBlockedReferrers(event.target.value)}
                 />
-                <FieldDescription>One domain per line, up to 200; subdomains are blocked too.</FieldDescription>
+                <FieldDescription>{m.blockedReferrersHelp}</FieldDescription>
               </Field>
             </FieldGroup>
           </FieldSet>
           <Alert>
-            <AlertTitle>Strict origin is not authentication</AlertTitle>
+            <AlertTitle>{m.notAuthenticationTitle}</AlertTitle>
             <AlertDescription>
-              Non-browser clients can spoof these headers; server-side senders and non-browser clients must leave strict origin off unless they use another allow-list.
+              {m.notAuthenticationBody}
             </AlertDescription>
           </Alert>
           <Field>
-            <FieldTitle>Script URL</FieldTitle>
+            <FieldTitle>{m.scriptUrl}</FieldTitle>
             <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
               <code className="max-w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 text-xs select-all">
                 {site.data?.tracker_url}
@@ -216,32 +220,32 @@ function TrackingSettingsForm({ orgId, siteId }: { orgId: number; siteId: number
                 ) : (
                   <CopyIcon data-icon="inline-start" />
                 )}
-                Copy script URL
+                {m.copyScriptUrl}
               </Button>
             </div>
             {copied ? (
               <FieldDescription role="status">
-                {copied === 'yes' ? 'Copied' : 'Select the URL and press Ctrl+C to copy'}
+                {copied === 'yes' ? uiFlows.common.copied : m.copyManual}
               </FieldDescription>
             ) : null}
           </Field>
           <FieldDescription>
-            Turning every extension off serves the 1 KB core script, without custom-event tags
+            {m.coreNote}
           </FieldDescription>
-          <FieldDescription>Changes can take up to 60 seconds to reach cached scripts.</FieldDescription>
+          <FieldDescription>{m.cacheNote}</FieldDescription>
           <FieldError>{save.error instanceof Error ? save.error.message : null}</FieldError>
           <Button className="self-start" type="submit" disabled={!dirty || save.isPending}>
-            {save.isPending ? 'Saving…' : 'Save tracking settings'}
+            {save.isPending ? uiFlows.common.saving : m.save}
           </Button>
         </form>
       ) : site.isError ? (
         <FieldError>
           {site.error instanceof Error
             ? site.error.message
-            : 'Tracking settings could not be loaded'}
+            : m.loadFailed}
         </FieldError>
       ) : (
-        <p className="text-sm text-muted-foreground">Loading tracking settings…</p>
+        <p className="text-sm text-muted-foreground">{m.loading}</p>
       )}
     </section>
   )

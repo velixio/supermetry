@@ -1,24 +1,10 @@
+import { interpolate } from '@/lib/i18n'
+import { pagesSettingsMembers } from '@/messages/pagesSettingsMembers'
 import { useId } from 'react'
 import { MemberRoleSelect, type MemberRole } from './MemberRoleSelect'
 
-export const projectGrants = [
-  {
-    value: 'profiles.read',
-    label: 'Read profiles',
-    description: 'View identified visitors, traits, and profile history.',
-  },
-  {
-    value: 'replay.read',
-    label: 'Watch replays',
-    description: 'View recorded sessions and replay links.',
-  },
-  {
-    value: 'data.export',
-    label: 'Export data',
-    description:
-      'Download CSV and project exports. Sensitive exports also require the matching read permission.',
-  },
-] as const
+// Labels and descriptions are in pagesSettingsMembers.access.grants, read when rendering.
+export const projectGrants = ['profiles.read', 'replay.read', 'data.export'] as const
 
 export type MemberAccess = {
   role: MemberRole
@@ -28,10 +14,10 @@ export type MemberAccess = {
 
 export function siteAccessLabel(siteIds?: number[] | null): string {
   return siteIds == null
-    ? 'All current and future projects'
+    ? pagesSettingsMembers.access.allProjects
     : siteIds.length === 0
-      ? 'No projects'
-      : `${siteIds.length} selected project${siteIds.length === 1 ? '' : 's'}`
+      ? pagesSettingsMembers.access.noProjects
+      : interpolate(pagesSettingsMembers.access.selectedCount, { count: siteIds.length })
 }
 
 export function MemberAccessControls({
@@ -50,6 +36,7 @@ export function MemberAccessControls({
   onChange: (changes: Partial<MemberAccess>) => void
 }) {
   const id = useId()
+  const m = pagesSettingsMembers.access
   const preset = value.role === 'owner' || value.role === 'admin'
   const scope =
     value.site_ids === null
@@ -61,7 +48,7 @@ export function MemberAccessControls({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-4">
         <label className="flex flex-col gap-1 text-sm">
-          Role
+          {m.role}
           <MemberRoleSelect
             allowOwner={allowOwner}
             actorRole={actorRole}
@@ -71,7 +58,7 @@ export function MemberAccessControls({
           />
         </label>
         <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-sites`}>
-          Project access
+          {m.projectAccess}
           <select
             id={`${id}-sites`}
             className="h-9 rounded-lg border bg-background px-3 text-sm disabled:opacity-50"
@@ -88,18 +75,18 @@ export function MemberAccessControls({
               })
             }
           >
-            <option value="all">All current and future projects</option>
+            <option value="all">{m.allProjects}</option>
             <option value="selected" disabled={sites.length === 0}>
-              Selected projects
+              {m.selectedProjects}
             </option>
-            <option value="none">No projects</option>
+            <option value="none">{m.noProjects}</option>
           </select>
         </label>
       </div>
       {!preset && scope === 'selected' ? (
         <fieldset className="flex flex-wrap gap-3">
           <legend className="mb-2 text-xs text-muted-foreground">
-            Selected projects
+            {m.selectedProjects}
           </legend>
           {sites.map((site) => (
             <label className="flex items-center gap-2 text-sm" key={site.id}>
@@ -122,41 +109,39 @@ export function MemberAccessControls({
       ) : null}
       {!preset && scope === 'none' ? (
         <p className="text-sm text-muted-foreground">
-          No project data access. Organization and account pages remain
-          available.
+          {m.noProjectAccess}
         </p>
       ) : null}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">
-          Sensitive data permissions
+          {m.sensitivePermissions}
         </legend>
         {projectGrants.map((grant) => (
-          <label key={grant.value} className="flex items-start gap-2 text-sm">
+          <label key={grant} className="flex items-start gap-2 text-sm">
             <input
               className="mt-1"
               type="checkbox"
-              checked={preset || value.capabilities.includes(grant.value)}
+              checked={preset || value.capabilities.includes(grant)}
               disabled={disabled || preset}
               onChange={(event) =>
                 onChange({
                   capabilities: event.target.checked
-                    ? [...value.capabilities, grant.value]
-                    : value.capabilities.filter((item) => item !== grant.value),
+                    ? [...value.capabilities, grant]
+                    : value.capabilities.filter((item) => item !== grant),
                 })
               }
             />
             <span>
-              {grant.label}
+              {m.grants[grant].label}
               <span className="block text-xs text-muted-foreground">
-                {grant.description}
+                {m.grants[grant].description}
               </span>
             </span>
           </label>
         ))}
         {preset ? (
           <p className="text-xs text-muted-foreground">
-            Included in the {value.role === 'owner' ? 'Owner' : 'Admin'} role.
-            Explicit grants are preserved if the role changes.
+            {value.role === 'owner' ? m.includedInOwner : m.includedInAdmin}
           </p>
         ) : null}
       </fieldset>

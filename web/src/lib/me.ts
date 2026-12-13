@@ -4,6 +4,7 @@ import type { Role } from '@/components/Sidebar'
 import type { TrackingPolicy } from '@/features/sites/types'
 import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
+import { dataErrors } from '@/messages/dataErrors'
 
 /** web, pixel and app sites carry everything the shell needs; other kinds need a details fetch. */
 export function siteNeedsDetails(kind: Site['kind']): boolean {
@@ -56,7 +57,7 @@ export type UserPreferences = {
   last_site_id?: number | null
   /** Hides the dashboard's "In short" summary; absent means shown. */
   summary_collapsed?: boolean
-  locale?: '' | 'en' | 'es' | 'de' | 'bn' | 'en-XA'
+  locale?: '' | 'en' | 'es' | 'de' | 'bn' | 'hi' | 'ru' | 'zh' | 'en-XA'
 }
 
 export class AuthenticationRequired extends Error {}
@@ -71,7 +72,7 @@ export async function fetchMe(): Promise<Me> {
   const { data, response } = await api.GET('/api/private/me', {})
   if (response.status === 401) throw new AuthenticationRequired()
   if (!response.ok) throw apiProblem(response, data)
-  if (!isMe(data)) throw new Error('The account response was invalid.')
+  if (!isMe(data)) throw new Error(dataErrors.common.invalidAccount)
   return data
 }
 

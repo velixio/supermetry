@@ -31,7 +31,8 @@ export function pseudoMessages(tree: MessageTree): MessageTree {
     else if (typeof value === 'function') {
       const original = value as (...args: unknown[]) => string
       out[key] = ((...args: unknown[]) => pseudoString(original(...args))) as never
-    } else out[key] = pseudoMessages(value)
+    } else if (Array.isArray(value)) out[key] = value.map(pseudoString)
+    else out[key] = pseudoMessages(value)
   }
   return out
 }

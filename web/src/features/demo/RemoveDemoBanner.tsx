@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { deleteSite } from '@/features/sites/api'
 import type { Membership, Site } from '@/lib/me'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 function storageKey(orgId: number, publicId: string): string {
   return `supermetry:demo-banner:${orgId}:${publicId}`
@@ -25,6 +26,7 @@ export function RemoveDemoBanner({
   currentSite?: Site
   membership: Membership
 }) {
+  const t = pagesSiteSites.demo.removeBanner
   const demo = membership.sites.find((site) => site.is_demo)
   const hasRealSite = membership.sites.some((site) => !site.is_demo)
   const [hidden, setHidden] = useState(() => demo ? keptDemo(membership.org.id, demo.public_id ?? String(demo.id)) : false)
@@ -50,16 +52,16 @@ export function RemoveDemoBanner({
 
   return (
     <Alert className="mb-4">
-      <AlertTitle>Your project is ready. Remove the demo project?</AlertTitle>
+      <AlertTitle>{t.title}</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-        <span>Your real project is available, and the demo can be removed at any time.</span>
+        <span>{t.description}</span>
         <div className="flex gap-2">
           <Button type="button" size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            {remove.isPending ? 'Removing…' : 'Remove'}
+            {remove.isPending ? t.removing : t.remove}
           </Button>
-          <Button type="button" size="sm" variant="outline" disabled={remove.isPending} onClick={keep}>Keep</Button>
+          <Button type="button" size="sm" variant="outline" disabled={remove.isPending} onClick={keep}>{t.keep}</Button>
         </div>
-        {remove.isError ? <span role="alert">The demo project could not be removed.</span> : null}
+        {remove.isError ? <span role="alert">{t.failed}</span> : null}
       </AlertDescription>
     </Alert>
   )

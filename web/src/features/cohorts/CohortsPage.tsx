@@ -81,8 +81,8 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
                 <TableRow>
                   <TableHead>{t.colExternalId}</TableHead>
                   <TableHead>{t.colLastSeen}</TableHead>
-                  <TableHead className="text-right">{t.colSessions}</TableHead>
-                  <TableHead className="text-right">{t.colEvents}</TableHead>
+                  <TableHead className="text-end">{t.colSessions}</TableHead>
+                  <TableHead className="text-end">{t.colEvents}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -90,8 +90,8 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
                   <TableRow key={member.id}>
                     <TableCell className="font-medium">{member.external_id}</TableCell>
                     <TableCell>{formatDate(member.last_seen_at)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{member.sessions}</TableCell>
-                    <TableCell className="text-right tabular-nums">{member.events}</TableCell>
+                    <TableCell className="text-end tabular-nums">{member.sessions}</TableCell>
+                    <TableCell className="text-end tabular-nums">{member.events}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -183,7 +183,7 @@ function CohortsTab({
           <h2 className="text-base font-semibold" id="cohort-builder-title">{builder.id ? t.builderTitleEdit : t.builderTitleNew}</h2>
           <ConditionBuilder draft={builder.draft} onChange={(draft) => setBuilder({ ...builder, draft })} />
           {problems.length > 0 || save.error ? (
-            <ul className="list-disc pl-5 text-sm text-destructive" role="alert">
+            <ul className="list-disc ps-5 text-sm text-destructive" role="alert">
               {problems.map((problem) => <li key={problem}>{problem}</li>)}
               {save.error ? <li>{save.error.message}</li> : null}
             </ul>

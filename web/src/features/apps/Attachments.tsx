@@ -4,6 +4,7 @@ import { InfoTip } from '@/components/InfoTip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { appsCore } from '@/messages/appsCore'
 
 import type { BodyAttachment } from './eventBody'
 
@@ -28,6 +29,7 @@ function formatSize(bytes?: number): string {
 
 /** Text arrives scrubbed and is shown as text nodes only, never as markup. */
 function TextViewer({ url, name }: { url: string; name: string }) {
+  const t = appsCore.attachments
   const [state, setState] = useState<{ status: 'loading' } | { status: 'error' } | { status: 'ready'; text: string }>({ status: 'loading' })
   useEffect(() => {
     const controller = new AbortController()
@@ -41,21 +43,22 @@ function TextViewer({ url, name }: { url: string; name: string }) {
       })
     return () => controller.abort()
   }, [url])
-  if (state.status === 'loading') return <p role="status" className="text-xs text-muted-foreground">Loading {name}…</p>
-  if (state.status === 'error') return <p role="alert" className="text-xs text-destructive">Could not load {name}.</p>
-  return <pre aria-label={`Contents of ${name}`} className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">{state.text}</pre>
+  if (state.status === 'loading') return <p role="status" className="text-xs text-muted-foreground">{t.loading(name)}</p>
+  if (state.status === 'error') return <p role="alert" className="text-xs text-destructive">{t.loadFailed(name)}</p>
+  return <pre aria-label={t.contentsOf(name)} className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">{state.text}</pre>
 }
 
 function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachment; index: number; source: AttachmentSource }) {
+  const t = appsCore.attachments
   const [open, setOpen] = useState(false)
-  const name = attachment.name || 'attachment'
+  const name = attachment.name || t.fallbackName
   const size = formatSize(attachment.size)
   if (attachment.stored !== true) {
     return (
       <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
         <span className="font-medium">{name}</span>
         {size ? <span className="text-muted-foreground">{size}</span> : null}
-        <Badge variant="outline">Not stored</Badge>
+        <Badge variant="outline">{t.notStored}</Badge>
       </li>
     )
   }
@@ -67,8 +70,8 @@ function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachme
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{name}</span>
         {size ? <span className="text-muted-foreground">{size}</span> : null}
-        {text ? <Button type="button" variant="link" size="sm" className="h-auto p-0" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `Hide ${name}` : `View ${name}`}</Button> : null}
-        <a className="font-medium underline" href={url} download={name} aria-label={`Download ${name}`}>Download</a>
+        {text ? <Button type="button" variant="link" size="sm" className="h-auto p-0" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.hide(name) : t.view(name)}</Button> : null}
+        <a className="font-medium underline" href={url} download={name} aria-label={t.downloadNamed(name)}>{t.download}</a>
       </div>
       {image ? (
         <a href={url} target="_blank" rel="noopener noreferrer" className="w-fit">
@@ -81,17 +84,18 @@ function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachme
 }
 
 export function Attachments({ attachments, source }: { attachments: BodyAttachment[]; source?: AttachmentSource }) {
+  const t = appsCore.attachments
   if (attachments.length === 0) return null
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Attachments <InfoTip label="About attachments">Screenshots and text files sent with the event. Text is scrubbed of personal data; files over 1 MiB, other types and anything past 5 MiB per event are not stored.</InfoTip></CardTitle>
+        <CardTitle className="text-base">{t.title} <InfoTip label={t.about}>{t.tip}</InfoTip></CardTitle>
       </CardHeader>
       <CardContent>
-        <ul className="flex flex-col" aria-label="Attachments">
+        <ul className="flex flex-col" aria-label={t.title}>
           {attachments.map((attachment, i) => (
             source ? <AttachmentRow key={i} attachment={attachment} index={i} source={source} /> : (
-              <li key={i} className="py-2 text-sm">{attachment.name || 'attachment'} {attachment.size !== undefined ? <span className="text-muted-foreground">{formatSize(attachment.size)}</span> : null}</li>
+              <li key={i} className="py-2 text-sm">{attachment.name || t.fallbackName} {attachment.size !== undefined ? <span className="text-muted-foreground">{formatSize(attachment.size)}</span> : null}</li>
             )
           ))}
         </ul>

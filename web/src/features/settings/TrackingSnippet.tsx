@@ -1,3 +1,4 @@
+import { pagesSettingsTracking } from "@/messages/pagesSettingsTracking";
 import { useMemo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
@@ -16,23 +17,10 @@ export function trackingSnippet(
   return `<script defer data-site="${publicId}" src="${origin}/js/script${full ? ".full" : ""}.js"></script>`;
 }
 
+// Titles, sizes and descriptions are in pagesSettingsTracking.snippet.options, read when rendering.
 const scriptOptions = [
-  {
-    id: "full",
-    full: true,
-    title: "Full script (recommended)",
-    size: "~2.3 KB",
-    collects:
-      "Everything in core, plus outbound links, file downloads, 404 pages, data-supermetry-event clicks, Web Vitals and heatmap clicks.",
-  },
-  {
-    id: "core",
-    full: false,
-    title: "Core script",
-    size: "under 1 KB",
-    collects:
-      "Pageviews (including single-page apps), scroll depth, engagement time, supermetry.track() events, revenue and supermetry.identify().",
-  },
+  { id: "full", full: true },
+  { id: "core", full: false },
 ] as const;
 
 export function TrackingSnippet({
@@ -53,6 +41,7 @@ export function TrackingSnippet({
 }) {
   const { copied, copy: copyValue } = useCopyStatus();
   const [full, setFull] = useState(true);
+  const m = pagesSettingsTracking.snippet;
   const generatedSnippet = Boolean(
     serverSnippet && fullSnippet && serverSnippet === fullSnippet,
   );
@@ -84,16 +73,15 @@ export function TrackingSnippet({
     <div className="flex flex-col gap-3">
       {generatedSnippet ? (
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-          <p>This URL applies the tracker features selected in Project settings → Tracking, and session replay when it is on.</p>
+          <p>{m.generatedNote}</p>
           <p className="text-xs">
-            Installed an older snippet with <code>/js/script.js</code> or <code>/js/script.full.js</code>? Replace it with
-            this one: session replay only starts from this URL.
+            {m.olderSnippet.beforeFirstFile} <code>/js/script.js</code> {m.olderSnippet.betweenFiles} <code>/js/script.full.js</code>{m.olderSnippet.afterSecondFile}
           </p>
         </div>
       ) : (
         <>
           <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="mb-2 text-sm font-medium">Choose a script</legend>
+            <legend className="mb-2 text-sm font-medium">{m.chooseScript}</legend>
             {scriptOptions.map((option) => (
               <label
                 key={option.id}
@@ -108,15 +96,15 @@ export function TrackingSnippet({
                     onChange={() => setFull(option.full)}
                     className="size-4 accent-accent"
                   />
-                  {option.title}
-                  <span className="ml-auto text-xs font-normal text-muted-foreground">{option.size}</span>
+                  {m.options[option.id].title}
+                  <span className="ms-auto text-xs font-normal text-muted-foreground">{m.options[option.id].size}</span>
                 </span>
-                <span className="text-muted-foreground">{option.collects}</span>
+                <span className="text-muted-foreground">{m.options[option.id].collects}</span>
               </label>
             ))}
           </fieldset>
           <p className="text-xs text-muted-foreground">
-            Already installed the core script? Change <code>/js/script.js</code> to <code>/js/script.full.js</code> in your snippet to switch.
+            {m.switchToFull.beforeFirstFile} <code>/js/script.js</code> {m.switchToFull.betweenFiles} <code>/js/script.full.js</code> {m.switchToFull.afterSecondFile}
           </p>
         </>
       )}
@@ -130,11 +118,11 @@ export function TrackingSnippet({
           ) : (
             <CopyIcon data-icon="inline-start" />
           )}
-          Copy tracking snippet
+          {m.copy}
         </Button>
         {copied ? (
           <span role="status" className="text-sm text-muted-foreground">
-            {copied === "yes" ? "Copied" : "Select the snippet and press Ctrl+C to copy"}
+            {copied === "yes" ? uiFlows.common.copied : m.copyManual}
           </span>
         ) : null}
       </div>

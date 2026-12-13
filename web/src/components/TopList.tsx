@@ -8,7 +8,7 @@ import { dashboardView } from '@/messages/dashboardView'
 
 /** The share bar behind a row's label. Every top-N panel draws it the same way. */
 export function TopListBar({ width }: { width: string }) {
-  return <span aria-hidden="true" className="absolute inset-y-1 left-0 min-w-1.5 rounded-sm bg-chart-1/15 group-hover/row:bg-chart-1/25" data-slot="top-list-bar" style={{ width }} />
+  return <span aria-hidden="true" className="absolute inset-y-1 inset-s-0 min-w-1.5 rounded-sm bg-chart-1/15 group-hover/row:bg-chart-1/25" data-slot="top-list-bar" style={{ width }} />
 }
 
 export function barWidth(value: number, maximum: number): string {
@@ -80,9 +80,10 @@ export function SourceIcon({ value }: { value: string }) {
 /** A row label that explains itself where the raw value does not (no-referrer traffic). */
 export function RowLabel({ dimension, value, display, className }: { dimension: string; value: string; display: string; className?: string }) {
   const note = breakdownNote(dimension, value)
-  if (!note) return <span className={cn('min-w-0 truncate', className)} title={display}>{display}</span>
+  // dir="auto": paths and URLs keep their own direction (a leading "/") inside a right-to-left page.
+  if (!note) return <span dir="auto" className={cn('min-w-0 truncate', className)} title={display}>{display}</span>
   return (
-    <span className={cn('min-w-0 truncate', className)} title={note} tabIndex={0}>
+    <span dir="auto" className={cn('min-w-0 truncate', className)} title={note} tabIndex={0}>
       {display}
       <span className="sr-only">. {note}</span>
     </span>

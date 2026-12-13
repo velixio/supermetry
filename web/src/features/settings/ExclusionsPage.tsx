@@ -1,3 +1,5 @@
+import { uiFlows } from '@/messages/uiFlows'
+import { pagesSettingsTracking } from '@/messages/pagesSettingsTracking'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -133,14 +135,15 @@ export function ExclusionsPage({
       .slice(0, 8)
   }, [countryRules, countrySearch])
 
+  const m = pagesSettingsTracking.exclusions
   return (
     <PageContainer width="narrow">
-      <PageHeader title="Exclusions" description="Ignore your own traffic and pages that should not appear in analytics." />
+      <PageHeader title={m.title} description={m.description} />
       <section className="flex items-center justify-between gap-4 rounded-lg bg-card p-5 text-card-foreground">
         <div className="flex flex-col gap-1">
-          <label className="text-sm font-medium" htmlFor="privacy-signals-enabled">Respect browser privacy signals</label>
+          <label className="text-sm font-medium" htmlFor="privacy-signals-enabled">{m.privacySignals}</label>
           <p className="text-sm text-muted-foreground">
-            Drop events when the browser sends Global Privacy Control or Do Not Track. Enabled by default.
+            {m.privacySignalsHelp}
           </p>
         </div>
         <Switch
@@ -152,9 +155,9 @@ export function ExclusionsPage({
       </section>
       <section className="flex items-center justify-between gap-4 rounded-lg bg-card p-5 text-card-foreground">
         <div className="flex flex-col gap-1">
-          <label className="text-sm font-medium" htmlFor="heatmaps-enabled">Collect click heatmaps</label>
+          <label className="text-sm font-medium" htmlFor="heatmaps-enabled">{m.heatmaps}</label>
           <p className="text-sm text-muted-foreground">
-            Uses the full tracker to collect anonymous coordinates only—no text, selectors, cookies, or identifiers.
+            {m.heatmapsHelp}
           </p>
         </div>
         <Switch
@@ -169,7 +172,7 @@ export function ExclusionsPage({
           <form className="flex flex-col gap-5" onSubmit={submit}>
             <FieldGroup>
               <Field data-invalid={ipInvalid || undefined}>
-                <FieldLabel htmlFor="exclude-ips">IP addresses and ranges</FieldLabel>
+                <FieldLabel htmlFor="exclude-ips">{m.ips}</FieldLabel>
                 <Textarea
                   id="exclude-ips"
                   value={ipRules}
@@ -177,7 +180,7 @@ export function ExclusionsPage({
                   placeholder={'203.0.113.7\n2001:db8::/32'}
                   aria-invalid={ipInvalid || undefined}
                 />
-                <FieldDescription>One IP address or CIDR range per line. Maximum 50.</FieldDescription>
+                <FieldDescription>{m.ipsHelp}</FieldDescription>
                 <FieldError>{ipInvalid ? message : null}</FieldError>
               </Field>
               <Button
@@ -187,10 +190,10 @@ export function ExclusionsPage({
                 disabled={currentIP.isPending}
                 onClick={() => currentIP.mutate()}
               >
-                {currentIP.isPending ? 'Finding IP…' : 'Add my current IP'}
+                {currentIP.isPending ? m.findingIp : m.addCurrentIp}
               </Button>
               <Field data-invalid={pathInvalid || undefined}>
-                <FieldLabel htmlFor="exclude-paths">Page paths</FieldLabel>
+                <FieldLabel htmlFor="exclude-paths">{m.paths}</FieldLabel>
                 <Textarea
                   id="exclude-paths"
                   value={pathRules}
@@ -199,15 +202,15 @@ export function ExclusionsPage({
                   aria-invalid={pathInvalid || undefined}
                 />
                 <FieldDescription>
-                  One path per line. * stays within one segment; ** crosses segments. Maximum 50.
+                  {m.pathsHelp}
                 </FieldDescription>
                 <FieldError>{pathInvalid ? message : null}</FieldError>
               </Field>
               {canManage && countryRules ? (
-                <FieldSet aria-label="Blocked countries" data-invalid={countryInvalid || undefined}>
-                  <FieldLegend variant="label">Blocked countries</FieldLegend>
+                <FieldSet aria-label={m.blockedCountries} data-invalid={countryInvalid || undefined}>
+                  <FieldLegend variant="label">{m.blockedCountries}</FieldLegend>
                   <FieldDescription>
-                    New events from these countries are ignored. Past analytics are unchanged. Maximum 50.
+                    {m.blockedCountriesHelp}
                   </FieldDescription>
                   {countryRules.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
@@ -216,7 +219,7 @@ export function ExclusionsPage({
                           <Flag code={code} />
                           {countryLabel(code)}
                           <Button
-                            aria-label={`Remove ${countryLabel(code)}`}
+                            aria-label={m.removeCountry(countryLabel(code))}
                             size="icon-xs"
                             type="button"
                             variant="ghost"
@@ -229,12 +232,12 @@ export function ExclusionsPage({
                     </div>
                   ) : null}
                   <Field>
-                    <FieldLabel htmlFor="country-search" className="sr-only">Find a country</FieldLabel>
+                    <FieldLabel htmlFor="country-search" className="sr-only">{m.findCountry}</FieldLabel>
                     <Input
                       id="country-search"
                       role="searchbox"
                       value={countrySearch}
-                      placeholder="Find a country"
+                      placeholder={m.findCountry}
                       disabled={countryRules.length >= 50}
                       aria-invalid={countryInvalid || undefined}
                       onChange={(event) => setCountrySearch(event.target.value)}
@@ -245,7 +248,7 @@ export function ExclusionsPage({
                       {countryMatches.map((code) => (
                         <Button
                           key={code}
-                          aria-label={`Add ${countryLabel(code)}`}
+                          aria-label={m.addCountry(countryLabel(code))}
                           className="justify-start"
                           type="button"
                           variant="ghost"
@@ -268,11 +271,11 @@ export function ExclusionsPage({
             </FieldGroup>
             {message && !ipInvalid && !pathInvalid && !countryInvalid ? <FieldError>{message}</FieldError> : null}
             <Button className="self-start" type="submit" disabled={save.isPending}>
-              {save.isPending ? 'Saving…' : 'Save exclusions'}
+              {save.isPending ? uiFlows.common.saving : m.save}
             </Button>
           </form>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading exclusions…</p>
+          <p className="text-sm text-muted-foreground">{m.loading}</p>
         )}
       </section>
     </PageContainer>

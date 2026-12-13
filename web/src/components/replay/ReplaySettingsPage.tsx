@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ReplayApiError } from '@/lib/replay-api'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { useReplaySettings, useSaveReplaySettings } from './api'
 import { ReplaySettingsForm } from './ReplaySettingsForm'
@@ -20,7 +21,7 @@ export function ReplaySettingsPage({ siteId, editable }: { siteId: number; edita
       saving={save.isPending}
       settings={settings.data}
       onSave={(value) => save.mutate(value, {
-        onSuccess: () => toast.success('Replay settings saved'),
+        onSuccess: () => toast.success(pagesSiteReplay.settings.saved),
         onError: (error) => toast.error(error.message),
       })}
     />

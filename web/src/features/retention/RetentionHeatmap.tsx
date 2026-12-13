@@ -1,10 +1,11 @@
 import { fmt } from '@/lib/format'
 
 import type { RetentionCohort } from './types'
+import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
 function cellLabel(count: number, size: number): string {
   const percentage = size > 0 ? (count / size) * 100 : 0
-  return `${count} ${count === 1 ? 'visitor' : 'visitors'}, ${fmt.percent(percentage)}`
+  return pagesReportRetention.heatmap.cell(count, fmt.percent(percentage))
 }
 
 export function RetentionHeatmap({
@@ -20,7 +21,7 @@ export function RetentionHeatmap({
 }) {
   const columns = Math.max(0, ...cohorts.map((cohort) => cohort.retained.length))
   const usesProfiles = identityWindow === 'profile'
-  const title = usesProfiles ? 'Profile retention' : 'Within-day returning sessions'
+  const title = usesProfiles ? pagesReportRetention.heatmap.profileTitle : pagesReportRetention.heatmap.anonymousTitle
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
@@ -28,19 +29,19 @@ export function RetentionHeatmap({
         <p className="font-medium">{title}</p>
         <p className="text-muted-foreground">
           {usesProfiles
-            ? `Identity window: ${identityWindow}. This view follows identified users returning across days. Mode: ${retentionMode}.`
-            : `Identity window: ${identityWindow}. Supermetry cannot identify the same person across days; week and month views group daily cohorts without linking them. Mode: ${retentionMode}.`}
+            ? pagesReportRetention.heatmap.profileNote(identityWindow, retentionMode)
+            : pagesReportRetention.heatmap.anonymousNote(identityWindow, retentionMode)}
         </p>
       </div>
       <div className="min-w-0 overflow-x-auto rounded-lg bg-card" tabIndex={0}>
         <table aria-label={title} className="w-full border-collapse text-sm">
           <thead>
-            <tr className="text-left">
-              <th className="px-3 py-2 font-medium">Cohort</th>
-              <th className="px-3 py-2 text-right font-medium">Size</th>
+            <tr className="text-start">
+              <th className="px-3 py-2 font-medium">{pagesReportRetention.heatmap.cohort}</th>
+              <th className="px-3 py-2 text-end font-medium">{pagesReportRetention.heatmap.size}</th>
               {Array.from({ length: columns }, (_, index) => (
                 <th className="min-w-28 px-3 py-2 text-center font-medium" key={index}>
-                  {usesProfiles ? `${interval[0].toUpperCase()}${interval.slice(1)} ${index}` : index === 0 ? 'Session 1' : `Return ${index}`}
+                  {usesProfiles ? pagesReportRetention.heatmap.period[interval](index) : index === 0 ? pagesReportRetention.heatmap.firstSession : pagesReportRetention.heatmap.returnN(index)}
                 </th>
               ))}
             </tr>
@@ -48,8 +49,8 @@ export function RetentionHeatmap({
           <tbody>
             {cohorts.map((cohort) => (
               <tr key={cohort.start}>
-                <th className="whitespace-nowrap px-3 py-2 text-left font-medium">{cohort.start}</th>
-                <td className="px-3 py-2 text-right tabular-nums">{fmt.number(cohort.size)}</td>
+                <th className="whitespace-nowrap px-3 py-2 text-start font-medium">{cohort.start}</th>
+                <td className="px-3 py-2 text-end tabular-nums">{fmt.number(cohort.size)}</td>
                 {Array.from({ length: columns }, (_, index) => {
                   const count = cohort.retained[index]
                   if (count === undefined) return <td className="px-3 py-2 text-center text-muted-foreground" key={index}>—</td>
