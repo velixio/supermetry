@@ -1,6 +1,6 @@
 {
   "name": "@supermetry/react-native",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "React Native SDK for Supermetry self-hosted analytics",
   "license": "Apache-2.0",
   "repository": {

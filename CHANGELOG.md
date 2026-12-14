@@ -6,6 +6,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+## v0.1.37 (2026-12-14)
+
+### Security
+
+- Built with Go 1.27.5, which fixes six standard-library vulnerabilities in `net/http`, `encoding/json` and `mime/multipart` (GO-2026-7037, GO-2026-7038 and four more reported by govulncheck). The Docker image uses `golang:1.27.5-alpine`.
+
 ### Changed
 
 - Interface languages: Spanish, German, French, Brazilian Portuguese, Italian, Dutch, Polish, Turkish, Russian, Arabic, Hindi, Bengali, Indonesian, Simplified Chinese, Japanese and Korean now cover the whole dashboard, including settings, the admin console, imports, onboarding, app health, logs and metrics. These are still machine-assisted translations that a native speaker has not reviewed, and the language picker says so. Emails, alerts and scheduled reports stay in English.
@@ -13,6 +19,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Arabic is laid out right to left: the sidebar, menus, spacing and text alignment follow the reading direction. Page paths, signed changes such as +35.5% and the journeys diagram still read left to right.
 - The column headings of the dashboard's breakdown tables (Page, Visitors, Source and the rest) are now translated; they were always in English.
 - The language pickers show each language's flag, its own name and its English name, and say "Language" in English when the interface is not in English, so you can always switch back.
+- The npm SDKs are 0.2.2: rebuilt with current tooling, with no API changes.
 
 ## v0.1.36 (2026-12-01)
 
