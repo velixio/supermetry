@@ -21,8 +21,10 @@ const (
 // Startup and every sign-in hash a password with 64 MiB of memory, and a burst of
 // events leaves its garbage behind. Go frees that at its next collection, which on a
 // quiet server is up to two minutes away, and returns it to the system only at the
-// one after. The releaser does it once when the server goes quiet. It never runs
-// while there is traffic, and not again until more unused memory has built up.
+// one after. The releaser does both once the server is quiet and that much is known
+// to be unused. Memory from a sign-in on a quiet server still waits for the next
+// collection, which finds it unused. Under steady load it does not run; light traffic
+// counts as quiet, and then it runs at most once for each idleReclaimBytes of garbage.
 type idleReleaser struct {
 	allocated uint64 // cumulative, at the last check
 	leftover  uint64 // resident heap beyond the live data after the last release
