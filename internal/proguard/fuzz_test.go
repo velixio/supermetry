@@ -5,9 +5,9 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -74,44 +74,58 @@ func (g *genReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// maxLiveHeap bounds the live heap while an index is built. The builder holds
+// about 35 MiB: a 24 MiB member run and 10 MiB of recent strings. While the run
+// buffer grows, one collection can also count the buffers it has just outgrown;
+// the highest value seen in 60 runs was 75 MiB.
+const maxLiveHeap = 96 << 20
+
+// The test reads the live heap found by each collection, not HeapInuse, which
+// adds garbage that depends on timing, load and GOMAXPROCS.
 func TestBuildIndexHugeMappingBoundedHeap(t *testing.T) {
 	if testing.Short() {
 		t.Skip("10M-line mapping; skipped with -short")
 	}
-	var peak atomic.Uint64
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	var peak uint64 // owned by the sampler until done is closed
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		var ms runtime.MemStats
+		live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 		for {
-			runtime.ReadMemStats(&ms)
-			if ms.HeapInuse > peak.Load() {
-				peak.Store(ms.HeapInuse)
-			}
+			metrics.Read(live)
+			peak = max(peak, live[0].Value.Uint64())
 			select {
 			case <-stop:
 				return
-			case <-time.After(50 * time.Millisecond):
+			case <-time.After(10 * time.Millisecond):
 			}
 		}
 	}()
-	runtime.GC()
 	out, err := os.CreateTemp(t.TempDir(), "idx")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer out.Close()
 	start := time.Now()
-	if err := BuildIndexIn(&genReader{n: 10_000_000}, out, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
+	err = BuildIndexIn(&genReader{n: 10_000_000}, out, t.TempDir())
 	close(stop)
 	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	cycles := after.NumGC - before.NumGC
 	st, _ := out.Stat()
-	t.Logf("built %d byte index from 10M lines in %v, peak HeapInuse %d MiB", st.Size(), time.Since(start), peak.Load()>>20)
-	if peak.Load() > 128<<20 {
-		t.Fatalf("peak heap %d MiB exceeds 128 MiB", peak.Load()>>20)
+	t.Logf("built %d byte index from 10M lines in %v, peak live heap %.1f MiB over %d collections", st.Size(), time.Since(start), float64(peak)/(1<<20), cycles)
+	if cycles < 10 {
+		t.Fatalf("only %d collections ran, too few to measure the live heap (is GOGC off?)", cycles)
+	}
+	if peak > maxLiveHeap {
+		t.Fatalf("peak live heap %d MiB exceeds %d MiB", peak>>20, maxLiveHeap>>20)
 	}
 	ix, err := OpenIndex(out, st.Size())
 	if err != nil {
