@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"supermetry/internal/health"
@@ -18,7 +19,10 @@ const (
 	// streamWriteTimeout ends a stream whose client stopped reading. It is set
 	// again for each write and replaces the server-wide write timeout, which
 	// would cut every stream after a minute.
-	streamWriteTimeout  = 10 * time.Second
+	streamWriteTimeout = 10 * time.Second
+	// streamCloseTimeout replaces it once the server stops, so that a client that
+	// stopped reading does not hold up the shutdown.
+	streamCloseTimeout  = time.Second
 	streamAccessTimeout = 5 * time.Second
 )
 
@@ -71,13 +75,12 @@ func realtimeStreamHandler(hub *realtime.Hub, auth Authenticator) http.HandlerFu
 		}
 		defer sub.Close()
 
-		control := http.NewResponseController(w)
-		// The deadline of the last write may have passed; let the response end properly.
-		defer func() { _ = control.SetWriteDeadline(time.Now().Add(streamWriteTimeout)) }()
+		stream := newStreamWriter(w, hub.Context())
+		defer stream.finish()
 		header.Set("Content-Type", "text/event-stream")
 		header.Set("X-Accel-Buffering", "no") // nginx: pass frames on at once
 		// Spread reconnects, so a restart does not bring every client back at once.
-		if !writeStream(w, control, fmt.Appendf(nil, "retry: %d\n\n", 2000+rand.IntN(3000))) {
+		if !stream.write(fmt.Appendf(nil, "retry: %d\n\n", 2000+rand.IntN(3000))) {
 			return
 		}
 		for {
@@ -91,7 +94,7 @@ func realtimeStreamHandler(hub *realtime.Hub, auth Authenticator) http.HandlerFu
 				}
 				continue
 			}
-			if !writeStream(w, control, frames...) {
+			if !stream.write(frames...) {
 				return
 			}
 			health.RealtimeFramesSent.Add(uint64(len(frames)))
@@ -99,14 +102,54 @@ func realtimeStreamHandler(hub *realtime.Hub, auth Authenticator) http.HandlerFu
 	}
 }
 
-func writeStream(w http.ResponseWriter, control *http.ResponseController, frames ...[]byte) bool {
-	_ = control.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
+// streamWriter writes frames with a deadline that starts again for each write
+// and shrinks, also for a write that is already waiting, when closing ends.
+type streamWriter struct {
+	w           http.ResponseWriter
+	control     *http.ResponseController
+	stopWaiting func() bool
+	shortened   chan struct{}
+
+	mu      sync.Mutex // orders the deadline changes of the two goroutines
+	timeout time.Duration
+}
+
+func newStreamWriter(w http.ResponseWriter, closing context.Context) *streamWriter {
+	s := &streamWriter{w: w, control: http.NewResponseController(w), timeout: streamWriteTimeout, shortened: make(chan struct{})}
+	s.stopWaiting = context.AfterFunc(closing, func() {
+		defer close(s.shortened)
+		s.mu.Lock()
+		s.timeout = streamCloseTimeout
+		s.mu.Unlock()
+		s.extend()
+	})
+	return s
+}
+
+func (s *streamWriter) extend() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.control.SetWriteDeadline(time.Now().Add(s.timeout))
+}
+
+func (s *streamWriter) write(frames ...[]byte) bool {
+	s.extend()
 	for _, frame := range frames {
-		if _, err := w.Write(frame); err != nil {
+		if _, err := s.w.Write(frame); err != nil {
 			return false
 		}
 	}
-	return control.Flush() == nil
+	return s.control.Flush() == nil
+}
+
+// finish must run before the handler returns, since the connection may then
+// serve another request. The deadline of the last write may have passed; a new
+// one lets the response end properly.
+func (s *streamWriter) finish() {
+	if !s.stopWaiting() {
+		<-s.shortened
+	}
+	s.extend()
 }
 
 // streamSites reads the repeated site_id parameter.

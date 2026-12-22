@@ -21,7 +21,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Docker installs start again after a reboot. Existing installs get this when you run the installer again.
 - After a new Docker install, the installer points to the one-time setup link instead of an existing account.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
-- On servers without HTTPS, these copy buttons now copy: the ingest key snippet, regenerated recovery codes, the tracking snippet in the project menu, pixel snippets and the GitHub stars webhook secret. Before, nothing or the wrong text was copied, in one place with a "Copied" message.
+- On servers without HTTPS, copy buttons inside dialogs and menus now copy the right text. This covers new and rolled API keys and their setup snippets, the password link for a new user, app ingest key snippets, regenerated recovery codes and the tracking snippet in the project menu. Pixel snippets and the GitHub stars webhook URL and secret now copy too. Before, nothing or the wrong text was copied, and several of these places still said "Copied". If you copied an API key or recovery codes this way, check what you saved.
 
 ## v0.1.37 (2026-12-14)
 
