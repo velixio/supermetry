@@ -61,6 +61,7 @@ function SignupPage() {
     <SignupPageContent
       signup={signup}
       setupHelp={setupHelp}
+      onSetupDone={() => void navigate({ to: '/login', replace: true })}
       configFailed={configFailed}
       onRetryConfig={() => setAttempt((value) => value + 1)}
       submit={(input) => postPrivate('/api/private/auth/signup', input)}
@@ -80,6 +81,7 @@ export function SignupPageContent({
   configFailed = false,
   onRetryConfig,
   setupHelp = false,
+  onSetupDone = () => {},
 }: {
   signup?: SignupMode
   submit: (input: SignupInput) => Promise<LoginResult>
@@ -89,6 +91,8 @@ export function SignupPageContent({
   onRetryConfig?: () => void
   /** The server has no account yet: the setup link, not sign-up, creates its administrator. */
   setupHelp?: boolean
+  /** The first account was created while the help was open. */
+  onSetupDone?: () => void
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -113,7 +117,7 @@ export function SignupPageContent({
     )
   }
 
-  if (setupHelp && signup === 'invite') return <SetupHelp />
+  if (setupHelp && signup === 'invite') return <SetupHelp onSetupDone={onSetupDone} />
 
   if (signup === 'invite') {
     return (

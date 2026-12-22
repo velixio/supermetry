@@ -152,6 +152,34 @@ describe('setup help on the signup page', () => {
   })
 })
 
+describe('setup finished in another tab', () => {
+  it.each(['/login', '/signup', '/setup'])('brings the sign-in form back on %s', async (path) => {
+    const config: Config = { setup_required: true }
+    open(path, config)
+    await helpHeading()
+    config.setup_required = false
+    fireEvent.focus(window)
+    expect(await screen.findByRole('button', { name: en.auth.signIn })).toBeVisible()
+    expect(screen.getByLabelText(en.auth.password)).toBeInTheDocument()
+    noHelp()
+  })
+
+  it('keeps the help while the server still has no account or cannot be asked', async () => {
+    const config: Config = { setup_required: true }
+    open('/login', config)
+    await helpHeading()
+    const answer = globalThis.fetch
+    for (const next of [answer, vi.fn(async () => { throw new TypeError('offline') })]) {
+      vi.stubGlobal('fetch', next)
+      const calls = vi.mocked(next).mock.calls.length
+      fireEvent(document, new Event('visibilitychange'))
+      await waitFor(() => expect(vi.mocked(next).mock.calls.length).toBeGreaterThan(calls))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(screen.getByRole('heading', { level: 1, name: t.title })).toBeVisible()
+    }
+  })
+})
+
 // The commands name things that live elsewhere in the repository; fail here when one of them is renamed.
 describe('setup link commands', () => {
   const repo = (path: string) => readFileSync(`../${path}`, 'utf8')

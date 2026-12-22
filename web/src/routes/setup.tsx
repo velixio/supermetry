@@ -52,8 +52,9 @@ export async function setupRouteDestination(
 function SetupPage() {
   const { token = '' } = Route.useSearch()
   const { invalid, setupHelp } = Route.useRouteContext()
+  const navigate = Route.useNavigate()
 
-  if (setupHelp) return <SetupHelp />
+  if (setupHelp) return <SetupHelp onSetupDone={() => void navigate({ to: '/login', replace: true })} />
   if (invalid || !token) return <AuthScreen title={en.auth.setupHeading} description={en.auth.setupDescription}><p role="alert">{en.auth.invalidToken}</p></AuthScreen>
 
   return <SetupForm token={token} />

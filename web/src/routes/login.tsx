@@ -71,7 +71,7 @@ function LoginPage() {
   // The help replaces the form after the page has loaded, so the live region has to be there before it.
   return <>
     <span role="status" className="sr-only">{setupHelp ? routePagesAuth.setupHelp.title : null}</span>
-    {setupHelp ? <SetupHelp /> : <LoginForm
+    {setupHelp ? <SetupHelp onSetupDone={() => setSetupHelp(false)} /> : <LoginForm
       login={(credentials) => postPrivate('/api/private/auth/login', credentials)}
       next={safeAuthNext(search.next ?? '/app')}
       onSuccess={async (next) => {

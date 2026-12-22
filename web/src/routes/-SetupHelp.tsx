@@ -11,10 +11,10 @@ import { uiFlows } from '@/messages/uiFlows'
 // Until the first account exists, every start of the server prints a new <base URL>/setup?token=... line to its
 // output (SetupURL in internal/platform/auth/setup.go). The unit is deploy/supermetry.service and the Compose service
 // is "supermetry" in both deploy/docker-compose.yml and the installer's template. tail picks the newest link, the only
-// one that still works.
+// one that still works. Compose needs sudo because the installer's .env is readable by root only.
 export const setupLinkCommands = [
   { name: 'systemd', command: "sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1" },
-  { name: 'Docker Compose', command: "docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
+  { name: 'Docker Compose', command: "sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
 ]
 
 /** True when a self-hoster still has to open the setup link; an operator does that for a managed instance. */
@@ -58,9 +58,33 @@ function CommandBlock({ name, command, hint }: { name: string; command: string; 
   )
 }
 
-/** Shown instead of a sign-in or sign-up form while the server has no account. It never shows the link itself. */
-export function SetupHelp() {
+/**
+ * Shown instead of a sign-in or sign-up form while the server has no account. It never shows the link itself.
+ * Setup is usually completed in another tab, so coming back to this one asks the server again and calls onSetupDone.
+ */
+export function SetupHelp({ onSetupDone }: { onSetupDone: () => void }) {
   const t = routePagesAuth.setupHelp
+  const done = useRef(onSetupDone)
+  useEffect(() => { done.current = onSetupDone })
+
+  useEffect(() => {
+    let active = true
+    const check = () => {
+      if (document.visibilityState === 'hidden') return
+      // A failed request says nothing about accounts, so the help stays.
+      void createAuthConfigApi()().then((config) => { if (active && !needsSetupHelp(config)) done.current() }).catch(() => {})
+    }
+    window.addEventListener('focus', check)
+    window.addEventListener('pageshow', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      active = false
+      window.removeEventListener('focus', check)
+      window.removeEventListener('pageshow', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [])
+
   return (
     <AuthScreen title={t.title} description={t.intro}>
       {setupLinkCommands.map(({ name, command, compose }) => (
