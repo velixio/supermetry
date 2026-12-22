@@ -503,6 +503,7 @@ func (s *sorter) iterate() (recIter, error) {
 			return nil, err
 		}
 	}
+	s.buf = nil // everything is on disk; free the run buffer for the merge
 	m := &merger{less: s.less}
 	for _, f := range s.runs {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
