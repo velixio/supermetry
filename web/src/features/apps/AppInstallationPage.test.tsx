@@ -36,7 +36,7 @@ vi.mock('./TestReportCheck', async () => {
 })
 
 import { AppInstallationPage, appInstallSnippets } from './AppInstallationPage'
-import { otelEnvSnippet, otlpEndpoint, sdkSnippets, tracingSnippets } from './sdkSnippets'
+import { otelEnvSnippet, otlpEndpoint, sdkSnippets, sentryLogsSnippet, tracingSnippets } from './sdkSnippets'
 
 afterEach(cleanup)
 
@@ -173,6 +173,24 @@ describe('AppInstallationPage', () => {
     expect(screen.getByText(/^OpenTelemetry: set/).parentElement).toHaveTextContent(
       `OpenTelemetry: set OTEL_EXPORTER_OTLP_ENDPOINT to this URL and OTEL_EXPORTER_OTLP_HEADERS to authorization=Bearer ${dsnKey.public_key}. Sentry SDKs: set tracesSampleRate to send transactions.`,
     )
+  })
+
+  it('shows Sentry logs without the option that JavaScript 11 removed, and names the versions that need it', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
+      </QueryClientProvider>,
+    )
+    const code = screen.getByRole('group', { name: 'Sentry logs example' })
+    expect(code).toHaveTextContent('Sentry.logger.info("Order created", { plan: "pro" });')
+    expect(code).toHaveTextContent('sentry_sdk.logger.info("Order created", attributes={"plan": "pro"})')
+    expect(screen.getByText('enableLogs: true').closest('li')).toHaveTextContent('JavaScript before 10.71.0: enableLogs: true')
+    expect(screen.getByText('enable_logs=True').closest('li')).toHaveTextContent('Python before 2.68.0: enable_logs=True')
+    for (const snippet of [sentryLogsSnippet, ...sdkSnippets('https://k@h/1').map((sdk) => sdk.code), ...tracingSnippets().map((item) => item.code)]) expect(snippet).not.toMatch(/enable_?logs/i)
+  })
+
+  it('adds the tracing integration that browsers need', () => {
+    expect(tracingSnippets().find((item) => item.value === 'browser')!.code).toContain('integrations: [Sentry.browserTracingIntegration()], // browsers only')
   })
 
   it('builds the OTLP URL and environment snippet', () => {
