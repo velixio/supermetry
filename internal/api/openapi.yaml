@@ -126,7 +126,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200': { description: Reset started., content: { application/json: { schema: { $ref: '#/components/schemas/AdminPasswordReset' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -174,7 +174,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200': { description: Session created through the admin API key., content: { application/json: { schema: { $ref: '#/components/schemas/AdminImpersonation' } } } }
         '204': { description: Session created; the session and CSRF cookies are set. }
@@ -1063,7 +1063,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '204': { description: Account anonymised and authentication cookies cleared. }
         '409': { description: Transfer ownership or delete the organization first. }
@@ -1215,7 +1215,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200':
           description: Deletion accepted.
@@ -6713,7 +6713,7 @@ components:
         target_version: { type: string, pattern: '^v?[0-9]+\.[0-9]+\.[0-9]+$' }
         idempotency_key: { type: string, minLength: 8, maxLength: 128 }
         password: { type: string, format: password }
-        totp_code: { type: string, pattern: '^[0-9]{6}$' }
+        totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
     AdminUpdateJob:
       type: object
       additionalProperties: false

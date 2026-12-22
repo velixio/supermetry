@@ -127,7 +127,6 @@ export const pagesSiteSites = {
     country: 'Country',
     countryHint: 'A two-letter country code. Fill in a source, a country, or both.',
     password: 'Your password',
-    totp: 'Authentication code',
     totpHint: 'Only needed if two-factor authentication is on for your account.',
     inProgressButton: 'A deletion is in progress',
     starting: 'Starting…',

@@ -128,7 +128,7 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := h.deps.Auth.VerifySensitiveAction(h.clientContext(r), principal.UserID, request.Password, request.TOTPCode); err != nil {
 		switch {
 		case errors.Is(err, platformauth.ErrRateLimited):
-			rateLimited(w)
+			authRateLimited(w, err)
 		case errors.Is(err, platformauth.ErrTOTPRequired):
 			writeProblem(w, http.StatusBadRequest, "Verification required", "a TOTP code is required")
 		case errors.Is(err, platformauth.ErrInvalid):

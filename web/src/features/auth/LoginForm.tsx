@@ -2,8 +2,9 @@ import { type FormEvent, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { LoaderCircleIcon } from 'lucide-react'
 
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
@@ -28,17 +29,17 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
 }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [totp, setTotp] = useState('')
   const [needsTOTP, setNeedsTOTP] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const code = secondFactorCode(event.currentTarget)
     setPending(true)
     setError('')
     try {
-      const result = await login({ email, password, ...(needsTOTP ? { totp_code: totp.replace(/\s+/g, '') } : {}) })
+      const result = await login({ email, password, ...(needsTOTP ? { totp_code: code } : {}) })
       if (result.ok) onSuccess(safeAuthNext(next))
       else if ((result.problem?.type ?? result.type)?.endsWith('totp-required')) setNeedsTOTP(true)
       else setError(result.type?.endsWith('/password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))
@@ -52,7 +53,7 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
       {!needsTOTP ? <>
         <Field><FieldLabel htmlFor="email">{en.auth.email}</FieldLabel><Input id="email" name="email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <Field><div className="flex items-center justify-between gap-2"><FieldLabel htmlFor="password">{en.auth.password}</FieldLabel><Link to="/forgot" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{uiFlows.auth.forgotLink}</Link></div><Input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-      </> : <Field><FieldLabel htmlFor="totp">{en.auth.authenticationCode}</FieldLabel><Input id="totp" name="totp" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required value={totp} onChange={(event) => setTotp(event.target.value)} /><FieldDescription>{en.auth.totpDescription}</FieldDescription></Field>}
+      </> : <SecondFactorField autoFocus />}
       {error ? <FieldError>{error}</FieldError> : null}
       <Button type="submit" disabled={pending}>{pending ? <LoaderCircleIcon data-icon="inline-start" /> : null}{needsTOTP ? pending ? en.auth.verifying : en.auth.verify : pending ? en.auth.signingIn : en.auth.signIn}</Button>
     </FieldGroup></form>

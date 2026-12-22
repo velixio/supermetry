@@ -24,7 +24,7 @@ describe("account 2FA security", () => {
     fireEvent.click(screen.getByRole("button", { name: "Regenerate recovery codes" }));
     expect(screen.getByRole("dialog", { name: "Regenerate recovery codes" })).toBeVisible();
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "pw-123456789" } });
-    fireEvent.change(screen.getByLabelText("Authentication or recovery code"), { target: { value: "123456" } });
+    fireEvent.change(screen.getByLabelText("Authentication code"), { target: { value: "123 456" } });
     fireEvent.click(screen.getByRole("button", { name: "Regenerate codes" }));
 
     await waitFor(() => expect(request).toHaveBeenCalledWith("POST", "/api/private/me/totp/recovery-codes", {
@@ -40,7 +40,8 @@ describe("account 2FA security", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Disable authenticator" }));
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "pw-123456789" } });
-    fireEvent.change(screen.getByLabelText("Authentication or recovery code"), { target: { value: "recovery-code" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    fireEvent.change(screen.getByLabelText("Recovery code"), { target: { value: "recovery-code" } });
     fireEvent.click(screen.getByRole("button", { name: "Disable 2FA" }));
 
     await waitFor(() => expect(request).toHaveBeenCalledWith("DELETE", "/api/private/me/totp", {

@@ -53,6 +53,22 @@ describe('DataPurgeCard', () => {
     })
   })
 
+  it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('sends the %s and clears it afterwards', async (label, typed, sent) => {
+    post.mockResolvedValue(ok({ id: 1 }, 202))
+    renderCard()
+    fill('From', '2026-10-01')
+    fill('To', '2026-10-05')
+    fill('Your password', 'pw-123456789')
+    if (label === 'Recovery code') fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fill(label, typed)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete matching traffic' }))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post.mock.calls[0][1].body).toEqual({
+      from: '2026-10-01', to: '2026-10-05', source: '', country: '', password: 'pw-123456789', totp_code: sent,
+    })
+    await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(''))
+  })
+
   it('shows the server message when the request is refused', async () => {
     post.mockResolvedValue({ error: { detail: 'password or verification code is invalid' }, response: new Response(null, { status: 401 }) })
     renderCard()

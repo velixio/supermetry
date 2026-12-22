@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 
+import type { Page } from '@playwright/test'
+
+import { axeAvailable, axeMissing, blocking, describeViolations, runAxe } from './axe'
 import { expect, test, type Owner } from './fixtures'
 
 const createdAt = '2026-10-01T09:15:00.000Z'
@@ -115,6 +118,12 @@ function authenticatorCode(url: string, offset = 0): string {
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
 
+async function expectNoAxeViolations(page: Page) {
+  if (!axeAvailable) throw new Error(axeMissing)
+  const violations = blocking(await runAxe(page))
+  expect(violations, describeViolations(violations)).toEqual([])
+}
+
 test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {
   const headers = owner.apiHeaders
   const enrolled = await request.post('/api/private/me/totp', { headers, data: { current_password: owner.password } })
@@ -124,15 +133,38 @@ test('an account with two-factor signs in with an app code and with a recovery c
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
   try {
     // A code works once, so the sign-in uses the next one.
-    for (const code of [() => authenticatorCode(url, 1), () => recovery[0]]) {
-      const context = await browser.newContext()
+    for (const useRecovery of [false, true]) {
+      const context = await browser.newContext({ bypassCSP: true }) // axe is an inline script
       const page = await context.newPage()
       await page.goto('/login')
       await page.getByLabel('Email').fill(owner.email)
       await page.getByLabel('Password', { exact: true }).fill(owner.password)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-      await page.getByLabel('Authentication code').fill(code())
+      const app = page.getByLabel('Authentication code')
+      await expect(app).toBeFocused()
+      await expect(app).toHaveAccessibleDescription('Six-digit code from your authenticator app.')
+      await expectNoAxeViolations(page)
+      if (useRecovery) {
+        // Only spaces: an error in the page and no request.
+        await app.fill('   ')
+        await page.getByRole('button', { name: 'Verify', exact: true }).click()
+        await expect(page.getByRole('alert')).toHaveText('Enter the six-digit code from your authenticator app.')
+        await expect(app).toBeFocused()
+        await expectNoAxeViolations(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Enter')
+        const field = page.getByLabel('Recovery code')
+        await expect(field).toBeFocused()
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await expectNoAxeViolations(page)
+        await field.fill(recovery[0])
+      } else {
+        const code = authenticatorCode(url, 1)
+        await app.fill(`${code.slice(0, 3)} ${code.slice(3)}`)
+      }
+      const signIn = page.waitForRequest(sent => new URL(sent.url()).pathname === '/api/private/auth/login')
       await page.getByRole('button', { name: 'Verify', exact: true }).click()
+      expect(Object.keys((await signIn).postDataJSON()).sort()).toEqual(['email', 'password', 'totp_code'])
       await expect(page).not.toHaveURL(address => address.pathname === '/login')
       expect((await page.request.get('/api/private/me')).ok()).toBe(true)
       await context.close()

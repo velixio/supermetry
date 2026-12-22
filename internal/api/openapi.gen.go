@@ -2929,10 +2929,12 @@ type APIKeyList struct {
 
 // AdminApplyUpdateRequest defines model for AdminApplyUpdateRequest.
 type AdminApplyUpdateRequest struct {
-	IdempotencyKey string  `json:"idempotency_key"`
-	Password       string  `json:"password"`
-	TargetVersion  string  `json:"target_version"`
-	TotpCode       *string `json:"totp_code,omitempty"`
+	IdempotencyKey string `json:"idempotency_key"`
+	Password       string `json:"password"`
+	TargetVersion  string `json:"target_version"`
+
+	// TotpCode Six-digit code of the authenticator app or a recovery code.
+	TotpCode *string `json:"totp_code,omitempty"`
 }
 
 // AdminAuditEntry defines model for AdminAuditEntry.
@@ -7187,13 +7189,17 @@ type AdminListUsersParams struct {
 
 // AdminImpersonateUserJSONBody defines parameters for AdminImpersonateUser.
 type AdminImpersonateUserJSONBody struct {
-	Password string  `json:"password"`
+	Password string `json:"password"`
+
+	// TotpCode Six-digit code of the authenticator app or a recovery code.
 	TotpCode *string `json:"totp_code,omitempty"`
 }
 
 // AdminStartPasswordResetJSONBody defines parameters for AdminStartPasswordReset.
 type AdminStartPasswordResetJSONBody struct {
-	Password string  `json:"password"`
+	Password string `json:"password"`
+
+	// TotpCode Six-digit code of the authenticator app or a recovery code.
 	TotpCode *string `json:"totp_code,omitempty"`
 }
 
@@ -7216,7 +7222,9 @@ type IntegrationOAuthCallbackParams struct {
 
 // DeleteCurrentUserJSONBody defines parameters for DeleteCurrentUser.
 type DeleteCurrentUserJSONBody struct {
-	Password string  `json:"password"`
+	Password string `json:"password"`
+
+	// TotpCode Six-digit code of the authenticator app or a recovery code.
 	TotpCode *string `json:"totp_code,omitempty"`
 }
 
@@ -7234,7 +7242,9 @@ type ChangeCurrentUserPasswordJSONBody struct {
 
 // DeleteOrganizationJSONBody defines parameters for DeleteOrganization.
 type DeleteOrganizationJSONBody struct {
-	Password string  `json:"password"`
+	Password string `json:"password"`
+
+	// TotpCode Six-digit code of the authenticator app or a recovery code.
 	TotpCode *string `json:"totp_code,omitempty"`
 }
 

@@ -5929,6 +5929,7 @@ export interface components {
             idempotency_key: string;
             /** Format: password */
             password: string;
+            /** @description Six-digit code of the authenticator app or a recovery code. */
             totp_code?: string;
         };
         AdminUpdateJob: {
@@ -9041,6 +9042,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -9099,6 +9101,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -10812,6 +10815,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -11054,6 +11058,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };

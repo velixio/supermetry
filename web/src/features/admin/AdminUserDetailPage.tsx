@@ -5,10 +5,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
@@ -39,7 +39,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     reset.mutate(
-      { id: userId, password: String(data.get('password') ?? ''), totpCode: String(data.get('totp_code') ?? '') || undefined },
+      { id: userId, password: String(data.get('password') ?? ''), totpCode: secondFactorCode(event.currentTarget) || undefined },
       { onSuccess: (r) => { setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
     )
   }
@@ -103,13 +103,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
                 <FieldLabel htmlFor="reset-password">{uiFlows.admin.yourPassword}</FieldLabel>
                 <PasswordInput id="reset-password" name="password" autoComplete="current-password" required aria-invalid={Boolean(reset.error) || undefined} aria-describedby={reset.error ? 'reset-error' : undefined} />
               </Field>
-              {adminTotpEnabled ? (
-                <Field>
-                  <FieldLabel htmlFor="reset-totp">{uiFlows.admin.yourCode}</FieldLabel>
-                  <Input id="reset-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required aria-describedby="reset-totp-hint" />
-                  <FieldDescription id="reset-totp-hint">{uiFlows.admin.yourCodeHint}</FieldDescription>
-                </Field>
-              ) : null}
+              {adminTotpEnabled ? <SecondFactorField /> : null}
               {reset.error ? <FieldError id="reset-error">{reset.error instanceof Error ? reset.error.message : String(reset.error)}</FieldError> : null}
             </FieldGroup>
             <DialogFooter>

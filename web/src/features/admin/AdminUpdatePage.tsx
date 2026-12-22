@@ -3,10 +3,11 @@ import { CircleAlertIcon, ExternalLinkIcon, InfoIcon, LoaderCircleIcon, RefreshC
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMe } from '@/lib/me'
@@ -82,9 +83,8 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
   const apply = useApplyUpdate()
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
-  const [totpCode, setTotpCode] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState('')
-  const confirmed = password.length > 0 && (!totpEnabled || /^\d{6}$/.test(totpCode))
+  const confirmed = password.length > 0
 
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -93,7 +93,6 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
       return
     }
     setPassword('')
-    setTotpCode('')
     setIdempotencyKey('')
     apply.reset()
   }
@@ -105,7 +104,7 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
       target_version: targetVersion,
       idempotency_key: idempotencyKey,
       password,
-      ...(totpEnabled ? { totp_code: totpCode } : {}),
+      ...(totpEnabled ? { totp_code: secondFactorCode(event.currentTarget) } : {}),
     }, { onSuccess: () => changeOpen(false) })
   }
 
@@ -135,12 +134,7 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
               <FieldLabel htmlFor="update-password">{en.admin.currentPassword}</FieldLabel>
               <Input id="update-password" type="password" autoComplete="current-password" value={password} aria-invalid={apply.isError ? true : undefined} onChange={(event) => setPassword(event.currentTarget.value)} required />
             </Field>
-            {totpEnabled ? (
-              <Field data-invalid={totpCode.length > 0 && !/^\d{6}$/.test(totpCode) ? true : undefined}>
-                <FieldLabel htmlFor="update-totp">{en.admin.authenticationCode}</FieldLabel>
-                <Input id="update-totp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={totpCode} aria-invalid={totpCode.length > 0 && !/^\d{6}$/.test(totpCode) ? true : undefined} onChange={(event) => setTotpCode(event.currentTarget.value)} required />
-              </Field>
-            ) : null}
+            {totpEnabled ? <SecondFactorField /> : null}
             {apply.error ? <FieldError>{apply.error.message}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>
