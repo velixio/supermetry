@@ -6096,7 +6096,7 @@ type RealtimeStreamActivity struct {
 	Kind string `json:"kind"`
 	Page string `json:"page"`
 
-	// SecondsAgo Age relative to the at of the frame.
+	// SecondsAgo Age relative to the at of the frame; 0 for a visitor whose clock is ahead.
 	SecondsAgo int `json:"seconds_ago"`
 }
 
@@ -6117,12 +6117,16 @@ type RealtimeStreamDelta struct {
 	VisitorsPerMinute *[]RealtimeMinute `json:"visitors_per_minute,omitempty"`
 }
 
-// RealtimeStreamEvent New activity since the previous frame, newest first. skipped counts activity left out of items.
+// RealtimeStreamEvent Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
+// once, in `items` or in `skipped`, when it arrives. A visitor whose clock is ahead is listed at once but counted
+// in the numbers only when that time comes, as in the polling endpoint. `items` can be empty.
 type RealtimeStreamEvent struct {
-	At      time.Time                `json:"at"`
-	Items   []RealtimeStreamActivity `json:"items"`
-	SiteId  int32                    `json:"site_id"`
-	Skipped int                      `json:"skipped"`
+	At     time.Time                `json:"at"`
+	Items  []RealtimeStreamActivity `json:"items"`
+	SiteId int32                    `json:"site_id"`
+
+	// Skipped Activity recorded since the previous update that is not in items: beyond the 20 newest, or older than 30 minutes because it was delivered late.
+	Skipped int `json:"skipped"`
 
 	// V Frame version, now 1.
 	V int `json:"v"`

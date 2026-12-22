@@ -9844,7 +9844,10 @@ components:
         countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
         visitors_per_minute: { type: array, description: Minutes to add or replace; keep the latest 30., items: { $ref: '#/components/schemas/RealtimeMinute' } }
     RealtimeStreamEvent:
-      description: New activity since the previous frame, newest first. skipped counts activity left out of items.
+      description: |
+        Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
+        once, in `items` or in `skipped`, when it arrives. A visitor whose clock is ahead is listed at once but counted
+        in the numbers only when that time comes, as in the polling endpoint. `items` can be empty.
       type: object
       additionalProperties: false
       required: [v, site_id, at, items, skipped]
@@ -9853,7 +9856,7 @@ components:
         site_id: { type: integer, format: int32 }
         at: { type: string, format: date-time }
         items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/RealtimeStreamActivity' } }
-        skipped: { type: integer }
+        skipped: { type: integer, description: 'Activity recorded since the previous update that is not in items: beyond the 20 newest, or older than 30 minutes because it was delivered late.' }
     RealtimeStreamActivity:
       type: object
       additionalProperties: false
@@ -9862,7 +9865,7 @@ components:
         kind: { type: string, description: pageview or custom. }
         page: { type: string }
         country_code: { type: string }
-        seconds_ago: { type: integer, description: "Age relative to the at of the frame." }
+        seconds_ago: { type: integer, description: "Age relative to the at of the frame; 0 for a visitor whose clock is ahead." }
     RealtimeStreamHeartbeat:
       description: Sent every 15 seconds so that proxies and clients see a live connection.
       type: object

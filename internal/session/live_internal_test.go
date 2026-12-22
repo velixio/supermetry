@@ -35,6 +35,16 @@ func TestLiveSnapshotsMatchRealtimeSnapshot(t *testing.T) {
 		if window := memory.ActiveVisitorsSince(siteID, now.Add(-IdleTimeout), now); got.VisitorsLast30m != window {
 			t.Errorf("site %d: last 30m=%d, want %d", siteID, got.VisitorsLast30m, window)
 		}
+		// The stream lists activity ahead of now as soon as it arrives; the API
+		// waits for its time. Everything else must be the same.
+		var ahead []RecentActivity
+		for len(got.Recent) > 0 && got.Recent[0].Timestamp.After(now) {
+			ahead, got.Recent = append(ahead, got.Recent[0]), got.Recent[1:]
+		}
+		if siteID < 4 && (len(ahead) == 0 || got.DueAt.Before(now) || got.DueAt.After(ahead[len(ahead)-1].Timestamp)) {
+			t.Errorf("site %d: %d entries ahead, due at %v", siteID, len(ahead), got.DueAt)
+		}
+		want.RecentActivity = want.RecentActivity[:min(len(want.RecentActivity), recentActivityLimit-len(ahead))]
 		for name, pair := range map[string][2]any{
 			"pages": {got.Pages, want.Pages}, "countries": {got.Countries, want.Countries},
 			"minutes": {got.VisitorsPerMinute, want.VisitorsPerMinute}, "recent": {got.Recent, want.RecentActivity},

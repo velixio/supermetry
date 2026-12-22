@@ -90,6 +90,7 @@ type siteStream struct {
 	subs     map[*Subscriber]struct{}
 	view     *siteView
 	seq      uint64
+	dueAt    time.Time // when activity ahead of view starts to count; zero for none
 	fullAt   time.Time // when the last full snapshot was published
 	refresh  bool      // rebuild on the next tick even without activity
 	stale    bool      // do not greet subscribers with view until it is rebuilt
@@ -234,7 +235,8 @@ func (h *Hub) tick(now time.Time) {
 	}
 	for id, site := range h.sites {
 		full := site.view == nil || now.Sub(site.fullAt) >= SnapshotInterval
-		if full || site.refresh || h.opts.Source.ActivitySequence(id) != site.seq {
+		due := !site.dueAt.IsZero() && !now.Before(site.dueAt)
+		if full || due || site.refresh || h.opts.Source.ActivitySequence(id) != site.seq {
 			queries = append(queries, session.LiveQuery{SiteID: id, After: site.seq})
 			builds[id] = build{site: site, full: full}
 			site.refresh = false
@@ -270,7 +272,7 @@ func (h *Hub) publish(live session.LiveSnapshot, site *siteStream, full bool, no
 	var frames [][]byte
 	var snapshot []byte
 	if previous := site.view; previous != nil {
-		if len(live.New) > 0 && !h.opts.CountsOnly {
+		if len(live.New)+live.Missed > 0 && !h.opts.CountsOnly {
 			items := feedItems(live.New[:min(len(live.New), eventItems)], h.opts.Labels, now)
 			frames = append(frames, encodeFrame(h.frameID.Add(1), frameEvent, eventFrame{
 				Version: StreamVersion, SiteID: live.SiteID, At: view.at, Items: items, Skipped: live.Missed + len(live.New) - len(items),
@@ -286,7 +288,7 @@ func (h *Hub) publish(live session.LiveSnapshot, site *siteStream, full bool, no
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	site.view, site.seq, site.stale, site.snapshot = &view, live.Sequence, false, snapshot
+	site.view, site.seq, site.dueAt, site.stale, site.snapshot = &view, live.Sequence, live.DueAt, false, snapshot
 	if full {
 		site.fullAt = now
 	}

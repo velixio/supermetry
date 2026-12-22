@@ -8556,7 +8556,11 @@ export interface components {
             /** @description Minutes to add or replace; keep the latest 30. */
             visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
         };
-        /** @description New activity since the previous frame, newest first. skipped counts activity left out of items. */
+        /**
+         * @description Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
+         *     once, in `items` or in `skipped`, when it arrives. A visitor whose clock is ahead is listed at once but counted
+         *     in the numbers only when that time comes, as in the polling endpoint. `items` can be empty.
+         */
         RealtimeStreamEvent: {
             /** @description Frame version, now 1. */
             v: number;
@@ -8565,6 +8569,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             items: components["schemas"]["RealtimeStreamActivity"][];
+            /** @description Activity recorded since the previous update that is not in items: beyond the 20 newest, or older than 30 minutes because it was delivered late. */
             skipped: number;
         };
         RealtimeStreamActivity: {
@@ -8572,7 +8577,7 @@ export interface components {
             kind: string;
             page: string;
             country_code: string;
-            /** @description Age relative to the at of the frame. */
+            /** @description Age relative to the at of the frame; 0 for a visitor whose clock is ahead. */
             seconds_ago: number;
         };
         /** @description Sent every 15 seconds so that proxies and clients see a live connection. */

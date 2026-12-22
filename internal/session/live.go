@@ -21,11 +21,26 @@ type LiveSnapshot struct {
 	Pages             []ActiveValue
 	Countries         []ActiveCountry
 	VisitorsPerMinute []MinuteVisitors
-	// Recent and New are ordered newest first.
+	// Recent and New are ordered newest first and leave out activity older than
+	// 30 minutes. Unlike the realtime API they include activity stamped after
+	// now, which a fast visitor clock or a hit during the read produces: it is
+	// reported once, when it arrives, although the numbers count it only once
+	// its time has come.
 	Recent []RecentActivity
 	New    []RecentActivity
-	// Missed counts entries recorded since After that had already left the feed.
+	// Missed counts the activity recorded since After that New lacks: too old,
+	// beyond the size limit, or already gone from the feed.
 	Missed int
+	// DueAt is when activity stamped after now starts to count, so the caller
+	// must ask again then even if Sequence stays the same. Zero means never.
+	DueAt time.Time
+}
+
+// dueAt keeps the earliest time.
+func (s *LiveSnapshot) dueAt(at time.Time) {
+	if s.DueAt.IsZero() || at.Before(s.DueAt) {
+		s.DueAt = at
+	}
 }
 
 // LiveSource feeds the realtime stream from process memory.
@@ -38,6 +53,9 @@ type LiveSource interface {
 }
 
 var _ LiveSource = (*Memory)(nil)
+
+// anyTime is later than every activity; intake allows a few minutes ahead.
+var anyTime = time.Unix(1<<40, 0)
 
 // ActivitySequence implements LiveSource.
 func (m *Memory) ActivitySequence(siteID int32) uint64 {
@@ -74,7 +92,11 @@ func (m *Memory) LiveSnapshots(queries []LiveQuery, liveWindow time.Duration, no
 		sh.mu.Lock()
 		for _, s := range sh.sessions {
 			at, wanted := index[s.siteID]
-			if !wanted || s.lastNS < sinceNS || s.lastNS > nowNS {
+			if !wanted || s.lastNS < sinceNS {
+				continue
+			}
+			if s.lastNS > nowNS {
+				result[at].dueAt(time.Unix(0, s.lastNS))
 				continue
 			}
 			incrementID(rankings[at].pages, s.exit)
@@ -119,13 +141,12 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 		added = min(since, site.length)
 		result.Missed = since - added
 	}
-	result.Recent = site.recentLocked(site.length, windowStart, now)
-	result.New = site.recentLocked(added, windowStart, now)
+	result.Recent = site.recentLocked(site.length, windowStart, anyTime)
+	result.New = site.recentLocked(added, windowStart, anyTime)
 	site.mu.Unlock()
 	result.Recent = newestActivity(result.Recent)
-	kept := len(result.New)
 	result.New = newestActivity(result.New)
-	result.Missed += kept - len(result.New)
+	result.Missed += added - len(result.New)
 
 	windowNS, liveNS, nowNS := windowStart.UnixNano(), now.Add(-liveWindow).UnixNano(), now.UnixNano()
 	oldest := windowStart.UTC().Truncate(time.Minute).Unix()
@@ -134,6 +155,9 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 		site.mu.Lock()
 		bucket := &site.minutes[i]
 		if bucket.minute < oldest || bucket.minute > current.Unix() {
+			if bucket.minute > current.Unix() {
+				result.dueAt(time.Unix(bucket.minute, 0))
+			}
 			site.mu.Unlock()
 			continue
 		}
@@ -142,7 +166,11 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 			result.Pageviews += bucket.pageviews
 		}
 		for visitorID, span := range bucket.visitors {
-			if span.firstNS > nowNS || span.lastNS < windowNS {
+			if span.firstNS > nowNS {
+				result.dueAt(time.Unix(0, span.firstNS))
+				continue
+			}
+			if span.lastNS < windowNS {
 				continue
 			}
 			live := span.lastNS >= liveNS

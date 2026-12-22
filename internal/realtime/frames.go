@@ -133,6 +133,7 @@ func pathLabel(labels Labels, id int32) string {
 	return strconv.FormatInt(int64(id), 10)
 }
 
+// feedItems shows activity stamped after now, from a fast visitor clock, as new.
 func feedItems(entries []session.RecentActivity, labels Labels, now time.Time) []feedItem {
 	items := make([]feedItem, len(entries))
 	for i, entry := range entries {
@@ -140,7 +141,7 @@ func feedItems(entries []session.RecentActivity, labels Labels, now time.Time) [
 		if entry.Kind == 0 {
 			kind = "pageview"
 		}
-		items[i] = feedItem{Kind: kind, Page: pathLabel(labels, entry.PathID), CountryCode: entry.CountryCode, SecondsAgo: int(now.Sub(entry.Timestamp) / time.Second)}
+		items[i] = feedItem{Kind: kind, Page: pathLabel(labels, entry.PathID), CountryCode: entry.CountryCode, SecondsAgo: int(max(0, now.Sub(entry.Timestamp)) / time.Second)}
 	}
 	return items
 }
