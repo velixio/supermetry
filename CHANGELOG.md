@@ -6,6 +6,14 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Changed
+
+- On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
+
+### Fixed
+
+- Copy buttons keep the keyboard focus on servers without HTTPS.
+
 ## v0.1.37 (2026-12-14)
 
 ### Security
