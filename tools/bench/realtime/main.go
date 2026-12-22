@@ -2,6 +2,10 @@
 // streams, sends events at a steady rate and measures the time from sending an
 // event to reading it from each stream. run.sh starts a server for it.
 //
+// Each stream watches one site. A stream over many sites costs the server more
+// writes, which this test does not measure. The run fails when a budget is
+// exceeded or when a stream misses or repeats an event.
+//
 // The client runs on the same machine as the server, so its own CPU use is part
 // of the machine load; the reported CPU and memory are the server's alone.
 package main
@@ -28,6 +32,17 @@ import (
 	"time"
 )
 
+// Budgets of the realtime plan, for the default shape.
+const (
+	maxLatencyP95  = 1500 * time.Millisecond
+	maxStreamCores = 1.0
+	maxStreamMB    = 50.0
+
+	requestTimeout = 10 * time.Second
+	// drainTime is how long events of the measured time may still arrive after it.
+	drainTime = 5 * time.Second
+)
+
 // slotsPerSite is how many page paths each site cycles through. A path is
 // reused only after slotsPerSite events of its site, which at the default rate
 // is ten seconds, so a slower delivery than that would be misread.
@@ -44,7 +59,13 @@ type site struct {
 	publicID string
 	host     string
 	next     atomic.Uint64
-	sent     [slotsPerSite]atomic.Int64 // send time of the latest event per path
+	sent     [slotsPerSite]atomic.Pointer[sentEvent] // the latest event per path
+	accepted atomic.Int64                            // measured events the server accepted
+}
+
+type sentEvent struct {
+	at       time.Time
+	measured bool // sent in the measured time, so every stream must deliver it
 }
 
 type bench struct {
@@ -59,7 +80,9 @@ type bench struct {
 	mu        sync.Mutex
 	posts     []time.Duration
 	frames    []time.Duration
+	repeated  atomic.Int64
 	skipped   atomic.Int64
+	ending    atomic.Bool
 	failed    atomic.Int64
 	accepted  atomic.Int64
 	open      atomic.Int64
@@ -69,17 +92,30 @@ func main() {
 	b := &bench{}
 	state := flag.String("state", "", "state file written by check.py bootstrap")
 	flag.StringVar(&b.base, "base", "", "server base URL")
-	flag.IntVar(&b.pid, "pid", 0, "server process ID; the run ends by stopping it with SIGTERM")
+	flag.IntVar(&b.pid, "pid", 0, "server process ID; the run stops it with SIGTERM, whatever the result")
 	flag.StringVar(&b.log, "log", "", "server log written with GODEBUG=gctrace=1, for memory in use")
 	streams := flag.Int("streams", 1000, "concurrent streams, one site each")
 	siteCount := flag.Int("sites", 50, "sites")
 	rate := flag.Int("rate", 200, "events per second over all sites")
 	measure := flag.Duration("measure", 30*time.Second, "measured time with streams open")
 	flag.Parse()
-	if err := b.run(*state, *siteCount, *streams, *rate, *measure); err != nil {
+	err := b.run(*state, *siteCount, *streams, *rate, *measure)
+	if stopErr := b.stopServer(); err == nil {
+		err = stopErr
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "realtime bench:", err)
 		os.Exit(1)
 	}
+}
+
+// stopServer ends the server on every path out of the run, so run.sh never
+// waits for a server that nobody stops.
+func (b *bench) stopServer() error {
+	if b.pid <= 0 || !b.ending.CompareAndSwap(false, true) {
+		return nil
+	}
+	return syscall.Kill(b.pid, syscall.SIGTERM)
 }
 
 func (b *bench) run(state string, siteCount, streams, rate int, measure time.Duration) error {
@@ -138,6 +174,9 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	}
 	time.Sleep(3 * time.Second)
 
+	for _, site := range b.sites {
+		site.accepted.Store(0)
+	}
 	sentBefore, droppedBefore := b.metric("realtime_frames_sent_total"), b.metric("realtime_frames_dropped_total")
 	after, err := b.phase(measure)
 	if err != nil {
@@ -145,17 +184,37 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	}
 	sent, dropped := b.metric("realtime_frames_sent_total")-sentBefore, b.metric("realtime_frames_dropped_total")-droppedBefore
 	fmt.Printf("with streams: %s\n", after)
+	// Events of the last tick arrive after the measured time, so count by event,
+	// not by when a frame arrived.
+	time.Sleep(drainTime)
+	expected := 0
+	for i := range streams {
+		expected += int(b.sites[i%len(b.sites)].accepted.Load())
+	}
 	b.mu.Lock()
 	latencies := slices.Clone(b.frames)
 	b.mu.Unlock()
-	if len(latencies) == 0 {
-		return errors.New("no event reached a stream")
-	}
-	expected := after.events * int64(streams) / int64(len(b.sites))
-	fmt.Printf("event to stream latency: %s over %d deliveries (about %d expected, %d skipped)\n", percentiles(latencies), len(latencies), expected, b.skipped.Load())
+	delivered := len(latencies)
+	cores, memory := after.cores-before.cores, after.usedMB-before.usedMB
+	fmt.Printf("event to stream latency: %s\n", percentiles(latencies))
+	fmt.Printf("deliveries: %d of %d expected, %d repeated, %d counted as skipped\n", delivered, expected, b.repeated.Load(), b.skipped.Load())
 	fmt.Printf("frames: %.0f sent (%.0f/s), %.0f dropped\n", sent, sent/measure.Seconds(), dropped)
-	fmt.Printf("cost of %d streams: %.2f CPU cores, %.1f MB memory in use\n", streams, after.cores-before.cores, after.usedMB-before.usedMB)
+	fmt.Printf("cost of %d streams with one site each: %.2f CPU cores, %.1f MB memory in use\n", streams, cores, memory)
 	fmt.Printf("machine: load %s\n", loadAverage())
+
+	var failures []error
+	check := func(ok bool, format string, args ...any) {
+		if !ok {
+			failures = append(failures, fmt.Errorf(format, args...))
+		}
+	}
+	check(expected > 0 && delivered == expected, "%d deliveries, want %d", delivered, expected)
+	check(b.repeated.Load() == 0, "%d events were delivered twice", b.repeated.Load())
+	check(b.failed.Load() == 0, "%d requests failed", b.failed.Load())
+	check(dropped == 0, "%.0f frames were dropped", dropped)
+	check(quantile(latencies, 0.95) <= maxLatencyP95, "p95 latency %s is over %s", quantile(latencies, 0.95), maxLatencyP95)
+	check(cores <= maxStreamCores, "%.2f CPU cores are over %.1f", cores, maxStreamCores)
+	check(memory <= maxStreamMB, "%.1f MB are over %.0f", memory, maxStreamMB)
 
 	closeHalf()
 	want := float64((streams + 1) / 2)
@@ -163,18 +222,26 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	for b.metric("realtime_streams_open") != want && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	fmt.Printf("after closing half the clients the server reports %.0f open streams\n", b.metric("realtime_streams_open"))
+	stillOpen := b.metric("realtime_streams_open")
+	fmt.Printf("after closing half the clients the server reports %.0f open streams\n", stillOpen)
+	check(stillOpen == want, "%.0f streams open after closing half, want %.0f", stillOpen, want)
 	cancel()
 	senders.Wait()
 	if b.pid > 0 {
 		started = time.Now()
-		if err := syscall.Kill(b.pid, syscall.SIGTERM); err != nil {
-			return err
+		if err := b.stopServer(); err != nil {
+			return errors.Join(append(failures, err)...)
 		}
-		readers.Wait()
-		fmt.Printf("SIGTERM ended the remaining streams in %s\n", time.Since(started).Round(time.Millisecond))
+		ended := make(chan struct{})
+		go func() { readers.Wait(); close(ended) }()
+		select {
+		case <-ended:
+			fmt.Printf("SIGTERM ended the remaining streams in %s\n", time.Since(started).Round(time.Millisecond))
+		case <-time.After(requestTimeout):
+			check(false, "streams were still open %s after SIGTERM", requestTimeout)
+		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (b *bench) request(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
@@ -191,12 +258,14 @@ func (b *bench) request(ctx context.Context, method, path string, body []byte) (
 }
 
 func (b *bench) createSite(index int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
 	host := fmt.Sprintf("site-%d.example.test", index)
 	body, err := json.Marshal(map[string]any{"name": host, "hosts": []string{host}, "timezone": "UTC"})
 	if err != nil {
 		return err
 	}
-	request, err := b.request(context.Background(), http.MethodPost, "/api/private/sites", body)
+	request, err := b.request(ctx, http.MethodPost, "/api/private/sites", body)
 	if err != nil {
 		return err
 	}
@@ -247,16 +316,19 @@ func (b *bench) sendEvents(ctx context.Context, rate int) {
 
 func (b *bench) sendEvent(target *site, address, agent string) {
 	slot := target.next.Add(1) % slotsPerSite
-	body := fmt.Sprintf(`{"site":%q,"name":"pageview","url":"https://%s/load/%d","screen_width":1440}`, target.publicID, target.host, slot)
-	request, err := http.NewRequest(http.MethodPost, b.base+"/api/public/v1/events", strings.NewReader(body))
+	// Like the tracker, send the time of the event, which the server uses.
+	event := &sentEvent{at: time.Now(), measured: b.measuring.Load()}
+	body := fmt.Sprintf(`{"v":1,"ts":%d,"site":%q,"name":"pageview","url":"https://%s/load/%d","screen_width":1440}`, event.at.UnixMilli(), target.publicID, target.host, slot)
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+"/api/public/v1/events", strings.NewReader(body))
 	if err != nil {
 		panic(err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", agent)
 	request.Header.Set("X-Forwarded-For", address)
-	started := time.Now()
-	target.sent[slot].Store(started.UnixNano())
+	target.sent[slot].Store(event)
 	response, err := b.client.Do(request)
 	if err != nil {
 		b.failed.Add(1)
@@ -269,9 +341,10 @@ func (b *bench) sendEvent(target *site, address, agent string) {
 		return
 	}
 	b.accepted.Add(1)
-	if b.measuring.Load() {
+	if event.measured {
+		target.accepted.Add(1)
 		b.mu.Lock()
-		b.posts = append(b.posts, time.Since(started))
+		b.posts = append(b.posts, time.Since(event.at))
 		b.mu.Unlock()
 	}
 }
@@ -295,17 +368,17 @@ func (b *bench) stream(ctx context.Context, target *site, opened func()) {
 	b.open.Add(1)
 	lines := bufio.NewScanner(response.Body)
 	lines.Buffer(make([]byte, 4096), 1<<20)
-	event := ""
+	event, seen := "", make(map[*sentEvent]bool)
 	for lines.Scan() {
 		line := lines.Text()
 		if name, ok := strings.CutPrefix(line, "event: "); ok {
 			event = name
 		}
 		payload, ok := strings.CutPrefix(line, "data: ")
-		if !ok || event != "event" || !b.measuring.Load() {
+		if !ok || event != "event" {
 			continue
 		}
-		received := time.Now().UnixNano()
+		received := time.Now()
 		var frame struct {
 			Items []struct {
 				Page string `json:"page"`
@@ -322,7 +395,15 @@ func (b *bench) stream(ctx context.Context, target *site, opened func()) {
 			if err != nil || slot < 0 || slot >= slotsPerSite {
 				panic("unexpected page " + item.Page)
 			}
-			latencies = append(latencies, time.Duration(received-target.sent[slot].Load()))
+			sent := target.sent[slot].Load()
+			switch {
+			case sent == nil || !sent.measured:
+			case seen[sent]:
+				b.repeated.Add(1)
+			default:
+				seen[sent] = true
+				latencies = append(latencies, received.Sub(sent.at))
+			}
 		}
 		b.mu.Lock()
 		b.frames = append(b.frames, latencies...)
@@ -393,28 +474,41 @@ func (b *bench) phase(duration time.Duration) (result, error) {
 var gcLine = regexp.MustCompile(`->(\d+) MB, \d+ MB goal, (\d+) MB stacks`)
 
 // memoryInUse averages live heap plus stacks over the collections logged after
-// offset. Resident memory alone misleads: the runtime returns the memory of the
-// server's start-up work over several minutes.
+// offset, or takes the last one before it when a quiet phase had none, since
+// that is still the state the phase started from. Resident memory alone
+// misleads: the runtime returns the memory of the server's start-up work over
+// several minutes.
 func memoryInUse(log string, offset int64) (float64, error) {
 	raw, err := os.ReadFile(log)
 	if err != nil {
 		return 0, err
 	}
 	total, count := 0.0, 0
-	for _, match := range gcLine.FindAllSubmatch(raw[offset:], -1) {
+	matches := gcLine.FindAllSubmatch(raw[min(offset, int64(len(raw))):], -1)
+	if len(matches) == 0 {
+		earlier := gcLine.FindAllSubmatch(raw, -1)
+		matches = earlier[max(0, len(earlier)-1):]
+	}
+	for _, match := range matches {
 		heap, _ := strconv.ParseFloat(string(match[1]), 64)
 		stacks, _ := strconv.ParseFloat(string(match[2]), 64)
 		total += heap + stacks
 		count++
 	}
 	if count == 0 {
-		return 0, errors.New("no garbage collection was logged in the measured time")
+		return 0, errors.New("the server logged no garbage collection; it needs GODEBUG=gctrace=1")
 	}
 	return total / float64(count), nil
 }
 
 func (b *bench) metric(name string) float64 {
-	response, err := b.client.Get(b.base + "/metrics")
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base+"/metrics", nil)
+	if err != nil {
+		return -1
+	}
+	response, err := b.client.Do(request)
 	if err != nil {
 		return -1
 	}
@@ -436,11 +530,16 @@ func percentiles(values []time.Duration) string {
 	if len(values) == 0 {
 		return "no samples"
 	}
-	sorted := slices.Sorted(slices.Values(values))
-	at := func(p float64) time.Duration {
-		return sorted[int(p*float64(len(sorted)-1))].Round(100 * time.Microsecond)
-	}
+	at := func(p float64) time.Duration { return quantile(values, p) }
 	return fmt.Sprintf("p50 %s, p95 %s, p99 %s, max %s", at(0.5), at(0.95), at(0.99), at(1))
+}
+
+func quantile(values []time.Duration, p float64) time.Duration {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := slices.Sorted(slices.Values(values))
+	return sorted[int(p*float64(len(sorted)-1))].Round(100 * time.Microsecond)
 }
 
 // cpuSeconds reads user plus system time; the kernel counts in 1/100 s.

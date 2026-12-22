@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Live stream load test: 1,000 streams over 50 sites at 200 events/s, about a
-# minute. Run it under the heavy lock:
+# Live stream load test: 1,000 streams with one site each, spread over 50 sites,
+# at 200 events/s, about a minute. It fails when a budget is exceeded or an event
+# does not reach every stream, and always stops its server and database. Run it under the heavy lock:
 #   flock /tmp/claude-1000/supermetry-heavy.lock make bench-realtime
 # It needs the PostgreSQL server programs (initdb, pg_ctl) and psql, and runs its
 # own throwaway cluster on a free port, so it never touches a shared database.
-# REALTIME_BENCH_STREAMS, _SITES, _RATE and _MEASURE (30s) change the shape.
+# REALTIME_BENCH_STREAMS, _SITES, _RATE and _MEASURE (30s) change the shape;
+# REALTIME_BENCH_TIMEOUT (300 seconds) ends a run that hangs.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$root/tools/sentry-fixtures/live/lib.sh"
@@ -27,10 +29,16 @@ sm_start "$work/supermetry" GODEBUG=gctrace=1 SUPERMETRY_REALTIME_STREAM=true \
   SUPERMETRY_REALTIME_MAX_STREAMS="$streams" SUPERMETRY_REALTIME_STREAMS_PER_USER="$streams" \
   SUPERMETRY_TRUSTED_PROXIES=127.0.0.1/32 || exit 1
 echo "$(nproc) CPUs; server $(git -C "$root" rev-parse --short HEAD)"
-"$work/realtime-bench" -base "$base" -state "$state" -pid "$srv_pid" -log "$work/server.log" -streams "$streams" \
+timeout --foreground --kill-after=10 "${REALTIME_BENCH_TIMEOUT:-300}" "$work/realtime-bench" -base "$base" -state "$state" -pid "$srv_pid" -log "$work/server.log" -streams "$streams" \
   -sites "${REALTIME_BENCH_SITES:-50}" -rate "${REALTIME_BENCH_RATE:-200}" -measure "${REALTIME_BENCH_MEASURE:-30s}"
 rc=$?
-wait "$srv_pid"; echo "server exit status: $?"
+# The bench stops the server itself, unless it crashed or timed out (status over 1).
+[ "$rc" -le 1 ] || kill "$srv_pid" 2>/dev/null
+for _ in $(seq 150); do kill -0 "$srv_pid" 2>/dev/null || break; sleep 0.2; done
+kill -KILL "$srv_pid" 2>/dev/null
+wait "$srv_pid"; srv_rc=$?; srv_pid=""
+echo "server exit status: $srv_rc"
+[ "$srv_rc" -eq 0 ] || [ "$rc" -ne 0 ] || rc=1
 echo "server errors in log: $(grep -ciE 'level=error|panic' "$work/server.log")"
 grep -iE 'level=error|panic' "$work/server.log" | head -5
 exit $rc
