@@ -150,6 +150,22 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 | `SUPERMETRY_INGEST_RATE_SITE` | Events per second accepted for one site. Burst is twice the rate. | `5000` | `2000` |
 | `SUPERMETRY_INGEST_RATE_GLOBAL` | Events per second accepted by this process. Burst is twice the rate. If the three values are not ordered ip <= site <= global, the larger ones are clamped and a warning is logged. | `10000` | `20000` |
 
+## App Monitoring intake
+
+These limits protect the server from one app that sends too much. See
+[Limits](migrate-from-sentry.md#limits) for what an SDK sees when it reaches one.
+
+| Variable | Meaning | Default | Example |
+|---|---|---|---|
+| `SUPERMETRY_SENTRY_IP_PER_MIN` | Requests per minute from one IP address to the Sentry SDK endpoints. At most 120 at once. | `600` | `3000` |
+| `SUPERMETRY_APP_SPIKE_PER_MIN` | Errors and feedback per minute for one app project. Each DSN key also has a fixed limit of 600 errors and session updates per minute, so one key cannot use a higher value fully. | `600` | `1800` |
+| `SUPERMETRY_SPANS_PER_MIN` | Spans per minute for one app project. | `60000` | `120000` |
+| `SUPERMETRY_SENTRY_MAX_INFLIGHT` | Requests whose bodies are read at the same time. More get status 503. | `32` | `64` |
+| `SUPERMETRY_SENTRY_FILTER_LOCALHOST` | Boolean. Drop events whose page or request URL is on localhost. A project can choose its own setting. | `false` | `true` |
+| `SUPERMETRY_SENTRY_API_IP_PER_MIN` | Requests per minute from one IP address to the upload API that `sentry-cli` and the bundler plugins use. | `600` | `1200` |
+| `SUPERMETRY_SENTRY_API_TOKEN_PER_MIN` | Requests per minute with one upload token. | `300` | `600` |
+| `SUPERMETRY_SENTRY_ORG_CAP` | Stored source maps and debug files per organization. | `5GB` | `20GB` |
+
 ## Email / SMTP
 
 Leave `SUPERMETRY_SMTP_HOST` empty to configure no mail server in the environment. You can then set email up in the app under Instance admin, Email (SMTP), which stores the settings in the database (the password is encrypted) and applies them without a restart. When `SUPERMETRY_SMTP_HOST` is set, the environment wins entirely and that screen shows the values read-only. The screen also has a Send test email button.

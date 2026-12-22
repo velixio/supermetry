@@ -277,7 +277,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
   - Mobile: [iOS (Swift)](sdk/ios/README.md), [Android (Kotlin)](sdk/android/README.md), [React Native](sdk/react-native/README.md)
   - Platforms: [Ghost](sdk/ghost/README.md), [Shopify](sdk/shopify/README.md)
 - [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md): import your history and swap the script
-- [Migrate from Sentry](docs/guide/migrate-from-sentry.md), [source maps](docs/guide/source-maps.md) and [observability](docs/guide/observability.md) for App Monitoring
+- [Move from Sentry](docs/guide/migrate-from-sentry.md), [source maps](docs/guide/source-maps.md) and [observability](docs/guide/observability.md) for App Monitoring
 - [Collect errors without changing the app](docs/guide/collect-without-code.md)
 - [Instance admin API](docs/guide/instance-admin-api.md)
 - [Changelog](CHANGELOG.md) and the [full feature list](docs/features.md)

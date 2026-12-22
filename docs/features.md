@@ -51,7 +51,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | App Monitoring: symbolication | ? | ? | ? | ✅ (JavaScript source maps uploaded with unmodified `sentry-cli`, `@sentry/vite-plugin` or the `sentry` CLI; ProGuard mappings; native debug files with minidump stack walking; symbols settings page; see `docs/guide/source-maps.md`) |
 | App Monitoring: performance and traces | ? | ? | ? | ✅ (transaction list and detail, trace page with a span waterfall, span rollups) |
 | App Monitoring: logs and metrics | ? | ? | ? | ✅ (logs and metrics explorers; OTLP ingest in `internal/otlpingest`; per-project quotas) |
-| App Monitoring: alerts, silences and incidents | ? | ? | ? | ✅ (alert rules with a rule builder (triggers, filters, actions), alert silences, incident list, notification history; see `docs/guide/observability.md`) |
+| App Monitoring: alerts, silences and incidents | ? | ? | ? | ✅ (alert rules with a rule builder (triggers, filters, actions), alert silences, incident list, notification history; see `docs/guide/apps.md`) |
 | App Monitoring: cron monitors | ? | ? | ? | ✅ (monitors settings page; missed check-in detection in `internal/appmonitors`) |
 | AI insights | – | ? | ✓ | ⏸ |
 
