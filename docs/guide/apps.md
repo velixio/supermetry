@@ -7,7 +7,7 @@ DSN), with the Supermetry client kits, or over plain HTTP.
 
 ## Sentry SDKs: change the DSN
 
-Create an app project (Sites, New, App). **Settings, Installation** shows your
+Create an app project (**Add project**, **App**). **Settings, Installation** shows your
 DSN, which looks like `https://<public key>@<your host>/<project id>`, with a
 copy button and a snippet per SDK: JavaScript (browser), Node, Electron, Python,
 Go, Android and Cocoa. Every snippet sets only two options, `dsn` and `release`.
@@ -83,7 +83,7 @@ web site can also be linked to an app project, so a client that already sends
 
 ## The app events endpoint
 
-Create an app project (Sites, New, App) and copy its ingest key. The key looks
+Create an app project (**Add project**, **App**) and copy its ingest key. The key looks
 like `smk_` followed by 39 lowercase letters and digits. It is write-only and safe
 to ship inside an app. It is shown only once; if you lose it, rotate it in
 **Settings, App**. Rotating it keeps the old key valid for 7 days.
@@ -184,14 +184,14 @@ removed. Raw `install_id` and `session_id` values are never stored.
 
 ### Inbound filters
 
-Events that are noise are dropped before anything is stored. They are counted as
-`filtered` and still get a `200` reply, so SDKs do not retry. Each filter is a
+Events that are noise are dropped before anything is stored. They still get a `200`
+reply, so SDKs do not retry. They do not appear on the **Data health** page. Each filter is a
 switch under **Settings, Inbound filters** of the app project (owner or admin):
 
 | Filter | What it drops | Default |
 |---|---|---|
 | Browser extensions | Events with a stack frame from a `chrome-extension://`, `moz-extension://` or `safari-extension://` file | On |
-| Crawlers | Events sent with a crawler or bot User-Agent | On |
+| Crawlers | Events sent with a crawler or bot User-Agent. `curl` counts as one, so use `curl -A my-test` for a test | On |
 | Localhost | Events whose request URL is `localhost`, a `.localhost` name or a loopback address | The server's `SUPERMETRY_SENTRY_FILTER_LOCALHOST` (off unless set) |
 
 The localhost switch follows the server-wide setting until you change it for a
@@ -398,18 +398,32 @@ from sentry_sdk.crons import monitor
 
 sentry_sdk.init(dsn="https://<key>@<your-host>/<project>")
 
-@monitor(monitor_slug="nightly-export")
+@monitor(
+    monitor_slug="nightly-export",
+    monitor_config={
+        "schedule": {"type": "crontab", "value": "0 2 * * *"},
+        "checkin_margin": 5,
+        "max_runtime": 30,
+        "timezone": "Europe/Vienna",
+    },
+)
 def nightly_export():
     ...
 ```
 
-Add `monitor_config` (a crontab or an interval, a margin and a maximum runtime) to the decorator to set the schedule. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
 
 ## Checking delivery
 
-The **Data health** page lists every dropped event by reason: bot user agent, host
+The **Data health** page counts dropped events by reason: bot user agent, host
 not allowed, too old, clock skew, rate limited, and so on. If reports go
 missing, look there first.
+
+For Sentry SDKs it counts events that were too old, invalid, repeated or over the limit of
+the project or the DSN key. It does not count events dropped by an inbound filter, refused
+DSN keys and origins, requests over the limit per IP address, and check-ins that were not
+accepted. For those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing).
 
 ## Working on an issue
 
@@ -434,7 +448,7 @@ An archived issue escalates back to open (activity "escalated", by System) when 
 
 ### Email notifications
 
-Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. There is no weekly digest yet.
+Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone.
 
 ## Issue webhooks
 
@@ -514,7 +528,9 @@ The issue list filters by the tags each issue's events carried (release, environ
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN`, the server in `SENTRY_URL`, and the project's ID or slug in `SENTRY_PROJECT`. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+
+These commands use the names of version 3. Version 4 still accepts them and prints a warning with the new name.
 
 ```sh
 sentry-cli releases new 1.4.0
@@ -588,6 +604,7 @@ An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-
 | `app_event_attachments.csv`, `app_attachments/` | Attachments of stored events in the range (the scrubbed copies Supermetry kept, at most 30 days old): event id, index, name, content type, size, created and the path of the file inside the archive (`app_attachments/<event id>/<index>-<name>`, names reduced to letters, digits, `.`, `_` and `-`). The bytes are in the archive |
 | `metric_series.csv`, `metric_hourly.csv` | OpenTelemetry metric series (name, kind, unit, histogram bounds, attributes) and their hourly rollups in local hours: samples, sum, min, max, last, histogram count, sum and bucket counts. Raw metric points and raw spans are not exported, only the rollups; the series columns end with `bounds` (space-separated histogram bucket bounds) |
 | `logs.csv` | Log records in the range and within the project's log retention, without user hashes or span ids |
+| `app_monitors.csv`, `app_checkins.csv`, `app_commits.csv`, `app_debug_files.csv`, `app_grouping_rules.csv`, `app_ownership_rules.csv`, `app_sessions_daily.csv`, `app_active_users.csv` | Cron monitors and their check-ins, release commits, a list of the debug files, the two rule lists, and daily counts of sessions and active users |
 | `app_client_reports.csv` | Daily counts of events the SDKs report they discarded, by reason and category. No event data |
 
 The export never includes end-user identifiers or hashes, install or session hashes, IP data or the full event bodies. Rows stream out as they are read, so large ranges do not load into memory.
