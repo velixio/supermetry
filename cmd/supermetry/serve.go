@@ -645,9 +645,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		sentryHandler.WithSymbolicator(symbolicator).WithSpans(spanWriter, spanBudget).WithLogs(logWriter, obsQuota)
 		appSessions = appsessions.NewWriter(pool, appsessions.WriterConfig{}, sentryHandler.Stats())
 		sentryHandler.WithSessions(appSessions).WithProductSessions(appProduct)
-		appCheckins = appmonitors.NewWriter(appmonitors.CountRejected(appMonitorStore, func(siteID int32, at time.Time, reason dropstats.Reason) {
-			appIntake.DropRequest(registry, siteID, at, reason)
-		}), 0, sentryHandler.Stats())
+		appCheckins = newCheckInWriter(appMonitorStore, registry, appIntake, sentryHandler.Stats())
 		sentryHandler.WithCheckIns(appCheckins)
 		sentryIngest = sentryHandler
 		otlpIngest = otlpingest.NewHandler(dsnRegistry, appIntake, spanWriter, spanBudget, spans.HealthStats{}, settings.clock.Now).
@@ -1024,8 +1022,17 @@ func postgresReady(pool *pgxpool.Pool) bool {
 
 // appIntakeConfig sizes the shared App Monitoring intake. One key may use the
 // whole per-project limit, so raising that limit also helps an app with one key.
+// A project limit below the default leaves the key limit at the default.
 func appIntakeConfig(cfg config.Config, drops *dropstats.Recorder) appingest.Config {
-	return appingest.Config{DropStats: drops, KeyBudgetPerMinute: cfg.AppSpikePerMin}
+	return appingest.Config{DropStats: drops, KeyBudgetPerMinute: max(appingest.DefaultKeyBudget, cfg.AppSpikePerMin)}
+}
+
+// newCheckInWriter starts the monitor writer and counts the check-ins it refuses
+// in the drop statistics of their project.
+func newCheckInWriter(rec appmonitors.Recorder, registry sites.Registry, intake *appingest.Intake, stats appmonitors.Stats) *appmonitors.Writer {
+	return appmonitors.NewWriter(appmonitors.CountRejected(rec, func(siteID int32, at time.Time, reason dropstats.Reason) {
+		intake.DropRequest(registry, siteID, at, reason)
+	}), 0, stats)
 }
 
 func clampIngestRates(logger *slog.Logger, ipRate, siteRate, globalRate int) (int, int, int) {

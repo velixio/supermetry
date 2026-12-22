@@ -9,9 +9,13 @@ import (
 	"time"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/appmonitors"
 	"supermetry/internal/config"
+	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/sentryingest"
 	"supermetry/internal/sites"
+	"supermetry/internal/testpg"
 )
 
 const intakeTestKey = "0123456789abcdef0123456789abcdef"
@@ -42,8 +46,7 @@ func intakeConfig(t *testing.T, limit string) config.Config {
 	return cfg
 }
 
-// One key can use the whole project limit, and no more than it, whatever the
-// limit is. 800 events in two requests is the case that used to store 600.
+// One DSN key can use the whole project limit for errors, and no more than it. 800 events in two requests is the case that used to store 600.
 func TestOneDSNKeyCanUseTheProjectLimitButNotExceedIt(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	site := sites.Site{ID: 42, Kind: sites.KindApp, TZ: time.UTC, App: &sites.AppConfig{
@@ -85,23 +88,54 @@ func TestOneDSNKeyCanUseTheProjectLimitButNotExceedIt(t *testing.T) {
 	}
 }
 
-// The app-events endpoint, OTLP, session updates and website links have no
-// project limit in front of them, so the key limit alone must hold there, also
-// when the project limit is lower than the default.
-func TestKeyBudgetFollowsTheProjectLimit(t *testing.T) {
+// The key limit rises with the project limit but never falls below the default:
+// session updates share it, and a lowered project limit must not drop them.
+func TestKeyBudgetFollowsARaisedProjectLimit(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	site := sites.Site{ID: 42, Kind: sites.KindApp, TZ: time.UTC, App: &sites.AppConfig{MaxReportAgeDays: 7}}
-	for _, limit := range []int{100, intakeConfig(t, "").AppSpikePerMin, 5000} {
-		cfg := intakeConfig(t, fmt.Sprint(limit))
-		intake := appingest.NewIntake(appIntakeConfig(cfg, nil))
+	for limit, want := range map[string]int{"100": 600, "": 600, "5000": 5000} {
+		intake := appingest.NewIntake(appIntakeConfig(intakeConfig(t, limit), nil))
 		accepted := 0
-		for range limit + 50 {
+		for range want + 50 {
 			if intake.TakeBudget(site, "key", now).Reason == "" {
 				accepted++
 			}
 		}
-		if accepted != limit {
-			t.Errorf("limit %d: one key got %d", limit, accepted)
+		if accepted != want {
+			t.Errorf("limit %q: one key got %d, want %d", limit, accepted, want)
 		}
+	}
+}
+
+// A check-in the store refuses must reach the project's drop statistics.
+func TestRefusedCheckInIsCountedForItsProject(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	site := sites.Site{ID: 42, Kind: sites.KindApp, TZ: time.UTC, App: &sites.AppConfig{}}
+	drops := dropstats.New(pool, dropstats.Options{MaxSites: 10})
+	intake := appingest.NewIntake(appIntakeConfig(intakeConfig(t, ""), drops))
+	store := appmonitors.NewStore(pool, func() time.Time { return now })
+	w := newCheckInWriter(store, oneAppRegistry{site}, intake, nil)
+	w.Enqueue(appmonitors.CheckIn{SiteID: 42, Slug: "nightly", Environment: "production",
+		ID: "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0", Status: appmonitors.StatusOK, At: now})
+	w.Close()
+	if err := drops.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := drops.Read(ctx, []dropstats.SiteDay{{SiteID: 42, Today: now}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0].Today[dropstats.AppCheckInNoSchedule]; got != 1 {
+		t.Errorf("check-ins without a schedule = %d, want 1", got)
 	}
 }

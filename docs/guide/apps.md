@@ -175,7 +175,7 @@ Otherwise the reply is `202`, and says what happened to each event:
 
 Drop reasons: `too_old` (older than the project's max report age or retention,
 whichever is shorter), `invalid`, `rate_limited` (more than 600 events a minute
-for the key, or the value of `SUPERMETRY_APP_SPIKE_PER_MIN`, or the intake queue is
+for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher, or the intake queue is
 full), and `duplicate`. If the project has a
 tag allowlist, other tags are removed, the event is kept, and a warning names
 each tag. At most 1,000 distinct values per tag key are kept per day; later ones
@@ -437,9 +437,8 @@ the project or the key, or dropped by an inbound filter. It also counts:
   than 200 monitors.
 - **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
 
-The first three count requests, because a refused request is not read. Anyone who knows the
-project ID can cause them, so a high number does not always mean that your app has a
-problem. New counts appear within about 30 seconds. Only the number per project, day and
+The first three count requests, because a refused request is not read. These requests may
+not come from your app, so a high number does not always mean that it has a problem. New counts appear within about 30 seconds. Only the number per project, day and
 reason is stored, never the key or the IP address. Requests for a project ID that does not
 exist are not counted. Requests refused for their size, their format or an old protocol
 version are not counted either; for those, see

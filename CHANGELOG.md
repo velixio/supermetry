@@ -21,7 +21,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The guide [Move from Sentry](docs/guide/migrate-from-sentry.md) is rewritten: what moves, what is removed for privacy, limits, running both side by side and common error messages. It no longer says that performance, logs, cron monitors and feedback are unsupported.
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
 - Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
-- App Monitoring: `SUPERMETRY_APP_SPIKE_PER_MIN` now also sets the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600. If you set a value below 600, one key now also gets that lower limit, session updates included.
+- App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
 - App Monitoring: the issue list stays fast on projects with many events. Before, it became about twice as slow after the same database connection had served it five times.
 
 ### Fixed
