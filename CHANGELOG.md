@@ -13,6 +13,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
+- User feedback: screen readers hear the number of reports after a change of the filter.
+- Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 
 ### Fixed
 
@@ -20,6 +22,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
 - `supermetry install --image build` works. Before, it looked for the Dockerfile in the wrong folder, so the build always failed.
+- The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
+- In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
 
 ## v0.1.38 (2026-12-22)
 

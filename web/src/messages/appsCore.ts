@@ -31,13 +31,18 @@ export const appsCore = {
     },
     traces: {
       title: 'Performance and traces',
-      // "… sends them to <code>/v1/logs</code> and <code>/v1/metrics</code> under the endpoint above. With a Sentry SDK, set <code>enableLogs: true</code> in <code>Sentry.init</code> to send logs over the DSN."
+      // "… sends them to <code>/v1/logs</code> and <code>/v1/metrics</code> under the endpoint above."
       logsHelp: {
         beforeLogsPath: 'Logs and metrics use the same two variables: the OpenTelemetry SDK sends them to',
         betweenPaths: 'and',
-        beforeEnableLogs: 'under the endpoint above. With a Sentry SDK, set',
-        beforeInit: 'in',
-        afterInit: 'to send logs over the DSN.',
+        afterPaths: 'under the endpoint above.',
+      },
+      sentryLogs: {
+        intro: 'To send logs with a Sentry SDK over the DSN, call its logger:',
+        codeLabel: 'Sentry logs example',
+        older: 'Older versions also need this option where you start the SDK:',
+        javascript: 'JavaScript before 10.71.0:',
+        python: 'Python before 2.68.0:',
       },
     },
     sdk: {

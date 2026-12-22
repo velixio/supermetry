@@ -22,9 +22,11 @@ type Props = {
   /** Only people who can add sites, invite members and create keys see the checklist. */
   canManage: boolean
   isDemo?: boolean
+  /** Goals are not available in anonymous tracking mode: no goal step then, and no request for them. */
+  anonymous?: boolean
 }
 
-export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, userId, canManage, isDemo = false }: Props) {
+export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, userId, canManage, isDemo = false, anonymous = false }: Props) {
   const [dismissed, setDismissed] = useState(() => readDismissed(userId, siteId))
   const [open, setOpen] = useState(false)
   const active = canManage && !isDemo && !dismissed
@@ -33,7 +35,7 @@ export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, user
     queryFn: () => privateRequest<SiteDetails>('GET', `/api/private/sites/${siteId}`, { orgId }),
     enabled: active,
   })
-  const goals = useGoals(siteId)
+  const goals = useGoals(siteId, active && !anonymous)
   const members = useQuery({
     queryKey: ['members', orgId],
     queryFn: () => privateRequest<ListResponse<unknown>>('GET', `/api/private/orgs/${orgId}/members`, { orgId }),
@@ -53,11 +55,11 @@ export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, user
 
   // Wait for every answer so items do not tick on one by one. A failed lookup counts as not done.
   const settled = [status, members, invitations, keys].every((query) => !query.isPending)
-  if (!active || !settled || goals.isPending) return null
+  if (!active || !settled || (!anonymous && goals.isPending)) return null
 
   const items = checklistItems({
     eventReceived: status.data?.install_status !== undefined && status.data.install_status !== 'waiting',
-    goalCount: Array.isArray(goals.data) ? goals.data.length : 0,
+    goalCount: anonymous ? null : Array.isArray(goals.data) ? goals.data.length : 0,
     memberCount: members.data?.data?.length ?? 0,
     pendingInvitationCount: invitations.data?.data?.length ?? 0,
     keys: keys.data?.data ?? [],

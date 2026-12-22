@@ -136,7 +136,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
               <FieldLabel htmlFor="impersonate-password">{uiFlows.admin.yourPassword}</FieldLabel>
               <PasswordInput id="impersonate-password" name="password" autoComplete="current-password" required aria-invalid={Boolean(impersonate.error) || undefined} aria-describedby={impersonate.error ? 'impersonate-error' : undefined} />
             </Field>
-            {adminTotpEnabled ? <SecondFactorField /> : null}
+            {adminTotpEnabled ? <SecondFactorField onSwitch={() => { if (impersonate.isError) impersonate.reset() }} /> : null}
             {impersonate.error ? <FieldError id="impersonate-error">{errorText(impersonate.error)}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>

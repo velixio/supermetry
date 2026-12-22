@@ -297,3 +297,18 @@ func assertTOTPAudit(t *testing.T, env accountEnv, userID int64, want string) {
 		t.Fatalf("audit actions = %q, want %q", got, want)
 	}
 }
+
+func TestRecoveryCodeInLowerCase(t *testing.T) {
+	env := newAccountEnv(t)
+	_, _, recovery := enrollTestTOTP(t, env, "lower-case@example.test")
+	typed := strings.ToLower(recovery[0])
+	if typed == recovery[0] {
+		t.Fatalf("recovery code %q has no capital letters", recovery[0])
+	}
+	if _, err := env.a.Login(ctx, "lower-case@example.test", "pw-123456789", typed, "device"); err != nil {
+		t.Fatalf("lower case = %v", err)
+	}
+	if _, err := env.a.Login(ctx, "lower-case@example.test", "pw-123456789", recovery[0], "device"); !errors.Is(err, auth.ErrInvalid) {
+		t.Fatalf("the same code again = %v, want ErrInvalid", err)
+	}
+}

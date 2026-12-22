@@ -3,6 +3,7 @@ package platformhttp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +14,13 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
+	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
+	"supermetry/internal/platform/authz"
+	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/mail"
+	"supermetry/internal/platform/sitesvc"
+	"supermetry/internal/updatehelper"
 )
 
 type accountHTTPClock struct {
@@ -158,6 +164,84 @@ func TestSecondFactorLockoutTellsTheRemainingTime(t *testing.T) {
 	clock.Advance(time.Second)
 	if got := login("pw-123456789", recovery[0]); got.Code != http.StatusOK {
 		t.Fatalf("after the lockout: status=%d body=%s", got.Code, got.Body.String())
+	}
+}
+
+// Each action that asks for the second factor itself refuses it during the
+// lockout, tells the time that is left and changes nothing.
+func TestSecondFactorLockoutOnAdministrativeActions(t *testing.T) {
+	clock := &accountHTTPClock{now: time.Now()}
+	fixture := newAccountHTTPFixture(t, &mail.Fake{}, platformauth.WithClock(clock), platformauth.WithLoginAttemptCapacity(100))
+	ctx := context.Background()
+	pool := fixture.store.Pool
+	var orgID, targetID int64
+	if err := pool.QueryRow(ctx, `insert into orgs(name,slug) values ('Lockout','lockout') returning id`).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `insert into users(email,name,password_hash) values ('target@example.test','Target','hash') returning id`).Scan(&targetID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update users set is_admin=true where id=$1`, fixture.userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into memberships(org_id,user_id,role) values ($1,$2,'owner')`, orgID, fixture.userID); err != nil {
+		t.Fatal(err)
+	}
+	registry := sitesvc.NewRegistry(fixture.store, 0)
+	t.Cleanup(registry.Close)
+	owner := authz.Principal{UserID: fixture.userID, OrgID: orgID, Role: authz.RoleOwner}
+	sites := sitesvc.New(fixture.store, registry)
+	site, err := sites.Create(ctx, owner, sitesvc.CreateInput{Name: "Lockout", Hosts: []string{"lockout.example.test"}, Timezone: "UTC", RetentionDays: 30, RevenueCurrency: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	starter := &fakeUpdateStarter{}
+	fixture.handler = platformhttp.New(platformhttp.Deps{
+		Version: "v1.2.0", Auth: fixture.auth, Store: fixture.store, Sites: registry, Admin: admin.New(fixture.store),
+		Mutations: platformhttp.Services{Store: fixture.store, Sites: sites}, Authenticator: actorAuthenticator{"owner": owner},
+		UpdateMode: updatehelper.DeploymentBinary, UpdateStarter: starter,
+		UpdateNonce: func() (string, error) { return "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", nil },
+	})
+	enrollmentURL, recovery, err := fixture.auth.EnrollTOTP(ctx, fixture.userID, "pw-123456789", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.auth.ConfirmTOTP(ctx, fixture.userID, currentTOTPCode(t, enrollmentURL, clock.Now())); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		if _, err := fixture.auth.Login(ctx, "owner@example.test", "pw-123456789", "wrong-code", "test"); !errors.Is(err, platformauth.ErrInvalid) {
+			t.Fatalf("wrong code %d = %v, want ErrInvalid", i+1, err)
+		}
+	}
+	clock.Advance(time.Minute)
+
+	user := "/api/private/admin/users/" + itoa64(targetID)
+	for _, tt := range []struct{ name, method, path, body string }{
+		{"impersonation", http.MethodPost, user + "/impersonate", `{"password":"%s","totp_code":"%s"}`},
+		{"password reset", http.MethodPost, user + "/password-reset", `{"password":"%s","totp_code":"%s"}`},
+		{"organization deletion", http.MethodDelete, "/api/private/orgs/" + itoa64(orgID), `{"password":"%s","totp_code":"%s"}`},
+		{"purge", http.MethodPost, "/api/private/sites/" + itoa32(site.ID) + "/purge-requests", `{"from":"2026-10-01","to":"2026-10-05","source":"spam.test","password":"%s","totp_code":"%s"}`},
+		{"update", http.MethodPost, "/api/private/admin/update/apply", `{"target_version":"v1.3.0","idempotency_key":"update-2026-12-22","password":"%s","totp_code":"%s"}`},
+	} {
+		// The code is right: only the lock refuses it.
+		got := fixture.request(t, tt.method, tt.path, fmt.Sprintf(tt.body, "pw-123456789", recovery[0]), true)
+		if got.Code != http.StatusTooManyRequests || got.Header().Get("Retry-After") != "840" || !strings.Contains(got.Body.String(), `"code":"second_factor_locked"`) {
+			t.Errorf("%s: status=%d retry-after=%q body=%s, want 429 after 840 s", tt.name, got.Code, got.Header().Get("Retry-After"), got.Body.String())
+		}
+		got = fixture.request(t, tt.method, tt.path, fmt.Sprintf(tt.body, "wrong", recovery[0]), true)
+		if got.Code != http.StatusUnauthorized || got.Header().Get("Retry-After") != "" || strings.Contains(got.Body.String(), "second_factor_locked") {
+			t.Errorf("%s with a wrong password: status=%d retry-after=%q body=%s", tt.name, got.Code, got.Header().Get("Retry-After"), got.Body.String())
+		}
+	}
+	var purges, sessions int
+	var orgDeleted, resetRequired bool
+	if err := pool.QueryRow(ctx, `select (select count(*) from data_purge_requests), (select count(*) from user_sessions where user_id=$1),
+		(select deleted_at is not null from orgs where id=$2), (select password_reset_required from users where id=$1)`, targetID, orgID).Scan(&purges, &sessions, &orgDeleted, &resetRequired); err != nil {
+		t.Fatal(err)
+	}
+	if purges != 0 || sessions != 0 || orgDeleted || resetRequired || len(starter.requests) != 0 {
+		t.Fatalf("changed during the lockout: purges=%d sessions=%d org deleted=%v reset=%v updates=%d", purges, sessions, orgDeleted, resetRequired, len(starter.requests))
 	}
 }
 

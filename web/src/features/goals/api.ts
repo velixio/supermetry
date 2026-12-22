@@ -26,8 +26,9 @@ type GoalApi = {
 const goalApi = api as unknown as GoalApi
 export const goalKeys = { all: (siteId: number) => ['goals', siteId] as const }
 
-export function useGoals(siteId: number) {
+export function useGoals(siteId: number, enabled = true) {
   return useQuery<Goal[], Problem>({
+    enabled,
     queryKey: goalKeys.all(siteId),
     queryFn: async () => {
       const { data, error } = await goalApi.GET('/api/private/sites/{site_id}/goals', {

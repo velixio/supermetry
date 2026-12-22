@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // The project's user feedback page. The rows share their texts with the issue page (appsMoreIssues.feedback).
 export const appsFeedback = {
@@ -10,6 +10,11 @@ export const appsFeedback = {
     all: 'All feedback',
     linked: 'With an issue',
     unlinked: 'Without an issue',
+  },
+  // Read to screen readers after a change of the filter; {filter} is one of the texts above.
+  result: {
+    count: fmt('{filter}: {count, plural, one {# report} other {# reports}}', (filter: string, count: number) => ({ filter, count })),
+    newest: fmt('{filter}: the newest {count} reports', (filter: string, count: number) => ({ filter, count })),
   },
   item: {
     issue: 'Issue:',

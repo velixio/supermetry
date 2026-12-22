@@ -91,7 +91,7 @@ export function DeleteOrgDialog({
                   <FieldLabel htmlFor="delete-organization-password">{pagesReportLifecycle.deleteOrg.password}</FieldLabel>
                   <Input id="delete-organization-password" name="password" type="password" autoComplete="current-password" required />
                 </Field>
-                {totpEnabled ? <SecondFactorField /> : null}
+                {totpEnabled ? <SecondFactorField onSwitch={() => { if (mutation.isError) mutation.reset() }} /> : null}
                 {mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}
               </FieldGroup>
               <DialogFooter>

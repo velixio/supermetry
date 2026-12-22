@@ -99,7 +99,7 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
             <Input id="purge-password" name="password" type="password" autoComplete="current-password" required aria-invalid={Boolean(error) || undefined} />
             <FieldError>{error}</FieldError>
           </Field>
-          <SecondFactorField required={false} note={t.totpHint} />
+          <SecondFactorField required={false} note={t.totpHint} onSwitch={() => setError('')} />
         </FieldGroup>
         <Button type="submit" variant="destructive" className="self-start" disabled={mutation.isPending || busy}>
           {busy ? t.inProgressButton : mutation.isPending ? t.starting : t.submit}

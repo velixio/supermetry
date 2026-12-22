@@ -72,7 +72,7 @@ export function ReauthDialog({ open, onSubmit, onCancel, requireTotp = false }: 
               aria-describedby={error ? 'reauth-error' : undefined}
             />
           </div>
-          {showCode ? <SecondFactorField autoFocus={!requireTotp} /> : null}
+          {showCode ? <SecondFactorField autoFocus={!requireTotp} onSwitch={() => setError('')} /> : null}
           {error ? <p id="reauth-error" role="alert" className="text-sm text-destructive">{error}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>{t.cancel}</Button>

@@ -142,7 +142,7 @@ test('an account with two-factor signs in with an app code and with a recovery c
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       const app = page.getByLabel('Authentication code')
       await expect(app).toBeFocused()
-      await expect(app).toHaveAccessibleDescription('Six-digit code from your authenticator app.')
+      await expect(app).toHaveAccessibleDescription('Six-digit code from your authenticator app. Each code works once.')
       await expectNoAxeViolations(page)
       if (useRecovery) {
         // Only spaces: an error in the page and no request.

@@ -40,6 +40,17 @@ describe('DeleteOrgDialog', () => {
     await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith(4, { password: 'secret', totp_code: 'Ab3_recovery-code' }))
   })
 
+  it('drops the error after a change to a recovery code', async () => {
+    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites totpEnabled remove={vi.fn().mockRejectedValue(new Error('code is invalid'))} navigate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete organization' }))
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } })
+    fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('code is invalid')
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('explains immediate deletion and navigates home', async () => {
     const remove = vi.fn().mockResolvedValue({ scheduled: false, purge_at: null })
     const navigate = vi.fn()

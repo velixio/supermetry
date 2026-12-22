@@ -129,6 +129,17 @@ describe('AdminUpdatePage', () => {
     })
   })
 
+  it('drops the error after a change to a recovery code', () => {
+    available()
+    const reset = vi.fn()
+    useApplyUpdate.mockReturnValue({ mutate, isPending: false, isError: true, error: new Error('code is invalid'), reset })
+    render(<AdminUpdatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 1.3.0' }))
+    reset.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
   it('does not request a TOTP code when two-factor authentication is off', async () => {
     available()
     useMe.mockReturnValue({ data: { user: { totp_enabled: false } } })
