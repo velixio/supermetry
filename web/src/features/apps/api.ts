@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 
-import { appQuery, type AppSearch } from './search'
+import { appQuery, type AppSearch, type FeedbackFilter } from './search'
 
 export type AppOverviewData = components['schemas']['AppOverview']
 export type AppIssueRow = components['schemas']['AppIssueRow']
@@ -205,14 +205,28 @@ export function useIssueActivity(siteId: number, issueId: number) {
 
 export const FEEDBACK_PAGE = 20
 
-/** User reports linked to the issue, newest first; the reporter's email is never returned. */
+type FeedbackPage = { feedback: AppFeedback[] }
+
+/** Pages of user reports, newest first. The next page continues after the last report, by its time and ID. */
+function feedbackPages(path: string, filter: Record<string, string> = {}) {
+  return {
+    initialPageParam: undefined as AppFeedback | undefined,
+    queryFn: ({ pageParam: last }: { pageParam: AppFeedback | undefined }) => {
+      const query = new URLSearchParams({ ...filter, limit: String(FEEDBACK_PAGE), ...(last ? { before: last.at, before_id: String(last.id) } : {}) })
+      return privateRequest<FeedbackPage>('GET', `${path}?${query}`)
+    },
+    getNextPageParam: (page: FeedbackPage) => (page.feedback.length === FEEDBACK_PAGE ? page.feedback[FEEDBACK_PAGE - 1] : undefined),
+  }
+}
+
+/** User reports linked to the issue; the reporter's email is never returned. */
 export function useIssueFeedback(siteId: number, issueId: number) {
-  return useInfiniteQuery({
-    queryKey: ['app-issue-feedback', siteId, issueId],
-    initialPageParam: '',
-    queryFn: ({ pageParam }) => privateRequest<{ feedback: AppFeedback[] }>('GET', `${base(siteId)}/issues/${issueId}/feedback?limit=${FEEDBACK_PAGE}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`),
-    getNextPageParam: (last) => (last.feedback?.length === FEEDBACK_PAGE ? last.feedback[last.feedback.length - 1].at : undefined),
-  })
+  return useInfiniteQuery({ queryKey: ['app-issue-feedback', siteId, issueId], ...feedbackPages(`${base(siteId)}/issues/${issueId}/feedback`) })
+}
+
+/** All user reports of the project, or only those with or without an issue. */
+export function useProjectFeedback(siteId: number, filter: FeedbackFilter) {
+  return useInfiniteQuery({ queryKey: ['app-feedback', siteId, filter], ...feedbackPages(`${base(siteId)}/feedback`, filter === 'all' ? {} : { linked: String(filter === 'linked') }) })
 }
 
 export function useMergedIssues(siteId: number, issueId: number) {

@@ -1,0 +1,94 @@
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
+
+import { ErrorState } from '@/components/ErrorState'
+import { PageContainer } from '@/components/PageContainer'
+import { PageHeader } from '@/components/PageHeader'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { appsFeedback as t } from '@/messages/appsFeedback'
+import { appsMoreIssues } from '@/messages/appsMoreIssues'
+
+import { useProjectFeedback } from './api'
+import { FeedbackList } from './FeedbackList'
+import { FEEDBACK_FILTERS, type FeedbackFilter } from './search'
+import { feedbackSnippets } from './sdkSnippets'
+
+/** All user feedback of a project, newest first, also the reports that belong to no issue. */
+export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: {
+  org: string; site: string; siteId: number; timezone: string; filter: FeedbackFilter; onFilter: (next: FeedbackFilter) => void
+}) {
+  const feedback = useProjectFeedback(siteId, filter)
+  const rows = feedback.data?.pages.flatMap((page) => page.feedback) ?? []
+  const list = useRef<HTMLUListElement>(null)
+  // Index of the first row of a page being loaded: it takes the focus, as the button may be gone by then.
+  const firstNew = useRef<number | null>(null)
+  useEffect(() => {
+    if (firstNew.current === null || rows.length <= firstNew.current) return
+    ;(list.current?.children[firstNew.current] as HTMLElement | undefined)?.focus()
+    firstNew.current = null
+  }, [rows.length])
+  const loadOlder = () => {
+    if (feedback.isFetchingNextPage) return
+    firstNew.current = rows.length
+    void feedback.fetchNextPage()
+  }
+  return (
+    <PageContainer width="narrow">
+      <PageHeader
+        title={t.title}
+        description={t.description}
+        actions={(
+          <Select value={filter} onValueChange={(value) => { firstNew.current = null; onFilter(value as FeedbackFilter) }}>
+            <SelectTrigger aria-label={t.filter.label}><SelectValue /></SelectTrigger>
+            <SelectContent>{FEEDBACK_FILTERS.map((value) => <SelectItem key={value} value={value}>{t.filter[value]}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      />
+      {feedback.isPending ? <p role="status" className="text-sm text-muted-foreground">{appsMoreIssues.feedback.loading}</p> : null}
+      {feedback.isError && !feedback.data ? <ErrorState level="page" detail={t.loadFailed} onRetry={() => void feedback.refetch()} /> : null}
+      {feedback.data && rows.length === 0 ? (
+        filter === 'all' ? <FeedbackSetup org={org} site={site} /> : (
+          <div className="flex flex-col items-start gap-3 rounded-lg bg-card p-4">
+            <p role="status" className="text-sm text-muted-foreground">{t.filteredEmpty[filter]}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => onFilter('all')}>{t.filteredEmpty.showAll}</Button>
+          </div>
+        )
+      ) : null}
+      {rows.length > 0 ? <p className="text-sm text-muted-foreground">{t.privacy}</p> : null}
+      {rows.length > 0 ? <FeedbackList ref={list} rows={rows} timezone={timezone} project={{ org, site }} /> : null}
+      {feedback.isError && feedback.data ? <p role="alert" className="text-sm text-destructive">{t.loadFailed}</p> : null}
+      {feedback.hasNextPage ? (
+        <div><Button type="button" size="sm" variant="outline" aria-disabled={feedback.isFetchingNextPage} onClick={loadOlder}>{feedback.isFetchingNextPage ? appsMoreIssues.feedback.loading : appsMoreIssues.feedback.loadOlder}</Button></div>
+      ) : null}
+    </PageContainer>
+  )
+}
+
+/** Shown while a project has no feedback at all: how to send some. */
+function FeedbackSetup({ org, site }: { org: string; site: string }) {
+  const m = t.empty
+  const steps = [
+    { key: 'widget', title: m.widgetTitle, text: m.widget, code: feedbackSnippets.widget },
+    { key: 'own', title: m.ownTitle, text: m.own, code: feedbackSnippets.own },
+  ]
+  return (
+    <section aria-labelledby="feedback-empty-title" className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4">
+      <div className="flex flex-col gap-1">
+        <h2 id="feedback-empty-title" className="text-sm font-medium">{m.title}</h2>
+        <p className="text-sm text-muted-foreground">
+          {m.intro}{' '}
+          <Link className="font-medium text-foreground underline underline-offset-2" to="/app/$org/$site/settings/installation" params={{ org, site }}>{m.setUp}</Link>
+        </p>
+      </div>
+      {steps.map((step) => (
+        <div key={step.key} className="flex min-w-0 flex-col gap-2">
+          <h3 id={`feedback-${step.key}`} className="text-sm font-medium">{step.title}</h3>
+          <p className="text-sm text-muted-foreground">{step.text}</p>
+          <pre role="group" aria-label={`${step.title}: ${m.codeLabel}`} dir="ltr" tabIndex={0} className="overflow-auto rounded-lg bg-muted p-3 text-xs"><code>{step.code}</code></pre>
+        </div>
+      ))}
+      <p className="text-sm text-muted-foreground">{m.dialogBefore} <code>{feedbackSnippets.unsupportedDialog}</code>{m.dialogAfter}</p>
+    </section>
+  )
+}

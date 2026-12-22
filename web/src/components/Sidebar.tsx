@@ -10,6 +10,7 @@ import {
   ChevronsUpDownIcon,
   CircleGaugeIcon,
   CodeXmlIcon,
+  MessageSquareTextIcon,
   MonitorSmartphoneIcon,
   TagIcon,
   FilterIcon,
@@ -93,6 +94,7 @@ const coreNavigation = [
   { get label() { return en.navigation.realtime }, suffix: '/realtime', icon: ActivityIcon, scope: 'site' },
   { get label() { return en.navigation.usersAndSessions }, suffix: '/users', icon: UsersRoundIcon, scope: 'site' },
   { get label() { return en.navigation.issues }, suffix: '/issues', icon: BugIcon, scope: 'site' },
+  { get label() { return en.navigation.feedback }, suffix: '/feedback', icon: MessageSquareTextIcon, scope: 'site' },
   { get label() { return en.navigation.compatibility }, suffix: '/compatibility', icon: MonitorSmartphoneIcon, scope: 'site' },
   { get label() { return en.navigation.releases }, suffix: '/releases', icon: TagIcon, scope: 'site' },
   { get label() { return en.navigation.performance }, suffix: '/performance', icon: TimerIcon, scope: 'site' },
@@ -119,16 +121,16 @@ const managementNavigation = [
 export const PIXEL_NAV_SUFFIXES: readonly string[] = ['', '/sites', '/health', '/github-stars']
 
 /** Pages that exist only for app projects. */
-const APP_ONLY_SUFFIXES: readonly string[] = ['/issues', '/compatibility', '/releases', '/performance', '/users', '/obs/logs', '/obs/metrics']
+const APP_ONLY_SUFFIXES: readonly string[] = ['/issues', '/feedback', '/compatibility', '/releases', '/performance', '/users', '/obs/logs', '/obs/metrics']
 
-export const APP_NAV_SUFFIXES: readonly string[] = ['', '/events', '/users', '/issues', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/journeys', '/retention', '/funnels', '/sites', '/links', '/health', '/github-stars', '/settings']
+export const APP_NAV_SUFFIXES: readonly string[] = ['', '/events', '/users', '/issues', '/feedback', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/journeys', '/retention', '/funnels', '/sites', '/links', '/health', '/github-stars', '/settings']
 
 export type NavigationItem =
   | (typeof coreNavigation)[number]
   | (typeof managementNavigation)[number]
 
 const navigationSections = [
-  { key: 'analyze', get label() { return en.a11y2.sidebarSections.analyze }, suffixes: ['', '/issues', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/users', '/events', '/sessions', '/realtime'] },
+  { key: 'analyze', get label() { return en.a11y2.sidebarSections.analyze }, suffixes: ['', '/issues', '/feedback', '/compatibility', '/releases', '/performance', '/obs/logs', '/obs/metrics', '/users', '/events', '/sessions', '/realtime'] },
   { key: 'behaviour', get label() { return en.a11y2.sidebarSections.behaviour }, suffixes: ['/journeys', '/retention', '/profiles', '/cohorts', '/heatmaps', '/vitals'] },
   { key: 'conversion', get label() { return en.a11y2.sidebarSections.conversion }, suffixes: ['/funnels', '/goals', '/revenue'] },
   { key: 'manage', get label() { return en.a11y2.sidebarSections.manage }, suffixes: ['/sites', '/links', '/health', '/github-stars'] },
@@ -313,6 +315,8 @@ function navigationLink(
       )
     case '/issues':
       return <Link to="/app/$org/$site/issues" params={{ org, site }} {...props}>{content}</Link>
+    case '/feedback':
+      return <Link to="/app/$org/$site/feedback" params={{ org, site }} {...props}>{content}</Link>
     case '/compatibility':
       return <Link to="/app/$org/$site/compatibility" params={{ org, site }} {...props}>{content}</Link>
     case '/releases':

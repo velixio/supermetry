@@ -71,6 +71,23 @@ sentry_sdk.init(
   ]
 }
 
+/** Sending user feedback with the Sentry JavaScript SDK (checked against 11.29: `feedbackIntegration` loads nothing from elsewhere). */
+export const feedbackSnippets = {
+  widget: `Sentry.init({
+  // dsn and release as before
+  integrations: [
+    // names and email addresses are not stored
+    Sentry.feedbackIntegration({ showName: false, showEmail: false }),
+  ],
+});`,
+  own: `const eventId = Sentry.captureException(error); // optional
+Sentry.captureFeedback({
+  message: "The export button does nothing",
+  associatedEventId: eventId,
+});`,
+  unsupportedDialog: 'showReportDialog', // loads its form from the server, which Supermetry does not serve
+} as const
+
 /** The OTLP/HTTP traces endpoint of a project: exporters append `/v1/traces` themselves. */
 export function otlpEndpoint(origin: string, siteId: number): string {
   return `${origin}/api/${siteId}/otlp`

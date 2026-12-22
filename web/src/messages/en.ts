@@ -76,6 +76,7 @@ export const en = {
     funnels: 'Funnels',
     realtime: 'Realtime',
     issues: 'Issues',
+    feedback: 'User feedback',
     compatibility: 'Compatibility',
     releases: 'Releases',
     performance: 'Performance',

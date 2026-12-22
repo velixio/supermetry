@@ -46,6 +46,7 @@ import { Route as AppOrgSiteIndexRouteImport } from './routes/app.$org.$site.ind
 import { Route as AppOrgSiteCohortsRouteImport } from './routes/app.$org.$site.cohorts'
 import { Route as AppOrgSiteCompatibilityRouteImport } from './routes/app.$org.$site.compatibility'
 import { Route as AppOrgSiteEventsRouteImport } from './routes/app.$org.$site.events'
+import { Route as AppOrgSiteFeedbackRouteImport } from './routes/app.$org.$site.feedback'
 import { Route as AppOrgSiteGoalsRouteImport } from './routes/app.$org.$site.goals'
 import { Route as AppOrgSiteHeatmapsRouteImport } from './routes/app.$org.$site.heatmaps'
 import { Route as AppOrgSiteJourneysRouteImport } from './routes/app.$org.$site.journeys'
@@ -294,6 +295,11 @@ const AppOrgSiteCompatibilityRoute = AppOrgSiteCompatibilityRouteImport.update({
 const AppOrgSiteEventsRoute = AppOrgSiteEventsRouteImport.update({
   id: '/$site/events',
   path: '/$site/events',
+  getParentRoute: () => AppOrgRoute,
+} as any)
+const AppOrgSiteFeedbackRoute = AppOrgSiteFeedbackRouteImport.update({
+  id: '/$site/feedback',
+  path: '/$site/feedback',
   getParentRoute: () => AppOrgRoute,
 } as any)
 const AppOrgSiteGoalsRoute = AppOrgSiteGoalsRouteImport.update({
@@ -677,6 +683,7 @@ export interface FileRoutesByFullPath {
   '/app/$org/$site/cohorts': typeof AppOrgSiteCohortsRoute
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
+  '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
@@ -776,6 +783,7 @@ export interface FileRoutesByTo {
   '/app/$org/$site/cohorts': typeof AppOrgSiteCohortsRoute
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
+  '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
@@ -879,6 +887,7 @@ export interface FileRoutesById {
   '/app/$org/$site/cohorts': typeof AppOrgSiteCohortsRoute
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
+  '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
@@ -984,6 +993,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/cohorts'
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
+    | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/journeys'
@@ -1083,6 +1093,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/cohorts'
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
+    | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/journeys'
@@ -1185,6 +1196,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/cohorts'
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
+    | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/journeys'
@@ -1524,6 +1536,13 @@ declare module '@tanstack/react-router' {
       path: '/$site/events'
       fullPath: '/app/$org/$site/events'
       preLoaderRoute: typeof AppOrgSiteEventsRouteImport
+      parentRoute: typeof AppOrgRoute
+    }
+    '/app/$org/$site/feedback': {
+      id: '/app/$org/$site/feedback'
+      path: '/$site/feedback'
+      fullPath: '/app/$org/$site/feedback'
+      preLoaderRoute: typeof AppOrgSiteFeedbackRouteImport
       parentRoute: typeof AppOrgRoute
     }
     '/app/$org/$site/goals': {
@@ -2072,6 +2091,7 @@ interface AppOrgRouteChildren {
   AppOrgSiteCohortsRoute: typeof AppOrgSiteCohortsRoute
   AppOrgSiteCompatibilityRoute: typeof AppOrgSiteCompatibilityRoute
   AppOrgSiteEventsRoute: typeof AppOrgSiteEventsRoute
+  AppOrgSiteFeedbackRoute: typeof AppOrgSiteFeedbackRoute
   AppOrgSiteGoalsRoute: typeof AppOrgSiteGoalsRoute
   AppOrgSiteHeatmapsRoute: typeof AppOrgSiteHeatmapsRoute
   AppOrgSiteJourneysRoute: typeof AppOrgSiteJourneysRoute
@@ -2116,6 +2136,7 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgSiteCohortsRoute: AppOrgSiteCohortsRoute,
   AppOrgSiteCompatibilityRoute: AppOrgSiteCompatibilityRoute,
   AppOrgSiteEventsRoute: AppOrgSiteEventsRoute,
+  AppOrgSiteFeedbackRoute: AppOrgSiteFeedbackRoute,
   AppOrgSiteGoalsRoute: AppOrgSiteGoalsRoute,
   AppOrgSiteHeatmapsRoute: AppOrgSiteHeatmapsRoute,
   AppOrgSiteJourneysRoute: AppOrgSiteJourneysRoute,

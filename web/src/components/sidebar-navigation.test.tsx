@@ -59,8 +59,8 @@ describe('primary sidebar navigation', () => {
     }
   })
 
-  it('offers Issues, Compatibility and Releases to app projects only', () => {
-    const pages = ['/issues', '/compatibility', '/releases', '/users']
+  it('offers Issues, User feedback, Compatibility and Releases to app projects only', () => {
+    const pages = ['/issues', '/feedback', '/compatibility', '/releases', '/users']
     expect(visibleNavigation('owner', true, undefined, { id: 1, name: 'D', kind: 'app' } as Site).map((item) => item.suffix)).toEqual(expect.arrayContaining(pages))
     for (const kind of ['web', 'pixel'] as const) {
       const suffixes = visibleNavigation('owner', true, undefined, { id: 1, name: 'D', kind } as Site).map((item) => item.suffix)
