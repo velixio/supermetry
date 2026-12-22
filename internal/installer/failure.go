@@ -23,8 +23,9 @@ type startAttempt struct {
 func (a startAttempt) explain(out io.Writer, listen, logCommand string) {
 	fmt.Fprintf(out, `
 Supermetry %s is not ready. It may still be migrating the database, which can take minutes on a large one. Do not stop it before you have checked:
-  curl %s/readyz     (it answers when the migration is finished; until then the connection is refused)
+  curl %s/readyz
   %s
+The first command answers when the migration is finished; until then the connection is refused.
 If the log shows an error instead, fix the cause and run the installer again.
 `, a.version, localBaseURL(listen), logCommand)
 	if a.settingsBackup != "" {

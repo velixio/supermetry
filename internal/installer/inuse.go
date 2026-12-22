@@ -123,9 +123,9 @@ func (u usage) explainLeftovers(b *strings.Builder, dir string) {
 	if slices.Contains(u.volumes, database) {
 		fmt.Fprintf(b, `
 
-If only %[1]s is lost, the data is still there. Set a new password in the database, then put the same one in the settings file:
+If only %[1]s is lost, the data is still there. Set a new password in the database, then put the same one in the settings file. Wait a few seconds after the first command:
   sudo docker run --rm --detach --name supermetry-password --volume %[2]s:/var/lib/postgresql postgres:%[3]d-alpine
-  sudo docker exec --interactive --tty supermetry-password psql -U supermetry -d supermetry -c '\password supermetry'   (after a few seconds)
+  sudo docker exec --interactive --tty supermetry-password psql -U supermetry -d supermetry -c '\password supermetry'
   sudo docker stop supermetry-password`, keyPostgresPassword, database, bundledPostgresMajor)
 	}
 	var commands []string

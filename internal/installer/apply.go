@@ -303,8 +303,8 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	printFinish(p.out, opts.BaseURL, adminExists, command+" logs --no-log-prefix supermetry")
 	// "up" waits for PostgreSQL and reads changed settings; "restart" without a
 	// service name would stop PostgreSQL under the application.
-	fmt.Fprintln(p.out, "Manage the service:")
-	fmt.Fprintf(p.out, "  %s up -d                 (start, or apply a changed .env)\n", command)
+	fmt.Fprintln(p.out, "Manage the service (the first command starts it or applies a changed .env):")
+	fmt.Fprintf(p.out, "  %s up -d\n", command)
 	fmt.Fprintf(p.out, "  %s stop\n", command)
 	fmt.Fprintf(p.out, "  %s restart supermetry\n", command)
 	return nil

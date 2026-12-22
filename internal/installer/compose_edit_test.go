@@ -176,7 +176,7 @@ func TestDockerManageCommandsKeepPostgresRunning(t *testing.T) {
 	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"setup?token=", dir + " up -d ", dir + " stop\n", dir + " restart supermetry\n"} {
+	for _, want := range []string{"setup?token=", dir + " up -d\n", dir + " stop\n", dir + " restart supermetry\n"} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("output missing %q:\n%s", want, output.String())
 		}
