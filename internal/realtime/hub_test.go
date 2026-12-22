@@ -105,7 +105,7 @@ func inBubble(t *testing.T, opts HubOptions, test func(*fixture)) {
 
 func (f *fixture) subscribe(owner string, sites ...int32) *Subscriber {
 	f.t.Helper()
-	sub, err := f.hub.Subscribe(owner, sites)
+	sub, err := f.hub.Subscribe(owner, 0, sites)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -324,11 +324,11 @@ func TestSubscriberLimitsAndCleanup(t *testing.T) {
 	inBubble(t, HubOptions{MaxStreams: 3, MaxStreamsPerOwner: 2}, func(f *fixture) {
 		first := f.subscribe("a", 1, 2)
 		f.subscribe("a", 1)
-		if _, err := f.hub.Subscribe("a", []int32{1}); !errors.Is(err, ErrOwnerLimit) {
+		if _, err := f.hub.Subscribe("a", 0, []int32{1}); !errors.Is(err, ErrOwnerLimit) {
 			t.Fatalf("third stream of one user: %v", err)
 		}
 		f.subscribe("b", 1)
-		if _, err := f.hub.Subscribe("c", []int32{1}); !errors.Is(err, ErrInstanceLimit) {
+		if _, err := f.hub.Subscribe("c", 0, []int32{1}); !errors.Is(err, ErrInstanceLimit) {
 			t.Fatalf("fourth stream: %v", err)
 		}
 		if health.RealtimeStreamsOpen.Load() != 3 {
@@ -348,6 +348,36 @@ func TestSubscriberLimitsAndCleanup(t *testing.T) {
 		}
 		f.subscribe("a", 1).Close()
 	})
+}
+
+func TestOneOrganizationGetsAtMostHalfTheStreams(t *testing.T) {
+	for _, test := range []struct{ limit, share int }{{1, 1}, {5, 3}, {6, 3}} {
+		inBubble(t, HubOptions{MaxStreams: test.limit}, func(f *fixture) {
+			var open []*Subscriber
+			for i := range test.share {
+				sub, err := f.hub.Subscribe(fmt.Sprint(i), 1, []int32{1})
+				if err != nil {
+					f.t.Fatalf("limit %d, stream %d: %v", test.limit, i+1, err)
+				}
+				open = append(open, sub)
+			}
+			if test.limit == test.share {
+				return
+			}
+			if _, err := f.hub.Subscribe("new", 1, []int32{1}); !errors.Is(err, ErrOrgLimit) {
+				f.t.Fatalf("limit %d, stream %d of one organization: %v", test.limit, test.share+1, err)
+			}
+			other, err := f.hub.Subscribe("other", 2, []int32{2})
+			if err != nil {
+				f.t.Fatalf("other organization: %v", err)
+			}
+			other.Close()
+			open[0].Close()
+			if _, err := f.hub.Subscribe("new", 1, []int32{1}); err != nil {
+				f.t.Fatalf("after closing one: %v", err)
+			}
+		})
+	}
 }
 
 func TestNextReturnsWhenClientDisconnects(t *testing.T) {
@@ -385,7 +415,7 @@ func TestCloseEndsStreamsAndGoroutines(t *testing.T) {
 				t.Fatalf("err=%v", err)
 			}
 		}
-		if _, err := f.hub.Subscribe("a", []int32{1}); !errors.Is(err, ErrClosed) {
+		if _, err := f.hub.Subscribe("a", 0, []int32{1}); !errors.Is(err, ErrClosed) {
 			t.Fatalf("subscribe after close: %v", err)
 		}
 	})

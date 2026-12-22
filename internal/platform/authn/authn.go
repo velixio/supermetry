@@ -83,7 +83,7 @@ func (a *Authenticator) authenticateSession(r *http.Request) (api.Principal, boo
 		SiteIDs: cloneSites(membership.SiteIDs), Capabilities: cloneStrings(membership.Capabilities), BillingAdmin: membership.BillingAdmin,
 	}
 	result := apiPrincipal(principal, authz.APIScopes(principal))
-	result.UserID = session.UserID
+	result.UserID, result.ImpersonatedBy = session.UserID, session.ImpersonatedBy
 	return result, true
 }
 

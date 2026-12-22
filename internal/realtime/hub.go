@@ -41,6 +41,8 @@ var (
 	ErrClosed = errors.New("realtime: stream closed")
 	// ErrOwnerLimit reports that the user already has the maximum number of streams.
 	ErrOwnerLimit = errors.New("realtime: too many streams for this user")
+	// ErrOrgLimit reports that the organization already has its share of the instance's streams.
+	ErrOrgLimit = errors.New("realtime: too many streams for this organization")
 	// ErrInstanceLimit reports that the process already serves the maximum number of streams.
 	ErrInstanceLimit = errors.New("realtime: too many streams on this instance")
 )
@@ -56,6 +58,8 @@ type HubOptions struct {
 	// summary, the only realtime data anonymous tracking mode exposes.
 	CountsOnly bool
 	// MaxStreams and MaxStreamsPerOwner bound open streams; zero means no limit.
+	// One organization gets at most half of MaxStreams, rounded up, so the
+	// others always find room.
 	MaxStreams         int
 	MaxStreamsPerOwner int
 	Now                func() time.Time
@@ -81,6 +85,7 @@ type Hub struct {
 	sites    map[int32]*siteStream
 	subs     map[*Subscriber]struct{}
 	owners   map[string]int
+	orgs     map[int64]int
 	nextBeat time.Time
 }
 
@@ -104,6 +109,7 @@ type siteStream struct {
 type Subscriber struct {
 	hub    *Hub
 	owner  string
+	orgID  int64
 	sites  []int32
 	limit  int
 	signal chan struct{}
@@ -132,7 +138,7 @@ func newHub(opts HubOptions) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Hub{
 		opts: opts, ctx: ctx, cancel: cancel,
-		sites: make(map[int32]*siteStream), subs: make(map[*Subscriber]struct{}), owners: make(map[string]int),
+		sites: make(map[int32]*siteStream), subs: make(map[*Subscriber]struct{}), owners: make(map[string]int), orgs: make(map[int64]int),
 	}
 }
 
@@ -169,9 +175,10 @@ func (h *Hub) run() {
 	}
 }
 
-// Subscribe opens a stream for owner over siteIDs, which must be unique and
-// already authorized. The first frames are one snapshot per site.
-func (h *Hub) Subscribe(owner string, siteIDs []int32) (*Subscriber, error) {
+// Subscribe opens a stream for owner over siteIDs of one organization, which
+// must be unique and already authorized. orgID zero is exempt from the
+// organization's share. The first frames are one snapshot per site.
+func (h *Hub) Subscribe(owner string, orgID int64, siteIDs []int32) (*Subscriber, error) {
 	now := h.opts.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -182,9 +189,11 @@ func (h *Hub) Subscribe(owner string, siteIDs []int32) (*Subscriber, error) {
 		return nil, ErrOwnerLimit
 	case h.opts.MaxStreams > 0 && len(h.subs) >= h.opts.MaxStreams:
 		return nil, ErrInstanceLimit
+	case h.opts.MaxStreams > 0 && orgID != 0 && h.orgs[orgID] >= (h.opts.MaxStreams+1)/2:
+		return nil, ErrOrgLimit
 	}
 	sub := &Subscriber{
-		hub: h, owner: owner, sites: siteIDs, limit: 2 * queuedTicks * len(siteIDs),
+		hub: h, owner: owner, orgID: orgID, sites: siteIDs, limit: 2 * queuedTicks * len(siteIDs),
 		signal: make(chan struct{}, 1), need: make(map[int32]bool, len(siteIDs)), recheckAt: nextRecheck(now),
 	}
 	for _, id := range siteIDs {
@@ -200,6 +209,7 @@ func (h *Hub) Subscribe(owner string, siteIDs []int32) (*Subscriber, error) {
 	}
 	h.subs[sub] = struct{}{}
 	h.owners[owner]++
+	h.orgs[orgID]++
 	health.RealtimeStreamsOpen.Store(float64(len(h.subs)))
 	return sub, nil
 }
@@ -446,6 +456,9 @@ func (s *Subscriber) Close() {
 	delete(h.subs, s)
 	if h.owners[s.owner]--; h.owners[s.owner] == 0 {
 		delete(h.owners, s.owner)
+	}
+	if h.orgs[s.orgID]--; h.orgs[s.orgID] == 0 {
+		delete(h.orgs, s.orgID)
 	}
 	health.RealtimeStreamsOpen.Store(float64(len(h.subs)))
 }

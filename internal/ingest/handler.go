@@ -365,7 +365,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.Dedup != nil {
 		h.Dedup.Record(site.ID, payload.ID, receivedAt)
 	}
-	recordAcceptedActivity(h.Sessions, hit, result.VisitorID)
+	recordAcceptedActivity(h.Sessions, hit, result.VisitorID, receivedAt)
 	if !identityAllowed && profileSupplied {
 		health.IngestProfilesSuppressed.Add(1)
 	}
@@ -423,13 +423,13 @@ func (h *Handler) acceptHeatmap(w http.ResponseWriter, ctx context.Context, payl
 	return true
 }
 
-func recordAcceptedActivity(store session.Store, hit session.Hit, visitorID int64) {
+func recordAcceptedActivity(store session.Store, hit session.Hit, visitorID int64, receivedAt time.Time) {
 	if hit.Kind == 2 {
 		return
 	}
 	if recorder, ok := store.(session.ActivityRecorder); ok {
 		recorder.RecordActivity(session.Activity{
-			SiteID: hit.SiteID, Timestamp: hit.TS, VisitorID: visitorID,
+			SiteID: hit.SiteID, Timestamp: hit.TS, ReceivedAt: receivedAt, VisitorID: visitorID,
 			Kind: hit.Kind, PathID: hit.PathID, NameID: hit.NameID,
 			Country: hit.Country, CityID: hit.City, Device: hit.Device,
 			BrowserID: hit.Browser, SourceID: hit.Source,

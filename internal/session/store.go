@@ -100,15 +100,18 @@ type RichRealtimeStore interface {
 type Activity struct {
 	SiteID    int32
 	Timestamp time.Time
-	VisitorID int64
-	Kind      int16
-	PathID    int32
-	NameID    int32
-	Country   string
-	CityID    int32
-	Device    int16
-	BrowserID int32
-	SourceID  int32
+	// ReceivedAt is the server's time of receipt. Timestamp comes from the
+	// visitor's clock and can be ahead of it. Zero stands for Timestamp.
+	ReceivedAt time.Time
+	VisitorID  int64
+	Kind       int16
+	PathID     int32
+	NameID     int32
+	Country    string
+	CityID     int32
+	Device     int16
+	BrowserID  int32
+	SourceID   int32
 }
 
 type MinuteVisitors struct {
@@ -144,6 +147,8 @@ type RecentActivity struct {
 	BrowserID   int32
 	SourceID    int32
 	Timestamp   time.Time
+	// placedAt orders the live feed, see newestLiveActivity.
+	placedAt time.Time
 }
 
 type RealtimeSnapshot struct {

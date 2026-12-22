@@ -6,7 +6,8 @@
 # It needs the PostgreSQL server programs (initdb, pg_ctl) and psql, and runs its
 # own throwaway cluster on a free port, so it never touches a shared database.
 # REALTIME_BENCH_STREAMS, _SITES, _RATE and _MEASURE (30s) change the shape;
-# REALTIME_BENCH_TIMEOUT (300 seconds) ends a run that hangs.
+# REALTIME_BENCH_TIMEOUT (300 seconds) ends a run that hangs. The server is
+# built with -tags realtimebench, which adds a memory report on SIGUSR1.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$root/tools/sentry-fixtures/live/lib.sh"
@@ -23,10 +24,11 @@ trap cleanup EXIT
 
 streams="${REALTIME_BENCH_STREAMS:-1000}"
 ulimit -n "$((streams * 4 + 1024))" 2>/dev/null || true
-(cd "$root" && go build -o "$work/supermetry" ./cmd/supermetry && go build -o "$work/realtime-bench" ./tools/bench/realtime) || exit 1
-# One admin session opens every stream, so the per-user limit is raised to the total.
-sm_start "$work/supermetry" GODEBUG=gctrace=1 SUPERMETRY_REALTIME_STREAM=true \
-  SUPERMETRY_REALTIME_MAX_STREAMS="$streams" SUPERMETRY_REALTIME_STREAMS_PER_USER="$streams" \
+(cd "$root" && go build -tags realtimebench -o "$work/supermetry" ./cmd/supermetry && go build -o "$work/realtime-bench" ./tools/bench/realtime) || exit 1
+# One admin session opens every stream, so the per-user limit is raised to the total,
+# and the server's limit to twice that, because one organization gets half of it.
+sm_start "$work/supermetry" SUPERMETRY_REALTIME_STREAM=true \
+  SUPERMETRY_REALTIME_MAX_STREAMS="$((streams * 2))" SUPERMETRY_REALTIME_STREAMS_PER_USER="$streams" \
   SUPERMETRY_TRUSTED_PROXIES=127.0.0.1/32 || exit 1
 echo "$(nproc) CPUs; server $(git -C "$root" rev-parse --short HEAD)"
 timeout --foreground --kill-after=10 "${REALTIME_BENCH_TIMEOUT:-300}" "$work/realtime-bench" -base "$base" -state "$state" -pid "$srv_pid" -log "$work/server.log" -streams "$streams" \

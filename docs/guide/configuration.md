@@ -47,8 +47,8 @@ Gotchas:
 | `SUPERMETRY_CSP` | Content-Security-Policy mode for the dashboard, share pages and API: `enforce`, `report-only` (sends `Content-Security-Policy-Report-Only`; violations appear only in the browser console) or `off` (no CSP header; the other security headers stay). Anything else fails startup. | `enforce` | `report-only` |
 | `SUPERMETRY_CSP_EXTRA` | Extra CSP sources, as `directive source source; directive source`. They are appended to the built-in directives of the dashboard and share pages. `default-src`, `script-src`, `object-src`, `base-uri` and `frame-ancestors` cannot be changed here. | empty | `img-src https://cdn.example.com; connect-src https://api.example.com` |
 | `SUPERMETRY_REALTIME_STREAM` | Boolean; serve live updates as server-sent events at `/api/private/realtime/stream`. The dashboard does not use them yet and still polls. Behind a proxy, see [Live updates](../../deploy/README.md#live-updates). | `true` | `false` |
-| `SUPERMETRY_REALTIME_MAX_STREAMS` | Most open streams on this server. More get status 503. Each stream holds one connection, so keep the process's open-file limit well above it. | `1000` | `2000` |
-| `SUPERMETRY_REALTIME_STREAMS_PER_USER` | Most open streams for one signed-in user, over all their browsers. More get status 429. | `6` | `10` |
+| `SUPERMETRY_REALTIME_MAX_STREAMS` | Most open streams on this server. More get status 503. One organization can use at most half of them, rounded up, and then gets status 429, so double the number for a large single organization. Each stream holds one connection, so keep the process's open-file limit well above it. | `1000` | `2000` |
+| `SUPERMETRY_REALTIME_STREAMS_PER_USER` | Most open streams for one signed-in user, over all their browsers. More get status 429. Streams an administrator opens while signed in as another user count for the administrator. | `6` | `10` |
 
 Notification destinations, including Telegram, are configured in the application rather than through environment variables. See [Notification channels](notifications.md) for routing, secret handling, testing, and Telegram setup.
 

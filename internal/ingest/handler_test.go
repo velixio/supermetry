@@ -274,6 +274,24 @@ func TestClientEventTimestampWindow(t *testing.T) {
 	}
 }
 
+func TestLiveFeedPlacesFastClocksByTimeOfReceipt(t *testing.T) {
+	f := newHandlerFixture(t, 32, nil)
+	send := func(name string, ts time.Time) {
+		t.Helper()
+		body := fmt.Sprintf(`{"site":"abc123","name":%q,"url":"https://supermetry.com/","ts":%d}`, name, ts.UnixMilli())
+		if rr := post(t, f.h, body, testUA, "198.51.100.7:5555"); rr.Code != http.StatusAccepted {
+			t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+		}
+	}
+	send("fast_clock", fakeNow().Add(4*time.Minute))
+	f.clock.now = fakeNow().Add(time.Second)
+	send("pageview", f.clock.now)
+	feed := f.h.Sessions.(session.LiveSource).LiveSnapshots([]session.LiveQuery{{SiteID: 1}}, 5*time.Minute, f.clock.now)[0].Recent
+	if len(feed) != 2 || feed[0].Kind != 0 || feed[1].Kind != 1 {
+		t.Fatalf("feed=%+v, want the later pageview above the fast clock's event", feed)
+	}
+}
+
 func TestMissingSaltForLateDayDropsInsteadOfReturning503(t *testing.T) {
 	f := newHandlerFixture(t, 32, nil)
 	before := health.IngestLateDropped.Load()
