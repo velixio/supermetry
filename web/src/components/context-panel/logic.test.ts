@@ -113,6 +113,20 @@ describe('recents', () => {
     expect(shown.some((item) => item.path.endsWith('/r11'))).toBe(false)
   })
 
+  it('never stores a search, which can hold the ID of a person', () => {
+    recordRecent(1, '/app/acme/docs/events', '?period=7d&query=user%3A4821', membership)
+    expect(JSON.stringify({ ...localStorage })).not.toContain('4821')
+    expect(readRecents(1)[0].href).toBe('/app/acme/docs/events?period=7d')
+  })
+
+  it('cleans a search out of entries stored earlier, just by reading them', () => {
+    const [key] = (recordRecent(1, '/app/acme/docs/events', '', membership), Object.keys(localStorage))
+    const old = { path: '/app/acme/docs/sessions', href: '/app/acme/docs/sessions?query=user%3A4821&period=7d', label: 'Sessions', org: 'acme', site: 'docs' }
+    localStorage.setItem(key, JSON.stringify([old, ...readRecents(1)]))
+    expect(readRecents(1).map((item) => item.href)).toEqual(['/app/acme/docs/sessions?period=7d', '/app/acme/docs/events'])
+    expect(localStorage.getItem(key)).not.toContain('4821')
+  })
+
   it('survives blocked storage', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     expect(() => recordRecent(1, '/app/acme/docs/events', '', membership)).not.toThrow()

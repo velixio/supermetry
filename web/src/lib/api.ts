@@ -2,6 +2,7 @@ import createClient, { type Middleware } from 'openapi-fetch'
 import { queryClient } from './queryClient'
 
 import { expireSession } from './session-lifecycle'
+import { withoutUserSearch } from './userSearch'
 
 import type { paths } from './api.gen'
 
@@ -119,7 +120,7 @@ function readCookie(name: string): string | undefined {
 }
 
 function loginURL(): string {
-  const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  const next = withoutUserSearch(`${window.location.pathname}${window.location.search}${window.location.hash}`)
   return `/login?next=${encodeURIComponent(next)}`
 }
 
