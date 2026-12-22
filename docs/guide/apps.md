@@ -514,7 +514,7 @@ The issue list filters by the tags each issue's events carried (release, environ
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN`, the server in `SENTRY_URL`, and the project's ID or slug in `SENTRY_PROJECT`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN`, the server in `SENTRY_URL`, and the project's ID or slug in `SENTRY_PROJECT`. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
 
 ```sh
 sentry-cli releases new 1.4.0

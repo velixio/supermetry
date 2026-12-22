@@ -279,34 +279,27 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 		notFound(w)
 		return
 	}
-	if len(body.Projects) > 0 {
-		siteIDs, perr := h.resolveProjects(c, body.Projects)
-		if perr != nil {
+	var siteIDs []int32
+	if len(body.Projects) > 0 { // without a list, resolveProjects answers with all of the key's
+		var perr *projectError
+		if siteIDs, perr = h.resolveProjects(c, body.Projects); perr != nil {
 			writeDetail(w, perr.status, perr.detail)
 			return
 		}
-		for _, id := range siteIDs {
-			if !slices.Contains(rel.siteIDs, id) {
-				rel.siteIDs = append(rel.siteIDs, id)
-			}
-		}
 	}
-	if body.URL != nil {
-		rel.url = *body.URL
+	// One statement, so that requests for the same release at the same time keep
+	// each other's changes. A release of the whole organization stays one.
+	err = rel.scan(h.deps.Pool.QueryRow(r.Context(), `update app_releases set
+		site_ids = case when site_ids = '{}' then site_ids
+			else site_ids || array(select distinct id from unnest($2::int[]) id where not id = any(site_ids)) end,
+		url = coalesce($3, url), date_released = coalesce($4, date_released), date_started = coalesce($5, date_started),
+		ref = coalesce($6, ref), status = coalesce($7, status)
+		where id = $1 returning `+releaseColumns, rel.id, siteIDs, body.URL, body.DateReleased, body.DateStarted, body.Ref, body.Status))
+	if errors.Is(err, pgx.ErrNoRows) { // deleted in the meantime
+		notFound(w)
+		return
 	}
-	if body.DateReleased != nil {
-		rel.dateReleased = body.DateReleased
-	}
-	if body.DateStarted != nil {
-		rel.dateStarted = body.DateStarted
-	}
-	if body.Ref != nil {
-		rel.ref = *body.Ref
-	}
-	if body.Status != nil {
-		rel.status = *body.Status
-	}
-	if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set site_ids=$2, url=$3, date_released=$4, date_started=$5, ref=$6, status=$7 where id=$1`, rel.id, rel.siteIDs, rel.url, rel.dateReleased, rel.dateStarted, rel.ref, rel.status); err != nil {
+	if err != nil {
 		serverError(w)
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const projBase = "/api/0/projects/acme/"
@@ -91,6 +92,11 @@ func TestProjectReleaseSharedVersion(t *testing.T) {
 	if s, _ := e.json(t, "POST", projBase+"10/releases/", token, map[string]any{"version": "all"}); s != 208 {
 		t.Fatalf("repeat of an org-wide release = %d", s)
 	}
+	for _, base := range []string{projBase + "10/releases/", relBase} { // finalize
+		if s, _ := e.json(t, "PUT", base+"all/", token, map[string]any{"projects": []string{"10"}}); s != 200 {
+			t.Fatalf("finalize of an org-wide release = %d", s)
+		}
+	}
 	if got := e.releaseSites(t, "all"); len(got) != 0 {
 		t.Fatalf("org-wide release narrowed to %v", got)
 	}
@@ -100,6 +106,49 @@ func TestProjectReleaseSharedVersion(t *testing.T) {
 	e.json(t, "POST", projBase+"20/releases/", both, map[string]any{"version": "one"})
 	if got := e.releaseSites(t, "one"); !slices.Equal(got, []int32{20}) {
 		t.Fatalf("site_ids = %v, want [20]", got)
+	}
+	e.json(t, "PUT", projBase+"20/releases/one/", both, map[string]any{"ref": "main"})
+	if got := e.releaseSites(t, "one"); !slices.Equal(got, []int32{20}) {
+		t.Fatalf("site_ids = %v after an update that names no project, want [20]", got)
+	}
+}
+
+// A finalize must keep what another job wrote to the release at the same time.
+func TestFinalizeKeepsConcurrentChanges(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	token := e.svc(t, e.owner, []string{Scope}, nil)
+	e.json(t, "POST", projBase+"10/releases/", token, map[string]any{"version": "1.0"})
+	tx, err := e.deps.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var pid int
+	if err := tx.QueryRow(ctx, `update app_releases set site_ids='{10,20}', ref='main' where version='1.0' returning pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		s, _ := e.json(t, "PUT", projBase+"10/releases/1.0/", token, map[string]any{"projects": []string{"10"}, "dateReleased": "2026-12-01T10:00:00Z"})
+		done <- s
+	}()
+	for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) { // the finalize has read the release and wants to write
+		if err := e.deps.Pool.QueryRow(ctx, `select exists(select from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))`, pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-done; s != 200 {
+		t.Fatalf("finalize = %d", s)
+	}
+	if got := e.releaseSites(t, "1.0"); !slices.Equal(got, []int32{10, 20}) {
+		t.Fatalf("site_ids = %v, want both projects", got)
+	}
+	if _, rel := e.json(t, "GET", projBase+"20/releases/1.0/", token, nil); rel["ref"] != "main" || rel["dateReleased"] == nil {
+		t.Fatalf("release = %v", rel)
 	}
 }
 
