@@ -21,6 +21,7 @@ import (
 	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/privacy"
 	"supermetry/internal/testpg"
 )
 
@@ -96,7 +97,7 @@ func newLinkFixture(t *testing.T) linkFixture {
 	}
 	return linkFixture{
 		handler: platformhttp.New(platformhttp.Deps{
-			Authenticator: authenticator, Sites: registry, Store: data, LinkCache: cache,
+			Authenticator: authenticator, Sites: registry, Store: data, LinkCache: cache, TrackingMode: privacy.Identified,
 			AppErasures:        profileerasure.NewAppStore(pool),
 			ProfileErasures:    profileerasure.New(pool),
 			TrackingPixelViews: views, Pixels: pixelReg,

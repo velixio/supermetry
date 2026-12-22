@@ -4,7 +4,9 @@
 //
 // Grammar: space-separated terms. A term is key:value, key:"quoted value",
 // !key:value (negation) or a bare word (matches the title or culprit,
-// case-insensitive substring; a bare "quoted phrase" works too).
+// case-insensitive substring; a bare "quoted phrase" works too). A tag the app
+// sets is tag:key:value, with quotes around either part when needed, and
+// user:id finds the user id the app's SDK sent (user.id: is the same key).
 package search
 
 import (
@@ -19,6 +21,8 @@ import (
 const (
 	MaxTerms = 20
 	MaxChars = 200
+	// MaxTagKey is the longest tag name the intake stores, in bytes.
+	MaxTagKey = 64
 )
 
 // ParseError is a syntax error. Pos is the character (rune) offset of the
@@ -36,14 +40,47 @@ type Query struct{ Terms []Term }
 // Term is one condition. Key is empty for a bare word. Op is "" (equals or
 // contains), one of > < >= <= = for the number and date keys. A relative date
 // has Op >= (-24h, within the last day) or <= (+30d, older than 30 days) and
-// an absolute date has Op = and means that UTC day.
+// an absolute date has Op = and means that UTC day. Tag is the tag's name for
+// the key "tag".
 type Term struct {
 	Key, Op, Value string
+	Tag            string
 	Negate         bool
 }
 
+// OnEvents reports whether the term is matched against the stored events
+// (CompileEvents) and not against the issue (Compile).
+func (t Term) OnEvents() bool { return t.Key == "tag" || t.Key == "user" }
+
+// Split separates the terms Compile takes from those CompileEvents takes.
+func (q Query) Split() (issue Query, events []Term) {
+	for _, t := range q.Terms {
+		if t.OnEvents() {
+			events = append(events, t)
+		} else {
+			issue.Terms = append(issue.Terms, t)
+		}
+	}
+	return issue, events
+}
+
+// NamesUser reports whether the search holds a user id. Such a search must not
+// be stored, and needs the permission to read identified profiles.
+func (q Query) NamesUser() bool {
+	for _, t := range q.Terms {
+		if t.Key == "user" {
+			return true
+		}
+	}
+	return false
+}
+
 // Keys is the set of keys the grammar knows.
-var Keys = []string{"is", "assigned", "release", "environment", "platform", "process", "level", "kind", "priority", "first-seen", "last-seen", "events", "users"}
+var Keys = []string{"is", "assigned", "release", "environment", "platform", "process", "level", "kind", "priority", "first-seen", "last-seen", "events", "users", "tag", "user"}
+
+// listedKeys are the keys an error message names. user is left out: not
+// everyone who searches may use it.
+var listedKeys = Keys[:len(Keys)-1]
 
 var (
 	isValues       = map[string]bool{"unresolved": true, "resolved": true, "ignored": true, "archived": true, "snoozed": true, "assigned": true, "unassigned": true}
@@ -121,6 +158,13 @@ func (p *parser) term() (Term, error) {
 		p.i = j + 1
 		return p.keyed(t, start)
 	}
+	if n, err := p.userField(); err != nil {
+		return t, err
+	} else if n > 0 {
+		t.Key = "user"
+		p.i += n
+		return p.keyed(t, start)
+	}
 	// A bare word or phrase.
 	val, err := p.value()
 	if err != nil {
@@ -131,6 +175,57 @@ func (p *parser) term() (Term, error) {
 	}
 	t.Value = val
 	return t, nil
+}
+
+// userField recognises "user.id:" at p.i and returns its length. The other
+// user fields people know from Sentry are an error that says why: they are not
+// stored. Anything else, such as user.go:12, is not a key.
+func (p *parser) userField() (int, error) {
+	rest := strings.ToLower(string(p.rs[p.i:min(len(p.rs), p.i+len("user.ip_address:"))]))
+	if strings.HasPrefix(rest, "user.id:") {
+		return len("user.id:"), nil
+	}
+	for _, f := range []string{"email", "username", "name", "ip", "ip_address"} {
+		if strings.HasPrefix(rest, "user."+f+":") {
+			return 0, p.errAt(p.i, "user.%s is not stored, so it cannot be searched", f)
+		}
+	}
+	return 0, nil
+}
+
+// tag reads the "key:" of tag:key:value at p.i.
+func (p *parser) tag() (string, error) {
+	at := p.i
+	bad := p.errAt(at, "tag: needs a tag name and a value, such as tag:plan:enterprise")
+	var name string
+	if p.i < len(p.rs) && p.rs[p.i] == '"' {
+		// The closing quote is followed by the colon, not by a space.
+		var b strings.Builder
+		for p.i++; p.i < len(p.rs) && p.rs[p.i] != '"'; p.i++ {
+			if p.rs[p.i] == '\\' && p.i+1 < len(p.rs) && (p.rs[p.i+1] == '"' || p.rs[p.i+1] == '\\') {
+				p.i++
+			}
+			b.WriteRune(p.rs[p.i])
+		}
+		p.i++
+		name = b.String()
+	} else {
+		for p.i < len(p.rs) && p.rs[p.i] != ':' && !unicode.IsSpace(p.rs[p.i]) {
+			p.i++
+		}
+		name = string(p.rs[at:p.i])
+	}
+	if name == "" || p.i >= len(p.rs) || p.rs[p.i] != ':' {
+		return "", bad
+	}
+	if len(name) > MaxTagKey {
+		return "", p.errAt(at, "a tag name is at most %d bytes", MaxTagKey)
+	}
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return "", p.errAt(at, "control characters are not allowed")
+	}
+	p.i++
+	return name, nil
 }
 
 // value reads a quoted or unquoted value at p.i.
@@ -173,7 +268,14 @@ func (p *parser) value() (string, error) {
 func (p *parser) keyed(t Term, start int) (Term, error) {
 	valPos := p.i
 	if !knownKey(t.Key) {
-		return t, p.errAt(start, "unknown search key %q; keys are %s", t.Key, strings.Join(Keys, ", "))
+		return t, p.errAt(start, "unknown search key %q; for a tag your app sets use tag:%s:value; keys are %s", t.Key, t.Key, strings.Join(listedKeys, ", "))
+	}
+	if t.Key == "tag" {
+		var err error
+		if t.Tag, err = p.tag(); err != nil {
+			return t, err
+		}
+		valPos = p.i
 	}
 	val, err := p.value()
 	if err != nil {

@@ -71,8 +71,8 @@ export function IssueRowsTable({ org, site, issues, search, selection }: { org: 
   )
 }
 
-export function IssuesTable({ org, site, siteId, timezone, search, onSearch, canEdit = false }: {
-  org: string; site: string; siteId: number; timezone: string; search: AppIssuesSearch; onSearch: (next: AppIssuesSearch) => void; canEdit?: boolean
+export function IssuesTable({ org, site, siteId, timezone, search, onSearch, canEdit = false, canSearchUsers = false }: {
+  org: string; site: string; siteId: number; timezone: string; search: AppIssuesSearch; onSearch: (next: AppIssuesSearch) => void; canEdit?: boolean; canSearchUsers?: boolean
 }) {
   const offset = search.offset ?? 0
   const filters = { status: search.status === 'all' ? undefined : search.status, kind: search.kind, q: search.q, query: issueSearchQuery(search) }
@@ -100,7 +100,8 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <PageHeader title={t.table.title} description={t.table.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} showProcess onSearch={(next) => change(next)} />} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={search.status} onValueChange={(value) => change({ status: value as IssueStatusTab })}>
-          <TabsList>{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
+          {/* The tabs filter the table; there is no tab panel for aria-controls to name. */}
+          <TabsList>{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status} aria-controls={undefined}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
         </Tabs>
         <div className="flex flex-wrap gap-2">
           <Select value={search.kind ?? ALL} onValueChange={(value) => change({ kind: value === ALL ? undefined : value })}>
@@ -116,7 +117,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
           </form>
         </div>
       </div>
-      <IssueSearchBar key={search.query ?? ''} siteId={siteId} value={search.query ?? ''} error={issues.error} canEdit={canEdit} onSubmit={(next) => change({ query: next || undefined })} />
+      <IssueSearchBar key={search.query ?? ''} siteId={siteId} value={search.query ?? ''} error={issues.error} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next) => change({ query: next || undefined })} />
       {selection && selected.size > 0 ? (
         <>
           <IssueBulkBar siteId={siteId} count={allMatching ? total : selected.size} matching={allMatching} target={allMatching ? matchTarget : { ids: [...selected] }} onDone={(summary) => { setBulkNote(summary); setSelected(new Set()); setAllMatching(false) }} />

@@ -71,6 +71,9 @@ are bound to the particular link. Revocation is checked on each request.
 CSV permissions apply whether negotiated by `Accept: text/csv`, `format=csv`,
 or the streaming export path, as well as the dedicated ZIP export. APIs redact
 profile identity and replay metadata without the corresponding read grant.
+Searching app issues by user (`user:`) takes `profiles.read` too, for the issue
+list, bulk actions and the MCP tools: without it, or in anonymous tracking mode,
+the request is a 403.
 Recorded assets must also match the authorized site/session. Aggregate email
 reports recheck current subscription and site access after rendering and just
 before delivery, including membership changes while a report was queued.

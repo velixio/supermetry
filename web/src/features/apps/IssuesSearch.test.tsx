@@ -16,9 +16,9 @@ import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
 import { issueRow, renderWithQuery } from './testing'
 
-function Harness({ initial = parseAppIssuesSearch({}), canEdit = true }: { initial?: AppIssuesSearch; canEdit?: boolean }) {
+function Harness({ initial = parseAppIssuesSearch({}), canEdit = true, canSearchUsers = true }: { initial?: AppIssuesSearch; canEdit?: boolean; canSearchUsers?: boolean }) {
   const [search, setSearch] = useState(initial)
-  return <IssuesTable org="acme" site="desk" siteId={7} timezone="UTC" search={search} onSearch={setSearch} canEdit={canEdit} />
+  return <IssuesTable org="acme" site="desk" siteId={7} timezone="UTC" search={search} onSearch={setSearch} canEdit={canEdit} canSearchUsers={canSearchUsers} />
 }
 
 const views = [
@@ -48,6 +48,35 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.change(screen.getByLabelText('Search query'), { target: { value: 'is:unresolved !level:info' } })
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
     await waitFor(() => expect(issueCalls().some((path) => new URLSearchParams(path.split('?')[1]).get('query') === 'is:unresolved !level:info')).toBe(true))
+  })
+
+  it('explains tag and user searches, and which user fields cannot be searched', async () => {
+    renderWithQuery(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Syntax help' }))
+    expect(screen.getByText('tag:plan:enterprise')).toBeInTheDocument()
+    expect(screen.getByText('user:4821')).toBeInTheDocument()
+    expect(screen.getByText(/Emails, usernames and IP addresses are not stored/)).toBeInTheDocument()
+  })
+
+  it('does not offer a user search to someone who may not use it', async () => {
+    renderWithQuery(<Harness canSearchUsers={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Syntax help' }))
+    expect(screen.getByText('tag:plan:enterprise')).toBeInTheDocument()
+    expect(screen.getByLabelText('Search syntax')).not.toHaveTextContent('user:')
+  })
+
+  it.each([
+    ['user_search_forbidden', /needs the “Read profiles” permission/],
+    ['user_search_anonymous', /anonymous tracking mode/],
+  ])('explains a refused user search in its own words (%s)', async (code, text) => {
+    privateRequest.mockImplementation((_method: string, path: string) => {
+      if (path.includes('/issues?')) return Promise.reject(new ApiProblem(403, { detail: 'server text', code }))
+      return Promise.resolve({ views: [], members: [], releases: [] })
+    })
+    renderWithQuery(<Harness initial={parseAppIssuesSearch({ query: 'user:4821' })} canSearchUsers={false} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(text)
+    expect(alert).not.toHaveTextContent('server text')
   })
 
   it('shows the syntax error and marks its position', async () => {

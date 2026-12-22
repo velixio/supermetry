@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import { InfoTip } from '@/components/InfoTip'
@@ -8,14 +7,13 @@ import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { copyText } from '@/lib/clipboard'
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
-import { en } from '@/messages/en'
 
 import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
+import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
@@ -45,37 +43,6 @@ function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['bre
         </ol>
       </CardContent>
     </Card>
-  )
-}
-
-function EventRow({ event, org, site, issueId }: { event: AppIssueDetailData['latest_events'][number]; org: string; site: string; issueId: number }) {
-  const [open, setOpen] = useState(false)
-  const label = `${event.ts.slice(0, 19).replace('T', ' ')} · ${event.release || t.detail.noRelease} · ${event.platform}${event.os_version ? ` ${event.os_version}` : ''}`
-  return (
-    <li className="">
-      <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 py-2 text-start text-sm" onClick={() => setOpen(!open)}>
-        <span>{label}{event.sdk_name === 'otlp-logs' ? <Badge variant="outline" className="ms-2">{en.issueSourceLogs}</Badge> : null}</span>
-        <span aria-hidden className="text-muted-foreground">{open ? '−' : '+'}</span>
-      </button>
-      {open ? (
-        <div className="flex flex-col gap-2 pb-3">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground md:grid-cols-4">
-            {([[t.detail.eventFields.arch, event.arch], [t.detail.eventFields.device, event.device_class], [t.detail.eventFields.runtime, event.runtime], [t.detail.eventFields.signal, event.signal], [t.detail.eventFields.exitReason, event.exit_reason]] as const).filter(([, value]) => value).map(([name, value]) => (
-              <div key={name}><dt className="inline">{name}: </dt><dd className="inline text-foreground">{value}</dd></div>
-            ))}
-          </dl>
-          {event.frames ? (
-            <>
-              <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs"><code>{event.frames}</code></pre>
-              <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(event.frames)}>{t.detail.copyFrames}</Button></div>
-            </>
-          ) : <p className="text-xs text-muted-foreground">{t.detail.noFrames}</p>}
-          {event.event_id ? (
-            <div><Link className="text-sm font-medium underline" to="/app/$org/$site/issues/$issue/events/$event" params={{ org, site, issue: String(issueId), event: event.event_id }}>{t.detail.fullEvent}</Link></div>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
   )
 }
 
@@ -173,12 +140,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, canE
           </CardContent>
         </Card>
       ) : null}
-      <Card>
-        <CardHeader><CardTitle>{t.detail.latestEvents} <InfoTip label={t.detail.aboutLatestEvents}>{t.detail.latestEventsTip}</InfoTip></CardTitle></CardHeader>
-        <CardContent>
-          {data.latest_events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : <ul>{data.latest_events.map((event) => <EventRow key={event.ts + event.release} event={event} org={org} site={site} issueId={issueId} />)}</ul>}
-        </CardContent>
-      </Card>
+      <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
       <IssueFeedback siteId={siteId} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} issueId={issueId} canEdit={canEdit} />

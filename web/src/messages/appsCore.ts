@@ -261,6 +261,7 @@ export const appsCore = {
       inexactTip: 'Found by walking the stack without exact unwind data; may be inaccurate',
       framePointer: 'frame pointer',
       stackScan: 'stack scan',
+      source: fmt('Source code at {place}', (place: string) => ({ place })),
     },
     exception: {
       fallbackType: 'Error',

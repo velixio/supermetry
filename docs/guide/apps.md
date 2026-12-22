@@ -31,7 +31,12 @@ environment), give each a label, restrict a key to allowed origins (browser
 requests from other origins are refused), and revoke a key at once. A key
 belongs to one app project.
 
-An issue lists its latest events. **Full event detail** shows the exception
+An issue lists every stored event of the selected period, ten at a time, from
+the newest or the oldest. The newest event is open: it shows the stack trace with
+the frames of your app first, and the source lines around each frame when an
+uploaded source map or the SDK provides them. **Show all N frames** adds the
+library frames. An event without a stored body (older than 30 days, or from the
+native endpoint) shows its frames without source. **Full event detail** shows the exception
 chain with in-app frames highlighted, breadcrumbs, contexts (OS, device, app,
 runtime, browser), tags and attachments. Screenshots (PNG, JPEG, WebP) show as
 thumbnails and text or JSON files open in a viewer, both with a download link;
@@ -424,7 +429,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 - **Comments:** up to 10,000 characters each. You can edit or delete your own comments; owners and admins can edit or delete anyone's. Comments are visible to everyone in the project, so keep secrets and personal data out of them.
 - **Activity:** a timeline of every change (status, assignee, priority, snooze, archive, comments) plus system rows for the first sighting and for regressions. It records the member who acted, or "System".
 
-Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. A change that alters nothing writes no activity row.
+Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. `GET .../issues/{issue}/events` pages through the issue's events (`order` is `newest` or `oldest`, `limit` at most 50); continue with `cursor` set to the last page's `next_cursor`. A change that alters nothing writes no activity row.
 
 ### Snooze, archive and wake-ups
 
@@ -499,6 +504,8 @@ The query bar above the issue list takes a search. Terms are separated by spaces
 | `is:unresolved` | `unresolved` (open or regressed), `resolved`, `ignored`, `archived`, `snoozed`, `assigned`, `unassigned` |
 | `assigned:me`, `assigned:none`, `assigned:ann@example.com` | Assignee. Owners, admins and editors can search by a member's email; for viewers an email never matches, so emails are not revealed |
 | `release:1.4.0`, `environment:prod`, `platform:linux`, `process:renderer`, `level:fatal` | Issues that had at least one event with that value (`"quoted value"` if it has spaces) |
+| `tag:plan:enterprise`, `tag:"my key":"a b"` | Issues with an event in the selected period that carries this tag, for tags your app sets. The value must match exactly, including upper and lower case |
+| `user:4821` | Issues with an event in the selected period from this user: the ID your app gives the Sentry SDK as `user.id` (`user.id:4821` works too) |
 | `kind:crash`, `priority:high` | Issue kind and priority |
 | `first-seen:-24h`, `last-seen:+30d`, `first-seen:2026-11-01` | `-` is within the last, `+` is older than that (units `m`, `h`, `d`, `w`); a date is that UTC day |
 | `events:>10`, `users:<=3`, `events:7` | Events or affected users in the selected date range (`>`, `<`, `>=`, `<=`, or equal) |
@@ -510,7 +517,13 @@ An unknown key is an error that names the key and where it is; it is never ignor
 
 **Bulk actions:** tick issues in the list (or "Select all N matching issues") and resolve, ignore, archive, assign or set a priority in one step. Each change appears on every issue's activity timeline. At most 1,000 issues change at once, and a bulk change only ever touches issues of the project you are in. The private API is `POST /api/private/sites/{site}/app/issues/bulk` with `{"ids": [...], "change": {...}}` or `{"query": "...", "change": {...}}`; the reply lists `updated` ids and `skipped` ids that are not issues of this project. Saved views live under `.../app/views`. The search itself is the `query` parameter of `GET .../app/issues`; a syntax error is a 400 whose `position` is the character offset of the problem.
 
-The issue list filters by the tags each issue's events carried (release, environment, platform, level, OS version, browser and device class). Those per-issue tag counts are rebuilt by the same rollup as the daily counts, which runs every ten minutes, so a very new event can take up to about ten minutes to be found by a `release:` or `level:` term.
+**What a tag search can find.** Tags are searched as they are stored, after scrubbing. A tag whose value looked like an ID, a token or an email was replaced on arrival, so `tag:order_id:20261222001` finds nothing and `tag:order_id:[num]` finds every event with a masked number.
+
+**Who can search by user.** `user:` needs the same permission as reading profiles: owners and admins have it, editors and viewers need the **Read profiles** grant, and an API key needs the `profiles:read` scope for the MCP tools. Without it the search is refused with a 403. A server in anonymous tracking mode refuses `user:` for everyone. See [authorization](../authorization.md).
+
+**What a user search can find.** Supermetry stores a user ID only as a hash made with the project's own key. A search hashes the ID you type the same way and compares; the ID is not stored and no page or API returns the hash, so you can only look up an ID you already know. Emails, usernames and IP addresses are not stored in any form: `user.email:` and similar terms are an error, unless your app uses the email as `user.id`, in which case `user:ann@example.com` works. Events sent through the native API (`app-events`) carry an install ID and no user ID, so `user:` does not find them. After you [erase a user](#erasing-a-users-data) their events are no longer found. A saved view cannot contain `user:`, because it would store the ID. The ID is part of the page address, so it can appear in your browser history and in the access log of a reverse proxy: as the query string of the page and API requests, and as the `Referer` of other requests the page makes to the same server. Supermetry itself does not log it, does not keep it in the list of recent pages, and leaves it out of the return address when you have to sign in again. If your proxy logs query strings or the `Referer`, turn that off for Supermetry or treat the log as personal data.
+
+For `release:`, `environment:`, `platform:`, `process:` and `level:` the search uses per-issue counts that are rebuilt every ten minutes, plus the events of the last hour, so a new event is found at once. An event that arrives with an older time (sent late by an offline device) can take up to about ten minutes.
 
 ## Releases and deploys
 
@@ -664,7 +677,7 @@ never install ids, hashes or profile identifiers.
 An AI assistant connected to the [MCP server](../api.md#mcp-for-ai-assistants) can read
 an app's health with an API key that has the `stats:read` scope: the overview, open
 issues, one issue with its latest events, the compatibility matrix and the releases.
-The tools are read-only, so an assistant cannot resolve or ignore issues. `list_app_issues` takes an optional `query` in the search syntax above (without `assigned:me` or emails, which need a signed-in user), and `search_app_events` returns the newest events of the issues a query matches: event ids, times, issue ids, release and platform, up to 50, and never event bodies or user identifiers.
+The tools are read-only, so an assistant cannot resolve or ignore issues. `list_app_issues` takes an optional `query` in the search syntax above (without `assigned:me` or emails, which need a signed-in user), and `search_app_events` returns the newest events of the issues a query matches (with `tag:` or `user:` terms, only the events that carry all of them; `user:` needs a key with the `profiles:read` scope): event ids, times, issue ids, release and platform, up to 50, and never event bodies or user identifiers.
 Two more tools read one issue's history: `get_issue_timeline` (the activity timeline, newest
 first, at most 100 rows) and `get_issue_impact` (users, sessions and events over the last 30
 days, with the releases and platforms they came from). They take `site` and `issue`, return

@@ -25,8 +25,10 @@ const detail = (status = 'open') => ({
     platform: [{ value: 'windows', events: 42, users: 9 }],
     'tag:channel': [{ value: 'beta', events: 10, users: 2 }],
   },
-  latest_events: [{ ts: '2026-11-14T10:00:00Z', release: '1.2.0', platform: 'windows', os_version: '11', arch: 'x64', device_class: 'desktop', runtime: '', exit_reason: '', signal: 'SIGSEGV', exit_code: null, frames: 'render::paint\nrender::flush', tags: {} }],
+  latest_events: [],
 })
+
+const eventPage = (over = {}) => ({ next_cursor: null, events: [{ event_id: 'e1', ts: '2026-11-14T10:00:00Z', release: '1.2.0', platform: 'windows', os_version: '11', arch: 'x64', device_class: 'desktop', runtime: '', exit_reason: '', signal: 'SIGSEGV', exit_code: null, frames: 'render::paint\nrender::flush', tags: {}, ...over }] })
 
 const activityRows = [
   { id: 9, at: '2026-11-14T10:00:00Z', kind: 'status', actor_user_id: 3, actor_name: 'Ada', data: { from: 'open', to: 'resolved', resolved_next: true } },
@@ -45,6 +47,8 @@ const comments = [{ id: 1, issue_id: 11, author_user_id: 4, author_name: 'Grace'
 function mockApi(patch: () => Promise<unknown>) {
   privateRequest.mockImplementation((method: string, path: string) => {
     if (method === 'PATCH' || method === 'POST' || method === 'DELETE') return patch()
+    if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
+    if (path.includes('/events?')) return Promise.resolve(eventPage())
     if (path.includes('/releases')) return Promise.resolve({ releases: [] })
     if (path.includes('/assignees')) return Promise.resolve({ members: [{ user_id: 3, name: 'Ada' }, { user_id: 4, name: 'Grace' }] })
     if (path.includes('/feedback')) return Promise.resolve({ feedback: feedbackRows })
@@ -64,6 +68,8 @@ describe('IssueDetail', () => {
     const base = detail()
     privateRequest.mockImplementation((method: string, path: string) => {
       if (method !== 'GET') return Promise.resolve({})
+      if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
+    if (path.includes('/events?')) return Promise.resolve(eventPage())
       if (path.includes('/releases')) return Promise.resolve({ releases: [] })
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/feedback')) return Promise.resolve({ feedback: [] })
@@ -91,12 +97,13 @@ describe('IssueDetail', () => {
     const base = detail()
     privateRequest.mockImplementation((method: string, path: string) => {
       if (method !== 'GET') return Promise.resolve({})
+      if (path.includes('/events?')) return Promise.resolve(eventPage({ sdk_name: 'otlp-logs' }))
       if (path.includes('/releases')) return Promise.resolve({ releases: [] })
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/feedback')) return Promise.resolve({ feedback: [] })
       if (path.includes('/comments')) return Promise.resolve({ comments: [] })
       if (path.includes('/activity')) return Promise.resolve({ activity: [] })
-      return Promise.resolve({ ...base, latest_events: [{ ...base.latest_events[0], sdk_name: 'otlp-logs' }] })
+      return Promise.resolve(base)
     })
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByText('From logs')).toBeInTheDocument()
@@ -128,9 +135,12 @@ describe('IssueDetail', () => {
     expect(screen.getByText('crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
     expect(screen.getByText('1.1.0')).toBeInTheDocument()
     expect(screen.getByText('channel')).toBeInTheDocument()
+    // The newest event is open from the start.
+    expect(await screen.findByText(/render::paint/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /windows/ }))
     expect(screen.queryByText(/render::paint/)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Windows|windows/ }))
-    expect(screen.getByText(/render::paint/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /windows/ }))
+    expect(await screen.findByText(/render::paint/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Copy frames' }))
     expect(copyText).toHaveBeenCalledWith('render::paint\nrender::flush')
   })
@@ -225,6 +235,8 @@ describe('IssueDetail', () => {
   it('renders the GitHub link only for https github.com URLs', async () => {
     privateRequest.mockImplementation((method: string, path: string) => {
       if (method !== 'GET') return Promise.resolve({})
+      if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
+    if (path.includes('/events?')) return Promise.resolve(eventPage())
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/comments')) return Promise.resolve({ comments: [] })
       if (path.includes('/activity')) return Promise.resolve({ activity: [] })
