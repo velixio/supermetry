@@ -147,7 +147,12 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 			return err
 		}
 	}
-	if interactive {
+	// An installed settings file already has the answers. A file that happens to be
+	// in the current folder must not point an upgrade at another database.
+	settings := settingsPath(opts, sys.GOOS)
+	_, statErr := sys.Stat(settings)
+	upgrade := !errors.Is(statErr, fs.ErrNotExist) && filepath.Clean(settings) != filepath.Clean(opts.DotEnv)
+	if interactive && !upgrade {
 		if opts, err = adoptDotEnv(opts, p); err != nil {
 			return err
 		}
