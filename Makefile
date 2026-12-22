@@ -15,29 +15,32 @@ accuracy-ab: build-go
 	go test ./internal/session ./internal/realtime -run 'Test(ActiveVisitorsSince|RichSnapshotLiveCount)' -count=1
 	python3 tools/bench/accuracy/ab/run.py
 
-ACCURACY_CREDS ?= /tmp/claude-1000/-home-user-code-supermetry/a367a7b0-447b-4879-9004-f5690263327e/scratchpad/cmp-creds.env
+# The live acceptance and load tests below use a lot of CPU and memory. On a shared
+# machine, run one at a time through a lock, as the comments show. The environment
+# variable HEAVY_LOCK names another lock file.
+
 # Live Sentry SDK acceptance (Node, browser, Python, Go; only the DSN changes).
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat
 sdk-compat:
 	bash tools/sentry-fixtures/live/run.sh
 
 # Live source map upload acceptance (sentry-cli, @sentry/vite-plugin, TypeScript CLI) and symbolicated top frame.
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-sourcemaps
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-sourcemaps
 sdk-compat-sourcemaps:
 	bash tools/sentry-fixtures/live/sourcemaps.sh
 
 # Live release/deploy acceptance: sentry-cli 2.x, 3.x and 4.x, project by id and by slug.
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-releases
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-releases
 sdk-compat-releases:
 	bash tools/sentry-fixtures/live/releases.sh
 
 # Live debug file upload acceptance (sentry-cli 3.8.4 with the Gradle plugin and Xcode build phase command lines).
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-debugfiles
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-debugfiles
 sdk-compat-debugfiles:
 	bash tools/sentry-fixtures/live/debugfiles.sh
 
 # Live Electron native-crash acceptance (real @sentry/electron, DSN only; needs network and xvfb).
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-electron
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-electron
 sdk-compat-electron:
 	bash tools/sentry-fixtures/live/electron-native.sh
 
@@ -61,11 +64,12 @@ bench-log-search:
 	go run ./tools/bench/logs search
 
 # Live stream load test: 1,000 streams, 50 sites, 200 events/s, about a minute, on its own PostgreSQL.
-# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make bench-realtime
+# Run under the heavy lock: flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make bench-realtime
 bench-realtime:
 	bash tools/bench/realtime/run.sh
 
 accuracy-live:
+	@test -n "$(ACCURACY_CREDS)" || { echo "set ACCURACY_CREDS to a credentials file, see tools/bench/accuracy/README.md" >&2; exit 2; }
 	python3 tools/bench/accuracy/compare_live.py --live --creds "$(ACCURACY_CREDS)"
 
 fixtures:

@@ -2,7 +2,7 @@
 # Live stream load test: 1,000 streams with one site each, spread over 50 sites,
 # at 200 events/s, about a minute. It fails when a budget is exceeded or an event
 # does not reach every stream, and always stops its server and database. Run it under the heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make bench-realtime
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make bench-realtime
 # It needs the PostgreSQL server programs (initdb, pg_ctl) and psql, and runs its
 # own throwaway cluster on a free port, so it never touches a shared database.
 # REALTIME_BENCH_STREAMS, _SITES, _RATE and _MEASURE (30s) change the shape;

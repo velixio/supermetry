@@ -4,7 +4,7 @@
 # live/releases) against a fresh Supermetry, with the project given as id and as slug,
 # inside a throwaway git repo with three commits, and check each step. Run under the
 # heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-releases
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-releases
 # The CLI sees only SENTRY_URL, SENTRY_AUTH_TOKEN and the project. Nothing is recorded
 # or committed. Only local git commits (set-commits --auto/--local) are supported.
 set -uo pipefail

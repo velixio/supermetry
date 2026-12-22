@@ -3,7 +3,7 @@
 # fresh Supermetry with each real Sentry upload tool, run the built app in headless
 # Chromium, let it throw, then check the upload and the symbolicated top frame.
 # Run under the heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-sourcemaps
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-sourcemaps
 # The tools see only SENTRY_URL and SENTRY_AUTH_TOKEN (the Vite plugin: url and
 # authToken). Each tool is reported separately. The frame check exits "SKIP" while
 # the server has no symbolication stage. Nothing is recorded or committed.
