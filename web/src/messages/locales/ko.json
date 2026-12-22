@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me, none 또는 멤버 이메일",
   "appsMoreIssues.search.syntax.release": "release:, environment:, platform:, level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: 앱이 설정한 태그, 값이 정확히 일치해야 함. 공백이 있는 이름과 값은 따옴표로 묶으세요",
+  "appsMoreIssues.search.syntax.user": "user: 앱이 보내는 사용자 ID. 이메일, 사용자 이름, IP 주소는 저장되지 않아 검색할 수 없으며 사용자 검색은 저장할 수 없습니다",
   "appsMoreIssues.search.syntax.kind": "kind: 및 priority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: 및 last-seen: 값은 -24h, -7d, +30d 또는 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: 및 users: 값은 >N, <N, >=N, <=N",

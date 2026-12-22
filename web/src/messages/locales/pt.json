@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me, none ou o e-mail de um membro",
   "appsMoreIssues.search.syntax.release": "release:, environment:, platform:, level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: uma tag que seu app define, valor exato; coloque entre aspas nomes e valores com espaços",
+  "appsMoreIssues.search.syntax.user": "user: o ID de usuário que seu app envia. E-mails, nomes de usuário e endereços IP não são salvos, então não podem ser pesquisados, e uma busca por usuário não pode ser salva",
   "appsMoreIssues.search.syntax.kind": "kind: e priority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: e last-seen: com -24h, -7d, +30d ou 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: e users: com >N, <N, >=N, <=N",

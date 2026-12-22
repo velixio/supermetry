@@ -3361,7 +3361,11 @@ paths:
             (unresolved, resolved, ignored, archived, snoozed, assigned, unassigned), `assigned` (me, none or a member
             email; email lookups work for owners, admins and editors), `release`, `environment`, `platform`, `process` (Electron: main, renderer, gpu, utility), `level`,
             `kind`, `priority` (high, medium, low), `first-seen` and `last-seen` (-24h, -7d, +30d or an ISO date),
-            `events` and `users` (>N, <N, >=N, <=N, N; counts within the range). At most 20 terms and 200 characters.
+            `events` and `users` (>N, <N, >=N, <=N, N; counts within the range), `tag` (`tag:name:value`, an exact value of
+            a tag the app sets, quotes allowed around either part) and `user` (the user ID the app's Sentry SDK sent as
+            `user.id`; it is hashed with the project's key and compared with the stored hash, and never stored or
+            returned). `tag` and `user` look at the events in the range: some event has the value, or with `!` none has.
+            Emails, usernames and IP addresses are not stored and cannot be searched. At most 20 terms and 200 characters.
             A syntax error is a 400 whose `position` is the character offset of the problem.
           schema: { type: string, maxLength: 200 }
         - { name: sort, in: query, description: 'last_seen (default), events or users.', schema: { type: string, maxLength: 16 } }

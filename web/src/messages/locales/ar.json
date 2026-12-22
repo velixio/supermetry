@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me أو none أو بريد عضو",
   "appsMoreIssues.search.syntax.release": "release: وenvironment: وplatform: وlevel:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: وسم يضبطه تطبيقك بقيمته المطابقة تمامًا؛ ضع الأسماء والقيم التي تحتوي على مسافات بين علامتي اقتباس",
+  "appsMoreIssues.search.syntax.user": "user: معرّف المستخدم الذي يرسله تطبيقك. لا تُخزَّن عناوين البريد الإلكتروني وأسماء المستخدمين وعناوين IP، لذلك لا يمكن البحث عنها، ولا يمكن حفظ بحث عن مستخدم",
   "appsMoreIssues.search.syntax.kind": "kind: وpriority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: وlast-seen: مع -24h أو -7d أو +30d أو 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: وusers: مع >N أو <N أو >=N أو <=N",

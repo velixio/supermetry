@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me, none, অথবা কোনো সদস্যের ইমেইল",
   "appsMoreIssues.search.syntax.release": "release:, environment:, platform:, level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: আপনার অ্যাপের দেওয়া ট্যাগ, হুবহু মান; নাম বা মানে ফাঁকা জায়গা থাকলে উদ্ধৃতিচিহ্ন দিন",
+  "appsMoreIssues.search.syntax.user": "user: আপনার অ্যাপের পাঠানো ব্যবহারকারী আইডি। ইমেইল, ব্যবহারকারীর নাম ও আইপি ঠিকানা সংরক্ষণ করা হয় না, তাই সেগুলো দিয়ে খোঁজা যায় না; ব্যবহারকারী অনুসন্ধান সেভ করাও যায় না",
   "appsMoreIssues.search.syntax.kind": "kind: এবং priority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: এবং last-seen: এর সঙ্গে -24h, -7d, +30d বা 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: এবং users: এর সঙ্গে >N, <N, >=N, <=N",

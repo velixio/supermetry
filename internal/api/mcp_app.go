@@ -455,13 +455,13 @@ func mcpAppTools() []MCPTool {
 	}
 	return []MCPTool{
 		{Name: "get_app_overview", Description: "App projects only. Crash-free users and sessions, event and issue counts, and release health for a period.", InputSchema: schema(rangeProps(filters))},
-		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, newest first. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
+		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, newest first. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, tag:plan:enterprise (a tag the app sets), user:4821 (the user ID the app sends; emails, names and IP addresses are not stored), or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
 		{Name: "get_app_issue", Description: "App projects only. One issue with its daily series, breakdowns and up to 5 latest events.", InputSchema: func() map[string]any {
 			s := schema(rangeProps(map[string]any{"issue_id": map[string]any{"type": "integer", "minimum": 1}, "release": filters["release"], "environment": filters["environment"], "platform": filters["platform"]}))
 			s["required"] = []string{"site", "issue_id"}
 			return s
 		}()},
-		{Name: "search_app_events", Description: "App projects only. Newest events of the issues a search matches: event ids, times, issue ids, release and platform, no event bodies. The query uses the issue search syntax, e.g. is:unresolved level:fatal release:1.4.0 events:>10.", InputSchema: func() map[string]any {
+		{Name: "search_app_events", Description: "App projects only. Newest events of the issues a search matches: event ids, times, issue ids, release and platform, no event bodies. The query uses the issue search syntax, e.g. is:unresolved level:fatal release:1.4.0 events:>10. With tag:name:value or user:id terms, only events that carry all of them are returned.", InputSchema: func() map[string]any {
 			s := schema(rangeProps(map[string]any{"query": str(200), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 				"release": filters["release"], "environment": filters["environment"], "platform": filters["platform"]}))
 			s["required"] = []string{"site", "query"}

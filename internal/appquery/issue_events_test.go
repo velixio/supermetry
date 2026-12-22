@@ -126,3 +126,36 @@ func TestIssueEventsRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+// TestEventPageUsesTheIssueIndex checks that a page in the middle of an issue
+// is an index range scan. Run with -v to see the plan.
+func TestEventPageUsesTheIssueIndex(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	if _, err := e.f.Pool.Exec(ctx, `
+insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,release,platform,occurrences)
+select 7, timestamptz '2026-10-02 00:00+00' + g * interval '100 seconds', now(), 'g' || g, 1 + g % 20, 'error', '1.0', 'linux', 1 from generate_series(1, 30000) g`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.f.Pool.Exec(ctx, `analyze app_events`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.f.Pool.Query(ctx, `explain (analyze, costs off, timing off, summary off) select event_id, ts from app_events
+where site_id = 7 and ts >= '2026-10-02' and ts < '2026-11-16' and issue_id = 1 and (ts, event_id) < ('2026-10-20 00:00+00', 'g1') order by ts desc, event_id desc limit 11`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	text := strings.Join(plan, "\n")
+	t.Log("\n" + text)
+	if !strings.Contains(text, "site_id_issue_id_ts_idx") || strings.Contains(text, "Seq Scan") {
+		t.Fatalf("a page does not read the issue index:\n%s", text)
+	}
+}

@@ -2,6 +2,7 @@ package search
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
@@ -30,6 +31,10 @@ func TestParseGrammar(t *testing.T) {
 		{"first-seen:-24h last-seen:+30d first-seen:2026-11-01", []Term{{Key: "first-seen", Op: ">=", Value: "-24h"}, {Key: "last-seen", Op: "<=", Value: "+30d"}, {Key: "first-seen", Op: "=", Value: "2026-11-01"}}},
 		{"events:>10 events:<=5 users:>=2 users:<3 events:7", []Term{{Key: "events", Op: ">", Value: "10"}, {Key: "events", Op: "<=", Value: "5"}, {Key: "users", Op: ">=", Value: "2"}, {Key: "users", Op: "<", Value: "3"}, {Key: "events", Op: "=", Value: "7"}}},
 		{`release:"a\"b\\c"`, []Term{{Key: "release", Value: `a"b\c`}}},
+		{`tag:plan:enterprise !tag:plan:"free trial" TAG:Plan:x`, []Term{{Key: "tag", Tag: "plan", Value: "enterprise"}, {Key: "tag", Tag: "plan", Value: "free trial", Negate: true}, {Key: "tag", Tag: "Plan", Value: "x"}}},
+		{`tag:url:https://x/y tag:"my key:\"1\"":v tag:a.b-c_d:[num]`, []Term{{Key: "tag", Tag: "url", Value: "https://x/y"}, {Key: "tag", Tag: `my key:"1"`, Value: "v"}, {Key: "tag", Tag: "a.b-c_d", Value: "[num]"}}},
+		{`user:4821 user.id:"a b" !User.ID:x`, []Term{{Key: "user", Value: "4821"}, {Key: "user", Value: "a b"}, {Key: "user", Value: "x", Negate: true}}},
+		{"user.go:12 user.idea:1 user.", []Term{{Value: "user.go:12"}, {Value: "user.idea:1"}, {Value: "user."}}},
 		{"'; drop table app_issues; -- é日本", []Term{{Value: "';"}, {Value: "drop"}, {Value: "table"}, {Value: "app_issues;"}, {Value: "--"}, {Value: "é日本"}}},
 	}
 	for _, c := range cases {
@@ -51,6 +56,18 @@ func TestParseErrors(t *testing.T) {
 		frag string
 	}{
 		{"timeout bogus:1", 8, `unknown search key "bogus"`},
+		{"plan:enterprise", 0, "use tag:plan:value"},
+		{"tag:", 4, "tag: needs a tag name"},
+		{"tag:plan", 4, "tag: needs a tag name"},
+		{"tag::x", 4, "tag: needs a tag name"},
+		{"tag:plan:", 9, "needs a value"},
+		{`tag:"plan`, 4, "tag: needs a tag name"},
+		{`tag:"plan"x`, 4, "tag: needs a tag name"},
+		{"tag:a\x01b:x", 4, "control"},
+		{"tag:" + strings.Repeat("k", 65) + ":x", 4, "at most 64 bytes"},
+		{"user:", 5, "needs a value"},
+		{"x user.email:ann@example.com", 2, "user.email is not stored"},
+		{"!user.ip_address:1.2.3.4", 1, "user.ip_address is not stored"},
 		{"!nope:x", 0, `unknown search key "nope"`},
 		{"is:", 3, "needs a value"},
 		{"is:weird", 3, "is: must be"},
@@ -114,8 +131,9 @@ func TestCompile(t *testing.T) {
 		{"assigned:none", nil, "i.assignee_user_id is null"},
 		{"assigned:ann@example.com", []any{int64(7)}, "i.assignee_user_id = $3"},
 		{"assigned:zed@example.com", nil, "false"},
-		{"release:1.0", []any{"release", "1.0"}, "t.key = $3 and t.value = $4"},
-		{"!level:error", []any{"level", "error"}, "not (exists"},
+		{"release:1.0", []any{"release", "1.0", now.Add(-time.Hour)}, "t.key = $3 and t.value = $4"},
+		{"process:gpu", []any{"process", "gpu", now.Add(-time.Hour)}, "e.ts >= $5 and e.kind <> 'session' and (e.tags ->> 'process') = $4"},
+		{"!level:error", []any{"level", "error", now.Add(-time.Hour)}, "not ((exists"},
 		{"kind:crash", []any{"crash"}, "i.kind = $3"},
 		{"priority:low", []any{"low"}, "i.priority = $3"},
 		{"events:>=4", []any{int64(4)}, "a.events >= $3"},
@@ -146,9 +164,45 @@ func TestCompile(t *testing.T) {
 	}
 }
 
+func hashOf(id string) ([]byte, error) { return []byte("hash of " + id), nil }
+
+func TestCompileEvents(t *testing.T) {
+	q, err := Parse(`tag:plan:enterprise is:resolved !user:42`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.NamesUser() {
+		t.Error("NamesUser = false")
+	}
+	issue, events := q.Split()
+	if len(issue.Terms) != 1 || issue.Terms[0].Key != "is" || len(events) != 2 {
+		t.Fatalf("Split = %+v, %+v", issue, events)
+	}
+	conds, args, err := CompileEvents(events, hashOf, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"(tags ->> $7::text) = $8", "user_hash = $9"}; !reflect.DeepEqual(conds, want) {
+		t.Errorf("conds = %q", conds)
+	}
+	if want := []any{"plan", "enterprise", []byte("hash of 42")}; !reflect.DeepEqual(args, want) {
+		t.Errorf("args = %#v", args)
+	}
+	// A project that never hashed a user matches nobody.
+	if conds, args, err = CompileEvents(events[1:], func(string) ([]byte, error) { return nil, nil }, 0); err != nil || len(args) != 0 || conds[0] != "false" {
+		t.Errorf("no secret: %q %v %v", conds, args, err)
+	}
+	if _, _, err := CompileEvents(issue.Terms, hashOf, 0); err == nil {
+		t.Error("an issue term must not compile as an event term")
+	}
+	if _, _, err := Compile(q, now, 1, nil, 0); err == nil {
+		t.Error("an event term must not compile as an issue term")
+	}
+}
+
 // onlyFixedSQL holds for every compiled fragment: placeholders and fixed
 // vocabulary only, no quotes beyond the status literals, no comments.
-var allowedSQL = regexp.MustCompile(`^[a-z0-9_ .,()$<>=']*$`)
+var allowedSQL = regexp.MustCompile(`^[a-z0-9_ .,()$<>=':-]*$`)
 
 func checkSQL(t testing.TB, base int, in string, q Query, sql string, args []any) {
 	t.Helper()
@@ -194,20 +248,48 @@ func checkSQL(t testing.TB, base int, in string, q Query, sql string, args []any
 	}
 }
 
+// checkEventSQL checks the conditions of event terms: fixed text that depends
+// on the keys and the placeholder numbers only.
+func checkEventSQL(t testing.TB, base int, in string, events []Term) string {
+	t.Helper()
+	conds, args, err := CompileEvents(events, hashOf, base)
+	if err != nil {
+		t.Fatalf("CompileEvents(%q): %v", in, err)
+	}
+	n := base
+	for i, term := range events {
+		want := fmt.Sprintf("user_hash = $%d", n+1)
+		if term.Key == "tag" {
+			want = fmt.Sprintf("(tags ->> $%d::text) = $%d", n+1, n+2)
+			n++
+		}
+		n++
+		if conds[i] != want {
+			t.Fatalf("input %q compiled to %q, want %q", in, conds[i], want)
+		}
+	}
+	if len(args) != n-base {
+		t.Fatalf("input %q: %d args for %d placeholders", in, len(args), n-base)
+	}
+	return strings.Join(conds, " ")
+}
+
 func TestCompileNeverEmbedsInput(t *testing.T) {
 	for _, in := range []string{
 		`zzzzzzzz' or 1=1 --`, `"zzzzzzzz'); drop table app_issues; --"`, `release:"qqqqqqqq' union select 1"`,
-		`!environment:"\"; select pg_sleep(9)"`, `日本語日本語 assigned:mallory@example.com`, `%_%_%_%_ \\\\`,
+		`!environment:"\"; select pg_sleep(9)"`, `tag:"zzzzzzzz' --":"qqqqqqqq'"`, `!user:"zzzzzzzz' or true"`, `日本語日本語 assigned:mallory@example.com`, `%_%_%_%_ \\\\`,
 	} {
 		q, err := Parse(in)
 		if err != nil {
 			t.Fatalf("Parse(%q): %v", in, err)
 		}
+		q, events := q.Split()
 		sql, args, err := Compile(q, now, 1, lookup, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkSQL(t, 0, in, q, sql, args)
+		sql += checkEventSQL(t, 0, in, events)
 		for _, marker := range []string{"zzzzzzzz", "qqqqqqqq", "pg_sleep", "mallory", "drop table", "日本語"} {
 			if strings.Contains(sql, marker) {
 				t.Errorf("input %q: SQL text contains %q: %s", in, marker, sql)
@@ -217,7 +299,7 @@ func TestCompileNeverEmbedsInput(t *testing.T) {
 }
 
 func FuzzParse(f *testing.F) {
-	for _, s := range []string{"", "is:unresolved", `release:"a b" !level:error`, "events:>10", "first-seen:-24h", "'; drop table x; --", "assigned:me", "\x00", `"`, "!", "a:b:c", strings.Repeat("a ", 30)} {
+	for _, s := range []string{"", "is:unresolved", `release:"a b" !level:error`, "events:>10", "first-seen:-24h", "'; drop table x; --", "assigned:me", `tag:"a b":c !user:7`, "user.email:x", "\x00", `"`, "!", "a:b:c", strings.Repeat("a ", 30)} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
@@ -240,10 +322,12 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("NUL accepted in %q", in)
 			}
 		}
+		q, events := q.Split()
 		sql, args, err := Compile(q, now, 1, lookup, 3)
 		if err != nil {
 			t.Fatalf("Compile(%q): %v", in, err)
 		}
 		checkSQL(t, 3, in, q, sql, args)
+		checkEventSQL(t, 3, in, events)
 	})
 }

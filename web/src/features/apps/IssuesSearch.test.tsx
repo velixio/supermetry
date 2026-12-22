@@ -50,6 +50,14 @@ describe('issue search, saved views and bulk actions', () => {
     await waitFor(() => expect(issueCalls().some((path) => new URLSearchParams(path.split('?')[1]).get('query') === 'is:unresolved !level:info')).toBe(true))
   })
 
+  it('explains tag and user searches, and which user fields cannot be searched', async () => {
+    renderWithQuery(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Syntax help' }))
+    expect(screen.getByText('tag:plan:enterprise')).toBeInTheDocument()
+    expect(screen.getByText('user:4821')).toBeInTheDocument()
+    expect(screen.getByText(/Emails, usernames and IP addresses are not stored/)).toBeInTheDocument()
+  })
+
   it('shows the syntax error and marks its position', async () => {
     privateRequest.mockImplementation((_method: string, path: string) => {
       if (path.includes('/issues?')) return Promise.reject(new ApiProblem(400, { detail: 'unknown search key "bogus"', position: 8 }))

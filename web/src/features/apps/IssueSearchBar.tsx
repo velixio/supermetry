@@ -12,6 +12,8 @@ const SYNTAX: [string, keyof typeof t.search.syntax][] = [
   ['is:unresolved', 'is'],
   ['assigned:me', 'assigned'],
   ['release:1.4.0', 'release'],
+  ['tag:plan:enterprise', 'tag'],
+  ['user:4821', 'user'],
   ['kind:crash', 'kind'],
   ['first-seen:-24h', 'seen'],
   ['events:>10', 'counts'],

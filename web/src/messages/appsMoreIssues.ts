@@ -142,6 +142,8 @@ export const appsMoreIssues = {
       is: 'is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned',
       assigned: 'assigned: me, none, or a member email',
       release: 'release:, environment:, platform:, level:',
+      tag: 'tag:name:value: a tag your app sets, exact value; quote names and values with spaces',
+      user: 'user: the user ID your app sends. Emails, usernames and IP addresses are not stored, so they cannot be searched, and a user search cannot be saved',
       kind: 'kind: and priority: (high, medium, low)',
       seen: 'first-seen: and last-seen: with -24h, -7d, +30d or 2026-11-01',
       counts: 'events: and users: with >N, <N, >=N, <=N',

@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me, none, atau email anggota",
   "appsMoreIssues.search.syntax.release": "release:, environment:, platform:, level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: tag yang ditetapkan aplikasi Anda, nilai persis; beri tanda kutip pada nama dan nilai yang berisi spasi",
+  "appsMoreIssues.search.syntax.user": "user: ID pengguna yang dikirim aplikasi Anda. Email, nama pengguna, dan alamat IP tidak disimpan sehingga tidak bisa dicari, dan pencarian pengguna tidak bisa disimpan",
   "appsMoreIssues.search.syntax.kind": "kind: dan priority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: dan last-seen: dengan -24h, -7d, +30d atau 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: dan users: dengan >N, <N, >=N, <=N",

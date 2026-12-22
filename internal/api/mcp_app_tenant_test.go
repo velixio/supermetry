@@ -2,6 +2,8 @@ package api_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -138,3 +140,46 @@ func TestMCPAppOutputHasNoIdentifiers(t *testing.T) {
 }
 
 func itoa(v int64) string { b, _ := json.Marshal(v); return string(b) }
+
+// The MCP tools share the dashboard's search: a tag or user finds the same
+// issue, inside the key's own project only, and no user id or hash comes back.
+func TestMCPAppSearchByTagAndUser(t *testing.T) {
+	env := testapi.New(t)
+	org := env.Org(t)
+	siteA, siteB := env.AppSite(t, org), env.AppSite(t, org)
+	seedMCPAppSite(t, env, siteA, "Tagged A")
+	seedMCPAppSite(t, env, siteB, "Tagged B")
+	ctx := context.Background()
+	if _, err := env.Pool.Exec(ctx, `insert into app_hash_secrets(site_id, secret) values ($1, 'key-of-project-a-0123456789abcde'::bytea) on conflict (site_id) do update set secret = excluded.secret`, siteA.ID); err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte("key-of-project-a-0123456789abcde"))
+	mac.Write([]byte("cust-77"))
+	// Both projects hold the same tag and the very same hash bytes.
+	if _, err := env.Pool.Exec(ctx, `update app_events set tags = '{"plan":"enterprise"}', user_hash = $1 where site_id in ($2, $3)`, mac.Sum(nil), siteA.ID, siteB.ID); err != nil {
+		t.Fatal(err)
+	}
+	key := env.APIKeyForSites(t, org, []int32{siteA.ID}, "stats:read")
+	for _, query := range []string{"tag:plan:enterprise", "user:cust-77"} {
+		args := func(site testapi.Site) string {
+			return `{"site":` + site.String() + `,"period":"30d","query":"` + query + `"}`
+		}
+		list := string(mcpCall(t, env, key, "list_app_issues", args(siteA)).Body)
+		if !strings.Contains(list, "Tagged A") || strings.Contains(list, "Tagged B") {
+			t.Errorf("%s: %s", query, list)
+		}
+		events := string(mcpCall(t, env, key, "search_app_events", args(siteA)).Body)
+		if !strings.Contains(events, "rawevent-secret-Tagged A") || strings.Contains(events, "Tagged B") {
+			t.Errorf("%s events: %s", query, events)
+		}
+		if strings.Contains(list+events, "cust-77") {
+			t.Errorf("%s: the user id is echoed", query)
+		}
+		if other := string(mcpCall(t, env, key, "list_app_issues", args(siteB)).Body); !strings.Contains(other, "site not found") {
+			t.Errorf("%s on a project outside the key: %s", query, other)
+		}
+	}
+	if r := string(mcpCall(t, env, key, "list_app_issues", `{"site":`+siteA.String()+`,"period":"30d","query":"user:cust-78"}`).Body); strings.Contains(r, "Tagged") {
+		t.Errorf("another user id matched: %s", r)
+	}
+}

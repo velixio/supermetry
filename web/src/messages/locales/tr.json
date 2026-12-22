@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved, resolved, ignored, archived, snoozed, assigned, unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me, none veya bir üyenin e-postası",
   "appsMoreIssues.search.syntax.release": "release:, environment:, platform:, level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value: uygulamanızın ayarladığı etiket, tam değer; boşluk içeren ad ve değerleri tırnak içine alın",
+  "appsMoreIssues.search.syntax.user": "user: uygulamanızın gönderdiği kullanıcı kimliği. E-postalar, kullanıcı adları ve IP adresleri saklanmaz, bu yüzden aranamaz; kullanıcı araması da kaydedilemez",
   "appsMoreIssues.search.syntax.kind": "kind: ve priority: (high, medium, low)",
   "appsMoreIssues.search.syntax.seen": "first-seen: ve last-seen: ile -24h, -7d, +30d veya 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: ve users: ile >N, <N, >=N, <=N",

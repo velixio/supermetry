@@ -1578,6 +1578,8 @@
   "appsMoreIssues.search.syntax.is": "is: unresolved、resolved、ignored、archived、snoozed、assigned、unassigned",
   "appsMoreIssues.search.syntax.assigned": "assigned: me、none，或成员邮箱",
   "appsMoreIssues.search.syntax.release": "release:、environment:、platform:、level:",
+  "appsMoreIssues.search.syntax.tag": "tag:name:value：应用设置的标签，值须完全一致；含空格的名称和值请加引号",
+  "appsMoreIssues.search.syntax.user": "user：应用发送的用户 ID。邮箱、用户名和 IP 地址不会存储，因此无法搜索；用户搜索也无法保存",
   "appsMoreIssues.search.syntax.kind": "kind: 和 priority:（high、medium、low）",
   "appsMoreIssues.search.syntax.seen": "first-seen: 和 last-seen:，可使用 -24h、-7d、+30d 或 2026-11-01",
   "appsMoreIssues.search.syntax.counts": "events: 和 users:，可使用 >N、<N、>=N、<=N",

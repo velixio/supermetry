@@ -2,6 +2,10 @@ package platformhttp_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -298,5 +302,56 @@ func TestAppSavedViewsOverHTTP(t *testing.T) {
 	}
 	if res := f.request(t, "editor2", http.MethodDelete, base+"/abc", ``); res.Code != http.StatusNotFound {
 		t.Errorf("bad id = %d", res.Code)
+	}
+}
+
+// tag: and user: searches answer for the caller's project only, never echo the
+// user id or its hash, and a saved view cannot hold a user id.
+func TestAppIssueSearchByTagAndUserOverHTTP(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	ctx := context.Background()
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("customer-4821"))
+	hash := mac.Sum(nil)
+	if _, err := f.pool.Exec(ctx, `insert into app_hash_secrets(site_id, secret) values ($1, $2) on conflict (site_id) do update set secret = excluded.secret`, f.siteID, secret); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_events set tags = '{"plan":"enterprise"}', user_hash = $1 where event_id = 'c1'`, hash); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"tag:plan:enterprise", "user:customer-4821", "user.id:customer-4821"} {
+		res := f.request(t, "viewer", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app/issues?query=%s", f.siteID, url.QueryEscape(query)), ``)
+		if got := issueIDs(f.decode(res.Body.Bytes())); res.Code != http.StatusOK || fmt.Sprint(got) != fmt.Sprint([]int64{f.crashIssue}) {
+			t.Errorf("%q = %d %v", query, res.Code, got)
+		}
+		for _, secretText := range []string{"customer-4821", hex.EncodeToString(hash), base64.StdEncoding.EncodeToString(hash)} {
+			if strings.Contains(res.Body.String(), secretText) {
+				t.Errorf("%q: the response holds the user id or its hash", query)
+			}
+		}
+		if res := f.request(t, "foreign-owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app/issues?query=%s", f.siteID, url.QueryEscape(query)), ``); res.Code != http.StatusNotFound {
+			t.Errorf("foreign organisation, %q = %d, want 404", query, res.Code)
+		}
+	}
+	if code, body := f.list(t, "viewer", "user.email:ann@example.test"); code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["detail"]), "not stored") {
+		t.Errorf("user.email = %d %v", code, body)
+	}
+
+	views := fmt.Sprintf("/api/private/sites/%d/app/views", f.siteID)
+	f.json(t, "owner", http.MethodPost, views, `{"name":"Enterprise","query":"tag:plan:enterprise","shared":false}`, http.StatusCreated)
+	v := f.json(t, "owner", http.MethodPost, views, `{"name":"Triage","query":"is:unresolved","shared":false}`, http.StatusCreated)
+	f.json(t, "owner", http.MethodPost, views, `{"name":"One user","query":"is:unresolved !user:customer-4821","shared":false}`, http.StatusBadRequest)
+	f.json(t, "owner", http.MethodPatch, fmt.Sprintf("%s/%v", views, v["id"]), `{"query":"user:customer-4821"}`, http.StatusBadRequest)
+	var stored int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_saved_views where query like '%4821%'`).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("%d saved views hold the user id (%v)", stored, err)
+	}
+
+	// A bulk change by user search changes the issue and leaves no id in the audit log.
+	f.json(t, "editor", http.MethodPost, f.bulkPath(), `{"query":"user:customer-4821","change":{"priority":"high"}}`, http.StatusOK)
+	var audited, leaked int
+	if err := f.pool.QueryRow(ctx, `select count(*), count(*) filter (where a::text like '%4821%') from audit_log a where action = 'app.issues_bulk_updated'`).Scan(&audited, &leaked); err != nil || audited != 1 || leaked != 0 {
+		t.Errorf("audit rows %d, with the user id %d (%v)", audited, leaked, err)
 	}
 }
