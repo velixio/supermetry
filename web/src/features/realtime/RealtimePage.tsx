@@ -23,6 +23,7 @@ import { fmt } from '@/lib/format'
 import { useTimeseries } from '@/lib/stats'
 import { en } from '@/messages/en'
 
+import { useLiveState } from './liveConnection'
 import { useRealtimePage } from './useRealtimePage'
 import { activeLocale } from '@/lib/i18n/intl'
 import { pagesReportRealtime } from '@/messages/pagesReportRealtime'
@@ -159,6 +160,12 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
   )
 }
 
+/** How the numbers are kept fresh. Only a change of this text is announced, not the numbers. */
+function LiveStatus() {
+  const state = useLiveState()
+  return <p className="text-xs text-muted-foreground" data-live-state={state} role="status">{pagesReportRealtime.connection[state]}</p>
+}
+
 function BreakdownCard({ title, description, className, children }: { title: string; description?: string; className?: string; children: ReactNode }) {
   return (
     <Card className={className}>
@@ -244,17 +251,18 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
                   </span>
                   {pagesReportRealtime.live.now}
                 </h2>
-                <output aria-live="polite" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.active_visitors)}</output>
+                <output aria-live="off" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.active_visitors)}</output>
                 {/* How "live" is counted: kept for screen readers, not printed on the page. */}
                 <p className="sr-only" id="live-now-note">{en.liveAccuracy.definition} {en.liveAccuracy.exclusions}</p>
               </section>
               <section className="flex flex-col gap-2" aria-labelledby="last-thirty-title">
                 <h2 className="text-sm font-medium" id="last-thirty-title">{pagesReportRealtime.live.lastThirty}</h2>
                 <p className="text-sm text-muted-foreground">{pagesReportRealtime.live.visitors}</p>
-                <output aria-live="polite" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.visitors_last_30m)}</output>
+                <output aria-live="off" className="text-6xl font-semibold tracking-tight tabular-nums">{fmt.number(data.visitors_last_30m)}</output>
                 <p className="text-sm text-muted-foreground">{pagesReportRealtime.live.pageviews(fmt.number(data.pageviews_last_30m))}</p>
               </section>
             </div>
+            <LiveStatus />
           </CardContent>
         </Card>
 
