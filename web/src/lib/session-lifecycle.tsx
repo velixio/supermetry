@@ -53,7 +53,8 @@ export function createSessionLifecycle(deps: Dependencies) {
     const started = epoch
     const controller = new AbortController()
     const originalSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-    const abort = () => controller.abort()
+    // A stream is never decoded as a whole, so its end is an abort.
+    const abort = () => { controller.abort(); controllers.delete(controller) }
     if (originalSignal?.aborted) abort()
     originalSignal?.addEventListener('abort', abort, { once: true })
     controllers.add(controller)
