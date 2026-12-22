@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Added
 
+- App projects have a **User feedback** page with everything people wrote about your app, also when it belongs to no issue. Before, such feedback was only in the API. The guide now says that the older `showReportDialog` of the Sentry SDK does not work with Supermetry and what to use instead.
 - The live visitor count in the header and the Realtime page now update about a second after a visit instead of every 30 or 5 seconds, over one connection per organization that all tabs of a browser share. The Realtime page says whether it is live, reconnecting or polling. Without the live stream, or when it is down for more than 10 seconds, the dashboard polls as before. The other reports still refresh on their own timers.
 - Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off, and the dashboard polls. New metrics report open streams, frames sent and dropped, and tick duration.
 
