@@ -15,9 +15,16 @@ const (
 	maxReleasePage     = 100
 )
 
-// listOrgReleases serves GET /organizations/{org}/releases/.
+// listOrgReleases serves GET /organizations/{org}/releases/. sentry-cli 4.x
+// lists one project's releases with ?project=<id>.
 func (h *Handler) listOrgReleases(w http.ResponseWriter, r *http.Request, c *call) {
-	h.listReleases(w, r, c, 0)
+	var siteID int32
+	if ids := r.URL.Query()["project"]; len(ids) == 1 {
+		if n, err := strconv.ParseInt(ids[0], 10, 32); err == nil && n > 0 {
+			siteID = int32(n)
+		}
+	}
+	h.listReleases(w, r, c, siteID)
 }
 
 // listProjectReleases serves GET /projects/{org}/{project}/releases/: the

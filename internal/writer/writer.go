@@ -77,7 +77,11 @@ type EventReservation struct {
 
 // Writer owns the bounded event queue and the database batch loops.
 type Writer struct {
-	ch           chan Event
+	// ch holds pointers: a buffer of 65,536 Events by value is 17.5 MiB that the
+	// garbage collector counts as live from the start, and that stays resident
+	// once traffic has used every place in the ring.
+	ch           chan *Event
+	events       sync.Pool // of *Event, so queueing does not allocate per event
 	slots        chan struct{}
 	heatmapCh    chan HeatmapEvent
 	heatmapSlots chan struct{}
@@ -119,7 +123,7 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		sessionFlush = 10 * time.Second
 	}
 	return &Writer{
-		ch:           make(chan Event, size),
+		ch:           make(chan *Event, size),
 		slots:        make(chan struct{}, size),
 		heatmapCh:    make(chan HeatmapEvent, min(size, 1024)),
 		heatmapSlots: make(chan struct{}, min(size, 1024)),
@@ -194,7 +198,12 @@ func (r *EventReservation) Commit(e Event) bool {
 		sanitizeEvent(&e)
 		// ReserveEvent guarantees queue capacity. A blocking send avoids a
 		// lossy fallback if that invariant is accidentally weakened later.
-		w.ch <- e
+		queued, _ := w.events.Get().(*Event)
+		if queued == nil {
+			queued = new(Event)
+		}
+		*queued = e
+		w.ch <- queued
 		committed = true
 	})
 	return committed
@@ -300,15 +309,23 @@ func (w *Writer) Run(ctx context.Context) error {
 	return errors.Join(eventErr, sessionErr, heatmapErr)
 }
 
+// take moves a queued event into the batch and recycles its storage.
+func (w *Writer) take(batch []Event, queued *Event) []Event {
+	batch = append(batch, *queued)
+	*queued = Event{}
+	w.events.Put(queued)
+	return batch
+}
+
 func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Event) error) error {
 	timer := time.NewTimer(w.flushEvery)
 	defer timer.Stop()
-	batch := make([]Event, 0, batchSize)
+	var batch []Event // grows with traffic, up to batchSize
 
 	for {
 		select {
 		case event := <-w.ch:
-			batch = append(batch, event)
+			batch = w.take(batch, event)
 			if len(batch) == batchSize {
 				if err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write); err != nil {
 					return w.shutdownEvents(batch, write)
@@ -324,6 +341,8 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 				}
 				w.release(batch)
 				batch = batch[:0]
+			} else {
+				batch = nil // a quiet interval: give a burst's buffer back
 			}
 			timer.Reset(w.flushEvery)
 		case <-ctx.Done():
@@ -353,7 +372,7 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 		for len(batch) < batchSize {
 			select {
 			case event := <-w.ch:
-				batch = append(batch, event)
+				batch = w.take(batch, event)
 			default:
 				if len(batch) == 0 {
 					return nil
@@ -884,8 +903,8 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			insert into sessions (`+joinColumns(sessionColumns)+`)
-			select `+joinColumns(sessionColumns)+` from sessions_stage
+			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
+			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
 			on conflict (site_id, start, session_id, retention_class) do update set
 				last = excluded.last,
 				exit_path = excluded.exit_path,
@@ -896,17 +915,6 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			where excluded.last >= sessions.last`)
 		return err
 	})
-}
-
-func joinColumns(columns []string) string {
-	result := ""
-	for i, column := range columns {
-		if i != 0 {
-			result += ", "
-		}
-		result += column
-	}
-	return result
 }
 
 type sessionSource struct {

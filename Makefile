@@ -26,12 +26,12 @@ sdk-compat:
 sdk-compat-sourcemaps:
 	bash tools/sentry-fixtures/live/sourcemaps.sh
 
-# Live release/deploy acceptance (sentry-cli releases new, set-commits --auto, finalize, deploys, archive, delete).
+# Live release/deploy acceptance: sentry-cli 2.x, 3.x and 4.x, project by id and by slug.
 # Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-releases
 sdk-compat-releases:
 	bash tools/sentry-fixtures/live/releases.sh
 
-# Live debug file upload acceptance (sentry-cli 3.8.2 with the Gradle plugin and Xcode build phase command lines).
+# Live debug file upload acceptance (sentry-cli 3.8.4 with the Gradle plugin and Xcode build phase command lines).
 # Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-debugfiles
 sdk-compat-debugfiles:
 	bash tools/sentry-fixtures/live/debugfiles.sh

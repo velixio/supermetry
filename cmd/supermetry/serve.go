@@ -852,6 +852,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		}
 		serverDone <- err
 	}()
+	go releaseIdleMemory(schedulerCtx)
 	ready.Store(true)
 	slog.Info("server started",
 		"listen", listener.Addr().String(),

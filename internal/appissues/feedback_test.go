@@ -2,9 +2,13 @@ package appissues_test
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/db"
@@ -18,6 +22,209 @@ func (f fixture) event(t *testing.T, id string, issue int64, ts time.Time) {
 	if _, err := f.pool.Exec(context.Background(), `insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,release,platform,occurrences)
 values (7,$1,$1,$2,$3,'error','error','1','web',1)`, ts, id, issue); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// eventBody stores the detail row every SDK event has next to its event row.
+func (f fixture) eventBody(t *testing.T, site int32, id string, ts time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	if err := db.EnsureAppEventPartitions(ctx, f.pool, ts.AddDate(0, -1, 0), ts.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into app_event_bodies(site_id,ts,event_id,body) values ($1,$2,$3,'{}')`, site, ts, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runFeedback runs the writer on a hand-driven clock. A tick is taken only when
+// the work of the one before is done, so tick(at) sends it twice and returns
+// after a complete pass at that time.
+func runFeedback(t *testing.T, w *appissues.FeedbackWriter) (tick func(time.Time), stop func()) {
+	t.Helper()
+	ch := make(chan time.Time)
+	w.SetTick(ch)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	tick = func(at time.Time) { ch <- at; ch <- at }
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return tick, stop
+}
+
+func (f fixture) feedbackIssue(t *testing.T, eventID string) (issue int64, stored bool) {
+	t.Helper()
+	err := f.pool.QueryRow(context.Background(), `select coalesce(issue_id, 0) from app_feedback where event_id = $1`, eventID).Scan(&issue)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	return issue, err == nil
+}
+
+// store queues one report and ticks until it is written.
+func (f fixture) store(t *testing.T, w *appissues.FeedbackWriter, tick func(time.Time), site int32, eventID string, at time.Time) {
+	t.Helper()
+	w.Add(appissues.FeedbackItem{SiteID: site, At: at, EventID: eventID, Message: "broken"})
+	for range 1000 {
+		tick(at)
+		if _, ok := f.feedbackIssue(t, eventID); ok {
+			return
+		}
+	}
+	t.Fatal("report was not stored")
+}
+
+const lateEvent = "cccccccccccccccccccccccccccccccc"
+
+// The report is written before its event and nothing else ever arrives.
+func TestFeedbackIsLinkedWhenItsEventIsStoredLaterOnAQuietProject(t *testing.T) {
+	for name, after := range map[string]time.Duration{"seconds": 3 * time.Second, "forty minutes": 40 * time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			now := time.Now()
+			w := appissues.NewFeedbackWriter(f.pool, 0)
+			tick, stop := runFeedback(t, w)
+			f.store(t, w, tick, 7, lateEvent, now)
+			for at := time.Duration(0); at < after; at += time.Minute {
+				tick(now.Add(at))
+			}
+			// The device was offline: its event is hours older than the report.
+			f.event(t, lateEvent, f.issue, now.Add(-5*time.Hour))
+			f.eventBody(t, 7, lateEvent, now.Add(-5*time.Hour))
+			tick(now.Add(2*after + time.Minute))
+			if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+				t.Fatalf("issue = %d, want %d", got, f.issue)
+			}
+			if stop(); w.Waiting() != 0 {
+				t.Fatalf("still waiting = %d", w.Waiting())
+			}
+		})
+	}
+}
+
+func TestFeedbackIsLinkedAfterARestart(t *testing.T) {
+	for name, age := range map[string]time.Duration{"recent": time.Second, "left from before": 20 * 24 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			at := time.Now().Add(-age)
+			if err := appissues.NewFeedbackWriter(f.pool, 0).Write(context.Background(), []appissues.FeedbackItem{{SiteID: 7, At: at, EventID: lateEvent, Message: "broken"}}); err != nil {
+				t.Fatal(err)
+			}
+			f.event(t, lateEvent, f.issue, at)
+			f.eventBody(t, 7, lateEvent, at)
+			tick, _ := runFeedback(t, appissues.NewFeedbackWriter(f.pool, 0))
+			tick(time.Now())
+			if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+				t.Fatalf("issue = %d, want %d", got, f.issue)
+			}
+		})
+	}
+}
+
+// Many reports of one project whose events never come do not keep another
+// project's report from its event, neither while running nor after a restart.
+func TestFeedbackOfABusyProjectLeavesRoomForOthers(t *testing.T) {
+	link := func(t *testing.T, f fixture, tick func(time.Time), now time.Time) {
+		t.Helper()
+		f.event(t, lateEvent, f.issue, now)
+		f.eventBody(t, 7, lateEvent, now)
+		for i := range 10 {
+			tick(now.Add(time.Duration(i+1) * 5 * time.Second))
+		}
+		if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+			t.Fatalf("issue = %d, want %d", got, f.issue)
+		}
+	}
+	t.Run("running", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		w := appissues.NewFeedbackWriter(f.pool, 0)
+		w.AddWaiting(8, 6000, now)
+		tick, _ := runFeedback(t, w)
+		f.store(t, w, tick, 7, lateEvent, now)
+		link(t, f, tick, now)
+	})
+	t.Run("many busy projects", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		w := appissues.NewFeedbackWriter(f.pool, 0)
+		for site := range int32(60) {
+			w.AddWaiting(100+site, 300, now.Add(-3*time.Second))
+		}
+		tick, stop := runFeedback(t, w)
+		f.store(t, w, tick, 7, lateEvent, now)
+		for range 60 { // more than the list holds, 100 at a time
+			tick(now)
+		}
+		link(t, f, tick, now)
+		if stop(); w.Waiting() > 5000 {
+			t.Fatalf("waiting = %d", w.Waiting())
+		}
+	})
+	t.Run("restart", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		if _, err := f.pool.Exec(context.Background(), `insert into app_feedback(site_id, event_id, at, message)
+select 8, md5(n::text), now(), 'broken' from generate_series(1, 1500) n
+union all select 7, $1, now() - interval '1 minute', 'broken'`, lateEvent); err != nil {
+			t.Fatal(err)
+		}
+		tick, _ := runFeedback(t, appissues.NewFeedbackWriter(f.pool, 0))
+		link(t, f, tick, now)
+	})
+}
+
+// A failed lookup does not use up the only try of an old report.
+func TestFeedbackLinkIsTriedAgainAfterAnError(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	at := time.Now().Add(-10 * 24 * time.Hour)
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, []appissues.FeedbackItem{{SiteID: 7, At: at, EventID: lateEvent, Message: "broken"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.event(t, lateEvent, f.issue, at)
+	f.eventBody(t, 7, lateEvent, at)
+	tick, _ := runFeedback(t, appissues.NewFeedbackWriter(f.pool, 0))
+	if _, err := f.pool.Exec(ctx, `alter table app_event_bodies rename to app_event_bodies_away`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tick(now)
+	if _, err := f.pool.Exec(ctx, `alter table app_event_bodies_away rename to app_event_bodies`); err != nil {
+		t.Fatal(err)
+	}
+	tick(now.Add(5 * time.Minute))
+	if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+		t.Fatalf("issue = %d, want %d", got, f.issue)
+	}
+}
+
+// Another project's event with the same id is no match, and the search ends.
+func TestFeedbackNeverLinksAcrossProjectsAndGivesUp(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now()
+	w := appissues.NewFeedbackWriter(f.pool, 0)
+	tick, stop := runFeedback(t, w)
+	f.store(t, w, tick, 8, lateEvent, now)
+	f.event(t, lateEvent, f.issue, now)
+	f.eventBody(t, 7, lateEvent, now)
+	f.eventBody(t, 8, lateEvent, now)
+	tick(now.Add(10 * time.Minute))
+	tick(now.Add(2 * time.Hour))
+	if got, _ := f.feedbackIssue(t, lateEvent); got != 0 {
+		t.Fatalf("linked to issue %d of another project", got)
+	}
+	if stop(); w.Waiting() != 0 {
+		t.Fatalf("still waiting = %d", w.Waiting())
 	}
 }
 
@@ -60,18 +267,6 @@ func TestFeedbackLinksToTheIssueOfItsEventAndKeepsUnknownUnlinked(t *testing.T) 
 	}
 	if _, err := f.svc.Feedback(ctx, 7, f.foreign, 50, time.Time{}); err == nil {
 		t.Fatal("foreign issue was readable")
-	}
-	// The event arrives after its report: a later write links it.
-	f.event(t, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", f.other, time.Now().Add(-time.Second))
-	if _, err := f.pool.Exec(ctx, `update app_feedback set at = now() where event_id = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'`); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Write(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	var linked *int64
-	if err := f.pool.QueryRow(ctx, `select issue_id from app_feedback where event_id = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'`).Scan(&linked); err != nil || linked == nil || *linked != f.other {
-		t.Fatalf("late link = %v %v", linked, err)
 	}
 	// Reads never return the hash.
 	var raw string

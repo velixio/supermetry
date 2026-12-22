@@ -71,7 +71,12 @@ func NewWithGeo(paths GeoPaths) (*Enricher, error) {
 		return nil, err
 	}
 
-	crawler, spam, err := loadBotData()
+	crawler, err := loadCrawlers()
+	if err != nil {
+		_ = readers.close()
+		return nil, err
+	}
+	spam, err := loadSpamReferrers()
 	if err != nil {
 		_ = readers.close()
 		return nil, err

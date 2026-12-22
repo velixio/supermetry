@@ -30,7 +30,7 @@ func TestBufferedIdentityRecheckedOnRetry(t *testing.T) {
 			if !w.Enqueue(Event{Hit: session.Hit{SiteID: 1, UTMContent: 12, UTMTerm: 13}, ReferrerID: 11, ProfileExternalID: "customer", ProfileID: 42, ProfileTraits: map[string]string{"name": "person"}, Props: map[string]string{"email": "person"}}) {
 				t.Fatal("enqueue")
 			}
-			batch := []Event{<-w.ch}
+			batch := []Event{*<-w.ch}
 			attempts := 0
 			err := w.retryEvents(context.Background(), context.Background(), batch, func(_ context.Context, events []Event) error {
 				attempts++
@@ -133,7 +133,7 @@ func TestBufferedDowngradePersistsNoIdentity(t *testing.T) {
 		t.Fatal("enqueue")
 	}
 	registry.site.ProfilesEnabled = false
-	batch := []Event{<-w.ch}
+	batch := []Event{*<-w.ch}
 	if err := w.copyEvents(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
