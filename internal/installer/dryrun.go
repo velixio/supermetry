@@ -1,7 +1,9 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -12,13 +14,11 @@ func printDryRun(opts Options, p *Prompter, sys System) error {
 		return printDockerDryRun(opts, p, sys)
 	}
 
-	envPath := ".env"
-	if sys.GOOS == "linux" {
-		envPath = "/etc/supermetry/supermetry.env"
-	}
+	envPath := settingsPath(opts, sys.GOOS)
 	fmt.Fprintln(p.out, "Check: PostgreSQL connection and version (skipped in dry-run)")
 	fmt.Fprintf(p.out, "File: %s (mode %04o)\n", envPath, envMode(sys.GOOS))
 	fmt.Fprintln(p.out, "  contents: SUPERMETRY_DATABASE_URL=<redacted>, SUPERMETRY_SECRET_KEY=<generated>, SUPERMETRY_BASE_URL, SUPERMETRY_LISTEN, optional trusted proxy, commented SMTP settings")
+	printExistingSettings(p, envPath, sys)
 	if sys.GOOS == "linux" {
 		fmt.Fprintln(p.out, "User: create system user supermetry when absent")
 		fmt.Fprintf(p.out, "File: /opt/supermetry/versions/%s/supermetry (installed executable, mode 0755)\n", opts.Version)
@@ -28,12 +28,13 @@ func printDryRun(opts Options, p *Prompter, sys System) error {
 		fmt.Fprintln(p.out, "Files: /etc/systemd/system/supermetry-updater.{socket,service} (root-owned updater units, mode 0644)")
 		fmt.Fprintln(p.out, "Command: id -u supermetry")
 		fmt.Fprintln(p.out, "Command: useradd --system --home /var/lib/supermetry --shell /usr/sbin/nologin supermetry (when absent)")
-		fmt.Fprintln(p.out, "Command: chown root:supermetry /etc/supermetry/supermetry.env")
+		fmt.Fprintln(p.out, "Command: chown root:supermetry /etc/supermetry/supermetry.env (new file only; an existing one keeps its owner and mode)")
 		fmt.Fprintln(p.out, "Service: systemctl daemon-reload")
-		fmt.Fprintln(p.out, "Service: systemctl enable --now supermetry")
+		fmt.Fprintln(p.out, "Service: systemctl enable supermetry")
+		fmt.Fprintln(p.out, "Service: systemctl restart supermetry (starts it, or moves a running service to the new version)")
 		fmt.Fprintf(p.out, "Check: GET %s/readyz (up to 60s)\n", localBaseURL(opts.Listen))
 		printProxyDryRun(opts, p)
-		fmt.Fprintln(p.out, "Command: systemctl status supermetry --no-pager")
+		fmt.Fprintln(p.out, "Command: systemctl status supermetry --no-pager --lines=0")
 	}
 	return nil
 }
@@ -41,6 +42,7 @@ func printDryRun(opts Options, p *Prompter, sys System) error {
 func printDockerDryRun(opts Options, p *Prompter, sys System) error {
 	fmt.Fprintf(p.out, "File: %s (mode 0600)\n", filepath.Join(opts.Dir, ".env"))
 	fmt.Fprintln(p.out, "  contents: generated application and PostgreSQL secrets, base URL, listen address, optional trusted proxy, commented SMTP settings")
+	printExistingSettings(p, settingsPath(opts, sys.GOOS), sys)
 	fmt.Fprintf(p.out, "File: %s (mode 0644)\n", filepath.Join(opts.Dir, "docker-compose.yml"))
 	fmt.Fprintf(p.out, "  contents: Supermetry %s image source, postgres:18-alpine, named volumes, health check, port %s\n", opts.Image, opts.Listen)
 	if sys.GOOS == "linux" && opts.Image == "download" && filepath.Clean(opts.Dir) == "/opt/supermetry" {
@@ -59,6 +61,13 @@ func printDockerDryRun(opts Options, p *Prompter, sys System) error {
 	fmt.Fprintf(p.out, "Check: GET %s/api/private/setup/status\n", localBaseURL(opts.Listen))
 	printProxyDryRun(opts, p)
 	return nil
+}
+
+func printExistingSettings(p *Prompter, path string, sys System) {
+	if _, err := sys.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	fmt.Fprintf(p.out, "  existing file: the secret key, comments and settings not given in this run are kept; the previous version is saved as %s\n", backupPath(path))
 }
 
 func printProxyDryRun(opts Options, p *Prompter) {

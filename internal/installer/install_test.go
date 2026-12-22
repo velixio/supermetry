@@ -28,6 +28,9 @@ func (r *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 	return r.outputs[call], r.errors[call]
 }
 
+// allCommands is a LookPath for a host that has every command.
+func allCommands(file string) (string, error) { return "/usr/bin/" + file, nil }
+
 func TestRunDryRunBinaryReportsPlanWithoutSideEffects(t *testing.T) {
 
 	var output bytes.Buffer
@@ -134,6 +137,7 @@ func TestRunRejectsUnsupportedPostgresAndWarnsBelowBaseline(t *testing.T) {
 		{name: "below tested baseline", version: 170000, wantOut: "PostgreSQL 18 is the tested baseline"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir()) // the settings file is ./.env
 			var output bytes.Buffer
 			sys := System{GOOS: "darwin", Check: func(context.Context, string) (int, error) { return tt.version, nil }}
 			err := Run(context.Background(), base, NewPrompter(strings.NewReader(""), &output), sys)
@@ -164,7 +168,8 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 			runner := &fakeRunner{}
 			prepared := 0
 			sys := System{
-				Runner: runner, GOOS: "darwin",
+				LookPath: allCommands,
+				Runner:   runner, GOOS: "darwin",
 				WriteFile:     func(string, []byte, os.FileMode) error { return nil },
 				Ready:         func(context.Context, string, time.Duration) error { return nil },
 				PrepareSource: func(context.Context, Options) error { prepared++; return nil },
@@ -189,7 +194,8 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 		"getent group supermetry-updater": []byte("supermetry-updater:x:987:\n"),
 	}}
 	sys := System{
-		Runner: runner, GOOS: "linux", IsRoot: true,
+		LookPath: allCommands,
+		Runner:   runner, GOOS: "linux", IsRoot: true,
 		WriteFile: func(path string, data []byte, _ os.FileMode) error {
 			writes[path] = append([]byte(nil), data...)
 			return nil
@@ -207,7 +213,7 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 			t.Errorf("Compose output missing %q:\n%s", want, compose)
 		}
 	}
-	if strings.Contains(compose, updaterGroupIDMarker) || strings.Contains(compose, "/var/run/docker.sock") {
+	if strings.Contains(compose, `- ""`) || strings.Contains(compose, "/var/run/docker.sock") {
 		t.Fatalf("Compose contains an unresolved or unsafe mount:\n%s", compose)
 	}
 	descriptor := string(writes[deploymentDescriptorPath])
@@ -229,7 +235,8 @@ func TestRunLocalBuildDockerDoesNotInstallUpdater(t *testing.T) {
 	var writes = make(map[string][]byte)
 	runner := &fakeRunner{}
 	sys := System{
-		Runner: runner, GOOS: "linux", IsRoot: true,
+		LookPath: allCommands,
+		Runner:   runner, GOOS: "linux", IsRoot: true,
 		WriteFile: func(path string, data []byte, _ os.FileMode) error {
 			writes[path] = append([]byte(nil), data...)
 			return nil
@@ -253,7 +260,8 @@ func TestRunLocalBuildDockerDoesNotInstallUpdater(t *testing.T) {
 func TestRunDockerExistingAdminPrintsSignInGuidance(t *testing.T) {
 	var output bytes.Buffer
 	sys := System{
-		Runner: &fakeRunner{}, GOOS: "darwin",
+		LookPath: allCommands,
+		Runner:   &fakeRunner{}, GOOS: "darwin",
 		WriteFile:     func(string, []byte, os.FileMode) error { return nil },
 		Ready:         func(context.Context, string, time.Duration) error { return nil },
 		SetupRequired: func(context.Context, string) (bool, error) { return false, nil },
@@ -345,7 +353,8 @@ func TestPlannedProxyPreservesCaddyfileOnReadError(t *testing.T) {
 func TestRunDockerReportsPortInUseBeforeWriting(t *testing.T) {
 	writes := 0
 	sys := System{
-		GOOS: "darwin", Runner: &fakeRunner{},
+		LookPath: allCommands,
+		GOOS:     "darwin", Runner: &fakeRunner{},
 		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
 		CheckPort: func(string) error { return errors.New("bind: address already in use") },
 		Stat:      func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
@@ -495,6 +504,7 @@ func TestRunYesFailedDBExits(t *testing.T) {
 	writes := 0
 	wantErr := &CheckError{Reason: "database check failed", Field: "password"}
 	sys := System{
+		LookPath:  allCommands,
 		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
 		GOOS:      "linux",
 		IsRoot:    true,

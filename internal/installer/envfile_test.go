@@ -73,9 +73,13 @@ func TestRenderEnvKeepsSecret(t *testing.T) {
 	if err := os.WriteFile(path, []byte("SUPERMETRY_SECRET_KEY="+secret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gotSecret := ReadExistingSecret(path)
+	installed, err := loadSettings(path, os.ReadFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotSecret := installed.value(keySecretKey)
 	if gotSecret != secret {
-		t.Fatalf("ReadExistingSecret() = %q, want %q", gotSecret, secret)
+		t.Fatalf("installed secret = %q, want %q", gotSecret, secret)
 	}
 	if got := string(RenderEnv(EnvValues{SecretKey: gotSecret})); !strings.Contains(got, "SUPERMETRY_SECRET_KEY="+secret+"\n") {
 		t.Fatalf("RenderEnv() did not keep existing secret:\n%s", got)

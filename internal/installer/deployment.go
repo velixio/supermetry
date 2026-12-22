@@ -11,7 +11,6 @@ const (
 	linuxEnvFile             = "/etc/supermetry/supermetry.env"
 	deploymentDescriptorPath = "/etc/supermetry/deployment.json"
 	updaterGroup             = "supermetry-updater"
-	updaterGroupIDMarker     = "__SUPERMETRY_UPDATER_GID__"
 )
 
 func renderDeploymentDescriptor(mode updatehelper.DeploymentMode, listen string) ([]byte, error) {

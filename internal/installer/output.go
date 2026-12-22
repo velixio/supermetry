@@ -61,6 +61,24 @@ func printLogs(out io.Writer, logs []byte) {
 	}
 }
 
+// printFinish tells the operator what to do next. The setup link is a one-time
+// credential that the server prints at every start until an account exists, so
+// the installer shows how to read it instead of repeating it.
+func printFinish(out io.Writer, baseURL string, adminExists bool, logCommand string) {
+	baseURL = strings.TrimRight(baseURL, "/")
+	if adminExists {
+		fmt.Fprintf(out, "Open %s/app and sign in with your existing admin account\n", baseURL)
+		return
+	}
+	fmt.Fprintln(out, "Create the first account with the one-time setup link from the server log.")
+	if logCommand == "" {
+		fmt.Fprintln(out, "Supermetry prints the link in its output when it starts.")
+	} else {
+		fmt.Fprintf(out, "Show the link:\n  %s | grep 'setup?token=' | tail -n 1\n", logCommand)
+	}
+	fmt.Fprintf(out, "Then open it. It starts with %s/setup?token= and only the newest link works: every restart prints a new one.\n", baseURL)
+}
+
 var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=-]+$`)
 
 func shellQuote(word string) string {
