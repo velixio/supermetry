@@ -359,6 +359,7 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 | CSRF: double-submit (`X-CSRF-Token` header must equal the `supermetry_csrf` cookie) on every non-GET under `/api/private/`, in both the platform mux and the analytics router | `internal/platform/http/private.go:487-509`, `internal/api/router.go:598-606,674-681` |
 | CSRF-exempt paths: login, signup, setup (all three need an Origin match), password reset, invite accept, share open | `internal/platform/http/private.go:546-553` |
 | Server timeouts: read header 5 s; read 30 s and write 60 s by default (`SUPERMETRY_HTTP_READ_TIMEOUT`, `SUPERMETRY_HTTP_WRITE_TIMEOUT`); idle 60 s | `cmd/supermetry/serve.go:500-507` |
+| Live streams replace the write timeout with 10 s per write, re-check the session and site access every 15 s, and are limited per user and per instance (`SUPERMETRY_REALTIME_STREAMS_PER_USER`, `SUPERMETRY_REALTIME_MAX_STREAMS`); on by default, off with `SUPERMETRY_REALTIME_STREAM=false` | `internal/api/realtime_stream.go`, `internal/realtime/hub.go` |
 | `/metrics`: bearer `SUPERMETRY_METRICS_TOKEN`, or loopback only | `internal/api/metrics.go:14-33` |
 | No pprof in the binary (*grep found none*) | — |
 

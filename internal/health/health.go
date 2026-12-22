@@ -102,6 +102,13 @@ var (
 	// ExclusionsFiltered is indexed by ExclusionReason. Index zero is unused.
 	ExclusionsFiltered [4]Counter
 
+	// Realtime stream metrics; RealtimeTickSeconds is the last tick that built
+	// or sent anything.
+	RealtimeStreamsOpen   Gauge
+	RealtimeFramesSent    Counter
+	RealtimeFramesDropped Counter
+	RealtimeTickSeconds   Gauge
+
 	WriterQueueDepth               Gauge
 	CopySeconds                    Gauge
 	CloseLagSeconds                Gauge
@@ -263,6 +270,10 @@ func Snapshot() map[string]float64 {
 		"replay_disk_low":                            ReplayDiskLow.Load(),
 		"ingest_privacy_dropped_total":               float64(PrivacySignalsDropped.Load()),
 		"ingest_origin_rejected_total":               float64(IngestOriginRejected.Load()),
+		"realtime_streams_open":                      RealtimeStreamsOpen.Load(),
+		"realtime_frames_sent_total":                 float64(RealtimeFramesSent.Load()),
+		"realtime_frames_dropped_total":              float64(RealtimeFramesDropped.Load()),
+		"realtime_tick_seconds":                      RealtimeTickSeconds.Load(),
 		"writer_queue_depth":                         WriterQueueDepth.Load(),
 		"writer_poison_dropped_total":                float64(WriterPoisonDropped.Load()),
 		"writer_queue_full_dropped_total":            float64(WriterQueueFullDropped.Load()),
@@ -354,6 +365,10 @@ func WritePrometheus(w io.Writer) {
 	writeFamily(w, snapshot, "replay_disk_low", "gauge")
 	writeFamily(w, snapshot, "bots_filtered_total", "counter")
 	writeFamily(w, snapshot, "ingest_excluded_total", "counter")
+	writeFamily(w, snapshot, "realtime_streams_open", "gauge")
+	writeFamily(w, snapshot, "realtime_frames_sent_total", "counter")
+	writeFamily(w, snapshot, "realtime_frames_dropped_total", "counter")
+	writeFamily(w, snapshot, "realtime_tick_seconds", "gauge")
 	writeFamily(w, snapshot, "writer_queue_depth", "gauge")
 	writeFamily(w, snapshot, "writer_poison_dropped_total", "counter")
 	writeFamily(w, snapshot, "writer_queue_full_dropped_total", "counter")

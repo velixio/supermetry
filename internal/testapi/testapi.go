@@ -82,9 +82,12 @@ func (s Site) String() string { return strconv.FormatInt(int64(s.ID), 10) }
 
 // Env owns one isolated database and a real application router.
 type Env struct {
-	Pool        *pgxpool.Pool
-	Handler     http.Handler
-	Now         time.Time
+	Pool    *pgxpool.Pool
+	Handler http.Handler
+	Now     time.Time
+	// PrivateAuth is the session authenticator behind Handler, for tests that
+	// mount another router on the same database.
+	PrivateAuth api.Authenticator
 	data        *store.Store
 	registry    *sitesvc.Registry
 	sites       *sitesvc.Sites
@@ -172,7 +175,7 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 			Mode: privacy.Identified, Now: func() time.Time { return now },
 		},
 	})
-	env := &Env{Pool: pool, Handler: router, Now: now, data: data, registry: registry, sites: siteService, keys: keyService, auth: authService, orgs: orgService, definitions: definitions, dictionary: dictionary}
+	env := &Env{Pool: pool, Handler: router, Now: now, PrivateAuth: analyticsAuthenticator, data: data, registry: registry, sites: siteService, keys: keyService, auth: authService, orgs: orgService, definitions: definitions, dictionary: dictionary}
 	t.Cleanup(func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -284,6 +287,9 @@ func (e *Env) Session(t testing.TB, user User) *http.Cookie {
 	}
 	return &http.Cookie{Name: platformauth.CookieName, Value: token}
 }
+
+// Sites returns the site registry behind Handler.
+func (e *Env) Sites() coresites.Registry { return e.registry }
 
 // RefreshSites publishes database changes made directly by a test fixture.
 func (e *Env) RefreshSites(t testing.TB) {

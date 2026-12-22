@@ -238,7 +238,8 @@ func trackingReads(mode privacy.Mode, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if mode != privacy.Identified {
 			path := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, publicPrefix), privatePrefix)
-			allowed := path == "/query" || strings.HasPrefix(path, "/stats/") || path == "/realtime/summary" || path == "/health" || path == "/mcp"
+			// The stream carries only the summary's two counts in this mode.
+			allowed := path == "/realtime/stream" || path == "/query" || strings.HasPrefix(path, "/stats/") || path == "/realtime/summary" || path == "/health" || path == "/mcp"
 			if !allowed {
 				writeProblem(w, forbidden(ErrAnonymousHistory.Error()))
 				return
