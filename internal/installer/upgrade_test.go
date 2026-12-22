@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -31,10 +32,6 @@ export SUPERMETRY_SMTP_PASS="mail # password"
 SUPERMETRY_CUSTOM='custom value'
 `
 
-func isPlanFile(path string) bool {
-	return strings.HasPrefix(filepath.Base(path), "supermetry-install-") && strings.HasSuffix(path, ".json")
-}
-
 // fakeHost is an in-memory Linux host. The unprivileged side cannot open the
 // files in rootOnly; sudo runs the saved plan with root access to the same files.
 type fakeHost struct {
@@ -45,6 +42,9 @@ type fakeHost struct {
 	runErr   map[string]error
 	runOut   map[string][]byte
 	ready    error
+	current  string // version /opt/supermetry/current points to
+	schema   []int  // successive answers of the schema version check
+	updating []string
 }
 
 func newFakeHost() *fakeHost {
@@ -58,22 +58,37 @@ type hostRunner struct {
 	root bool
 }
 
-func (r hostRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	if name == "sudo" {
-		if len(args) != 4 || args[1] != "install" || args[2] != "--apply" {
-			return nil, errors.New("unexpected sudo command")
-		}
-		// A real child prints its error to stderr and exits 1.
-		var out bytes.Buffer
-		if err := Run(ctx, Options{Apply: args[3]}, NewPrompter(strings.NewReader(""), &out), r.host.system(true)); err != nil {
-			out.WriteString(err.Error() + "\n")
-			return out.Bytes(), errors.New("exit status 1")
-		}
-		return out.Bytes(), nil
-	}
+func (r hostRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
 	call := strings.Join(append([]string{name}, args...), " ")
 	r.host.calls = append(r.host.calls, call)
+	if version, ok := strings.CutPrefix(call, "ln -sfn /opt/supermetry/versions/"); ok {
+		r.host.current, _, _ = strings.Cut(version, " ")
+	}
 	return r.host.runOut[call], r.host.runErr[call]
+}
+
+func (r hostRunner) RunAttached(ctx context.Context, in io.Reader, out io.Writer, name string, args ...string) error {
+	if name != "sudo" {
+		output, err := r.Run(ctx, name, args...)
+		_, _ = out.Write(output)
+		return err
+	}
+	if len(args) != 4 || args[1] != "install" || args[2] != "--apply" || args[3] != "-" {
+		return errors.New("unexpected sudo command")
+	}
+	// A real child prints its error to stderr and exits 1.
+	if err := Run(ctx, Options{Apply: args[3]}, NewPrompter(in, out), r.host.system(true)); err != nil {
+		_, _ = io.WriteString(out, err.Error()+"\n")
+		return errors.New("exit status 1")
+	}
+	return nil
+}
+
+func next[T any](queue *[]T) (value T) {
+	if len(*queue) > 0 {
+		value, *queue = (*queue)[0], (*queue)[1:]
+	}
+	return value
 }
 
 func (h *fakeHost) system(root bool) System {
@@ -83,9 +98,6 @@ func (h *fakeHost) system(root bool) System {
 		Check:    func(context.Context, string) (int, error) { return 180000, nil },
 		Ready:    func(context.Context, string, time.Duration) error { return h.ready },
 		ReadFile: func(path string) ([]byte, error) {
-			if isPlanFile(path) {
-				return os.ReadFile(path)
-			}
 			if h.rootOnly[path] && !root {
 				return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
 			}
@@ -95,10 +107,7 @@ func (h *fakeHost) system(root bool) System {
 			}
 			return data, nil
 		},
-		WriteFile: func(path string, data []byte, mode os.FileMode) error {
-			if isPlanFile(path) {
-				return os.WriteFile(path, data, mode)
-			}
+		WriteFile: func(path string, data []byte, _ os.FileMode) error {
 			if !root {
 				return &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
 			}
@@ -111,6 +120,14 @@ func (h *fakeHost) system(root bool) System {
 			}
 			return nil, nil
 		},
+		Readlink: func(string) (string, error) {
+			if h.current == "" {
+				return "", fs.ErrNotExist
+			}
+			return "/opt/supermetry/versions/" + h.current, nil
+		},
+		SchemaVersion: func(context.Context, string) (int, error) { return next(&h.schema), nil },
+		ActiveUpdate:  func() (string, error) { return next(&h.updating), nil },
 	}
 }
 
@@ -153,7 +170,7 @@ func TestUpgradeKeepsSecretAndOperatorSettings(t *testing.T) {
 			if got := string(host.files[linuxEnvFile]); got != wantUpgradedEnv() {
 				t.Fatalf("settings after upgrade:\n%s\nwant:\n%s", got, wantUpgradedEnv())
 			}
-			if got := string(host.files[linuxEnvFile+".bak"]); got != operatorEnv {
+			if got := string(host.files[linuxEnvFile+".bak-test"]); got != operatorEnv {
 				t.Fatalf("backup = %q", got)
 			}
 			if got := string(host.files[deploymentDescriptorPath]); !strings.Contains(got, "http://127.0.0.1:9000/readyz") {
@@ -258,8 +275,12 @@ func TestDockerUpgradeKeepsOperatorSettings(t *testing.T) {
 	if want := strings.Replace(operatorDockerEnv, "old.example", "new.example", 1); string(got) != want {
 		t.Fatalf(".env after upgrade:\n%s\nwant:\n%s", got, want)
 	}
-	for _, name := range []string{".env", ".env.bak"} {
-		info, err := os.Stat(filepath.Join(dir, name))
+	backups, err := filepath.Glob(path + ".bak-*")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("backups = %v, %v, want one", backups, err)
+	}
+	for _, name := range []string{path, backups[0]} {
+		info, err := os.Stat(name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +288,7 @@ func TestDockerUpgradeKeepsOperatorSettings(t *testing.T) {
 			t.Errorf("%s mode = %o, want 640", name, info.Mode().Perm())
 		}
 	}
-	if backup, _ := os.ReadFile(path + ".bak"); string(backup) != operatorDockerEnv {
+	if backup, _ := os.ReadFile(backups[0]); string(backup) != operatorDockerEnv {
 		t.Errorf("backup = %q", backup)
 	}
 	upgraded, err := os.ReadFile(filepath.Join(dir, "docker-compose.yml"))
@@ -353,7 +374,7 @@ func TestMergeSettings(t *testing.T) {
 		{"Windows line endings", "A=1\r\nB=1\r\n", "A=2\r\nB=1\r\n", []setting{{"A", "2", true}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			file, err := loadSettings("x.env", func(string) ([]byte, error) { return []byte(tt.installed), nil })
+			file, err := loadSettings("x.env", dotenvDialect, func(string) ([]byte, error) { return []byte(tt.installed), nil })
 			if err != nil {
 				t.Fatal(err)
 			}

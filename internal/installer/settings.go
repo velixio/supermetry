@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -21,10 +23,21 @@ const (
 
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
+// dialect is the program that reads a settings file. They disagree about
+// comments after a value and backslashes at the end of a line.
+type dialect int
+
+const (
+	dotenvDialect  dialect = iota // config.LoadDotEnv: takes the rest of the line
+	systemdDialect                // EnvironmentFile=: the same, and a final backslash joins lines
+	composeDialect                // env_file: " #" starts a comment
+)
+
 // settingsFile is an installed settings file. Lines the installer does not
 // change are kept byte for byte.
 type settingsFile struct {
 	path   string
+	reader dialect
 	exists bool
 	data   []byte
 	lines  []settingsLine
@@ -36,6 +49,9 @@ type settingsLine struct {
 	prefix string // "export " when present
 	key    string // empty for blank lines and comments
 	value  string
+	// comment is the text after the value, starting at the space before "#".
+	// Only Compose skips it; the other readers make it part of the value.
+	comment string
 }
 
 // setting is one value the installer wants in the settings file. A value that
@@ -49,8 +65,8 @@ type setting struct {
 // loadSettings reads the settings file at path. Only a file that is certainly
 // absent counts as a new installation. Any other failure is an error, because
 // treating it as "no settings" would replace the secret key.
-func loadSettings(path string, readFile func(string) ([]byte, error)) (settingsFile, error) {
-	file := settingsFile{path: path}
+func loadSettings(path string, reader dialect, readFile func(string) ([]byte, error)) (settingsFile, error) {
+	file := settingsFile{path: path, reader: reader}
 	data, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, linkErr := os.Readlink(path); linkErr != nil {
@@ -68,8 +84,8 @@ func loadSettings(path string, readFile func(string) ([]byte, error)) (settingsF
 	return file, nil
 }
 
-// parse accepts what config.LoadDotEnv, systemd and Docker Compose all read the
-// same way. Errors name the line but never show it: it may hold a secret.
+// parse splits the file into lines the way its reader does. Errors name the
+// line but never show it: it may hold a secret.
 func (f *settingsFile) parse() error {
 	for i, raw := range strings.SplitAfter(string(f.data), "\n") {
 		if raw == "" {
@@ -90,22 +106,61 @@ func (f *settingsFile) parse() error {
 		if !ok || !envKeyPattern.MatchString(key) {
 			return fmt.Errorf("%s:%d is not KEY=VALUE", f.path, i+1)
 		}
-		if strings.HasSuffix(value, `\`) {
+		if f.reader == systemdDialect && strings.HasSuffix(value, `\`) {
 			return fmt.Errorf("%s:%d ends with a backslash, which continues the value on the next line", f.path, i+1)
 		}
-		if value != "" && (value[0] == '"' || value[0] == '\'') {
-			quote := value[:1]
-			switch {
-			case len(value) >= 2 && strings.HasSuffix(value, quote):
-				value = value[1 : len(value)-1]
-			case !strings.Contains(value[1:], quote):
-				return fmt.Errorf("%s:%d has a quote that is not closed", f.path, i+1)
-			}
+		line.key = key
+		if line.value, line.comment, ok = splitValue(value, f.reader); !ok {
+			return fmt.Errorf("%s:%d has a quote that is not closed", f.path, i+1)
 		}
-		line.key, line.value = key, value
 		f.lines = append(f.lines, line)
 	}
 	return nil
+}
+
+// splitValue removes surrounding quotes and separates a trailing comment. It
+// reports false for a quote that would continue on the next line.
+func splitValue(value string, reader dialect) (string, string, bool) {
+	if value != "" && (value[0] == '"' || value[0] == '\'') {
+		end := closingQuote(value)
+		if end < 0 {
+			return value, "", reader == dotenvDialect
+		}
+		rest := value[end+1:]
+		if rest == "" || (strings.HasPrefix(strings.TrimSpace(rest), "#") && strings.HasPrefix(rest, " ")) {
+			return value[1:end], rest, true
+		}
+		if value[len(value)-1] == value[0] {
+			return value[1 : len(value)-1], "", true
+		}
+		return value, "", true
+	}
+	if at := strings.Index(value, " #"); at >= 0 {
+		return strings.TrimSpace(value[:at]), value[at:], true
+	}
+	return value, "", true
+}
+
+func closingQuote(value string) int {
+	for i := 1; i < len(value); i++ {
+		if value[i] == '\\' && value[0] == '"' {
+			i++
+		} else if value[i] == value[0] {
+			return i
+		}
+	}
+	return -1
+}
+
+// commented reports whether a comment after the value of key would be read as
+// part of the value.
+func (f settingsFile) commented(key string) bool {
+	for _, line := range f.lines {
+		if line.key == key && line.comment != "" && f.reader != composeDialect {
+			return true
+		}
+	}
+	return false
 }
 
 // value returns the last value of key, which is the one systemd and Docker use.
@@ -155,9 +210,14 @@ func (f settingsFile) merge(settings []setting) (settingsFile, error) {
 				continue
 			}
 			found = true
-			if line.value != s.value {
+			if line.value != s.value || (line.comment != "" && f.reader != composeDialect) {
 				merged.lines[i].text = line.prefix + s.key + "=" + s.value
 				merged.lines[i].value = s.value
+				if f.reader == composeDialect {
+					merged.lines[i].text += line.comment
+				} else {
+					merged.lines[i].comment = ""
+				}
 			}
 		}
 		if !found {
@@ -191,26 +251,33 @@ func readDotEnv(path string) (map[string]string, error) {
 	for _, line := range file.lines {
 		if _, seen := values[line.key]; !seen && line.key != "" {
 			values[line.key] = line.value
+			if line.comment != "" {
+				values[line.key] += line.comment // config.LoadDotEnv keeps it
+			}
 		}
 	}
 	return values, nil
 }
 
-func backupPath(path string) string { return path + ".bak" }
+// errChanged stops an installer that would overwrite an edit made meanwhile.
+func errChanged(path string) error {
+	return fmt.Errorf("%s was changed while the installer was running. It was left as it is. Run the installer again", path)
+}
 
-// replaceFile atomically replaces an existing file, keeping its owner and mode,
-// after saving the previous content next to it with the same owner and mode.
-func replaceFile(path string, previous, data []byte) error {
+// replaceFile atomically replaces an existing file, keeping its owner and mode.
+// With backup, it first saves the previous content next to the file, with the
+// same owner and mode, and returns the name of that copy.
+func replaceFile(path string, previous, data []byte, backup bool) (string, error) {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", path)
+		return "", fmt.Errorf("%s is not a regular file", path)
 	}
 	like := func(file *os.File) error {
 		if err := copyOwner(file, info); err != nil {
@@ -218,10 +285,87 @@ func replaceFile(path string, previous, data []byte) error {
 		}
 		return file.Chmod(info.Mode().Perm())
 	}
-	if err := writeAtomic(backupPath(path), previous, like); err != nil {
-		return fmt.Errorf("back up %s: %w", path, err)
+	saved := ""
+	if backup {
+		if saved, err = saveBackup(path, previous, like); err != nil {
+			return "", fmt.Errorf("back up %s: %w", path, err)
+		}
 	}
-	return writeAtomic(target, data, like)
+	return saved, writeAtomic(target, data, func(file *os.File) error {
+		current, err := os.ReadFile(target)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(current, previous) {
+			return errChanged(path)
+		}
+		return like(file)
+	})
+}
+
+// saveBackup writes data to a new, dated file next to path. It never replaces
+// or deletes a file: any older copy may hold the only secret key that still
+// opens the stored data. Content that already has a dated copy is not saved
+// again, so copies are only added when the operator changed something.
+func saveBackup(path string, data []byte, prepare func(*os.File) error) (string, error) {
+	existing, err := siblings(path + ".bak-")
+	if err != nil {
+		return "", err
+	}
+	for _, name := range existing {
+		info, err := os.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if saved, err := os.ReadFile(name); err == nil && bytes.Equal(saved, data) {
+			return name, nil
+		}
+	}
+	base := path + ".bak-" + time.Now().UTC().Format("20060102-150405")
+	for attempt := 1; attempt <= 100; attempt++ {
+		name := base
+		if attempt > 1 {
+			name = fmt.Sprintf("%s-%d", base, attempt)
+		}
+		file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		err = prepare(file)
+		if err == nil {
+			_, err = file.Write(data)
+		}
+		if err == nil {
+			err = file.Sync()
+		}
+		if err = errors.Join(err, file.Close()); err != nil {
+			os.Remove(name) // created above, incomplete
+			return "", err
+		}
+		return name, nil
+	}
+	return "", errors.New("no free backup name")
+}
+
+// siblings lists the files whose path starts with prefix.
+func siblings(prefix string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Dir(prefix))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), filepath.Base(prefix)) && !entry.IsDir() {
+			names = append(names, filepath.Join(filepath.Dir(prefix), entry.Name()))
+		}
+	}
+	return names, nil
 }
 
 func writeFile(path string, data []byte, mode os.FileMode) error {

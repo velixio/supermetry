@@ -71,6 +71,23 @@ func CheckAdminExists(ctx context.Context, conn string) (bool, error) {
 	return exists, nil
 }
 
+// CheckSchemaVersion returns the newest migration applied to the database. It
+// fails for a database that Supermetry has not set up yet.
+func CheckSchemaVersion(ctx context.Context, conn string) (int, error) {
+	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	db, err := pgx.Connect(checkCtx, conn)
+	if err != nil {
+		return 0, classifyCheckError(err)
+	}
+	defer db.Close(context.Background())
+	var version int
+	if err := db.QueryRow(checkCtx, "select max(version) from schema_migrations").Scan(&version); err != nil {
+		return 0, classifyCheckError(err)
+	}
+	return version, nil
+}
+
 func classifyCheckError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

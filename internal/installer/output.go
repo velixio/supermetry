@@ -11,20 +11,24 @@ import (
 )
 
 // attachedRunner runs a command with its output on the installer's own
-// terminal, for long commands and for sudo.
+// terminal, for long commands and for sudo. The command reads in, or the
+// installer's own input when in is nil.
 type attachedRunner interface {
-	RunAttached(ctx context.Context, out io.Writer, name string, args ...string) error
+	RunAttached(ctx context.Context, in io.Reader, out io.Writer, name string, args ...string) error
 }
 
-func (commandRunner) RunAttached(ctx context.Context, out io.Writer, name string, args ...string) error {
+func (commandRunner) RunAttached(ctx context.Context, in io.Reader, out io.Writer, name string, args ...string) error {
 	command := exec.CommandContext(ctx, name, args...)
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, out, os.Stderr
+	if in == nil {
+		in = os.Stdin
+	}
+	command.Stdin, command.Stdout, command.Stderr = in, out, os.Stderr
 	return command.Run()
 }
 
-func runAttached(ctx context.Context, runner Runner, out io.Writer, name string, args ...string) error {
+func runAttached(ctx context.Context, runner Runner, in io.Reader, out io.Writer, name string, args ...string) error {
 	if attached, ok := runner.(attachedRunner); ok {
-		return attached.RunAttached(ctx, out, name, args...)
+		return attached.RunAttached(ctx, in, out, name, args...)
 	}
 	output, err := runner.Run(ctx, name, args...)
 	printLogs(out, output)

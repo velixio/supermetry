@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,25 +24,6 @@ var updaterSocketUnit []byte
 var updaterServiceUnit []byte
 
 var safeReleaseVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-
-func backupCaddy(ctx context.Context, runner Runner) error {
-	if runner == nil {
-		return errors.New("Caddy backup needs a command runner")
-	}
-	if output, err := runner.Run(ctx, "cp", "/etc/caddy/Caddyfile", "/etc/caddy/Caddyfile.supermetry.bak"); err != nil {
-		return fmt.Errorf("back up /etc/caddy/Caddyfile: %s: %w", strings.TrimSpace(string(output)), err)
-	}
-	return nil
-}
-
-func backupCaddyIfPresent(ctx context.Context, sys System) error {
-	if _, err := sys.Stat("/etc/caddy/Caddyfile"); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("inspect /etc/caddy/Caddyfile: %w", err)
-	}
-	return backupCaddy(ctx, sys.Runner)
-}
 
 // Runner executes external commands.
 type Runner interface {
@@ -86,7 +68,7 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 	if err := writeUpdaterFiles(writeFile, binary, descriptor); err != nil {
 		return err
 	}
-	if err := writeFile("/etc/systemd/system/supermetry.service", serviceUnit, 0o644); err != nil {
+	if err := writeFile(serviceFile, serviceUnit, 0o644); err != nil {
 		return err
 	}
 	if err := runCommand(ctx, runner, "ln", "-sfn", versionDir, "/opt/supermetry/current.next"); err != nil {
@@ -115,13 +97,18 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 	return runCommand(ctx, runner, "systemctl", "restart", "supermetry")
 }
 
-// startUpdater enables the update socket. A helper that is already running is
-// restarted so that it does not keep running the previous version.
 func startUpdater(ctx context.Context, runner Runner) error {
-	if err := runCommand(ctx, runner, "systemctl", "enable", "--now", "supermetry-updater.socket"); err != nil {
-		return err
+	return runCommand(ctx, runner, "systemctl", "enable", "--now", "supermetry-updater.socket")
+}
+
+// restartUpdater moves a running update helper to the new version. It leaves the
+// helper alone when a dashboard update began after the first check.
+func restartUpdater(ctx context.Context, out io.Writer, sys System) error {
+	if err := stopDuringUpdate(sys); err != nil {
+		fmt.Fprintln(out, "The update helper was not restarted, because a dashboard update has started. When it is finished, run: sudo systemctl try-restart supermetry-updater.service")
+		return nil
 	}
-	return runCommand(ctx, runner, "systemctl", "try-restart", "supermetry-updater.service")
+	return runCommand(ctx, sys.Runner, "systemctl", "try-restart", "supermetry-updater.service")
 }
 
 func ensureApplicationUser(ctx context.Context, runner Runner) error {

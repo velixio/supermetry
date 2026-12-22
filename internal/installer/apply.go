@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"supermetry/internal/updatehelper"
 )
 
 // installPlan is everything the apply step needs. It holds answers, not file
@@ -36,23 +36,37 @@ func applyPlan(ctx context.Context, plan installPlan, interactive bool, p *Promp
 func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Prompter, sys System) error {
 	opts := plan.Options
 	linux := sys.GOOS == "linux"
-	installed, err := loadSettings(settingsPath(opts, sys.GOOS), sys.ReadFile)
+	installed, err := loadInstalled(opts, sys)
 	if err != nil {
 		return err
 	}
-	settings, err := planSettings(plan, installed, plan.AdminExists)
+	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
+		return err
+	}
+	settings, err := planSettings(plan, installed)
 	if err != nil {
 		return err
 	}
-	opts.BaseURL = settings.value(keyBaseURL)
+	if opts.BaseURL, err = settings.checkedBaseURL(); err != nil {
+		return err
+	}
 	if opts.Listen = usableListen(settings.value(keyListen)); opts.Listen == "" {
 		return fmt.Errorf("%s in %s is not HOST:PORT. Nothing was changed. Fix it or pass --listen", keyListen, settings.path)
 	}
 	var proxyFile *plannedFile
 	paths := []string{settings.path}
 	if linux {
-		if _, err := renderDeploymentDescriptor("binary", opts.Listen); err != nil {
-			return fmt.Errorf("listen address %s cannot be used: the service must be reachable on this machine at 127.0.0.1, so use 127.0.0.1:PORT or 0.0.0.0:PORT with --listen. Nothing was changed: %w", opts.Listen, err)
+		if err := checkLoopback(opts.Listen, false); err != nil {
+			return err
+		}
+		if _, err := renderDeploymentDescriptor(updatehelper.DeploymentBinary, opts.Listen); err != nil {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+		if !safeReleaseVersion.MatchString(opts.Version) {
+			return fmt.Errorf("invalid version %q. Nothing was changed", opts.Version)
+		}
+		if err := stopDuringUpdate(sys); err != nil {
+			return err
 		}
 		if proxyFile, err = plannedProxy(opts, sys); err != nil {
 			return err
@@ -67,26 +81,49 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		}
 	}
 
-	if plan.AdminExists && !installed.exists && plan.AdoptedSecret == "" {
-		fmt.Fprintf(p.out, "Warning: this database is already in use, but there is no settings file at %s, so a new %s was generated. If you still have the previous key, put it in that file and restart Supermetry; without it, stored two-factor and notification secrets cannot be read.\n", settings.path, keySecretKey)
+	attempt := startAttempt{version: opts.Version}
+	if linux {
+		attempt.previous = sys.previousVersion()
+		attempt.schemaBefore = schemaVersion(ctx, settings, sys)
+		if opts.Listen != plan.Options.Listen {
+			warnOpenListen(p.out, opts)
+		}
 	}
 	noteKeptAnswers(p.out, plan, settings)
 	mode := os.FileMode(0o600)
 	if linux {
 		mode = 0o640
 	}
-	if err := saveSettings(p.out, installed, settings, mode, sys); err != nil {
+	if attempt.settingsBackup, err = saveSettings(p.out, installed, settings, mode, sys); err != nil {
 		return err
 	}
+	attempt.settingsPath = settings.path
 	if linux {
+		// "systemctl edit" keeps changes apart, but the unit may have been edited directly.
+		if unit, err := sys.ReadFile(serviceFile); err == nil && !bytes.Equal(unit, serviceUnit) {
+			backup, err := sys.ReplaceFile(serviceFile, unit, serviceUnit, true)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(p.out, "Replaced %s; changes made to it by hand are not carried over (previous version: %s). Put them in a drop-in with: sudo systemctl edit supermetry\n", serviceFile, backup)
+		}
 		fmt.Fprintf(p.out, "Installing Supermetry %s and restarting the service\n", opts.Version)
 		if err := installService(ctx, sys.Runner, sys.WriteFile, opts.Version, opts.Listen, !installed.exists); err != nil {
+			if sys.previousVersion() == opts.Version {
+				attempt.schemaAfter = schemaVersion(ctx, settings, sys)
+				attempt.explainBinary(p.out)
+			}
 			return err
 		}
 		fmt.Fprintln(p.out, "Waiting for Supermetry to become ready")
 		if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
 			logs, _ := sys.Runner.Run(ctx, "journalctl", "-u", "supermetry", "-n", "50", "--no-pager")
 			printLogs(p.out, logs)
+			attempt.schemaAfter = schemaVersion(ctx, settings, sys)
+			attempt.explainBinary(p.out)
+			return err
+		}
+		if err := restartUpdater(ctx, p.out, sys); err != nil {
 			return err
 		}
 		if err := finishProxy(ctx, opts, proxyFile, interactive, p, sys); err != nil {
@@ -112,7 +149,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 
 func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Prompter, sys System) error {
 	opts := plan.Options
-	installed, err := loadSettings(settingsPath(opts, sys.GOOS), sys.ReadFile)
+	installed, err := loadInstalled(opts, sys)
 	if err != nil {
 		return err
 	}
@@ -122,22 +159,39 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("cannot read the installed Compose file. Nothing was changed: %w", err)
 	}
-	if listen := composeListen(installedCompose); listen != "" && !plan.ListenGiven {
+	if composeExists && !plan.ListenGiven {
+		listen := composeListen(installedCompose)
+		if listen == "" {
+			return fmt.Errorf("cannot tell which address %s publishes. Nothing was changed. Pass it with --listen HOST:PORT", composePath)
+		}
 		if listen != opts.Listen {
 			fmt.Fprintf(p.out, "Keeping the published address %s (pass --listen to change it)\n", listen)
 		}
 		opts.Listen = listen
 	}
-	settings, err := planSettings(plan, installed, composeExists)
+	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
+		return err
+	}
+	settings, err := planSettings(plan, installed)
 	if err != nil {
 		return err
 	}
-	opts.BaseURL = settings.value(keyBaseURL)
-	host, port, err := net.SplitHostPort(opts.Listen)
-	if err != nil {
-		return errors.New("--listen must be HOST:PORT")
+	if opts.BaseURL, err = settings.checkedBaseURL(); err != nil {
+		return err
 	}
+	if err := checkLoopback(opts.Listen, true); err != nil {
+		return err
+	}
+	host, port := composeAddress(opts.Listen)
 	managed := managedDocker(opts, sys.GOOS)
+	if managed {
+		if _, err := renderDeploymentDescriptor(updatehelper.DeploymentDocker, opts.Listen); err != nil {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+		if err := stopDuringUpdate(sys); err != nil {
+			return err
+		}
+	}
 	paths := []string{settings.path, composePath}
 	var proxyFile *plannedFile
 	if sys.GOOS == "linux" {
@@ -148,6 +202,10 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 			paths = append(paths, proxyFile.Path)
 		}
 	}
+	edited := composeExists && composeEdited(installedCompose)
+	if edited {
+		fmt.Fprintf(p.out, "Warning: %s is replaced, and changes made to it by hand are not carried over. The current file is saved next to it; apply your changes again after the upgrade.\n", composePath)
+	}
 	if interactive {
 		if err := confirmFiles(p, paths, settings.path, sys.Stat); err != nil {
 			return err
@@ -155,6 +213,28 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 
 	noteKeptAnswers(p.out, plan, settings)
+	if opts.Listen != plan.Options.Listen {
+		warnOpenListen(p.out, opts)
+	}
+	// The download is the step most likely to fail, so it comes before any change.
+	if opts.Image == "build" {
+		if err := sys.PrepareSource(ctx, opts); err != nil {
+			return err
+		}
+	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", dockerImage(opts.Version)); err != nil {
+		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", dockerImage(opts.Version), err)
+	}
+	attempt := startAttempt{version: opts.Version, settingsPath: settings.path}
+	if composeExists {
+		attempt.previous = composeImage(installedCompose)
+		attempt.schemaBefore = dockerSchemaVersion(ctx, opts.Dir, sys)
+	}
+	if err := checkUnchanged(installed, sys); err != nil {
+		return err
+	}
+	if current, err := sys.ReadFile(composePath); (err == nil) != composeExists || !bytes.Equal(current, installedCompose) {
+		return errChanged(composePath)
+	}
 	gid := ""
 	if managed {
 		fmt.Fprintln(p.out, "Installing the update helper")
@@ -162,15 +242,18 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 			return err
 		}
 	}
-	if err := saveSettings(p.out, installed, settings, 0o600, sys); err != nil {
+	if attempt.settingsBackup, err = saveSettings(p.out, installed, settings, 0o600, sys); err != nil {
 		return err
 	}
 	compose := RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, ListenHost: host, Port: port, Updater: managed, UpdaterGID: gid})
-	if !composeExists {
+	switch {
+	case !composeExists:
 		err = sys.WriteFile(composePath, compose, 0o644)
-	} else if !bytes.Equal(installedCompose, compose) {
-		fmt.Fprintf(p.out, "Replacing %s (previous version: %s)\n", composePath, backupPath(composePath))
-		err = sys.ReplaceFile(composePath, installedCompose, compose)
+	case !bytes.Equal(installedCompose, compose):
+		attempt.composeBackup, err = sys.ReplaceFile(composePath, installedCompose, compose, edited)
+		if err == nil && edited {
+			fmt.Fprintf(p.out, "Replaced %s (previous version: %s)\n", composePath, attempt.composeBackup)
+		}
 	}
 	if err != nil {
 		return err
@@ -180,12 +263,15 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	fetch := "pull"
 	if opts.Image == "build" {
 		fetch = "build"
-		if err := sys.PrepareSource(ctx, opts); err != nil {
-			return err
-		}
 	}
 	for _, args := range [][]string{{fetch}, {"up", "-d"}} {
-		if err := runAttached(ctx, sys.Runner, p.out, "docker", append(composeArgs[:3:3], args...)...); err != nil {
+		if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", append(composeArgs[:3:3], args...)...); err != nil {
+			if args[0] == "up" {
+				attempt.schemaAfter = dockerSchemaVersion(ctx, opts.Dir, sys)
+				attempt.explainDocker(p.out, opts.Dir)
+			} else {
+				fmt.Fprintf(p.out, "The running containers were not touched, but the files in %s are already the new ones. Run the installer again when the cause is fixed.\n", opts.Dir)
+			}
 			return fmt.Errorf("docker compose %s failed; the reason is printed above: %w", strings.Join(args, " "), err)
 		}
 	}
@@ -193,7 +279,14 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
 		logs, _ := sys.Runner.Run(ctx, "docker", append(composeArgs, "logs", "--tail", "50", "supermetry")...)
 		printLogs(p.out, logs)
+		attempt.schemaAfter = dockerSchemaVersion(ctx, opts.Dir, sys)
+		attempt.explainDocker(p.out, opts.Dir)
 		return err
+	}
+	if managed {
+		if err := restartUpdater(ctx, p.out, sys); err != nil {
+			return err
+		}
 	}
 	adminExists := false
 	if sys.SetupRequired != nil {
@@ -234,10 +327,20 @@ func managedDocker(opts Options, goos string) bool {
 	return goos == "linux" && opts.Mode == "docker" && opts.Image == "download" && filepath.Clean(opts.Dir) == "/opt/supermetry"
 }
 
-// planSettings merges the answers into the installed settings. usedBefore means
-// that a server already ran with these settings, so a missing secret key is a
-// damaged file and not a first installation.
-func planSettings(plan installPlan, installed settingsFile, usedBefore bool) (settingsFile, error) {
+// loadInstalled reads the settings file of the chosen installation mode.
+func loadInstalled(opts Options, sys System) (settingsFile, error) {
+	reader := dotenvDialect
+	if opts.Mode == "docker" {
+		reader = composeDialect
+	} else if sys.GOOS == "linux" {
+		reader = systemdDialect
+	}
+	return loadSettings(settingsPath(opts, sys.GOOS), reader, sys.ReadFile)
+}
+
+// planSettings merges the answers into the installed settings. checkSecrets has
+// already ruled out that a generated secret replaces a lost one.
+func planSettings(plan installPlan, installed settingsFile) (settingsFile, error) {
 	opts := plan.Options
 	docker := opts.Mode == "docker"
 	secrets := []setting{{key: keySecretKey, value: plan.AdoptedSecret}}
@@ -245,10 +348,6 @@ func planSettings(plan installPlan, installed settingsFile, usedBefore bool) (se
 		secrets = append(secrets, setting{key: keyPostgresPassword})
 	}
 	for i := range secrets {
-		key := secrets[i].key
-		if installed.exists && usedBefore && installed.value(key) == "" && !installed.ambiguous(key) {
-			return settingsFile{}, fmt.Errorf("%s has no %s, but this installation is already in use. A new value would make its stored data unreadable. Nothing was changed. Restore the original value from a backup, then run the installer again", installed.path, key)
-		}
 		if secrets[i].value == "" {
 			value, err := NewSecretKey()
 			if err != nil {
@@ -264,7 +363,7 @@ func planSettings(plan installPlan, installed settingsFile, usedBefore bool) (se
 		} else {
 			values.DatabaseURL, values.Listen = opts.DB.ConnString(), opts.Listen
 		}
-		fresh := settingsFile{path: installed.path, exists: true, data: RenderEnv(values)}
+		fresh := settingsFile{path: installed.path, reader: installed.reader, exists: true, data: RenderEnv(values)}
 		return fresh, fresh.parse()
 	}
 	settings := append(secrets,
@@ -280,7 +379,39 @@ func planSettings(plan installPlan, installed settingsFile, usedBefore bool) (se
 			setting{key: keyListen, value: opts.Listen, given: plan.ListenGiven},
 		)
 	}
-	return installed.merge(settings)
+	merged, err := installed.merge(settings)
+	if err != nil {
+		return merged, err
+	}
+	for _, s := range settings {
+		if merged.commented(s.key) {
+			return merged, fmt.Errorf("%s in %s has a comment after its value, and Supermetry reads that as part of the value. Nothing was changed. Move the comment to its own line, then run the installer again", s.key, merged.path)
+		}
+	}
+	return merged, nil
+}
+
+// checkedBaseURL returns the public URL that will be in use. An installed value
+// may be invalid, and that has to be known before anything changes.
+func (f settingsFile) checkedBaseURL() (string, error) {
+	value := f.value(keyBaseURL)
+	if validateHTTPURL(value) != nil {
+		return "", fmt.Errorf("%s in %s is not an http:// or https:// URL. Nothing was changed. Fix it or pass --base-url", keyBaseURL, f.path)
+	}
+	return value, nil
+}
+
+// checkUnchanged stops when the settings file is no longer the one that was
+// read, so that an edit made during the questions or the download survives.
+func checkUnchanged(installed settingsFile, sys System) error {
+	current, err := sys.ReadFile(installed.path)
+	if errors.Is(err, fs.ErrNotExist) && !installed.exists {
+		return nil
+	}
+	if err != nil || !installed.exists || !bytes.Equal(current, installed.data) {
+		return errChanged(installed.path)
+	}
+	return nil
 }
 
 // addTrustedProxy adds proxy to an installed list. An empty result means that
@@ -306,45 +437,34 @@ func noteKeptAnswers(out io.Writer, plan installPlan, settings settingsFile) {
 	}
 }
 
-func saveSettings(out io.Writer, installed, settings settingsFile, mode os.FileMode, sys System) error {
+// saveSettings writes the merged settings and returns the name of the backup, if
+// there was something to replace.
+func saveSettings(out io.Writer, installed, settings settingsFile, mode os.FileMode, sys System) (string, error) {
+	if err := checkUnchanged(installed, sys); err != nil {
+		return "", err
+	}
 	if !installed.exists {
 		fmt.Fprintf(out, "Writing %s\n", settings.path)
-		return sys.WriteFile(settings.path, settings.data, mode)
+		return "", sys.WriteFile(settings.path, settings.data, mode)
 	}
 	if bytes.Equal(installed.data, settings.data) {
 		fmt.Fprintf(out, "Settings in %s are unchanged\n", settings.path)
-		return nil
+		return "", nil
 	}
-	fmt.Fprintf(out, "Updating %s; your other settings and the secret key are kept (previous version: %s)\n", settings.path, backupPath(settings.path))
-	return sys.ReplaceFile(settings.path, installed.data, settings.data)
-}
-
-var composePort = regexp.MustCompile(`(?m)^\s+- "([^"\s]+:\d+):8787"\s*$`)
-
-// composeListen returns the published address of an installed Compose file.
-func composeListen(compose []byte) string {
-	if match := composePort.FindSubmatch(compose); match != nil {
-		return usableListen(string(match[1]))
+	backup, err := sys.ReplaceFile(settings.path, installed.data, settings.data, true)
+	if err == nil {
+		fmt.Fprintf(out, "Updated %s; your other settings and the secret key are kept (previous version: %s)\n", settings.path, backup)
 	}
-	return ""
-}
-
-// usableListen completes a listen address the server accepts, such as :8787, to
-// HOST:PORT. It returns an empty string for an invalid address.
-func usableListen(value string) string {
-	host, port, err := net.SplitHostPort(value)
-	if err != nil || port == "" {
-		return ""
-	}
-	if host == "" {
-		host = "0.0.0.0"
-	}
-	return net.JoinHostPort(host, port)
+	return backup, err
 }
 
 func finishProxy(ctx context.Context, opts Options, file *plannedFile, interactive bool, p *Prompter, sys System) error {
-	if err := applyProxyFile(ctx, opts.Proxy, file, sys); err != nil {
+	backup, err := applyProxyFile(opts.Proxy, file, sys)
+	if err != nil {
 		return err
+	}
+	if backup != "" {
+		fmt.Fprintf(p.out, "Updated %s (previous version: %s)\n", file.Path, backup)
 	}
 	return configureProxy(ctx, opts.Proxy, proxyDomain(opts.BaseURL), !interactive, p, sys.LookPath, sys.Runner)
 }
@@ -355,12 +475,17 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 	opts := plan.Options
 	settings := settingsPath(opts, sys.GOOS)
 	fmt.Fprintln(p.out, "Supermetry needs sudo to apply this plan:")
-	fmt.Fprintf(p.out, "  write %s (an existing file keeps its secret key and other settings, and is saved as %s)\n", settings, backupPath(settings))
+	fmt.Fprintf(p.out, "  write %s (an existing file keeps its secret key and other settings; the previous version is saved next to it)\n", settings)
 	if opts.Mode == "binary" {
 		fmt.Fprintf(p.out, "  install /opt/supermetry/versions/%s/supermetry\n", opts.Version)
 		fmt.Fprintln(p.out, "  write /etc/systemd/system/supermetry.service")
 	} else {
-		fmt.Fprintf(p.out, "  write %s\n", filepath.Join(opts.Dir, "docker-compose.yml"))
+		compose := filepath.Join(opts.Dir, "docker-compose.yml")
+		note := ""
+		if installed, err := sys.ReadFile(compose); err == nil && composeEdited(installed) {
+			note = " (changes made to it by hand are not carried over; the current file is saved next to it)"
+		}
+		fmt.Fprintf(p.out, "  write %s%s\n", compose, note)
 	}
 	fmt.Fprintln(p.out, "  install /opt/supermetry/updater/supermetry")
 	fmt.Fprintf(p.out, "  write %s\n", deploymentDescriptorPath)
@@ -391,29 +516,31 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 	if err != nil {
 		return err
 	}
-	// The plan holds the database password: private, and removed in every case.
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("supermetry-install-%d.json", os.Getpid()))
-	defer os.Remove(path)
-	if err := sys.WriteFile(path, payload, 0o600); err != nil {
-		return err
-	}
-	if err := runAttached(ctx, sys.Runner, p.out, "sudo", executable, "install", "--apply", path); err != nil {
+	// The plan holds the database password. It goes through a pipe, so nothing is
+	// left on disk when the user presses Ctrl+C. sudo still asks for its own
+	// password, because it reads that from /dev/tty and not from standard input.
+	if err := runAttached(ctx, sys.Runner, bytes.NewReader(payload), p.out, "sudo", executable, "install", "--apply", "-"); err != nil {
 		return fmt.Errorf("the installation did not finish; the reason is printed above (sudo: %w)", err)
 	}
 	return nil
 }
 
+// applySavedPlan reads the plan from standard input. A plan that was cut off is
+// not valid JSON and changes nothing.
 func applySavedPlan(ctx context.Context, path string, p *Prompter, sys System) error {
 	if !sys.IsRoot {
 		return errors.New("--apply requires root")
 	}
-	payload, err := sys.ReadFile(path)
+	if path != "-" {
+		return errors.New("--apply is internal and only reads the plan from standard input (-)")
+	}
+	payload, err := io.ReadAll(io.LimitReader(p.in, 1<<20))
 	if err != nil {
 		return err
 	}
 	var plan installPlan
 	if err := json.Unmarshal(payload, &plan); err != nil {
-		return fmt.Errorf("read the installation plan: %w", err)
+		return fmt.Errorf("read the installation plan. Nothing was changed: %w", err)
 	}
 	return applyPlan(ctx, plan, false, p, sys)
 }

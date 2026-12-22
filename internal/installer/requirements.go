@@ -52,11 +52,18 @@ func needsSudo(opts Options, sys System) bool {
 }
 
 // checkRequirements reports every missing command at once.
-func checkRequirements(opts Options, sys System) error {
+func checkRequirements(ctx context.Context, opts Options, sys System) error {
 	var missing []string
+	dockerFound := opts.Mode == "docker"
 	for _, r := range requirements(opts, sys) {
 		if _, err := sys.LookPath(r.command); err != nil {
 			missing = append(missing, "  - "+r.need)
+			dockerFound = dockerFound && r.command != "docker"
+		}
+	}
+	if dockerFound {
+		if output, err := sys.Runner.Run(ctx, "docker", "compose", "version"); err != nil {
+			missing = append(missing, "  - the Docker Compose plugin is required for --mode docker (https://docs.docker.com/compose/install/linux/): "+redact(strings.TrimSpace(string(output))))
 		}
 	}
 	if len(missing) == 0 {

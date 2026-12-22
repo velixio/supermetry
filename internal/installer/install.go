@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"supermetry/internal/updatehelper"
 )
 
 // Options mirrors the interactive installer questions.
@@ -40,9 +42,14 @@ type Options struct {
 type System struct {
 	Runner    Runner
 	WriteFile func(path string, data []byte, mode os.FileMode) error
-	// ReplaceFile replaces an existing file, keeping its owner and mode, and
-	// saves the previous content at path.bak.
-	ReplaceFile func(path string, previous, data []byte) error
+	// ReplaceFile replaces an existing file that still has the content previous,
+	// keeping its owner and mode. With backup it returns the name of a new copy.
+	ReplaceFile func(path string, previous, data []byte, backup bool) (string, error)
+	Readlink    func(path string) (string, error)
+	// ActiveUpdate returns the target of an unfinished dashboard update.
+	ActiveUpdate func() (string, error)
+	// SchemaVersion returns the newest migration applied to a database.
+	SchemaVersion func(ctx context.Context, conn string) (int, error)
 	// ClientMajor returns the major version of a PostgreSQL client command.
 	ClientMajor   func(ctx context.Context, tool string) (int, error)
 	GOOS          string
@@ -66,9 +73,10 @@ func (commandRunner) Run(ctx context.Context, name string, args ...string) ([]by
 }
 
 type plannedFile struct {
-	Path string
-	Data []byte
-	Mode os.FileMode
+	Path     string
+	Data     []byte
+	Mode     os.FileMode
+	Previous []byte // content that Data was merged into, if the file existed
 }
 
 var errInstallDeclined = errors.New("installation declined")
@@ -81,6 +89,8 @@ func DefaultSystem() System {
 	sys.CheckPort = checkPortAvailable
 	sys.SetupRequired = CheckSetupRequired
 	sys.ClientMajor = clientMajor
+	sys.SchemaVersion = CheckSchemaVersion
+	sys.ActiveUpdate = func() (string, error) { return activeUpdate(updatehelper.DefaultJobStoreDir) }
 	sys.PrepareSource = prepareDockerBuildSource
 	if runtime.GOOS == "linux" {
 		current, err := user.Current()
@@ -133,7 +143,7 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		}
 	}
 	if !opts.DryRun {
-		if err := checkRequirements(opts, sys); err != nil {
+		if err := checkRequirements(ctx, opts, sys); err != nil {
 			return err
 		}
 	}
@@ -145,9 +155,16 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 
 	// The installed settings are the suggested answers when this user can read
 	// them. Otherwise the step that runs as root merges them.
-	installed, err := loadSettings(settingsPath(opts, sys.GOOS), sys.ReadFile)
+	installed, err := loadInstalled(opts, sys)
 	if err != nil && !opts.DryRun && !(needsSudo(opts, sys) && errors.Is(err, fs.ErrPermission)) {
 		return err
+	}
+	if err == nil && !opts.DryRun {
+		// Say so before the questions when the files alone show it.
+		early := installPlan{Options: opts, AdoptedSecret: opts.adoptedSecret}
+		if err := checkSecrets(ctx, early, installed, false, sys); err != nil {
+			return err
+		}
 	}
 	installedListen := usableListen(installed.value(keyListen))
 	if opts.Mode == "docker" {
@@ -168,6 +185,15 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		}
 	} else if err := validateListen(opts.Listen); err != nil {
 		return err
+	}
+	if sys.GOOS == "linux" || opts.Mode == "docker" {
+		// An installed address that this user cannot read is checked by the root step.
+		if err := checkLoopback(opts.Listen, opts.Mode == "docker"); err != nil {
+			return err
+		}
+	}
+	if !opts.DryRun {
+		warnOpenListen(p.out, opts)
 	}
 	if opts.BaseURL == "" {
 		suggested := defaultString(installed.value(keyBaseURL), suggestBaseURL(opts.Listen, sys.LocalIP))
@@ -342,16 +368,8 @@ func validateUnattended(opts Options) error {
 
 func validateHTTPURL(value string) error {
 	u, err := url.Parse(value)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return errors.New("public URL must be an http:// or https:// URL")
-	}
-	return nil
-}
-
-func validateListen(value string) error {
-	host, port, ok := strings.Cut(value, ":")
-	if !ok || host == "" || port == "" || strings.Contains(port, ":") {
-		return errors.New("listen address must be HOST:PORT")
 	}
 	return nil
 }
@@ -420,7 +438,7 @@ func plannedProxy(opts Options, sys System) (*plannedFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &plannedFile{Path: path, Data: merged, Mode: 0o644}, nil
+		return &plannedFile{Path: path, Data: merged, Mode: 0o644, Previous: existing}, nil
 	default:
 		return nil, errors.New("--proxy must be nginx, caddy or none")
 	}
@@ -481,16 +499,19 @@ func writePlannedFiles(files []plannedFile, writeFile func(string, []byte, os.Fi
 	return nil
 }
 
-func applyProxyFile(ctx context.Context, proxy string, file *plannedFile, sys System) error {
+// applyProxyFile writes the proxy configuration. A Caddyfile is shared with other
+// sites, so it is backed up; the name of the copy is returned.
+func applyProxyFile(proxy string, file *plannedFile, sys System) (string, error) {
 	if file == nil {
-		return nil
+		return "", nil
 	}
-	if proxy == "caddy" {
-		if err := backupCaddyIfPresent(ctx, sys); err != nil {
-			return err
+	if proxy == "caddy" && file.Previous != nil {
+		if bytes.Equal(file.Previous, file.Data) {
+			return "", nil
 		}
+		return sys.ReplaceFile(file.Path, file.Previous, file.Data, true)
 	}
-	return sys.WriteFile(file.Path, file.Data, file.Mode)
+	return "", sys.WriteFile(file.Path, file.Data, file.Mode)
 }
 
 func configureProxy(ctx context.Context, proxy, domain string, unattended bool, p *Prompter, lookPath func(string) (string, error), runner Runner) error {
@@ -526,7 +547,7 @@ func configureProxy(ctx context.Context, proxy, domain string, unattended bool, 
 		return nil
 	case "caddy":
 		if output, err := runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile"); err != nil {
-			return fmt.Errorf("Caddy configuration validation failed; restore /etc/caddy/Caddyfile.supermetry.bak and rerun: %s: %w", strings.TrimSpace(string(output)), err)
+			return fmt.Errorf("Caddy configuration validation failed; fix /etc/caddy/Caddyfile or restore its backup and rerun: %s: %w", strings.TrimSpace(string(output)), err)
 		}
 		if _, err := runner.Run(ctx, "systemctl", "reload", "caddy"); err != nil {
 			return fmt.Errorf("reload Caddy: %w", err)
@@ -544,11 +565,15 @@ func withSystemDefaults(sys System) System {
 	if sys.ReplaceFile == nil {
 		sys.ReplaceFile = replaceFile
 		if write := sys.WriteFile; write != nil {
-			sys.ReplaceFile = func(path string, previous, data []byte) error {
-				if err := write(backupPath(path), previous, 0o600); err != nil {
-					return err
+			sys.ReplaceFile = func(path string, previous, data []byte, backup bool) (string, error) {
+				saved := ""
+				if backup {
+					saved = path + ".bak-test"
+					if err := write(saved, previous, 0o600); err != nil {
+						return "", err
+					}
 				}
-				return write(path, data, 0o600)
+				return saved, write(path, data, 0o600)
 			}
 		}
 	}
@@ -569,6 +594,9 @@ func withSystemDefaults(sys System) System {
 	}
 	if sys.ReadFile == nil {
 		sys.ReadFile = os.ReadFile
+	}
+	if sys.Readlink == nil {
+		sys.Readlink = os.Readlink
 	}
 	if sys.Stat == nil {
 		sys.Stat = os.Stat
@@ -598,7 +626,7 @@ func checkInstallPort(listen, markerPath string, sys System) error {
 		return nil
 	}
 	if err := sys.CheckPort(listen); err != nil {
-		_, port, _ := strings.Cut(listen, ":")
+		_, port, _ := net.SplitHostPort(listen)
 		return fmt.Errorf("port %s is already in use; choose another value with --listen: %w", port, err)
 	}
 	return nil

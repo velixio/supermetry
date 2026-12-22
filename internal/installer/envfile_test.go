@@ -73,7 +73,7 @@ func TestRenderEnvKeepsSecret(t *testing.T) {
 	if err := os.WriteFile(path, []byte("SUPERMETRY_SECRET_KEY="+secret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	installed, err := loadSettings(path, os.ReadFile)
+	installed, err := loadSettings(path, dotenvDialect, os.ReadFile)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -110,6 +110,9 @@ func TestRunDryRunDockerReportsImageSources(t *testing.T) {
 
 func TestRunExistingAdminPrintsSignInGuidance(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", []byte("SUPERMETRY_SECRET_KEY=keep-me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var output bytes.Buffer
 	sys := System{
 		GOOS:        "darwin",
@@ -158,8 +161,18 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 		wantPrepare int
 		want        []string
 	}{
-		{name: "download", image: "download", want: []string{"docker compose --project-directory /srv/supermetry pull", "docker compose --project-directory /srv/supermetry up -d"}},
+		{name: "download", image: "download", want: []string{
+			"docker compose version",
+			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
+			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
+			"docker pull ghcr.io/velixio/supermetry:v1.2.3",
+			"docker compose --project-directory /srv/supermetry pull",
+			"docker compose --project-directory /srv/supermetry up -d",
+		}},
 		{name: "build", image: "build", wantPrepare: 1, want: []string{
+			"docker compose version",
+			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
+			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
 			"docker compose --project-directory /srv/supermetry build",
 			"docker compose --project-directory /srv/supermetry up -d",
 		}},

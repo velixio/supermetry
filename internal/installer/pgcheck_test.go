@@ -10,6 +10,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/db"
+	"supermetry/internal/testpg"
 )
 
 func TestCheckPostgresReasons(t *testing.T) {
@@ -122,5 +125,31 @@ func TestCheckAdminExistsMatchesDatabase(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("CheckAdminExists() = %t, want %t", got, want)
+	}
+}
+
+func TestCheckSchemaVersion(t *testing.T) {
+	dsn := os.Getenv("SUPERMETRY_TEST_DSN")
+	if dsn == "" {
+		t.Skip("SUPERMETRY_TEST_DSN is not set")
+	}
+	pool, schema := testpg.New(t)
+	if err := db.Migrate(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
+	want, err := db.LatestMigrationVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Path = "/" + pool.Config().ConnConfig.Database
+	query := conn.Query()
+	query.Set("search_path", schema)
+	conn.RawQuery = query.Encode()
+	if got, err := CheckSchemaVersion(context.Background(), conn.String()); err != nil || got != want {
+		t.Fatalf("CheckSchemaVersion() = %d, %v, want %d", got, err, want)
 	}
 }

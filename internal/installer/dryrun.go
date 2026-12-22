@@ -46,11 +46,15 @@ func printDockerDryRun(opts Options, p *Prompter, sys System) error {
 	fmt.Fprintln(p.out, "  contents: generated application and PostgreSQL secrets, base URL, listen address, optional trusted proxy, commented SMTP settings")
 	printExistingSettings(p, settingsPath(opts, sys.GOOS), sys)
 	fmt.Fprintf(p.out, "File: %s (mode 0644)\n", filepath.Join(opts.Dir, "docker-compose.yml"))
+	if installed, err := sys.ReadFile(filepath.Join(opts.Dir, "docker-compose.yml")); err == nil && composeEdited(installed) {
+		fmt.Fprintln(p.out, "  existing file: changes made to it by hand are not carried over; the current file is saved next to it")
+	}
 	fmt.Fprintf(p.out, "  contents: Supermetry %s image source, postgres:18-alpine, named volumes, health check, port %s\n", opts.Image, opts.Listen)
 	if sys.GOOS == "linux" && opts.Image == "download" && filepath.Clean(opts.Dir) == "/opt/supermetry" {
 		fmt.Fprintln(p.out, "Updater: install root-owned helper and systemd socket; mount only /run/supermetry-updater and the read-only deployment descriptor; add the numeric socket group")
 	}
 	if opts.Image == "download" {
+		fmt.Fprintf(p.out, "Command: docker pull %s\n", dockerImage(opts.Version))
 		fmt.Fprintf(p.out, "Command: docker compose --project-directory %s pull\n", opts.Dir)
 	} else {
 		_, sourceURL, sourceDir := dockerSource(opts)
@@ -69,7 +73,7 @@ func printExistingSettings(p *Prompter, path string, sys System) {
 	if _, err := sys.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	fmt.Fprintf(p.out, "  existing file: the secret key, comments and settings not given in this run are kept; the previous version is saved as %s\n", backupPath(path))
+	fmt.Fprintf(p.out, "  existing file: the secret key, comments and settings not given in this run are kept; the previous version is saved as %s.bak-DATE\n", path)
 }
 
 func printProxyDryRun(opts Options, p *Prompter) {
@@ -80,7 +84,7 @@ func printProxyDryRun(opts Options, p *Prompter) {
 		fmt.Fprintln(p.out, "Service: systemctl reload nginx")
 		fmt.Fprintf(p.out, "Optional command: certbot --nginx -d %s\n", proxyDomain(opts.BaseURL))
 	case "caddy":
-		fmt.Fprintln(p.out, "Proxy backup: /etc/caddy/Caddyfile.supermetry.bak")
+		fmt.Fprintln(p.out, "Proxy backup: /etc/caddy/Caddyfile.bak-DATE (when the file changes)")
 		fmt.Fprintln(p.out, "Proxy file: /etc/caddy/Caddyfile (append generated site block, mode 0644)")
 		fmt.Fprintln(p.out, "Command: caddy validate --config /etc/caddy/Caddyfile")
 		fmt.Fprintln(p.out, "Service: systemctl reload caddy")
