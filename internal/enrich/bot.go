@@ -40,7 +40,9 @@ var referrerSpam []byte
 
 type crawlerMatcher struct {
 	pattern *regexp.Regexp
-	rules   []crawlerRule
+	// rules names the pattern that matched. Compiling all of them costs about
+	// 3 ms and 1.7 MiB, so that waits for the first bot.
+	rules func() []crawlerRule
 }
 
 type crawlerRule struct {
@@ -84,7 +86,7 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	case BotSpamReferrer:
 		return "spam_referrer"
 	case BotUserAgent:
-		for _, rule := range e.crawler.rules {
+		for _, rule := range e.crawler.rules() {
 			if rule.pattern.MatchString(ua) {
 				return rule.name
 			}
@@ -171,13 +173,14 @@ var crawlerPatternOverrides = map[string]string{
 	"WhatsApp": "^WhatsApp/",
 }
 
-func loadBotData() (crawlerMatcher, map[string]struct{}, error) {
+// loadCrawlers builds the crawler matcher once per process; it is immutable and
+// shared by every Enricher and by IsCrawlerUA.
+var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
 	var crawlers []crawlerEntry
 	if err := json.Unmarshal(crawlerUserAgentsJSON, &crawlers); err != nil {
-		return crawlerMatcher{}, nil, fmt.Errorf("parse crawler list: %w", err)
+		return crawlerMatcher{}, fmt.Errorf("parse crawler list: %w", err)
 	}
 	patterns := make([]string, 0, len(crawlers))
-	rules := make([]crawlerRule, 0, len(crawlers))
 	for _, crawler := range crawlers {
 		pattern := crawler.Pattern
 		if override, ok := crawlerPatternOverrides[pattern]; ok {
@@ -185,18 +188,26 @@ func loadBotData() (crawlerMatcher, map[string]struct{}, error) {
 		}
 		if pattern != "" {
 			patterns = append(patterns, pattern)
-			compiled, err := regexp.Compile(`(?i)(?:` + pattern + `)`)
-			if err != nil {
-				return crawlerMatcher{}, nil, fmt.Errorf("compile crawler rule %q: %w", crawler.Pattern, err)
-			}
-			rules = append(rules, crawlerRule{name: pattern, pattern: compiled})
 		}
 	}
 	pattern, err := regexp.Compile(`(?i)(?:` + strings.Join(patterns, "|") + `)`)
 	if err != nil {
-		return crawlerMatcher{}, nil, fmt.Errorf("compile crawler list: %w", err)
+		return crawlerMatcher{}, fmt.Errorf("compile crawler list: %w", err)
 	}
+	return crawlerMatcher{pattern: pattern, rules: sync.OnceValue(func() []crawlerRule { return crawlerRules(patterns) })}, nil
+})
 
+// crawlerRules compiles the embedded list one pattern at a time. It cannot fail in
+// a build whose tests pass: TestCrawlerRulesCompile compiles all of them.
+func crawlerRules(patterns []string) []crawlerRule {
+	rules := make([]crawlerRule, 0, len(patterns))
+	for _, pattern := range patterns {
+		rules = append(rules, crawlerRule{name: pattern, pattern: regexp.MustCompile(`(?i)(?:` + pattern + `)`)})
+	}
+	return rules
+}
+
+func loadSpamReferrers() (map[string]struct{}, error) {
 	spam := make(map[string]struct{})
 	scanner := bufio.NewScanner(bytes.NewReader(referrerSpam))
 	for scanner.Scan() {
@@ -206,16 +217,10 @@ func loadBotData() (crawlerMatcher, map[string]struct{}, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return crawlerMatcher{}, nil, fmt.Errorf("parse spam list: %w", err)
+		return nil, fmt.Errorf("parse spam list: %w", err)
 	}
-
-	return crawlerMatcher{pattern: pattern, rules: rules}, spam, nil
+	return spam, nil
 }
-
-var (
-	crawlerOnce    sync.Once
-	crawlerPackage crawlerMatcher
-)
 
 // IsCrawlerUA reports whether a user agent matches the crawler list. Unlike
 // Bot it needs no Enricher and treats an empty user agent as not a crawler,
@@ -225,11 +230,6 @@ func IsCrawlerUA(ua string) bool {
 	if ua == "" || headlessPattern.MatchString(ua) {
 		return false
 	}
-	crawlerOnce.Do(func() {
-		c, _, err := loadBotData()
-		if err == nil {
-			crawlerPackage = c
-		}
-	})
-	return crawlerPackage.pattern != nil && crawlerPackage.pattern.MatchString(ua)
+	crawler, err := loadCrawlers()
+	return err == nil && crawler.pattern.MatchString(ua)
 }
