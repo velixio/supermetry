@@ -23,6 +23,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - After a new Docker install, the installer points to the one-time setup link instead of an existing account.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
 - On servers without HTTPS, copy buttons inside dialogs and menus now copy the right text. This covers new and rolled API keys and their setup snippets, the password link for a new user, app ingest key snippets, regenerated recovery codes and the tracking snippet in the project menu. Pixel snippets and the GitHub stars webhook URL and secret now copy too. Before, nothing or the wrong text was copied, and several of these places still said "Copied". If you copied an API key or recovery codes this way, check what you saved.
+- Cron monitors with a crontab schedule notice a missed run again when a job checks in more than once per run, for example from retries, several hosts or a manual run. Before, each extra check-in moved the next expected run one further, so a job that stopped could go unreported for days. Monitors already affected are corrected after the update, and a run they missed is then reported.
 
 ## v0.1.37 (2026-12-14)
 

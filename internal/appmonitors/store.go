@@ -69,6 +69,7 @@ type Store struct {
 
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
+	slotsFixed bool // pullBackSlots ran in this process
 }
 
 // NewStore builds a store; now defaults to time.Now.
@@ -143,7 +144,7 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monito
 	m.FailureThreshold = min(pick(c.FailureThreshold, m.FailureThreshold), 100)
 	m.RecoveryThreshold = min(pick(c.RecoveryThreshold, m.RecoveryThreshold), 100)
 	if changed && m.NextExpectedAt != nil && m.Status != StatusDisabled {
-		next := sched.After(ci.At)
+		next := sched.AfterCheckIn(ci.At, m.margin())
 		m.NextExpectedAt = &next
 	}
 	_, err = tx.Exec(ctx, `update app_monitors set schedule_type=$2, schedule=$3, tz=$4, checkin_margin_minutes=$5, max_runtime_minutes=$6,
@@ -258,14 +259,7 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn) err
 		failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
 		return err
 	}
-	base := ci.At
-	if m.NextExpectedAt != nil && m.NextExpectedAt.After(base) {
-		base = *m.NextExpectedAt
-	}
-	if sched.Type == ScheduleInterval {
-		base = ci.At
-	}
-	next := sched.After(base)
+	next := sched.AfterCheckIn(ci.At, m.margin())
 	return s.saveMonitor(ctx, tx, m, state, &next, ci.At)
 }
 
@@ -318,6 +312,58 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
 }
 
+// pullBackSlots corrects crontab monitors whose stored next slot is later than
+// the one their last activity leads to. Releases up to v0.1.37 moved the slot
+// one further with every extra check-in, which kept a silent job from being
+// reported. updated_at counts as activity because re-enabling a monitor starts
+// it from that time. The first sweep of a process runs this; later check-ins
+// keep the slot right.
+func (s *Store) pullBackSlots(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `select `+monitorColumns+`, greatest(last_checkin_at, updated_at) from app_monitors
+  where schedule_type = 'crontab' and status <> 'disabled' and next_expected_at is not null`)
+	if err != nil {
+		return fmt.Errorf("list crontab monitors: %w", err)
+	}
+	type fix struct {
+		id        int64
+		old, next time.Time
+	}
+	var fixes []fix
+	for rows.Next() {
+		var active time.Time
+		m, err := scanMonitor(rowWith{rows, &active})
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		sched, err := m.schedule()
+		if err != nil {
+			continue
+		}
+		if next := sched.AfterCheckIn(active, m.margin()); next.Before(*m.NextExpectedAt) {
+			fixes = append(fixes, fix{m.ID, *m.NextExpectedAt, next})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, f := range fixes {
+		// Only if no check-in moved the slot since the list.
+		if _, err := s.pool.Exec(ctx, `update app_monitors set next_expected_at=$3 where id=$1 and next_expected_at=$2`, f.id, f.old, f.next); err != nil {
+			return fmt.Errorf("correct next slot: %w", err)
+		}
+	}
+	return nil
+}
+
+// rowWith scans one more column after the ones the caller asks for.
+type rowWith struct {
+	pgx.Row
+	extra any
+}
+
+func (r rowWith) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.extra)...) }
+
 // Sweep writes the missed and timed-out check-ins due at now. It returns how
 // many of each. A monitor that errors is skipped and reported after the rest.
 func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int, err error) {
@@ -325,6 +371,18 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 		return 0, 0, err
 	}
 	var errs []error
+	s.mu.Lock()
+	fixed := s.slotsFixed
+	s.mu.Unlock()
+	if !fixed {
+		if err := s.pullBackSlots(ctx); err != nil {
+			errs = append(errs, err)
+		} else {
+			s.mu.Lock()
+			s.slotsFixed = true
+			s.mu.Unlock()
+		}
+	}
 	timeoutRows, err := s.pool.Query(ctx, `select c.site_id, c.checkin_id::text, c.ts, c.monitor_id from app_checkins c
   join app_monitors m on m.id = c.monitor_id
   where c.status='in_progress' and c.ts >= $1 and c.ts + m.max_runtime_minutes * interval '1 minute' < $2 and m.status <> 'disabled'
