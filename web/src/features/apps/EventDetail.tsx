@@ -42,17 +42,19 @@ function Frame({ frame }: { frame: BodyFrame }) {
 
 function ExceptionBlock({ exception, index, total }: { exception: BodyException; index: number; total: number }) {
   const t = appsCore.event.exception
+  // A message's stack comes from a thread: it has no type or value of its own, and the message has its own card.
+  const stackOnly = Boolean(exception.thread) && !exception.type && !exception.value
   const frames = [...(exception.frames ?? [])].reverse() // Sentry sends oldest first; show the crash site on top.
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          {exception.type || t.fallbackType}
+          {exception.type || (stackOnly ? exception.thread?.name || t.framesForUntyped : t.fallbackType)}
           {exception.mechanism?.handled === false ? <Badge variant="destructive">{t.unhandled}</Badge> : null}
           {exception.mechanism?.type ? <Badge variant="outline">{exception.mechanism.type}</Badge> : null}
         </CardTitle>
         <CardDescription>
-          {exception.value || t.noMessage}
+          {exception.value || (stackOnly ? null : t.noMessage)}
           {total > 1 ? <span className="ms-2">· {index === 0 ? t.causeChain : t.cause(index)}</span> : null}
         </CardDescription>
       </CardHeader>
