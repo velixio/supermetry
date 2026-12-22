@@ -104,17 +104,19 @@ func (w *Writer) flushRetry(ctx context.Context, batch []Queued) error {
 func (w *Writer) Run(ctx context.Context) error {
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
-	batch := make([]Queued, 0, w.batchSize)
+	var batch []Queued // grows with traffic, up to batchSize
 	// A flush is never cut short by shutdown: a batch already taken off the
 	// queue would otherwise be lost, so each one gets its own bounded context.
 	flush := func(c context.Context) {
 		if len(batch) == 0 {
+			batch = nil // a quiet interval: give a burst's buffer back
 			return
 		}
 		fc, cancel := context.WithTimeout(context.WithoutCancel(c), shutdownTimeout)
 		_ = w.flushRetry(fc, batch) // failures are counted and logged there
 		cancel()
 		w.in.handled.Add(int64(len(batch)))
+		clear(batch) // do not keep written events alive
 		batch = batch[:0]
 	}
 	for {
