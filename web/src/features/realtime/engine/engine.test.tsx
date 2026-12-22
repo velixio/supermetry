@@ -185,7 +185,8 @@ describe('live stream in the dashboard', () => {
     expect(pagePolls()).toBeGreaterThanOrEqual(before + 3)
 
     server.refuse = undefined
-    await wait(60_000)
+    // Until the next attempt; the client gives up on a connection that stays silent.
+    for (let second = 0; second < 60 && server.open.length === 0; second++) await wait(1_000)
     await send('snapshot', snapshot(7, 3))
     expect(result.current.state).toBe('live')
     expect(result.current.page!.active_visitors).toBe(3)
