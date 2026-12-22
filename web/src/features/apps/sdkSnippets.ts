@@ -84,6 +84,7 @@ export const feedbackSnippets = {
 Sentry.captureFeedback({
   message: "The export button does nothing",
   associatedEventId: eventId,
+  url: location.href, // browser only
 });`,
   unsupportedDialog: 'showReportDialog', // loads its form from the server, which Supermetry does not serve
 } as const

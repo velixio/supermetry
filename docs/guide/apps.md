@@ -462,7 +462,7 @@ Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webh
 Send feedback with the Sentry JavaScript SDK:
 
 - **Widget** (browser): add `Sentry.feedbackIntegration({ showName: false, showEmail: false })` to `integrations` in `Sentry.init`. It puts a feedback button and a form on your pages.
-- **Your own form** (browser and Node): call `Sentry.captureFeedback({ message: "..." })`. Add `associatedEventId` with the ID that `Sentry.captureException` returned to link the report to that error's issue.
+- **Your own form** (browser and Node): call `Sentry.captureFeedback({ message: "..." })`. Add `associatedEventId` with the ID that `Sentry.captureException` returned to link the report to that error's issue, and `url` to record the page; only the widget sends the page by itself.
 
 The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetry reads the `feedback` and `user_report` envelope items. Reports count toward the project's per-minute spike limit.
 

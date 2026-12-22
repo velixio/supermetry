@@ -26,6 +26,7 @@ export function FeedbackList({ rows, timezone = 'UTC', project, ref }: {
 }) {
   const t = appsMoreIssues.feedback
   const m = appsFeedback.item
+  const [beforeUrl, afterUrl] = t.onUrl('\n').split('\n')
   return (
     <ul ref={ref} aria-label={t.title} className="flex flex-col gap-3">
       {rows.map((item) => (
@@ -33,7 +34,7 @@ export function FeedbackList({ rows, timezone = 'UTC', project, ref }: {
           <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <time dateTime={item.at} className="tabular-nums">{formatTime(item.at, timezone)}</time>
             {item.name ? <bdi className="wrap-anywhere font-medium text-foreground">{item.name}</bdi> : null}
-            {item.url ? <span className="min-w-0 wrap-anywhere">{t.onUrl(item.url)}</span> : null}
+            {item.url ? <span className="min-w-0 wrap-anywhere">{beforeUrl}<bdi dir="ltr">{item.url}</bdi>{afterUrl}</span> : null}
             {item.has_contact ? <span>{t.leftContact}</span> : null}
           </div>
           <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">{item.message}</p>
