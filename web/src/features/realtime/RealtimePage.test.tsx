@@ -14,6 +14,7 @@ vi.mock('@/components/Flag', () => ({
   Flag: ({ code }: { code: string }) => <span data-testid={`flag-${code}`} />,
 }))
 
+import { setLiveState } from './liveConnection'
 import { RealtimePage } from './RealtimePage'
 
 beforeAll(() => {
@@ -180,6 +181,16 @@ describe('RealtimePage', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Day' }))
     expect(screen.getByText('History is temporarily unavailable.')).toBeVisible()
     expect(screen.getByText('Live now')).toBeVisible()
+  })
+
+  it('announces how the data is kept fresh, but not every new number', () => {
+    render(<RealtimePage dateRange={{ from: '2026-10-08', to: '2026-10-08' }} siteId={7} timezone="UTC" />)
+    const announced = screen.getAllByRole('status').filter((item) => item.getAttribute('aria-live') !== 'off')
+    expect(announced).toHaveLength(1)
+    expect(announced[0]).toHaveTextContent('Connecting to live updates')
+    act(() => setLiveState('polling'))
+    expect(announced[0]).toHaveTextContent('Live updates unavailable. Refreshing every 5 seconds.')
+    act(() => setLiveState('connecting'))
   })
 
   it('renders explicit loading and error states', () => {

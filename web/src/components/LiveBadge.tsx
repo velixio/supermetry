@@ -43,7 +43,8 @@ export function LiveBadge({
       {content}
     </button>
   ) : (
-    <output aria-live="polite" className={className}>
+    // Off: the count changes up to once a second. It is read on demand.
+    <output aria-live="off" className={className}>
       {content}
     </output>
   )

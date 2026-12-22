@@ -33,6 +33,7 @@ import { siteNeedsDetails, type Me, type Membership } from '@/lib/me'
 
 import { matchesSite, SupermetrySidebar, useCurrentRoute } from './Sidebar'
 import { DemoBanner } from '@/features/demo/DemoBanner'
+import { useLiveStream } from '@/features/realtime/liveConnection'
 import { getSite } from '@/features/sites/api'
 import { RemoveDemoBanner } from '@/features/demo/RemoveDemoBanner'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -104,6 +105,9 @@ export function AppShell({
     enabled: Boolean(scopedSite && membership && siteNeedsDetails(scopedSite.kind)),
   })
   const resolvedSite = siteDetails.data?.id === scopedSite?.id ? siteDetails.data : scopedSite
+  useLiveStream(membership && resolvedSite && resolvedSite.kind !== 'app'
+    ? { userId: me.user.id, session: me.impersonation_expires_at ?? '', orgId: membership.org.id, siteId: resolvedSite.id }
+    : undefined)
   const recordedLastSite = useRef(me.preferences?.last_site_id)
 
   useEffect(() => {

@@ -3,7 +3,7 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // Strings of the Realtime page. Read them when rendering, never at module scope.
 export const pagesReportRealtime = {
   title: 'Realtime',
-  description: 'A live view of the last 30 minutes. Updates every 5 seconds.',
+  description: 'A live view of the last 30 minutes.',
   loading: 'Loading realtime analytics',
   ranked: {
     empty: 'No activity yet.',
@@ -31,6 +31,12 @@ export const pagesReportRealtime = {
     lastThirty: 'Last 30 minutes',
     visitors: 'Visitors',
     pageviews: fmt('{count} pageviews', (count: string) => ({ count })),
+  },
+  connection: {
+    connecting: 'Connecting to live updates',
+    live: 'Live: updates as visitors arrive',
+    reconnecting: 'Connection lost. Reconnecting…',
+    polling: 'Live updates unavailable. Refreshing every 5 seconds.',
   },
   chart: {
     intervalLabel: 'Visitor chart interval',

@@ -81,6 +81,19 @@ describe('session lifecycle', () => {
     await session.fetch('/api/public/stats')
     expect(fetch).toHaveBeenCalledTimes(2)
   })
+  it('keeps nothing of a stream that the caller has ended', async () => {
+    const { session } = setup(vi.fn<typeof globalThis.fetch>(async () => new Response(new ReadableStream())))
+    const aborted = vi.spyOn(AbortController.prototype, 'abort')
+    const [ended, open] = [new AbortController(), new AbortController()]
+    await session.fetch('/api/private/realtime/stream', { signal: ended.signal })
+    await session.fetch('/api/private/realtime/stream', { signal: open.signal })
+    ended.abort()
+    aborted.mockClear()
+    // Signing out ends what is still open: one stream, not both.
+    await session.requestLogout()
+    expect(aborted).toHaveBeenCalledTimes(1)
+    aborted.mockRestore()
+  })
   it('respects caller cancellation', async () => {
     const { session } = setup()
     const controller = new AbortController()

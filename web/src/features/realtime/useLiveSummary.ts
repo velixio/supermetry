@@ -13,12 +13,14 @@ class LiveSummaryError extends Error {
   }
 }
 
+import { settlePoll, usePollingNeeded } from './liveConnection'
 import { liveSummaryKey } from './liveSummaryKey'
 import { dataErrors } from '@/messages/dataErrors'
 
 export { liveSummaryKey }
 
 export function useLiveSummary(siteId: number) {
+  const polling = usePollingNeeded()
   const [visible, setVisible] = useState(() => !document.hidden)
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export function useLiveSummary(siteId: number) {
   return useQuery<LiveSummary, LiveSummaryError>({
     queryKey: liveSummaryKey(siteId),
     queryFn: async () => {
+      const requestedAt = performance.now()
       const result = await api.GET('/api/private/realtime/summary', {
         params: { query: { site_id: siteId } },
       })
@@ -40,10 +43,10 @@ export function useLiveSummary(siteId: number) {
       if (!result.data) {
         throw new LiveSummaryError(status, dataErrors.realtime.emptySummary)
       }
-      return result.data
+      return settlePoll('summary', siteId, result.data, requestedAt)
     },
     staleTime: 15_000,
-    refetchInterval: visible ? 30_000 : false,
+    refetchInterval: visible && polling ? 30_000 : false,
     refetchIntervalInBackground: false,
     retry: (failureCount, error) => error.status !== 403 && failureCount < 1,
   })
