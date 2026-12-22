@@ -355,6 +355,7 @@ function WebDashboardStateRoute() {
           userId={me.data.user.id}
           canManage={membership.role === 'owner' || membership.role === 'admin'}
           isDemo={site.is_demo}
+          anonymous={anonymous}
         />
       ) : null}
       <DashboardNoDataBanner

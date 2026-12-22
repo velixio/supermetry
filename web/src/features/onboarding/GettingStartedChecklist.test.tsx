@@ -62,6 +62,20 @@ describe('GettingStartedChecklist', () => {
     expect(await screen.findByTestId('checklist-progress')).toHaveTextContent('Setup 1/5')
   })
 
+  it('has no goal step and asks for no goals in anonymous tracking mode', async () => {
+    mockFacts({ install: 'receiving' })
+    useGoals.mockReturnValue({ isPending: true, data: undefined }) // what a query that is off returns
+    await renderWithRouter(<GettingStartedChecklist {...props} anonymous />)
+    expect(await screen.findByTestId('checklist-progress')).toHaveTextContent('Setup 2/4')
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(within(await screen.findByRole('list', { name: 'Getting started steps' })).getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.queryByRole('link', { name: 'Create goal' })).not.toBeInTheDocument()
+    for (const call of useGoals.mock.calls) expect(call).toEqual([7, false])
+    cleanup()
+    await renderWithRouter(<GettingStartedChecklist {...props} />)
+    expect(useGoals).toHaveBeenLastCalledWith(7, true)
+  })
+
   it('persists dismissal per user and site', async () => {
     mockFacts()
     const view = await renderWithRouter(<GettingStartedChecklist {...props} />)
