@@ -26,7 +26,7 @@
   "main.auth.verifying": "正在验证…",
   "main.auth.signInHeading": "登录 Supermetry",
   "main.auth.signInDescription": "打开你的仪表板。",
-  "main.auth.totpDescription": "来自验证器应用的六位数验证码，或您的一个恢复码。",
+  "main.auth.totpDescription": "来自验证器应用的六位数验证码，或你的一个恢复码。",
   "main.auth.genericError": "登录失败。请检查你填写的信息。",
   "main.auth.invalidCredentials": "邮箱、密码或验证码不正确。",
   "main.auth.invalidToken": "此链接无效、已过期或已被使用。请重新申请。",

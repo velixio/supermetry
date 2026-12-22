@@ -38,7 +38,7 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
     setPending(true)
     setError('')
     try {
-      const result = await login({ email, password, ...(needsTOTP ? { totp_code: totp.trim() } : {}) })
+      const result = await login({ email, password, ...(needsTOTP ? { totp_code: totp.replace(/\s+/g, '') } : {}) })
       if (result.ok) onSuccess(safeAuthNext(next))
       else if ((result.problem?.type ?? result.type)?.endsWith('totp-required')) setNeedsTOTP(true)
       else setError(result.type?.endsWith('/password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))

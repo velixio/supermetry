@@ -168,7 +168,7 @@ describe('login form', () => {
     )
   })
 
-  it.each([['an app', ' 123456 ', '123456'], ['a recovery', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for a second factor and sends %s code on the next attempt', async (_, typed, sent) => {
+  it.each([['an app', ' 123 456 ', '123456'], ['a recovery', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for a second factor and sends %s code on the next attempt', async (_, typed, sent) => {
     const login = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, type: 'totp-required' })
