@@ -80,7 +80,7 @@ func TestQueuedPathPolicyDowngradeNeverPromotes(t *testing.T) {
 		t.Fatal("enqueue")
 	}
 	w.SetPathPolicy(privacy.PathPolicy{}, dictionary)
-	batch := []Event{<-w.ch}
+	batch := []Event{*<-w.ch}
 	w.suppressRestrictedIdentity(batch)
 	w.SetPathPolicy(policy, dictionary)
 	w.suppressRestrictedIdentity(batch)
