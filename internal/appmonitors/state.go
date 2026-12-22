@@ -152,6 +152,25 @@ func (s Schedule) After(last time.Time) time.Time {
 	return s.cron.Next(last, s.loc)
 }
 
+// AfterCheckIn returns the next expected time once a check-in was seen at at.
+// It depends on that time alone, never on the slot expected before, so any
+// number of check-ins in one slot (retries, several hosts, manual runs) lead to
+// the same answer. A crontab check-in shortly before a slot counts for that
+// slot, because host clocks run a little ahead: up to the margin, but at most a
+// fifth of the time since the slot before it and until the one after it, so a run
+// or a retry of one slot does not use up the next.
+func (s Schedule) AfterCheckIn(at time.Time, margin time.Duration) time.Time {
+	next := s.After(at)
+	if s.Type == ScheduleInterval {
+		return next
+	}
+	following, early := s.After(next), next.Sub(at)
+	if early <= margin && 5*early <= following.Sub(next) && s.After(next.Add(-5*early)).Equal(next) {
+		return following
+	}
+	return next
+}
+
 // CheckIn is one parsed check-in, ready for the writer.
 type CheckIn struct {
 	SiteID      int32
