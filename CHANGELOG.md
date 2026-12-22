@@ -17,6 +17,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- App Monitoring: different errors thrown by anonymous functions of one file (arrow functions, callbacks, closures) no longer end up in one issue. They are told apart by their source line, which stays the same when other lines move, or by the error text in minified code without a source map. Issues you already have keep receiving their events, so an issue that already mixes such errors stays mixed.
+- App Monitoring: stack traces that SDKs send under `threads` are read, shown and used for grouping. This affects Go panics with a string and Go and Python messages with a stack trace. Before, they had no stack trace.
+- App Monitoring: the culprit of an error in an anonymous function shows its file and line instead of `?` or `eval`.
 - Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
 - The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
 - The Docker installer stops before it changes anything when `docker-compose.yml` is a broken link, or when a container from outside the installation uses its database volume.

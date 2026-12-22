@@ -479,13 +479,24 @@ Two issues that are really the same bug can be merged. Open the issue you want t
 
 Through the private API: `POST .../issues/{issue}/merge` with `{"source_ids": [..]}`, `GET .../issues/{issue}/merged`, and `POST .../issues/{issue}/unmerge` with `{"hashes": ["<64 hex characters>"]}`.
 
+### How events are grouped
+
+Events from Sentry SDKs share an issue when they have the same kind, error types and innermost in-app functions. Line numbers do not count, so an edit elsewhere in the file does not open a new issue.
+
+- **Anonymous functions** (arrow functions, callbacks, closures) have no name to compare. When the error is thrown in one, the text of its source line is used instead. Changing that line opens a new issue; moving it does not. Two identical lines in one file, such as `throw err`, still share an issue when the rest of the stack is the same.
+- **Minified code without a source map** has no usable source line, so the error's text is used, without numbers, ids and the build hash in file names. The same error then stays one issue across releases. If you upload the source map later, new events stay on the issue that is already open.
+- **Messages with a stack trace** group by their text and the function that sent them. A Go panic with a string groups by its text and stack.
+- **Threads:** if the exception has no stack trace of its own, the stack of the crashed thread is used, or else that of the current thread. Other threads are not stored.
+
+These rules for anonymous functions and threads were added after v0.1.37. An issue that existed before keeps receiving its events, whatever its status, also when it was merged. An old issue that mixes several errors therefore stays mixed; use an SDK fingerprint or a grouping rule to split it.
+
 ## Ownership and grouping rules
 
 Project settings have two ordered rule lists. Owners, admins and editors can change them; viewers can read them. Each list holds up to 200 rules, and a value is a glob of at most 200 characters: `*` matches any run of characters (including `/`), `?` matches one character, and a backslash makes the next character literal. Matching is case-sensitive. The first matching rule wins, so order matters.
 
 **Ownership rules** route a new issue to a member. A rule matches the file path or module of an in-app frame, or a tag (`path`, `module`, `tag:<key>`), and names the owner. The rule runs once, when an issue is first created: the issue is assigned and the timeline shows an `assigned` row by "System". It never changes the assignee of an existing issue, so unassigning stays unassigned, and an owner who has since left the project is skipped. Matching sees the original file names of symbolicated frames.
 
-**Grouping rules** decide which events share an issue. A rule matches the error type, the message, a frame path or module, or a tag (`error_type`, `message`, `path`, `module`, `tag:<key>`) and gives a fingerprint of 1 to 64 characters. Matching events are grouped by that fingerprint instead of the computed one (an SDK fingerprint included), so different stacks can land in one issue. Put `{{ default }}` in the fingerprint to keep the default grouping and add to it, for example `{{ default }}-acme` splits the default groups by customer. Rules apply to new events only: issues that already exist are not regrouped.
+**Grouping rules** decide which events share an issue. A rule matches the error type, the message, a frame path or module, or a tag (`error_type`, `message`, `path`, `module`, `tag:<key>`) and gives a fingerprint of 1 to 64 characters. Matching events are grouped by that fingerprint instead of the computed one (an SDK fingerprint included), so different stacks can land in one issue. Path and module rules also match a stack taken from a thread. Put `{{ default }}` in the fingerprint to keep the default grouping and add to it, for example `{{ default }}-acme` splits the default groups by customer. Rules apply to new events only: issues that already exist are not regrouped.
 
 Through the private API, `GET` and `PUT /api/private/sites/{site}/app/rules` read and replace both lists as `{"ownership": [{"matcher", "value", "owner_user_id"}], "grouping": [{"matcher", "value", "fingerprint"}]}`. A bad rule is a 400 that names its position, such as `ownership[1]`. Changes reach ingestion with the next site refresh, which the save triggers; no database lookup happens per event.
 
