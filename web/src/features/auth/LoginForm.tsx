@@ -38,7 +38,7 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
     setPending(true)
     setError('')
     try {
-      const result = await login({ email, password, ...(needsTOTP ? { totp } : {}) })
+      const result = await login({ email, password, ...(needsTOTP ? { totp_code: totp.replace(/\s+/g, '') } : {}) })
       if (result.ok) onSuccess(safeAuthNext(next))
       else if ((result.problem?.type ?? result.type)?.endsWith('totp-required')) setNeedsTOTP(true)
       else setError(result.type?.endsWith('/password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))
@@ -52,7 +52,7 @@ export function LoginForm({ login, next, onSuccess, signup, notice }: {
       {!needsTOTP ? <>
         <Field><FieldLabel htmlFor="email">{en.auth.email}</FieldLabel><Input id="email" name="email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <Field><div className="flex items-center justify-between gap-2"><FieldLabel htmlFor="password">{en.auth.password}</FieldLabel><Link to="/forgot" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{uiFlows.auth.forgotLink}</Link></div><Input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-      </> : <Field><FieldLabel htmlFor="totp">{en.auth.authenticationCode}</FieldLabel><Input id="totp" name="totp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={totp} onChange={(event) => setTotp(event.target.value)} /><FieldDescription>{en.auth.totpDescription}</FieldDescription></Field>}
+      </> : <Field><FieldLabel htmlFor="totp">{en.auth.authenticationCode}</FieldLabel><Input id="totp" name="totp" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required value={totp} onChange={(event) => setTotp(event.target.value)} /><FieldDescription>{en.auth.totpDescription}</FieldDescription></Field>}
       {error ? <FieldError>{error}</FieldError> : null}
       <Button type="submit" disabled={pending}>{pending ? <LoaderCircleIcon data-icon="inline-start" /> : null}{needsTOTP ? pending ? en.auth.verifying : en.auth.verify : pending ? en.auth.signingIn : en.auth.signIn}</Button>
     </FieldGroup></form>

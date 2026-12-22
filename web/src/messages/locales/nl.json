@@ -26,7 +26,7 @@
   "main.auth.verifying": "Verifiëren…",
   "main.auth.signInHeading": "Inloggen bij Supermetry",
   "main.auth.signInDescription": "Open je dashboard.",
-  "main.auth.totpDescription": "Zescijferige code uit je authenticator-app.",
+  "main.auth.totpDescription": "Zescijferige code uit je authenticator-app, of een van je herstelcodes.",
   "main.auth.genericError": "Inloggen mislukt. Controleer je gegevens.",
   "main.auth.invalidCredentials": "E-mailadres, wachtwoord of verificatiecode klopt niet.",
   "main.auth.invalidToken": "Deze link is ongeldig, verlopen of al gebruikt. Vraag een nieuwe aan.",

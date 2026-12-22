@@ -26,7 +26,7 @@
   "main.auth.verifying": "Wird bestätigt…",
   "main.auth.signInHeading": "Bei Supermetry anmelden",
   "main.auth.signInDescription": "Dashboard öffnen.",
-  "main.auth.totpDescription": "Sechsstelliger Code aus Ihrer Authenticator-App.",
+  "main.auth.totpDescription": "Sechsstelliger Code aus Ihrer Authenticator-App oder einer Ihrer Wiederherstellungscodes.",
   "main.auth.genericError": "Anmeldung fehlgeschlagen. Eingaben prüfen.",
   "main.auth.invalidCredentials": "E-Mail, Passwort oder Authentifizierungscode ist falsch.",
   "main.auth.invalidToken": "Dieser Link ist ungültig, abgelaufen oder bereits verwendet. Fordern Sie einen neuen an.",

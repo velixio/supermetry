@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 
 import { expect, test, type Owner } from './fixtures'
 
@@ -101,4 +102,43 @@ test('account sessions show real sign-in metadata, legacy fallbacks, local times
   await expect(page.getByRole('heading', { name: 'Sign in to Supermetry', exact: true })).toBeVisible()
   expect((await page.request.get('/api/private/me')).status()).toBe(401)
   await expect(page.getByRole('list', { name: 'Active account sessions' })).toHaveCount(0)
+})
+
+/** The authenticator code (RFC 6238) of the time step `offset` steps from now. */
+function authenticatorCode(url: string, offset = 0): string {
+  const secret = new URL(url).searchParams.get('secret') ?? ''
+  const bits = [...secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map(byte => parseInt(byte, 2)))
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset))
+  const mac = createHmac('sha1', key).update(step).digest()
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {
+  const headers = owner.apiHeaders
+  const enrolled = await request.post('/api/private/me/totp', { headers, data: { current_password: owner.password } })
+  expect(enrolled.ok(), await enrolled.text()).toBe(true)
+  const { url, recovery_codes: recovery } = await enrolled.json() as { url: string; recovery_codes: string[] }
+  const confirmed = await request.patch('/api/private/me/totp', { headers, data: { code: authenticatorCode(url) } })
+  expect(confirmed.ok(), await confirmed.text()).toBe(true)
+  try {
+    // A code works once, so the sign-in uses the next one.
+    for (const code of [() => authenticatorCode(url, 1), () => recovery[0]]) {
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      await page.goto('/login')
+      await page.getByLabel('Email').fill(owner.email)
+      await page.getByLabel('Password', { exact: true }).fill(owner.password)
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await page.getByLabel('Authentication code').fill(code())
+      await page.getByRole('button', { name: 'Verify', exact: true }).click()
+      await expect(page).not.toHaveURL(address => address.pathname === '/login')
+      expect((await page.request.get('/api/private/me')).ok()).toBe(true)
+      await context.close()
+    }
+  } finally {
+    const disabled = await request.delete('/api/private/me/totp', { headers, data: { current_password: owner.password, code: recovery[1] } })
+    expect(disabled.ok(), await disabled.text()).toBe(true)
+  }
 })

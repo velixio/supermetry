@@ -26,7 +26,7 @@
   "main.auth.verifying": "Vérification…",
   "main.auth.signInHeading": "Connexion à Supermetry",
   "main.auth.signInDescription": "Ouvrez votre tableau de bord.",
-  "main.auth.totpDescription": "Code à six chiffres de votre application d'authentification.",
+  "main.auth.totpDescription": "Code à six chiffres de votre application d'authentification, ou l'un de vos codes de récupération.",
   "main.auth.genericError": "Échec de la connexion. Vérifiez vos informations.",
   "main.auth.invalidCredentials": "L'e-mail, le mot de passe ou le code d'authentification est incorrect.",
   "main.auth.invalidToken": "Ce lien est invalide, expiré ou déjà utilisé. Demandez-en un nouveau.",
