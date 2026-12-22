@@ -113,15 +113,19 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 ## Quick start
 
+To look around without installing, open the [live demo](https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-intro): a read-only shop dashboard, no signup.
+
 You need [Docker](https://docs.docker.com/get-started/get-docker/) with the Compose plugin, on Linux or macOS. PostgreSQL is included.
 
-**1. Install.** Already running Supermetry, or have a checkout in `~/supermetry`? Skip this and see [Upgrade](deploy/README.md#upgrade). The command writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
+Already running Supermetry, or have a checkout in `~/supermetry`? Skip this and see [Upgrade](deploy/README.md#upgrade).
+
+**1. Install.** The command writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
 ```
 
-To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`. Version 0.1.37 ends by telling you to sign in with an existing account; on a new install, go on with step 2.
+To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`. Version 0.1.37 has two quirks: it ends by telling you to sign in with an existing account (on a new install, go on with step 2), and it does not start again after a reboot (run `docker compose up -d` in `~/supermetry`).
 
 **2. Create your account.** Print the one-time setup link, open it, then sign in:
 
@@ -148,10 +152,8 @@ Leave out `sudo` if step 1 worked without it. Is Supermetry on a remote server? 
 
 1. Put an HTTPS [reverse proxy](deploy/README.md#reverse-proxy) in front of `127.0.0.1:8787`.
 2. In `~/supermetry/.env`, set `SUPERMETRY_BASE_URL=https://analytics.example.com`, using your own address.
-3. In `~/supermetry`, run `docker compose up -d`.
-4. Open the new address and copy the snippet again from **Settings, Installation**.
-
-To look around without installing, open the [live demo](https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-intro): a read-only shop dashboard, no signup.
+3. In `~/supermetry`, run `docker compose up -d` (with `sudo` if step 1 needed it).
+4. Open the new address and sign in. If you already added a site, replace its snippet with the new one from **Settings, Installation**.
 
 ### Other ways to install
 

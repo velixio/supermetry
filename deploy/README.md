@@ -323,18 +323,35 @@ docker compose up -d supermetry
 ## Upgrade
 
 1. [Back up the database](#backup-and-restore) and copy the settings file, which
-   holds the secret key. For Docker in your own `--dir`, also copy
-   `docker-compose.yml`; leave out `sudo` if you installed without it:
+   holds the secret key.
+
+   Binary install:
 
    ```sh
-   # Binary install
-   sudo cp -p /etc/supermetry/supermetry.env ~/supermetry.env.before
-   # Docker, from the install directory
-   sudo cp -p .env ~/supermetry.env.before
-   sudo cp -p docker-compose.yml ~/docker-compose.yml.before
+   sudo cp -p /etc/supermetry/supermetry.env ~/supermetry.env.$(date +%Y%m%d-%H%M%S)
    ```
 
-2. Run the installer again with `sudo sh`, so that it can read the settings file.
+   Docker, from the install directory. Leave out `sudo` if you installed without it:
+
+   ```sh
+   sudo cp -p .env ~/supermetry-docker.env.$(date +%Y%m%d-%H%M%S)
+   sudo cp -p docker-compose.yml ~/docker-compose.yml.$(date +%Y%m%d-%H%M%S)
+   ```
+
+2. Check the version of the
+   [latest release](https://github.com/velixio/supermetry/releases/latest). **If it is
+   0.1.37 or older**, its installer replaces your files and keeps only the secret key
+   and the Docker database password:
+
+   - If you edited `docker-compose.yml`, do not use this installer. Change the version
+     in the `image:` line, then run `docker compose pull` and `docker compose up -d`.
+   - It does not suggest your current settings. Have the copy open, choose the install
+     mode you use now, and answer `y` to replace the files.
+   - Afterwards, put the whole settings file back from your copy. Then run
+     `sudo systemctl restart supermetry` or, for Docker, `docker compose up -d`.
+     Without the restart, a binary install keeps running the old version.
+
+3. Run the installer again with `sudo sh`, so that it can read the settings file.
    Binary install, or Docker in `/opt/supermetry`:
 
    ```sh
@@ -345,17 +362,12 @@ docker compose up -d supermetry
    `--listen`, and the `SUPERMETRY_BASE_URL` that is in `.env` now. Use `sh` without
    `sudo` if you installed that way. On Windows, run the PowerShell command again.
 
-3. Open Supermetry and check that it works. Database migrations run at startup.
-
-**If the [release you install](https://github.com/velixio/supermetry/releases/latest)
-is 0.1.37 or older**, its installer keeps only the secret key and the Docker database
-password, and saves no copies. Put your other settings back from the copy, then run
-`sudo systemctl restart supermetry` or, for Docker, `docker compose up -d`.
+4. Open Supermetry and check that it works. Database migrations run at startup.
 
 Newer installers keep your settings and comments; only values you give in that run
 change. They also:
 
-- save the previous file next to a changed one with a dated name, such as
+- save the previous settings file next to the new one with a dated name, such as
   `supermetry.env.bak-20261222-125113`, and never overwrite or delete a backup.
 - stop before any change if you edited `docker-compose.yml`, and show the `image:` line
   to set if you want to keep your edits. With `--replace-compose` they replace the
@@ -372,24 +384,38 @@ change. They also:
 
 Back up first. Leave out `--profile bundled-db` if you use your own PostgreSQL.
 
+**You run the published image:**
+
 ```sh
-# Published image
 docker compose -f deploy/docker-compose.yml pull supermetry
 docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
-# Built from the checkout
+```
+
+**You build from the checkout.** Do not run the commands above: an older release may
+not work with your database.
+
+```sh
 git pull
 docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
 ```
 
 ## Backup and restore
 
+Binary install:
+
 ```sh
-# Binary install
-sudo /opt/supermetry/current/supermetry backup --out FILE
-# Docker, from the folder that holds docker-compose.yml
+sudo SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry backup --out FILE
+```
+
+Keep `SUPERMETRY_ENV_FILE` in the backup and restore commands. Without it, an `.env`
+file in the current folder is used first, which can point to another database.
+
+Docker, from the folder that holds `docker-compose.yml`:
+
+```sh
 docker compose exec supermetry /supermetry backup --out /data/backup.tar.gz
-docker compose cp supermetry:/data/backup.tar.gz .
-docker compose exec supermetry rm /data/backup.tar.gz
+docker compose cp supermetry:/data/backup.tar.gz "./backup-$(date +%Y%m%d-%H%M%S).tar.gz" &&
+  docker compose exec supermetry rm /data/backup.tar.gz
 ```
 
 The archive contains the PostgreSQL dump and a manifest, but not GeoIP databases,
@@ -397,36 +423,47 @@ replay files or `SUPERMETRY_SECRET_KEY`. Save the settings file (`supermetry.env
 `.env`) separately: without the key, two-factor and notification secrets cannot be
 read.
 
-Restore replaces the data in the database. It accepts archives from the same or an
-older version of Supermetry, not from a newer one. Restore only into a database used
-by nothing else, with Supermetry stopped. A failed restore can leave it incomplete.
+**Restore deletes the current data.** Everything recorded after the backup was made is
+lost, and this cannot be undone. Back up the current database under another file name
+first. Restore accepts archives from the same or an older version of Supermetry, not
+from a newer one. Restore only into a database used by nothing else, with Supermetry
+stopped.
+
+On a new server, first put the old `SUPERMETRY_SECRET_KEY` in the settings file.
 
 Binary install:
 
 ```sh
 sudo systemctl stop supermetry
-sudo /opt/supermetry/current/supermetry restore FILE --yes
-sudo systemctl start supermetry
+sudo SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore FILE --yes
 ```
 
-Docker with the included PostgreSQL, from the folder that holds `docker-compose.yml`:
+Docker, from the folder that holds `docker-compose.yml`. Replace `backup-DATE.tar.gz`
+with the name of your backup:
 
 ```sh
 docker compose stop supermetry
 docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
   cat > /tmp/backup.tar.gz
   password=$(printf %s "${POSTGRES_PASSWORD:-supermetry}" | od -An -v -tx1 | tr -d "\n" | tr " " %)
-  export SUPERMETRY_DATABASE_URL="postgres://${POSTGRES_USER:-supermetry}:$password@postgres:5432/${POSTGRES_DB:-supermetry}?sslmode=disable"
-  /supermetry restore /tmp/backup.tar.gz --yes' < backup.tar.gz
-docker compose up -d supermetry
+  export SUPERMETRY_DATABASE_URL="${SUPERMETRY_DATABASE_URL:-postgres://${POSTGRES_USER:-supermetry}:$password@postgres:5432/${POSTGRES_DB:-supermetry}?sslmode=disable}"
+  /supermetry restore /tmp/backup.tar.gz --yes' < backup-DATE.tar.gz
 ```
 
 `restore` needs the database as a URL, in which characters such as `/`, `+` and `=`
-must be percent-encoded; the `password` line does that. With your own PostgreSQL,
-leave out the `password` and `export` lines.
+must be percent-encoded; the `password` line does that. If you set
+`SUPERMETRY_DATABASE_URL` for your own PostgreSQL, that address is used instead.
 
-On a new server, put the old `SUPERMETRY_SECRET_KEY` in the settings file before the
-last command.
+Start Supermetry only if you see `Restore completed`. If the restore failed, the
+database may be incomplete: keep Supermetry stopped, fix the cause and restore again.
+
+```sh
+sudo systemctl start supermetry        # binary install
+```
+
+```sh
+docker compose up -d supermetry        # Docker
+```
 
 ## Reverse proxy
 
