@@ -10,6 +10,10 @@ sm_init() {
   state="$work/state.json"
   srv_pid=""
 }
+# Environment for every sentry-cli and sentry call: no usage reports, no update
+# check. 4.x documents these (https://cli.sentry.dev/configuration/); 2.x and 3.x
+# have no telemetry switch, only SENTRY_DISABLE_UPDATE_CHECK.
+sentry_quiet=(SENTRY_CLI_NO_TELEMETRY=1 DO_NOT_TRACK=1 SENTRY_CLI_NO_UPDATE_CHECK=1 SENTRY_DISABLE_UPDATE_CHECK=1)
 sm_stop() {
   [ -n "$srv_pid" ] && kill "$srv_pid" 2>/dev/null && wait "$srv_pid" 2>/dev/null
   psql "$admin_url" -qAtc "drop database if exists $dbname with (force)" >/dev/null 2>&1
