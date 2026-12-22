@@ -34,6 +34,8 @@ test('map: opaque safe-area sheet on phones, cropped map keeps clickable countri
 
 test('realtime: empty chart explains itself and Live now card has room at 1440', async ({ page, owner }) => {
   await page.route('**/api/private/realtime**', async (route) => {
+    // The page polls the numbers below while the stream is refused.
+    if (route.request().url().includes('/realtime/stream')) return route.fulfill({ status: 404 })
     const response = await route.fetch()
     const body = await response.json()
     body.active_visitors = 0
