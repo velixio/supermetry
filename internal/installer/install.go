@@ -34,6 +34,8 @@ type Options struct {
 	Version string
 	Apply   string
 	DryRun  bool
+	// ReplaceCompose replaces a docker-compose.yml that was edited by hand.
+	ReplaceCompose bool
 
 	adoptedSecret string // key of an adopted dotenv file, for a new settings file
 }
@@ -46,10 +48,9 @@ type System struct {
 	// keeping its owner and mode. With backup it returns the name of a new copy.
 	ReplaceFile func(path string, previous, data []byte, backup bool) (string, error)
 	Readlink    func(path string) (string, error)
+	ReadDir     func(path string) ([]os.DirEntry, error)
 	// ActiveUpdate returns the target of an unfinished dashboard update.
 	ActiveUpdate func() (string, error)
-	// SchemaVersion returns the newest migration applied to a database.
-	SchemaVersion func(ctx context.Context, conn string) (int, error)
 	// ClientMajor returns the major version of a PostgreSQL client command.
 	ClientMajor   func(ctx context.Context, tool string) (int, error)
 	GOOS          string
@@ -89,7 +90,6 @@ func DefaultSystem() System {
 	sys.CheckPort = checkPortAvailable
 	sys.SetupRequired = CheckSetupRequired
 	sys.ClientMajor = clientMajor
-	sys.SchemaVersion = CheckSchemaVersion
 	sys.ActiveUpdate = func() (string, error) { return activeUpdate(updatehelper.DefaultJobStoreDir) }
 	sys.PrepareSource = prepareDockerBuildSource
 	if runtime.GOOS == "linux" {
@@ -564,18 +564,6 @@ func withSystemDefaults(sys System) System {
 	}
 	if sys.ReplaceFile == nil {
 		sys.ReplaceFile = replaceFile
-		if write := sys.WriteFile; write != nil {
-			sys.ReplaceFile = func(path string, previous, data []byte, backup bool) (string, error) {
-				saved := ""
-				if backup {
-					saved = path + ".bak-test"
-					if err := write(saved, previous, 0o600); err != nil {
-						return "", err
-					}
-				}
-				return saved, write(path, data, 0o600)
-			}
-		}
 	}
 	if sys.WriteFile == nil {
 		sys.WriteFile = writeFile
@@ -597,6 +585,9 @@ func withSystemDefaults(sys System) System {
 	}
 	if sys.Readlink == nil {
 		sys.Readlink = os.Readlink
+	}
+	if sys.ReadDir == nil {
+		sys.ReadDir = os.ReadDir
 	}
 	if sys.Stat == nil {
 		sys.Stat = os.Stat

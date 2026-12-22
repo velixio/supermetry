@@ -83,8 +83,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 
 	attempt := startAttempt{version: opts.Version}
 	if linux {
-		attempt.previous = sys.previousVersion()
-		attempt.schemaBefore = schemaVersion(ctx, settings, sys)
+		attempt.previous = sys.previousBinary(opts.Version)
 		if opts.Listen != plan.Options.Listen {
 			warnOpenListen(p.out, opts)
 		}
@@ -97,7 +96,6 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if attempt.settingsBackup, err = saveSettings(p.out, installed, settings, mode, sys); err != nil {
 		return err
 	}
-	attempt.settingsPath = settings.path
 	if linux {
 		// "systemctl edit" keeps changes apart, but the unit may have been edited directly.
 		if unit, err := sys.ReadFile(serviceFile); err == nil && !bytes.Equal(unit, serviceUnit) {
@@ -109,9 +107,8 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		}
 		fmt.Fprintf(p.out, "Installing Supermetry %s and restarting the service\n", opts.Version)
 		if err := installService(ctx, sys.Runner, sys.WriteFile, opts.Version, opts.Listen, !installed.exists); err != nil {
-			if sys.previousVersion() == opts.Version {
-				attempt.schemaAfter = schemaVersion(ctx, settings, sys)
-				attempt.explainBinary(p.out)
+			if sys.currentVersion() == opts.Version {
+				attempt.explain(p.out, opts.Listen, binaryLogCommand)
 			}
 			return err
 		}
@@ -119,8 +116,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
 			logs, _ := sys.Runner.Run(ctx, "journalctl", "-u", "supermetry", "-n", "50", "--no-pager")
 			printLogs(p.out, logs)
-			attempt.schemaAfter = schemaVersion(ctx, settings, sys)
-			attempt.explainBinary(p.out)
+			attempt.explain(p.out, opts.Listen, binaryLogCommand)
 			return err
 		}
 		if err := restartUpdater(ctx, p.out, sys); err != nil {
@@ -139,7 +135,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		for _, action := range []string{"start", "stop", "restart", "enable", "disable"} {
 			fmt.Fprintf(p.out, "  sudo systemctl %s supermetry\n", action)
 		}
-		fmt.Fprintln(p.out, "  sudo journalctl -u supermetry -f")
+		fmt.Fprintln(p.out, "  "+binaryLogCommand)
 		return nil
 	}
 	printFinish(p.out, opts.BaseURL, plan.AdminExists, "")
@@ -157,7 +153,14 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	installedCompose, err := sys.ReadFile(composePath)
 	composeExists := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("cannot read the installed Compose file. Nothing was changed: %w", err)
+		return fmt.Errorf("cannot read the installed Compose file. Nothing was changed. Run the installer as a user who can read it, for example with sudo: %w", err)
+	}
+	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
+		return err
+	}
+	edited := composeExists && composeEdited(installedCompose)
+	if edited && !opts.ReplaceCompose {
+		return errComposeEdited(composePath, installedCompose, opts)
 	}
 	if composeExists && !plan.ListenGiven {
 		listen := composeListen(installedCompose)
@@ -168,9 +171,6 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 			fmt.Fprintf(p.out, "Keeping the published address %s (pass --listen to change it)\n", listen)
 		}
 		opts.Listen = listen
-	}
-	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
-		return err
 	}
 	settings, err := planSettings(plan, installed)
 	if err != nil {
@@ -202,9 +202,8 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 			paths = append(paths, proxyFile.Path)
 		}
 	}
-	edited := composeExists && composeEdited(installedCompose)
 	if edited {
-		fmt.Fprintf(p.out, "Warning: %s is replaced, and changes made to it by hand are not carried over. The current file is saved next to it; apply your changes again after the upgrade.\n", composePath)
+		fmt.Fprintf(p.out, "Warning: %s is replaced, and changes made to it by hand are not carried over. The current file is saved next to it. If it stored the database in another volume, Supermetry starts with an empty database until you put that back.\n", composePath)
 	}
 	if interactive {
 		if err := confirmFiles(p, paths, settings.path, sys.Stat); err != nil {
@@ -224,10 +223,9 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", dockerImage(opts.Version)); err != nil {
 		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", dockerImage(opts.Version), err)
 	}
-	attempt := startAttempt{version: opts.Version, settingsPath: settings.path}
+	attempt := startAttempt{version: opts.Version}
 	if composeExists {
-		attempt.previous = composeImage(installedCompose)
-		attempt.schemaBefore = dockerSchemaVersion(ctx, opts.Dir, sys)
+		attempt.previous = previousImage(ctx, installedCompose, opts.Version, sys)
 	}
 	if err := checkUnchanged(installed, sys); err != nil {
 		return err
@@ -259,6 +257,11 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		return err
 	}
 
+	command := "docker compose --project-directory " + shellQuote(opts.Dir)
+	if sys.GOOS == "linux" && sys.IsRoot {
+		// Compose reads .env, which only root can open.
+		command = "sudo " + command
+	}
 	composeArgs := []string{"compose", "--project-directory", opts.Dir}
 	fetch := "pull"
 	if opts.Image == "build" {
@@ -267,8 +270,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	for _, args := range [][]string{{fetch}, {"up", "-d"}} {
 		if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", append(composeArgs[:3:3], args...)...); err != nil {
 			if args[0] == "up" {
-				attempt.schemaAfter = dockerSchemaVersion(ctx, opts.Dir, sys)
-				attempt.explainDocker(p.out, opts.Dir)
+				attempt.explain(p.out, opts.Listen, command+" logs --follow supermetry")
 			} else {
 				fmt.Fprintf(p.out, "The running containers were not touched, but the files in %s are already the new ones. Run the installer again when the cause is fixed.\n", opts.Dir)
 			}
@@ -279,8 +281,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
 		logs, _ := sys.Runner.Run(ctx, "docker", append(composeArgs, "logs", "--tail", "50", "supermetry")...)
 		printLogs(p.out, logs)
-		attempt.schemaAfter = dockerSchemaVersion(ctx, opts.Dir, sys)
-		attempt.explainDocker(p.out, opts.Dir)
+		attempt.explain(p.out, opts.Listen, command+" logs --follow supermetry")
 		return err
 	}
 	if managed {
@@ -299,13 +300,13 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := finishProxy(ctx, opts, proxyFile, interactive, p, sys); err != nil {
 		return err
 	}
-	command := "docker compose --project-directory " + shellQuote(opts.Dir)
-	if sys.GOOS == "linux" && sys.IsRoot {
-		// Compose reads .env, which only root can open.
-		command = "sudo " + command
-	}
 	printFinish(p.out, opts.BaseURL, adminExists, command+" logs --no-log-prefix supermetry")
-	fmt.Fprintf(p.out, "Manage the service with: %s start|stop|restart\n", command)
+	// "up" waits for PostgreSQL and reads changed settings; "restart" without a
+	// service name would stop PostgreSQL under the application.
+	fmt.Fprintln(p.out, "Manage the service:")
+	fmt.Fprintf(p.out, "  %s up -d                 (start, or apply a changed .env)\n", command)
+	fmt.Fprintf(p.out, "  %s stop\n", command)
+	fmt.Fprintf(p.out, "  %s restart supermetry\n", command)
 	return nil
 }
 
@@ -482,7 +483,11 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 	} else {
 		compose := filepath.Join(opts.Dir, "docker-compose.yml")
 		note := ""
+		// Without read access here, the root step finds out before it changes anything.
 		if installed, err := sys.ReadFile(compose); err == nil && composeEdited(installed) {
+			if !opts.ReplaceCompose {
+				return errComposeEdited(compose, installed, opts)
+			}
 			note = " (changes made to it by hand are not carried over; the current file is saved next to it)"
 		}
 		fmt.Fprintf(p.out, "  write %s%s\n", compose, note)

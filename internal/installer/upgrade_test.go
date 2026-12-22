@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -42,8 +43,8 @@ type fakeHost struct {
 	runErr   map[string]error
 	runOut   map[string][]byte
 	ready    error
-	current  string // version /opt/supermetry/current points to
-	schema   []int  // successive answers of the schema version check
+	current  string       // version /opt/supermetry/current points to
+	versions fstest.MapFS // content of /opt/supermetry/versions
 	updating []string
 }
 
@@ -114,7 +115,21 @@ func (h *fakeHost) system(root bool) System {
 			h.files[path] = bytes.Clone(data)
 			return nil
 		},
+		ReplaceFile: func(path string, previous, data []byte, backup bool) (string, error) {
+			if !root {
+				return "", &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
+			}
+			h.files[path] = bytes.Clone(data)
+			if !backup {
+				return "", nil
+			}
+			h.files[path+".bak-test"] = bytes.Clone(previous)
+			return path + ".bak-test", nil
+		},
 		Stat: func(path string) (os.FileInfo, error) {
+			if name, ok := strings.CutPrefix(path, versionsDir+"/"); ok {
+				return h.versions.Stat(name)
+			}
 			if _, ok := h.files[path]; !ok {
 				return nil, &fs.PathError{Op: "stat", Path: path, Err: fs.ErrNotExist}
 			}
@@ -126,8 +141,13 @@ func (h *fakeHost) system(root bool) System {
 			}
 			return "/opt/supermetry/versions/" + h.current, nil
 		},
-		SchemaVersion: func(context.Context, string) (int, error) { return next(&h.schema), nil },
-		ActiveUpdate:  func() (string, error) { return next(&h.updating), nil },
+		ReadDir: func(path string) ([]os.DirEntry, error) {
+			if path != versionsDir || h.versions == nil {
+				return nil, fs.ErrNotExist
+			}
+			return h.versions.ReadDir(".")
+		},
+		ActiveUpdate: func() (string, error) { return next(&h.updating), nil },
 	}
 }
 
@@ -227,7 +247,7 @@ func TestSudoHandoffShowsRealError(t *testing.T) {
 	}
 }
 
-func dockerUpgrade(t *testing.T, env string) (dir string, run func() (string, error)) {
+func dockerUpgrade(t *testing.T, env string, flags ...string) (dir string, run func() (string, error)) {
 	t.Helper()
 	dir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600); err != nil {
@@ -241,7 +261,7 @@ func dockerUpgrade(t *testing.T, env string) (dir string, run func() (string, er
 			Ready:         func(context.Context, string, time.Duration) error { return nil },
 			SetupRequired: func(context.Context, string) (bool, error) { return true, nil },
 		}
-		opts := Options{Mode: "docker", BaseURL: "https://new.example.com", Proxy: "none", Image: "download", Dir: dir, Version: "0.1.38", Yes: true}
+		opts := Options{Mode: "docker", BaseURL: "https://new.example.com", Proxy: "none", Image: "download", Dir: dir, Version: "0.1.38", Yes: true, ReplaceCompose: slices.Contains(flags, "replace-compose")}
 		err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys)
 		return output.String(), err
 	}

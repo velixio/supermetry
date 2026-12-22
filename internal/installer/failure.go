@@ -5,97 +5,95 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"time"
 )
 
-// startAttempt remembers what an upgrade replaced, to explain what to do when
-// the new version does not start.
+// startAttempt remembers what an upgrade replaced, to name it when the new
+// version does not start.
 type startAttempt struct {
 	version        string
 	previous       string // version, or image reference for Docker; empty when unknown
-	settingsPath   string
 	settingsBackup string
 	composeBackup  string
-	schemaBefore   int // 0 when unknown
-	schemaAfter    int
 }
 
-// schemaVersion reads the newest applied migration; 0 when it cannot be read.
-func schemaVersion(ctx context.Context, settings settingsFile, sys System) int {
-	if sys.SchemaVersion == nil {
-		return 0
-	}
-	version, err := sys.SchemaVersion(ctx, settings.value(keyDatabaseURL))
-	if err != nil {
-		return 0
-	}
-	return version
-}
-
-func dockerSchemaVersion(ctx context.Context, dir string, sys System) int {
-	output, err := sys.Runner.Run(ctx, "docker", "compose", "--project-directory", dir, "exec", "-T", "postgres",
-		"psql", "-U", "supermetry", "-d", "supermetry", "-Atc", "select max(version) from schema_migrations")
-	if err != nil {
-		return 0
-	}
-	version, _ := strconv.Atoi(strings.TrimSpace(string(output)))
-	return version
-}
-
-func (a startAttempt) explainBinary(out io.Writer) {
-	a.explain(out, "sudo systemctl restart supermetry", func() {
-		fmt.Fprintf(out, "  sudo ln -sfn %s %s\n", filepath.Join("/opt/supermetry/versions", a.previous), currentLink)
-		if a.settingsBackup != "" {
-			fmt.Fprintf(out, "  sudo cp %s %s\n", a.settingsBackup, a.settingsPath)
-		}
-		fmt.Fprintln(out, "  sudo systemctl restart supermetry")
-	})
-}
-
-func (a startAttempt) explainDocker(out io.Writer, dir string) {
-	up := "sudo docker compose --project-directory " + shellQuote(dir) + " up -d"
-	a.explain(out, up, func() {
-		compose := shellQuote(filepath.Join(dir, "docker-compose.yml"))
-		if a.composeBackup != "" {
-			fmt.Fprintf(out, "  sudo cp %s %s\n", shellQuote(a.composeBackup), compose)
-		} else {
-			fmt.Fprintf(out, "  sudo sed -i 's|image: %s|image: %s|' %s\n", dockerImage(a.version), a.previous, compose)
-		}
-		if a.settingsBackup != "" {
-			fmt.Fprintf(out, "  sudo cp %s %s\n", shellQuote(a.settingsBackup), shellQuote(a.settingsPath))
-		}
-		fmt.Fprintln(out, "  "+up)
-	})
-}
-
-// explain says what was replaced and whether going back is safe. Migrations only
-// go forward, so an older version must not run on a database a newer one changed.
-func (a startAttempt) explain(out io.Writer, retry string, goBack func()) {
-	fmt.Fprintf(out, "\nSupermetry %s did not start. The reason is usually in the log lines above.\n", a.version)
+// explain names what was replaced. The new version may still be changing the
+// database, so whether going back is safe cannot be known here.
+func (a startAttempt) explain(out io.Writer, listen, logCommand string) {
+	fmt.Fprintf(out, `
+Supermetry %s is not ready. It may still be migrating the database, which can take minutes on a large one. Do not stop it before you have checked:
+  curl %s/readyz     (it answers when the migration is finished; until then the connection is refused)
+  %s
+If the log shows an error instead, fix the cause and run the installer again.
+`, a.version, localBaseURL(listen), logCommand)
 	if a.settingsBackup != "" {
 		fmt.Fprintf(out, "Previous settings: %s\n", a.settingsBackup)
 	}
 	if a.composeBackup != "" {
 		fmt.Fprintf(out, "Previous Compose file: %s\n", a.composeBackup)
 	}
-	if a.previous == "" || a.previous == a.version || a.previous == dockerImage(a.version) {
-		fmt.Fprintf(out, "There is no other installed version to go back to. Fix the cause, then run: %s\n", retry)
-		return
+	if a.previous != "" {
+		fmt.Fprintf(out, "Previous version: %s\n", a.previous)
+		fmt.Fprintln(out, "Before going back to it, restore a database backup made before this upgrade: an older version must not run on a database that a newer one has changed.")
 	}
-	fmt.Fprintf(out, "Previous version: %s\n", a.previous)
-	unchanged := a.schemaBefore != 0 && a.schemaBefore == a.schemaAfter
-	switch {
-	case unchanged:
-		fmt.Fprintf(out, "The new version did not change the database, so going back is safe:\n")
-		goBack()
-		return
-	case a.schemaBefore != 0 && a.schemaAfter != 0:
-		fmt.Fprintf(out, "Going back is NOT safe as it is: the new version already changed the database (migration %d to %d).\n", a.schemaBefore, a.schemaAfter)
-	default:
-		fmt.Fprintln(out, "Going back may NOT be safe: the installer could not tell whether the new version changed the database.")
+}
+
+// previousBinary is the version that ran before version. When current already
+// points to version, as on a retry, it is the other one installed last.
+func (sys System) previousBinary(version string) string {
+	if current := sys.currentVersion(); current != version {
+		return current
 	}
-	fmt.Fprintf(out, "Best fix the cause, then run: %s\n", retry)
-	fmt.Fprintln(out, "To go back, first restore a database backup made before this upgrade. Then run:")
-	goBack()
+	entries, err := sys.ReadDir(versionsDir)
+	if err != nil {
+		return ""
+	}
+	previous, newest := "", time.Time{}
+	for _, entry := range entries {
+		if entry.Name() == version || !entry.IsDir() {
+			continue
+		}
+		// The binary is written on every installation of its version.
+		info, err := sys.Stat(filepath.Join(versionsDir, entry.Name(), "supermetry"))
+		if err == nil && (previous == "" || info.ModTime().After(newest)) {
+			previous, newest = entry.Name(), info.ModTime()
+		}
+	}
+	return previous
+}
+
+// previousImage is the image that ran before version. When the Compose file
+// already names version, as on a retry, it is the newest other downloaded one.
+func previousImage(ctx context.Context, compose []byte, version string, sys System) string {
+	wanted := dockerImage(version)
+	if installed := composeImage(compose); installed != "" && installed != wanted {
+		return installed
+	}
+	repository := strings.TrimSuffix(dockerImage(""), ":")
+	output, err := sys.Runner.Run(ctx, "docker", "image", "ls", "--digests", "--format", "{{.Tag}} {{.Digest}}", repository)
+	if err != nil {
+		return ""
+	}
+	var images [][]string
+	current := ""
+	for _, line := range strings.Split(string(output), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			images = append(images, fields)
+			if fields[0] == version {
+				current = fields[1]
+			}
+		}
+	}
+	for _, image := range images {
+		tag, digest := image[0], image[1]
+		switch {
+		case tag == version || (digest == current && digest != "<none>"):
+		case tag != "<none>":
+			return repository + ":" + tag
+		case digest != "<none>":
+			return repository + "@" + digest
+		}
+	}
+	return ""
 }

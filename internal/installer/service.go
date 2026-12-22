@@ -55,7 +55,7 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 	if _, err := ensureUpdaterGroup(ctx, runner, true); err != nil {
 		return err
 	}
-	versionDir := filepath.Join("/opt/supermetry/versions", version)
+	versionDir := filepath.Join(versionsDir, version)
 	if err := runCommand(ctx, runner, "install", "-d", "-o", "root", "-g", "root", "-m", "0755", versionDir, "/opt/supermetry/updater"); err != nil {
 		return err
 	}

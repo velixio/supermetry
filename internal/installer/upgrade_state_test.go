@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"supermetry/internal/updatehelper"
@@ -64,62 +65,79 @@ func TestLostSecretsNameEveryPlaceToLook(t *testing.T) {
 	})
 }
 
-func TestFailedStartSaysWhetherGoingBackIsSafe(t *testing.T) {
+func TestFailedStartNamesWhatWasReplaced(t *testing.T) {
+	installedAt := func(day int) *fstest.MapFile {
+		return &fstest.MapFile{ModTime: time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)}
+	}
 	for _, tt := range []struct {
-		name     string
-		previous string
-		schema   []int
-		want     []string
-		not      string
+		name, current, want string
+		versions            fstest.MapFS
 	}{
-		{"database unchanged", "0.1.37", []int{329, 329}, []string{"going back is safe", "sudo ln -sfn /opt/supermetry/versions/0.1.37 /opt/supermetry/current", "sudo cp " + linuxEnvFile + ".bak-test"}, "NOT"},
-		{"database changed", "0.1.37", []int{327, 329}, []string{"NOT safe", "migration 327 to 329", "restore a database backup"}, "going back is safe"},
-		{"unknown", "0.1.37", nil, []string{"may NOT be safe", "Previous version: 0.1.37"}, "going back is safe"},
-		{"same version again", "0.1.38", []int{329, 329}, []string{"no other installed version", "Previous settings: " + linuxEnvFile + ".bak-test"}, "sudo ln"},
+		{"upgrade", "0.1.37", "Previous version: 0.1.37\n", nil},
+		{"retry", "0.1.38", "Previous version: 0.1.9\n", fstest.MapFS{
+			"0.1.38/supermetry": installedAt(9), "0.1.9/supermetry": installedAt(8), "0.1.10/supermetry": installedAt(7), "0.1.39/partial": installedAt(10),
+		}},
+		{"retry of the only version", "0.1.38", "", fstest.MapFS{"0.1.38/supermetry": installedAt(9)}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			host := newFakeHost()
 			host.files[linuxEnvFile] = []byte(operatorEnv)
-			host.current, host.schema, host.ready = tt.previous, tt.schema, errors.New("not ready")
+			host.current, host.versions, host.ready = tt.current, tt.versions, errors.New("not ready")
 			if err := host.install(t, false, "", upgradeOptions()); err == nil {
 				t.Fatal("no error")
 			}
 			got := host.output.String()
-			for _, want := range tt.want {
+			for _, want := range []string{tt.want, "may still be migrating", "curl http://127.0.0.1:9000/readyz", "sudo journalctl -u supermetry -f", "Previous settings: " + linuxEnvFile + ".bak-test"} {
 				if !strings.Contains(got, want) {
 					t.Errorf("output missing %q:\n%s", want, got)
 				}
 			}
-			if strings.Contains(got, tt.not) {
-				t.Errorf("output contains %q:\n%s", tt.not, got)
+			if known := tt.want != ""; strings.Contains(got, "Previous version") != known || strings.Contains(got, "restore a database backup made before") != known {
+				t.Errorf("previous version known = %t, output:\n%s", known, got)
+			}
+			if strings.Contains(strings.ToLower(got), "safe") {
+				t.Errorf("output judges whether going back is safe:\n%s", got)
 			}
 		})
 	}
 }
 
 func TestDockerFailedStartNamesPreviousImage(t *testing.T) {
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, ".env"), operatorDockerEnv)
-	writeTestFile(t, filepath.Join(dir, "docker-compose.yml"), dockerCompose("0.1.37"))
-	var output bytes.Buffer
-	schema := "docker compose --project-directory " + dir + " exec -T postgres psql -U supermetry -d supermetry -Atc select max(version) from schema_migrations"
-	sys := System{
-		GOOS: "linux", IsRoot: true, LookPath: allCommands,
-		Runner: &fakeRunner{outputs: map[string][]byte{schema: []byte("329\n")}},
-		Ready:  func(context.Context, string, time.Duration) error { return errors.New("not ready") },
-	}
-	opts := upgradeOptions()
-	opts.Mode, opts.Dir = "docker", dir
-	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys); err == nil {
-		t.Fatal("no error")
-	}
-	for _, want := range []string{"Previous version: ghcr.io/velixio/supermetry:0.1.37", "going back is safe", "Previous settings: " + filepath.Join(dir, ".env.bak-")} {
-		if !strings.Contains(output.String(), want) {
-			t.Errorf("output missing %q:\n%s", want, output.String())
-		}
-	}
-	if strings.Contains(output.String(), "by hand") || len(backupsOf(t, filepath.Join(dir, "docker-compose.yml"))) != 0 {
-		t.Errorf("an unedited Compose file was treated as edited:\n%s", output.String())
+	const images = "docker image ls --digests --format {{.Tag}} {{.Digest}} ghcr.io/velixio/supermetry"
+	for _, tt := range []struct{ name, installed, images, want string }{
+		{"upgrade", "0.1.37", "", "ghcr.io/velixio/supermetry:0.1.37"},
+		{"retry", "0.1.38", "0.1.38 sha256:c\nlatest sha256:c\n0.1.37 sha256:b\n0.1.36 sha256:a\n", "ghcr.io/velixio/supermetry:0.1.37"},
+		{"retry after a dashboard update", "0.1.38", "0.1.38 sha256:c\n<none> sha256:b\n", "ghcr.io/velixio/supermetry@sha256:b"},
+		{"retry of the only image", "0.1.38", "0.1.38 sha256:c\n", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, ".env"), operatorDockerEnv)
+			writeTestFile(t, filepath.Join(dir, "docker-compose.yml"), dockerCompose(tt.installed))
+			var output bytes.Buffer
+			sys := System{
+				GOOS: "linux", IsRoot: true, LookPath: allCommands,
+				Runner: &fakeRunner{outputs: map[string][]byte{images: []byte(tt.images)}},
+				Ready:  func(context.Context, string, time.Duration) error { return errors.New("not ready") },
+			}
+			opts := upgradeOptions()
+			opts.Mode, opts.Dir = "docker", dir
+			if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys); err == nil {
+				t.Fatal("no error")
+			}
+			got := output.String()
+			for _, want := range []string{"may still be migrating", "curl http://127.0.0.1:8787/readyz", " logs --follow supermetry", "Previous settings: " + filepath.Join(dir, ".env.bak-")} {
+				if !strings.Contains(got, want) {
+					t.Errorf("output missing %q:\n%s", want, got)
+				}
+			}
+			if tt.want == "" && strings.Contains(got, "Previous version") || tt.want != "" && !strings.Contains(got, "Previous version: "+tt.want+"\n") {
+				t.Errorf("want previous version %q:\n%s", tt.want, got)
+			}
+			if strings.Contains(got, "by hand") || len(backupsOf(t, filepath.Join(dir, "docker-compose.yml"))) != 0 {
+				t.Errorf("an unedited Compose file was treated as edited:\n%s", got)
+			}
+		})
 	}
 }
 

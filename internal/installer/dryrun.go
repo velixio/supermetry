@@ -47,7 +47,11 @@ func printDockerDryRun(opts Options, p *Prompter, sys System) error {
 	printExistingSettings(p, settingsPath(opts, sys.GOOS), sys)
 	fmt.Fprintf(p.out, "File: %s (mode 0644)\n", filepath.Join(opts.Dir, "docker-compose.yml"))
 	if installed, err := sys.ReadFile(filepath.Join(opts.Dir, "docker-compose.yml")); err == nil && composeEdited(installed) {
-		fmt.Fprintln(p.out, "  existing file: changes made to it by hand are not carried over; the current file is saved next to it")
+		if opts.ReplaceCompose {
+			fmt.Fprintln(p.out, "  existing file: changes made to it by hand are not carried over; the current file is saved next to it")
+		} else {
+			fmt.Fprintln(p.out, "  existing file: it was edited by hand, so the installer stops here without changing anything, unless you pass --replace-compose")
+		}
 	}
 	fmt.Fprintf(p.out, "  contents: Supermetry %s image source, postgres:18-alpine, named volumes, health check, port %s\n", opts.Image, opts.Listen)
 	if sys.GOOS == "linux" && opts.Image == "download" && filepath.Clean(opts.Dir) == "/opt/supermetry" {

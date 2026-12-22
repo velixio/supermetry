@@ -33,9 +33,10 @@ func TestRunReportsAllMissingRequirementsBeforeAsking(t *testing.T) {
 			var output bytes.Buffer
 			sys := System{
 				GOOS: "linux", Runner: &fakeRunner{},
-				LookPath:  missingCommands("docker", "systemctl", "pg_dump", "pg_restore", "sudo"),
-				WriteFile: func(string, []byte, os.FileMode) error { t.Fatal("wrote a file"); return nil },
-				Check:     func(context.Context, string) (int, error) { t.Fatal("checked the database"); return 0, nil },
+				LookPath:    missingCommands("docker", "systemctl", "pg_dump", "pg_restore", "sudo"),
+				ReplaceFile: noReplace,
+				WriteFile:   func(string, []byte, os.FileMode) error { t.Fatal("wrote a file"); return nil },
+				Check:       func(context.Context, string) (int, error) { t.Fatal("checked the database"); return 0, nil },
 			}
 			err := Run(context.Background(), tt.opts, NewPrompter(strings.NewReader(""), &output), sys)
 			if err == nil {

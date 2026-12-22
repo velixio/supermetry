@@ -58,7 +58,7 @@ func TestUpgradeNeverOverwritesABackup(t *testing.T) {
 }
 
 func TestTwoUpgradesKeepEveryEdit(t *testing.T) {
-	dir, run := dockerUpgrade(t, operatorDockerEnv)
+	dir, run := dockerUpgrade(t, operatorDockerEnv, "replace-compose")
 	env, compose := filepath.Join(dir, ".env"), filepath.Join(dir, "docker-compose.yml")
 	first := strings.Replace(dockerCompose("0.1.36"), "volumes:\n", "volumes: # first edit\n", 1)
 	second := strings.Replace(dockerCompose("0.1.37"), "volumes:\n", "volumes: # second edit\n", 1)
