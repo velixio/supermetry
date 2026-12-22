@@ -157,3 +157,16 @@ func TestParseLogItemRejectsAndCaps(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 }
+
+// A long user id is hashed in the same form as on error reports, so one
+// erasure finds both.
+func TestSentryLogUserHashOfLongID(t *testing.T) {
+	e, sink, _ := newLogEnv(t, 0)
+	id := strings.Repeat("a", 127) + "é" + strings.Repeat("z", 50)
+	if w := e.do(post(fdPath, fdQuery, strings.Replace(jsLogEnvelope(t), "u-42", id, 1), nil)); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if want := HashUser([]byte("secret-secret-secret"), strings.Repeat("a", 127)); len(sink.got) != 3 || string(sink.got[0].UserHash) != string(want) {
+		t.Fatalf("records = %d, first = %+v", len(sink.got), sink.got[0])
+	}
+}

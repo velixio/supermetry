@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	platformauth "supermetry/internal/platform/auth"
+	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 )
@@ -52,12 +53,8 @@ func (s Services) AdminDeleteUser(ctx context.Context, actorUserID, userID int64
 	if s.Store == nil {
 		return 0, errors.New("user service is unavailable")
 	}
-	tombstone, err := platformauth.TombstonePasswordHash()
-	if err != nil {
-		return 0, err
-	}
 	erasing := 0
-	err = s.Store.Tx(ctx, func(tx pgx.Tx) error {
+	err := s.Store.Tx(ctx, func(tx pgx.Tx) error {
 		erasing = 0
 		if allowed, err := store.InstanceAdminActive(ctx, tx, actorUserID); err != nil {
 			return err
@@ -139,7 +136,7 @@ func (s Services) AdminDeleteUser(ctx context.Context, actorUserID, userID int64
 			}
 		}
 		actor := actorUserID
-		if err := platformauth.TombstoneUserTx(ctx, tx, userID, &actor, time.Now(), tombstone); err != nil {
+		if err := platformauth.TombstoneUserTx(ctx, tx, userID, &actor, time.Now(), platformcrypto.UnusablePasswordHash()); err != nil {
 			return err
 		}
 		return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{

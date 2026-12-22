@@ -92,3 +92,42 @@ func contains(prefixes []netip.Prefix, addr netip.Addr) bool {
 func isPublic(addr netip.Addr) bool {
 	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast()
 }
+
+// nat64 is the well-known prefix whose addresses embed an IPv4 address.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+func rateLimitAddr(addr netip.Addr) netip.Addr {
+	if nat64.Contains(addr) {
+		bytes := addr.As16()
+		return netip.AddrFrom4([4]byte(bytes[12:]))
+	}
+	return addr.Unmap()
+}
+
+// RateLimitIdentity returns the text that identifies addr in per-client limits:
+// an IPv4 address (also when written as IPv4-mapped or NAT64 IPv6), or the /64
+// network of an IPv6 address, because one subscriber usually controls a whole
+// /64. It is for limits only; do not use it where the exact address matters.
+func RateLimitIdentity(addr netip.Addr) string {
+	addr = rateLimitAddr(addr)
+	if addr.Is6() {
+		return masked(addr, 64)
+	}
+	return addr.String()
+}
+
+// RateLimitNetwork returns the /48 network of an IPv6 address, or "" for IPv4.
+// One subscriber can hold up to a /48 and so many /64 identities, but unrelated
+// subscribers can also share one: give it a looser limit than an identity.
+func RateLimitNetwork(addr netip.Addr) string {
+	addr = rateLimitAddr(addr)
+	if !addr.Is6() {
+		return ""
+	}
+	return masked(addr, 48)
+}
+
+// masked drops the host bits and any zone.
+func masked(addr netip.Addr, bits int) string {
+	return netip.PrefixFrom(addr.WithZone(""), bits).Masked().String()
+}

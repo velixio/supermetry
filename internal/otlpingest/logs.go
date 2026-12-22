@@ -6,10 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"supermetry/internal/appproduct"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
 	obsattrs "supermetry/internal/otlpingest/attrs"
@@ -143,13 +145,13 @@ func NormaliseLogs(req *LogsRequest, site SiteContext, now time.Time) (records [
 			v, _ := obsattrs.AnyToGo(kv.GetValue(), 0).(string)
 			switch k := kv.GetKey(); k {
 			case "service.name":
-				service = obsattrs.Cut(obsattrs.CleanText(v), maxServiceBytes)
+				service = obsattrs.Short(v, maxServiceBytes)
 			case "deployment.environment.name":
-				environment = obsattrs.Cut(obsattrs.CleanText(v), maxEnvironmentBytes)
+				environment = obsattrs.Short(v, maxEnvironmentBytes)
 			case "deployment.environment":
-				envFallback = obsattrs.Cut(obsattrs.CleanText(v), maxEnvironmentBytes)
+				envFallback = obsattrs.Short(v, maxEnvironmentBytes)
 			case "service.version":
-				release = obsattrs.Cut(obsattrs.CleanText(v), maxReleaseBytes)
+				release = obsattrs.Short(v, maxReleaseBytes)
 			default:
 				if _, keep := resourceLogAttrs[k]; keep {
 					res.Add(k, obsattrs.AnyToGo(kv.GetValue(), 0))
@@ -187,7 +189,7 @@ func NormaliseLogs(req *LogsRequest, site SiteContext, now time.Time) (records [
 					rec.Severity = 0
 				}
 				if rec.Severity == 0 {
-					rec.Severity = obslogs.SeverityFromText(lr.GetSeverityText())
+					rec.Severity = obslogs.SeverityFromText(clip(lr.GetSeverityText(), 64))
 				}
 				rec.Body, rec.Truncated = logAttrCfg.Text(obsattrs.EncodeValue(obsattrs.AnyToGo(lr.GetBody(), 0)), obsattrs.LogMaxBody)
 
@@ -199,7 +201,8 @@ func NormaliseLogs(req *LogsRequest, site SiteContext, now time.Time) (records [
 				var dropped int
 				rec.Attributes, dropped = set.Finish()
 				attrsDropped += dropped
-				rec.UserHash = sentryingest.HashUser(site.HashSecret, set.UserID())
+				rec.UserHash = sentryingest.HashUser(site.HashSecret, appproduct.UserID(set.UserID()))
+				rec.GroupText = logGroupText(rec, lr)
 				records = append(records, rec)
 			}
 		}
@@ -211,6 +214,32 @@ func NormaliseLogs(req *LogsRequest, site SiteContext, now time.Time) (records [
 		warn = "some log records were rejected (timestamp too old or too far ahead)"
 	}
 	return records, rejected, warn
+}
+
+// logGroupCfg are the attribute rules with the scrubber that grouping keys use.
+var logGroupCfg = obsattrs.Logs(sentryingest.GroupingText, sentryingest.IsSensitiveKey)
+
+// logGroupText is the text an issue of the record groups by (see
+// sentryingest.GroupingText), or "" when that is what the record shows. It
+// follows logIssueEvents: the exception's message, else the body.
+func logGroupText(rec obslogs.Record, lr *logspb.LogRecord) string {
+	if rec.Severity > 0 && rec.Severity < severityError {
+		return "" // no issue
+	}
+	if msg, _ := rec.Attributes["exception.message"].(string); msg != "" {
+		raw := indexAttrs(lr.GetAttributes()).str("exception.message")
+		if sentryingest.GroupsAsShown(raw) {
+			return ""
+		}
+		text, _ := logGroupCfg.Text(raw, obsattrs.LogMaxValBytes)
+		return text
+	}
+	raw := obsattrs.EncodeValue(obsattrs.AnyToGo(lr.GetBody(), 0))
+	if sentryingest.GroupsAsShown(raw) {
+		return ""
+	}
+	text, _ := logGroupCfg.Text(raw, obsattrs.LogMaxBody)
+	return firstLine(text)
 }
 
 func unixNano(n uint64) time.Time {
@@ -313,7 +342,7 @@ func (j *jsonLogAny) convert(depth int) *commonpb.AnyValue {
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: float64(*j.DoubleValue)}}
 	case j.BytesValue != nil:
 		// Bytes are base64 in OTLP/JSON; keep them as that text.
-		if _, err := base64.StdEncoding.DecodeString(*j.BytesValue); err != nil {
+		if _, err := io.Copy(io.Discard, base64.NewDecoder(base64.StdEncoding, strings.NewReader(*j.BytesValue))); err != nil {
 			return nil
 		}
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: *j.BytesValue}}
@@ -342,12 +371,8 @@ func convertLogKVs(in []jsonLogKV, depth int) []*commonpb.KeyValue {
 }
 
 func decodeLogsJSON(body []byte) (*LogsRequest, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
 	var in jsonLogsRequest
-	if err := dec.Decode(&in); err != nil {
-		return nil, fmt.Errorf("%w: json", ErrMalformed)
-	}
-	if dec.More() {
+	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, fmt.Errorf("%w: json", ErrMalformed)
 	}
 	out := &LogsRequest{}
@@ -414,32 +439,11 @@ func (f *logsFront) count(name string, n int) {
 // and the daily quota from memory.
 func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.Site, key sites.DSNKey, ct string, now time.Time) {
 	f := h.logs
-	if !h.acquire(r) {
-		w.Header().Set("Retry-After", "5")
-		fail(w, http.StatusServiceUnavailable, "too many requests in flight")
+	body, done, ok := h.receive(w, r, routeLogs, ct, key.PublicKey, func(what string) { f.count("log_"+what, 1) })
+	if !ok {
 		return
 	}
-	released := false
-	release := func() {
-		if !released {
-			released = true
-			<-h.inflight
-		}
-	}
-	defer release()
-
-	body, err := readBody(r.Body, r.Header.Get("Content-Encoding"), MaxCompressedBytes, MaxDecompressedBytes)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrTooLarge):
-			fail(w, http.StatusRequestEntityTooLarge, "request too large")
-		case errors.Is(err, ErrEncoding):
-			fail(w, http.StatusUnsupportedMediaType, "unsupported content encoding")
-		default:
-			fail(w, http.StatusBadRequest, "malformed request body")
-		}
-		return
-	}
+	defer done()
 	// A leading "logs" tag keeps the digest apart from a traces or metrics body.
 	hs := sha256.New()
 	var id [4]byte
@@ -459,7 +463,6 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 		f.quota.AddBytes(site.ID, obsquota.ClassLogs, len(body))
 	}
 	body = nil
-	release()
 	if err != nil {
 		h.dedup.release(digest)
 		fail(w, http.StatusBadRequest, "malformed request")
@@ -477,6 +480,7 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 	}
 	records, rejected, warn := NormaliseLogs(req, SiteContext{ID: site.ID, HashSecret: secret, Stats: f.stats}, now)
 	req = nil
+	done()
 	f.count("log_invalid", rejected)
 	invalid := rejected
 

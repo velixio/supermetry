@@ -19,6 +19,7 @@ import (
 	"supermetry/internal/config"
 	"supermetry/internal/health"
 	"supermetry/internal/ingest"
+	"supermetry/internal/intakeshare"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -28,7 +29,13 @@ const (
 	maxChunkBytes      = 256 << 10
 	maxStartBodyBytes  = 4 << 10
 	previousSaltWindow = 30 * time.Minute
-	defaultUploads     = 64
+	// defaultUploads is how many chunks are received and stored at once. One
+	// client can hold half of them, which is enough for an office behind one
+	// address. Each buffers up to 384 KiB.
+	defaultUploads = 128
+	// uploadGrace is how long an upload may take before its rate counts. It is
+	// longer than elsewhere, because the recorder does not send a chunk again.
+	uploadGrace = 20 * time.Second
 	// DefaultSiteByteBudget bounds one site's replay writes independently of
 	// the global disk guard while allowing normal uploads to refill over time.
 	DefaultSiteByteBudget int64 = 64 << 20
@@ -66,7 +73,8 @@ type Handler struct {
 	deps       HandlerDeps
 	clock      handlerClock
 	diskGuard  func() bool
-	uploads    chan struct{}
+	uploads    *intakeshare.Shares
+	grace      time.Duration
 	statesMu   sync.Mutex
 	states     map[uploadKey]*uploadState
 	stateUses  uint64
@@ -106,7 +114,7 @@ func WithDiskGuard(tripped func() bool) HandlerOption {
 func WithUploadConcurrency(limit int) HandlerOption {
 	return func(handler *Handler) {
 		if limit > 0 {
-			handler.uploads = make(chan struct{}, limit)
+			handler.uploads = intakeshare.New(int64(limit))
 		}
 	}
 }
@@ -123,7 +131,8 @@ func WithSiteByteBudget(bytes int64, window time.Duration) HandlerOption {
 func NewHandler(deps HandlerDeps, options ...HandlerOption) *Handler {
 	handler := &Handler{
 		deps: deps, clock: wallClock{}, diskGuard: func() bool { return false },
-		uploads:    make(chan struct{}, defaultUploads),
+		uploads:    intakeshare.New(defaultUploads),
+		grace:      uploadGrace,
 		states:     make(map[uploadKey]*uploadState),
 		byteBudget: newSiteByteBudget(DefaultSiteByteBudget, DefaultSiteByteWindow),
 	}
@@ -278,14 +287,18 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		h.drop(w)
 		return
 	}
-	select {
-	case h.uploads <- struct{}{}:
-		defer func() { <-h.uploads }()
-	default:
+	client := intakeshare.ClientOf(r, h.deps.TrustedProxies, site.PublicID)
+	if !h.uploads.Take(client, 1) {
+		intakeshare.Refuse(w, r)
 		h.drop(w)
 		return
 	}
-	body, status := prepareChunk(w, r)
+	defer h.uploads.Give(client, 1)
+	body, status := prepareChunk(w, r, h.grace)
+	if status == http.StatusServiceUnavailable { // it arrived too slowly
+		h.drop(w)
+		return
+	}
 	if status != 0 {
 		h.reject(w, status)
 		return
@@ -407,15 +420,18 @@ func replayRateLimitKey(siteID int32, ip netip.Addr) string {
 	return "replay:" + strconv.FormatInt(int64(siteID), 10) + ":" + hex.EncodeToString(sum[:16])
 }
 
-func prepareChunk(w http.ResponseWriter, r *http.Request) ([]byte, int) {
+func prepareChunk(w http.ResponseWriter, r *http.Request, grace time.Duration) ([]byte, int) {
 	if r.ContentLength > maxChunkBytes {
 		return nil, http.StatusRequestEntityTooLarge
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxChunkBytes))
+	body, err := readUpload(w, r, http.MaxBytesReader(w, r.Body, maxChunkBytes), maxChunkBytes, grace)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, http.StatusRequestEntityTooLarge
+		}
+		if intakeshare.Slow(err) {
+			return nil, http.StatusServiceUnavailable
 		}
 		return nil, http.StatusBadRequest
 	}
@@ -423,6 +439,23 @@ func prepareChunk(w http.ResponseWriter, r *http.Request) ([]byte, int) {
 		return nil, http.StatusBadRequest
 	}
 	return body, 0
+}
+
+// readUpload reads body, the body of r, up to max bytes and no slower than the
+// minimum rate. max is small, so the buffer has the declared size from the start.
+func readUpload(w http.ResponseWriter, r *http.Request, body io.Reader, max int64, grace time.Duration) ([]byte, error) {
+	if r.ContentLength > max {
+		intakeshare.Refuse(w, r)
+		return nil, intakeshare.ErrTooLarge
+	}
+	var buf []byte
+	if r.ContentLength >= 0 {
+		buf = make([]byte, 0, r.ContentLength+1)
+	}
+	paced := intakeshare.Pace(w, r, body, grace)
+	data, err := intakeshare.ReadGrowing(paced, buf, 64<<10, 2, max, func(int64) error { return nil }, func(int64) {})
+	paced.Done(err)
+	return data, err
 }
 
 type siteByteBucket struct {

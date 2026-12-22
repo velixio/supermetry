@@ -525,6 +525,7 @@ func TestSetupRejectsWeakPassword(t *testing.T) {
 
 func TestSignupPasswordLengthBoundary(t *testing.T) {
 	env := newAuth(t)
+	createAdmin(t, env.store)
 	if _, err := env.a.Signup(auth.WithClientKey(ctx, "short-signup"), "short@example.test", "Short", "short", "Short org", ""); !errors.Is(err, platformcrypto.ErrPasswordTooShort) {
 		t.Fatalf("Signup() five-character password error = %v, want ErrPasswordTooShort", err)
 	}

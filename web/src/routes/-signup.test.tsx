@@ -15,6 +15,7 @@ import { queryClient as appQueryClient } from '@/lib/queryClient'
 
 import { SignupPageContent } from './signup'
 import { en } from '@/messages/en'
+import { routePagesAuth } from '@/messages/routePagesAuth'
 import { routeTree } from '../routeTree.gen'
 
 afterEach(() => {
@@ -99,13 +100,26 @@ describe('signup page', () => {
 		await waitFor(() => expect(screen.getAllByText(en.auth.passwordPolicy)).toHaveLength(2))
   })
 
+  it('points to the setup link when the server has no account yet', async () => {
+    renderWithRouter(
+      <SignupPageContent
+        signup="open"
+        submit={vi.fn().mockResolvedValue({ ok: false, type: 'https://supermetry.com/problems/setup-required' })}
+        onSuccess={vi.fn()}
+      />,
+    )
+
+    fireEvent.submit((await screen.findByRole('button', { name: 'Create account' })).closest('form')!)
+    expect(await screen.findByText(routePagesAuth.setupHelp.signupNote)).toBeVisible()
+  })
+
   it('clears the previous account cache before navigating after signup', async () => {
     appQueryClient.setQueryData(['previous-account-private-data'], { id: 'old' })
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init)
       const path = new URL(request.url).pathname
       if (path === '/api/private/auth/config') {
-        return new Response('{"signup":"open","setup_required":true}', {
+        return new Response('{"signup":"open","setup_required":false}', {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })

@@ -200,6 +200,7 @@ func TestChangePasswordWeakPasswordDoesNotChangeHashOrRevokeSessions(t *testing.
 
 func TestDeleteAccountRequiresSecondFactorAndRefusesLastOwner(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	token, err := env.a.Signup(auth.WithClientKey(ctx, "delete-client"), "owner@example.test", "Owner", "pw-123456789", "Acme", "current")
 	if err != nil {
 		t.Fatal(err)
@@ -324,6 +325,7 @@ func TestAccountChecksAreRateLimited(t *testing.T) {
 
 func TestAccountChangesAreAuditedAndKeysSurviveDeletion(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	session, err := env.a.Signup(auth.WithClientKey(ctx, "audit-client"), "owner@example.test", "Owner", "pw-123456789", "Acme", "current")
 	if err != nil {
 		t.Fatal(err)
@@ -377,6 +379,7 @@ func TestAccountChangesAreAuditedAndKeysSurviveDeletion(t *testing.T) {
 
 func TestSignupSendsWelcomeOnce(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	fake := &mail.Fake{}
 	a := auth.New(env.store, fake, nil, "https://supermetry.example", auth.WithClock(env.clock))
 	if _, err := a.Signup(ctx, "fresh@example.test", "Fresh <b>User</b>", "pw-123456789-x", "Fresh Org", "x"); err != nil {

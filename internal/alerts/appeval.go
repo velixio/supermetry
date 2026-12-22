@@ -101,6 +101,17 @@ type AppNotification struct {
 	MonitorSlug        string `json:"monitor_slug,omitempty"`
 	MonitorEnvironment string `json:"monitor_environment,omitempty"`
 	MonitorStatus      string `json:"monitor_status,omitempty"`
+
+	// Alert rules: why an issue rule fired and what an event rule counts
+	// (events or users), and the comparison of a metric rule.
+	Reason       string `json:"reason,omitempty"`
+	Measure      string `json:"measure,omitempty"`
+	Transaction  string `json:"transaction,omitempty"`
+	Op           string `json:"op,omitempty"`
+	ChangeWindow string `json:"change_window,omitempty"`
+
+	// Link is IssueURL with the server's address, set for each delivery.
+	Link string `json:"-"`
 }
 
 // AppSource reads the candidates the app alerts evaluate.

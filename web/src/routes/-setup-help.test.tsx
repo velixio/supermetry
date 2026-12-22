@@ -133,10 +133,10 @@ describe('setup help on the signup page', () => {
     expect(screen.queryByText(en.auth.inviteOnly)).not.toBeInTheDocument()
   })
 
-  it('keeps the form and links to the help when sign-up is open', async () => {
+  it('replaces the form when sign-up is open', async () => {
     open('/signup', { setup_required: true, signup: 'open' })
-    expect(await screen.findByRole('link', { name: t.findLink })).toHaveAttribute('href', '/login')
-    expect(screen.getByRole('button', { name: en.auth.createAccount })).toBeVisible()
+    expect(await helpHeading()).toBeVisible()
+    expect(screen.queryByRole('button', { name: en.auth.createAccount })).not.toBeInTheDocument()
   })
 
   it.each(unchanged.slice(0, 2))('stays invite-only when %s', async (_, config) => {

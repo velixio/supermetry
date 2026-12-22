@@ -7,15 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/appproduct"
 	"supermetry/internal/appquery/search"
 )
-
-// maxUserIDBytes is where the intake cuts a user id before hashing it.
-const maxUserIDBytes = 128
 
 // customPlan makes PostgreSQL plan a query for its actual arguments every time.
 // A cached statement switches to one generic plan after five runs; for these
@@ -187,15 +184,8 @@ func (q *Querier) userHasher(ctx context.Context, siteID int32) func(string) ([]
 		if len(secret) == 0 {
 			return nil, nil
 		}
-		if len(id) > maxUserIDBytes {
-			cut := maxUserIDBytes
-			for !utf8.RuneStart(id[cut]) {
-				cut--
-			}
-			id = id[:cut]
-		}
 		h := hmac.New(sha256.New, secret)
-		h.Write([]byte(id))
+		h.Write([]byte(appproduct.UserID(id)))
 		return h.Sum(nil), nil
 	}
 }

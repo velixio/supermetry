@@ -478,12 +478,12 @@ func BenchmarkChunk64KB(b *testing.B) {
 	h := NewHandler(HandlerDeps{
 		Sites: replayTestRegistry{site: site}, Salts: replayTestSalts{salts.LocalDay(now, time.UTC): salt}, Sessions: sessions,
 		Blobs: benchmarkBlob{}, Index: benchmarkIndex{}, Replay: config.ReplayEnv{Enabled: true},
-	}, WithClock(clock))
+	}, WithClock(clock), WithSiteByteBudget(1<<50, time.Minute))
 	visitorID := salts.VisitorID(salt, site.ID, "192.0.2.1", "test-agent")
 	touchReplaySession(b, sessions, visitorID)
 	body := make([]byte, 64<<10)
 	body[0], body[1] = 0x1f, 0x8b
-	target, err := url.Parse("/api/replay/chunk?s=site-public&q=0&p=1")
+	target, err := url.Parse("/api/replay/chunk?s=site-public&q=0&p=1&v=" + policyVersion(ResolveSite(h.deps.Replay, site.Replay)))
 	if err != nil {
 		b.Fatal(err)
 	}

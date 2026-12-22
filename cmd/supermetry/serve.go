@@ -649,6 +649,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		sentryHandler.WithCheckIns(appCheckins)
 		sentryIngest = sentryHandler
 		otlpIngest = otlpingest.NewHandler(dsnRegistry, appIntake, spanWriter, spanBudget, spans.HealthStats{}, settings.clock.Now).
+			WithTrustedProxies(cfg.TrustedProxies).
 			WithMetrics(metricWriter, obsQuota, obsmetrics.HealthStats{}).
 			WithLogs(logWriter, obsQuota, obslogs.HealthStats{})
 	}
@@ -679,7 +680,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		replayCSSHandler = replay.NewCSSHandler(replayStore, func(publicID string) (int32, bool) {
 			site, ok := registry.ByPublicID(publicID)
 			return site.ID, ok
-		}, make(chan struct{}, 16), func() { health.ReplayDropped.Add(1) },
+		}, replay.DefaultCSSUploads, func() { health.ReplayDropped.Add(1) },
 			replay.WithCSSLimiter(replayLimiter, cfg.TrustedProxies), replay.WithCSSDiskGuard(replayDiskLow.Load))
 		replayCSSHandler = replay.CollectionGuard(registry, cfg.Replay, replayCSSHandler)
 	}

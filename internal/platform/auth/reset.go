@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,14 @@ import (
 )
 
 const resetLifetime = time.Hour
+
+// Confirmations per minute, by client and by the user whose link it is. They are
+// charged before hashing, because an abandoned confirmation leaves its link
+// usable.
+const (
+	resetConfirmClientAttempts = 20
+	resetConfirmUserAttempts   = 5
+)
 
 // setupLifetime is how long the first-password link of a newly created
 // account stays valid: longer than a reset, since the email is unexpected.
@@ -99,6 +108,9 @@ func (a *Auth) finishReset(ctx context.Context, token, newPassword string, signI
 	}
 	tokenHash := platformcrypto.HashToken(token)
 	now := a.clock.Now()
+	if client := clientKey(ctx); client != "" && !a.resetClients.Take(client, now) {
+		return "", ErrRateLimited
+	}
 	var candidateUserID int64
 	err := a.store.Pool.QueryRow(ctx, `
 		select user_id from password_resets
@@ -109,7 +121,10 @@ func (a *Auth) finishReset(ctx context.Context, token, newPassword string, signI
 	if err != nil {
 		return "", err
 	}
-	passwordHash, err := platformcrypto.HashPassword(newPassword)
+	if !a.resetUsers.Take(strconv.FormatInt(candidateUserID, 10), now) {
+		return "", ErrRateLimited
+	}
+	passwordHash, err := platformcrypto.HashPassword(ctx, newPassword)
 	if err != nil {
 		return "", err
 	}

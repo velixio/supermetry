@@ -516,7 +516,7 @@ func TestResolveFrameConvertsOneBasedPositions(t *testing.T) {
 		{4, 5, 0, 0, false}, // line index 3 has none: never a neighbour line
 	}
 	for _, c := range cases {
-		got, ok := resolveFrame(m, frame(c.line, c.col))
+		got, _, ok := resolveFrame(m, frame(c.line, c.col), newStackBudget(false))
 		if ok != c.ok || (ok && (got.Lineno != c.wantLine || got.Colno != c.wantCol)) {
 			t.Errorf("frame (%d,%d) = %d:%d ok=%v, want %d:%d ok=%v", c.line, c.col, got.Lineno, got.Colno, ok, c.wantLine, c.wantCol, c.ok)
 		}
@@ -613,4 +613,40 @@ func TestSymbolicateScopeFallbacks(t *testing.T) {
 			t.Fatalf("function = %q, want the unchanged %q", f.Function, "?")
 		}
 	})
+}
+
+// The source lines of one event are limited: the innermost frames get theirs.
+func TestSourceMapLinesGoToTheInnermostFrames(t *testing.T) {
+	const step = 11
+	var src, mappings, frames []string
+	for i := range maxFrames * step {
+		src = append(src, fmt.Sprintf("line%d ", i)+strings.Repeat("a b ", 250))
+		mappings = append(mappings, map[bool]string{true: "AAAA", false: "AACA"}[i == 0])
+	}
+	for k := range maxFrames {
+		frames = append(frames, fmt.Sprintf(`{"abs_path":"https://x.test/a.js","function":"?","lineno":%d,"colno":1,"in_app":true}`, k*step+6))
+	}
+	v := loadVite(t)
+	store, blobs := newFakeArtifacts(), newMemBlobs()
+	mapped, err := json.Marshal(map[string]any{"version": 3, "sources": []string{"src/a.js"}, "names": []string{}, "sourcesContent": []string{strings.Join(src, "\n")}, "mappings": strings.Join(mappings, ";")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs.files["k"] = mapped
+	store.addDebug(42, v.debugID, "k")
+	s, col := newSymb(t, store, blobs)
+	ev, body := normalise(t, fmt.Sprintf(`{"platform":"javascript","exception":[{"type":"E","stacktrace":{"frames":[%s]}}],
+"debug_meta":{"images":[{"type":"sourcemap","code_file":"https://x.test/a.js","debug_id":%q}]}}`, strings.Join(frames, ","), v.debugID))
+	s.Submit(ev, body, nil)
+	got, out := col.wait(t)
+	if got.Symbolication != "ok" {
+		t.Fatalf("symbolication %q", got.Symbolication)
+	}
+	f := out.Exceptions[0].Frames
+	if last := f[len(f)-1]; !strings.HasPrefix(last.ContextLine, fmt.Sprintf("line%d ", (maxFrames-1)*step+5)) || len(last.PreContext) == 0 {
+		t.Errorf("the innermost frame has no source lines: %.80q", last.ContextLine)
+	}
+	if f[0].ContextLine != "" || f[0].Filename == "" {
+		t.Errorf("the outermost frame: %q %.80q", f[0].Filename, f[0].ContextLine)
+	}
 }

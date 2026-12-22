@@ -140,7 +140,7 @@ Replay intake is off unless `SUPERMETRY_REPLAY_ENABLED=true`, and each site must
 
 **Built-in limits:**
 
-- 256 KiB per chunk, 64 MiB per minute per site, 64 uploads at a time.
+- 256 KiB per chunk, 64 MiB per minute per site, 128 uploads at a time, of which one address can hold 64 for one site and 96 for all sites.
 - Per site, CSS is capped at 10,000 files or 512 MiB.
 - Writes stop for **every** site when free disk drops below 2 GiB; this shows as `supermetry_replay_disk_low 1`.
 - The storage quota (`SUPERMETRY_REPLAY_QUOTA`, default 5 GiB) and retention (`SUPERMETRY_REPLAY_RETENTION_DAYS`, default 30) are enforced by an hourly job, not at upload time, so a site can briefly go over its quota.

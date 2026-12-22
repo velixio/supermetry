@@ -37,6 +37,11 @@ func (h *Handler) prepareAttachments(items []Item) preparedAttachments {
 		return preparedAttachments{}
 	}
 	res := appattach.Prepare(in, ScrubText)
+	for i, f := range res.Files {
+		if appattach.Inline(f.ContentType) { // still part of the request body
+			res.Files[i].Data = append(make([]byte, 0, len(f.Data)), f.Data...)
+		}
+	}
 	if n := res.TooLarge - oversize; n > 0 {
 		h.stats.Add("attachment_too_large", uint64(n))
 	}

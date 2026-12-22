@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/appproduct"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
 	"supermetry/internal/otlpingest/attrs"
@@ -116,7 +117,7 @@ func ParseLogItem(payload []byte, site sites.Site, now time.Time, stats *LogStat
 		var dropped int
 		r.Attributes, dropped = set.Finish()
 		stats.AttrsDropped += dropped
-		r.UserHash = HashUser(secret, set.UserID())
+		r.UserHash = HashUser(secret, appproduct.UserID(set.UserID()))
 		out = append(out, r)
 	}
 	return out, nil

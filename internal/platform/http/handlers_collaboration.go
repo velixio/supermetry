@@ -1,8 +1,6 @@
 package platformhttp
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -134,7 +132,11 @@ func (h *handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, err := h.deps.Invites.Accept(r.Context(), r.PathValue("token"), userID, request.Name, request.Password)
 	if err != nil {
-		if writePasswordPolicyProblem(w, err) {
+		if writePasswordPolicyProblem(w, err) || writePasswordBusyProblem(w, err) {
+			return
+		}
+		if errors.Is(err, invites.ErrRateLimited) {
+			rateLimited(w)
 			return
 		}
 		writeProblem(w, http.StatusBadRequest, "Bad request", "the invitation is invalid or expired")
@@ -154,14 +156,15 @@ func (h *handler) openShare(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &request) {
 		return
 	}
-	client := h.clientAddress(r)
-	hash := sha256.Sum256([]byte(client))
-	ctx := shares.WithClientKey(r.Context(), hex.EncodeToString(hash[:]))
+	ctx := shares.WithClientKey(r.Context(), h.clientRateKey(r))
 	cookieValue, err := h.deps.Shares.Open(ctx, r.PathValue("slug"), request.Password)
 	if err != nil {
 		if errors.Is(err, shares.ErrRateLimited) {
 			w.Header().Set("Retry-After", "60")
 			writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")
+			return
+		}
+		if writePasswordBusyProblem(w, err) {
 			return
 		}
 		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid shared dashboard or password")
@@ -287,6 +290,10 @@ func (h *handler) createShare(w http.ResponseWriter, r *http.Request) {
 	slug, info, err := h.deps.Shares.CreateConfigured(r.Context(), principal, site.ID, request.Password, expiresInDays, config)
 	if err != nil {
 		if writePasswordPolicyProblem(w, err) {
+			return
+		}
+		if errors.Is(err, shares.ErrRateLimited) {
+			rateLimited(w)
 			return
 		}
 		serviceError(w, err)

@@ -17,6 +17,7 @@ import (
 
 	"supermetry/internal/clientip"
 	platformauth "supermetry/internal/platform/auth"
+	platformcrypto "supermetry/internal/platform/crypto"
 )
 
 const authCookieLifetime = 90 * 24 * time.Hour
@@ -116,6 +117,8 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	token, err := h.deps.Auth.Login(h.clientContext(r), request.Email, request.Password, request.TOTPCode, request.DeviceLabel)
 	if err != nil {
 		switch {
+		case writePasswordBusyProblem(w, err):
+			return
 		case errors.Is(err, platformauth.ErrRateLimited):
 			authRateLimited(w, err)
 		case errors.Is(err, platformauth.ErrTOTPRequired):
@@ -162,13 +165,15 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 	token, err := h.deps.Auth.Signup(h.clientContext(r), request.Email, request.Name, request.Password, request.OrgName, "")
 	if err != nil {
 		switch {
-		case writePasswordPolicyProblem(w, err):
+		case writePasswordPolicyProblem(w, err), writePasswordBusyProblem(w, err):
 			return
 		case errors.Is(err, platformauth.ErrRateLimited):
 			w.Header().Set("Retry-After", "60")
 			writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")
 		case errors.Is(err, platformauth.ErrInvalid):
 			writeProblem(w, http.StatusBadRequest, "Bad request", "signup details are invalid")
+		case errors.Is(err, platformauth.ErrSetupRequired):
+			writeProblem(w, http.StatusConflict, "Setup required", "this server has no account yet; create the administrator with the one-time setup link from the server log first")
 		default:
 			writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
 		}
@@ -191,9 +196,8 @@ func (h *handler) effectiveSignupMode(r *http.Request) (string, error) {
 }
 
 func (h *handler) clientContext(r *http.Request) context.Context {
-	client := h.clientAddress(r)
-	hash := sha256.Sum256([]byte(client))
-	ctx := platformauth.WithClientKey(r.Context(), hex.EncodeToString(hash[:]))
+	ctx := platformauth.WithClientKey(r.Context(), h.clientRateKey(r))
+	ctx = platformauth.WithAuditClientKey(ctx, hashClient(h.clientAddress(r)))
 	return platformauth.WithSessionMetadata(ctx, h.sessionMetadata(r))
 }
 
@@ -223,11 +227,42 @@ func (h *handler) sessionMetadata(r *http.Request) platformauth.SessionMetadata 
 	return metadata
 }
 
+// clientAddress is the exact client address. Per-client limits use
+// clientRateKey instead.
 func (h *handler) clientAddress(r *http.Request) string {
 	if addr, ok := clientip.ResolveAccessClient(r, h.deps.TrustedProxies); ok {
 		return addr.String()
 	}
 	return r.RemoteAddr
+}
+
+// clientRateKey is the hashed key of the client in per-client limits. All
+// addresses of one IPv6 /64 share a key.
+func (h *handler) clientRateKey(r *http.Request) string {
+	if addr, ok := clientip.ResolveAccessClient(r, h.deps.TrustedProxies); ok {
+		return hashClient(clientip.RateLimitIdentity(addr))
+	}
+	return hashClient(r.RemoteAddr)
+}
+
+// withPasswordLimits attributes all password work of a request to its client, so
+// that no endpoint can be left out.
+func (h *handler) withPasswordLimits(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		network := ""
+		if addr, ok := clientip.ResolveAccessClient(r, h.deps.TrustedProxies); ok {
+			if wide := clientip.RateLimitNetwork(addr); wide != "" {
+				network = hashClient(wide)
+			}
+		}
+		ctx := platformcrypto.WithClientLimits(r.Context(), h.passwordLimits, h.clientRateKey(r), network)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func hashClient(client string) string {
+	hash := sha256.Sum256([]byte(client))
+	return hex.EncodeToString(hash[:])
 }
 
 func (h *handler) setAuthCookies(w http.ResponseWriter, r *http.Request, token, csrfToken string) {
@@ -293,15 +328,20 @@ func (h *handler) finishPasswordReset(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &request) {
 		return
 	}
+	ctx := platformauth.WithClientKey(r.Context(), h.clientRateKey(r))
 	var session string
 	var err error
 	if request.SignIn {
-		session, err = h.deps.Auth.FinishResetSignIn(r.Context(), request.Token, request.Password, "")
+		session, err = h.deps.Auth.FinishResetSignIn(ctx, request.Token, request.Password, "")
 	} else {
-		err = h.deps.Auth.FinishReset(r.Context(), request.Token, request.Password)
+		err = h.deps.Auth.FinishReset(ctx, request.Token, request.Password)
 	}
 	if err != nil {
-		if writePasswordPolicyProblem(w, err) {
+		if writePasswordPolicyProblem(w, err) || writePasswordBusyProblem(w, err) {
+			return
+		}
+		if errors.Is(err, platformauth.ErrRateLimited) {
+			rateLimited(w)
 			return
 		}
 		writeProblem(w, http.StatusBadRequest, "Bad request", "the reset token is invalid or expired")
@@ -337,7 +377,7 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, orgID, err := h.deps.Auth.CompleteSetup(r.Context(), request.Token, request.Email, request.Name, request.Password, request.OrgName)
 	if err != nil {
-		if writePasswordPolicyProblem(w, err) {
+		if writePasswordPolicyProblem(w, err) || writePasswordBusyProblem(w, err) {
 			return
 		}
 		writeProblem(w, http.StatusBadRequest, "Bad request", "setup is invalid or has already completed")
