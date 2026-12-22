@@ -51,6 +51,14 @@ function EventRow({ event, org, site, siteId, issueId, initiallyOpen }: { event:
   )
 }
 
+/**
+ * A paging button that keeps the keyboard focus when it has nowhere to go: a disabled button would lose it to the
+ * page, and the reader would start again from the top.
+ */
+function PageButton({ off, onClick, children }: { off: boolean; onClick: () => void; children: string }) {
+  return <Button type="button" size="sm" variant="outline" className="aria-disabled:cursor-default aria-disabled:opacity-50" aria-disabled={off} onClick={() => { if (!off) onClick() }}>{children}</Button>
+}
+
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */
 export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }) {
   const [order, setOrder] = useState<EventOrder>('newest')
@@ -59,6 +67,7 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { 
   const page = useIssueEvents(siteId, issueId, search, timezone, order, cursors[cursors.length - 1])
   const events = page.data?.events ?? []
   const next = page.data?.next_cursor
+  const paged = cursors.length > 1 || Boolean(next)
   const from = (cursors.length - 1) * EVENTS_PAGE + 1
   return (
     <Card>
@@ -75,7 +84,6 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { 
         </div>
       </CardHeader>
       <CardContent>
-        {page.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.events.loading}</p> : null}
         {page.isError ? <p role="alert" className="text-sm text-destructive">{page.error.message}</p> : null}
         {page.isSuccess && events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : null}
         {events.length > 0 ? (
@@ -83,13 +91,17 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { 
             {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
           </ul>
         ) : null}
-        {cursors.length > 1 || next ? (
-          <nav aria-label={t.events.pages} className="mt-3 flex flex-wrap items-center gap-3">
-            <Button type="button" size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(cursors.slice(0, -1))}>{t.table.previous}</Button>
-            <Button type="button" size="sm" variant="outline" disabled={!next || page.isPlaceholderData} onClick={() => { if (next) setCursors([...cursors, next]) }}>{t.table.next}</Button>
-            {events.length > 0 && !page.isPlaceholderData ? <p role="status" className="text-sm tabular-nums text-muted-foreground">{t.events.range(from, from + events.length - 1)}</p> : null}
-          </nav>
-        ) : null}
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {paged ? (
+            <nav aria-label={t.events.pages} className="flex gap-3">
+              <PageButton off={cursors.length === 1} onClick={() => setCursors(cursors.slice(0, -1))}>{t.table.previous}</PageButton>
+              <PageButton off={!next || page.isPlaceholderData} onClick={() => { if (next) setCursors([...cursors, next]) }}>{t.table.next}</PageButton>
+            </nav>
+          ) : null}
+          <p role="status" className="text-sm tabular-nums text-muted-foreground">
+            {page.isPending ? t.events.loading : paged && events.length > 0 && !page.isPlaceholderData ? t.events.range(from, from + events.length - 1) : null}
+          </p>
+        </div>
       </CardContent>
     </Card>
   )

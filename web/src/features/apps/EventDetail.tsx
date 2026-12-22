@@ -39,8 +39,8 @@ export function Frame({ frame }: { frame: BodyFrame }) {
   return (
     <li data-in-app={inApp ? 'true' : 'false'} className={`rounded-md px-3 py-2 font-mono text-xs ${inApp ? 'bg-chart-1/10' : 'bg-muted/40 text-muted-foreground'}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={inApp ? 'font-semibold text-foreground' : ''}>{frameLabel(frame)}</span>
-        {frame.function ? <span>{t.inFunction(frame.function)}</span> : null}
+        <span dir="ltr" className={`min-w-0 [overflow-wrap:anywhere] ${inApp ? 'font-semibold text-foreground' : ''}`}>{frameLabel(frame)}</span>
+        {frame.function ? <span className="min-w-0 [overflow-wrap:anywhere]">{t.inFunction(frame.function)}</span> : null}
         {inApp ? <Badge variant="secondary">{t.inApp}</Badge> : null}
         {frame.trust && frame.trust !== 'context' && frame.trust !== 'cfi' ? <Badge variant="outline" title={t.inexactTip}>{frame.trust === 'fp' ? t.framePointer : t.stackScan}</Badge> : null}
       </div>

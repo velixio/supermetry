@@ -41,16 +41,40 @@ describe('IssueEvents', () => {
     serve()
     show()
     expect(await screen.findByText('Events 1–10')).toHaveAttribute('role', 'status')
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     await screen.findByText('Events 11–20')
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     await screen.findByText('Events 21–25')
     expect(releases()).toEqual(['1.0.20', '1.0.21', '1.0.22', '1.0.23', '1.0.24'])
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Next page' })).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
     await screen.findByText('Events 11–20')
     for (const path of privateRequest.mock.calls.map((call) => String(call[1])).filter((path) => path.includes('/events?'))) expect(new URLSearchParams(path.split('?')[1]).get('release')).toBe('2.0')
+  })
+
+  it('keeps the focus on the button through the last page and back to the first', async () => {
+    serve(newest.slice(0, 15))
+    show()
+    const status = await screen.findByText('Events 1–10')
+    const next = screen.getByRole('button', { name: 'Next page' })
+    const previous = screen.getByRole('button', { name: 'Previous page' })
+    next.focus()
+    fireEvent.click(next)
+    expect(document.activeElement).toBe(next)
+    await screen.findByText('Events 11–15')
+    expect(document.activeElement).toBe(next)
+    // Nowhere to go: pressing it again asks for nothing and moves nothing.
+    const calls = privateRequest.mock.calls.length
+    fireEvent.click(next)
+    expect(privateRequest.mock.calls.length).toBe(calls)
+    previous.focus()
+    fireEvent.click(previous)
+    await screen.findByText('Events 1–10')
+    expect(document.activeElement).toBe(previous)
+    fireEvent.click(previous)
+    expect(screen.getByText('Events 1–10')).toBe(status) // One live region the whole time, so changes are read out.
+    expect(status).toHaveAttribute('role', 'status')
   })
 
   it('starts again from the first page when the order changes', async () => {
