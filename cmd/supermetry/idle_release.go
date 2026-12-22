@@ -12,8 +12,8 @@ const (
 	idleCheckEvery = 15 * time.Second
 	// A server that allocated less than this since the last check is quiet.
 	idleQuietBytes = 2 << 20
-	// Memory must have grown by this much since the last release to be worth another.
-	idleGrowthBytes = 16 << 20
+	// There must be this much more to reclaim than the last release left behind.
+	idleReclaimBytes = 8 << 20
 )
 
 // idleReleaser decides when to hand unused heap back to the operating system.
@@ -22,30 +22,32 @@ const (
 // events leaves its garbage behind. Go frees that at its next collection, which on a
 // quiet server is up to two minutes away, and returns it to the system only at the
 // one after. The releaser does it once when the server goes quiet. It never runs
-// while there is traffic, and not again until the heap has grown back.
+// while there is traffic, and not again until more unused memory has built up.
 type idleReleaser struct {
 	allocated uint64 // cumulative, at the last check
-	floor     uint64 // heap size after the last release
+	leftover  uint64 // resident heap beyond the live data after the last release
 }
 
 // due reports whether to release now, from the bytes allocated since the process
-// started and the heap's current resident size.
-func (r *idleReleaser) due(allocated, heap uint64) bool {
+// started and the resident heap that the last collection did not find in use.
+func (r *idleReleaser) due(allocated, reclaimable uint64) bool {
 	quiet := allocated-r.allocated < idleQuietBytes
 	r.allocated = allocated
-	return quiet && heap >= r.floor+idleGrowthBytes
+	return quiet && reclaimable >= r.leftover+idleReclaimBytes
 }
 
 // heapSizes reads both numbers without stopping the program.
-func heapSizes() (allocated, heap uint64) {
+func heapSizes() (allocated, reclaimable uint64) {
 	samples := []metrics.Sample{
 		{Name: "/gc/heap/allocs:bytes"},
 		{Name: "/memory/classes/heap/objects:bytes"},
 		{Name: "/memory/classes/heap/unused:bytes"},
 		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/gc/heap/live:bytes"},
 	}
 	metrics.Read(samples)
-	return samples[0].Value.Uint64(), samples[1].Value.Uint64() + samples[2].Value.Uint64() + samples[3].Value.Uint64()
+	resident := samples[1].Value.Uint64() + samples[2].Value.Uint64() + samples[3].Value.Uint64()
+	return samples[0].Value.Uint64(), resident - min(resident, samples[4].Value.Uint64())
 }
 
 func releaseIdleMemory(ctx context.Context) {
@@ -62,7 +64,7 @@ func releaseIdleMemory(ctx context.Context) {
 				// second, which FreeOSMemory runs before it releases.
 				runtime.GC()
 				debug.FreeOSMemory()
-				_, releaser.floor = heapSizes()
+				_, releaser.leftover = heapSizes()
 			}
 		}
 	}
