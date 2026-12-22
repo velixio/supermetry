@@ -126,8 +126,14 @@ func nilIfEmpty(s string) any {
 }
 
 // canUseRelease reports whether the principal may see and change a release.
-// Callers answer 404 when it is false so a foreign release is not revealed.
-func (h *Handler) canUseRelease(c *call, rel releaseRow) bool { return c.canUseSites(rel.siteIDs) }
+// Callers answer 404 when it is false so a foreign release is not revealed. On
+// a project route the release must also belong to that project or be org-wide.
+func (h *Handler) canUseRelease(c *call, rel releaseRow) bool {
+	if c.site != 0 && len(rel.siteIDs) > 0 && !slices.Contains(rel.siteIDs, c.site) {
+		return false
+	}
+	return c.canUseSites(rel.siteIDs)
+}
 
 func (h *Handler) loadRelease(ctx context.Context, orgID int64, version string) (releaseRow, error) {
 	var rel releaseRow
@@ -147,6 +153,9 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	if msg := body.validate(); msg != "" {
 		writeDetail(w, http.StatusBadRequest, msg)
 		return
+	}
+	if c.site != 0 { // the path names a project
+		body.Projects = append(body.Projects, strconv.Itoa(int(c.site)))
 	}
 	siteIDs, perr := h.resolveProjects(c, body.Projects)
 	if perr != nil {
@@ -185,9 +194,20 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 		serverError(w)
 		return
 	}
-	if !inserted && !h.canUseRelease(c, rel) {
+	if !inserted && !c.canUseSites(rel.siteIDs) {
 		notFound(w)
 		return
+	}
+	if !inserted && !h.canUseRelease(c, rel) {
+		// Another project of the key already has this version: add this one.
+		if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set site_ids = array_append(site_ids, $2) where id=$1 and site_ids <> '{}' and not $2 = any(site_ids)`, rel.id, c.site); err != nil {
+			serverError(w)
+			return
+		}
+		if rel, err = h.loadRelease(r.Context(), c.orgID, body.Version); err != nil {
+			serverError(w)
+			return
+		}
 	}
 	if !inserted && body.Status != nil && *body.Status != rel.status {
 		// sentry-cli archive and restore re-POST the release with a status.
