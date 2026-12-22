@@ -26,7 +26,11 @@ irm https://github.com/velixio/supermetry/releases/latest/download/install.ps1 |
 
 It asks for the mode (binary or Docker, if Docker is installed), listen address,
 public URL and reverse proxy, and for the PostgreSQL connection in binary mode.
-The recommended listen address is `127.0.0.1:8787`, and the proxy defaults to none.
+The proxy defaults to none.
+
+Listen on `127.0.0.1:PORT`, the default, with a reverse proxy in front, or on
+`0.0.0.0:PORT`, which opens the port on every network interface. A single LAN
+address is not supported. Docker's published ports bypass `ufw`.
 
 What each choice needs:
 
@@ -71,19 +75,21 @@ tests PostgreSQL before it writes files or creates a user or service.
 
 ## Create the first account
 
-Supermetry prints a one-time setup link in its log until an account exists. Only
-the newest link works: every restart prints a new one. Print it, open it, create
-the admin account, then sign in.
+Until an account exists, Supermetry prints a one-time setup link in its log, and
+the sign-in page shows how to find it. Print the link, open it, create the admin
+account, then sign in. Only the newest link works: every restart prints a new one.
+
+Binary install:
 
 ```sh
-# Binary install
-sudo journalctl -u supermetry -o cat --no-pager | grep 'setup?token=' | tail -n 1
-# Docker in /opt/supermetry
-sudo docker compose --project-directory /opt/supermetry logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
-# Docker in ~/supermetry
-docker compose --project-directory ~/supermetry logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
-# Docker Compose from a checkout
-docker compose -f deploy/docker-compose.yml logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
+sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1
+```
+
+Docker, from the folder that holds `docker-compose.yml` (`/opt/supermetry`, your
+own `--dir`, or `deploy` in a checkout):
+
+```sh
+sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
 ```
 
 ## Docker Compose by hand
@@ -155,8 +161,9 @@ sudo chmod 0640 /etc/supermetry/supermetry.env
 ```
 
 Set `SUPERMETRY_DATABASE_URL`, `SUPERMETRY_SECRET_KEY`,
-`SUPERMETRY_BASE_URL`, and `SUPERMETRY_LISTEN` in the environment file. Generate
-a secret with:
+`SUPERMETRY_BASE_URL`, and `SUPERMETRY_LISTEN` in the environment file. Put
+comments on their own line: after a value, they become part of it. Generate a
+secret with:
 
 ```sh
 openssl rand -base64 32
@@ -309,9 +316,17 @@ docker compose up -d supermetry
 
 Run the installer again. It installs the new version and restarts the service.
 Your secret key, comments and any settings you added are kept; only values you
-give in this run change. When something changes, the previous file is saved next
-to it with `.bak` in its name. If the settings file cannot be read or parsed, the
-installer stops and changes nothing.
+give in this run change.
+
+- When a file changes, the previous one is saved next to it with a dated name, such
+  as `supermetry.env.bak-20261222-125113`. The installer never overwrites or deletes
+  a backup.
+- Changes made by hand to `docker-compose.yml` or `supermetry.service` are not
+  carried over. For systemd, use `sudo systemctl edit supermetry` instead.
+- If the settings file cannot be read, or is missing on a server that was already
+  used, the installer stops and changes nothing. For a missing file it lists where
+  the original key may be. Do not restart or remove the running service or container
+  until you have the key.
 
 Linux and macOS:
 
