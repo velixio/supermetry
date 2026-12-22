@@ -14,6 +14,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
 
+### Fixed
+
+- Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
+
 ## v0.1.38 (2026-12-22)
 
 ### Added
