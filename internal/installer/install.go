@@ -166,6 +166,9 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	}
 	if err == nil && !opts.DryRun {
 		// Say so before the questions when the files alone show it.
+		if err := checkDatabaseVolume(ctx, opts, false, sys); err != nil {
+			return err
+		}
 		early := installPlan{Options: opts, AdoptedSecret: opts.adoptedSecret}
 		if err := checkSecrets(ctx, early, installed, false, sys); err != nil {
 			return err
@@ -173,7 +176,10 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	}
 	installedListen := usableListen(installed.value(keyListen))
 	if opts.Mode == "docker" {
-		compose, _ := sys.ReadFile(filepath.Join(opts.Dir, "docker-compose.yml"))
+		compose, _, err := readCompose(filepath.Join(opts.Dir, "docker-compose.yml"), sys)
+		if err != nil && !opts.DryRun && !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
 		installedListen = composeListen(compose)
 	}
 	plan := installPlan{ListenGiven: opts.Listen != "", BaseURLGiven: opts.BaseURL != "", AdoptedSecret: opts.adoptedSecret}

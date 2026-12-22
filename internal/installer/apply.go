@@ -83,7 +83,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 
 	attempt := startAttempt{version: opts.Version}
 	if linux {
-		attempt.previous = sys.previousBinary(opts.Version)
+		attempt.previous, attempt.guessed = sys.previousBinary(opts.Version)
 		if opts.Listen != plan.Options.Listen {
 			warnOpenListen(p.out, opts)
 		}
@@ -150,10 +150,12 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		return err
 	}
 	composePath := filepath.Join(opts.Dir, "docker-compose.yml")
-	installedCompose, err := sys.ReadFile(composePath)
-	composeExists := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("cannot read the installed Compose file. Nothing was changed. Run the installer as a user who can read it, for example with sudo: %w", err)
+	installedCompose, composeExists, err := readCompose(composePath, sys)
+	if err != nil {
+		return err
+	}
+	if err := checkDatabaseVolume(ctx, opts, true, sys); err != nil {
+		return err
 	}
 	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
 		return err
@@ -225,13 +227,17 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 	attempt := startAttempt{version: opts.Version}
 	if composeExists {
-		attempt.previous = previousImage(ctx, installedCompose, opts.Version, sys)
+		attempt.previous, attempt.guessed = previousImage(ctx, installedCompose, opts.Version, sys)
 	}
 	if err := checkUnchanged(installed, sys); err != nil {
 		return err
 	}
-	if current, err := sys.ReadFile(composePath); (err == nil) != composeExists || !bytes.Equal(current, installedCompose) {
+	if current, exists, err := readCompose(composePath, sys); err != nil || exists != composeExists || !bytes.Equal(current, installedCompose) {
 		return errChanged(composePath)
+	}
+	// The download may have taken long enough to start something else.
+	if err := checkDatabaseVolume(ctx, opts, true, sys); err != nil {
+		return err
 	}
 	gid := ""
 	if managed {
@@ -308,6 +314,22 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	fmt.Fprintf(p.out, "  %s stop\n", command)
 	fmt.Fprintf(p.out, "  %s restart supermetry\n", command)
 	return nil
+}
+
+// readCompose reads the installed Compose file. A broken link is an error, not a
+// missing file: replacing it would lose where the operator keeps the real one.
+func readCompose(path string, sys System) (data []byte, exists bool, err error) {
+	data, err = sys.ReadFile(path)
+	if err == nil {
+		return data, true, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, fmt.Errorf("cannot read the installed Compose file. Nothing was changed. Run the installer as a user who can read it, for example with sudo: %w", err)
+	}
+	if target, linkErr := os.Readlink(path); linkErr == nil {
+		return nil, false, fmt.Errorf("%s is a link to %s, which does not exist. Nothing was changed. Put that file back, or remove the link if you no longer need it, then run the installer again", path, target)
+	}
+	return nil, false, nil
 }
 
 // settingsPath is the settings file of the chosen installation mode.

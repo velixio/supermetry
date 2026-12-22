@@ -74,7 +74,7 @@ func TestFailedStartNamesWhatWasReplaced(t *testing.T) {
 		versions            fstest.MapFS
 	}{
 		{"upgrade", "0.1.37", "Previous version: 0.1.37\n", nil},
-		{"retry", "0.1.38", "Previous version: 0.1.9\n", fstest.MapFS{
+		{"retry", "0.1.38", "Another version on this machine: 0.1.9 (the installer cannot tell which version ran before)\n", fstest.MapFS{
 			"0.1.38/supermetry": installedAt(9), "0.1.9/supermetry": installedAt(8), "0.1.10/supermetry": installedAt(7), "0.1.39/partial": installedAt(10),
 		}},
 		{"retry of the only version", "0.1.38", "", fstest.MapFS{"0.1.38/supermetry": installedAt(9)}},
@@ -92,8 +92,8 @@ func TestFailedStartNamesWhatWasReplaced(t *testing.T) {
 					t.Errorf("output missing %q:\n%s", want, got)
 				}
 			}
-			if known := tt.want != ""; strings.Contains(got, "Previous version") != known || strings.Contains(got, "restore a database backup made before") != known {
-				t.Errorf("previous version known = %t, output:\n%s", known, got)
+			if strings.Contains(got, "Previous version") != (tt.name == "upgrade") || strings.Contains(got, "restore a database backup made before") != (tt.want != "") {
+				t.Errorf("wrong claim about the previous version:\n%s", got)
 			}
 			if strings.Contains(strings.ToLower(got), "safe") {
 				t.Errorf("output judges whether going back is safe:\n%s", got)
@@ -131,8 +131,12 @@ func TestDockerFailedStartNamesPreviousImage(t *testing.T) {
 					t.Errorf("output missing %q:\n%s", want, got)
 				}
 			}
-			if tt.want == "" && strings.Contains(got, "Previous version") || tt.want != "" && !strings.Contains(got, "Previous version: "+tt.want+"\n") {
-				t.Errorf("want previous version %q:\n%s", tt.want, got)
+			label := "Another version on this machine: "
+			if tt.name == "upgrade" {
+				label = "Previous version: "
+			}
+			if tt.want != "" && !strings.Contains(got, label+tt.want) || strings.Contains(got, "Previous version") != (tt.name == "upgrade") {
+				t.Errorf("want %q%q:\n%s", label, tt.want, got)
 			}
 			if strings.Contains(got, "by hand") || len(backupsOf(t, filepath.Join(dir, "docker-compose.yml"))) != 0 {
 				t.Errorf("an unedited Compose file was treated as edited:\n%s", got)

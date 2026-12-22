@@ -104,7 +104,7 @@ func checkSecrets(ctx context.Context, plan installPlan, installed settingsFile,
 	fmt.Fprintf(&b, "Put it back in %s (readable by root only) as %s=..., then run the installer again.\n", installed.path, strings.Join(missing, "=... and "))
 	fmt.Fprintf(&b, "Only if %s is lost for good, set a new one there yourself (openssl rand -base64 32); stored two-factor and notification secrets must then be set up again.", keySecretKey)
 	if usedHere && len(found.running) == 0 {
-		found.explainLeftovers(&b, opts.Dir)
+		found.explainLeftovers(&b, opts.Dir, sys.GOOS)
 	}
 	return errors.New(b.String())
 }
@@ -118,15 +118,12 @@ type usage struct {
 }
 
 // explainLeftovers says how to go on when nothing but files or volumes is left.
-func (u usage) explainLeftovers(b *strings.Builder, dir string) {
-	database := composeProject(dir) + "_postgres-data"
-	if slices.Contains(u.volumes, database) {
+func (u usage) explainLeftovers(b *strings.Builder, dir, goos string) {
+	if database := databaseVolume(dir); slices.Contains(u.volumes, database) {
 		fmt.Fprintf(b, `
 
-If only %[1]s is lost, the data is still there. Set a new password in the database, then put the same one in the settings file. Wait a few seconds after the first command:
-  sudo docker run --rm --detach --name supermetry-password --volume %[2]s:/var/lib/postgresql postgres:%[3]d-alpine
-  sudo docker exec --interactive --tty supermetry-password psql -U supermetry -d supermetry -c '\password supermetry'
-  sudo docker stop supermetry-password`, keyPostgresPassword, database, bundledPostgresMajor)
+If only %s is lost, the data is still there. This sets a new random password in the database and prints the line for %s. It refuses if the database is in use or was not shut down cleanly:
+  %s`, keyPostgresPassword, filepath.Join(dir, ".env"), passwordReset(database, goos))
 	}
 	var commands []string
 	if len(u.files) > 0 {
@@ -142,6 +139,63 @@ If only %[1]s is lost, the data is still there. Set a new password in the databa
 To start fresh instead, remove what is left and run the installer again.
 WARNING: this permanently deletes all Supermetry data in these volumes: analytics, accounts and settings. Make a backup first if you may need any of it.
   %s`, strings.Join(commands, "\n  "))
+}
+
+// passwordReset is one command that ends by itself, so no second PostgreSQL can
+// stay behind on the volume. Single-user mode opens no port. The lock file is
+// checked first, because PostgreSQL takes one from another container for its own
+// leftover. The password is made in the container: it is in no argument, and has
+// only characters that every reader of the settings file takes literally.
+//
+// On Linux, setsid keeps Ctrl+C away from the Docker client. Between creating and
+// starting the container it would leave one behind, in spite of --rm.
+func passwordReset(volume, goos string) string {
+	docker := "sudo docker"
+	if goos == "linux" {
+		docker = "sudo setsid --wait docker"
+	}
+	const script = `cd "$PGDATA" || exit 1; ` +
+		`if [ -e postmaster.pid ] || ! pg_controldata . | grep -q "state: *shut down$"; then ` +
+		`echo "Nothing was changed: the database is in use or was not shut down cleanly. Restore the settings file from a backup instead."; exit 1; fi; ` +
+		`p=$(od -An -N24 -tx1 /dev/urandom | tr -d " \n"); ` +
+		`o=$(echo "ALTER ROLE supermetry PASSWORD \$\$$p\$\$" | postgres --single -D . supermetry 2>&1); s=$?; ` +
+		`case "$s$o" in 0*ERROR*|0*FATAL*|0*PANIC*|[1-9]*) echo "The password was not changed: $o"; exit 1;; esac; ` +
+		`echo "` + keyPostgresPassword + `=$p"`
+	return fmt.Sprintf(docker+" run --rm --network none --user postgres --env LC_ALL=C --volume %s:/var/lib/postgresql --entrypoint sh postgres:%d-alpine -c '%s'", volume, bundledPostgresMajor, script)
+}
+
+func databaseVolume(dir string) string { return composeProject(dir) + "_postgres-data" }
+
+// checkDatabaseVolume stops while a container from outside this Compose project
+// uses the database volume: a second PostgreSQL on it would lose data. Without
+// required, a Docker that does not answer is left to the step that applies the plan.
+func checkDatabaseVolume(ctx context.Context, opts Options, required bool, sys System) error {
+	if opts.Mode != "docker" {
+		return nil
+	}
+	volume := databaseVolume(opts.Dir)
+	output, err := sys.Runner.Run(ctx, "docker", "ps", "--filter", "volume="+volume, "--format", `{{.Names}} {{.Label "com.docker.compose.project"}}`)
+	if err != nil {
+		if !required {
+			return nil
+		}
+		return errAskDocker(output, err)
+	}
+	var names []string
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && (len(fields) == 1 || fields[1] != composeProject(opts.Dir)) {
+			names = append(names, fields[0])
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the database volume %s is in use by another container: %s. Nothing was changed. Two PostgreSQL servers on one volume lose data. Stop it first, then run the installer again: sudo docker stop %s", volume, strings.Join(names, ", "), shellWords(names))
+}
+
+func errAskDocker(output []byte, err error) error {
+	return fmt.Errorf("cannot ask Docker whether Supermetry already runs here. Nothing was changed. Start Docker, or run the installer as a user who may use it: %s: %w", redact(strings.TrimSpace(string(output))), err)
 }
 
 func shellWords(words []string) string {
@@ -179,7 +233,7 @@ func (u *usage) askDocker(ctx context.Context, dir string, sys System) (err erro
 	list := func(args ...string) []string {
 		output, runErr := sys.Runner.Run(ctx, "docker", args...)
 		if runErr != nil && err == nil {
-			err = fmt.Errorf("cannot ask Docker whether Supermetry already runs here. Nothing was changed. Start Docker, or run the installer as a user who may use it: %s: %w", redact(strings.TrimSpace(string(output))), runErr)
+			err = errAskDocker(output, runErr)
 		}
 		return strings.Fields(string(output))
 	}

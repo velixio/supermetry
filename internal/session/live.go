@@ -25,10 +25,10 @@ type LiveSnapshot struct {
 	Countries         []ActiveCountry
 	VisitorsPerMinute []MinuteVisitors
 	// Recent and New are ordered newest first and leave out activity older than
-	// 30 minutes. Activity stamped after now takes its place by arrival. Unlike the realtime API they include activity stamped after
-	// now, which a fast visitor clock or a hit during the read produces: it is
-	// reported once, when it arrives, although the numbers count it only once
-	// its time has come.
+	// 30 minutes. Unlike the realtime API they include activity stamped after
+	// now, which a fast visitor clock or a hit during the read produces. It is
+	// reported once, when it arrives, and takes its place by arrival, although
+	// the numbers count it only once its time has come.
 	Recent []RecentActivity
 	New    []RecentActivity
 	// Missed counts the activity recorded since After that New lacks: too old,

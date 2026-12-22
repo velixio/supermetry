@@ -170,16 +170,22 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 	}{
 		{name: "download", image: "download", want: []string{
 			"docker compose version",
+			volumeUsers,
+			volumeUsers,
 			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
 			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
 			"docker pull ghcr.io/velixio/supermetry:v1.2.3",
+			volumeUsers,
 			"docker compose --project-directory /srv/supermetry pull",
 			"docker compose --project-directory /srv/supermetry up -d",
 		}},
 		{name: "build", image: "build", wantPrepare: 1, want: []string{
 			"docker compose version",
+			volumeUsers,
+			volumeUsers,
 			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
 			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
+			volumeUsers,
 			"docker compose --project-directory /srv/supermetry build",
 			"docker compose --project-directory /srv/supermetry up -d",
 		}},
