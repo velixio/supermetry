@@ -35,7 +35,7 @@ func TestBodyWriterStoresBodyWithSize(t *testing.T) {
 	if !w.Enqueue(testBody(7, "e1")) {
 		t.Fatal("enqueue refused")
 	}
-	batch := []bodyRow{<-w.ch}
+	batch := []bodyRow{*<-w.ch}
 	if err := w.copyRows(context.Background(), batch); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestBodyWriterSkipsDeletedSites(t *testing.T) {
 	w := NewBodyWriter(pool, BodyWriterConfig{})
 	w.Enqueue(testBody(99, "gone"))
 	w.Enqueue(testBody(7, "ok"))
-	if err := w.copyRows(context.Background(), []bodyRow{<-w.ch, <-w.ch}); err != nil {
+	if err := w.copyRows(context.Background(), []bodyRow{*<-w.ch, *<-w.ch}); err != nil {
 		t.Fatal(err)
 	}
 	if n := countBodies(t, pool); n != 1 {
@@ -133,7 +133,7 @@ func TestSiteDeletionCascadesBodiesAndClientReports(t *testing.T) {
 	ctx := context.Background()
 	w := NewBodyWriter(pool, BodyWriterConfig{})
 	w.Enqueue(testBody(7, "x"))
-	if err := w.copyRows(ctx, []bodyRow{<-w.ch}); err != nil {
+	if err := w.copyRows(ctx, []bodyRow{*<-w.ch}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `insert into app_client_reports values (7,'2026-11-17','queue_overflow','error',3)`); err != nil {
@@ -161,7 +161,7 @@ func TestBodyWriterStoresAttachmentsWithBodyAndSkipsDeletedSites(t *testing.T) {
 	w := NewBodyWriter(pool, BodyWriterConfig{})
 	w.Enqueue(bodyWithFile(7, "att", 10))
 	w.Enqueue(bodyWithFile(99, "gone", 10))
-	if err := w.copyRows(ctx, []bodyRow{<-w.ch, <-w.ch}); err != nil {
+	if err := w.copyRows(ctx, []bodyRow{*<-w.ch, *<-w.ch}); err != nil {
 		t.Fatal(err)
 	}
 	var n, size int
@@ -191,7 +191,7 @@ func TestBodyWriterQueuedAttachmentBytesAreBounded(t *testing.T) {
 	if d := health.AppAttachmentDropped.Load() - before; d != 1 {
 		t.Fatalf("dropped = %d", d)
 	}
-	w.flushRetry(context.Background(), []bodyRow{first, second})
+	w.flushRetry(context.Background(), []bodyRow{*first, *second})
 	if got := w.queuedBytes.Load(); got != 0 {
 		t.Fatalf("budget not released: %d", got)
 	}

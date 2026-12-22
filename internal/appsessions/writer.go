@@ -72,7 +72,7 @@ type WriterConfig struct {
 type Writer struct {
 	pool       *pgxpool.Pool
 	stats      Stats
-	ch         chan Update
+	ch         chan *Update
 	batchSize  int
 	flushEvery time.Duration
 	retryDelay time.Duration
@@ -107,7 +107,7 @@ func newWriter(pool *pgxpool.Pool, cfg WriterConfig, stats Stats) *Writer {
 		cfg.FlushEvery = defaultFlushEvery
 	}
 	w := &Writer{
-		pool: pool, stats: stats, ch: make(chan Update, cfg.QueueSize), batchSize: cfg.BatchSize,
+		pool: pool, stats: stats, ch: make(chan *Update, cfg.QueueSize), batchSize: cfg.BatchSize,
 		flushEvery: cfg.FlushEvery, retryDelay: defaultRetryDelay,
 		done: make(chan struct{}), stop: make(chan struct{}), partitions: map[time.Time]struct{}{},
 	}
@@ -126,7 +126,7 @@ func (w *Writer) Enqueue(u Update) bool {
 		return false
 	}
 	select {
-	case w.ch <- u:
+	case w.ch <- &u:
 		return true
 	default:
 		if w.stats != nil {
@@ -155,17 +155,20 @@ func (w *Writer) loop() {
 	defer close(w.done)
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
-	batch := make([]Update, 0, w.batchSize)
+	var batch []Update // grows with traffic, up to batchSize
 	flush := func(ctx context.Context) {
 		if len(batch) > 0 {
 			w.flushRetry(ctx, batch)
+			clear(batch)
 			batch = batch[:0]
+		} else {
+			batch = nil // a quiet interval: give a burst's buffer back
 		}
 	}
 	for {
 		select {
 		case u := <-w.ch:
-			batch = append(batch, u)
+			batch = append(batch, *u)
 			if len(batch) >= w.batchSize {
 				flush(context.Background())
 			}
@@ -177,7 +180,7 @@ func (w *Writer) loop() {
 			for {
 				select {
 				case u := <-w.ch:
-					batch = append(batch, u)
+					batch = append(batch, *u)
 					if len(batch) >= w.batchSize {
 						flush(final)
 					}

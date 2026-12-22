@@ -32,7 +32,7 @@ type Recorder interface {
 type Writer struct {
 	rec   Recorder
 	stats Stats
-	ch    chan CheckIn
+	ch    chan *CheckIn // pointers, so an idle queue does not reserve room for every slot
 	retry time.Duration
 
 	closeMu sync.RWMutex
@@ -46,7 +46,7 @@ func NewWriter(rec Recorder, queueSize int, stats Stats) *Writer {
 	if queueSize <= 0 {
 		queueSize = defaultQueue
 	}
-	w := &Writer{rec: rec, stats: stats, ch: make(chan CheckIn, queueSize), retry: defaultRetry,
+	w := &Writer{rec: rec, stats: stats, ch: make(chan *CheckIn, queueSize), retry: defaultRetry,
 		stop: make(chan struct{}), done: make(chan struct{})}
 	go w.loop()
 	return w
@@ -66,7 +66,7 @@ func (w *Writer) Enqueue(ci CheckIn) bool {
 		return false
 	}
 	select {
-	case w.ch <- ci:
+	case w.ch <- &ci:
 		return true
 	default:
 		w.count("checkin_queue_full")
@@ -94,14 +94,14 @@ func (w *Writer) loop() {
 	for {
 		select {
 		case ci := <-w.ch:
-			w.record(context.Background(), ci)
+			w.record(context.Background(), *ci)
 		case <-w.stop:
 			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 			defer cancel()
 			for {
 				select {
 				case ci := <-w.ch:
-					w.record(ctx, ci)
+					w.record(ctx, *ci)
 					continue
 				default:
 				}

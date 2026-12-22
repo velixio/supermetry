@@ -268,7 +268,18 @@ func (m *Memory) Dirty(max int) []Snapshot {
 	if max <= 0 {
 		return nil
 	}
-	out := make([]Snapshot, 0, max)
+	// Size the result to what is waiting. This runs every few seconds, and a
+	// fixed max of 20,000 snapshots is 4 MiB of garbage per call on an idle server.
+	waiting := 0
+	for i := range m.shards {
+		m.shards[i].mu.Lock()
+		waiting += len(m.shards[i].dirty)
+		m.shards[i].mu.Unlock()
+	}
+	if waiting == 0 {
+		return nil
+	}
+	out := make([]Snapshot, 0, min(max, waiting))
 	start := int(m.dirtyCursor.Add(1)-1) % len(m.shards)
 	for offset := 0; offset < len(m.shards) && len(out) < max; offset++ {
 		sh := &m.shards[(start+offset)%len(m.shards)]

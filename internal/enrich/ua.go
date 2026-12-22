@@ -34,7 +34,7 @@ type uaCache struct {
 
 func newUACache(limit int) *uaCache {
 	return &uaCache{
-		entries: make(map[string]*list.Element, limit),
+		entries: make(map[string]*list.Element),
 		limit:   limit,
 	}
 }
