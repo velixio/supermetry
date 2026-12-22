@@ -27,7 +27,7 @@ func TestSessionMetadataAndPassiveActivity(t *testing.T) {
 		t.Fatalf("metadata=%+v", got)
 	}
 	env.clock.Advance(2 * time.Minute)
-	for _, path := range []string{"/api/private/me/sessions", "/api/private/realtime", "/api/private/realtime/summary", "/api/private/health", "/api/private/query", "/api/private/sites/1/imports", "/api/private/sites/1"} {
+	for _, path := range []string{"/api/private/me/sessions", "/api/private/realtime", "/api/private/realtime/summary", "/api/private/realtime/stream", "/api/private/health", "/api/private/query", "/api/private/sites/1/imports", "/api/private/sites/1"} {
 		r := httptest.NewRequest("GET", path, nil)
 		if path == "/api/private/query" {
 			r.Method = "POST"

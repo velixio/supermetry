@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,18 +14,14 @@ type serviceRunner struct {
 	calls []string
 }
 
-func TestConfigureProxyCaddyBacksUpValidatesAndReloads(t *testing.T) {
+func TestConfigureProxyCaddyValidatesAndReloads(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{}
-	if err := backupCaddy(context.Background(), runner); err != nil {
-		t.Fatal(err)
-	}
 	err := configureProxy(context.Background(), "caddy", "analytics.supermetry.com", true, NewPrompter(strings.NewReader(""), &strings.Builder{}), func(string) (string, error) { return "/usr/bin/caddy", nil }, runner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.supermetry.bak",
 		"caddy validate --config /etc/caddy/Caddyfile",
 		"systemctl reload caddy",
 	}
@@ -33,15 +30,22 @@ func TestConfigureProxyCaddyBacksUpValidatesAndReloads(t *testing.T) {
 	}
 }
 
-func TestBackupCaddyIfPresentSkipsMissingFile(t *testing.T) {
-	t.Parallel()
-	runner := &fakeRunner{}
-	sys := System{Runner: runner, Stat: func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }}
-	if err := backupCaddyIfPresent(context.Background(), sys); err != nil {
+func TestCaddyfileIsBackedUpUnderANewName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Caddyfile")
+	if err := os.WriteFile(path, []byte("before\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if len(runner.calls) != 0 {
-		t.Fatalf("calls = %v, want none", runner.calls)
+	sys := withSystemDefaults(System{Runner: &fakeRunner{}, GOOS: "linux"})
+	file := &plannedFile{Path: path, Data: []byte("after\n"), Mode: 0o644, Previous: []byte("before\n")}
+	backup, err := applyProxyFile("caddy", file, sys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := os.ReadFile(backup); string(saved) != "before\n" {
+		t.Fatalf("backup %q = %q", backup, saved)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "after\n" {
+		t.Fatalf("Caddyfile = %q", got)
 	}
 }
 
@@ -93,7 +97,7 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 			mode os.FileMode
 		}{data: data, mode: mode}
 		return nil
-	}, "v1.2.3", "127.0.0.1:8787")
+	}, "v1.2.3", "127.0.0.1:8787", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +139,8 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 		"chown root:supermetry /etc/supermetry/supermetry.env",
 		"systemctl daemon-reload",
 		"systemctl enable --now supermetry-updater.socket",
-		"systemctl enable --now supermetry",
+		"systemctl enable supermetry",
+		"systemctl restart supermetry",
 	}
 	if strings.Join(runner.calls, "\n") != strings.Join(wantCalls, "\n") {
 		t.Fatalf("calls = %v, want %v", runner.calls, wantCalls)

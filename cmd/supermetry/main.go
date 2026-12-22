@@ -160,6 +160,7 @@ Flags:
   --image download|build      Docker image source (default download)
   --dir PATH                  installation directory
   --yes                       run without interactive confirmation
+  --replace-compose           replace a docker-compose.yml that was changed by hand
   --dry-run                   print the complete plan without changing anything
   --version VERSION           release version
   --apply PATH                apply a prepared privileged plan (internal)
@@ -185,6 +186,7 @@ Examples:
 	flags.StringVar(&opts.Image, "image", "", "Docker image source: download or build (default download)")
 	flags.StringVar(&opts.Dir, "dir", "", "installation directory")
 	flags.BoolVar(&opts.Yes, "yes", false, "run without interactive confirmation")
+	flags.BoolVar(&opts.ReplaceCompose, "replace-compose", false, "replace a docker-compose.yml that was changed by hand")
 	flags.BoolVar(&opts.DryRun, "dry-run", false, "print the complete plan without changing anything")
 	flags.StringVar(&opts.Version, "version", version, "release version")
 	flags.StringVar(&opts.Apply, "apply", "", "apply a prepared privileged installation plan")

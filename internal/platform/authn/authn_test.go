@@ -34,6 +34,8 @@ type testEnv struct {
 	authenticator *authn.Authenticator
 	key           string
 	keyID         int64
+	userID        int64
+	viewerID      int64
 	session       string
 	viewerSession string
 	share         string
@@ -77,14 +79,14 @@ func TestAuthenticator_Authenticate(t *testing.T) {
 			name:    "private session uses only membership",
 			path:    "/api/private/stats/summary",
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.session}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.userID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
 			wantOK:  true,
 		},
 		{
 			name:    "restricted viewer session",
 			path:    "/api/private/stats/summary",
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.viewerSession}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: []string{"stats:read"}, SiteIDs: []int32{env.siteID}},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.viewerID, Scopes: []string{"stats:read"}, SiteIDs: []int32{env.siteID}},
 			wantOK:  true,
 		},
 		{
@@ -94,7 +96,7 @@ func TestAuthenticator_Authenticate(t *testing.T) {
 				"X-Supermetry-Org": integer(env.orgID),
 			},
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.session}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.userID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
 			wantOK:  true,
 		},
 		{
@@ -253,7 +255,7 @@ func newTestEnv(t *testing.T) testEnv {
 
 	env := testEnv{
 		authenticator: authn.New(authService, keyService, shareService, orgs.New(data)),
-		key:           key, keyID: keyInfo.ID, session: session, viewerSession: viewerSession, share: share,
+		key:           key, keyID: keyInfo.ID, userID: userID, viewerID: viewerID, session: session, viewerSession: viewerSession, share: share,
 		orgID: orgID, otherOrgID: otherOrgID, siteID: siteID, otherSiteID: otherSiteID,
 		pool: pool,
 	}

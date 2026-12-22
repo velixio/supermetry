@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+
 import { expect, test } from './fixtures'
 
 test('funnels and member settings render for the owner', async ({ page, owner }) => {
@@ -14,4 +16,60 @@ test('funnels and member settings render for the owner', async ({ page, owner })
   await expect(page.getByRole('paragraph').filter({ hasText: owner.email })).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: 'e2e/screenshots/settings-members.png', fullPage: true })
+})
+
+// Browsers offer no Clipboard API on plain http, except on localhost. The e2e server only listens on
+// 127.0.0.1, so its pages are served to the browser under another host name.
+const plainHTTP = 'http://supermetry-plain-http.test'
+
+async function servePlainHTTP(page: Page, baseURL: string) {
+  await page.route(`${plainHTTP}/**`, async (route) => {
+    const request = route.request()
+    const headers = await request.allHeaders()
+    // A live stream never ends, so it cannot be passed on as one response.
+    if (headers.accept?.includes('text/event-stream')) return route.abort()
+    if (headers.origin) headers.origin = baseURL
+    const response = await route.fetch({ url: request.url().replace(plainHTTP, baseURL), headers })
+    await route.fulfill({ response })
+  })
+}
+
+test('copy buttons in a menu and a dialog work over plain http', async ({ page, owner }, testInfo) => {
+  await servePlainHTTP(page, String(testInfo.project.use.baseURL))
+  await page.context().addCookies(owner.storageState.cookies.map(({ name, value }) => ({ name, value, url: plainHTTP })))
+  const pad = await page.context().newPage()
+  await pad.setContent('<textarea></textarea>')
+  const pasted = async () => {
+    const area = pad.locator('textarea')
+    await pad.bringToFront()
+    await area.fill('')
+    await area.press('ControlOrMeta+v')
+    const text = await area.inputValue()
+    await page.bringToFront()
+    return text
+  }
+
+  await page.goto(`${plainHTTP}/app/${owner.orgSlug}/sites`)
+  await page.getByRole('button', { name: 'Actions for Site 1', exact: true }).click()
+  expect(await page.evaluate(() => 'clipboard' in navigator)).toBe(false)
+  await page.getByRole('menuitem', { name: 'Copy tracking snippet' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await pasted()).toContain(`/js/${owner.sitePublicID}.js`)
+
+  // The key is shown once, so the request that creates it is the only one mocked.
+  await page.route('**/api/private/sites', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 201, json: { id: owner.siteId, public_id: 'app_copy', slug: 'copy-app', name: 'Copy app', kind: 'app', timezone: 'UTC' } })
+    : route.fallback())
+  await page.route('**/api/private/sites/*/ingest-keys', (route) => route.fulfill({ status: 201, json: { key: 'smk_copy_test' } }))
+  await page.goto(`${plainHTTP}/app/${owner.orgSlug}/sites/new`)
+  await page.locator('#kind-app').click()
+  await page.getByLabel('App name').fill('Copy app')
+  await page.getByRole('button', { name: 'Create app' }).click()
+  const dialog = page.getByRole('dialog')
+  const copySnippet = dialog.getByRole('button', { name: 'Copy snippet', exact: true })
+  await copySnippet.click()
+  expect(await pasted()).toBe(await dialog.locator('pre').first().textContent())
+  await expect(copySnippet).toBeFocused()
+  await dialog.getByRole('button', { name: 'Copy key', exact: true }).click()
+  expect(await pasted()).toBe('smk_copy_test')
 })

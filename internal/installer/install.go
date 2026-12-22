@@ -3,10 +3,9 @@ package installer
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"supermetry/internal/updatehelper"
 )
 
 // Options mirrors the interactive installer questions.
@@ -33,12 +34,25 @@ type Options struct {
 	Version string
 	Apply   string
 	DryRun  bool
+	// ReplaceCompose replaces a docker-compose.yml that was edited by hand.
+	ReplaceCompose bool
+
+	adoptedSecret string // key of an adopted dotenv file, for a new settings file
 }
 
 // System contains installer side effects so flow tests can remain isolated.
 type System struct {
-	Runner        Runner
-	WriteFile     func(path string, data []byte, mode os.FileMode) error
+	Runner    Runner
+	WriteFile func(path string, data []byte, mode os.FileMode) error
+	// ReplaceFile replaces an existing file that still has the content previous,
+	// keeping its owner and mode. With backup it returns the name of a new copy.
+	ReplaceFile func(path string, previous, data []byte, backup bool) (string, error)
+	Readlink    func(path string) (string, error)
+	ReadDir     func(path string) ([]os.DirEntry, error)
+	// ActiveUpdate returns the target of an unfinished dashboard update.
+	ActiveUpdate func() (string, error)
+	// ClientMajor returns the major version of a PostgreSQL client command.
+	ClientMajor   func(ctx context.Context, tool string) (int, error)
 	GOOS          string
 	IsRoot        bool
 	LookPath      func(file string) (string, error)
@@ -60,19 +74,10 @@ func (commandRunner) Run(ctx context.Context, name string, args ...string) ([]by
 }
 
 type plannedFile struct {
-	Path string      `json:"path"`
-	Data []byte      `json:"data"`
-	Mode os.FileMode `json:"mode"`
-}
-
-type privilegedPlan struct {
-	Files          []plannedFile `json:"files"`
-	InstallBinary  bool          `json:"install_binary"`
-	InstallUpdater bool          `json:"install_updater"`
-	Version        string        `json:"version"`
-	Proxy          string        `json:"proxy"`
-	Domain         string        `json:"domain"`
-	Listen         string        `json:"listen"`
+	Path     string
+	Data     []byte
+	Mode     os.FileMode
+	Previous []byte // content that Data was merged into, if the file existed
 }
 
 var errInstallDeclined = errors.New("installation declined")
@@ -84,6 +89,8 @@ func DefaultSystem() System {
 	sys.AdminExists = CheckAdminExists
 	sys.CheckPort = checkPortAvailable
 	sys.SetupRequired = CheckSetupRequired
+	sys.ClientMajor = clientMajor
+	sys.ActiveUpdate = func() (string, error) { return activeUpdate(updatehelper.DefaultJobStoreDir) }
 	sys.PrepareSource = prepareDockerBuildSource
 	if runtime.GOOS == "linux" {
 		current, err := user.Current()
@@ -99,7 +106,7 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		return errors.New("--dry-run cannot be combined with --apply")
 	}
 	if opts.Apply != "" {
-		return applySavedPlan(ctx, opts.Apply, sys)
+		return applySavedPlan(ctx, opts.Apply, p, sys)
 	}
 	if opts.Yes || opts.DryRun {
 		if err := validateUnattended(opts); err != nil {
@@ -108,61 +115,18 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	}
 
 	var err error
-	if !opts.Yes && !opts.DryRun {
-		if opts, err = adoptDotEnv(opts, p); err != nil {
-			return err
-		}
-	}
+	interactive := !opts.Yes && !opts.DryRun
 	if opts.Mode == "" {
-		modes := []string{"binary"}
+		opts.Mode = "binary"
 		if _, dockerErr := sys.Runner.Run(ctx, "docker", "compose", "version"); dockerErr == nil {
-			modes = append(modes, "docker")
-		}
-		opts.Mode, err = p.Choose("Install mode", modes, "binary")
-		if err != nil {
-			return err
+			opts.Mode, err = p.Choose("Install mode", []string{"binary", "docker"}, "binary")
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if opts.Mode != "binary" && opts.Mode != "docker" {
 		return fmt.Errorf("--mode must be binary or docker")
-	}
-	// The listen address comes first so the public URL can default to it.
-	if opts.Listen == "" {
-		if opts.Yes || opts.DryRun {
-			opts.Listen = "127.0.0.1:8787"
-		} else {
-			opts.Listen, err = p.Ask("Listen address (0.0.0.0:8787 to accept other devices)", "127.0.0.1:8787", validateListen)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if err := validateListen(opts.Listen); err != nil {
-		return err
-	}
-	if opts.BaseURL == "" {
-		opts.BaseURL, err = p.Ask("Public URL", suggestBaseURL(opts.Listen, sys.LocalIP), validateHTTPURL)
-		if err != nil {
-			return err
-		}
-	} else if err := validateHTTPURL(opts.BaseURL); err != nil {
-		return err
-	}
-	if opts.Proxy == "" {
-		if opts.Yes || opts.DryRun || sys.GOOS != "linux" {
-			opts.Proxy = "none"
-		} else {
-			opts.Proxy, err = p.Choose("Reverse proxy", []string{"nginx", "caddy", "none"}, "none")
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if opts.Proxy != "none" && opts.Proxy != "nginx" && opts.Proxy != "caddy" {
-		return errors.New("--proxy must be nginx, caddy or none")
-	}
-	if opts.Version == "" {
-		opts.Version = "latest"
 	}
 	if opts.Mode == "docker" {
 		if opts.Dir == "" {
@@ -178,8 +142,87 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 			return errors.New("--image must be download or build")
 		}
 	}
+	if !opts.DryRun {
+		if err := checkRequirements(ctx, opts, sys); err != nil {
+			return err
+		}
+	}
+	if interactive {
+		if opts, err = adoptDotEnv(opts, p); err != nil {
+			return err
+		}
+	}
+
+	// The installed settings are the suggested answers when this user can read
+	// them. Otherwise the step that runs as root merges them.
+	installed, err := loadInstalled(opts, sys)
+	if err != nil && !opts.DryRun && !(needsSudo(opts, sys) && errors.Is(err, fs.ErrPermission)) {
+		return err
+	}
+	if err == nil && !opts.DryRun {
+		// Say so before the questions when the files alone show it.
+		early := installPlan{Options: opts, AdoptedSecret: opts.adoptedSecret}
+		if err := checkSecrets(ctx, early, installed, false, sys); err != nil {
+			return err
+		}
+	}
+	installedListen := usableListen(installed.value(keyListen))
+	if opts.Mode == "docker" {
+		compose, _ := sys.ReadFile(filepath.Join(opts.Dir, "docker-compose.yml"))
+		installedListen = composeListen(compose)
+	}
+	plan := installPlan{ListenGiven: opts.Listen != "", BaseURLGiven: opts.BaseURL != "", AdoptedSecret: opts.adoptedSecret}
+	// The listen address comes first so the public URL can default to it.
+	if opts.Listen == "" {
+		opts.Listen = defaultString(installedListen, "127.0.0.1:8787")
+		if interactive {
+			answer, err := p.Ask("Listen address (0.0.0.0:8787 to accept other devices)", opts.Listen, validateListen)
+			if err != nil {
+				return err
+			}
+			plan.ListenGiven = answer != opts.Listen
+			opts.Listen = answer
+		}
+	} else if err := validateListen(opts.Listen); err != nil {
+		return err
+	}
+	if sys.GOOS == "linux" || opts.Mode == "docker" {
+		// An installed address that this user cannot read is checked by the root step.
+		if err := checkLoopback(opts.Listen, opts.Mode == "docker"); err != nil {
+			return err
+		}
+	}
+	if !opts.DryRun {
+		warnOpenListen(p.out, opts)
+	}
+	if opts.BaseURL == "" {
+		suggested := defaultString(installed.value(keyBaseURL), suggestBaseURL(opts.Listen, sys.LocalIP))
+		opts.BaseURL, err = p.Ask("Public URL", suggested, validateHTTPURL)
+		if err != nil {
+			return err
+		}
+		plan.BaseURLGiven = opts.BaseURL != suggested
+	} else if err := validateHTTPURL(opts.BaseURL); err != nil {
+		return err
+	}
+	if opts.Proxy == "" {
+		if !interactive || sys.GOOS != "linux" {
+			opts.Proxy = "none"
+		} else {
+			opts.Proxy, err = p.Choose("Reverse proxy", []string{"nginx", "caddy", "none"}, "none")
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if opts.Proxy != "none" && opts.Proxy != "nginx" && opts.Proxy != "caddy" {
+		return errors.New("--proxy must be nginx, caddy or none")
+	}
+	if opts.Version == "" {
+		opts.Version = "latest"
+	}
 	if opts.DryRun {
-		return printDryRun(opts, p, sys)
+		return printDryRun(ctx, opts, p, sys)
 	}
 	if sys.GOOS == "linux" && opts.Proxy != "none" {
 		if _, err := sys.LookPath(opts.Proxy); err != nil {
@@ -187,45 +230,65 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 			opts.Proxy = "none"
 		}
 	}
+
+	portMarker := settingsPath(opts, sys.GOOS)
 	if opts.Mode == "docker" {
-		err = runDocker(ctx, opts, p, sys)
+		portMarker = filepath.Join(opts.Dir, "docker-compose.yml")
+		if managedDocker(opts, sys.GOOS) {
+			warnOldClients(ctx, p.out, opts, bundledPostgresMajor, sys)
+		}
 	} else {
-		err = runBinary(ctx, opts, p, sys)
+		if opts.DB.URL == "" && opts.DB.Host == "" {
+			current := opts.DB
+			current.URL = installed.value(keyDatabaseURL)
+			if opts.DB, err = askDB(p, current); err != nil {
+				return err
+			}
+		}
+		if opts.DB, plan.AdminExists, err = checkDatabase(ctx, opts, p, sys); err != nil {
+			return err
+		}
+	}
+	if err := checkInstallPort(opts.Listen, portMarker, sys); err != nil {
+		return err
+	}
+	plan.Options = opts
+	if needsSudo(opts, sys) {
+		err = handOffPrivileged(ctx, plan, p, sys)
+	} else {
+		err = applyPlan(ctx, plan, interactive, p, sys)
 	}
 	if errors.Is(err, errInstallDeclined) {
+		fmt.Fprintln(p.out, "Stopped. Nothing was changed.")
 		return nil
 	}
 	return err
 }
 
-func runBinary(ctx context.Context, opts Options, p *Prompter, sys System) error {
-	adminExists := false
-	if opts.DB.URL == "" && opts.DB.Host == "" {
-		var err error
-		opts.DB, err = askDB(p, opts.DB)
-		if err != nil {
-			return err
-		}
-	}
+// checkDatabase tests the connection, asking again in an interactive run, and
+// reports whether the database already has an admin account.
+func checkDatabase(ctx context.Context, opts Options, p *Prompter, sys System) (DBConfig, bool, error) {
 	for {
 		version, err := sys.Check(ctx, opts.DB.ConnString())
 		if err == nil {
 			if version < 140000 {
-				return fmt.Errorf("PostgreSQL 14 or newer is required; server reports %s", postgresMajor(version))
+				return opts.DB, false, fmt.Errorf("PostgreSQL 14 or newer is required; server reports %s", postgresMajor(version))
 			}
 			if version < 180000 {
 				fmt.Fprintln(p.out, "Warning: PostgreSQL 18 is the tested baseline and is recommended because it is the bundled version and the only version exercised by CI; older supported versions are not regularly tested.")
 			}
-			if sys.AdminExists != nil {
-				adminExists, err = sys.AdminExists(ctx, opts.DB.ConnString())
-				if err != nil {
-					return fmt.Errorf("check for an existing admin account: %w", err)
-				}
+			warnOldClients(ctx, p.out, opts, version/10000, sys)
+			if sys.AdminExists == nil {
+				return opts.DB, false, nil
 			}
-			break
+			adminExists, err := sys.AdminExists(ctx, opts.DB.ConnString())
+			if err != nil {
+				return opts.DB, false, fmt.Errorf("check for an existing admin account: %w", err)
+			}
+			return opts.DB, adminExists, nil
 		}
 		if opts.Yes {
-			return err
+			return opts.DB, false, err
 		}
 		var checkErr *CheckError
 		if errors.As(err, &checkErr) {
@@ -235,244 +298,26 @@ func runBinary(ctx context.Context, opts Options, p *Prompter, sys System) error
 		}
 		opts.DB, err = askDB(p, opts.DB)
 		if err != nil {
-			return err
+			return opts.DB, false, err
 		}
 	}
-
-	envPath := ".env"
-	if sys.GOOS == "linux" {
-		envPath = "/etc/supermetry/supermetry.env"
-	}
-	if err := checkInstallPort(opts.Listen, envPath, sys); err != nil {
-		return err
-	}
-	if sys.GOOS == "linux" {
-		if _, err := sys.LookPath("systemctl"); err != nil {
-			return errors.New("systemd is required for a Linux binary install; use --mode docker or install on a systemd host")
-		}
-		for _, client := range []string{"pg_dump", "pg_restore"} {
-			if _, err := sys.LookPath(client); err != nil {
-				return fmt.Errorf("%s is required for verified pre-update backups; install postgresql-client and rerun the installer", client)
-			}
-		}
-	}
-	secret := ReadExistingSecret(envPath)
-	if secret == "" {
-		var err error
-		secret, err = NewSecretKey()
-		if err != nil {
-			return err
-		}
-	}
-	env := RenderEnv(EnvValues{
-		DatabaseURL:    opts.DB.ConnString(),
-		BaseURL:        opts.BaseURL,
-		Listen:         opts.Listen,
-		TrustedProxies: trustedProxies(opts.Proxy),
-		SecretKey:      secret,
-	})
-	files := []plannedFile{{Path: envPath, Data: env, Mode: 0o600}}
-	if sys.GOOS == "linux" {
-		files[0].Mode = 0o640
-		proxyFile, err := plannedProxy(opts, sys)
-		if err != nil {
-			return err
-		}
-		if proxyFile.Path != "" {
-			files = append(files, proxyFile)
-		}
-	}
-
-	if sys.GOOS == "linux" && !sys.IsRoot {
-		return handOffPrivileged(ctx, p, sys, privilegedPlan{Files: files, InstallBinary: true, Version: opts.Version, Proxy: opts.Proxy, Domain: proxyDomain(opts.BaseURL), Listen: opts.Listen})
-	}
-	if err := confirmFiles(p, opts.Yes, files, sys.Stat); err != nil {
-		return err
-	}
-	baseFiles, proxyFile := splitProxyFile(files, opts.Proxy)
-	if err := writePlannedFiles(baseFiles, sys.WriteFile); err != nil {
-		return err
-	}
-	if sys.GOOS == "linux" {
-		if err := installService(ctx, sys.Runner, sys.WriteFile, opts.Version, opts.Listen); err != nil {
-			return err
-		}
-		if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
-			logs, _ := sys.Runner.Run(ctx, "journalctl", "-u", "supermetry", "-n", "50", "--no-pager")
-			if len(logs) != 0 {
-				fmt.Fprintln(p.out, string(logs))
-			}
-			return err
-		}
-		if err := applyProxyFile(ctx, opts.Proxy, proxyFile, sys); err != nil {
-			return err
-		}
-		if err := configureProxy(ctx, opts.Proxy, proxyDomain(opts.BaseURL), opts.Yes, p, sys.LookPath, sys.Runner); err != nil {
-			return err
-		}
-		status, _ := sys.Runner.Run(ctx, "systemctl", "status", "supermetry", "--no-pager")
-		if len(status) != 0 {
-			fmt.Fprintln(p.out, string(status))
-		}
-	}
-	printFinish(p.out, opts.BaseURL, adminExists)
-	if sys.GOOS == "linux" {
-		fmt.Fprintln(p.out, "Manage the service:")
-		fmt.Fprintln(p.out, "  sudo systemctl start supermetry")
-		fmt.Fprintln(p.out, "  sudo systemctl stop supermetry")
-		fmt.Fprintln(p.out, "  sudo systemctl restart supermetry")
-		fmt.Fprintln(p.out, "  sudo systemctl enable supermetry")
-		fmt.Fprintln(p.out, "  sudo systemctl disable supermetry")
-		fmt.Fprintln(p.out, "  journalctl -u supermetry -f")
-	} else {
-		fmt.Fprintf(p.out, "Start Supermetry with: supermetry (configuration: %s)\n", envPath)
-	}
-	return nil
-}
-
-func runDocker(ctx context.Context, opts Options, p *Prompter, sys System) error {
-	if opts.Dir == "" {
-		defaultDir := "./supermetry"
-		if sys.GOOS == "linux" {
-			defaultDir = "/opt/supermetry"
-		}
-		if opts.Yes {
-			opts.Dir = defaultDir
-		} else {
-			var err error
-			opts.Dir, err = p.Ask("Install directory", defaultDir, required("install directory"))
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if opts.Image == "" {
-		if opts.Yes {
-			opts.Image = "download"
-		} else {
-			var err error
-			opts.Image, err = p.Choose("Image source", []string{"download", "build"}, "download")
-			if err != nil {
-				return err
-			}
-		}
-	}
-	if opts.Image != "download" && opts.Image != "build" {
-		return errors.New("--image must be download or build")
-	}
-	if err := checkInstallPort(opts.Listen, filepath.Join(opts.Dir, "docker-compose.yml"), sys); err != nil {
-		return err
-	}
-	secret := ReadExistingSecret(filepath.Join(opts.Dir, ".env"))
-	if secret == "" {
-		var err error
-		secret, err = NewSecretKey()
-		if err != nil {
-			return err
-		}
-	}
-	postgresPassword, err := NewSecretKey()
-	if err != nil {
-		return err
-	}
-	if existing := readExistingValue(filepath.Join(opts.Dir, ".env"), "POSTGRES_PASSWORD"); existing != "" {
-		postgresPassword = existing
-	}
-	_, port, ok := strings.Cut(opts.Listen, ":")
-	if !ok {
-		return errors.New("--listen must be HOST:PORT")
-	}
-	host := strings.TrimSuffix(opts.Listen, ":"+port)
-	managedUpdates := sys.GOOS == "linux" && opts.Image == "download" && filepath.Clean(opts.Dir) == "/opt/supermetry"
-	if managedUpdates {
-		if _, err := sys.LookPath("pg_restore"); err != nil {
-			return errors.New("pg_restore is required on the host for independently verified pre-update backups; install postgresql-client and rerun the installer")
-		}
-	}
-	files := []plannedFile{
-		{Path: filepath.Join(opts.Dir, ".env"), Data: RenderEnv(EnvValues{BaseURL: opts.BaseURL, Listen: ":8787", TrustedProxies: trustedProxies(opts.Proxy), SecretKey: secret, Docker: true, PostgresPassword: postgresPassword}), Mode: 0o600},
-		{Path: filepath.Join(opts.Dir, "docker-compose.yml"), Data: RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, ListenHost: host, Port: port, Updater: managedUpdates, UpdaterGID: updaterGroupIDMarker}), Mode: 0o644},
-	}
-	if sys.GOOS == "linux" {
-		proxyFile, err := plannedProxy(opts, sys)
-		if err != nil {
-			return err
-		}
-		if proxyFile.Path != "" {
-			files = append(files, proxyFile)
-		}
-	}
-	if err := confirmFiles(p, opts.Yes, files, sys.Stat); err != nil {
-		return err
-	}
-	baseFiles, proxyFile := splitProxyFile(files, opts.Proxy)
-	if managedUpdates {
-		if !sys.IsRoot {
-			if err := handOffPrivileged(ctx, p, sys, privilegedPlan{Files: baseFiles, InstallUpdater: true, Version: opts.Version, Listen: opts.Listen}); err != nil {
-				return err
-			}
-		} else {
-			gid, err := installDockerUpdater(ctx, sys.Runner, sys.WriteFile, opts.Listen)
-			if err != nil {
-				return err
-			}
-			if err := writePlannedFiles(replaceUpdaterGroupID(baseFiles, gid), sys.WriteFile); err != nil {
-				return err
-			}
-		}
-	} else if err := writePlannedFiles(baseFiles, sys.WriteFile); err != nil {
-		return err
-	}
-	if sys.Runner == nil {
-		return errors.New("Docker installation needs a command runner")
-	}
-	composeArgs := []string{"compose", "--project-directory", opts.Dir}
-	if opts.Image == "download" {
-		if _, err := sys.Runner.Run(ctx, "docker", append(composeArgs, "pull")...); err != nil {
-			return err
-		}
-	} else {
-		if err := sys.PrepareSource(ctx, opts); err != nil {
-			return err
-		}
-		if _, err := sys.Runner.Run(ctx, "docker", append(composeArgs, "build")...); err != nil {
-			return err
-		}
-	}
-	if _, err := sys.Runner.Run(ctx, "docker", append(composeArgs, "up", "-d")...); err != nil {
-		return err
-	}
-	if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
-		logs, _ := sys.Runner.Run(ctx, "docker", append(composeArgs, "logs", "--tail", "50", "supermetry")...)
-		if len(logs) != 0 {
-			fmt.Fprintln(p.out, string(logs))
-		}
-		return err
-	}
-	adminExists := false
-	if sys.SetupRequired != nil {
-		setupRequired, err := sys.SetupRequired(ctx, localBaseURL(opts.Listen))
-		if err != nil {
-			return fmt.Errorf("check setup status: %w", err)
-		}
-		adminExists = !setupRequired
-	}
-	if err := applyProxyFile(ctx, opts.Proxy, proxyFile, sys); err != nil {
-		return err
-	}
-	if err := configureProxy(ctx, opts.Proxy, proxyDomain(opts.BaseURL), opts.Yes, p, sys.LookPath, sys.Runner); err != nil {
-		return err
-	}
-	printFinish(p.out, opts.BaseURL, adminExists)
-	fmt.Fprintf(p.out, "Manage the service with: docker compose --project-directory %s start|stop|restart\n", opts.Dir)
-	return nil
 }
 
 func askDB(p *Prompter, current DBConfig) (DBConfig, error) {
 	var err error
-	current.URL, err = p.Ask("Database URL (leave blank for separate settings)", current.URL, nil)
-	if err != nil || current.URL != "" {
+	label := "Database URL (leave blank for separate settings, which hide the password)"
+	if current.URL != "" {
+		label = "Database URL (- for separate settings)"
+	}
+	current.URL, err = p.askShowing(label, current.URL, maskDatabaseURL(current.URL), nil)
+	if err != nil {
 		return current, err
+	}
+	if current.URL == "-" {
+		current.URL = ""
+	}
+	if current.URL != "" {
+		return current, nil
 	}
 	current.Host, err = p.Ask("Database host", defaultString(current.Host, "localhost"), required("database host"))
 	if err != nil {
@@ -523,29 +368,22 @@ func validateUnattended(opts Options) error {
 
 func validateHTTPURL(value string) error {
 	u, err := url.Parse(value)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return errors.New("public URL must be an http:// or https:// URL")
 	}
 	return nil
 }
 
-func validateListen(value string) error {
-	host, port, ok := strings.Cut(value, ":")
-	if !ok || host == "" || port == "" || strings.Contains(port, ":") {
-		return errors.New("listen address must be HOST:PORT")
-	}
-	return nil
-}
-
 func localBaseURL(listen string) string {
-	host, port, ok := strings.Cut(listen, ":")
-	if !ok {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
 		return "http://" + listen
 	}
-	if host == "" || host == "0.0.0.0" {
+	switch host {
+	case "", "0.0.0.0", "::", "localhost":
 		host = "127.0.0.1"
 	}
-	return "http://" + host + ":" + port
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 func required(label string) func(string) error {
@@ -571,30 +409,38 @@ func trustedProxies(proxy string) string {
 	return ""
 }
 
-func plannedProxy(opts Options, sys System) (plannedFile, error) {
+// proxyPath is the configuration file the installer manages for proxy.
+func proxyPath(proxy string) string {
+	switch proxy {
+	case "nginx":
+		return "/etc/nginx/conf.d/supermetry.conf"
+	case "caddy":
+		return "/etc/caddy/Caddyfile"
+	}
+	return ""
+}
+
+// plannedProxy renders the proxy configuration, or returns nil without a proxy.
+func plannedProxy(opts Options, sys System) (*plannedFile, error) {
 	if opts.Proxy == "none" || opts.Proxy == "" {
-		return plannedFile{}, nil
+		return nil, nil
 	}
-	u, err := url.Parse(opts.BaseURL)
-	if err != nil {
-		return plannedFile{}, err
-	}
+	domain, path := proxyDomain(opts.BaseURL), proxyPath(opts.Proxy)
 	switch opts.Proxy {
 	case "nginx":
-		return plannedFile{Path: "/etc/nginx/conf.d/supermetry.conf", Data: RenderNginx(u.Hostname(), opts.Listen), Mode: 0o644}, nil
+		return &plannedFile{Path: path, Data: RenderNginx(domain, opts.Listen), Mode: 0o644}, nil
 	case "caddy":
-		block := RenderCaddy(u.Hostname(), opts.Listen)
-		existing, readErr := sys.ReadFile("/etc/caddy/Caddyfile")
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			return plannedFile{}, fmt.Errorf("read /etc/caddy/Caddyfile: %w", readErr)
+		existing, err := sys.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("read %s: %w", path, err)
 		}
-		merged, err := mergeCaddyfile(existing, block, u.Hostname())
+		merged, err := mergeCaddyfile(existing, RenderCaddy(domain, opts.Listen), domain)
 		if err != nil {
-			return plannedFile{}, err
+			return nil, err
 		}
-		return plannedFile{Path: "/etc/caddy/Caddyfile", Data: merged, Mode: 0o644}, nil
+		return &plannedFile{Path: path, Data: merged, Mode: 0o644, Previous: existing}, nil
 	default:
-		return plannedFile{}, errors.New("--proxy must be nginx, caddy or none")
+		return nil, errors.New("--proxy must be nginx, caddy or none")
 	}
 }
 
@@ -624,126 +470,24 @@ func mergeCaddyfile(existing, block []byte, domain string) ([]byte, error) {
 	return append(data, block...), nil
 }
 
-func confirmFiles(p *Prompter, yes bool, files []plannedFile, stat func(string) (os.FileInfo, error)) error {
-	if yes {
-		return nil
-	}
-	for _, file := range files {
-		if _, err := stat(file.Path); err == nil {
-			confirmed, err := p.Confirm("Replace "+file.Path, false)
-			if err != nil {
-				return err
-			}
-			if !confirmed {
-				return errInstallDeclined
-			}
+func confirmFiles(p *Prompter, paths []string, settings string, stat func(string) (os.FileInfo, error)) error {
+	for _, path := range paths {
+		if _, err := stat(path); err != nil {
+			continue
 		}
-	}
-	return nil
-}
-
-func handOffPrivileged(ctx context.Context, p *Prompter, sys System, plan privilegedPlan) error {
-	fmt.Fprintln(p.out, "Supermetry needs sudo to apply this plan:")
-	for _, file := range plan.Files {
-		fmt.Fprintln(p.out, "  write", file.Path)
-	}
-	if plan.InstallBinary {
-		fmt.Fprintf(p.out, "  install /opt/supermetry/versions/%s/supermetry\n", plan.Version)
-		fmt.Fprintln(p.out, "  write", "/etc/systemd/system/supermetry.service")
-	}
-	if plan.InstallUpdater {
-		fmt.Fprintln(p.out, "  install", "/opt/supermetry/updater/supermetry")
-		fmt.Fprintln(p.out, "  write", deploymentDescriptorPath)
-		fmt.Fprintln(p.out, "  write", "/etc/systemd/system/supermetry-updater.socket")
-		fmt.Fprintln(p.out, "  write", "/etc/systemd/system/supermetry-updater.service")
-	}
-	confirmed, err := p.Confirm("Apply this plan with sudo", false)
-	if err != nil {
-		return err
-	}
-	if !confirmed {
-		return errInstallDeclined
-	}
-	payload, err := json.Marshal(plan)
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("supermetry-install-%d.json", os.Getpid()))
-	if err := sys.WriteFile(path, payload, 0o600); err != nil {
-		return err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if _, err := sys.LookPath("sudo"); err != nil {
-		fmt.Fprintf(p.out, "Run: sudo %s install --apply %s\n", executable, path)
-		return errInstallDeclined
-	}
-	defer os.Remove(path)
-	if sys.Runner == nil {
-		return errors.New("sudo handoff needs a command runner")
-	}
-	_, err = sys.Runner.Run(ctx, "sudo", executable, "install", "--apply", path)
-	return err
-}
-
-func applySavedPlan(ctx context.Context, path string, sys System) error {
-	if !sys.IsRoot {
-		return errors.New("--apply requires root")
-	}
-	payload, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var plan privilegedPlan
-	if err := json.Unmarshal(payload, &plan); err != nil {
-		return err
-	}
-	baseFiles, proxyFile := splitProxyFile(plan.Files, plan.Proxy)
-	if plan.InstallUpdater {
-		gid, err := installDockerUpdater(ctx, sys.Runner, sys.WriteFile, plan.Listen)
+		question := "Replace " + path
+		if path == settings {
+			question = "Update " + path + " (keeps your other settings and the secret key)"
+		}
+		confirmed, err := p.Confirm(question, false)
 		if err != nil {
 			return err
 		}
-		baseFiles = replaceUpdaterGroupID(baseFiles, gid)
-	}
-	if err := writePlannedFiles(baseFiles, sys.WriteFile); err != nil {
-		return err
-	}
-	if plan.InstallBinary {
-		if err := installService(ctx, sys.Runner, sys.WriteFile, plan.Version, plan.Listen); err != nil {
-			return err
-		}
-		if err := sys.Ready(ctx, localBaseURL(plan.Listen), 60*time.Second); err != nil {
-			return err
+		if !confirmed {
+			return errInstallDeclined
 		}
 	}
-	if err := applyProxyFile(ctx, plan.Proxy, proxyFile, sys); err != nil {
-		return err
-	}
-	return configureProxy(ctx, plan.Proxy, plan.Domain, true, NewPrompter(strings.NewReader(""), io.Discard), sys.LookPath, sys.Runner)
-}
-
-func splitProxyFile(files []plannedFile, proxy string) ([]plannedFile, *plannedFile) {
-	proxyPath := ""
-	switch proxy {
-	case "nginx":
-		proxyPath = "/etc/nginx/conf.d/supermetry.conf"
-	case "caddy":
-		proxyPath = "/etc/caddy/Caddyfile"
-	}
-	base := make([]plannedFile, 0, len(files))
-	var selected *plannedFile
-	for _, file := range files {
-		if file.Path == proxyPath {
-			copy := file
-			selected = &copy
-			continue
-		}
-		base = append(base, file)
-	}
-	return base, selected
+	return nil
 }
 
 func writePlannedFiles(files []plannedFile, writeFile func(string, []byte, os.FileMode) error) error {
@@ -755,25 +499,19 @@ func writePlannedFiles(files []plannedFile, writeFile func(string, []byte, os.Fi
 	return nil
 }
 
-func replaceUpdaterGroupID(files []plannedFile, gid string) []plannedFile {
-	replaced := make([]plannedFile, len(files))
-	copy(replaced, files)
-	for i := range replaced {
-		replaced[i].Data = bytes.ReplaceAll(replaced[i].Data, []byte(updaterGroupIDMarker), []byte(gid))
-	}
-	return replaced
-}
-
-func applyProxyFile(ctx context.Context, proxy string, file *plannedFile, sys System) error {
+// applyProxyFile writes the proxy configuration. A Caddyfile is shared with other
+// sites, so it is backed up; the name of the copy is returned.
+func applyProxyFile(proxy string, file *plannedFile, sys System) (string, error) {
 	if file == nil {
-		return nil
+		return "", nil
 	}
-	if proxy == "caddy" {
-		if err := backupCaddyIfPresent(ctx, sys); err != nil {
-			return err
+	if proxy == "caddy" && file.Previous != nil {
+		if bytes.Equal(file.Previous, file.Data) {
+			return "", nil
 		}
+		return sys.ReplaceFile(file.Path, file.Previous, file.Data, true)
 	}
-	return sys.WriteFile(file.Path, file.Data, file.Mode)
+	return "", sys.WriteFile(file.Path, file.Data, file.Mode)
 }
 
 func configureProxy(ctx context.Context, proxy, domain string, unattended bool, p *Prompter, lookPath func(string) (string, error), runner Runner) error {
@@ -796,6 +534,7 @@ func configureProxy(ctx context.Context, proxy, domain string, unattended bool, 
 			return nil
 		}
 		if unattended {
+			fmt.Fprintf(p.out, "To enable HTTPS, run: sudo certbot --nginx -d %s\n", domain)
 			return nil
 		}
 		confirmed, err := p.Confirm("Configure HTTPS with certbot", false)
@@ -808,7 +547,7 @@ func configureProxy(ctx context.Context, proxy, domain string, unattended bool, 
 		return nil
 	case "caddy":
 		if output, err := runner.Run(ctx, "caddy", "validate", "--config", "/etc/caddy/Caddyfile"); err != nil {
-			return fmt.Errorf("Caddy configuration validation failed; restore /etc/caddy/Caddyfile.supermetry.bak and rerun: %s: %w", strings.TrimSpace(string(output)), err)
+			return fmt.Errorf("Caddy configuration validation failed; fix /etc/caddy/Caddyfile or restore its backup and rerun: %s: %w", strings.TrimSpace(string(output)), err)
 		}
 		if _, err := runner.Run(ctx, "systemctl", "reload", "caddy"); err != nil {
 			return fmt.Errorf("reload Caddy: %w", err)
@@ -822,6 +561,9 @@ func configureProxy(ctx context.Context, proxy, domain string, unattended bool, 
 func withSystemDefaults(sys System) System {
 	if sys.Runner == nil {
 		sys.Runner = commandRunner{}
+	}
+	if sys.ReplaceFile == nil {
+		sys.ReplaceFile = replaceFile
 	}
 	if sys.WriteFile == nil {
 		sys.WriteFile = writeFile
@@ -840,6 +582,12 @@ func withSystemDefaults(sys System) System {
 	}
 	if sys.ReadFile == nil {
 		sys.ReadFile = os.ReadFile
+	}
+	if sys.Readlink == nil {
+		sys.Readlink = os.Readlink
+	}
+	if sys.ReadDir == nil {
+		sys.ReadDir = os.ReadDir
 	}
 	if sys.Stat == nil {
 		sys.Stat = os.Stat
@@ -869,7 +617,7 @@ func checkInstallPort(listen, markerPath string, sys System) error {
 		return nil
 	}
 	if err := sys.CheckPort(listen); err != nil {
-		_, port, _ := strings.Cut(listen, ":")
+		_, port, _ := net.SplitHostPort(listen)
 		return fmt.Errorf("port %s is already in use; choose another value with --listen: %w", port, err)
 	}
 	return nil
@@ -880,41 +628,4 @@ func postgresMajor(version int) string { return fmt.Sprintf("%d", version/10000)
 func proxyDomain(baseURL string) string {
 	u, _ := url.Parse(baseURL)
 	return u.Hostname()
-}
-
-func printFinish(out io.Writer, baseURL string, adminExists bool) {
-	appURL := strings.TrimRight(baseURL, "/") + "/app"
-	if adminExists {
-		fmt.Fprintf(out, "Open %s and sign in with your existing admin account\n", appURL)
-		return
-	}
-	fmt.Fprintf(out, "Open %s to create your admin account\n", appURL)
-}
-
-func writeFile(path string, data []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".supermetry-install-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
 }

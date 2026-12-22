@@ -6,13 +6,22 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. The dashboard still polls. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off. New metrics report open streams, frames sent and dropped, and tick duration.
+
 ### Changed
 
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
 
 ### Fixed
 
+- Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, only the secret key and the Docker database password were kept.
+- The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
+- Docker installs start again after a reboot. Existing installs get this when you run the installer again.
+- After a new Docker install, the installer points to the one-time setup link instead of an existing account.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
+- On servers without HTTPS, these copy buttons now copy: the ingest key snippet, regenerated recovery codes, the tracking snippet in the project menu, pixel snippets and the GitHub stars webhook secret. Before, nothing or the wrong text was copied, in one place with a "Copied" message.
 
 ## v0.1.37 (2026-12-14)
 

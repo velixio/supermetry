@@ -83,9 +83,11 @@ import (
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/platform/users"
+	"supermetry/internal/privacy"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/profiletombstone"
 	"supermetry/internal/query"
+	"supermetry/internal/realtime"
 	"supermetry/internal/rehydrate"
 	"supermetry/internal/replay"
 	"supermetry/internal/retention"
@@ -687,6 +689,15 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err != nil {
 		return fmt.Errorf("read latest migration version: %w", err)
 	}
+	var realtimeHub *realtime.Hub
+	if cfg.RealtimeStream {
+		realtimeHub = realtime.NewHub(realtime.HubOptions{
+			Source: sessions, Labels: dictionary, Minutes: minutes.NewStore(pool), Now: settings.clock.Now,
+			CountsOnly: cfg.Tracking.Mode != privacy.Identified,
+			MaxStreams: cfg.RealtimeMaxStreams, MaxStreamsPerOwner: cfg.RealtimeStreamsPerUser,
+		})
+		defer realtimeHub.Close()
+	}
 	router := api.NewRouter(api.Deps{
 		UI:     web.Handler(),
 		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine), AppIssues: appissues.New(pool, settings.clock.Now), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now}, Dictionary: dictionary,
@@ -705,7 +716,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 				return r.RemoteAddr
 			},
 		},
-		OpenCounters: counterHandler, OpenCountersEnabled: cfg.OpenCounters,
+		OpenCounters: counterHandler, OpenCountersEnabled: cfg.OpenCounters, RealtimeStream: realtimeHub,
 		Now: settings.clock.Now, Ready: func() bool { return ready.Load() && postgresReady(pool) },
 		RollupBackfillProgress: func(ctx context.Context) (bool, int, int, error) {
 			progress, err := rollupBackfill.Progress(ctx)
@@ -892,6 +903,11 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	ready.Store(false)
 
+	// Open streams never finish on their own, so end them before the graceful
+	// HTTP shutdown waits for active requests.
+	if realtimeHub != nil {
+		realtimeHub.Close()
+	}
 	shutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), httpShutdownTimeout)
 	httpErr := server.Shutdown(shutdownCtx)
 	cancelHTTP()
