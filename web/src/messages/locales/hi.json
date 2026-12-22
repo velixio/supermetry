@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "सारा फ़ीडबैक",
   "appsFeedback.filter.linked": "इश्यू के साथ",
   "appsFeedback.filter.unlinked": "बिना इश्यू",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {# रिपोर्ट} other {# रिपोर्टें}}",
+  "appsFeedback.result.newest": "{filter}: सबसे नई {count} रिपोर्टें",
   "appsFeedback.item.issue": "इश्यू:",
   "appsFeedback.item.noIssue": "कोई इश्यू नहीं जुड़ा",
   "appsFeedback.item.release": "रिलीज़:",

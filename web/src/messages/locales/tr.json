@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "Tüm geri bildirimler",
   "appsFeedback.filter.linked": "Sorunu olanlar",
   "appsFeedback.filter.unlinked": "Sorunu olmayanlar",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {# geri bildirim} other {# geri bildirim}}",
+  "appsFeedback.result.newest": "{filter}: en yeni {count} geri bildirim",
   "appsFeedback.item.issue": "Sorun:",
   "appsFeedback.item.noIssue": "Bağlı sorun yok",
   "appsFeedback.item.release": "Sürüm:",

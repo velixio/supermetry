@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "كل الملاحظات",
   "appsFeedback.filter.linked": "مرتبطة بمشكلة",
   "appsFeedback.filter.unlinked": "غير مرتبطة بمشكلة",
+  "appsFeedback.result.count": "{filter}: {count, plural, zero {# ملاحظة} one {# ملاحظة} two {# ملاحظة} few {# ملاحظات} many {# ملاحظة} other {# ملاحظة}}",
+  "appsFeedback.result.newest": "{filter}: أحدث {count} ملاحظة",
   "appsFeedback.item.issue": "المشكلة:",
   "appsFeedback.item.noIssue": "لا توجد مشكلة مرتبطة",
   "appsFeedback.item.release": "الإصدار:",

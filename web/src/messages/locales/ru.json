@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "Все отзывы",
   "appsFeedback.filter.linked": "С проблемой",
   "appsFeedback.filter.unlinked": "Без проблемы",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {# отзыв} few {# отзыва} many {# отзывов} other {# отзыва}}",
+  "appsFeedback.result.newest": "{filter}: последние {count} отзывов",
   "appsFeedback.item.issue": "Проблема:",
   "appsFeedback.item.noIssue": "Проблема не указана",
   "appsFeedback.item.release": "Релиз:",

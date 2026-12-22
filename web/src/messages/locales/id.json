@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "Semua masukan",
   "appsFeedback.filter.linked": "Dengan masalah",
   "appsFeedback.filter.unlinked": "Tanpa masalah",
+  "appsFeedback.result.count": "{filter}: {count, plural, other {# masukan}}",
+  "appsFeedback.result.newest": "{filter}: {count} masukan terbaru",
   "appsFeedback.item.issue": "Masalah:",
   "appsFeedback.item.noIssue": "Tidak ada masalah terkait",
   "appsFeedback.item.release": "Rilis:",

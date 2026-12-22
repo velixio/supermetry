@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "全部反馈",
   "appsFeedback.filter.linked": "已关联问题",
   "appsFeedback.filter.unlinked": "未关联问题",
+  "appsFeedback.result.count": "{filter}： {count, plural, other {# 条反馈}}",
+  "appsFeedback.result.newest": "{filter}：最新的 {count} 条反馈",
   "appsFeedback.item.issue": "问题：",
   "appsFeedback.item.noIssue": "未关联问题",
   "appsFeedback.item.release": "版本：",

@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "Alles Feedback",
   "appsFeedback.filter.linked": "Mit Problem",
   "appsFeedback.filter.unlinked": "Ohne Problem",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {# Meldung} other {# Meldungen}}",
+  "appsFeedback.result.newest": "{filter}: die neuesten {count} Meldungen",
   "appsFeedback.item.issue": "Problem:",
   "appsFeedback.item.noIssue": "Kein Problem zugeordnet",
   "appsFeedback.item.release": "Release:",

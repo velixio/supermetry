@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "সব মতামত",
   "appsFeedback.filter.linked": "ইস্যুসহ",
   "appsFeedback.filter.unlinked": "ইস্যু ছাড়া",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {#টি মতামত} other {#টি মতামত}}",
+  "appsFeedback.result.newest": "{filter}: সবচেয়ে নতুন {count}টি মতামত",
   "appsFeedback.item.issue": "ইস্যু:",
   "appsFeedback.item.noIssue": "কোনো ইস্যু যুক্ত নেই",
   "appsFeedback.item.release": "রিলিজ:",

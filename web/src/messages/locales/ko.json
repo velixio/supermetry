@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "모든 피드백",
   "appsFeedback.filter.linked": "이슈 있음",
   "appsFeedback.filter.unlinked": "이슈 없음",
+  "appsFeedback.result.count": "{filter}: {count, plural, other {#개}}",
+  "appsFeedback.result.newest": "{filter}: 최신 {count}개",
   "appsFeedback.item.issue": "이슈:",
   "appsFeedback.item.noIssue": "연결된 이슈 없음",
   "appsFeedback.item.release": "릴리스:",

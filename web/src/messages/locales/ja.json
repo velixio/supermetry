@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "すべてのフィードバック",
   "appsFeedback.filter.linked": "課題あり",
   "appsFeedback.filter.unlinked": "課題なし",
+  "appsFeedback.result.count": "{filter}: {count, plural, other {#件}}",
+  "appsFeedback.result.newest": "{filter}: 新しい順に{count}件",
   "appsFeedback.item.issue": "課題:",
   "appsFeedback.item.noIssue": "関連する課題なし",
   "appsFeedback.item.release": "リリース:",

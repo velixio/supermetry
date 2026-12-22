@@ -1462,6 +1462,8 @@
   "appsFeedback.filter.all": "Todos los comentarios",
   "appsFeedback.filter.linked": "Con un problema",
   "appsFeedback.filter.unlinked": "Sin problema",
+  "appsFeedback.result.count": "{filter}: {count, plural, one {# comentario} other {# comentarios}}",
+  "appsFeedback.result.newest": "{filter}: los {count} comentarios más recientes",
   "appsFeedback.item.issue": "Problema:",
   "appsFeedback.item.noIssue": "Sin problema asociado",
   "appsFeedback.item.release": "Versión:",
