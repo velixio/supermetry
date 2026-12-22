@@ -16,14 +16,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
+import { copyText } from '@/lib/clipboard'
+
 import { useDeletePixel, useUpdatePixel, type Pixel } from './api'
 import { formatViews } from './format'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
 import { pixelSnippets } from './snippets'
-
-function copy(text: string) {
-  return navigator.clipboard.writeText(text)
-}
 
 export function PixelList({ siteId, pixels, homepage }: { siteId: number; pixels: Pixel[]; homepage: string }) {
   const t = pagesSitePixels.list
@@ -50,11 +48,11 @@ export function PixelList({ siteId, pixels, homepage }: { siteId: number; pixels
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button variant="outline" size="sm" aria-label={t.copyMenuLabel}>{t.copy} <ChevronDownIcon /></Button></DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => void copy(snippets.linkedMarkdown)}>{t.copyLinkedMarkdown}</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.statsMarkdown)}>{t.copyStatsBadge}</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.markdown)}>{t.copyMarkdown}</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.invisibleMarkdown)}>{t.copyInvisible}</DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void copy(snippets.html)}>{t.copyHtml}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copyText(snippets.linkedMarkdown)}>{t.copyLinkedMarkdown}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copyText(snippets.statsMarkdown)}>{t.copyStatsBadge}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copyText(snippets.markdown)}>{t.copyMarkdown}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copyText(snippets.invisibleMarkdown)}>{t.copyInvisible}</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => void copyText(snippets.html)}>{t.copyHtml}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                       <AlertDialog>
