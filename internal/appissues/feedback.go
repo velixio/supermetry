@@ -2,11 +2,13 @@ package appissues
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -49,6 +51,12 @@ type FeedbackWriter struct {
 	ch     chan FeedbackItem
 	mu     sync.RWMutex
 	closed bool
+	// waiting holds the reports whose event is not stored yet. Only Run (or the
+	// caller of Write, when Run is not used) touches it.
+	waiting       []waitingFeedback
+	dropped       int // given up for lack of room since droppedLogged
+	droppedLogged time.Time
+	tick          <-chan time.Time // tests only; nil: every feedbackFlushEvery
 }
 
 // NewFeedbackWriter returns a writer with a bounded queue (1000 when size <= 0).
@@ -76,8 +84,15 @@ func (w *FeedbackWriter) Add(it FeedbackItem) bool {
 
 // Run flushes until ctx ends, then drains and flushes what is left.
 func (w *FeedbackWriter) Run(ctx context.Context) error {
-	ticker := time.NewTicker(feedbackFlushEvery)
-	defer ticker.Stop()
+	tick := w.tick
+	if tick == nil {
+		ticker := time.NewTicker(feedbackFlushEvery)
+		defer ticker.Stop()
+		tick = ticker.C
+	}
+	if err := w.loadWaiting(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("app feedback: load unlinked reports", "error", err)
+	}
 	batch := make([]FeedbackItem, 0, feedbackBatch)
 	flush := func(c context.Context) {
 		if len(batch) == 0 {
@@ -95,8 +110,12 @@ func (w *FeedbackWriter) Run(ctx context.Context) error {
 			if len(batch) >= feedbackBatch {
 				flush(ctx)
 			}
-		case <-ticker.C:
+		case now := <-tick:
 			flush(ctx)
+			if err := w.linkWaiting(ctx, now); err != nil && ctx.Err() == nil {
+				slog.Error("app feedback: link reports", "error", err)
+			}
+			w.logDropped(now)
 		case <-ctx.Done():
 			w.mu.Lock()
 			w.closed = true
@@ -119,14 +138,15 @@ func (w *FeedbackWriter) Run(ctx context.Context) error {
 }
 
 // Write stores reports of sites that still exist. A report is linked to the
-// issue of its event when that event is known; otherwise it stays unlinked
-// and is linked on a later write once the event has arrived.
+// issue of its event when that event is known; otherwise Run links it once the
+// event is stored.
 func (w *FeedbackWriter) Write(ctx context.Context, items []FeedbackItem) error {
 	tx, err := w.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin feedback write: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	var waiting []waitingFeedback
 	for _, it := range items {
 		var eventID any
 		if it.EventID != "" {
@@ -136,22 +156,29 @@ func (w *FeedbackWriter) Write(ctx context.Context, items []FeedbackItem) error 
 		if it.URL != "" {
 			url = it.URL
 		}
-		if _, err := tx.Exec(ctx, `
+		wf := waitingFeedback{site: it.SiteID, at: it.At, next: it.At}
+		var linked bool
+		err := tx.QueryRow(ctx, `
 insert into app_feedback (site_id, issue_id, event_id, at, name, email_hash, message, url)
 select s.id, (select e.issue_id from app_events e where e.site_id = s.id and e.ts >= $3::timestamptz - interval '48 hours' and e.event_id = $2 limit 1),
        $2, $3, null, $4, $5, $6
-from sites s where s.id = $1 and s.deleted_at is null`, it.SiteID, eventID, it.At, it.EmailHash, it.Message, url); err != nil {
+from sites s where s.id = $1 and s.deleted_at is null
+returning id, issue_id is not null`, it.SiteID, eventID, it.At, it.EmailHash, it.Message, url).Scan(&wf.id, &linked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // the site is gone
+		}
+		if err != nil {
 			return fmt.Errorf("insert feedback: %w", err)
 		}
+		if !linked && it.EventID != "" {
+			waiting = append(waiting, wf)
+		}
 	}
-	// Late events: link recent reports whose event was stored after them.
-	if _, err := tx.Exec(ctx, `
-update app_feedback f set issue_id = e.issue_id from app_events e
-where f.issue_id is null and f.event_id is not null and f.at > now() - interval '15 minutes'
-  and e.site_id = f.site_id and e.ts between f.at - interval '1 hour' and f.at + interval '5 minutes' and e.event_id = f.event_id`); err != nil {
-		return fmt.Errorf("link feedback: %w", err)
+	if err := tx.Commit(ctx); err != nil {
+		return err
 	}
-	return tx.Commit(ctx)
+	w.wait(waiting)
+	return nil
 }
 
 // Feedback lists a project's reports, newest first. issueID 0 lists all of the

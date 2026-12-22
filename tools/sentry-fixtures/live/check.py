@@ -236,6 +236,9 @@ def main(argv):
                 if f["url"] != "/checkout":
                     print(f"FAIL: url {f['url']!r}, expected the path only")
                     return 1
+                if not f["issue_id"] and time.time() < deadline:
+                    time.sleep(1)  # the event may be stored after the report
+                    continue
                 if not f["issue_id"]:
                     print("FAIL: feedback is not linked to the issue of its event")
                     return 1
