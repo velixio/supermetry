@@ -62,6 +62,7 @@ For unattended use, pass `--yes` and every required value. Available flags are:
 - `--proxy nginx|caddy|none`
 - `--image download|build`
 - `--dir`
+- `--replace-compose`, which replaces a `docker-compose.yml` you edited (not in 0.1.37; see [Upgrade](#upgrade))
 - `--dry-run`, which prints the plan and changes nothing; it needs the same values as `--yes`
 - `--yes`
 
@@ -357,6 +358,10 @@ docker compose up -d supermetry
    ```sh
    curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh
    ```
+
+   Choose the install mode you use now; Enter selects `binary`, also on a Docker
+   install. If the installer offers settings from an `.env` file in the current folder,
+   answer `n`: they would replace your database address. Answer `y` to update the files.
 
    Docker in your own directory: use the install command with the same `--dir` and
    `--listen`, and the `SUPERMETRY_BASE_URL` that is in `.env` now. Use `sh` without
