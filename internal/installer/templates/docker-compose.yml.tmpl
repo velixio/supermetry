@@ -2,7 +2,8 @@ services:
   supermetry:
 {{if eq .Image "build"}}    build: ./src
 {{else}}    image: ghcr.io/velixio/supermetry:{{.Version}}
-{{end}}    env_file: .env
+{{end}}    restart: unless-stopped
+    env_file: .env
     environment:
       SUPERMETRY_DATABASE_HOST: postgres
       SUPERMETRY_DATABASE_USER: supermetry
@@ -23,6 +24,7 @@ services:
         condition: service_healthy
   postgres:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: supermetry
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

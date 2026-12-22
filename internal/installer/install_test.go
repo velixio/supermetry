@@ -28,6 +28,15 @@ func (r *fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte
 	return r.outputs[call], r.errors[call]
 }
 
+// noReplace is the ReplaceFile of a test without installed files. A test that
+// fakes WriteFile must fake this too, or it would write to the real path.
+func noReplace(path string, _, _ []byte, _ bool) (string, error) {
+	return "", errors.New("unexpected replacement of " + path)
+}
+
+// allCommands is a LookPath for a host that has every command.
+func allCommands(file string) (string, error) { return "/usr/bin/" + file, nil }
+
 func TestRunDryRunBinaryReportsPlanWithoutSideEffects(t *testing.T) {
 
 	var output bytes.Buffer
@@ -35,9 +44,10 @@ func TestRunDryRunBinaryReportsPlanWithoutSideEffects(t *testing.T) {
 	writes := 0
 	checks := 0
 	sys := System{
-		Runner:    runner,
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		GOOS:      "linux", IsRoot: true,
+		Runner:      runner,
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		GOOS:        "linux", IsRoot: true,
 		Check:    func(context.Context, string) (int, error) { checks++; return 180000, nil },
 		LookPath: func(file string) (string, error) { return "/usr/bin/" + file, nil },
 	}
@@ -88,7 +98,7 @@ func TestRunDryRunDockerReportsImageSources(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var output bytes.Buffer
 			runner := &fakeRunner{}
-			sys := System{Runner: runner, WriteFile: func(string, []byte, os.FileMode) error { t.Fatal("dry run wrote a file"); return nil }, GOOS: "linux", IsRoot: true}
+			sys := System{Runner: runner, ReplaceFile: noReplace, WriteFile: func(string, []byte, os.FileMode) error { t.Fatal("dry run wrote a file"); return nil }, GOOS: "linux", IsRoot: true}
 			opts := Options{Mode: "docker", BaseURL: "https://analytics.supermetry.com", Listen: "127.0.0.1:8787", Proxy: "none", Image: tt.image, Dir: "/srv/supermetry", Version: "v1.2.3", DryRun: true}
 			if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys); err != nil {
 				t.Fatal(err)
@@ -107,6 +117,9 @@ func TestRunDryRunDockerReportsImageSources(t *testing.T) {
 
 func TestRunExistingAdminPrintsSignInGuidance(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", []byte("SUPERMETRY_SECRET_KEY=keep-me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var output bytes.Buffer
 	sys := System{
 		GOOS:        "darwin",
@@ -134,6 +147,7 @@ func TestRunRejectsUnsupportedPostgresAndWarnsBelowBaseline(t *testing.T) {
 		{name: "below tested baseline", version: 170000, wantOut: "PostgreSQL 18 is the tested baseline"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir()) // the settings file is ./.env
 			var output bytes.Buffer
 			sys := System{GOOS: "darwin", Check: func(context.Context, string) (int, error) { return tt.version, nil }}
 			err := Run(context.Background(), base, NewPrompter(strings.NewReader(""), &output), sys)
@@ -154,8 +168,24 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 		wantPrepare int
 		want        []string
 	}{
-		{name: "download", image: "download", want: []string{"docker compose --project-directory /srv/supermetry pull", "docker compose --project-directory /srv/supermetry up -d"}},
+		{name: "download", image: "download", want: []string{
+			"docker compose version",
+			volumeUsers,
+			volumeUsers,
+			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
+			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
+			"docker pull ghcr.io/velixio/supermetry:v1.2.3",
+			volumeUsers,
+			"docker compose --project-directory /srv/supermetry pull",
+			"docker compose --project-directory /srv/supermetry up -d",
+		}},
 		{name: "build", image: "build", wantPrepare: 1, want: []string{
+			"docker compose version",
+			volumeUsers,
+			volumeUsers,
+			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
+			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
+			volumeUsers,
 			"docker compose --project-directory /srv/supermetry build",
 			"docker compose --project-directory /srv/supermetry up -d",
 		}},
@@ -164,7 +194,9 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 			runner := &fakeRunner{}
 			prepared := 0
 			sys := System{
-				Runner: runner, GOOS: "darwin",
+				LookPath: allCommands,
+				Runner:   runner, GOOS: "darwin",
+				ReplaceFile:   noReplace,
 				WriteFile:     func(string, []byte, os.FileMode) error { return nil },
 				Ready:         func(context.Context, string, time.Duration) error { return nil },
 				PrepareSource: func(context.Context, Options) error { prepared++; return nil },
@@ -189,7 +221,9 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 		"getent group supermetry-updater": []byte("supermetry-updater:x:987:\n"),
 	}}
 	sys := System{
-		Runner: runner, GOOS: "linux", IsRoot: true,
+		LookPath: allCommands,
+		Runner:   runner, GOOS: "linux", IsRoot: true,
+		ReplaceFile: noReplace,
 		WriteFile: func(path string, data []byte, _ os.FileMode) error {
 			writes[path] = append([]byte(nil), data...)
 			return nil
@@ -207,7 +241,7 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 			t.Errorf("Compose output missing %q:\n%s", want, compose)
 		}
 	}
-	if strings.Contains(compose, updaterGroupIDMarker) || strings.Contains(compose, "/var/run/docker.sock") {
+	if strings.Contains(compose, `- ""`) || strings.Contains(compose, "/var/run/docker.sock") {
 		t.Fatalf("Compose contains an unresolved or unsafe mount:\n%s", compose)
 	}
 	descriptor := string(writes[deploymentDescriptorPath])
@@ -229,7 +263,9 @@ func TestRunLocalBuildDockerDoesNotInstallUpdater(t *testing.T) {
 	var writes = make(map[string][]byte)
 	runner := &fakeRunner{}
 	sys := System{
-		Runner: runner, GOOS: "linux", IsRoot: true,
+		LookPath: allCommands,
+		Runner:   runner, GOOS: "linux", IsRoot: true,
+		ReplaceFile: noReplace,
 		WriteFile: func(path string, data []byte, _ os.FileMode) error {
 			writes[path] = append([]byte(nil), data...)
 			return nil
@@ -253,7 +289,9 @@ func TestRunLocalBuildDockerDoesNotInstallUpdater(t *testing.T) {
 func TestRunDockerExistingAdminPrintsSignInGuidance(t *testing.T) {
 	var output bytes.Buffer
 	sys := System{
-		Runner: &fakeRunner{}, GOOS: "darwin",
+		LookPath: allCommands,
+		Runner:   &fakeRunner{}, GOOS: "darwin",
+		ReplaceFile:   noReplace,
 		WriteFile:     func(string, []byte, os.FileMode) error { return nil },
 		Ready:         func(context.Context, string, time.Duration) error { return nil },
 		SetupRequired: func(context.Context, string) (bool, error) { return false, nil },
@@ -272,6 +310,7 @@ func TestRunDockerWaitsForReadinessBeforeProxyChange(t *testing.T) {
 	runner := &fakeRunner{onRun: func(call string) { events = append(events, "run "+call) }}
 	sys := System{
 		Runner: runner, GOOS: "linux", IsRoot: true,
+		ReplaceFile:   noReplace,
 		WriteFile:     func(path string, _ []byte, _ os.FileMode) error { events = append(events, "write "+path); return nil },
 		Ready:         func(context.Context, string, time.Duration) error { events = append(events, "ready"); return nil },
 		SetupRequired: func(context.Context, string) (bool, error) { return true, nil },
@@ -345,10 +384,12 @@ func TestPlannedProxyPreservesCaddyfileOnReadError(t *testing.T) {
 func TestRunDockerReportsPortInUseBeforeWriting(t *testing.T) {
 	writes := 0
 	sys := System{
-		GOOS: "darwin", Runner: &fakeRunner{},
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		CheckPort: func(string) error { return errors.New("bind: address already in use") },
-		Stat:      func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
+		LookPath: allCommands,
+		GOOS:     "darwin", Runner: &fakeRunner{},
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		CheckPort:   func(string) error { return errors.New("bind: address already in use") },
+		Stat:        func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
 	}
 	opts := Options{Mode: "docker", BaseURL: "https://analytics.supermetry.com", Listen: "127.0.0.1:8787", Proxy: "none", Image: "download", Dir: "/srv/supermetry", Yes: true}
 	err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys)
@@ -363,11 +404,12 @@ func TestRunDockerReportsPortInUseBeforeWriting(t *testing.T) {
 func TestRunReportsPortInUseBeforeWriting(t *testing.T) {
 	writes := 0
 	sys := System{
-		GOOS:      "darwin",
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		Check:     func(context.Context, string) (int, error) { return 180000, nil },
-		CheckPort: func(string) error { return errors.New("bind: address already in use") },
-		Stat:      func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
+		GOOS:        "darwin",
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		Check:       func(context.Context, string) (int, error) { return 180000, nil },
+		CheckPort:   func(string) error { return errors.New("bind: address already in use") },
+		Stat:        func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
 	}
 	opts := Options{Mode: "binary", BaseURL: "https://analytics.supermetry.com", DB: DBConfig{URL: "postgres://example/db"}, Listen: "127.0.0.1:8787", Proxy: "none", Yes: true}
 	err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys)
@@ -383,8 +425,9 @@ func TestRunReportsMissingSystemdBeforeWriting(t *testing.T) {
 	writes := 0
 	sys := System{
 		GOOS: "linux", IsRoot: true,
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		Check:     func(context.Context, string) (int, error) { return 180000, nil },
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		Check:       func(context.Context, string) (int, error) { return 180000, nil },
 		LookPath: func(file string) (string, error) {
 			if file == "systemctl" {
 				return "", errors.New("missing")
@@ -425,7 +468,8 @@ func TestRunRetriesDBWithDefaults(t *testing.T) {
 	var writes int
 	var checked []string
 	sys := System{
-		Runner: &fakeRunner{},
+		Runner:      &fakeRunner{},
+		ReplaceFile: noReplace,
 		WriteFile: func(_ string, _ []byte, _ os.FileMode) error {
 			writes++
 			return nil
@@ -495,10 +539,12 @@ func TestRunYesFailedDBExits(t *testing.T) {
 	writes := 0
 	wantErr := &CheckError{Reason: "database check failed", Field: "password"}
 	sys := System{
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		GOOS:      "linux",
-		IsRoot:    true,
-		Check:     func(context.Context, string) (int, error) { return 0, wantErr },
+		LookPath:    allCommands,
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		GOOS:        "linux",
+		IsRoot:      true,
+		Check:       func(context.Context, string) (int, error) { return 0, wantErr },
 	}
 	opts := Options{Mode: "binary", BaseURL: "https://analytics.supermetry.com", DB: DBConfig{URL: "postgres://example/db"}, Listen: "127.0.0.1:8787", Proxy: "none", Yes: true}
 	err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys)
@@ -516,12 +562,13 @@ func TestRunNoWritesBeforeConfirm(t *testing.T) {
 	writes := 0
 	runner := &fakeRunner{}
 	sys := System{
-		Runner:    runner,
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		GOOS:      "linux",
-		IsRoot:    false,
-		LookPath:  func(string) (string, error) { return "/usr/bin/sudo", nil },
-		Check:     func(context.Context, string) (int, error) { return 180000, nil },
+		Runner:      runner,
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		GOOS:        "linux",
+		IsRoot:      false,
+		LookPath:    func(string) (string, error) { return "/usr/bin/sudo", nil },
+		Check:       func(context.Context, string) (int, error) { return 180000, nil },
 	}
 	opts := Options{Mode: "binary", BaseURL: "https://analytics.supermetry.com", DB: DBConfig{URL: "postgres://example/db"}, Listen: "127.0.0.1:8787", Proxy: "none"}
 	err := Run(context.Background(), opts, NewPrompter(strings.NewReader("n\n"), &output), sys)
@@ -545,9 +592,10 @@ func TestRunExistingEnvDeclinedStopsInstallation(t *testing.T) {
 	var output bytes.Buffer
 	writes := 0
 	sys := System{
-		WriteFile: func(string, []byte, os.FileMode) error { writes++; return nil },
-		GOOS:      "darwin",
-		Check:     func(context.Context, string) (int, error) { return 180000, nil },
+		ReplaceFile: noReplace,
+		WriteFile:   func(string, []byte, os.FileMode) error { writes++; return nil },
+		GOOS:        "darwin",
+		Check:       func(context.Context, string) (int, error) { return 180000, nil },
 	}
 	opts := Options{Mode: "binary", BaseURL: "https://analytics.supermetry.com", DB: DBConfig{URL: "postgres://example/db"}, Listen: "127.0.0.1:8787", Proxy: "none"}
 	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader("n\n"), &output), sys); err != nil {

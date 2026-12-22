@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 )
 
 // Prompter asks line-oriented installer questions.
@@ -22,11 +25,17 @@ func NewPrompter(in io.Reader, out io.Writer) *Prompter {
 
 // Ask prompts until validate accepts the answer. An empty answer keeps def.
 func (p *Prompter) Ask(label, def string, validate func(string) error) (string, error) {
+	return p.askShowing(label, def, def, validate)
+}
+
+// askShowing is Ask with a different text in place of the default, for defaults
+// that contain a password.
+func (p *Prompter) askShowing(label, def, shown string, validate func(string) error) (string, error) {
 	for {
 		if def == "" {
 			fmt.Fprintf(p.out, "%s: ", label)
 		} else {
-			fmt.Fprintf(p.out, "%s [%s]: ", label, def)
+			fmt.Fprintf(p.out, "%s [%s]: ", label, shown)
 		}
 		answer, err := p.readLine()
 		if err != nil {
@@ -45,15 +54,15 @@ func (p *Prompter) Ask(label, def string, validate func(string) error) (string, 
 	}
 }
 
-// AskSecret asks for a secret without printing its current value. The project
-// does not currently depend on x/term, so input uses the same plain reader.
+// AskSecret asks for a secret without printing its current value. On a
+// terminal, the typed text is not shown either.
 func (p *Prompter) AskSecret(label, def string) (string, error) {
 	marker := ""
 	if def != "" {
 		marker = " [keep]"
 	}
 	fmt.Fprintf(p.out, "%s%s: ", label, marker)
-	answer, err := p.readLine()
+	answer, err := p.readHiddenLine()
 	if err != nil {
 		return "", err
 	}
@@ -100,6 +109,39 @@ func (p *Prompter) Confirm(label string, def bool) (bool, error) {
 			fmt.Fprintln(p.out, "answer yes or no")
 		}
 	}
+}
+
+// readHiddenLine reads a line with terminal echo off. Input that is not a
+// terminal is read as usual.
+func (p *Prompter) readHiddenLine() (string, error) {
+	file, ok := p.in.(*os.File)
+	if !ok {
+		return p.readLine()
+	}
+	restore, err := disableEcho(file)
+	if err != nil {
+		return p.readLine()
+	}
+	// Ctrl+C must not leave the shell without echo.
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-interrupted:
+			restore()
+			fmt.Fprintln(p.out)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+	defer func() {
+		signal.Stop(interrupted)
+		close(done)
+		restore()
+		fmt.Fprintln(p.out)
+	}()
+	return p.readLine()
 }
 
 func (p *Prompter) readLine() (string, error) {
