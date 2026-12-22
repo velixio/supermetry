@@ -162,10 +162,15 @@ func (m *Memory) RecordActivity(activity Activity) {
 			bucket.events[activity.NameID]++
 		}
 	}
+	placedAt := activity.Timestamp
+	if received := activity.ReceivedAt; !received.IsZero() && received.Before(placedAt) {
+		placedAt = received
+	}
 	site.feed[site.next] = RecentActivity{
 		Kind: activity.Kind, PathID: activity.PathID, NameID: activity.NameID,
 		CountryCode: activity.Country, CityID: activity.CityID, Device: activity.Device,
 		BrowserID: activity.BrowserID, SourceID: activity.SourceID, Timestamp: activity.Timestamp,
+		placedAt: placedAt,
 	}
 	site.next = (site.next + 1) % activityFeedLimit
 	if site.length < activityFeedLimit {

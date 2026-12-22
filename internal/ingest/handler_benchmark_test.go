@@ -23,14 +23,14 @@ func BenchmarkRecordAcceptedActivity(b *testing.B) {
 		store := benchmarkStore{}
 		b.ReportAllocs()
 		for b.Loop() {
-			recordAcceptedActivity(store, hit, 5)
+			recordAcceptedActivity(store, hit, 5, hit.TS)
 		}
 	})
 	b.Run("with_recorder", func(b *testing.B) {
 		store := session.NewMemory(16, nil)
 		b.ReportAllocs()
 		for b.Loop() {
-			recordAcceptedActivity(store, hit, 5)
+			recordAcceptedActivity(store, hit, 5, hit.TS)
 		}
 	})
 	b.Run("with_open_stream", func(b *testing.B) {
@@ -52,7 +52,7 @@ func BenchmarkRecordAcceptedActivity(b *testing.B) {
 		live.TS = time.Now()
 		b.ReportAllocs()
 		for b.Loop() {
-			recordAcceptedActivity(store, live, 5)
+			recordAcceptedActivity(store, live, 5, live.TS)
 		}
 	})
 }

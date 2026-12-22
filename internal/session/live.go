@@ -24,11 +24,11 @@ type LiveSnapshot struct {
 	Pages             []ActiveValue
 	Countries         []ActiveCountry
 	VisitorsPerMinute []MinuteVisitors
-	// Recent and New are ordered newest first and leave out activity older than
-	// 30 minutes. Unlike the realtime API they include activity stamped after
-	// now, which a fast visitor clock or a hit during the read produces. It is
-	// reported once, when it arrives, and takes its place by arrival, although
-	// the numbers count it only once its time has come.
+	// Recent is the feed of the last 30 minutes, New the part of it recorded
+	// since After; both newest first. A visitor's clock can be fast, so an entry
+	// can be stamped later than now. The realtime API hides it until then. Here
+	// it is listed at once, placed by the time the server received it, while the
+	// numbers above count it only from its own time on.
 	Recent []RecentActivity
 	New    []RecentActivity
 	// Missed counts the activity recorded since After that New lacks: too old,
@@ -149,8 +149,8 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 	result.Recent = site.recentLocked(site.length, windowStart, anyTime)
 	result.New = site.recentLocked(added, windowStart, anyTime)
 	site.mu.Unlock()
-	result.Recent = newestLiveActivity(result.Recent, now)
-	result.New = newestLiveActivity(result.New, now)
+	result.Recent = newestLiveActivity(result.Recent)
+	result.New = newestLiveActivity(result.New)
 	result.Missed += added - len(result.New)
 
 	windowNS, liveNS, nowNS := windowStart.UnixNano(), now.Add(-liveWindow).UnixNano(), now.UnixNano()
@@ -192,35 +192,9 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 	return result
 }
 
-// newestLiveActivity orders entries like newestActivity. Activity stamped after
-// now sorts by its neighbours in arrival order instead of by its own time, so a
-// fast clock cannot hold the top of the feed. entries come newest arrival first.
-func newestLiveActivity(entries []RecentActivity, now time.Time) []RecentActivity {
-	type placed struct {
-		entry RecentActivity
-		at    time.Time
-	}
-	feed := make([]placed, len(entries))
-	later := now
-	for i, entry := range entries {
-		if !entry.Timestamp.After(now) {
-			later = entry.Timestamp
-		}
-		feed[i] = placed{entry, later}
-	}
-	// A neighbour can itself be a late report, so take the newer of the two.
-	var earlier time.Time
-	for i := len(feed) - 1; i >= 0; i-- {
-		if !feed[i].entry.Timestamp.After(now) {
-			earlier = feed[i].entry.Timestamp
-		} else if earlier.After(feed[i].at) {
-			feed[i].at = earlier
-		}
-	}
-	slices.SortStableFunc(feed, func(a, b placed) int { return b.at.Compare(a.at) })
-	entries = entries[:min(len(entries), recentActivityLimit)]
-	for i := range entries {
-		entries[i] = feed[i].entry
-	}
-	return entries
+// newestLiveActivity orders entries like newestActivity, but by the earlier of
+// receipt and timestamp, so a fast clock cannot hold the top of the feed.
+func newestLiveActivity(entries []RecentActivity) []RecentActivity {
+	slices.SortStableFunc(entries, func(a, b RecentActivity) int { return b.placedAt.Compare(a.placedAt) })
+	return entries[:min(len(entries), recentActivityLimit)]
 }

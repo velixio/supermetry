@@ -3,6 +3,7 @@ package session
 import (
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -140,35 +141,39 @@ func TestLiveSnapshotCountsEverythingWhenAnIdleSiteWakes(t *testing.T) {
 }
 
 func TestLiveSnapshotFastClocksDoNotHoldTheFeed(t *testing.T) {
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	memory := NewMemory(2, nil)
-	record := func(at time.Time, path int32) {
-		memory.RecordActivity(Activity{SiteID: 1, Timestamp: at, VisitorID: 1, PathID: path})
+	record := func(received time.Time, ahead time.Duration, path int32) {
+		memory.RecordActivity(Activity{SiteID: 1, Timestamp: received.Add(ahead), ReceivedAt: received, VisitorID: 1, PathID: path})
 	}
-	paths := func() (got []int32) {
+	paths := func(now time.Time) (got []int32) {
 		for _, entry := range memory.LiveSnapshots([]LiveQuery{{SiteID: 1}}, testLiveWindow, now)[0].Recent {
 			got = append(got, entry.PathID)
 		}
 		return got
 	}
+	// 50 visitors 5 min ahead, one 2 min ahead, then 40 with a correct clock.
 	for range recentActivityLimit {
-		record(now.Add(5*time.Minute), 9)
+		record(start, 5*time.Minute, 9)
 	}
-	for path := range int32(3) {
-		now = now.Add(time.Second)
-		record(now, path+1)
+	record(start.Add(time.Second), 2*time.Minute, 8)
+	want := []int32{8, 9, 9, 9, 9, 9, 9, 9, 9, 9}
+	for i := range 40 {
+		record(start.Add(time.Duration(2+i)*time.Second), 0, 1)
+		want = append([]int32{1}, want...)
 	}
-	if got := paths(); len(got) != recentActivityLimit || !reflect.DeepEqual(got[:4], []int32{3, 2, 1, 9}) {
-		t.Errorf("feed starts with %v (%d entries), want 3 2 1 9", got[:4], len(got))
+	// Before, between and after the times the fast clocks claimed.
+	for _, after := range []time.Duration{42, 100, 125, 200, 301} {
+		if got := paths(start.Add(after * time.Second)); !slices.Equal(got, want) {
+			t.Errorf("+%d s: feed=%v, want the 40 later visitors first", after, got)
+		}
 	}
 	// A fast clock right now is on top, also when a late report follows it.
-	record(now.Add(time.Minute), 4)
-	if got := paths(); got[0] != 4 {
+	now := start.Add(time.Minute)
+	record(now, time.Minute, 4)
+	record(now, -10*time.Minute, 5)
+	if got := paths(now); got[0] != 4 || got[1] != 1 {
 		t.Errorf("feed starts with %v, want the latest arrival 4", got[:3])
-	}
-	record(now.Add(-10*time.Minute), 5)
-	if got := paths(); got[0] != 4 || got[1] != 3 {
-		t.Errorf("feed starts with %v, want 4 3", got[:3])
 	}
 }
 
