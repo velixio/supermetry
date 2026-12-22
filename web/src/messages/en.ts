@@ -31,7 +31,7 @@ export const en = {
     verifying: 'Verifying…',
     signInHeading: 'Sign in to Supermetry',
     signInDescription: 'Open your dashboard.',
-    totpDescription: 'Six-digit code from your authenticator app.',
+    totpDescription: 'Six-digit code from your authenticator app, or one of your recovery codes.',
     genericError: 'Sign in failed. Check your details.',
     invalidCredentials: 'Email, password, or authentication code is incorrect.',
     invalidToken: 'This link is invalid, expired or already used. Request a new one.',

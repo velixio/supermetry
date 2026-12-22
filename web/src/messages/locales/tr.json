@@ -26,7 +26,7 @@
   "main.auth.verifying": "Doğrulanıyor…",
   "main.auth.signInHeading": "Supermetry'de oturum açın",
   "main.auth.signInDescription": "Panelinizi açın.",
-  "main.auth.totpDescription": "Kimlik doğrulayıcı uygulamanızdaki altı haneli kod.",
+  "main.auth.totpDescription": "Kimlik doğrulayıcı uygulamanızdaki altı haneli kod veya kurtarma kodlarınızdan biri.",
   "main.auth.genericError": "Giriş başarısız. Bilgilerinizi kontrol edin.",
   "main.auth.invalidCredentials": "E-posta, parola veya doğrulama kodu hatalı.",
   "main.auth.invalidToken": "Bu bağlantı geçersiz, süresi dolmuş veya daha önce kullanılmış. Yeni bir bağlantı isteyin.",

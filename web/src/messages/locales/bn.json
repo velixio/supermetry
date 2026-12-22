@@ -26,7 +26,7 @@
   "main.auth.verifying": "যাচাই করা হচ্ছে…",
   "main.auth.signInHeading": "Supermetry-তে সাইন ইন করুন",
   "main.auth.signInDescription": "আপনার ড্যাশবোর্ড খুলুন।",
-  "main.auth.totpDescription": "আপনার অথেন্টিকেটর অ্যাপের ছয় অঙ্কের কোড।",
+  "main.auth.totpDescription": "আপনার অথেন্টিকেটর অ্যাপের ছয় অঙ্কের কোড, অথবা আপনার একটি রিকভারি কোড।",
   "main.auth.genericError": "সাইন ইন ব্যর্থ। তথ্য যাচাই করুন।",
   "main.auth.invalidCredentials": "ইমেইল, পাসওয়ার্ড বা প্রমাণীকরণ কোড ভুল।",
   "main.auth.invalidToken": "এই লিংক অবৈধ, মেয়াদোত্তীর্ণ বা ব্যবহৃত। নতুন লিংক চান।",

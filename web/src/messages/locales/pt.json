@@ -26,7 +26,7 @@
   "main.auth.verifying": "Verificando…",
   "main.auth.signInHeading": "Entrar na Supermetry",
   "main.auth.signInDescription": "Abra o seu painel.",
-  "main.auth.totpDescription": "Código de seis dígitos do seu aplicativo autenticador.",
+  "main.auth.totpDescription": "Código de seis dígitos do seu aplicativo autenticador ou um dos seus códigos de recuperação.",
   "main.auth.genericError": "Falha ao entrar. Confira seus dados.",
   "main.auth.invalidCredentials": "O e-mail, a senha ou o código de autenticação está incorreto.",
   "main.auth.invalidToken": "Este link é inválido, expirou ou já foi usado. Solicite um novo.",

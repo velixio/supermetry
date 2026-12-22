@@ -26,7 +26,7 @@
   "main.auth.verifying": "Проверка…",
   "main.auth.signInHeading": "Вход в Supermetry",
   "main.auth.signInDescription": "Откройте свой дашборд.",
-  "main.auth.totpDescription": "Шестизначный код из приложения-аутентификатора.",
+  "main.auth.totpDescription": "Шестизначный код из приложения-аутентификатора или один из кодов восстановления.",
   "main.auth.genericError": "Не удалось войти. Проверьте введённые данные.",
   "main.auth.invalidCredentials": "Неверная почта, пароль или код аутентификации.",
   "main.auth.invalidToken": "Эта ссылка недействительна, устарела или уже использована. Запросите новую.",

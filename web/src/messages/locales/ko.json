@@ -26,7 +26,7 @@
   "main.auth.verifying": "확인하는 중…",
   "main.auth.signInHeading": "Supermetry에 로그인",
   "main.auth.signInDescription": "대시보드를 여세요.",
-  "main.auth.totpDescription": "인증 앱의 6자리 코드입니다.",
+  "main.auth.totpDescription": "인증 앱의 6자리 코드 또는 복구 코드 중 하나입니다.",
   "main.auth.genericError": "로그인에 실패했습니다. 입력한 정보를 확인하세요.",
   "main.auth.invalidCredentials": "이메일, 비밀번호 또는 인증 코드가 올바르지 않습니다.",
   "main.auth.invalidToken": "이 링크는 유효하지 않거나 만료되었거나 이미 사용되었습니다. 새 링크를 요청하세요.",

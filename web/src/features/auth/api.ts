@@ -5,7 +5,8 @@ import { dataErrors } from '@/messages/dataErrors'
 export type LoginCredentials = {
   email: string
   password: string
-  totp?: string
+  /** Six-digit code of the authenticator app, or a recovery code. */
+  totp_code?: string
 }
 
 export type LoginResult = { ok: boolean; problem?: ApiProblem; type?: string; signedIn?: boolean }

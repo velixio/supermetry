@@ -26,7 +26,7 @@
   "main.auth.verifying": "جارٍ التحقق…",
   "main.auth.signInHeading": "تسجيل الدخول إلى Supermetry",
   "main.auth.signInDescription": "افتح لوحة المعلومات.",
-  "main.auth.totpDescription": "الرمز المكوّن من ستة أرقام من تطبيق المصادقة.",
+  "main.auth.totpDescription": "الرمز المكوّن من ستة أرقام من تطبيق المصادقة، أو أحد رموز الاسترداد.",
   "main.auth.genericError": "فشل تسجيل الدخول. تحقق من بياناتك.",
   "main.auth.invalidCredentials": "البريد الإلكتروني أو كلمة المرور أو رمز المصادقة غير صحيح.",
   "main.auth.invalidToken": "هذا الرابط غير صالح أو منتهي الصلاحية أو سبق استخدامه. اطلب رابطًا جديدًا.",
