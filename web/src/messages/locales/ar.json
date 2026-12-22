@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "أسقط أحد عوامل تصفية الوارد في المشروع الحدث (إضافة متصفح أو زاحف أو localhost).",
   "pagesReportHealth.explanations.app_key_refused": "لم يتضمن الطلب مفتاحًا، أو أن مفتاحه خاطئ أو منتهي الصلاحية أو ملغى. تُحسب الطلبات لا الأحداث.",
   "pagesReportHealth.explanations.app_origin_refused": "جاء الطلب من صفحة ليست ضمن المصادر المسموح بها للمفتاح. تُحسب الطلبات لا الأحداث.",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "أرسل عنوان IP واحد طلبات كثيرة جدًا إلى هذا المشروع. تُحسب الطلبات لا الأحداث.",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "أرسل عنوان IP واحد طلبات كثيرة جدًا إلى هذا الخادم. تُحسب الطلبات لا الأحداث.",
   "pagesReportHealth.explanations.app_checkin_invalid": "احتوى تسجيل حضور مهمة cron على اسم أو حالة أو جدول غير صالح، أو أن في المشروع عددًا كبيرًا جدًا من المراقبات.",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "ذكر تسجيل حضور مراقبة غير موجودة بعد ولم يرسل جدولًا لإنشائها.",
   "pagesReportHealth.explanationFallback": "لم تُقبل الزيارات لهذا السبب.",

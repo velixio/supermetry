@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "ein Eingangsfilter des Projekts hat das Ereignis verworfen (Browser-Erweiterung, Crawler oder localhost).",
   "pagesReportHealth.explanations.app_key_refused": "eine Anfrage hatte keinen Schlüssel, oder er ist falsch, abgelaufen oder widerrufen. Gezählt werden Anfragen, nicht Ereignisse.",
   "pagesReportHealth.explanations.app_origin_refused": "eine Anfrage kam von einer Seite, die nicht zu den erlaubten Origins des Schlüssels gehört. Gezählt werden Anfragen, nicht Ereignisse.",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "eine IP-Adresse hat zu viele Anfragen an dieses Projekt gesendet. Gezählt werden Anfragen, nicht Ereignisse.",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "eine IP-Adresse hat zu viele Anfragen an diesen Server gesendet. Gezählt werden Anfragen, nicht Ereignisse.",
   "pagesReportHealth.explanations.app_checkin_invalid": "ein Cron-Check-in hatte einen ungültigen Namen, Status oder Zeitplan, oder das Projekt hat zu viele Monitore.",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "ein Check-in nannte einen Monitor, den es noch nicht gibt, und enthielt keinen Zeitplan, um ihn anzulegen.",
   "pagesReportHealth.explanationFallback": "der Traffic wurde aus diesem Grund nicht angenommen.",

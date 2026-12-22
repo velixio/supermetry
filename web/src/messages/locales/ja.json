@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "プロジェクトの受信フィルターがイベントを破棄しました（ブラウザ拡張機能、クローラー、localhost）。",
   "pagesReportHealth.explanations.app_key_refused": "リクエストにキーがないか、キーが誤っている、期限切れ、または失効しています。イベントではなくリクエストを数えます。",
   "pagesReportHealth.explanations.app_origin_refused": "キーの許可済みオリジンにないページからリクエストが届きました。イベントではなくリクエストを数えます。",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "1つのIPアドレスがこのプロジェクトに送ったリクエストが多すぎました。イベントではなくリクエストを数えます。",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "1つのIPアドレスがこのサーバーに送ったリクエストが多すぎました。イベントではなくリクエストを数えます。",
   "pagesReportHealth.explanations.app_checkin_invalid": "cronのチェックインの名前、ステータス、スケジュールが無効か、プロジェクトのモニターが多すぎます。",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "チェックインがまだ存在しないモニターを指定し、作成に必要なスケジュールを送りませんでした。",
   "pagesReportHealth.explanationFallback": "この理由でトラフィックが受け付けられませんでした。",

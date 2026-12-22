@@ -66,7 +66,7 @@ export const pagesReportHealth = {
     app_filtered: 'an inbound filter of the project dropped the event (browser extension, crawler or localhost).',
     app_key_refused: 'a request had no key, or its key is wrong, expired or revoked. Requests are counted, not events.',
     app_origin_refused: "a request came from a page that is not in the key's allowed origins. Requests are counted, not events.",
-    app_rate_limited_ip: 'one IP address sent too many requests to this project. Requests are counted, not events.',
+    app_rate_limited_ip: 'one IP address sent too many requests to this server. Requests are counted, not events.',
     app_checkin_invalid: 'a cron check-in had an invalid name, status or schedule, or the project has too many monitors.',
     app_checkin_no_schedule: 'a check-in named a monitor that does not exist yet and sent no schedule to create it.',
   } as Record<string, string>,

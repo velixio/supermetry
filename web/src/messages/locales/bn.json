@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "প্রকল্পের একটি ইনবাউন্ড ফিল্টার ইভেন্টটি বাদ দিয়েছে (ব্রাউজার এক্সটেনশন, ক্রলার বা localhost)।",
   "pagesReportHealth.explanations.app_key_refused": "একটি অনুরোধে কী ছিল না, অথবা কী-টি ভুল, মেয়াদোত্তীর্ণ বা বাতিল। অনুরোধ গোনা হয়, ইভেন্ট নয়।",
   "pagesReportHealth.explanations.app_origin_refused": "একটি অনুরোধ এমন পেজ থেকে এসেছে যা কী-এর অনুমোদিত অরিজিনে নেই। অনুরোধ গোনা হয়, ইভেন্ট নয়।",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "একটি IP ঠিকানা এই প্রকল্পে খুব বেশি অনুরোধ পাঠিয়েছে। অনুরোধ গোনা হয়, ইভেন্ট নয়।",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "একটি IP ঠিকানা এই সার্ভারে খুব বেশি অনুরোধ পাঠিয়েছে। অনুরোধ গোনা হয়, ইভেন্ট নয়।",
   "pagesReportHealth.explanations.app_checkin_invalid": "একটি cron চেক-ইনের নাম, স্ট্যাটাস বা সময়সূচি অবৈধ ছিল, অথবা প্রকল্পে খুব বেশি মনিটর আছে।",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "একটি চেক-ইন এমন মনিটরের নাম দিয়েছে যা এখনও নেই এবং সেটি তৈরি করার সময়সূচি পাঠায়নি।",
   "pagesReportHealth.explanationFallback": "এই কারণে ট্রাফিক গ্রহণ করা হয়নি।",

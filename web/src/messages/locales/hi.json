@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "प्रोजेक्ट के इनबाउंड फ़िल्टर ने इवेंट हटा दिया (ब्राउज़र एक्सटेंशन, क्रॉलर या localhost)।",
   "pagesReportHealth.explanations.app_key_refused": "अनुरोध में कुंजी नहीं थी, या कुंजी गलत है, उसकी अवधि समाप्त हो गई है या उसे रद्द किया गया है। अनुरोध गिने जाते हैं, इवेंट नहीं।",
   "pagesReportHealth.explanations.app_origin_refused": "अनुरोध ऐसे पेज से आया जो कुंजी के अनुमत ओरिजिन में नहीं है। अनुरोध गिने जाते हैं, इवेंट नहीं।",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "एक IP पते ने इस प्रोजेक्ट को बहुत अधिक अनुरोध भेजे। अनुरोध गिने जाते हैं, इवेंट नहीं।",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "एक IP पते ने इस सर्वर को बहुत अधिक अनुरोध भेजे। अनुरोध गिने जाते हैं, इवेंट नहीं।",
   "pagesReportHealth.explanations.app_checkin_invalid": "cron चेक-इन का नाम, स्थिति या शेड्यूल अमान्य था, या प्रोजेक्ट में बहुत अधिक मॉनिटर हैं।",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "चेक-इन ने ऐसे मॉनिटर का नाम दिया जो अभी मौजूद नहीं है और उसे बनाने के लिए शेड्यूल नहीं भेजा।",
   "pagesReportHealth.explanationFallback": "इस कारण से ट्रैफ़िक स्वीकार नहीं किया गया।",

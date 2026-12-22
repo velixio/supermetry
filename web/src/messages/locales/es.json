@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "un filtro de entrada del proyecto descartó el evento (extensión del navegador, rastreador o localhost).",
   "pagesReportHealth.explanations.app_key_refused": "una solicitud no tenía clave, o la clave es incorrecta, caducó o fue revocada. Se cuentan solicitudes, no eventos.",
   "pagesReportHealth.explanations.app_origin_refused": "una solicitud vino de una página que no está entre los orígenes permitidos de la clave. Se cuentan solicitudes, no eventos.",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "una dirección IP envió demasiadas solicitudes a este proyecto. Se cuentan solicitudes, no eventos.",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "una dirección IP envió demasiadas solicitudes a este servidor. Se cuentan solicitudes, no eventos.",
   "pagesReportHealth.explanations.app_checkin_invalid": "un check-in de cron tenía un nombre, estado o programación no válidos, o el proyecto tiene demasiados monitores.",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "un check-in nombró un monitor que aún no existe y no envió una programación para crearlo.",
   "pagesReportHealth.explanationFallback": "el tráfico no se aceptó por este motivo.",

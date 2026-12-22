@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -29,7 +30,7 @@ type dropEnv struct {
 }
 
 // newDropEnv is newStubEnv with drop statistics that reach a database holding
-// both projects. The first project's key allows one origin only.
+// both projects and website 44. The first project's key allows one origin only.
 func newDropEnv(t *testing.T) *dropEnv {
 	t.Helper()
 	pool, _ := testpg.New(t)
@@ -39,10 +40,11 @@ func newDropEnv(t *testing.T) *dropEnv {
 	}
 	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
 insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
-values(42,1,'appsite00042','App','UTC',30,'app'),(43,1,'appsite00043','App 2','UTC',30,'app')`); err != nil {
+values(42,1,'appsite00042','App','UTC',30,'app'),(43,1,'appsite00043','App 2','UTC',30,'app'),(44,1,'websit000044','Web','UTC',30,'web')`); err != nil {
 		t.Fatal(err)
 	}
 	e := newStubEnv(t, sites.DSNKey{PublicKey: fdKey, AllowedOrigins: []string{"https://app.example.test"}})
+	e.reg.sites[44] = sites.Site{ID: 44, Kind: sites.KindWeb, TZ: time.UTC}
 	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
 	e.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
 	e.h.intake = e.intake
@@ -97,6 +99,9 @@ func TestRefusedAndFilteredRequestsReachDropStats(t *testing.T) {
 		{name: "key of another project", path: "/api/43/envelope/", query: fdQuery, body: simpleEnvelope, code: 401, want: map[string]int{"43/app_key_refused": 1}},
 		{name: "minidump key", path: "/api/42/minidump/", query: "?sentry_key=" + unknownKey, code: 401, want: map[string]int{"42/app_key_refused": 1}},
 		{name: "old protocol is not a key problem", query: "?sentry_version=99&sentry_key=" + fdKey, body: simpleEnvelope, code: 400, want: map[string]int{}},
+		{name: "minidump with an old protocol", path: "/api/42/minidump/", query: "?sentry_version=99&sentry_key=" + fdKey, code: 400, want: map[string]int{}},
+		{name: "website id", path: "/api/44/envelope/", query: fdQuery, body: simpleEnvelope, code: 401, want: map[string]int{}},
+		{name: "minidump for a website id", path: "/api/44/minidump/", query: fdQuery, code: 401, want: map[string]int{}},
 		{name: "unknown project", path: "/api/999/envelope/", query: fdQuery, body: simpleEnvelope, code: 401, want: map[string]int{}},
 		{name: "origin", query: fdQuery, body: simpleEnvelope, headers: map[string]string{"Origin": "https://other.example.test"},
 			code: 403, want: map[string]int{"42/app_origin_refused": 1}},

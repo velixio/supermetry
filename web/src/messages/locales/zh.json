@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "项目的入站过滤器丢弃了该事件（浏览器扩展、爬虫或 localhost）。",
   "pagesReportHealth.explanations.app_key_refused": "请求没有密钥，或密钥错误、已过期或已撤销。此处统计的是请求数，不是事件数。",
   "pagesReportHealth.explanations.app_origin_refused": "请求来自不在该密钥允许来源中的页面。此处统计的是请求数，不是事件数。",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "一个 IP 地址向此项目发送了过多请求。此处统计的是请求数，不是事件数。",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "一个 IP 地址向此服务器发送了过多请求。此处统计的是请求数，不是事件数。",
   "pagesReportHealth.explanations.app_checkin_invalid": "cron 签到的名称、状态或计划无效，或项目的监控器过多。",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "签到指定了尚不存在的监控器，且未发送用于创建它的计划。",
   "pagesReportHealth.explanationFallback": "流量因此原因未被接收。",

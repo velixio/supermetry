@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "un filtre entrant du projet a écarté l’événement (extension de navigateur, robot d’exploration ou localhost).",
   "pagesReportHealth.explanations.app_key_refused": "une requête n’avait pas de clé, ou sa clé est erronée, expirée ou révoquée. Ce sont les requêtes qui sont comptées, pas les événements.",
   "pagesReportHealth.explanations.app_origin_refused": "une requête venait d’une page absente des origines autorisées de la clé. Ce sont les requêtes qui sont comptées, pas les événements.",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "une adresse IP a envoyé trop de requêtes à ce projet. Ce sont les requêtes qui sont comptées, pas les événements.",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "une adresse IP a envoyé trop de requêtes à ce serveur. Ce sont les requêtes qui sont comptées, pas les événements.",
   "pagesReportHealth.explanations.app_checkin_invalid": "un check-in cron avait un nom, un statut ou une planification invalide, ou le projet a trop de moniteurs.",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "un check-in nommait un moniteur qui n’existe pas encore, sans envoyer de planification pour le créer.",
   "pagesReportHealth.explanationFallback": "le trafic n’a pas été accepté pour cette raison.",

@@ -438,8 +438,9 @@ the project or the key, or dropped by an inbound filter. It also counts:
 - **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
 
 The first three count requests, because a refused request is not read. These requests may
-not come from your app, so a high number does not always mean that it has a problem. New counts appear within about 30 seconds. Only the number per project, day and
-reason is stored, never the key or the IP address. Requests for a project ID that does not
+not come from your app, so a high number does not always mean that it has a problem.
+New counts appear within about 30 seconds. Only the number per project, day and reason
+is stored, never the key or the IP address. Requests for a project ID that does not
 exist are not counted. Requests refused for their size, their format or an old protocol
 version are not counted either; for those, see
 [When something is missing](migrate-from-sentry.md#when-something-is-missing).
