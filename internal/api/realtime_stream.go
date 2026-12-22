@@ -72,6 +72,8 @@ func realtimeStreamHandler(hub *realtime.Hub, auth Authenticator) http.HandlerFu
 		defer sub.Close()
 
 		control := http.NewResponseController(w)
+		// The deadline of the last write may have passed; let the response end properly.
+		defer func() { _ = control.SetWriteDeadline(time.Now().Add(streamWriteTimeout)) }()
 		header.Set("Content-Type", "text/event-stream")
 		header.Set("X-Accel-Buffering", "no") // nginx: pass frames on at once
 		// Spread reconnects, so a restart does not bring every client back at once.
