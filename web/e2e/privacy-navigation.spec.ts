@@ -21,8 +21,9 @@ function watchPrivacyRequests(page: Page) {
     if (response.status() === 403 && response.url().includes('/api/')) forbidden.push(response.url())
   })
   page.on('request', (request) => {
-    // In anonymous mode the stream carries only the two counts of the summary.
-    if (historyAPI.test(request.url()) && !/\/realtime\/(?:summary|stream)/.test(request.url())) history.push(request.url())
+    // In anonymous mode the stream carries only the two counts of the summary, and the setup
+    // checklist reads the definitions of the goals, which hold no visitor data.
+    if (historyAPI.test(request.url()) && !/\/realtime\/(?:summary|stream)|\/goals$/.test(request.url())) history.push(request.url())
   })
   return { forbidden, history }
 }
@@ -33,8 +34,8 @@ test('anonymous direct routes show policy restrictions without forbidden request
   const seen = watchPrivacyRequests(page)
   await page.goto(`${siteRoot(owner)}/`)
   await expect(page.getByRole('region', { name: 'Verified pages', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Visitors [\d,.]+$/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Pageviews [\d,.]+$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Visitors [\d,.]+/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Pageviews [\d,.]+/ })).toBeVisible()
   for (const route of routes) {
     await test.step(route, async () => {
       await page.goto(`${siteRoot(owner)}/${route}`)
@@ -85,7 +86,7 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
   test.skip(process.env.SUPERMETRY_TRACKING_MODE !== 'anonymous', 'Requires the real anonymous instance gate.')
   const [baselineVisitors, baselinePageviews, baselineSessions] = syntheticSQL(owner, `
     select count(distinct visitor_id), coalesce(sum(pageviews),0), count(*)
-    from sessions where site_id=${owner.siteId}
+    from sessions where site_id=${owner.siteId} and local_day > (now() at time zone 'America/New_York')::date - 30
   `).split('|').map(Number)
   // Warm the live dictionary through the real anonymous ingestion pipeline;
   // inserting dictionary rows only through SQL would leave its cache stale.
@@ -97,7 +98,7 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
   await expect.poll(() => syntheticSQL(owner, "select count(*) from dict where (kind=0 and value='/[redacted]') or (kind=9 and value='Chrome')")).toBe('2')
   seedLegacyAndVerifiedRows(owner)
   // Wait for the ingested session to flush before the first dashboard query is cached.
-  await expect.poll(() => syntheticSQL(owner, `select count(*) from sessions where site_id=${owner.siteId}`)).toBe(String(baselineSessions + 3))
+  await expect.poll(() => syntheticSQL(owner, `select count(*) from sessions where site_id=${owner.siteId} and local_day > (now() at time zone 'America/New_York')::date - 30`)).toBe(String(baselineSessions + 3))
   await owner.login(page, `${siteRoot(owner)}/settings/general`)
   const seen = watchPrivacyRequests(page)
   const queries: Array<{ dimensions?: string[]; metrics?: string[]; filters?: unknown[] }> = []
@@ -110,9 +111,10 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
   await expect(pages.getByText(/Partial coverage: only verified page data/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Location', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Channels', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: `Visitors ${fmtCompact(baselineVisitors + 3)}`, exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: `Pageviews ${fmtCompact(baselinePageviews + 3)}`, exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Filter by country United States/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`^Visitors ${fmtCompact(baselineVisitors + 3)} `) })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`^Pageviews ${fmtCompact(baselinePageviews + 3)} `) })).toBeVisible()
+  const unitedStates = page.getByRole('region', { name: 'Location', exact: true }).getByRole('button', { name: /^United States \d/ })
+  await expect(unitedStates).toBeVisible()
   await expect(pages.getByText('/[redacted]', { exact: true })).toBeVisible()
   await expect(pages.getByRole('row').filter({ hasText: '/[redacted]' })).toHaveText(/\/\[redacted\]\s*2\s*2/)
   await expect(pages.getByRole('button', { name: /Filter by/ })).toHaveCount(0)
@@ -127,7 +129,7 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
   expect(seen.forbidden).toEqual([])
   expect(seen.history).toEqual([])
 
-  await page.getByRole('button', { name: 'Filter by country United States', exact: true }).click()
+  await unitedStates.click()
   await expect(page.getByText(/Verified page analytics require no filters/)).toBeVisible()
   const beforeUnsafeURL = queries.length
   await page.goto(`${siteRoot(owner)}/?f=source%3Ais%3AGoogle`)

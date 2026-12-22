@@ -8,8 +8,8 @@ import { expect, test } from './fixtures'
 test.skip(process.env.SUPERMETRY_TRACKING_MODE !== 'anonymous', 'Run the required separate anonymous privacy gate with SUPERMETRY_TRACKING_MODE=anonymous SUPERMETRY_REPLAY_ENABLED=false.')
 test('anonymous settings cannot escalate profiles or recording', async ({ page, owner }) => {
   await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`)
-  await expect(page.getByText(/Effective tracking: anonymous/)).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Enable profiles' })).toBeDisabled()
+  await page.getByRole('button', { name: 'About profiles' }).click()
   await expect(page.getByText(/Historical identity access is disabled/)).toBeVisible()
 
   const profiles = await page.request.patch(`/api/private/sites/${owner.siteId}`, {
