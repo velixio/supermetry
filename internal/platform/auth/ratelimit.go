@@ -35,6 +35,22 @@ func clientKey(ctx context.Context) string {
 	return strings.TrimSpace(key)
 }
 
+type auditClientKeyContextKey struct{}
+
+// WithAuditClientKey attaches the client identifier that failed-login audit
+// entries pseudonymize. Set it when the WithClientKey value groups several
+// clients; without it the audit uses that value.
+func WithAuditClientKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, auditClientKeyContextKey{}, key)
+}
+
+func auditClientKey(ctx context.Context) string {
+	if key, _ := ctx.Value(auditClientKeyContextKey{}).(string); key != "" {
+		return strings.TrimSpace(key)
+	}
+	return clientKey(ctx)
+}
+
 type bucket struct {
 	tokens float64
 	last   time.Time

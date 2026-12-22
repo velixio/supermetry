@@ -11,9 +11,11 @@ import (
 
 // DeliverMessage sends an already written message through a channel without
 // the alert template, so other features can reuse the same channel config and
-// senders. subject is used by email only. kind names the source in webhook
+// senders. text is plain text; chat channels get it formatted for their markup.
+// subject is used by email only. kind names the source in webhook
 // payloads. Failures are generic strings that never contain secrets.
 func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel, kind, subject, text string) error {
+	subject, text = withoutBidi(subject), withoutBidi(text)
 	switch channel.Kind {
 	case ChannelEmail:
 		if d.mailer == nil || !d.mailer.Enabled() {
@@ -29,12 +31,12 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 		if d.webhooks == nil {
 			return errors.New("webhook delivery is unavailable")
 		}
-		return d.webhooks.SendRendered(ctx, channel.Kind, channel.URL, channel.Secret, Notification{Kind: AlertKind(kind), FiredAt: time.Now()}, text)
+		return d.webhooks.SendRendered(ctx, channel.Kind, channel.URL, channel.Secret, Notification{Kind: AlertKind(kind), FiredAt: time.Now()}, escapeTemplateValue(channel.Kind, text))
 	case ChannelTelegram:
 		if d.telegram == nil {
 			return errors.New("Telegram delivery is unavailable")
 		}
-		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, text)
+		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, escapeTemplateValue(channel.Kind, text))
 	default:
 		return fmt.Errorf("unknown channel kind %q", channel.Kind)
 	}
@@ -64,7 +66,7 @@ type Dispatcher struct {
 }
 
 // SetPagerDuty overrides the Events API endpoint (tests) and sets the public
-// base URL used to make issue links in PagerDuty events absolute.
+// base URL used to make links in all messages absolute.
 func (d *Dispatcher) SetPagerDuty(endpoint, baseURL string) {
 	d.pagerDutyURL, d.baseURL = endpoint, baseURL
 }
@@ -74,11 +76,14 @@ func NewDispatcher(mailer mail.Sender, webhooks *WebhookClient, telegram Telegra
 }
 
 func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notification Notification) error {
-	templateInput := channel.Template
-	if templateInput.Body == "" {
-		templateInput = DefaultTemplateFor(channel.Kind, notification.Kind)
+	notification = withLink(notification, d.baseURL)
+	var message RenderedMessage
+	var err error
+	if channel.Template.Body == "" {
+		message, err = renderDefault(channel.Kind, notification)
+	} else {
+		message, err = RenderTemplate(channel.Kind, channel.Template, notification)
 	}
-	message, err := RenderTemplate(channel.Kind, templateInput, notification)
 	if err != nil {
 		return err
 	}
@@ -99,7 +104,8 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if d.webhooks == nil {
 			return errors.New("webhook delivery is unavailable")
 		}
-		return d.webhooks.SendRendered(ctx, channel.Kind, channel.URL, channel.Secret, notification, message.Body)
+		return d.webhooks.sendRendered(ctx, channel.Kind, channel.URL, channel.Secret, notification, message.Body,
+			messageStyle{markup: channel.Template.Body != "", mentions: templateMentions(channel.Template.Body)})
 	case ChannelTelegram:
 		if d.telegram == nil {
 			return errors.New("Telegram delivery is unavailable")
@@ -124,7 +130,7 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 }
 
 func notificationText(notification Notification) string {
-	rendered, err := RenderTemplate(ChannelWebhook, DefaultTemplateFor(ChannelWebhook, notification.Kind), notification)
+	rendered, err := renderDefault(ChannelWebhook, notification)
 	if err != nil {
 		return fmt.Sprintf("%s alert", notification.Kind)
 	}

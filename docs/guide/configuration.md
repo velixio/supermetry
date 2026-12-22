@@ -34,7 +34,7 @@ Gotchas:
 |---|---|---|---|
 | `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8787` | `127.0.0.1:8787` |
 | `SUPERMETRY_TRUSTED_PROXIES` | Comma-separated IPs or CIDR prefixes of reverse proxies whose `X-Forwarded-For` is trusted. A bare IP means a single-host prefix. | empty: loopback and private networks (`127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). `none` trusts no proxy. | `127.0.0.1/32,10.0.0.5` |
-| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. | `invite` | `open` |
+| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. With `open`, sign-up starts once the first account has been created with the setup link. | `invite` | `open` |
 | `SUPERMETRY_DATABASE_HOST` | Alternative to `SUPERMETRY_DATABASE_URL` when that is not set: the app builds the URL from separate settings. Also `SUPERMETRY_DATABASE_PORT` (`5432`), `SUPERMETRY_DATABASE_USER`, `SUPERMETRY_DATABASE_PASSWORD`, `SUPERMETRY_DATABASE_NAME` (each falls back to `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, then `supermetry`) and `SUPERMETRY_DATABASE_SSLMODE` (`disable`). The Docker Compose setup uses this for its bundled database. | empty | `postgres` |
 | `SUPERMETRY_MAX_ORGS_PER_USER` | Most organizations one user may own. Instance admins are exempt. Must be a positive integer. | `3` | `5` |
 | `SUPERMETRY_MAX_GITHUB_REPOS_PER_ORG` | Most GitHub repositories one organization may track for star history. An instance admin can override it for one organization through the admin API (a number, 0 for none, or null for unlimited). Lowering a limit never removes repositories already tracked. Must be a positive integer. | `5` | `10` |
@@ -150,6 +150,8 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 | `SUPERMETRY_INGEST_RATE_SITE` | Events per second accepted for one site. Burst is twice the rate. | `5000` | `2000` |
 | `SUPERMETRY_INGEST_RATE_GLOBAL` | Events per second accepted by this process. Burst is twice the rate. If the three values are not ordered ip <= site <= global, the larger ones are clamped and a warning is logged. | `10000` | `20000` |
 
+On Linux, Supermetry reads how much memory its container, service or machine has and collects garbage more often as use nears three quarters of it. To choose the soft limit yourself, set `GOMEMLIMIT`, for example `GOMEMLIMIT=700MiB`, or `GOMEMLIMIT=off` for none. It must be in the environment when the process starts: the `.env` of the Docker Compose setup and the env file of the systemd service both work, but an env file that Supermetry loads itself is read too late. If PostgreSQL runs on the same machine, choose a lower limit. When Supermetry chooses the limit, it writes it to the server log at start.
+
 ## App Monitoring intake
 
 These limits protect the server from one app that sends too much. See
@@ -232,5 +234,7 @@ The account created during first-run setup is an instance admin. Instance admins
 supermetry user make-admin --email you@example.com
 supermetry user remove-admin --email you@example.com
 ```
+
+If a server has accounts but no instance admin, run `make-admin` for the account that should administer it. If you have no account there, create one first with `supermetry user create --email you@example.com --org "Your organization"`, which prints or emails a link to set its password.
 
 The last instance admin cannot be removed. On an existing instance, the migration makes the oldest account an instance admin.

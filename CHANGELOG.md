@@ -4,7 +4,7 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.1.38 (2026-12-22)
 
 ### Added
 
@@ -19,15 +19,22 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - The guide [Move from Sentry](docs/guide/migrate-from-sentry.md) is rewritten: what moves, what is removed for privacy, limits, running both side by side and common error messages. It no longer says that performance, logs, cron monitors and feedback are unsupported.
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
+- On Linux, Supermetry now takes the memory limit of its container, service or machine into account and collects garbage more often as use nears three quarters of it. A `GOMEMLIMIT` in the process environment overrides this.
 - Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
 - App Monitoring: the issue list stays fast on projects with many events. Before, it became about twice as slow after the same database connection had served it five times.
 
 ### Fixed
 
+- App Monitoring: user IDs longer than 128 bytes are treated the same way in events, logs and user erasure.
+- With `SUPERMETRY_SIGNUP=open`, sign-up on a new server starts once the administrator has been created with the setup link. Until then the sign-up page shows how to find the link. If an existing server has accounts but no administrator, run `supermetry user make-admin --email you@example.com`.
+- Cron monitors calculate the next run correctly in every time zone, including those with half-hour offsets such as India, where most schedules were not accepted. When clocks go back, a job in the repeated hour is expected once.
 - Accounts with two-factor authentication can sign in to the dashboard. The sign-in page sent the code under a name the server does not accept, so the second step always failed. The page now takes recovery codes too.
 - Every place that asks for an authentication code now also takes a recovery code, through a "Use a recovery code" button. The admin dialogs refused them before. After five wrong codes, the message says how many minutes to wait. Recovery codes work in small letters too, the error of the last attempt disappears when you change between the two kinds of code, and the page says that an app code works only once.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
 - User feedback is now linked to its issue also when the report is stored before the error. Before, it stayed without an issue unless more feedback arrived within 15 minutes. After the update, recent feedback without an issue is linked too, up to 200 reports per project and as long as the details of its error are still stored.
+- App Monitoring: different errors thrown by anonymous functions of one file (arrow functions, callbacks, closures) no longer end up in one issue. They are told apart by their source line, which stays the same when other lines move, or by the error text in minified code without a source map. Issues you already have keep receiving their events, so an issue that already mixes such errors stays mixed. While servers of the old and the new version run side by side, a new error of this kind can get two issues; merge them if that happens.
+- App Monitoring: stack traces that SDKs send under `threads` are read, shown and used for grouping. This affects Go panics with a string and Go and Python messages with a stack trace. Before, they had no stack trace.
+- App Monitoring: the culprit of an error in an anonymous function shows its file and line instead of `?` or `eval`.
 - The release commands of `sentry-cli` 2.x and 4.x now work with the project's ID or slug, so a CI job that installs the current version no longer fails. When `SENTRY_ORG` still names your old Sentry organization, `sentry-cli` 4.x now tells you the right one.
 - Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
 - The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
@@ -38,6 +45,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Copy buttons keep the keyboard focus on servers without HTTPS.
 - On servers without HTTPS, copy buttons inside dialogs and menus now copy the right text. This covers new and rolled API keys and their setup snippets, the password link for a new user, app ingest key snippets, regenerated recovery codes and the tracking snippet in the project menu. Pixel snippets and the GitHub stars webhook URL and secret now copy too. Before, nothing or the wrong text was copied, and several of these places still said "Copied". If you copied an API key or recovery codes this way, check what you saved.
 - Cron monitors with a crontab schedule notice a missed run again when a job checks in more than once per run, for example from retries, several hosts or a manual run. Before, each extra check-in moved the next expected run one further, so a job that stopped could go unreported for days. Monitors already affected are corrected after the update; a job that had stopped then counts as missed once. A check-in before the scheduled time counts for that run only within the monitor's margin, and at most a fifth of the time between runs. A job that always checks in earlier than that is now reported as missed.
+- Issue webhooks, star alerts and alert notifications show titles and names as written in Slack, Discord and Telegram. In a customized Slack template, formatting characters at the edges of words in a title are replaced by similar ones. Quotes in Slack messages also display correctly.
+- Notifications from alert rules say what happened: the issue, metric or cron monitor, the project, the rule, the value where it matters, and a full link. Before, every email and chat message read "app_rule alert for site 3: value 1.00, threshold 1.00". The older app alerts for new issues, regressions, spikes and crash-free rates also send their own text now. Customized templates stay as they are and can use the new `issue_link`; rule webhooks keep their fields and gain new ones.
+- App Monitoring replaces the values next to names such as `password`, `api_key` or `cookie` in more places before it stores an event or a log: in quotes, JSON, YAML, environment and query style, and in the lines of source code around a stack frame. Code such as `password = getPassword()` stays readable, and existing issues keep their events.
+- App Monitoring limits the work for one event with very long source lines, file names or breadcrumbs. What is over the limit is left out of the event detail, starting with the outermost frames and the oldest breadcrumbs.
+- App feedback for an event that is not stored no longer reads two days of the project's events.
 
 ## v0.1.37 (2026-12-14)
 

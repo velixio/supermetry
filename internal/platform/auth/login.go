@@ -90,6 +90,8 @@ type Auth struct {
 	limits           *loginLimiter
 	totpLimits       *secondFactorLimiter
 	enrollmentLimits *secondFactorLimiter
+	resetClients     *platformcrypto.Budget
+	resetUsers       *platformcrypto.Budget
 	policy           PolicySource
 
 	auditMu                sync.Mutex
@@ -100,19 +102,11 @@ type Auth struct {
 	writeTOTPLockoutAudit  func(context.Context, int64) error
 }
 
-var (
-	dummyOnce sync.Once
-	dummyPHC  string
-)
+// dummyPHC is checked when no account matches, so that an unknown email costs
+// the same, and can be busy in the same way, as a known one.
+var dummyPHC = platformcrypto.UnusablePasswordHash()
 
 func New(s *store.Store, sender mail.Sender, box *platformcrypto.SecretBox, baseURL string, options ...Option) *Auth {
-	dummyOnce.Do(func() {
-		var err error
-		dummyPHC, err = platformcrypto.HashPassword("supermetry-dummy-password")
-		if err != nil {
-			panic("initialize password verifier: " + err.Error())
-		}
-	})
 	a := &Auth{
 		store:            s,
 		users:            users.New(s),
@@ -123,6 +117,8 @@ func New(s *store.Store, sender mail.Sender, box *platformcrypto.SecretBox, base
 		limits:           newLoginLimiter(),
 		totpLimits:       newSecondFactorLimiter(secondFactorMaxFailures, secondFactorWindow, secondFactorLockout),
 		enrollmentLimits: newSecondFactorLimiter(secondFactorMaxFailures, secondFactorWindow, enrollmentLockout),
+		resetClients:     platformcrypto.NewBudget(resetConfirmClientAttempts),
+		resetUsers:       platformcrypto.NewBudget(resetConfirmUserAttempts),
 	}
 	for _, option := range options {
 		option(a)
@@ -154,18 +150,22 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 	if !a.limits.allow(normalizedEmail, clientKey(ctx), now) {
 		return "", ErrRateLimited
 	}
-
 	user, err := a.store.UserByEmail(ctx, normalizedEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, _ = platformcrypto.VerifyPassword(dummyPHC, password)
+		if _, err := platformcrypto.VerifyPassword(ctx, dummyPHC, password); errors.Is(err, platformcrypto.ErrPasswordBusy) {
+			return "", err
+		}
 		return "", ErrInvalid
 	}
 	if err != nil {
 		return "", err
 	}
-	valid, err := platformcrypto.VerifyPassword(user.PasswordHash, password)
+	valid, err := platformcrypto.VerifyPassword(ctx, user.PasswordHash, password)
+	if errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		return "", err
+	}
 	if err != nil || !valid {
-		a.auditLoginFailure(user.ID, clientKey(ctx))
+		a.auditLoginFailure(user.ID, auditClientKey(ctx))
 		return "", ErrInvalid
 	}
 	if user.DisabledAt != nil {
@@ -188,7 +188,7 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 			return "", err
 		}
 		if !valid {
-			a.auditLoginFailure(user.ID, clientKey(ctx))
+			a.auditLoginFailure(user.ID, auditClientKey(ctx))
 			return "", ErrInvalid
 		}
 	}

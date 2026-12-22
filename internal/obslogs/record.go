@@ -36,6 +36,7 @@ type Record struct {
 	Truncated   bool
 	Attributes  map[string]any
 	Source      string
+	GroupText   string `json:"-"` // in memory only: what an issue of this record groups by, when it is not the shown text
 }
 
 // Size is the number of bytes the record counts against the queue budget: the

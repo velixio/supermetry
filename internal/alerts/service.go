@@ -576,10 +576,10 @@ func (s *Service) scanDeliveryChannel(row rowScanner) (DeliveryChannel, error) {
 	if err := row.Scan(&channel.ID, &channel.OrgID, &channel.Kind, &channel.Name, &channel.Enabled, &encoded, &subject, &body); err != nil {
 		return DeliveryChannel{}, err
 	}
-	channel.Template = DefaultTemplate(channel.Kind)
+	// Without a customized template it stays empty: the message then depends on
+	// the alert.
 	if body != nil {
 		channel.Template.Body = *body
-		channel.Template.Subject = ""
 		if subject != nil {
 			channel.Template.Subject = *subject
 		}

@@ -142,9 +142,8 @@ func (a *Auth) VerifySensitiveAction(ctx context.Context, userID int64, password
 	if err != nil {
 		return ErrInvalid
 	}
-	valid, err := platformcrypto.VerifyPassword(user.PasswordHash, password)
-	if err != nil || !valid {
-		return ErrInvalid
+	if err := checkAccountPassword(ctx, user, password); err != nil {
+		return err
 	}
 	if !user.TOTPEnabled {
 		return nil
@@ -152,7 +151,7 @@ func (a *Auth) VerifySensitiveAction(ctx context.Context, userID int64, password
 	if code == "" {
 		return ErrTOTPRequired
 	}
-	valid, err = a.validSecondFactor(ctx, user, code, a.clock.Now())
+	valid, err := a.validSecondFactor(ctx, user, code, a.clock.Now())
 	if err != nil {
 		return err
 	}

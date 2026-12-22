@@ -1,4 +1,4 @@
-// Generator for sentry-go fixtures. Cases: captured-exception, recovered-panic.
+// Generator for sentry-go fixtures. Cases: captured-exception, recovered-panic, string-panic.
 // This is its own module so the SDK never enters the main go.mod.
 package main
 
@@ -25,6 +25,7 @@ func main() {
 		// tracing only for the transaction case (EnableTracing is how this SDK turns it on)
 		EnableTracing:    os.Args[1] == "transaction",
 		TracesSampleRate: tracesRate(os.Args[1]),
+		AttachStacktrace: os.Args[1] == "string-panic",
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -40,6 +41,9 @@ func main() {
 			var m map[string]int
 			m["x"] = 1 // nil map write panics; sentry.Recover reports it
 		}()
+	case "string-panic":
+		// a panic with a string is reported as a message: the SDK puts its stack under "threads"
+		handleCheckout()
 	case "transaction":
 		root := sentry.StartSpan(context.Background(), "http.server", sentry.WithTransactionName("GET /api/items"), sentry.WithTransactionSource(sentry.SourceRoute))
 		db := root.StartChild("db.query")
@@ -56,6 +60,11 @@ func main() {
 		os.Exit(2)
 	}
 	sentry.Flush(5 * time.Second)
+}
+
+func handleCheckout() {
+	defer sentry.Recover()
+	panic("cart is empty")
 }
 
 func tracesRate(c string) float64 {

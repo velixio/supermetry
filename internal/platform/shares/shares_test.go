@@ -398,7 +398,7 @@ func TestUnlockCookieUsesServerSecretNotPasswordHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rehashed, err := platformcrypto.HashPassword("correct horse battery staple")
+	rehashed, err := platformcrypto.HashPassword(t.Context(), "correct horse battery staple")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,4 +437,74 @@ func newShares(t *testing.T) (*Shares, authz.Principal, int32, *pgxpool.Pool) {
 	return New(&store.Store{Pool: pool}, []byte("0123456789abcdef0123456789abcdef")), authz.Principal{
 		UserID: userID, OrgID: orgID, Role: authz.RoleOwner,
 	}, siteID, pool
+}
+
+func TestBusyShareIsNotAWrongPassword(t *testing.T) {
+	service, principal, siteID, _ := newShares(t)
+	const password = "correct horse battery staple"
+	slug, _, err := service.Create(t.Context(), principal, siteID, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := platformcrypto.SaturatePasswordHashing()
+	defer restore()
+	if _, err := service.Open(t.Context(), slug, password); !errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		t.Fatalf("busy Open() error = %v, want ErrPasswordBusy", err)
+	}
+	if _, _, err := service.Create(t.Context(), principal, siteID, password); !errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		t.Fatalf("busy Create() error = %v, want ErrPasswordBusy", err)
+	}
+	restore()
+	if _, err := service.Open(t.Context(), slug, password); err != nil {
+		t.Fatalf("Open() after busy = %v", err)
+	}
+}
+
+func TestDisconnectDuringShareUnlockIsCharged(t *testing.T) {
+	service, principal, siteID, _ := newShares(t)
+	now := time.Now()
+	service.now = func() time.Time { return now }
+	slug, _, err := service.Create(t.Context(), principal, siteID, "correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes, cancel := 0, func() {}
+	defer platformcrypto.HookPasswordHashing(func() { hashes++; cancel() })()
+	for range 20 {
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(WithClientKey(context.Background(), "client"))
+		_, _ = service.Open(ctx, slug, "wrong")
+		cancel()
+	}
+	if hashes != 5 {
+		t.Fatalf("hashes from 20 disconnected attempts = %d, want the budget of 5", hashes)
+	}
+}
+
+func TestProtectedShareCreationIsLimitedPerUser(t *testing.T) {
+	service, principal, siteID, _ := newShares(t)
+	now := time.Now()
+	service.now = func() time.Time { return now }
+	hashes := 0
+	defer platformcrypto.HookPasswordHashing(func() { hashes++ })()
+	create := func(password string) error {
+		_, _, err := service.Create(t.Context(), principal, siteID, password)
+		return err
+	}
+	for range 60 {
+		_ = create("correct horse battery staple")
+	}
+	if hashes != 10 {
+		t.Errorf("hashes from 60 creations = %d, want the budget of 10", hashes)
+	}
+	if err := create("correct horse battery staple"); !errors.Is(err, ErrRateLimited) {
+		t.Errorf("next protected share error = %v, want ErrRateLimited", err)
+	}
+	if err := create(""); err != nil {
+		t.Errorf("share without a password = %v, want no limit", err)
+	}
+	now = now.Add(6 * time.Second)
+	if err := create("correct horse battery staple"); err != nil {
+		t.Errorf("protected share after a refill = %v", err)
+	}
 }

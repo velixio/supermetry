@@ -13,6 +13,7 @@ import (
 
 func enrollTestTOTP(t *testing.T, env accountEnv, email string) (int64, string, []string) {
 	t.Helper()
+	createAdmin(t, env.store)
 	_, err := env.a.Signup(auth.WithClientKey(ctx, "signup-"+email), email, "Owner", "pw-123456789", "Acme", "device")
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +113,7 @@ func TestRecoveryCodesShareSecondFactorLimiter(t *testing.T) {
 
 func TestTOTPEnrollmentConfirmationHasSeparateAllowance(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	_, err := env.a.Signup(auth.WithClientKey(ctx, "enrollment-limit"), "enrollment-limit@example.test", "Owner", "pw-123456789", "Acme", "device")
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +142,7 @@ func TestTOTPEnrollmentConfirmationHasSeparateAllowance(t *testing.T) {
 
 func TestTOTPEnrollmentPreservesActiveFactorUntilPendingSecretIsConfirmed(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	_, err := env.a.Signup(auth.WithClientKey(ctx, "totp-enrollment"), "owner@example.test", "Owner", "pw-123456789", "Acme", "device")
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +206,7 @@ func TestTOTPEnrollmentPreservesActiveFactorUntilPendingSecretIsConfirmed(t *tes
 
 func TestTOTPReplayDisableAndRecoveryRegeneration(t *testing.T) {
 	env := newAccountEnv(t)
+	createAdmin(t, env.store)
 	_, err := env.a.Signup(auth.WithClientKey(ctx, "totp-actions"), "owner@example.test", "Owner", "pw-123456789", "Acme", "device")
 	if err != nil {
 		t.Fatal(err)

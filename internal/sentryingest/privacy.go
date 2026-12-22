@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"math"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -45,52 +46,222 @@ var (
 // ScrubText removes personal data and secrets from free text: JWTs, bearer
 // tokens, "password=..." pairs, well-known API key shapes, emails, UUIDs, IPs,
 // card numbers (Luhn-valid), home-directory names, long token-like strings and
-// long digit runs. Input beyond 64 KiB is cut first.
-func ScrubText(s string) string { return scrubText(s, true) }
+// long digit runs. The values of secret-looking names are masked in quotes and
+// in JSON, YAML, environment and query style too (see maskSecrets). Input beyond
+// 64 KiB is cut first.
+func ScrubText(s string) string { return scrubText(s, textProse) }
 
-// scrubText is ScrubText; homes false leaves "/home/x" and "/Users/x" alone,
-// for URL paths where those are ordinary routes.
-func scrubText(s string, homes bool) string {
+// GroupingText is the text a message or an exception value groups by. Grouping
+// keys are computed from what the scrubber made before it knew maskSecrets, so
+// that existing issues keep their events. The result must only be hashed, never
+// stored or logged.
+func GroupingText(s string) string { return scrubText(s, textGrouping) }
+
+// GroupsAsShown reports, cheaply, that GroupingText and ScrubText are the same
+// for s.
+func GroupsAsShown(s string) bool {
+	has := look(s)
+	return !has.secretWord && !has.ipv6()
+}
+
+type textKind int
+
+const (
+	textProse    textKind = iota
+	textCode              // a line of source code
+	textFrame             // a line of a stack trace, where numbers and long names are positions and functions
+	textPath              // a path or module name: "/home/x" may be a route, and it is part of grouping keys
+	textGrouping          // see GroupingText
+)
+
+// onScrub is told the texts that are scrubbed. Tests only.
+var onScrub func(string)
+
+func scrubText(s string, kind textKind) string {
 	if len(s) > maxScrubInput {
 		s = cutUTF8(s, maxScrubInput)
 	}
-	s = reJWT.ReplaceAllString(s, "[token]")
-	s = reBearer.ReplaceAllString(s, "[token]")
-	s = reSecretKV.ReplaceAllString(s, "$1=[token]")
-	s = rePrefixKey.ReplaceAllString(s, "[token]")
-	s = reEmail.ReplaceAllString(s, "[email]")
-	s = reUUID.ReplaceAllString(s, "[uuid]")
-	if homes {
-		s = reHomeUnix.ReplaceAllString(s, "~")
-		s = reHomeWin.ReplaceAllString(s, "~")
+	if onScrub != nil {
+		onScrub(s)
 	}
-	s = reIPv4.ReplaceAllString(s, "[ip]")
-	s = reIPv6.ReplaceAllStringFunc(s, func(m string) string {
-		trimmed := strings.TrimLeft(m, ":")
-		if m != trimmed && !strings.HasPrefix(m, "::") {
-			return m
+	// Each pattern only runs on a text that has what it cannot match without.
+	// That is true for few texts, and saves most of the time. None of the
+	// replacements adds any of these signs.
+	has := look(s)
+	shown := kind == textProse || kind == textCode || kind == textFrame
+	if shown && has.secretWord {
+		s = maskSecrets(s, kind != textProse)
+	}
+	if has.jwt {
+		s = reJWT.ReplaceAllString(s, "[token]")
+	}
+	if has.bearer {
+		s = reBearer.ReplaceAllString(s, "[token]")
+	}
+	if has.secretWord && has.assign {
+		switch kind {
+		case textProse:
+			s = maskPairs(s)
+		case textPath, textGrouping:
+			s = reSecretKV.ReplaceAllString(s, "$1=[token]")
 		}
-		if strings.Count(m, ":") < 4 && !strings.Contains(m, "::") {
-			return m
+	}
+	if has.keyPrefix {
+		s = rePrefixKey.ReplaceAllString(s, "[token]")
+	}
+	if has.at {
+		s = reEmail.ReplaceAllString(s, "[email]")
+	}
+	if has.dashes >= 4 && kind != textFrame {
+		s = reUUID.ReplaceAllString(s, "[uuid]")
+	}
+	if kind != textPath && kind != textFrame {
+		if has.homeUnix {
+			s = reHomeUnix.ReplaceAllString(s, "~")
 		}
-		if _, err := netip.ParseAddr(m); err != nil {
-			return m
+		if has.homeWin {
+			s = reHomeWin.ReplaceAllString(s, "~")
 		}
-		return "[ip]"
-	})
-	s = reCard.ReplaceAllStringFunc(s, func(m string) string {
-		if luhn(m) {
-			return "[card]"
+	}
+	if has.dots >= 3 && has.digits >= 4 {
+		s = reIPv4.ReplaceAllString(s, "[ip]")
+	}
+	if has.ipv6() {
+		if shown {
+			s = scrubIPv6Shown(s)
+		} else {
+			s = scrubIPv6(s)
+		}
+	}
+	if kind == textFrame {
+		return s
+	}
+	if has.digits >= 13 {
+		s = reCard.ReplaceAllStringFunc(s, func(m string) string {
+			if luhn(m) {
+				return "[card]"
+			}
+			return m
+		})
+	}
+	if has.wordRun >= 32 {
+		s = reLongToken.ReplaceAllStringFunc(s, func(m string) string {
+			if strings.ContainsAny(m, "0123456789") && strings.ContainsAny(m, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+				return "[token]"
+			}
+			return m
+		})
+	}
+	if has.digitRun >= 6 {
+		s = reLongDigit.ReplaceAllString(s, "[num]")
+	}
+	return s
+}
+
+// signs are the parts of a text that the patterns above cannot match without.
+type signs struct {
+	digits, digitRun, wordRun, dots, colons, dashes                          int
+	at, assign, scope, jwt, bearer, secretWord, keyPrefix, homeUnix, homeWin bool
+}
+
+func (h signs) ipv6() bool { return h.colons >= 4 || h.scope }
+
+func look(s string) signs {
+	var h signs
+	digitRun, wordRun := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		digit := c >= '0' && c <= '9'
+		if digit {
+			h.digits++
+			digitRun++
+			h.digitRun = max(h.digitRun, digitRun)
+		} else {
+			digitRun = 0
+		}
+		if isWord(c) || c == '-' {
+			wordRun++
+			h.wordRun = max(h.wordRun, wordRun)
+		} else {
+			wordRun = 0
+		}
+		switch c {
+		case '.':
+			h.dots++
+		case ':':
+			h.colons++
+			h.assign = true
+		case '=':
+			h.assign = true
+		case '-':
+			h.dashes++
+		case '@':
+			h.at = true
+		}
+	}
+	h.scope = h.colons >= 2 && strings.Contains(s, "::")
+	h.jwt = strings.Contains(s, "eyJ")
+	h.homeUnix = strings.Contains(s, "/home/") || strings.Contains(s, "/Users/")
+	h.keyPrefix = containsAny(s, "_live_", "_test_", "gh", "AKIA", "xox", "AIza")
+	fold := strings.ToLower(s)
+	if strings.Contains(s, "\u017f") { // the (?i) patterns take this letter for an s
+		fold = strings.ReplaceAll(fold, "\u017f", "s")
+	}
+	h.bearer = containsAny(fold, "bearer", "basic")
+	h.homeWin = strings.Contains(fold, `:\users\`)
+	h.secretWord = containsAny(fold, "pass", "pwd", "secret", "token", "key", "auth", "cookie")
+	return h
+}
+
+func containsAny(s string, parts ...string) bool {
+	for _, p := range parts {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func scrubIPv6(s string) string {
+	return reIPv6.ReplaceAllStringFunc(s, func(m string) string {
+		if isIPv6(m) {
+			return "[ip]"
 		}
 		return m
 	})
-	s = reLongToken.ReplaceAllStringFunc(s, func(m string) string {
-		if strings.ContainsAny(m, "0123456789") && strings.ContainsAny(m, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-			return "[token]"
+}
+
+// scrubIPv6Shown is scrubIPv6 without the names that only look like an address:
+// Cart::add, my_app::cart, a::b. An address does not touch another word and has
+// a digit, or more groups than such a name.
+func scrubIPv6Shown(s string) string {
+	var out strings.Builder
+	done := 0
+	for _, loc := range reIPv6.FindAllStringIndex(s, -1) {
+		m := s[loc[0]:loc[1]]
+		if loc[0] > 0 && isWord(s[loc[0]-1]) || loc[1] < len(s) && isWord(s[loc[1]]) ||
+			!strings.ContainsAny(m, "0123456789") && strings.Count(m, ":") < 4 || !isIPv6(m) {
+			continue
 		}
-		return m
-	})
-	return reLongDigit.ReplaceAllString(s, "[num]")
+		out.WriteString(s[done:loc[0]])
+		out.WriteString("[ip]")
+		done = loc[1]
+	}
+	if done == 0 {
+		return s
+	}
+	return out.String() + s[done:]
+}
+
+func isIPv6(m string) bool {
+	if strings.HasPrefix(m, ":") && !strings.HasPrefix(m, "::") {
+		return false
+	}
+	if strings.Count(m, ":") < 4 && !strings.Contains(m, "::") {
+		return false
+	}
+	_, err := netip.ParseAddr(m)
+	return err == nil
 }
 
 func luhn(s string) bool {
@@ -145,30 +316,181 @@ func clip(s string, limit int) string {
 }
 
 // scrubClip scrubs and clips free text.
-func scrubClip(s string, limit int) string { return clip(ScrubText(clip(s, limit*4)), limit) }
+func scrubClip(s string, limit int) string { return scrubClipKind(s, limit, textProse) }
+
+// cutMargin is longer than the part of an email address, a key or a token that
+// no pattern knows once its end is cut off.
+const cutMargin = 256
+
+// scrubClipKind cuts the text to four times the limit before it is scrubbed. A
+// secret at that cut may no longer look like one, so the end is dropped.
+func scrubClipKind(s string, limit int, kind textKind) string {
+	in := clip(s, limit*4)
+	out := scrubText(in, kind)
+	if len(in) < len(s) && len(in) > limit*4-utf8.UTFMax {
+		out = cutUTF8(out, max(len(out)-min(3*limit, cutMargin), 0))
+	}
+	return clip(out, limit)
+}
+
+// groupingClip is what scrubClip returned before maskSecrets, or "" when that
+// is the same as shown. See GroupingText.
+func groupingClip(s string, limit int, shown string) string {
+	if len(s) <= limit*4 && GroupsAsShown(s) {
+		return ""
+	}
+	if old := clip(scrubText(clip(s, limit*4), textGrouping), limit); old != shown {
+		return old
+	}
+	return ""
+}
+
+// groupingLine is groupingClip for the source line of a frame, nil when it is the
+// same as shown. The shown line can also be missing for lack of budget, or hidden
+// as a part of a private key.
+func groupingLine(raw, shown string) *string {
+	if shown != "" && shown != "[token]" && len(raw) <= 4*maxContextLine && GroupsAsShown(raw) {
+		return nil
+	}
+	if old := clip(scrubText(clip(raw, 4*maxContextLine), textGrouping), maxContextLine); old != shown {
+		return &old
+	}
+	return nil
+}
+
+// scrubBudget bounds the text one event can have scrubbed, and so the time it
+// takes. Text over the budget is dropped, never kept as it is. Repeated texts
+// (the file name of every frame) count once.
+type scrubBudget struct {
+	left int
+	seen map[scrubbed]string
+}
+
+type scrubbed struct {
+	limit int // 0 for a path
+	text  string
+}
+
+func newScrubBudget(bytes int) *scrubBudget {
+	return &scrubBudget{left: bytes, seen: map[scrubbed]string{}}
+}
+
+// path charges what scrub says it read: most of a long URL never is. A needed
+// text is scrubbed when nothing is left, too.
+func (b *scrubBudget) path(s string, needed bool, scrub func(string) (string, int)) string {
+	return b.do(scrubbed{text: s}, needed, func() (string, int) { return scrub(s) })
+}
+
+func (b *scrubBudget) clip(s string, limit int, kind textKind) string {
+	return b.do(scrubbed{limit, s}, false, func() (string, int) { return scrubClipKind(s, limit, kind), min(len(s), 4*limit) })
+}
+
+func (b *scrubBudget) do(key scrubbed, needed bool, scrub func() (string, int)) string {
+	if key.text == "" {
+		return ""
+	}
+	if out, ok := b.seen[key]; ok {
+		return out
+	}
+	if b.left <= 0 && !needed {
+		return ""
+	}
+	out, read := scrub()
+	b.left -= read
+	b.seen[key] = out
+	return out
+}
+
+// stackBudget is the budget of an event's frames. File names have their own,
+// because grouping needs them: long source lines cannot use it up.
+type stackBudget struct{ names, lines *scrubBudget }
+
+const (
+	maxStackNameBytes  = 256 << 10 // not counting the names that grouping keys read
+	maxStackLineBytes  = 512 << 10
+	maxBreadcrumbInput = 256 << 10
+)
+
+// newStackBudget makes a budget for one event. allNames is for events whose
+// file names all have a use beyond the event page: a project rule can match any.
+func newStackBudget(allNames bool) *stackBudget {
+	names := maxStackNameBytes
+	if allNames {
+		names = math.MaxInt
+	}
+	return &stackBudget{names: newScrubBudget(names), lines: newScrubBudget(maxStackLineBytes)}
+}
+
+// name scrubs a file name. needed is set when the grouping key reads it.
+func (b *stackBudget) name(s string, needed bool) string {
+	return b.names.path(s, needed, func(s string) (string, int) {
+		out, read := readURLPath(s)
+		return clip(appingest.ScrubFrames(out), 200), read
+	})
+}
+
+func (b *stackBudget) line(s string) string {
+	return b.lines.clip(s, maxContextLine, textCode)
+}
+
+// source scrubs the lines around a frame's position.
+func (b *stackBudget) source(pre []string, cur string, post []string) ([]string, string, []string) {
+	l := sourceLines{clip: b.line}
+	all := func(in []string) []string {
+		var out []string
+		for _, s := range in[:min(len(in), maxContextLines)] {
+			out = append(out, l.scrub(s))
+		}
+		return out
+	}
+	pre = all(pre)
+	cur = l.scrub(cur)
+	return pre, cur, all(post)
+}
 
 // urlPath reduces a URL to its scrubbed path: no scheme, host, port, query or
 // fragment. A value without "://" is treated as a path or module name.
 func urlPath(raw string) string {
+	out, _ := readURLPath(raw)
+	return out
+}
+
+// readURLPath is urlPath, with the number of bytes that were scrubbed.
+func readURLPath(raw string) (string, int) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return ""
+		return "", 0
 	}
 	if strings.Contains(raw, "://") {
 		u, err := url.Parse(raw)
 		if err != nil {
-			return ""
+			return "", 0
 		}
 		p := u.Path
 		if p == "" {
 			p = "/"
 		}
-		return clip(scrubText(p, false), 512)
+		return scrubPathText(p)
 	}
 	if i := strings.IndexAny(raw, "?#"); i >= 0 {
 		raw = raw[:i]
 	}
-	return clip(scrubText(raw, false), 512)
+	return scrubPathText(raw)
+}
+
+// scrubPathText scrubs a path and cuts it to 512 bytes. A long one (a data URL)
+// is scrubbed only as far as the result needs; the result is the same. read is the
+// number of bytes that were scrubbed.
+func scrubPathText(p string) (out string, read int) {
+	const limit = 512
+	for n := 8 * limit; n < len(p) && n < maxScrubInput; n *= 4 {
+		out := scrubText(cutUTF8(p, n), textPath)
+		read += n
+		if len(out) >= 3*limit { // the end may hold a part of a match
+			return clip(out, limit), read
+		}
+	}
+	return clip(scrubText(p, textPath), limit), read + min(len(p), maxScrubInput)
 }
 
 var requestHeaderAllow = map[string]struct{}{
@@ -245,13 +567,10 @@ func isSensitiveKey(k string) bool {
 }
 
 // scalar converts a decoded JSON scalar; ok is false for objects and arrays.
-func scalar(v any, limit int, urlKey bool) (any, bool) {
+func scalar(v any, limit int, text func(string, int) string) (any, bool) {
 	switch t := v.(type) {
 	case string:
-		if urlKey {
-			return urlPath(t), true
-		}
-		return scrubClip(t, limit), true
+		return text(t, limit), true
 	case json.Number:
 		f, err := t.Float64()
 		return f, err == nil
@@ -277,16 +596,21 @@ func isURLKey(k string) bool {
 func scrubBreadcrumbs(in []any) []appingest.Breadcrumb {
 	var rev []appingest.Breadcrumb
 	size := 2
+	budget := newScrubBudget(maxBreadcrumbInput)
+	text := func(s string, limit int) string { return budget.clip(s, limit, textProse) }
 	for i := len(in) - 1; i >= 0 && len(rev) < maxBreadcrumbs; i-- {
 		m, ok := in[i].(map[string]any)
 		if !ok {
 			continue
 		}
+		if budget.left <= 0 {
+			break
+		}
 		b := appingest.Breadcrumb{
 			Type:     clip(str(m["type"]), 32),
 			Category: clip(str(m["category"]), 64),
 			Level:    clip(str(m["level"]), 16),
-			Message:  scrubClip(str(m["message"]), maxBreadcrumbMessage),
+			Message:  text(str(m["message"]), maxBreadcrumbMessage),
 		}
 		if ts, ok := parseTime(m["timestamp"]); ok {
 			b.Timestamp = float64(ts.UnixMilli()) / 1000
@@ -301,7 +625,14 @@ func scrubBreadcrumbs(in []any) []appingest.Breadcrumb {
 				if len(b.Data) >= maxBreadcrumbData || isSensitiveKey(k) {
 					continue
 				}
-				if v, ok := scalar(d[k], maxBreadcrumbValue, isURLKey(k)); ok {
+				if u, ok := d[k].(string); ok && isURLKey(k) {
+					if b.Data == nil {
+						b.Data = map[string]any{}
+					}
+					b.Data[clip(k, 48)] = budget.path(u, false, readURLPath)
+					continue
+				}
+				if v, ok := scalar(d[k], maxBreadcrumbValue, text); ok {
 					if b.Data == nil {
 						b.Data = map[string]any{}
 					}
@@ -351,7 +682,7 @@ func scrubContexts(in map[string]any) map[string]map[string]any {
 			if len(ctx) >= maxContextKeys || isSensitiveKey(k) || (k == "name" && name == "device") {
 				continue
 			}
-			if val, ok := scalar(m[k], maxContextValue, false); ok {
+			if val, ok := scalar(m[k], maxContextValue, scrubClip); ok {
 				if s, isStr := val.(string); isStr {
 					val = strings.TrimSpace(s)
 				}

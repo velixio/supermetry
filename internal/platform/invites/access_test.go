@@ -5,8 +5,10 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"supermetry/internal/platform/authz"
+	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/invites"
 	"supermetry/internal/platform/mail"
 )
@@ -181,5 +183,29 @@ func TestInvitationAuditFailureRollsBackAcceptanceAndGrants(t *testing.T) {
 	}
 	if users != 0 {
 		t.Fatal("failed acceptance persisted user or grants")
+	}
+}
+
+func TestInvitationAcceptanceIsLimitedPerInvitation(t *testing.T) {
+	env := newInviteEnv(t, &mail.Fake{})
+	link, err := env.service.Create(context.Background(), env.owner, "limited@example.test", authz.RoleViewer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := tokenFromLink(t, link)
+	hashes, cancel := 0, func() {}
+	defer platformcrypto.HookPasswordHashing(func() { hashes++; cancel() })()
+	for range 20 { // Each client disconnects while its password is hashed.
+		var ctx context.Context
+		ctx, cancel = context.WithCancel(context.Background())
+		_, _ = env.service.Accept(ctx, token, 0, "Limited", "password-1234")
+		cancel()
+	}
+	if hashes != 5 {
+		t.Errorf("hashes from 20 disconnected acceptances = %d, want the budget of 5", hashes)
+	}
+	env.clock.now = env.clock.now.Add(12 * time.Second)
+	if _, err := env.service.Accept(context.Background(), token, 0, "Limited", "password-1234"); err != nil {
+		t.Errorf("acceptance after a refill = %v", err)
 	}
 }

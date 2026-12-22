@@ -8,8 +8,8 @@
 <h1 align="center">Find the bottleneck. Own every event.</h1>
 
 <p align="center">
-  Open-source, privacy-first web and product analytics.<br>
-  <b>One Go binary + PostgreSQL. No cookies.</b>
+  Open-source, privacy-first web analytics and App Monitoring.<br>
+  <b>One Go binary + PostgreSQL. No cookies. Works with Sentry SDKs.</b>
 </p>
 
 <p align="center">
@@ -34,7 +34,10 @@
   </picture>
 </p>
 
-Supermetry is an open-source, self-hosted web analytics platform and a privacy-friendly alternative to Google Analytics. It counts visitors, pageviews, traffic sources, goals and conversions without cookies, and keeps every number in your own PostgreSQL database. Funnels, retention, user journeys, Web Vitals, heatmaps and session replay are included in the open-source release.
+Supermetry is an open-source, self-hosted server that does two jobs and keeps the data in your own PostgreSQL database:
+
+- **Web analytics**, a privacy-friendly alternative to Google Analytics. It counts visitors, pageviews, traffic sources, goals and conversions without cookies. Funnels, retention, user journeys, Web Vitals, heatmaps and session replay are included.
+- **App Monitoring** for the apps behind your site. Keep your Sentry SDK and change the DSN: errors become issues with stack traces and releases, next to traces, logs and cron monitors. [What works and what does not](docs/guide/migrate-from-sentry.md#what-moves-and-what-does-not).
 
 ---
 
@@ -44,6 +47,7 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 - **Private by design.** No cookies, no fingerprinting, no raw IP addresses stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
 - **Light on pages.** A new site's script is 2.7 KB gzipped, with outbound-link, download, form and 404 tracking on; Web Vitals adds 0.8 KB after it. With all of those off it is 1.4 KB.
 - **Numbers you can check.** `make accuracy-ab` sends the same browser traffic to Supermetry and Plausible Community Edition and compares both with independently computed counts ([how it works](tools/bench/accuracy/ab/README.md)). `make soak` runs 200 events per second for 4 hours and reports memory, latency and lost events on your hardware ([how it works](tools/bench/soak/README.md)).
+- **Errors in the same place.** Point an unmodified Sentry SDK at Supermetry, or send logs, metrics and traces with OpenTelemetry. Emails, IP addresses and tokens it recognises are removed before an event is stored.
 - **More than pageviews.** Goals, funnels, revenue, retention, user journeys, Web Vitals, heatmaps and session replay, all in the open-source release. No feature locks.
 - **Yours to leave.** Apache-2.0, a REST API, an MCP endpoint for AI assistants, CSV export, scheduled exports to S3-compatible storage, and imports from Google Analytics 4, Plausible, Matomo, Umami, Mixpanel and Amplitude.
 
@@ -58,7 +62,7 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
     <td width="50%" valign="top">
       <img src="docs/assets/readme/realtime.webp" alt="Realtime view with live visitors, visitors per minute and top pages">
       <h3>Realtime</h3>
-      Who is on the site right now, visitors per minute, and the pages, sources and countries they come from. Updates every 5 seconds.
+      Who is on the site right now, visitors per minute, and the pages, sources and countries they come from. Updates about a second after a visit.
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/readme/journeys.webp" alt="User journeys diagram showing how visitors move between pages">
@@ -95,8 +99,13 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 - A sessions explorer, an events explorer and user profiles with `identify` (on for new projects; you can turn them off per project).
 
 **App Monitoring**
-- Error ingest for unmodified Sentry SDKs, with issues, releases, performance and traces, logs, metrics, alerts and cron monitors.
-- See [docs/features.md](docs/features.md) for the full list.
+- Errors from unmodified Sentry SDKs, grouped into issues with search, comments, merge and regressions by release. Tested with the JavaScript browser, Node, Python and Go SDKs.
+- Readable stack traces from source maps, ProGuard mappings and native debug files, uploaded with `sentry-cli`.
+- Releases with crash-free users and sessions, transactions and traces, cron monitors, user feedback and alert rules.
+- Logs, metrics and traces from OpenTelemetry (OTLP).
+- Not supported: session replay, profiles and `Sentry.metrics` from the Sentry SDK, and importing old Sentry issues. [Move from Sentry](docs/guide/migrate-from-sentry.md) has the details.
+
+See [docs/features.md](docs/features.md) for the full list.
 
 **Teams and integrations**
 - Organizations and projects, roles, two-factor sign-in, shareable links and API keys. Sensitive actions ask for your password again.
@@ -125,7 +134,7 @@ Already running Supermetry, or have a checkout in `~/supermetry`? Skip this and 
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
 ```
 
-To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`. Version 0.1.37 has two quirks: it ends by telling you to sign in with an existing account (on a new install, go on with step 2), and it does not start again after a reboot (run `docker compose up -d` in `~/supermetry`).
+To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`.
 
 **2. Create your account.** Print the one-time setup link, open it, then sign in:
 
@@ -134,7 +143,13 @@ cd ~/supermetry
 sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
 ```
 
-Leave out `sudo` if step 1 worked without it. Is Supermetry on a remote server? Run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer first and keep it open.
+It prints one line like this, with your own token:
+
+```text
+http://localhost:8787/setup?token=EXAMPLE7TOKEN2ONLY
+```
+
+Leave out `sudo` if step 1 worked without it. Only the newest link works: every restart prints a new one. Is Supermetry on a remote server? Run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer first and keep it open.
 
 **3. Add your site.** For a live site, do [Going live](#going-live) first: a snippet with `localhost` in it works only on this machine. Enter its domain and paste the snippet you get into every page. It looks like this:
 
@@ -194,10 +209,11 @@ It runs the published image; add `--build` to build your checkout. Use this or t
 | License | Apache-2.0 | AGPL-3.0 | MIT | Proprietary |
 | What you run | One Go binary + PostgreSQL | Elixir app + PostgreSQL + ClickHouse | Node.js app + PostgreSQL | Nothing; Google hosts it |
 | Cookies | None | None | None | Yes |
+| Errors from Sentry SDKs | Yes | No | No; its own script records browser errors | No |
 | Funnels, journeys and revenue | Yes | No (Plausible Cloud only) | Yes | Yes |
 | Session replay and heatmaps | Yes (opt-in) | No | Yes | No |
 
-<sub>Checked in December 2026 against the source of [Plausible Community Edition 3.2.2](https://github.com/plausible/analytics/tree/v3.2.2) and [Umami 3.5.1](https://github.com/umami-software/umami/tree/v3.5.1). Corrections are welcome in an issue.</sub>
+<sub>Checked in December 2026 against the source of [Plausible Community Edition 3.2.2](https://github.com/plausible/analytics/tree/v3.2.2) and [Umami 3.5.1](https://github.com/umami-software/umami/tree/v3.5.1), and Google's guide to [exception events](https://developers.google.com/analytics/devguides/collection/ga4/exceptions). Corrections are welcome in an issue.</sub>
 
 ## Privacy modes
 
@@ -206,12 +222,12 @@ Supermetry collects page paths, referrers and campaigns by default, and never us
 | | `anonymous` | `identified` (default) |
 |---|---|---|
 | Visitors, visits, pageviews and charts over time | yes | yes |
-| Country, device, browser, operating system and channel | yes | yes |
+| Country, device, browser and operating system | yes | yes |
 | Page paths | replaced by a placeholder unless you list public paths | yes (query strings are always dropped) |
 | Sessions and events explorers, imports | no | yes |
-| Referrers, UTM campaigns, event properties, user profiles | no | yes, in projects with profiles on (the default for new projects) |
+| Sources, channels, referrers, UTM campaigns, event properties, user profiles | no | yes, in projects with profiles on (the default for new projects) |
 
-Set `SUPERMETRY_TRACKING_MODE=anonymous` on the server to choose the strictest mode, and turn **profiles** off in a project's settings to stop keeping referrers, campaigns and event properties for that project. Session replay and heatmaps are separate opt-ins. See [Tracking and privacy](docs/tracking-privacy.md) for exactly what each setting records.
+Set `SUPERMETRY_TRACKING_MODE=anonymous` on the server to choose the strictest mode, and turn **profiles** off in a project's settings to stop keeping sources, referrers, campaigns and event properties for that project. Session replay and heatmaps are separate opt-ins. See [Tracking and privacy](docs/tracking-privacy.md) for exactly what each setting records.
 
 ## FAQ
 
@@ -224,7 +240,7 @@ Yes. It measures visitors, pageviews, sources, goals and conversions without coo
 <details>
 <summary><b>How is it different from Plausible or Umami?</b></summary>
 
-Mostly in what you run and what is included. Plausible's self-hosted edition needs ClickHouse next to PostgreSQL and has no funnels or revenue. Umami has funnels, revenue, retention, session replay and heatmaps, as Supermetry does, and runs on Node.js. Supermetry is a single Go binary with PostgreSQL, and also takes errors, logs and traces from Sentry SDKs and OpenTelemetry.
+Mostly in what you run and what is included. Plausible's self-hosted edition needs ClickHouse next to PostgreSQL and has no funnels or revenue. Umami has funnels, revenue, retention, session replay, heatmaps and browser error tracking, and runs on Node.js. Supermetry is a single Go binary with PostgreSQL, and also takes errors, logs and traces from Sentry SDKs and OpenTelemetry, from browsers and servers.
 
 Switching keeps your history: see [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md).
 </details>

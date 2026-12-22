@@ -1,7 +1,10 @@
 package attrs_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -143,5 +146,58 @@ func TestMetricRulesStringifyAndSkipComplex(t *testing.T) {
 	}
 	if got, dropped := set.Finish(); len(got) != 16 || dropped != 4 {
 		t.Fatalf("kept %d dropped %d", len(got), dropped)
+	}
+}
+
+// A secret that a long text is cut in is not kept, wherever the cut falls and
+// however little is left of the text before it.
+func TestLongTextHidesCutSecrets(t *testing.T) {
+	email := regexp.MustCompile(`[a-z0-9]+@[a-z]+\.com`)
+	key := regexp.MustCompile(`(?s)BEGIN.*?END`)
+	cfg := attrs.Logs(func(s string) string {
+		s = s[:min(len(s), 64<<10)] // like the real one
+		return key.ReplaceAllString(email.ReplaceAllString(s, "#"), "#")
+	}, nil)
+	for _, before := range []string{"a", strings.Repeat("z", 9000) + "@x.com "} {
+		for shift := range 40 {
+			for _, secret := range []string{"hunter2@example.com ", "BEGIN " + strings.Repeat("hunter2 ", 900) + "END "} {
+				s := strings.Repeat(before, 70_000/len(before)+1)[:64<<10-shift] + secret + strings.Repeat("tail ", 9000)
+				set := cfg.NewSet()
+				set.Add("text", s)
+				set.Add("nested", map[string]any{"a": []any{s, s}})
+				m, _ := set.Finish()
+				body, cut := cfg.Text(s, attrs.LogMaxBody)
+				nested, _ := cfg.Text(attrs.EncodeValue([]any{s}), attrs.LogMaxBody)
+				for _, got := range []string{body, nested, m["text"].(string), m["nested"].(string)} {
+					if strings.Contains(got, "hunter") || strings.Contains(got, "BEGIN") || !cut {
+						t.Fatalf("shift %d: %q, cut %v", shift, got[max(0, len(got)-80):], cut)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Nested values are encoded like json.Marshal does.
+func TestEncodeValueIsJSON(t *testing.T) {
+	for _, v := range []any{
+		[]any{}, map[string]any{}, []any{nil, true, int64(-3), 1e21, 0.1, "<é\u2028\n", []any{map[string]any{}}},
+		map[string]any{"b": "x", "a<": []any{1.5}, "": nil, "c": map[string]any{"z": 1, "y": "&"}},
+	} {
+		want, _ := json.Marshal(v)
+		if got := attrs.EncodeValue(v); got != string(want) {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+	if got := attrs.EncodeValue([]any{"a\x00b\xff"}); got != `["ab�"]` {
+		t.Errorf("%q", got)
+	}
+	if got := attrs.EncodeValue([]any{math.NaN()}); got != "" {
+		t.Errorf("%q", got)
+	}
+	long := []any{map[string]any{"b": strings.Repeat("<", 70_000), "a": strings.Repeat("x", 30_000), "c": 1}}
+	want, _ := json.Marshal(long)
+	if got := attrs.EncodeValue(long); len(got) <= 64<<10 || got[:64<<10] != string(want[:64<<10]) {
+		t.Errorf("a long value differs, %d bytes", len(got))
 	}
 }

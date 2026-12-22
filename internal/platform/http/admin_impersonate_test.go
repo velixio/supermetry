@@ -59,7 +59,7 @@ func newImpersonateEnv(t *testing.T) *impersonateEnv {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	hash, err := platformcrypto.HashPassword(impersonateAdminPassword)
+	hash, err := platformcrypto.HashPassword(t.Context(), impersonateAdminPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

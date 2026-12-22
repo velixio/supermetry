@@ -47,7 +47,7 @@ type ResetStarter func(ctx context.Context, email string) (string, error)
 // during startup, before serving requests.
 func (s *Service) SetResetStarter(start ResetStarter) { s.resetStarter = start }
 
-// CreateUser creates a user with a random, unusable password, optionally with
+// CreateUser creates a user with a password hash nothing matches, optionally with
 // an organization they own, and audits it in the same transaction. With
 // SendReset it then emails a password-set link; creation does not depend on that
 // succeeding (the password stays unusable until a reset is completed).
@@ -65,14 +65,12 @@ func (s *Service) CreateUser(ctx context.Context, actorUserID int64, in CreateUs
 	if name == "" || len(name) > maxNameLength || len(orgName) > maxOrgNameLength {
 		return CreatedUser{}, ErrInvalid
 	}
-	// 32 random bytes from crypto/rand; hashed at once, never returned or logged.
-	password, _ := platformcrypto.NewToken("")
 	var created User
 	err = s.store.Tx(ctx, func(tx pgx.Tx) error {
 		if err := requireAdmin(ctx, tx, actorUserID); err != nil {
 			return err
 		}
-		userID, err := users.New(s.store).CreateWithDB(ctx, tx, email, name, password, time.Now().UTC())
+		userID, err := users.New(s.store).CreateWithHash(ctx, tx, email, name, platformcrypto.UnusablePasswordHash(), time.Now().UTC())
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.HasPrefix(pgErr.ConstraintName, "users_email") {

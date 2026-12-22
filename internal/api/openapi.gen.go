@@ -7102,6 +7102,9 @@ type Timezone = string
 // BadRequest defines model for BadRequest.
 type BadRequest = Problem
 
+// Busy defines model for Busy.
+type Busy = Problem
+
 // Forbidden defines model for Forbidden.
 type Forbidden = Problem
 

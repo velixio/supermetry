@@ -55,7 +55,7 @@ func TestReplayCSSRoutePreflightAndPut(t *testing.T) {
 	target := "/api/replay/css/" + hex.EncodeToString(sum[:]) + "?s=public-site"
 	cssHandler := replay.NewCSSHandler(store, func(publicID string) (int32, bool) {
 		return 42, publicID == "public-site"
-	}, make(chan struct{}, 16), nil)
+	}, 16, nil)
 	router := identifiedRouter(api.Deps{
 		Config:    config.Config{Replay: config.ReplayEnv{Enabled: true}},
 		ReplayCSS: cssHandler,

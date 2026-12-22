@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"supermetry/internal/clientip"
 	"supermetry/internal/ingest"
+	"supermetry/internal/intakeshare"
 )
 
 const (
@@ -24,6 +26,9 @@ const (
 	cssPathPrefix           = "/api/replay/css/"
 	defaultMaxCSSBlobs      = 10_000
 	defaultMaxCSSBytes      = 512 << 20
+	// DefaultCSSUploads is the usual number of stylesheet uploads at once. One
+	// client can hold half of them. Each buffers up to 1.5 MiB.
+	DefaultCSSUploads = 32
 )
 
 type CSSHandlerOption func(*cssHandler)
@@ -31,7 +36,8 @@ type CSSHandlerOption func(*cssHandler)
 type cssHandler struct {
 	store          BlobStore
 	lookupSite     func(publicID string) (siteID int32, ok bool)
-	sem            chan struct{}
+	uploads        *intakeshare.Shares
+	grace          time.Duration
 	onDrop         func()
 	limiter        ingest.RateLimiter
 	trustedProxies []netip.Prefix
@@ -68,12 +74,13 @@ func WithCSSLimits(maxBlobs int, maxBytes int64) CSSHandlerOption {
 	}
 }
 
-func NewCSSHandler(store BlobStore, lookupSite func(publicID string) (siteID int32, ok bool), sem chan struct{}, onDrop func(), options ...CSSHandlerOption) http.Handler {
+// NewCSSHandler serves stylesheet uploads, at most uploads at once.
+func NewCSSHandler(store BlobStore, lookupSite func(publicID string) (siteID int32, ok bool), uploads int, onDrop func(), options ...CSSHandlerOption) http.Handler {
 	if onDrop == nil {
 		onDrop = func() {}
 	}
 	handler := &cssHandler{
-		store: store, lookupSite: lookupSite, sem: sem, onDrop: onDrop,
+		store: store, lookupSite: lookupSite, uploads: intakeshare.New(int64(uploads)), grace: uploadGrace, onDrop: onDrop,
 		diskGuard: func() bool { return false }, maxBlobs: defaultMaxCSSBlobs, maxBytes: defaultMaxCSSBytes,
 		siteLocks: make(map[int32]*sync.Mutex),
 	}
@@ -118,22 +125,24 @@ func (h *cssHandler) ServeHTTP(response http.ResponseWriter, request *http.Reque
 			return
 		}
 	}
-	select {
-	case h.sem <- struct{}{}:
-		defer func() { <-h.sem }()
-	default:
-		h.onDrop()
-		http.Error(response, "replay upload busy", http.StatusServiceUnavailable)
+	client := intakeshare.ClientOf(request, h.trustedProxies, strconv.Itoa(int(siteID)))
+	if !h.uploads.Take(client, 1) {
+		intakeshare.Refuse(response, request)
+		h.drop(response, http.StatusServiceUnavailable)
 		return
 	}
+	defer h.uploads.Give(client, 1)
 
-	compressed, err := io.ReadAll(io.LimitReader(request.Body, maxCompressedCSSBytes+1))
-	if err != nil {
-		http.Error(response, "read CSS", http.StatusBadRequest)
+	compressed, err := readUpload(response, request, request.Body, maxCompressedCSSBytes, h.grace)
+	switch {
+	case intakeshare.Slow(err):
+		h.drop(response, http.StatusServiceUnavailable)
 		return
-	}
-	if len(compressed) > maxCompressedCSSBytes {
+	case errors.Is(err, intakeshare.ErrTooLarge):
 		http.Error(response, "compressed CSS too large", http.StatusRequestEntityTooLarge)
+		return
+	case err != nil:
+		http.Error(response, "read CSS", http.StatusBadRequest)
 		return
 	}
 	reader, err := gzip.NewReader(bytes.NewReader(compressed))

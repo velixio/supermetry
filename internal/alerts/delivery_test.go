@@ -237,6 +237,18 @@ func TestWebhookSlackAndDiscordBodies(t *testing.T) {
 			if err := client.Send(context.Background(), tt.kind, server.URL, "", testNotification()); err != nil {
 				t.Fatal(err)
 			}
+			if tt.kind == ChannelDiscord {
+				if parse, ok := body["allowed_mentions"].(map[string]any)["parse"].([]any); !ok || len(parse) != 0 {
+					t.Fatalf("allowed_mentions = %+v", body["allowed_mentions"])
+				}
+				delete(body, "allowed_mentions")
+			}
+			if tt.kind == ChannelSlack {
+				if body["mrkdwn"] != false {
+					t.Fatalf("mrkdwn = %v", body["mrkdwn"])
+				}
+				delete(body, "mrkdwn")
+			}
 			if len(body) != 1 || !strings.Contains(body[tt.key].(string), "120") {
 				t.Fatalf("body = %+v", body)
 			}

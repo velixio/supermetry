@@ -65,6 +65,16 @@ describe('EventBodyView', () => {
     expect(screen.getByRole('status', { name: 'Source maps' })).toHaveTextContent('Source maps missing for this release')
   })
 
+  it('shows the stack of a message without calling it an error with no message', () => {
+    render(<EventBodyView body={{ message: 'cart is empty', exceptions: [{ thread: {}, frames: [{ filename: 'main.go', function: 'handleCheckout', lineno: 67 }] }] }} />)
+    expect(screen.getByLabelText('Stack frames for error')).toHaveTextContent('main.go:67')
+    expect(screen.getByLabelText('Stack frames for error')).toHaveTextContent('handleCheckout')
+    expect(screen.queryByText('No message')).not.toBeInTheDocument()
+    cleanup()
+    render(<EventBodyView body={{ message: 'm', exceptions: [{ thread: { name: 'worker-1' }, frames: [{}] }] }} />)
+    expect(screen.getByText('worker-1')).toBeInTheDocument()
+  })
+
   it('tolerates missing fields', () => {
     render(<EventBodyView body={{ exceptions: [{ frames: [{}] }], breadcrumbs: 'bad', contexts: { os: null } }} />)
     expect(screen.getByText('Error')).toBeInTheDocument()

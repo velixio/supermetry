@@ -135,6 +135,10 @@ func (w *FeedbackWriter) Write(ctx context.Context, items []FeedbackItem) error 
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var waiting []waitingFeedback
 	for _, it := range items {
+		// The primary key of the event's body finds the event. app_events has no
+		// index on event_id: an unknown one would read two days of the project's
+		// events. An event without a stored body is not found, as in linkWaiting,
+		// which also explains the order of the tables.
 		var eventID any
 		if it.EventID != "" {
 			eventID = it.EventID
@@ -147,7 +151,8 @@ func (w *FeedbackWriter) Write(ctx context.Context, items []FeedbackItem) error 
 		var linked bool
 		err := tx.QueryRow(ctx, `
 insert into app_feedback (site_id, issue_id, event_id, at, name, email_hash, message, url)
-select s.id, (select e.issue_id from app_events e where e.site_id = s.id and e.ts >= $3::timestamptz - interval '48 hours' and e.event_id = $2 limit 1),
+select s.id, (select e.issue_id from app_events e join app_event_bodies b on b.site_id = e.site_id and b.ts = e.ts and b.event_id = e.event_id
+              where b.site_id = s.id and b.event_id = $2 and b.ts >= $3::timestamptz - interval '48 hours' limit 1),
        $2, $3, null, $4, $5, $6
 from sites s where s.id = $1 and s.deleted_at is null
 returning id, issue_id is not null`, it.SiteID, eventID, it.At, it.EmailHash, it.Message, url).Scan(&wf.id, &linked)

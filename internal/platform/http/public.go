@@ -1,8 +1,6 @@
 package platformhttp
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
@@ -138,8 +136,7 @@ func (h *handler) resolveShareRequest(w http.ResponseWriter, r *http.Request) (a
 	var principal authz.Principal
 	var info shares.ShareInfo
 	if h.deps.Shares != nil {
-		clientHash := sha256.Sum256([]byte(h.clientAddress(r)))
-		limitContext := shares.WithClientKey(r.Context(), hex.EncodeToString(clientHash[:]))
+		limitContext := shares.WithClientKey(r.Context(), h.clientRateKey(r))
 		if !h.deps.Shares.AllowView(limitContext, r.PathValue("slug")) {
 			w.Header().Set("Retry-After", "60")
 			writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")

@@ -28,10 +28,10 @@ func matchGroupingRule(ev Event, body Body, rules *apprules.Set) (string, bool) 
 	in.ErrorTypes = append(in.ErrorTypes, ev.ErrorType)
 	for _, ex := range body.Exceptions {
 		in.ErrorTypes = append(in.ErrorTypes, ex.Type)
-		in.Messages = append(in.Messages, ex.Value)
+		in.Messages = append(in.Messages, ex.groupText())
 	}
 	if body.Message != "" {
-		in.Messages = append(in.Messages, body.Message)
+		in.Messages = append(in.Messages, body.groupText())
 	}
 	return rules.Grouping.Match(in)
 }
