@@ -92,7 +92,7 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 **Product analytics**
 - Web Vitals (LCP, CLS, INP, FCP, TTFB), heatmaps with click and scroll maps, and session replay. Heatmaps and replay are opt-in per project, and replay also needs `SUPERMETRY_REPLAY_ENABLED=true` on the server.
-- A sessions explorer, an events explorer and user profiles with `identify` (opt-in per project).
+- A sessions explorer, an events explorer and user profiles with `identify` (on for new projects; you can turn them off per project).
 
 **App Monitoring**
 - Error ingest for unmodified Sentry SDKs, with issues, releases, performance and traces, logs, metrics, alerts and cron monitors.
@@ -115,13 +115,13 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/) with the Compose plugin, on Linux or macOS. PostgreSQL is included.
 
-**1. Install.** This writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
+**1. Install.** Already running Supermetry, or have a checkout in `~/supermetry`? Skip this and see [Upgrade](deploy/README.md#upgrade). The command writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
 ```
 
-To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`.
+To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`. Version 0.1.37 ends by telling you to sign in with an existing account; on a new install, go on with step 2.
 
 **2. Create your account.** Print the one-time setup link, open it, then sign in:
 
@@ -130,7 +130,9 @@ cd ~/supermetry
 sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
 ```
 
-**3. Add your site.** Enter its domain and paste the snippet you get into every page. It looks like this:
+Leave out `sudo` if step 1 worked without it. Is Supermetry on a remote server? Run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer first and keep it open.
+
+**3. Add your site.** For a live site, do [Going live](#going-live) first: a snippet with `localhost` in it works only on this machine. Enter its domain and paste the snippet you get into every page. It looks like this:
 
 ```html
 <script defer data-site="YOUR_SITE_ID" src="https://analytics.example.com/js/YOUR_SITE_ID.js"></script>
@@ -140,8 +142,14 @@ sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail
 
 - **No site yet?** Choose **Explore with demo data** after you sign in: 90 days of sample traffic in a project that deletes itself after 24 hours.
 - **Trying it on `localhost`?** Pages on `localhost` are ignored by default. Add a site with the domain `localhost` and put `data-allow-localhost` in the script tag.
-- **Nothing arrives?** Browsers that send Do Not Track or Global Privacy Control are not counted.
-- **Going live?** `http://localhost:8787` works only on this machine. Put an HTTPS [reverse proxy](deploy/README.md#reverse-proxy) in front, then run step 1 again with `--base-url https://analytics.example.com`.
+- **Nothing arrives?** `example.com` and `www.example.com` are different domains, so add the one you open. Browsers that send Do Not Track or Global Privacy Control are not counted, and an ad blocker can stop the script.
+
+### Going live
+
+1. Put an HTTPS [reverse proxy](deploy/README.md#reverse-proxy) in front of `127.0.0.1:8787`.
+2. In `~/supermetry/.env`, set `SUPERMETRY_BASE_URL=https://analytics.example.com`, using your own address.
+3. In `~/supermetry`, run `docker compose up -d`.
+4. Open the new address and copy the snippet again from **Settings, Installation**.
 
 To look around without installing, open the [live demo](https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-intro): a read-only shop dashboard, no signup.
 
@@ -167,7 +175,7 @@ cp .env.example .env    # then set SUPERMETRY_SECRET_KEY and POSTGRES_PASSWORD i
 docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
 ```
 
-It runs the published image; add `--build` to build your checkout. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
+It runs the published image; add `--build` to build your checkout. Use this or the installer on one machine, not both: they share the same project name and data. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
 
 **Kubernetes:** use the [Helm chart](deploy/helm/supermetry). **Hosted platforms** with a managed PostgreSQL ([details](deploy/README.md#one-click-deploy)):
 
