@@ -410,7 +410,9 @@ sudo SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/
 Keep `SUPERMETRY_ENV_FILE` in the backup and restore commands. Without it, an `.env`
 file in the current folder is used first, which can point to another database.
 
-Docker, from the folder that holds `docker-compose.yml`:
+Docker, from the folder that holds `docker-compose.yml`. If you installed with `sudo`,
+for example in `/opt/supermetry`, open a root shell with `sudo -i` and go to that
+folder first, for the backup and for the restore:
 
 ```sh
 docker compose exec supermetry /supermetry backup --out /data/backup.tar.gz
