@@ -175,7 +175,8 @@ Otherwise the reply is `202`, and says what happened to each event:
 
 Drop reasons: `too_old` (older than the project's max report age or retention,
 whichever is shorter), `invalid`, `rate_limited` (more than 600 events a minute
-for the key, or the intake queue is full), and `duplicate`. If the project has a
+for the key, or the value of `SUPERMETRY_APP_SPIKE_PER_MIN`, or the intake queue is
+full), and `duplicate`. If the project has a
 tag allowlist, other tags are removed, the event is kept, and a warning names
 each tag. At most 1,000 distinct values per tag key are kept per day; later ones
 are stored as `(other)`. Every drop also appears on the **Data health** page.

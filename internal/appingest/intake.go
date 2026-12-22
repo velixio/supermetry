@@ -18,7 +18,7 @@ const (
 	DedupTTL = 15 * time.Minute
 
 	defaultQueueSize      = 4096
-	defaultKeyBudget      = 600 // events per minute per ingest key
+	defaultKeyBudget      = 600 // events per minute per ingest key when Config sets none
 	defaultDedupEntries   = 200_000
 	tagValueCap           = 1000 // distinct values per tag key per app per UTC day
 	tagKeyCap             = 100  // distinct tag keys per app per UTC day
@@ -52,6 +52,13 @@ func WireReason(reason dropstats.Reason) string {
 }
 
 // Config tunes an Intake. Zero values use the defaults.
+//
+// KeyBudgetPerMinute bounds what one ingest key, or one linked website, can send:
+// events, product events and session updates. It keeps a single noisy or copied
+// key from filling the shared queue, and is the only event limit on the paths the
+// per-project Sentry limit does not cover (app-events, OTLP, session updates and
+// website links). The server sets it to the per-project limit: lower, and one key
+// could not use a raised project limit; higher, and one key could exceed it.
 type Config struct {
 	QueueSize          int
 	KeyBudgetPerMinute int

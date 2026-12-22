@@ -585,7 +585,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if electronSymbols != nil {
 		remoteSymbols = electronSymbols
 	}
-	appIntake := appingest.NewIntake(appingest.Config{DropStats: dropRecorder})
+	appIntake := appingest.NewIntake(appIntakeConfig(cfg, dropRecorder))
 	appProduct := appproduct.New(w, sessions, dictionary, dropRecorder, settings.clock.Now)
 	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{})
 	appBodies := appingest.NewBodyWriter(pool, appingest.BodyWriterConfig{})
@@ -1018,6 +1018,12 @@ func postgresReady(pool *pgxpool.Pool) bool {
 	defer cancel()
 	var one int
 	return pool.QueryRow(ctx, `select 1`).Scan(&one) == nil && one == 1
+}
+
+// appIntakeConfig sizes the shared App Monitoring intake. One key may use the
+// whole per-project limit, so raising that limit also helps an app with one key.
+func appIntakeConfig(cfg config.Config, drops *dropstats.Recorder) appingest.Config {
+	return appingest.Config{DropStats: drops, KeyBudgetPerMinute: cfg.AppSpikePerMin}
 }
 
 func clampIngestRates(logger *slog.Logger, ipRate, siteRate, globalRate int) (int, int, int) {

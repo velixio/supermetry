@@ -158,7 +158,7 @@ These limits protect the server from one app that sends too much. See
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_SENTRY_IP_PER_MIN` | Requests per minute from one IP address to the Sentry SDK endpoints. At most 120 at once. | `600` | `3000` |
-| `SUPERMETRY_APP_SPIKE_PER_MIN` | Errors and feedback per minute for one app project. Each DSN key also has a fixed limit of 600 errors and session updates per minute, so one key cannot use a higher value fully. | `600` | `1800` |
+| `SUPERMETRY_APP_SPIKE_PER_MIN` | Errors and feedback per minute for one app project. The same number also limits the events and session updates of each key and linked website, so one key can use the whole value. | `600` | `1800` |
 | `SUPERMETRY_SPANS_PER_MIN` | Spans per minute for one app project. | `60000` | `120000` |
 | `SUPERMETRY_SENTRY_MAX_INFLIGHT` | Requests whose bodies are read at the same time. More get status 503. | `32` | `64` |
 | `SUPERMETRY_SENTRY_FILTER_LOCALHOST` | Boolean. Drop events whose page or request URL is on localhost. A project can choose its own setting. | `false` | `true` |

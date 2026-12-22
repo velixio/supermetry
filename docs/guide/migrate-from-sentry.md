@@ -312,7 +312,7 @@ see [App Monitoring intake](configuration.md#app-monitoring-intake).
 |---|---|---|---|
 | Requests from one IP address | 600 a minute, at most 120 at once | 429 `rate limited` | `SUPERMETRY_SENTRY_IP_PER_MIN` |
 | Errors and feedback for one project | 600 a minute | 429 `spike protection` | `SUPERMETRY_APP_SPIKE_PER_MIN` |
-| Errors and session updates for one DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | none |
+| Errors and session updates for one DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | Same as the project limit: `SUPERMETRY_APP_SPIKE_PER_MIN` |
 | Spans for one project | 60,000 a minute | 429, or 200 when a part was accepted | `SUPERMETRY_SPANS_PER_MIN` |
 | Log records for one project | 5,000,000 a day (UTC) | 200, and the rest is dropped | Project settings, **App** |
 | Size of a request, unpacked | 20 MiB | 413 `envelope too large` | none |
