@@ -6,8 +6,8 @@ test('project settings show configured, unconfigured, and conflict currency stat
 
   await expect(page.getByLabel('Revenue currency', { exact: true })).toHaveValue('USD')
   await expect(page.getByLabel('Revenue currency', { exact: true })).toHaveAttribute('readonly')
-  // The explanation lives in the label's InfoTip.
-  await page.getByRole('button', { name: 'About Revenue currency' }).click()
+  // The explanation lives in the label's InfoTip. Focus opens it; a click hovers first and can close it again.
+  await page.getByRole('button', { name: 'About Revenue currency' }).focus()
   await expect(page.getByText('This currency is permanent for the project.').first()).toBeVisible()
 
   await page.route(`**/api/private/sites/${owner.siteId}`, async (route) => {
@@ -17,7 +17,7 @@ test('project settings show configured, unconfigured, and conflict currency stat
   })
   await page.reload()
   await expect(page.getByLabel('Revenue currency', { exact: true })).toBeEditable()
-  await page.getByRole('button', { name: 'About Revenue currency' }).click()
+  await page.getByRole('button', { name: 'About Revenue currency' }).focus()
   await expect(page.getByText(/permanent once chosen/i).first()).toBeVisible()
 
   await page.unroute(`**/api/private/sites/${owner.siteId}`)

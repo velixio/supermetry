@@ -9,7 +9,12 @@ test.skip(process.env.SUPERMETRY_TRACKING_MODE !== 'anonymous', 'Run the require
 test('anonymous settings cannot escalate profiles or recording', async ({ page, owner }) => {
   await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`)
   await expect(page.getByRole('switch', { name: 'Enable profiles' })).toBeDisabled()
-  await page.getByRole('button', { name: 'About profiles' }).click()
+  await expect(page.getByText(/Tracking: anonymous \(instance anonymous/)).toBeVisible()
+  // Focus opens the tip; a click hovers first and can close it again. Scrolling closes it too, so scroll before focusing.
+  const aboutProfiles = page.getByRole('button', { name: 'About profiles' })
+  await aboutProfiles.scrollIntoViewIfNeeded()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await aboutProfiles.focus()
   await expect(page.getByText(/Historical identity access is disabled/)).toBeVisible()
 
   const profiles = await page.request.patch(`/api/private/sites/${owner.siteId}`, {

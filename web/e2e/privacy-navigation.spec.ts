@@ -23,7 +23,8 @@ function watchPrivacyRequests(page: Page) {
   page.on('request', (request) => {
     // In anonymous mode the stream carries only the two counts of the summary, and the setup
     // checklist reads the definitions of the goals, which hold no visitor data.
-    if (historyAPI.test(request.url()) && !/\/realtime\/(?:summary|stream)|\/goals$/.test(request.url())) history.push(request.url())
+    const goals = request.method() === 'GET' && /^\/api\/private\/sites\/\d+\/goals$/.test(new URL(request.url()).pathname)
+    if (historyAPI.test(request.url()) && !goals && !/\/realtime\/(?:summary|stream)/.test(request.url())) history.push(request.url())
   })
   return { forbidden, history }
 }
@@ -88,6 +89,7 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
     select count(distinct visitor_id), coalesce(sum(pageviews),0), count(*)
     from sessions where site_id=${owner.siteId} and local_day > (now() at time zone 'America/New_York')::date - 30
   `).split('|').map(Number)
+  test.setTimeout(60_000)
   // Warm the live dictionary through the real anonymous ingestion pipeline;
   // inserting dictionary rows only through SQL would leave its cache stale.
   const hit = await page.request.post('/api/public/v1/events', {
@@ -97,8 +99,8 @@ test('anonymous dashboard keeps canonical totals and labels verified coverage wi
   expect(hit.status()).toBe(202)
   await expect.poll(() => syntheticSQL(owner, "select count(*) from dict where (kind=0 and value='/[redacted]') or (kind=9 and value='Chrome')")).toBe('2')
   seedLegacyAndVerifiedRows(owner)
-  // Wait for the ingested session to flush before the first dashboard query is cached.
-  await expect.poll(() => syntheticSQL(owner, `select count(*) from sessions where site_id=${owner.siteId} and local_day > (now() at time zone 'America/New_York')::date - 30`)).toBe(String(baselineSessions + 3))
+  // Wait for the ingested session to flush, every 10 s, before the first dashboard query is cached.
+  await expect.poll(() => syntheticSQL(owner, `select count(*) from sessions where site_id=${owner.siteId} and local_day > (now() at time zone 'America/New_York')::date - 30`), { timeout: 25_000 }).toBe(String(baselineSessions + 3))
   await owner.login(page, `${siteRoot(owner)}/settings/general`)
   const seen = watchPrivacyRequests(page)
   const queries: Array<{ dimensions?: string[]; metrics?: string[]; filters?: unknown[] }> = []
