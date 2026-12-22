@@ -1,9 +1,11 @@
 package ingest
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"supermetry/internal/realtime"
 	"supermetry/internal/session"
 )
 
@@ -29,6 +31,28 @@ func BenchmarkRecordAcceptedActivity(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			recordAcceptedActivity(store, hit, 5)
+		}
+	})
+	b.Run("with_open_stream", func(b *testing.B) {
+		store := session.NewMemory(16, nil)
+		hub := realtime.NewHub(realtime.HubOptions{Source: store})
+		defer hub.Close()
+		stream, err := hub.Subscribe("bench", []int32{1})
+		if err != nil {
+			b.Fatal(err)
+		}
+		go func() {
+			for {
+				if _, _, err := stream.Next(context.Background()); err != nil {
+					return
+				}
+			}
+		}()
+		live := hit
+		live.TS = time.Now()
+		b.ReportAllocs()
+		for b.Loop() {
+			recordAcceptedActivity(store, live, 5)
 		}
 	})
 }

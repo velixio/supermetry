@@ -3,6 +3,7 @@ package session
 import (
 	"math/rand/v2"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -96,5 +97,29 @@ func TestActivitySequenceNeverRepeatsAfterPrune(t *testing.T) {
 	snapshot := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, After: before}}, testLiveWindow, later)[0]
 	if len(snapshot.New) != 1 || snapshot.New[0].PathID != 2 || snapshot.Missed != 0 {
 		t.Fatalf("snapshot=%+v", snapshot)
+	}
+}
+
+// BenchmarkLiveSnapshots measures one stream tick over 50 busy sites.
+func BenchmarkLiveSnapshots(b *testing.B) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	for _, sessions := range []int{10_000, 100_000} {
+		b.Run(strconv.Itoa(sessions)+"_sessions", func(b *testing.B) {
+			memory := NewMemory(16, nil)
+			for i := range sessions {
+				at := now.Add(-time.Duration(i%1700) * time.Second)
+				hit := Hit{SiteID: int32(i%50 + 1), TS: at, VisitorID: int64(i + 1), PathID: int32(i%200 + 1), Country: "US"}
+				memory.Touch(hit)
+				memory.RecordActivity(Activity{SiteID: hit.SiteID, Timestamp: at, VisitorID: hit.VisitorID, PathID: hit.PathID, Country: "US"})
+			}
+			queries := make([]LiveQuery, 50)
+			for i := range queries {
+				queries[i].SiteID = int32(i + 1)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				memory.LiveSnapshots(queries, testLiveWindow, now)
+			}
+		})
 	}
 }
