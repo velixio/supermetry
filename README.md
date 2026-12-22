@@ -121,12 +121,13 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with the Comp
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
 ```
 
-To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` here and `sudo docker` below.
+To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`.
 
 **2. Create your account.** Print the one-time setup link, open it, then sign in:
 
 ```sh
-docker compose --project-directory ~/supermetry logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
+cd ~/supermetry
+sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
 ```
 
 **3. Add your site.** Enter its domain and paste the snippet you get into every page. It looks like this:
