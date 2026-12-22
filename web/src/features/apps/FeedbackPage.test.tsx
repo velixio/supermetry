@@ -18,6 +18,8 @@ const report = (over: Partial<AppFeedback> = {}): AppFeedback => ({
   id: 1, at: '2026-11-14T09:00:00Z', issue_id: null, issue_title: null, event_id: null, name: null, has_contact: false,
   message: 'It froze', url: null, release: null, environment: null, ...over,
 })
+/** 20 reports and, when there are more, the first of the next page. */
+const fullPage = (more: boolean) => Array.from({ length: more ? 21 : 20 }, (_, i) => report({ id: 100 - i, message: `Report ${100 - i}` }))
 const onFilter = vi.fn()
 const show = (filter: FeedbackFilter = 'all') => renderWithQuery(<FeedbackPage org="acme" site="desk" siteId={7} timezone="Europe/Berlin" filter={filter} onFilter={onFilter} />)
 const requests = () => privateRequest.mock.calls.map((call) => new URL(call[1] as string, 'http://x'))
@@ -52,17 +54,32 @@ describe('FeedbackPage', () => {
   })
 
   it('loads older reports after the last one and moves the focus to the first of them', async () => {
-    const page = Array.from({ length: 20 }, (_, i) => report({ id: 100 - i, message: `Report ${100 - i}` }))
+    const page = fullPage(true)
     privateRequest.mockResolvedValueOnce({ feedback: page }).mockResolvedValueOnce({ feedback: [report({ id: 80, message: 'Report 80' })] })
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Load older feedback' }))
     await waitFor(() => expect(screen.getByText('Report 80').closest('li')).toHaveFocus())
     expect(screen.queryByRole('button', { name: 'Load older feedback' })).not.toBeInTheDocument()
-    expect(Object.fromEntries(requests()[1]!.searchParams)).toEqual({ limit: '20', before: '2026-11-14T09:00:00Z', before_id: '81' })
+    expect(Object.fromEntries(requests()[1]!.searchParams)).toEqual({ limit: '21', before: '2026-11-14T09:00:00Z', before_id: '81' })
+  })
+
+  it('offers no older reports when the last page is full', async () => {
+    privateRequest.mockResolvedValue({ feedback: fullPage(false) })
+    show()
+    expect(await screen.findByText('Report 81')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load older feedback' })).not.toBeInTheDocument()
+  })
+
+  it('moves the focus to the last report when the older ones were deleted meanwhile', async () => {
+    privateRequest.mockResolvedValueOnce({ feedback: fullPage(true) }).mockResolvedValueOnce({ feedback: [] })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older feedback' }))
+    await waitFor(() => expect(screen.getByText('Report 81').closest('li')).toHaveFocus())
+    expect(screen.queryByRole('button', { name: 'Load older feedback' })).not.toBeInTheDocument()
   })
 
   it('keeps the list when the next page fails, and can try again', async () => {
-    const page = Array.from({ length: 20 }, (_, i) => report({ id: 100 - i, message: `Report ${100 - i}` }))
+    const page = fullPage(true)
     privateRequest.mockResolvedValueOnce({ feedback: page }).mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ feedback: [report({ id: 80, message: 'Report 80' })] })
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Load older feedback' }))
@@ -84,12 +101,20 @@ describe('FeedbackPage', () => {
   })
 
   it('does not claim that there is no feedback when only the filter finds none', async () => {
-    privateRequest.mockResolvedValue({ feedback: [] })
+    privateRequest.mockResolvedValueOnce({ feedback: [] }).mockResolvedValueOnce({ feedback: [report({ issue_id: 3 })] })
     show('unlinked')
     expect(await screen.findByText('All feedback is linked to an issue.')).toBeInTheDocument()
     expect(requests()[0]!.searchParams.get('linked')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: 'Show all feedback' }))
     expect(onFilter).toHaveBeenCalledWith('all')
+    expect(screen.getByRole('combobox', { name: 'Filter by issue' })).toHaveFocus()
+  })
+
+  it('says how to send feedback when a filter finds none and there is none at all', async () => {
+    privateRequest.mockResolvedValue({ feedback: [] })
+    show('unlinked')
+    expect(await screen.findByRole('heading', { name: 'No feedback yet' })).toBeInTheDocument()
+    expect(screen.queryByText('All feedback is linked to an issue.')).not.toBeInTheDocument()
   })
 
   it('shows an error with a retry', async () => {
@@ -97,6 +122,7 @@ describe('FeedbackPage', () => {
     show()
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the feedback.')
     fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }))
+    expect(screen.getByRole('combobox', { name: 'Filter by issue' })).toHaveFocus()
     expect(await screen.findByText('It froze')).toBeInTheDocument()
   })
 })

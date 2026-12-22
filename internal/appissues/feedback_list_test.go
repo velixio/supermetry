@@ -76,3 +76,31 @@ func TestFeedbackFollowsAMergedIssue(t *testing.T) {
 		}
 	}
 }
+
+// A report that points to another project's issue, which the writer never stores, must not show that issue.
+func TestFeedbackNeverShowsAnIssueOfAnotherProject(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	at := testNow.Add(-time.Hour)
+	f.exec(t, `update app_issues set title = 'foreign title' where id = $1`, f.foreign)
+	f.eventBody(t, 9, taggedEvent, at)
+	f.exec(t, `insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,release) values (9,$1,$1,$2,$3,'error','foreign release')`, at, taggedEvent, f.foreign)
+	f.exec(t, `insert into app_feedback(site_id,at,event_id,issue_id,message) values (7,$1,$2,$3,'crossed')`, testNow, taggedEvent, f.foreign)
+	// The same through a merge: an issue of this project that was merged into the other project's.
+	f.exec(t, `update app_issues set merged_into = $1 where id = $2`, f.foreign, f.issue)
+	f.exec(t, `insert into app_feedback(site_id,at,event_id,issue_id,message) values (7,$1,$2,$3,'merged')`, testNow, taggedEvent, f.issue)
+	// And the other way: the other project's issue was merged into one of this project.
+	f.exec(t, `with crossed as (
+  insert into app_issues(site_id,fingerprint,kind,title,first_seen,last_seen,event_count,merged_into)
+  values (9,'crossed','crash','foreign title',$1,$1,1,$2) returning id
+) insert into app_feedback(site_id,at,issue_id,message) select 7, $1, id, 'merged here' from crossed`, testNow, f.other)
+	list, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{})
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list = %+v %v", list, err)
+	}
+	for _, fb := range list {
+		if fb.IssueID != nil || fb.IssueTitle != nil || fb.Release != nil {
+			t.Errorf("%s = %v %q %q, want no issue and no release", fb.Message, fb.IssueID, deref(fb.IssueTitle), deref(fb.Release))
+		}
+	}
+}

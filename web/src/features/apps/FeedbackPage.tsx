@@ -20,14 +20,22 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
 }) {
   const feedback = useProjectFeedback(siteId, filter)
   const rows = feedback.data?.pages.flatMap((page) => page.feedback) ?? []
+  // A filter that finds nothing may hide that the project has no feedback at all: then the page says how to send some.
+  const filteredEmpty = filter !== 'all' && feedback.isSuccess && rows.length === 0
+  const all = useProjectFeedback(siteId, 'all', filteredEmpty)
+  const none = filter === 'all' ? feedback.isSuccess && rows.length === 0 : filteredEmpty && all.data?.pages[0]?.feedback.length === 0
   const list = useRef<HTMLUListElement>(null)
+  // Takes the focus from buttons that disappear when they are used.
+  const filterButton = useRef<HTMLButtonElement>(null)
   // Index of the first row of a page being loaded: it takes the focus, as the button may be gone by then.
   const firstNew = useRef<number | null>(null)
   useEffect(() => {
-    if (firstNew.current === null || rows.length <= firstNew.current) return
-    ;(list.current?.children[firstNew.current] as HTMLElement | undefined)?.focus()
+    if (firstNew.current === null || feedback.isFetchingNextPage) return
+    // Without new rows the button is gone too, unless loading failed: the last row takes the focus.
+    const row = list.current?.children[Math.min(firstNew.current, rows.length - 1)] as HTMLElement | undefined
+    if (!feedback.isError) row?.focus()
     firstNew.current = null
-  }, [rows.length])
+  }, [feedback.data, rows.length, feedback.isFetchingNextPage, feedback.isError])
   const loadOlder = () => {
     if (feedback.isFetchingNextPage) return
     firstNew.current = rows.length
@@ -40,20 +48,19 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
         description={t.description}
         actions={(
           <Select value={filter} onValueChange={(value) => { firstNew.current = null; onFilter(value as FeedbackFilter) }}>
-            <SelectTrigger aria-label={t.filter.label}><SelectValue /></SelectTrigger>
+            <SelectTrigger ref={filterButton} aria-label={t.filter.label}><SelectValue /></SelectTrigger>
             <SelectContent>{FEEDBACK_FILTERS.map((value) => <SelectItem key={value} value={value}>{t.filter[value]}</SelectItem>)}</SelectContent>
           </Select>
         )}
       />
-      {feedback.isPending ? <p role="status" className="text-sm text-muted-foreground">{appsMoreIssues.feedback.loading}</p> : null}
-      {feedback.isError && !feedback.data ? <ErrorState level="page" detail={t.loadFailed} onRetry={() => void feedback.refetch()} /> : null}
-      {feedback.data && rows.length === 0 ? (
-        filter === 'all' ? <FeedbackSetup org={org} site={site} /> : (
-          <div className="flex flex-col items-start gap-3 rounded-lg bg-card p-4">
-            <p role="status" className="text-sm text-muted-foreground">{t.filteredEmpty[filter]}</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => onFilter('all')}>{t.filteredEmpty.showAll}</Button>
-          </div>
-        )
+      {feedback.isPending || (filteredEmpty && all.isPending) ? <p role="status" className="text-sm text-muted-foreground">{appsMoreIssues.feedback.loading}</p> : null}
+      {feedback.isError && !feedback.data ? <ErrorState level="page" detail={t.loadFailed} onRetry={() => { filterButton.current?.focus(); void feedback.refetch() }} /> : null}
+      {none ? <FeedbackSetup org={org} site={site} /> : null}
+      {filteredEmpty && !none && !all.isPending ? (
+        <div className="flex flex-col items-start gap-3 rounded-lg bg-card p-4">
+          <p role="status" className="text-sm text-muted-foreground">{t.filteredEmpty[filter]}</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => { filterButton.current?.focus(); onFilter('all') }}>{t.filteredEmpty.showAll}</Button>
+        </div>
       ) : null}
       {rows.length > 0 ? <p className="text-sm text-muted-foreground">{t.privacy}</p> : null}
       {rows.length > 0 ? <FeedbackList ref={list} rows={rows} timezone={timezone} project={{ org, site }} /> : null}

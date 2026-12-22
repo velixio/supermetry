@@ -205,17 +205,21 @@ export function useIssueActivity(siteId: number, issueId: number) {
 
 export const FEEDBACK_PAGE = 20
 
-type FeedbackPage = { feedback: AppFeedback[] }
+type FeedbackPage = { feedback: AppFeedback[]; more: boolean }
 
-/** Pages of user reports, newest first. The next page continues after the last report, by its time and ID. */
+/**
+ * Pages of user reports, newest first. The next page continues after the last report, by its time and ID.
+ * One report more than a page is asked for, to know whether there is a next page.
+ */
 function feedbackPages(path: string, filter: Record<string, string> = {}) {
   return {
     initialPageParam: undefined as AppFeedback | undefined,
-    queryFn: ({ pageParam: last }: { pageParam: AppFeedback | undefined }) => {
-      const query = new URLSearchParams({ ...filter, limit: String(FEEDBACK_PAGE), ...(last ? { before: last.at, before_id: String(last.id) } : {}) })
-      return privateRequest<FeedbackPage>('GET', `${path}?${query}`)
+    queryFn: async ({ pageParam: last }: { pageParam: AppFeedback | undefined }): Promise<FeedbackPage> => {
+      const query = new URLSearchParams({ ...filter, limit: String(FEEDBACK_PAGE + 1), ...(last ? { before: last.at, before_id: String(last.id) } : {}) })
+      const { feedback } = await privateRequest<{ feedback: AppFeedback[] }>('GET', `${path}?${query}`)
+      return { feedback: feedback.slice(0, FEEDBACK_PAGE), more: feedback.length > FEEDBACK_PAGE }
     },
-    getNextPageParam: (page: FeedbackPage) => (page.feedback.length === FEEDBACK_PAGE ? page.feedback[FEEDBACK_PAGE - 1] : undefined),
+    getNextPageParam: (page: FeedbackPage) => (page.more ? page.feedback[FEEDBACK_PAGE - 1] : undefined),
   }
 }
 
@@ -225,8 +229,8 @@ export function useIssueFeedback(siteId: number, issueId: number) {
 }
 
 /** All user reports of the project, or only those with or without an issue. */
-export function useProjectFeedback(siteId: number, filter: FeedbackFilter) {
-  return useInfiniteQuery({ queryKey: ['app-feedback', siteId, filter], ...feedbackPages(`${base(siteId)}/feedback`, filter === 'all' ? {} : { linked: String(filter === 'linked') }) })
+export function useProjectFeedback(siteId: number, filter: FeedbackFilter, enabled = true) {
+  return useInfiniteQuery({ enabled, queryKey: ['app-feedback', siteId, filter], ...feedbackPages(`${base(siteId)}/feedback`, filter === 'all' ? {} : { linked: String(filter === 'linked') }) })
 }
 
 export function useMergedIssues(siteId: number, issueId: number) {
