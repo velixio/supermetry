@@ -3759,6 +3759,7 @@ paths:
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: before, in: query, schema: { type: string, format: date-time } }
+        - { name: before_id, in: query, description: Together with before, continues after this report, so that reports of the same time are not skipped., schema: { type: integer, format: int64, minimum: 1 } }
       responses:
         '200': { description: Feedback, content: { application/json: { schema: { $ref: '#/components/schemas/AppFeedbackList' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -3971,10 +3972,12 @@ paths:
       operationId: listAppFeedback
       tags: [Apps]
       summary: All user feedback of the project, newest first
-      description: Includes reports whose event is unknown (not linked to an issue).
+      description: Includes reports whose event is unknown (not linked to an issue). For the next page, send `at` and `id` of the last report as `before` and `before_id`.
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: before, in: query, schema: { type: string, format: date-time } }
+        - { name: before_id, in: query, description: Together with before, continues after this report, so that reports of the same time are not skipped., schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: linked, in: query, description: Only reports with (true) or without (false) an issue., schema: { type: boolean } }
       responses:
         '200': { description: Feedback, content: { application/json: { schema: { $ref: '#/components/schemas/AppFeedbackList' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -7559,16 +7562,19 @@ components:
         body: { type: string, minLength: 1, maxLength: 10000 }
     AppFeedback:
       type: object
-      required: [id, at, issue_id, event_id, name, has_contact, message, url]
+      required: [id, at, issue_id, issue_title, event_id, name, has_contact, message, url, release, environment]
       properties:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
-        issue_id: { type: integer, format: int64, nullable: true, description: Null when the event the report names is unknown. }
+        issue_id: { type: integer, format: int64, nullable: true, description: 'Null when the event the report names is unknown. After a merge, the issue it was merged into.' }
+        issue_title: { type: string, nullable: true }
         event_id: { type: string, nullable: true }
         name: { type: string, nullable: true, description: Always null until the opt-in to keep names exists. }
         has_contact: { type: boolean, description: Whether the reporter gave an email. The address itself is stored only as a keyed hash and never returned. }
         message: { type: string }
         url: { type: string, nullable: true, description: The page path, without host or query. }
+        release: { type: string, nullable: true, description: The release of the event the report is about. Null without a linked event or once its details have expired. }
+        environment: { type: string, nullable: true, description: The environment of that event. }
     AppFeedbackList:
       type: object
       required: [feedback]

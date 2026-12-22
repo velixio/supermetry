@@ -92,3 +92,39 @@ func TestAppFeedbackReadsGuardTenantAndHideTheHash(t *testing.T) {
 		t.Errorf("limit=0 = %d", res.Code)
 	}
 }
+
+func TestAppFeedbackFilterAndPaging(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	// Two reports of one envelope have the same time.
+	if _, err := f.pool.Exec(context.Background(), `insert into app_feedback(site_id,issue_id,at,message) values
+($1,$2,'2026-10-01T10:00:00Z','linked one'),($1,$2,'2026-10-01T10:00:00Z','linked two'),($1,null,'2026-10-01T09:00:00Z','alone')`, f.siteID, f.crashIssue); err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("/api/private/sites/%d/app/feedback", f.siteID)
+	for query, want := range map[string]string{"": "linked two,linked one,alone", "?linked=true": "linked two,linked one", "?linked=false": "alone"} {
+		var got []string
+		for _, r := range f.json(t, "viewer", http.MethodGet, base+query, ``, http.StatusOK)["feedback"].([]any) {
+			got = append(got, r.(map[string]any)["message"].(string))
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%q = %v, want %s", query, got, want)
+		}
+	}
+	for _, path := range []string{base, f.path("/feedback")} {
+		first := f.json(t, "viewer", http.MethodGet, path+"?limit=1", ``, http.StatusOK)["feedback"].([]any)[0].(map[string]any)
+		next := f.json(t, "viewer", http.MethodGet, fmt.Sprintf("%s?limit=1&before=%s&before_id=%.0f", path, first["at"], first["id"]), ``, http.StatusOK)["feedback"].([]any)[0].(map[string]any)
+		if first["message"] != "linked two" || next["message"] != "linked one" {
+			t.Errorf("%s: pages = %v, %v", path, first, next)
+		}
+	}
+	for _, query := range []string{"?linked=maybe", "?before_id=3", "?before=2026-10-01T10:00:00Z&before_id=x", "?before=yesterday", "?limit=201"} {
+		if res := f.request(t, "viewer", http.MethodGet, base+query, ``); res.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", query, res.Code)
+		}
+	}
+	for _, query := range []string{"", "?linked=true", "?linked=false"} {
+		if res := f.request(t, "foreign-owner", http.MethodGet, base+query, ``); res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "alone") {
+			t.Errorf("foreign GET %s = %d %s, want 404", query, res.Code, res.Body)
+		}
+	}
+}

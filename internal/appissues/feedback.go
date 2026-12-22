@@ -24,19 +24,6 @@ type FeedbackItem struct {
 	URL       string
 }
 
-// Feedback is a stored report as the API returns it. It never carries the
-// email hash; HasContact only says whether a contact address was given.
-type Feedback struct {
-	ID         int64     `json:"id"`
-	At         time.Time `json:"at"`
-	IssueID    *int64    `json:"issue_id"`
-	EventID    *string   `json:"event_id"`
-	Name       *string   `json:"name"`
-	HasContact bool      `json:"has_contact"`
-	Message    string    `json:"message"`
-	URL        *string   `json:"url"`
-}
-
 const (
 	defaultFeedbackQueue = 1000
 	feedbackBatch        = 100
@@ -179,40 +166,4 @@ returning id, issue_id is not null`, it.SiteID, eventID, it.At, it.EmailHash, it
 	}
 	w.wait(waiting)
 	return nil
-}
-
-// Feedback lists a project's reports, newest first. issueID 0 lists all of the
-// project's, otherwise only that issue's. A non-zero before pages by time.
-func (s *Service) Feedback(ctx context.Context, siteID int32, issueID int64, limit int, before time.Time) ([]Feedback, error) {
-	if limit <= 0 {
-		limit = defaultTimelineLimit
-	}
-	if limit > maxTimelineLimit {
-		limit = maxTimelineLimit
-	}
-	if issueID != 0 {
-		if err := s.issueExists(ctx, siteID, issueID); err != nil {
-			return nil, err
-		}
-	}
-	var bound any
-	if !before.IsZero() {
-		bound = before
-	}
-	rows, err := s.pool.Query(ctx, `select id, at, issue_id, event_id, name, email_hash is not null, message, url
-from app_feedback where site_id = $1 and ($2::bigint = 0 or issue_id = $2) and ($3::timestamptz is null or at < $3)
-order by at desc, id desc limit $4`, siteID, issueID, bound, limit)
-	if err != nil {
-		return nil, fmt.Errorf("read feedback: %w", err)
-	}
-	defer rows.Close()
-	out := []Feedback{}
-	for rows.Next() {
-		var f Feedback
-		if err := rows.Scan(&f.ID, &f.At, &f.IssueID, &f.EventID, &f.Name, &f.HasContact, &f.Message, &f.URL); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
