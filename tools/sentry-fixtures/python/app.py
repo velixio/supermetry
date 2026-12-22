@@ -1,6 +1,6 @@
 """Usage: python app.py <case>
 Generator for sentry-sdk fixtures. Only init plus real behaviour; no manual
-capture calls. Cases: unhandled-exception, logging-error, wsgi-sessions,
+capture calls. Cases: unhandled-exception, logging-error, logging-stack, wsgi-sessions,
 client-report, transaction. Set SENTRY_FIXTURE_COMPRESSION=br to send brotli bodies
 (requires the brotli package; default is gzip).
 """
@@ -25,6 +25,8 @@ kwargs = dict(
 kwargs["_experiments"] = {"transport_compression_algo": os.environ.get("SENTRY_FIXTURE_COMPRESSION", "gzip")}
 if case == "client-report":
     kwargs["before_send"] = lambda event, hint: None
+if case == "logging-stack":
+    kwargs["attach_stacktrace"] = True  # the default from SDK 3 on
 sentry_sdk.init(**kwargs)
 
 
@@ -41,6 +43,11 @@ if case == "unhandled-exception":
     boom()
 elif case == "logging-error":
     logging.getLogger("fixture").error("fixture logging error", exc_info=False)
+elif case == "logging-stack":
+    def sync_orders():
+        logging.getLogger("fixture").error("fixture order sync failed")
+
+    sync_orders()
 elif case == "wsgi-sessions":
     wrapped = SentryWsgiMiddleware(app)
     from wsgiref.util import setup_testing_defaults

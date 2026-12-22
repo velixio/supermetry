@@ -8,11 +8,11 @@ allow-list, `sdk`, `sdk_version`, `notes`).
 
 | Dir | SDK | Version | Cases |
 |---|---|---|---|
-| `node/` | `@sentry/node` | 11.13.0 | unhandled-exception, unhandled-rejection, captured-message, session-aggregates, client-report |
+| `node/` | `@sentry/node` | 11.13.0 | unhandled-exception, unhandled-rejection, captured-message, anonymous-timeout, anonymous-email, session-aggregates, client-report |
 | `browser/` | `@sentry/browser` + headless Chromium via `playwright-core` 1.63.0 | 11.13.0 | onerror, unhandledrejection, breadcrumbs, session, client-report |
 | `electron/` | `@sentry/electron` on Electron 40.10.6 under `xvfb-run` | 8.4.0 | main-exception, renderer-exception, native-crash (gzip body, with a real `event.minidump` attachment) |
-| `python/` | `sentry-sdk` | 2.75.0 | unhandled-exception, logging-error, wsgi-sessions, client-report (gzip); unhandled-exception-br (`Content-Encoding: br`) |
-| `go/` | `sentry-go` (separate module) | 0.50.0 | captured-exception, recovered-panic |
+| `python/` | `sentry-sdk` | 2.75.0 | unhandled-exception, logging-error, logging-stack (`attach_stacktrace=True`), wsgi-sessions, client-report (gzip); unhandled-exception-br (`Content-Encoding: br`) |
+| `go/` | `sentry-go` (separate module) | 0.50.0 | captured-exception, recovered-panic, string-panic (`AttachStacktrace`) |
 | `android/`, `cocoa/` | hand-built, **synthetic** (`"synthetic": true` in the sidecar) | n/a | see each sidecar's `notes` for the SDK source reference |
 
 Notes on how they differ from a plain `init`:
