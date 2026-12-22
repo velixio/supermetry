@@ -76,6 +76,7 @@ export const appsMoreIssues = {
     process: 'Process',
     noRelease: 'no release',
     eventFields: { arch: 'Arch', device: 'Device', runtime: 'Runtime', signal: 'Signal', exitReason: 'Exit reason' },
+    frames: 'Stack frames',
     copyFrames: 'Copy frames',
     noFrames: 'No frames were reported.',
     fullEvent: 'Full event detail',
@@ -113,6 +114,9 @@ export const appsMoreIssues = {
     loading: 'Loading events…',
     pages: 'Event pages',
     range: fmt('Events {from}–{to}', (from: number, to: number) => ({ from, to })),
+    loadingStack: 'Loading the stack trace…',
+    allFrames: fmt('Show all {count} frames', (count: number) => ({ count })),
+    appFrames: 'Show fewer frames',
   },
   feedback: {
     title: 'User feedback',

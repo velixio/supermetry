@@ -32,7 +32,11 @@ requests from other origins are refused), and revoke a key at once. A key
 belongs to one app project.
 
 An issue lists every stored event of the selected period, ten at a time, from
-the newest or the oldest. **Full event detail** shows the exception
+the newest or the oldest. The newest event is open: it shows the stack trace with
+the frames of your app first, and the source lines around each frame when an
+uploaded source map or the SDK provides them. **Show all N frames** adds the
+library frames. An event without a stored body (older than 30 days, or from the
+native endpoint) shows its frames without source. **Full event detail** shows the exception
 chain with in-app frames highlighted, breadcrumbs, contexts (OS, device, app,
 runtime, browser), tags and attachments. Screenshots (PNG, JPEG, WebP) show as
 thumbnails and text or JSON files open in a viewer, both with a download link;

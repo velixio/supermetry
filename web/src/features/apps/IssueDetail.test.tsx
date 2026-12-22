@@ -47,6 +47,7 @@ const comments = [{ id: 1, issue_id: 11, author_user_id: 4, author_name: 'Grace'
 function mockApi(patch: () => Promise<unknown>) {
   privateRequest.mockImplementation((method: string, path: string) => {
     if (method === 'PATCH' || method === 'POST' || method === 'DELETE') return patch()
+    if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
     if (path.includes('/events?')) return Promise.resolve(eventPage())
     if (path.includes('/releases')) return Promise.resolve({ releases: [] })
     if (path.includes('/assignees')) return Promise.resolve({ members: [{ user_id: 3, name: 'Ada' }, { user_id: 4, name: 'Grace' }] })
@@ -67,7 +68,8 @@ describe('IssueDetail', () => {
     const base = detail()
     privateRequest.mockImplementation((method: string, path: string) => {
       if (method !== 'GET') return Promise.resolve({})
-      if (path.includes('/events?')) return Promise.resolve(eventPage())
+      if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
+    if (path.includes('/events?')) return Promise.resolve(eventPage())
       if (path.includes('/releases')) return Promise.resolve({ releases: [] })
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/feedback')) return Promise.resolve({ feedback: [] })
@@ -133,9 +135,12 @@ describe('IssueDetail', () => {
     expect(screen.getByText('crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
     expect(screen.getByText('1.1.0')).toBeInTheDocument()
     expect(screen.getByText('channel')).toBeInTheDocument()
+    // The newest event is open from the start.
+    expect(await screen.findByText(/render::paint/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /windows/ }))
     expect(screen.queryByText(/render::paint/)).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: /windows/ }))
-    expect(screen.getByText(/render::paint/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /windows/ }))
+    expect(await screen.findByText(/render::paint/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Copy frames' }))
     expect(copyText).toHaveBeenCalledWith('render::paint\nrender::flush')
   })
@@ -230,7 +235,8 @@ describe('IssueDetail', () => {
   it('renders the GitHub link only for https github.com URLs', async () => {
     privateRequest.mockImplementation((method: string, path: string) => {
       if (method !== 'GET') return Promise.resolve({})
-      if (path.includes('/events?')) return Promise.resolve(eventPage())
+      if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
+    if (path.includes('/events?')) return Promise.resolve(eventPage())
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/comments')) return Promise.resolve({ comments: [] })
       if (path.includes('/activity')) return Promise.resolve({ activity: [] })

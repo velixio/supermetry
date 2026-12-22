@@ -11,6 +11,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. The dashboard still polls. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off. New metrics report open streams, frames sent and dropped, and tick duration.
 - App Monitoring: an issue page lists all events of the selected period, ten at a time, newest or oldest first. Before, it showed only the five latest. The private API has the same list at `GET /api/private/sites/{site}/app/issues/{issue}/events`.
 - App Monitoring: search issues by a tag your app sets (`tag:plan:enterprise`) and by an affected user (`user:4821`, the ID your app gives the Sentry SDK), in the dashboard and in the MCP tools. User IDs stay stored only as a keyed hash; emails, usernames and IP addresses are not stored, so they cannot be searched. A `release:`, `environment:`, `platform:`, `process:` or `level:` search now finds a new event at once instead of after up to ten minutes.
+- App Monitoring: the issue page shows the newest event's stack trace with its source lines, from uploaded source maps or from the SDK, with the frames of your app first. Before, source was only on the full event page.
 
 ### Changed
 

@@ -21,6 +21,7 @@ const newest = Array.from({ length: 25 }, (_, n) => sample(n))
 /** 25 events served ten at a time; the cursor is the index of the next event. */
 function serve(events = newest) {
   privateRequest.mockImplementation((_method: string, path: string) => {
+    if (path.includes('/app/events/')) return Promise.reject(new Error('404')) // no stored body
     if (!path.includes('/issues/11/events?')) return Promise.reject(new Error(`unexpected ${path}`))
     const query = new URLSearchParams(path.split('?')[1])
     const list = query.get('order') === 'oldest' ? [...events].reverse() : events
@@ -49,7 +50,7 @@ describe('IssueEvents', () => {
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }))
     await screen.findByText('Events 11–20')
-    for (const [, path] of privateRequest.mock.calls) expect(new URLSearchParams(String(path).split('?')[1]).get('release')).toBe('2.0')
+    for (const path of privateRequest.mock.calls.map((call) => String(call[1])).filter((path) => path.includes('/events?'))) expect(new URLSearchParams(path.split('?')[1]).get('release')).toBe('2.0')
   })
 
   it('starts again from the first page when the order changes', async () => {

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 
 import { InfoTip } from '@/components/InfoTip'
 import { Badge } from '@/components/ui/badge'
@@ -12,8 +12,16 @@ import { en } from '@/messages/en'
 import { EVENTS_PAGE, useIssueEvents, type AppIssueEvents, type EventOrder } from './api'
 import type { AppSearch } from './search'
 
-function EventRow({ event, org, site, issueId }: { event: AppIssueEvents['events'][number]; org: string; site: string; issueId: number }) {
-  const [open, setOpen] = useState(false)
+const EventStack = lazy(() => import('./EventStack').then((module) => ({ default: module.EventStack })))
+
+/** The scrubbed frame text every event keeps, also after its full body has aged out. */
+function PlainFrames({ frames }: { frames: string }) {
+  if (!frames) return <p className="text-xs text-muted-foreground">{t.detail.noFrames}</p>
+  return <pre dir="ltr" role="group" tabIndex={0} aria-label={t.detail.frames} className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs"><code>{frames}</code></pre>
+}
+
+function EventRow({ event, org, site, siteId, issueId, initiallyOpen }: { event: AppIssueEvents['events'][number]; org: string; site: string; siteId: number; issueId: number; initiallyOpen: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   const label = `${event.ts.slice(0, 19).replace('T', ' ')} · ${event.release || t.detail.noRelease} · ${event.platform}${event.os_version ? ` ${event.os_version}` : ''}`
   return (
     <li>
@@ -28,12 +36,12 @@ function EventRow({ event, org, site, issueId }: { event: AppIssueEvents['events
               <div key={name}><dt className="inline">{name}: </dt><dd className="inline text-foreground">{value}</dd></div>
             ))}
           </dl>
-          {event.frames ? (
-            <>
-              <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs"><code>{event.frames}</code></pre>
-              <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(event.frames)}>{t.detail.copyFrames}</Button></div>
-            </>
-          ) : <p className="text-xs text-muted-foreground">{t.detail.noFrames}</p>}
+          {event.event_id ? (
+            <Suspense fallback={<p role="status" className="text-xs text-muted-foreground">{t.events.loadingStack}</p>}>
+              <EventStack siteId={siteId} eventId={event.event_id} org={org} site={site} fallback={<PlainFrames frames={event.frames} />} />
+            </Suspense>
+          ) : <PlainFrames frames={event.frames} />}
+          {event.frames ? <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(event.frames)}>{t.detail.copyFrames}</Button></div> : null}
           {event.event_id ? (
             <div><Link className="text-sm font-medium underline" to="/app/$org/$site/issues/$issue/events/$event" params={{ org, site, issue: String(issueId), event: event.event_id }}>{t.detail.fullEvent}</Link></div>
           ) : null}
@@ -72,7 +80,7 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { 
         {page.isSuccess && events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : null}
         {events.length > 0 ? (
           <ul aria-label={t.events.title} aria-busy={page.isPlaceholderData}>
-            {events.map((event) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} issueId={issueId} />)}
+            {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
           </ul>
         ) : null}
         {cursors.length > 1 || next ? (
