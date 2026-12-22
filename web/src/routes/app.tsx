@@ -3,13 +3,14 @@ import { createFileRoute, redirect, useRouterState } from '@tanstack/react-route
 import { AppShell } from '@/components/AppShell'
 import { AuthenticationRequired, meQueryOptions, useMe } from '@/lib/me'
 import { queryClient } from '@/lib/queryClient'
+import { withoutUserSearch } from '@/lib/userSearch'
 import { en } from '@/messages/en'
 
 export const Route = createFileRoute('/app')({
   beforeLoad: async ({ location }) => {
     try { await queryClient.ensureQueryData(meQueryOptions) }
     catch (error) {
-      if (error instanceof AuthenticationRequired) throw redirect({ to: '/login', search: { next: location.href } })
+      if (error instanceof AuthenticationRequired) throw redirect({ to: '/login', search: { next: withoutUserSearch(location.href) } })
       throw error
     }
   },

@@ -85,7 +85,7 @@ func (h *handler) reauthenticate(w http.ResponseWriter, r *http.Request) {
 			"reauth_valid_until": expires,
 		})
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrTOTPRequired):
 		writeProblemCode(w, http.StatusUnauthorized, "Unauthorized", "an authentication or recovery code is required", "totp_required")
 	case errors.Is(err, platformauth.ErrInvalid):

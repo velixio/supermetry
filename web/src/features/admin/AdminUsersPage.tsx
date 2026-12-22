@@ -6,6 +6,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -118,7 +119,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
     if (!user) return
     const data = new FormData(event.currentTarget)
     impersonate.mutate(
-      { id: user.id, password: String(data.get('password') ?? ''), totpCode: String(data.get('totp_code') ?? '') || undefined },
+      { id: user.id, password: String(data.get('password') ?? ''), totpCode: secondFactorCode(event.currentTarget) || undefined },
       { onSuccess: onSignedIn },
     )
   }
@@ -135,13 +136,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
               <FieldLabel htmlFor="impersonate-password">{uiFlows.admin.yourPassword}</FieldLabel>
               <PasswordInput id="impersonate-password" name="password" autoComplete="current-password" required aria-invalid={Boolean(impersonate.error) || undefined} aria-describedby={impersonate.error ? 'impersonate-error' : undefined} />
             </Field>
-            {adminTotpEnabled ? (
-              <Field>
-                <FieldLabel htmlFor="impersonate-totp">{uiFlows.admin.yourCode}</FieldLabel>
-                <Input id="impersonate-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required aria-describedby="impersonate-totp-hint" />
-                <FieldDescription id="impersonate-totp-hint">{uiFlows.admin.yourCodeHint}</FieldDescription>
-              </Field>
-            ) : null}
+            {adminTotpEnabled ? <SecondFactorField /> : null}
             {impersonate.error ? <FieldError id="impersonate-error">{errorText(impersonate.error)}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>

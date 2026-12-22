@@ -47,6 +47,15 @@ func TestSecondFactorLocksAfterFiveFailuresAndIsAccountScoped(t *testing.T) {
 	if _, err := env.a.Login(auth.WithClientKey(ctx, "locked-correct"), "locked@example.test", "pw-123456789", correct, "device"); !errors.Is(err, auth.ErrRateLimited) {
 		t.Fatalf("correct code during lockout error = %v, want ErrRateLimited", err)
 	}
+	env.clock.Advance(5 * time.Minute)
+	var locked *auth.SecondFactorLockedError
+	_, err := env.a.Login(auth.WithClientKey(ctx, "locked-later"), "locked@example.test", "pw-123456789", correct, "device")
+	if !errors.As(err, &locked) || locked.RetryAfter != 10*time.Minute {
+		t.Fatalf("error after 5 minutes = %v, want a lockout with 10 minutes left", err)
+	}
+	if _, err := env.a.Login(auth.WithClientKey(ctx, "locked-wrong-password"), "locked@example.test", "wrong", correct, "device"); !errors.Is(err, auth.ErrInvalid) {
+		t.Fatalf("wrong password during lockout error = %v, want ErrInvalid", err)
+	}
 	if _, err := env.a.Login(auth.WithClientKey(ctx, "other-correct"), "other@example.test", "pw-123456789", codeFor(t, otherURL, env.clock.Now()), "device"); err != nil {
 		t.Fatalf("other account was affected by lockout: %v", err)
 	}
@@ -56,7 +65,7 @@ func TestSecondFactorLocksAfterFiveFailuresAndIsAccountScoped(t *testing.T) {
 		err := env.store.Pool.QueryRow(ctx, `select count(*) from audit_log where target_id=$1 and action='auth.totp_locked'`, userID).Scan(&count)
 		return count == 1, err
 	})
-	env.clock.Advance(15 * time.Minute)
+	env.clock.Advance(10 * time.Minute)
 	if _, err := env.a.Login(auth.WithClientKey(ctx, "after-lockout"), "locked@example.test", "pw-123456789", codeFor(t, setupURL, env.clock.Now()), "device"); err != nil {
 		t.Fatalf("correct code after lockout = %v", err)
 	}

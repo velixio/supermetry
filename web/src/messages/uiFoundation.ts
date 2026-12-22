@@ -11,8 +11,6 @@ export const uiFoundation = {
     title: 'Confirm it is you',
     description: 'Enter your password to continue with this sensitive action.',
     password: 'Password',
-    totpCode: 'Authentication code',
-    totpHint: 'Six-digit code from your authenticator app.',
     submit: 'Confirm',
     submitting: 'Confirming…',
     cancel: 'Cancel',

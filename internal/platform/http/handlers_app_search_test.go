@@ -2,12 +2,22 @@ package platformhttp_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"supermetry/internal/platform/authz"
+	platformhttp "supermetry/internal/platform/http"
+	"supermetry/internal/privacy"
 )
 
 func (f issuesFixture) list(t *testing.T, actor, query string) (int, map[string]any) {
@@ -298,5 +308,124 @@ func TestAppSavedViewsOverHTTP(t *testing.T) {
 	}
 	if res := f.request(t, "editor2", http.MethodDelete, base+"/abc", ``); res.Code != http.StatusNotFound {
 		t.Errorf("bad id = %d", res.Code)
+	}
+}
+
+// tag: and user: searches answer for the caller's project only, never echo the
+// user id or its hash, and a saved view cannot hold a user id.
+func TestAppIssueSearchByTagAndUserOverHTTP(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	ctx := context.Background()
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("customer-4821"))
+	hash := mac.Sum(nil)
+	if _, err := f.pool.Exec(ctx, `insert into app_hash_secrets(site_id, secret) values ($1, $2) on conflict (site_id) do update set secret = excluded.secret`, f.siteID, secret); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_events set tags = '{"plan":"enterprise"}', user_hash = $1 where event_id = 'c1'`, hash); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"tag:plan:enterprise", "user:customer-4821", "user.id:customer-4821"} {
+		res := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app/issues?query=%s", f.siteID, url.QueryEscape(query)), ``)
+		if got := issueIDs(f.decode(res.Body.Bytes())); res.Code != http.StatusOK || fmt.Sprint(got) != fmt.Sprint([]int64{f.crashIssue}) {
+			t.Errorf("%q = %d %v", query, res.Code, got)
+		}
+		for _, secretText := range []string{"customer-4821", hex.EncodeToString(hash), base64.StdEncoding.EncodeToString(hash)} {
+			if strings.Contains(res.Body.String(), secretText) {
+				t.Errorf("%q: the response holds the user id or its hash", query)
+			}
+		}
+		if res := f.request(t, "foreign-owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app/issues?query=%s", f.siteID, url.QueryEscape(query)), ``); res.Code != http.StatusNotFound {
+			t.Errorf("foreign organisation, %q = %d, want 404", query, res.Code)
+		}
+	}
+	if code, body := f.list(t, "viewer", "user.email:ann@example.test"); code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["detail"]), "not stored") {
+		t.Errorf("user.email = %d %v", code, body)
+	}
+
+	views := fmt.Sprintf("/api/private/sites/%d/app/views", f.siteID)
+	f.json(t, "owner", http.MethodPost, views, `{"name":"Enterprise","query":"tag:plan:enterprise","shared":false}`, http.StatusCreated)
+	v := f.json(t, "owner", http.MethodPost, views, `{"name":"Triage","query":"is:unresolved","shared":false}`, http.StatusCreated)
+	f.json(t, "owner", http.MethodPost, views, `{"name":"One user","query":"is:unresolved !user:customer-4821","shared":false}`, http.StatusBadRequest)
+	f.json(t, "owner", http.MethodPatch, fmt.Sprintf("%s/%v", views, v["id"]), `{"query":"user:customer-4821"}`, http.StatusBadRequest)
+	var stored int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_saved_views where query like '%4821%'`).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("%d saved views hold the user id (%v)", stored, err)
+	}
+
+	// A bulk change by user search changes the issue and leaves no id in the audit log.
+	f.json(t, "owner", http.MethodPost, f.bulkPath(), `{"query":"user:customer-4821","change":{"priority":"high"}}`, http.StatusOK)
+	var audited, leaked int
+	if err := f.pool.QueryRow(ctx, `select count(*), count(*) filter (where a::text like '%4821%') from audit_log a where action = 'app.issues_bulk_updated'`).Scan(&audited, &leaked); err != nil || audited != 1 || leaked != 0 {
+		t.Errorf("audit rows %d, with the user id %d (%v)", audited, leaked, err)
+	}
+}
+
+// Searching by user takes the permission to read profiles, for the list and the
+// bulk action alike; without it the answer is a 403 with a code, never an empty
+// list. Other searches stay open to everyone.
+func TestAppIssueUserSearchNeedsProfileAccess(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	grant := []string{string(authz.ActionProfilesRead)}
+	for name, base := range map[string]string{"viewer+profiles": "viewer", "editor+profiles": "editor"} {
+		p := f.authenticator[base]
+		p.Capabilities = grant
+		f.authenticator[name] = p
+	}
+	refusal := func(what string, res *httptest.ResponseRecorder, code string) {
+		t.Helper()
+		body := f.decode(res.Body.Bytes())
+		if res.Code != http.StatusForbidden || body["code"] != code || body["issues"] != nil {
+			t.Errorf("%s = %d %s, want 403 %s", what, res.Code, res.Body, code)
+		}
+		if strings.Contains(res.Body.String(), "4821") {
+			t.Errorf("%s: the refusal repeats the user id", what)
+		}
+	}
+	list := func(actor, query string) *httptest.ResponseRecorder {
+		return f.request(t, actor, http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app/issues?query=%s", f.siteID, url.QueryEscape(query)), ``)
+	}
+	bulk := func(actor, query string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"query": query, "change": map[string]string{"priority": "high"}})
+		return f.request(t, actor, http.MethodPost, f.bulkPath(), string(body))
+	}
+	queries := []string{"user:4821", "!user:4821", "user.id:4821", "!user.id:4821", `is:unresolved USER:"4821"`}
+	for _, q := range queries {
+		for _, actor := range []string{"viewer", "editor"} {
+			refusal(actor+" lists "+q, list(actor, q), "user_search_forbidden")
+		}
+		refusal("editor changes "+q, bulk("editor", q), "user_search_forbidden")
+		refusal("editor changes with "+q+" in the address", f.request(t, "editor", http.MethodPost, f.bulkPath()+"?query="+url.QueryEscape(q), `{"query":"level:fatal","change":{"priority":"high"}}`), "user_search_forbidden")
+		for _, actor := range []string{"owner", "admin", "viewer+profiles", "editor+profiles"} {
+			if res := list(actor, q); res.Code != http.StatusOK {
+				t.Errorf("%s lists %s = %d %s", actor, q, res.Code, res.Body)
+			}
+		}
+	}
+	var changed int
+	if err := f.pool.QueryRow(context.Background(), `select count(*) from app_issues where priority = 'high'`).Scan(&changed); err != nil || changed != 0 {
+		t.Errorf("a refused bulk change touched %d issues (%v)", changed, err)
+	}
+	if res := bulk("editor+profiles", "!user:4821"); res.Code != http.StatusOK {
+		t.Errorf("bulk with the grant = %d %s", res.Code, res.Body)
+	}
+	for _, actor := range []string{"viewer", "editor"} {
+		if res := list(actor, "tag:plan:free users:>=0"); res.Code != http.StatusOK {
+			t.Errorf("%s without user: = %d %s", actor, res.Code, res.Body)
+		}
+	}
+
+	// In anonymous tracking mode nobody searches by user, the owner included.
+	f.handler = platformhttp.New(platformhttp.Deps{
+		Authenticator: f.authenticator, Sites: f.registry, Store: f.data, TrackingMode: privacy.Anonymous,
+		BaseURL: "https://sm.example.test", Now: func() time.Time { return f.now },
+	})
+	for _, q := range queries {
+		refusal("anonymous mode, list "+q, list("owner", q), "user_search_anonymous")
+		refusal("anonymous mode, bulk "+q, bulk("owner", q), "user_search_anonymous")
+	}
+	if res := list("owner", "tag:plan:free"); res.Code != http.StatusOK {
+		t.Errorf("anonymous mode, tag search = %d %s", res.Code, res.Body)
 	}
 }

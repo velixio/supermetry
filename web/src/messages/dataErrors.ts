@@ -8,6 +8,7 @@ export const dataErrors = {
     emptyResponse: 'The response was empty.',
     invalidAccount: 'The account response was invalid.',
     authUnavailable: 'Authentication configuration is unavailable',
+    secondFactorLocked: fmt('Too many wrong codes. Try again in {minutes, plural, one {# minute} other {# minutes}}.', (minutes: number) => ({ minutes })),
     requestFailed: fmt('Request failed ({status})', (status: number) => ({ status })),
   },
   replay: {

@@ -7,6 +7,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -122,10 +123,10 @@ export function AccountProfilePage({ name, email, totpEnabled, preferences, requ
         <CardFooter><Button disabled={passwordChange.isPending}>{passwordChange.isPending ? uiFlows.account.changing : uiAccount.profile.changePassword}</Button></CardFooter>
       </form></Card>
     <Card><CardHeader><CardTitle>{uiAccount.profile.deleteTitle}</CardTitle><CardDescription>{uiAccount.profile.deleteNote}</CardDescription></CardHeader>
-      <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const body: Record<string, unknown> = { password: String(data.get('password') ?? '') }; if (totpEnabled) body.totp_code = String(data.get('totp_code') ?? ''); accountDelete.reset(); setDeleteBody(body) }}>
+      <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const body: Record<string, unknown> = { password: String(data.get('password') ?? '') }; if (totpEnabled) body.totp_code = secondFactorCode(event.currentTarget); accountDelete.reset(); setDeleteBody(body) }}>
         <CardContent><FieldGroup>
           <Field><FieldLabel htmlFor="delete-password">{uiAccount.profile.deletePassword}</FieldLabel><PasswordInput id="delete-password" name="password" autoComplete="current-password" required /></Field>
-          {totpEnabled ? <Field><FieldLabel htmlFor="delete-totp">{uiAccount.profile.authCode}</FieldLabel><Input id="delete-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" required /></Field> : null}
+          {totpEnabled ? <SecondFactorField /> : null}
         </FieldGroup></CardContent>
         <CardFooter><Button variant="destructive">{uiAccount.profile.deleteTitle}</Button></CardFooter>
       </form></Card>

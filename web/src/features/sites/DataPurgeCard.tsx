@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -40,14 +41,14 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
     refetchInterval: (query) => (query.state.data?.data.some(active) ? 5000 : false),
   })
   const mutation = useMutation({
-    mutationFn: (form: FormData) =>
+    mutationFn: ({ form, code }: { form: FormData; code: string }) =>
       createPurge(siteId, orgId, {
         from: String(form.get('from') ?? ''),
         to: String(form.get('to') ?? ''),
         source: String(form.get('source') ?? '').trim(),
         country: String(form.get('country') ?? '').trim(),
         password: String(form.get('password') ?? ''),
-        totp_code: String(form.get('totp_code') ?? '').trim() || undefined,
+        totp_code: code || undefined,
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   })
@@ -58,7 +59,7 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
     const form = event.currentTarget
     setError('')
     try {
-      await mutation.mutateAsync(new FormData(form))
+      await mutation.mutateAsync({ form: new FormData(form), code: secondFactorCode(form) })
       form.reset()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t.startFailed)
@@ -98,11 +99,7 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
             <Input id="purge-password" name="password" type="password" autoComplete="current-password" required aria-invalid={Boolean(error) || undefined} />
             <FieldError>{error}</FieldError>
           </Field>
-          <Field>
-            <FieldLabel htmlFor="purge-totp">{t.totp}</FieldLabel>
-            <Input id="purge-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" className="w-40" />
-            <FieldDescription>{t.totpHint}</FieldDescription>
-          </Field>
+          <SecondFactorField required={false} note={t.totpHint} />
         </FieldGroup>
         <Button type="submit" variant="destructive" className="self-start" disabled={mutation.isPending || busy}>
           {busy ? t.inProgressButton : mutation.isPending ? t.starting : t.submit}

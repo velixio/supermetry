@@ -373,7 +373,7 @@ func (h *handler) regenerateTOTPRecoveryCodes(w http.ResponseWriter, r *http.Req
 func writeTOTPReauthenticationError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrTOTPRequired):
 		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "a current authentication or recovery code is required")
 	case errors.Is(err, platformauth.ErrInvalid):

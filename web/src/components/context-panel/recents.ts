@@ -1,5 +1,6 @@
 import { buildCrumbs } from '@/components/routeCrumbs'
 import type { Membership } from '@/lib/me'
+import { withoutSearchQuery } from '@/lib/userSearch'
 
 import { parsePage } from './relatedConfig'
 import { readJson, writeJson } from './storage'
@@ -18,7 +19,12 @@ function isRecent(value: unknown): value is RecentPage {
 
 export function readRecents(userId: number | string): RecentPage[] {
   const stored = readJson(recentKey(userId))
-  return Array.isArray(stored) ? stored.filter(isRecent) : []
+  if (!Array.isArray(stored)) return []
+  // An issue search can hold a person's ID, so it is not kept here. Entries saved before that rule are cleaned.
+  const saved = stored.filter(isRecent)
+  const recents = saved.map((item) => ({ ...item, href: withoutSearchQuery(item.href) }))
+  if (recents.some((item, i) => item.href !== saved[i].href)) writeJson(recentKey(userId), recents)
+  return recents
 }
 
 /** The label a visited page gets: its last two breadcrumbs ("Settings / General"), or undefined for pages without any. */
@@ -33,7 +39,7 @@ export function recordRecent(userId: number | string, pathname: string, searchSt
   const label = recentLabel(pathname, membership)
   // Account pages are not tied to an organization; they stay out of the per-organization list.
   if (!org || !label) return readRecents(userId)
-  const entry: RecentPage = { path: pathname, href: pathname + searchStr, label, org, ...(site && { site }) }
+  const entry: RecentPage = { path: pathname, href: withoutSearchQuery(pathname + searchStr), label, org, ...(site && { site }) }
   const next = [entry, ...readRecents(userId).filter((item) => item.path !== pathname)].slice(0, RECENT_STORED)
   writeJson(recentKey(userId), next)
   return next

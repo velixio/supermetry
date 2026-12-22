@@ -101,7 +101,7 @@ func (h *handler) verifySensitive(w http.ResponseWriter, r *http.Request, userID
 	case err == nil:
 		return nil
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrTOTPRequired):
 		writeProblem(w, http.StatusBadRequest, "Verification required", "a TOTP code is required")
 	case errors.Is(err, platformauth.ErrInvalid):

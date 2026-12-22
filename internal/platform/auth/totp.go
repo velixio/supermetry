@@ -85,9 +85,14 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error
 	return nil
 }
 
+// validSecondFactor checks an authenticator or recovery code. Callers verify
+// the password first: the error tells how long a locked factor stays locked.
 func (a *Auth) validSecondFactor(ctx context.Context, user store.User, code string, now time.Time) (bool, error) {
 	attempt, allowed := a.totpLimits.begin(user.ID, now)
 	if !allowed {
+		if wait := a.totpLimits.lockedFor(user.ID, now); wait > 0 {
+			return false, &SecondFactorLockedError{RetryAfter: wait}
+		}
 		return false, ErrRateLimited
 	}
 	step, valid, err := a.validTOTPStep(user.TOTPSecretEnc, code, now)

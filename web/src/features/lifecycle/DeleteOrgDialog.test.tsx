@@ -29,6 +29,17 @@ describe('DeleteOrgDialog', () => {
     expect(navigate).toHaveBeenCalledWith('/app/account')
   })
 
+  it('sends a recovery code', async () => {
+    const remove = vi.fn().mockResolvedValue({ scheduled: false, purge_at: null })
+    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites totpEnabled remove={remove} navigate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete organization' }))
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.change(screen.getByLabelText('Recovery code'), { target: { value: 'Ab3_recovery-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }))
+    await waitFor(() => expect(remove).toHaveBeenCalledExactlyOnceWith(4, { password: 'secret', totp_code: 'Ab3_recovery-code' }))
+  })
+
   it('explains immediate deletion and navigates home', async () => {
     const remove = vi.fn().mockResolvedValue({ scheduled: false, purge_at: null })
     const navigate = vi.fn()

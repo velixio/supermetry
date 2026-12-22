@@ -126,7 +126,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200': { description: Reset started., content: { application/json: { schema: { $ref: '#/components/schemas/AdminPasswordReset' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -174,7 +174,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200': { description: Session created through the admin API key., content: { application/json: { schema: { $ref: '#/components/schemas/AdminImpersonation' } } } }
         '204': { description: Session created; the session and CSRF cookies are set. }
@@ -1063,7 +1063,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '204': { description: Account anonymised and authentication cookies cleared. }
         '409': { description: Transfer ownership or delete the organization first. }
@@ -1215,7 +1215,7 @@ paths:
               required: [password]
               properties:
                 password: { type: string, format: password }
-                totp_code: { type: string, pattern: '^[0-9]{6}$' }
+                totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '200':
           description: Deletion accepted.
@@ -3361,7 +3361,12 @@ paths:
             (unresolved, resolved, ignored, archived, snoozed, assigned, unassigned), `assigned` (me, none or a member
             email; email lookups work for owners, admins and editors), `release`, `environment`, `platform`, `process` (Electron: main, renderer, gpu, utility), `level`,
             `kind`, `priority` (high, medium, low), `first-seen` and `last-seen` (-24h, -7d, +30d or an ISO date),
-            `events` and `users` (>N, <N, >=N, <=N, N; counts within the range). At most 20 terms and 200 characters.
+            `events` and `users` (>N, <N, >=N, <=N, N; counts within the range), `tag` (`tag:name:value`, an exact value of
+            a tag the app sets, quotes allowed around either part) and `user` (the user ID the app's Sentry SDK sent as
+            `user.id`; it is hashed with the project's key and compared with the stored hash, and never stored or
+            returned). A search with `user` needs the profiles.read capability and is refused in anonymous tracking mode:
+            a 403 whose `code` is `user_search_forbidden` or `user_search_anonymous`. `tag` and `user` look at the events in the range: some event has the value, or with `!` none has.
+            Emails, usernames and IP addresses are not stored and cannot be searched. At most 20 terms and 200 characters.
             A syntax error is a 400 whose `position` is the character offset of the problem.
           schema: { type: string, maxLength: 200 }
         - { name: sort, in: query, description: 'last_seen (default), events or users.', schema: { type: string, maxLength: 16 } }
@@ -3387,7 +3392,7 @@ paths:
       description: |
         Give `ids` (1 to 1,000) or a `query`; with a query the change applies to the issues the search matches, using
         the range, filters and the `status`, `kind` and `q` parameters of the issue list (at most 1,000 matches, else
-        400). Ids that are not issues of this project are left alone and returned in `skipped`. The whole change is
+        400). A `query` with `user` needs the profiles.read capability, as in the list. Ids that are not issues of this project are left alone and returned in `skipped`. The whole change is
         one transaction and adds one activity row per changed field and issue. Owner, admin or editor only.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueBulk' } } } }
       responses:
@@ -3631,6 +3636,32 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueChange' } } } }
       responses:
         '200': { description: The new state, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueStatus' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/private/sites/{site}/app/issues/{issue}/events:
+    parameters:
+      - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+      - { name: issue, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      operationId: listAppIssueEvents
+      tags: [Apps]
+      summary: Page through the events of one issue
+      description: |
+        Every stored event of the issue in the range, with the same filters as the issue. Continue with `cursor` set
+        to the page's `next_cursor`, keeping the other parameters; it is null on the last page. Install, session and
+        user identifiers (hashed or not) are never returned.
+      parameters:
+        - $ref: '#/components/parameters/AppFrom'
+        - $ref: '#/components/parameters/AppTo'
+        - $ref: '#/components/parameters/AppRelease'
+        - $ref: '#/components/parameters/AppEnvironment'
+        - $ref: '#/components/parameters/AppPlatform'
+        - { name: order, in: query, schema: { type: string, enum: [newest, oldest], default: newest } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        '200': { description: One page of events, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueEvents' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -6716,7 +6747,7 @@ components:
         target_version: { type: string, pattern: '^v?[0-9]+\.[0-9]+\.[0-9]+$' }
         idempotency_key: { type: string, minLength: 8, maxLength: 128 }
         password: { type: string, format: password }
-        totp_code: { type: string, pattern: '^[0-9]{6}$' }
+        totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
     AdminUpdateJob:
       type: object
       additionalProperties: false
@@ -7380,6 +7411,12 @@ components:
         frames: { type: string }
         tags: { type: object, additionalProperties: true }
         sdk_name: { type: string, description: 'Sender of the event; otlp-logs when the issue was created from an error log record. Absent when empty.' }
+    AppIssueEvents:
+      type: object
+      required: [events, next_cursor]
+      properties:
+        events: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AppEventSample' } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page. }
     AppEventBody:
       type: object
       required: [event_id, ts, body]

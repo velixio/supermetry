@@ -28,7 +28,6 @@ export const uiAccount = {
     deleteTitle: 'Delete account',
     deleteNote: 'Permanent. Transfer or delete organizations you solely own first.',
     deletePassword: 'Delete account password',
-    authCode: 'Authentication code',
     deleteConfirmTitle: 'Delete your account?',
     deleteConfirmBody: 'This cannot be undone. Your account identity will be anonymised.',
     cancel: 'Cancel',

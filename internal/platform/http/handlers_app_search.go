@@ -12,15 +12,25 @@ import (
 	"supermetry/internal/appquery/search"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/privacy"
 	coresites "supermetry/internal/sites"
 )
 
 // maxBulkIssues is the most issues one bulk action changes.
 const maxBulkIssues = 1000
 
+// The machine-readable codes of a refused user: search, which the dashboard
+// explains in the reader's language.
+const (
+	userSearchForbiddenCode = "user_search_forbidden"
+	userSearchAnonymousCode = "user_search_anonymous"
+)
+
 // parseSearch parses a query-bar search. An empty search is nil. A syntax
-// error is answered with 400 and its position.
-func parseSearch(w http.ResponseWriter, raw string) (*search.Query, bool) {
+// error is answered with 400 and its position. A user: term asks about one
+// identified person, so it takes what reading profiles takes: the tracking mode
+// and the permission. Without them the answer is a 403, not an empty result.
+func (h *handler) parseSearch(w http.ResponseWriter, principal authz.Principal, site coresites.Site, raw string) (*search.Query, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, true
 	}
@@ -33,6 +43,16 @@ func parseSearch(w http.ResponseWriter, raw string) (*search.Query, bool) {
 			writeProblem(w, http.StatusBadRequest, "Bad request", "invalid search")
 		}
 		return nil, false
+	}
+	if q.NamesUser() {
+		if h.deps.TrackingMode != privacy.Identified {
+			writeProblemCode(w, http.StatusForbidden, "Forbidden", "searching by user is not available in anonymous tracking mode", userSearchAnonymousCode)
+			return nil, false
+		}
+		if !authz.Can(principal, authz.ActionProfilesRead, site.ID) {
+			writeProblemCode(w, http.StatusForbidden, "Forbidden", "searching by user needs the permission to read profiles", userSearchForbiddenCode)
+			return nil, false
+		}
 	}
 	return &q, true
 }
@@ -68,7 +88,7 @@ func (h *handler) appIssueQuery(w http.ResponseWriter, r *http.Request, principa
 		writeProblem(w, http.StatusBadRequest, "Bad request", "kind or q is too long or invalid")
 		return in, false
 	}
-	if in.Search, ok = parseSearch(w, query.Get("query")); !ok {
+	if in.Search, ok = h.parseSearch(w, principal, site, query.Get("query")); !ok {
 		return in, false
 	}
 	in.Me = principal.UserID
@@ -115,7 +135,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		if iq.Search, ok = parseSearch(w, *in.Query); !ok {
+		if iq.Search, ok = h.parseSearch(w, principal, site, *in.Query); !ok {
 			return
 		}
 		var err error

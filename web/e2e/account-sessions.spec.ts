@@ -1,5 +1,9 @@
 import { execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 
+import type { Page } from '@playwright/test'
+
+import { axeAvailable, axeMissing, blocking, describeViolations, runAxe } from './axe'
 import { expect, test, type Owner } from './fixtures'
 
 const createdAt = '2026-10-01T09:15:00.000Z'
@@ -101,4 +105,72 @@ test('account sessions show real sign-in metadata, legacy fallbacks, local times
   await expect(page.getByRole('heading', { name: 'Sign in to Supermetry', exact: true })).toBeVisible()
   expect((await page.request.get('/api/private/me')).status()).toBe(401)
   await expect(page.getByRole('list', { name: 'Active account sessions' })).toHaveCount(0)
+})
+
+/** The authenticator code (RFC 6238) of the time step `offset` steps from now. */
+function authenticatorCode(url: string, offset = 0): string {
+  const secret = new URL(url).searchParams.get('secret') ?? ''
+  const bits = [...secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map(byte => parseInt(byte, 2)))
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset))
+  const mac = createHmac('sha1', key).update(step).digest()
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+async function expectNoAxeViolations(page: Page) {
+  if (!axeAvailable) throw new Error(axeMissing)
+  const violations = blocking(await runAxe(page))
+  expect(violations, describeViolations(violations)).toEqual([])
+}
+
+test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {
+  const headers = owner.apiHeaders
+  const enrolled = await request.post('/api/private/me/totp', { headers, data: { current_password: owner.password } })
+  expect(enrolled.ok(), await enrolled.text()).toBe(true)
+  const { url, recovery_codes: recovery } = await enrolled.json() as { url: string; recovery_codes: string[] }
+  const confirmed = await request.patch('/api/private/me/totp', { headers, data: { code: authenticatorCode(url) } })
+  expect(confirmed.ok(), await confirmed.text()).toBe(true)
+  try {
+    // A code works once, so the sign-in uses the next one.
+    for (const useRecovery of [false, true]) {
+      const context = await browser.newContext({ bypassCSP: true }) // axe is an inline script
+      const page = await context.newPage()
+      await page.goto('/login')
+      await page.getByLabel('Email').fill(owner.email)
+      await page.getByLabel('Password', { exact: true }).fill(owner.password)
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const app = page.getByLabel('Authentication code')
+      await expect(app).toBeFocused()
+      await expect(app).toHaveAccessibleDescription('Six-digit code from your authenticator app.')
+      await expectNoAxeViolations(page)
+      if (useRecovery) {
+        // Only spaces: an error in the page and no request.
+        await app.fill('   ')
+        await page.getByRole('button', { name: 'Verify', exact: true }).click()
+        await expect(page.getByRole('alert')).toHaveText('Enter the six-digit code from your authenticator app.')
+        await expect(app).toBeFocused()
+        await expectNoAxeViolations(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Enter')
+        const field = page.getByLabel('Recovery code')
+        await expect(field).toBeFocused()
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await expectNoAxeViolations(page)
+        await field.fill(recovery[0])
+      } else {
+        const code = authenticatorCode(url, 1)
+        await app.fill(`${code.slice(0, 3)} ${code.slice(3)}`)
+      }
+      const signIn = page.waitForRequest(sent => new URL(sent.url()).pathname === '/api/private/auth/login')
+      await page.getByRole('button', { name: 'Verify', exact: true }).click()
+      expect(Object.keys((await signIn).postDataJSON()).sort()).toEqual(['email', 'password', 'totp_code'])
+      await expect(page).not.toHaveURL(address => address.pathname === '/login')
+      expect((await page.request.get('/api/private/me')).ok()).toBe(true)
+      await context.close()
+    }
+  } finally {
+    const disabled = await request.delete('/api/private/me/totp', { headers, data: { current_password: owner.password, code: recovery[1] } })
+    expect(disabled.ok(), await disabled.text()).toBe(true)
+  }
 })

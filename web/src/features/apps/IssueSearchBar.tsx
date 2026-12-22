@@ -12,6 +12,8 @@ const SYNTAX: [string, keyof typeof t.search.syntax][] = [
   ['is:unresolved', 'is'],
   ['assigned:me', 'assigned'],
   ['release:1.4.0', 'release'],
+  ['tag:plan:enterprise', 'tag'],
+  ['user:4821', 'user'],
   ['kind:crash', 'kind'],
   ['first-seen:-24h', 'seen'],
   ['events:>10', 'counts'],
@@ -33,9 +35,19 @@ export function ErrorPointer({ text, position, message }: { text: string; positi
   )
 }
 
+/** What went wrong with the search, in the reader's language where the server gave a code. */
+function searchMessage(error: Error): string {
+  const code = error instanceof ApiProblem ? error.code : undefined
+  if (code === 'user_search_forbidden') return t.search.userForbidden
+  if (code === 'user_search_anonymous') return t.search.userAnonymous
+  return error.message
+}
+
 /** The query bar: the search syntax, its inline error, a help list and the saved views menu. */
-export function IssueSearchBar({ siteId, value, error, canEdit, onSubmit }: {
+export function IssueSearchBar({ siteId, value, error, canEdit, canSearchUsers, onSubmit }: {
   siteId: number; value: string; error: Error | null; canEdit: boolean; onSubmit: (query: string) => void
+  /** Whether the reader may search by user; the help does not offer it otherwise. */
+  canSearchUsers: boolean
 }) {
   const [text, setText] = useState(value)
   const [help, setHelp] = useState(false)
@@ -81,10 +93,10 @@ export function IssueSearchBar({ siteId, value, error, canEdit, onSubmit }: {
         </form>
       ) : null}
       {problem ? <ErrorPointer text={value} position={problem.position!} message={problem.message} /> : null}
-      {error && !problem ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : null}
+      {error && !problem ? <p role="alert" className="text-sm text-destructive">{searchMessage(error)}</p> : null}
       {help ? (
         <dl className="grid gap-x-4 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-[max-content_1fr]" aria-label={t.search.syntaxLabel}>
-          {SYNTAX.map(([example, hint]) => (
+          {SYNTAX.filter(([, hint]) => canSearchUsers || hint !== 'user').map(([example, hint]) => (
             <div key={example} className="contents"><dt className="font-mono text-xs">{example}</dt><dd className="text-muted-foreground">{t.search.syntax[hint]}</dd></div>
           ))}
         </dl>

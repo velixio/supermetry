@@ -23,19 +23,6 @@ type IssueQuery struct {
 	LookupMember func(email string) (int64, bool)
 }
 
-// searchWhere compiles the search into a condition whose placeholders start
-// after base.
-func (in IssueQuery) searchWhere(now time.Time, base int) (string, []any, error) {
-	if in.Search == nil {
-		return "true", nil, nil
-	}
-	where, args, err := search.Compile(*in.Search, now, in.Me, in.LookupMember, base)
-	if err != nil {
-		return "", nil, invalid("%s", err.Error())
-	}
-	return where, args, nil
-}
-
 // IssueRow is one issue of the list. Events and Users count the range (and the
 // release, environment and platform filters); the sparkline is the issue's
 // daily events over the range and ignores those filters.
@@ -112,16 +99,15 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, limit, in.Offset)
-	searchSQL, searchArgs, err := in.searchWhere(q.now(), len(args))
-	if err != nil {
+	match, args, err := q.compileSearch(ctx, w, in, args)
+	if err != nil || match.nothing {
 		return out, err
 	}
-	args = append(args, searchArgs...)
 	rows, err := q.pool.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
-  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'
+  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'`+match.issues+`
   group by issue_id
 )
 select i.id, i.title, `+displayKind+`, i.error_type, i.status, i.first_seen, i.last_seen, i.first_release, i.last_release,
@@ -129,9 +115,9 @@ select i.id, i.title, `+displayKind+`, i.error_type, i.status, i.first_seen, i.l
 from app_issues i join agg a on a.issue_id = i.id left join users u on u.id = i.assignee_user_id
 where i.site_id = $1 and i.merged_into is null and ($7 = '' or i.status = $7) and ($8 = '' or i.kind = $8 or `+termKind+` = $8)
   and ($9 = '' or i.title ilike $10 escape '\' or i.error_type ilike $10 escape '\')
-  and (`+searchSQL+`)
+  and (`+match.where+`)
 order by `+order+`
-limit $11 offset $12`, args...)
+limit $11 offset $12`, append([]any{customPlan}, args...)...)
 	if err != nil {
 		return out, fmt.Errorf("list issues: %w", err)
 	}
@@ -323,7 +309,7 @@ where `+eventWhere+` and issue_id = $7 and `+dim+` <> '' group by 1 order by 2 d
 	if err := q.tagBreakdowns(ctx, args, d.Breakdowns); err != nil {
 		return d, err
 	}
-	if d.LatestEvents, err = q.latest(ctx, args); err != nil {
+	if d.LatestEvents, err = q.issueEvents(ctx, w, id, latestEvents, false, nil); err != nil {
 		return d, err
 	}
 	return d, q.introducedIn(ctx, scope, &d)
@@ -398,28 +384,6 @@ func countTags(m map[string][]Breakdown) int {
 		}
 	}
 	return n
-}
-
-func (q *Querier) latest(ctx context.Context, args []any) ([]EventSample, error) {
-	rows, err := q.pool.Query(ctx, `
-select event_id, ts, release, platform, os_version, arch, device_class, runtime, exit_reason, signal, exit_code, frames, tags, sdk_name
-from app_events where `+eventWhere+` and issue_id = $7 order by ts desc, event_id limit `+fmt.Sprint(latestEvents), args...)
-	if err != nil {
-		return nil, fmt.Errorf("read latest events: %w", err)
-	}
-	defer rows.Close()
-	out := []EventSample{}
-	for rows.Next() {
-		var e EventSample
-		if err := rows.Scan(&e.EventID, &e.TS, &e.Release, &e.Platform, &e.OSVersion, &e.Arch, &e.DeviceClass, &e.Runtime, &e.ExitReason, &e.Signal, &e.ExitCode, &e.Frames, &e.Tags, &e.SDKName); err != nil {
-			return nil, err
-		}
-		if e.Tags == nil {
-			e.Tags = map[string]any{}
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 // TopIssue is an issue ranked within a compatibility row.
@@ -524,24 +488,23 @@ func (q *Querier) MatchIssues(ctx context.Context, scope Scope, in IssueQuery, m
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, max+1)
-	searchSQL, searchArgs, err := in.searchWhere(q.now(), len(args))
-	if err != nil {
+	match, args, err := q.compileSearch(ctx, w, in, args)
+	if err != nil || match.nothing {
 		return nil, err
 	}
-	args = append(args, searchArgs...)
 	rows, err := q.pool.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
-  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'
+  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'`+match.issues+`
   group by issue_id
 )
 select i.id from app_issues i join agg a on a.issue_id = i.id
 where i.site_id = $1 and ($7 = '' or i.status = $7) and ($8 = '' or i.kind = $8 or `+termKind+` = $8)
   and ($9 = '' or i.title ilike $10 escape '\' or i.error_type ilike $10 escape '\')
-  and (`+searchSQL+`)
+  and (`+match.where+`)
 order by i.id
-limit $11`, args...)
+limit $11`, append([]any{customPlan}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("match issues: %w", err)
 	}
@@ -567,7 +530,8 @@ type EventHit struct {
 	Platform string    `json:"platform"`
 }
 
-// SearchEvents returns the newest events of the issues the search matches.
+// SearchEvents returns the newest events of the issues the search matches. With
+// a tag or user term, only the events that carry it.
 func (q *Querier) SearchEvents(ctx context.Context, scope Scope, in IssueQuery, limit int) ([]EventHit, error) {
 	w, err := q.window(scope, in.Filter)
 	if err != nil {
@@ -577,23 +541,29 @@ func (q *Querier) SearchEvents(ctx context.Context, scope Scope, in IssueQuery, 
 		return nil, invalid("limit must be between 1 and 50")
 	}
 	args := append(w.evArgs(), limit)
-	searchSQL, searchArgs, err := in.searchWhere(q.now(), len(args))
+	match, args, err := q.compileSearch(ctx, w, in, args)
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, searchArgs...)
+	if match.nothing {
+		return []EventHit{}, nil
+	}
+	carried, args, err := q.carriedBy(ctx, scope.SiteID, in.Search, args)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.pool.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
-  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'
+  from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'`+match.issues+`
   group by issue_id
 ), hit as (
-  select i.id from app_issues i join agg a on a.issue_id = i.id where i.site_id = $1 and (`+searchSQL+`)
+  select i.id from app_issues i join agg a on a.issue_id = i.id where i.site_id = $1 and (`+match.where+`)
 )
 select event_id, ts, issue_id, release, platform from app_events
-where `+eventWhere+` and kind <> 'session' and issue_id in (select id from hit) and event_id <> ''
-order by ts desc, event_id limit $7`, args...)
+where `+eventWhere+` and kind <> 'session' and issue_id in (select id from hit) and event_id <> ''`+carried+`
+order by ts desc, event_id limit $7`, append([]any{customPlan}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("search events: %w", err)
 	}

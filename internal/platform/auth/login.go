@@ -32,6 +32,15 @@ var (
 	ErrLastOwner             = errors.New("account is the last owner of an organization")
 )
 
+// SecondFactorLockedError is an ErrRateLimited that knows when the second
+// factor of the account can be tried again. It is returned only after the
+// password was verified, so it tells nothing to a caller without it.
+type SecondFactorLockedError struct{ RetryAfter time.Duration }
+
+func (e *SecondFactorLockedError) Error() string { return "second factor is locked" }
+
+func (e *SecondFactorLockedError) Unwrap() error { return ErrRateLimited }
+
 const CookieName = "supermetry_session"
 
 const loginClientHashPurpose = "supermetry/auth-login-client/v1"

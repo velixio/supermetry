@@ -52,7 +52,6 @@ export const pagesReportLifecycle = {
     bodyRestorable: 'The organization stops collecting data now. You can restore it for 7 days; after that its data is permanently deleted.',
     bodyImmediate: 'The organization and any demo project data are deleted now.',
     password: 'Current password',
-    totp: 'Authentication code',
     cancel: 'Cancel',
     confirm: 'Confirm deletion',
   },

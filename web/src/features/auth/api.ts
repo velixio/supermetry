@@ -5,7 +5,8 @@ import { dataErrors } from '@/messages/dataErrors'
 export type LoginCredentials = {
   email: string
   password: string
-  totp?: string
+  /** Six-digit code of the authenticator app, or a recovery code. */
+  totp_code?: string
 }
 
 export type LoginResult = { ok: boolean; problem?: ApiProblem; type?: string; signedIn?: boolean }
@@ -81,6 +82,7 @@ export function authProblemMessage(problem?: ApiProblem): string {
   const description = `${problem?.title ?? ''} ${problem?.detail ?? ''}`.toLowerCase()
   if (type.includes('password-policy')) return en.auth.passwordPolicy
   if (/(setup|invite|reset).*(invalid|expired|used)|(invalid|expired|used).*(setup|invite|reset)/.test(type) || /(?:invitation|setup|reset) (?:is )?invalid|token is invalid|token is expired/.test(description)) return en.auth.invalidToken
+  if (problem?.code === 'second_factor_locked') return problem.message
   if (problem?.status === 429) return en.auth.rateLimited
   if (problem?.status === 403 && (/origin/.test(type) || /origin/.test(description))) return en.auth.originMismatch
   if (problem?.status && problem.status >= 500) return en.auth.serverError

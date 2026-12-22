@@ -205,8 +205,6 @@ export const uiFlows = {
     signInAsTitle: fmt('Sign in as {email}?', (email: string) => ({ email })),
     signInAsBody: 'Replaces your admin session with a 1-hour session as this user. Admin pages stay unavailable and their audit log records it. Sign in again to return.',
     yourPassword: 'Your password',
-    yourCode: 'Your authentication code',
-    yourCodeHint: 'Needed if you use two-factor.',
     signingIn: 'Signing in…',
     dangerZone: 'Danger zone',
     deleteOrg: 'Delete organization',

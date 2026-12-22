@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
@@ -9,6 +9,7 @@ export type AppOverviewData = components['schemas']['AppOverview']
 export type AppIssueRow = components['schemas']['AppIssueRow']
 export type AppIssueList = components['schemas']['AppIssueList']
 export type AppIssueDetailData = components['schemas']['AppIssueDetail']
+export type AppIssueEvents = components['schemas']['AppIssueEvents']
 export type AppIssueStatus = components['schemas']['AppIssueStatus']
 export type AppIssueChange = components['schemas']['AppIssueChange']
 export type AppIssueComment = components['schemas']['AppIssueComment']
@@ -41,6 +42,19 @@ export function useAppIssues(siteId: number, search: AppSearch, timezone: string
 export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
   return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: () => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`) })
+}
+
+export const EVENTS_PAGE = 10
+export type EventOrder = 'newest' | 'oldest'
+
+/** One page of the issue's events; cursor is the previous page's next_cursor, empty for the first page. */
+export function useIssueEvents(siteId: number, issueId: number, search: AppSearch, timezone: string, order: EventOrder, cursor: string) {
+  const query = appQuery(search, timezone, { order, limit: EVENTS_PAGE, cursor }).toString()
+  return useQuery({
+    queryKey: ['app-issue-events', siteId, issueId, query],
+    queryFn: () => privateRequest<AppIssueEvents>('GET', `${base(siteId)}/issues/${issueId}/events?${query}`),
+    placeholderData: keepPreviousData,
+  })
 }
 
 export function useAppCompatibility(siteId: number, search: AppSearch, timezone: string) {
@@ -242,6 +256,7 @@ export function useMergeMutations(siteId: number, issueId: number) {
   const client = useQueryClient()
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: ['app-issue', siteId] }),
+    client.invalidateQueries({ queryKey: ['app-issue-events', siteId] }),
     client.invalidateQueries({ queryKey: ['app-issues', siteId] }),
     client.invalidateQueries({ queryKey: ['app-overview', siteId] }),
     client.invalidateQueries({ queryKey: ['app-issue-merged', siteId, issueId] }),
