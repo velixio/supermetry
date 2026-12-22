@@ -17,7 +17,7 @@ creation/activity timestamps.
 
 Creation is the actual login-session creation time. Last active is server-observed
 authenticated request activity, with writes throttled to once a minute. The known
-dashboard polling routes (query, realtime, health, installation status and import
+dashboard polling routes (query, realtime and its stream, health, installation status and import
 progress) and the session-list read do not refresh it. Manual requests to those
 same read endpoints also do not refresh it. Other authenticated requests may
 refresh it, so it is not a measurement of human interaction. Both authentication

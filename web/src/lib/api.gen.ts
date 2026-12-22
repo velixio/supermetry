@@ -4738,6 +4738,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/realtime/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream live updates as server-sent events
+         * @description On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id, an event name (snapshot, delta, event or heartbeat) and one JSON object in data. A stream starts with one snapshot per site; a snapshot replaces everything known about its site and also comes every 30 seconds and after a client fell behind. A delta carries only changed fields: lists are complete, visitors_per_minute holds only the minutes to update. In anonymous tracking mode frames carry only active_visitors and visitors_last_30m, and there are no event frames. Access is checked again every 15 seconds; the stream ends when it is lost, and the reconnect gets the matching error status.
+         */
+        get: operations["realtimeStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/sites/{site}/search-console/top": {
         parameters: {
             query?: never;
@@ -8497,6 +8517,75 @@ export interface components {
             operating_systems: components["schemas"]["RealtimeLabel"][];
             events: components["schemas"]["RealtimeEvent"][];
             recent_activity: components["schemas"]["RecentActivity"][];
+        };
+        /** @description Full state of one site. Only the two visitor counts are present in anonymous tracking mode. */
+        RealtimeStreamSnapshot: {
+            /** @description Frame version, now 1. */
+            v: number;
+            /** Format: int32 */
+            site_id: number;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            active_visitors: number;
+            /** Format: int64 */
+            visitors_last_30m: number;
+            /** Format: int64 */
+            pageviews_last_30m?: number;
+            top_pages?: components["schemas"]["TopPage"][];
+            countries?: components["schemas"]["RealtimeCountry"][];
+            visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
+            recent_activity?: components["schemas"]["RealtimeStreamActivity"][];
+        };
+        /** @description Changed fields of one site since the previous frame. */
+        RealtimeStreamDelta: {
+            /** @description Frame version, now 1. */
+            v: number;
+            /** Format: int32 */
+            site_id: number;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            active_visitors?: number;
+            /** Format: int64 */
+            visitors_last_30m?: number;
+            /** Format: int64 */
+            pageviews_last_30m?: number;
+            top_pages?: components["schemas"]["TopPage"][];
+            countries?: components["schemas"]["RealtimeCountry"][];
+            /** @description Minutes to add or replace; keep the latest 30. */
+            visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
+        };
+        /**
+         * @description Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
+         *     once, in `items` or in `skipped`, when it arrives. A visitor whose clock is ahead is listed at once but counted
+         *     in the numbers only when that time comes, as in the polling endpoint. `items` can be empty.
+         */
+        RealtimeStreamEvent: {
+            /** @description Frame version, now 1. */
+            v: number;
+            /** Format: int32 */
+            site_id: number;
+            /** Format: date-time */
+            at: string;
+            items: components["schemas"]["RealtimeStreamActivity"][];
+            /** @description Activity recorded since the previous update that is not in items: beyond the 20 newest, or older than 30 minutes because it was delivered late. */
+            skipped: number;
+        };
+        RealtimeStreamActivity: {
+            /** @description pageview or custom. */
+            kind: string;
+            page: string;
+            country_code: string;
+            /** @description Age relative to the at of the frame; 0 for a visitor whose clock is ahead. */
+            seconds_ago: number;
+        };
+        /** @description Sent every 15 seconds so that proxies and clients see a live connection. */
+        RealtimeStreamHeartbeat: {
+            /** @description Frame version, now 1. */
+            v: number;
+            /** Format: date-time */
+            at: string;
         };
         /**
          * @example {
@@ -17329,6 +17418,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    realtimeStream: {
+        parameters: {
+            query: {
+                /** @description One or more sites of one organization. */
+                site_id: number[];
+                /** @description Organization to use, for EventSource clients that cannot send X-Supermetry-Org. The header wins. */
+                org?: number;
+            };
+            header?: {
+                /** @description Accepted on reconnect. The stream always resumes with fresh snapshots. */
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An open event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RealtimeStreamSnapshot"] | components["schemas"]["RealtimeStreamDelta"] | components["schemas"]["RealtimeStreamEvent"] | components["schemas"]["RealtimeStreamHeartbeat"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description A site is unknown or not accessible, or streaming is off (problem type realtime-stream-disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The user has too many open streams. Retry-After is set. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The instance is at its stream limit or shutting down. Retry-After is set. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };

@@ -304,6 +304,24 @@ sudo systemctl reload caddy
 Caddy manages HTTPS automatically. The installer configures either proxy when
 selected, but never installs proxy packages.
 
+### Live updates
+
+Supermetry serves live updates over long-lived responses (server-sent events,
+`/api/private/realtime/stream`). They are on by default, and
+`SUPERMETRY_REALTIME_STREAM=false` turns them off. The nginx and Caddy examples
+above need no change:
+
+- **nginx:** Supermetry sends `X-Accel-Buffering: no`, which turns buffering off
+  for the stream. Do not list that header in `proxy_ignore_headers`, and do not
+  add `text/event-stream` to `gzip_types`. A heartbeat every 15 seconds keeps the
+  stream open, so `proxy_read_timeout` must stay above that (the example uses
+  60 seconds). Each stream uses two of nginx's `worker_connections`.
+- **Caddy:** `reverse_proxy` passes event streams on without buffering.
+- **Any proxy:** keep HTTP/2 on towards browsers. Over HTTP/1.1 a browser opens at
+  most six connections to a host, and each stream occupies one.
+
+Live counts come from the memory of one Supermetry process. Run a single instance.
+
 ## Session replay
 
 Off by default. `SUPERMETRY_REPLAY_ENABLED=true` is the only switch: it turns replay on
