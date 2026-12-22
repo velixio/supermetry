@@ -13,6 +13,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - Copy buttons keep the keyboard focus on servers without HTTPS.
+- On servers without HTTPS, copy buttons in dialogs and menus now copy: the ingest key snippet, regenerated recovery codes and the tracking snippet in the project menu. Before, nothing or the wrong text was copied, in one place with a "Copied" message.
 
 ## v0.1.37 (2026-12-14)
 
