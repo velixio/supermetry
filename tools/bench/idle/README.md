@@ -26,9 +26,14 @@ panels show and it includes the pages of the program file that are in memory. PS
 anonymous memory and the Go heap are smaller and are printed to explain the RSS, not
 to replace it. Check `swap` as well: RSS is only comparable when it is 0.
 
-A run takes about four minutes, mostly waiting. Go collects garbage on an idle server
-every two minutes and returns the freed memory after that, so a sample taken
-sooner shows the burst and not the idle state.
+A run takes about four minutes, mostly waiting. The server returns unused memory
+once it has been quiet for a few seconds. A version without that depends on Go, which
+collects garbage on an idle server every two minutes and returns memory after that.
+The wait is long enough to compare both; for a quick check use
+`--runs 1 --traffic-settle 30`.
+
+`cpu_us_per_event` and `p99_ms` come from the burst and show whether a memory change
+costs CPU. They depend on what else the machine is doing: compare builds in turns.
 
 `--probe` uses a second binary, built with the `memprobe` tag, that writes the Go
 runtime's accounting on SIGUSR1. Release builds do not contain it.

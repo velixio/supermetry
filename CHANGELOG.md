@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
+- Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and about 65 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
 
 ### Fixed
 

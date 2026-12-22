@@ -117,7 +117,7 @@ Last updated 2026-11-18. Comparison cells marked `?` have not been checked again
 | No ClickHouse | – | ✓ | – | ✅ |
 | Single binary | – | – | – | ✅ |
 | Database | PG + ClickHouse | PG / MySQL | PG + ClickHouse + Redis | PG only |
-| Minimum RAM | ~2 GB | ~150 MB | 2 GB | ⏳ (~90 MB idle, target <50 MB) |
+| Minimum RAM | ~2 GB | ~150 MB | 2 GB | ⏳ (idle: ~40 MB new, ~65 MB after traffic; target <50 MB) |
 | Protected metrics endpoint | ✓ | ? | ? | ✅ (`SUPERMETRY_METRICS_TOKEN` or localhost only) |
 | Data retention / purge | ? | – | ? | ✅ (per site, partition drop) |
 | Automatic rollup backfill after upgrades | – | – | – | ✅ (progress on Data health) |
@@ -179,6 +179,6 @@ Hosting, docs, Docker, security and optimisation come later (user, 2026-10-08).
 - ~~Server-side events API docs~~ ✅ (`docs/api.md`); landing page and docs (Astro + Starlight)
 - ~~Trust fixes T1–T8~~ ✅; full security review still to do
 - ~~Accuracy check (reference, 0 mismatches)~~ ✅; real-traffic comparison with Plausible (`tools/bench/accuracy/compare_live.py`) and product benchmark (D25) ⏳
-- Optimisation: ~~startup time~~ ✅ (9.8 s → 160 ms), idle RAM (~90 MB now, target <50 MB), product benchmark (D25)
+- Optimisation: ~~startup time~~ ✅ (9.8 s → 160 ms), idle RAM (~40 MB on a new server, ~65 MB after a burst of traffic; target <50 MB in both; see `tools/bench/idle`), product benchmark (D25)
 
 Deferred: AI insights, SSO/OIDC, Camo IP-range verification, and more open-counter hosts.
