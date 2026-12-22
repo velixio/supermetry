@@ -103,6 +103,7 @@ func (w *FeedbackWriter) loadWaiting(ctx context.Context) error {
 // linkWaiting looks up the events of up to feedbackLinkBatch due reports. The
 // event body's primary key finds the event without scanning the project's
 // events; the event row then names the issue, always of the report's project.
+// The tables are named in the order in which new partitions lock them.
 func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) (err error) {
 	var ids []int64
 	defer func() {
@@ -132,8 +133,8 @@ func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) (err er
 	}
 	rows, err := w.pool.Query(ctx, `
 update app_feedback f set issue_id = i.id
-from app_event_bodies b
-join app_events e on e.site_id = b.site_id and e.ts = b.ts and e.event_id = b.event_id
+from app_events e
+join app_event_bodies b on b.site_id = e.site_id and b.ts = e.ts and b.event_id = e.event_id
 join app_issues i on i.id = e.issue_id and i.site_id = e.site_id
 where f.id = any($1) and f.issue_id is null and b.site_id = f.site_id and b.event_id = f.event_id
 returning f.id`, ids)
