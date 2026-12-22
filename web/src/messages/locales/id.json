@@ -26,7 +26,7 @@
   "main.auth.verifying": "Memverifikasi…",
   "main.auth.signInHeading": "Masuk ke Supermetry",
   "main.auth.signInDescription": "Buka dasbor Anda.",
-  "main.auth.totpDescription": "Kode enam digit dari aplikasi autentikator Anda.",
+  "main.auth.totpDescription": "Kode enam digit dari aplikasi autentikator Anda, atau salah satu kode pemulihan Anda.",
   "main.auth.genericError": "Gagal masuk. Periksa data Anda.",
   "main.auth.invalidCredentials": "Email, kata sandi, atau kode autentikasi salah.",
   "main.auth.invalidToken": "Tautan ini tidak valid, kedaluwarsa, atau sudah digunakan. Minta tautan baru.",

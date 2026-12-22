@@ -168,7 +168,7 @@ describe('login form', () => {
     )
   })
 
-  it('asks for a TOTP code and sends it on the next attempt', async () => {
+  it.each([['an app', ' 123456 ', '123456'], ['a recovery', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for a second factor and sends %s code on the next attempt', async (_, typed, sent) => {
     const login = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, type: 'totp-required' })
@@ -184,13 +184,13 @@ describe('login form', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     const code = await screen.findByLabelText(/authentication code/i)
-    fireEvent.change(code, { target: { value: '123456' } })
+    fireEvent.change(code, { target: { value: typed } })
+    expect((code as HTMLInputElement).validity.valid).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /verify/i }))
 
     await waitFor(() => expect(login).toHaveBeenCalledTimes(2))
-    expect(login).toHaveBeenLastCalledWith(
-      expect.objectContaining({ totp: '123456' }),
-    )
+    // The server refuses fields it does not know.
+    expect(login).toHaveBeenLastCalledWith({ email: 'o@example.test', password: 'pw-123456789', totp_code: sent })
   })
 
   it('rejects backslash-based external return URLs', async () => {

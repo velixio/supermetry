@@ -26,7 +26,7 @@
   "main.auth.verifying": "सत्यापित हो रहा है…",
   "main.auth.signInHeading": "Supermetry में साइन इन करें",
   "main.auth.signInDescription": "अपना डैशबोर्ड खोलें।",
-  "main.auth.totpDescription": "आपके ऑथेंटिकेटर ऐप का छह अंकों का कोड।",
+  "main.auth.totpDescription": "आपके ऑथेंटिकेटर ऐप का छह अंकों का कोड, या आपका कोई रिकवरी कोड।",
   "main.auth.genericError": "साइन इन विफल रहा। अपनी जानकारी जांचें।",
   "main.auth.invalidCredentials": "ईमेल, पासवर्ड या ऑथेंटिकेशन कोड गलत है।",
   "main.auth.invalidToken": "यह लिंक अमान्य है, समाप्त हो चुका है या पहले ही इस्तेमाल हो चुका है। नया लिंक मंगवाएं।",

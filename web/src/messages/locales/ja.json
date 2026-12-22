@@ -26,7 +26,7 @@
   "main.auth.verifying": "確認中…",
   "main.auth.signInHeading": "Supermetryにログイン",
   "main.auth.signInDescription": "ダッシュボードを開きます。",
-  "main.auth.totpDescription": "認証アプリに表示される6桁のコードです。",
+  "main.auth.totpDescription": "認証アプリに表示される6桁のコード、またはリカバリーコードのいずれかです。",
   "main.auth.genericError": "ログインに失敗しました。入力内容をご確認ください。",
   "main.auth.invalidCredentials": "メールアドレス、パスワード、または認証コードが正しくありません。",
   "main.auth.invalidToken": "このリンクは無効、期限切れ、または使用済みです。新しいリンクをリクエストしてください。",

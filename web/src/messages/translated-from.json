@@ -26,7 +26,7 @@
   "main.auth.verifying": "Verifying…",
   "main.auth.signInHeading": "Sign in to Supermetry",
   "main.auth.signInDescription": "Open your dashboard.",
-  "main.auth.totpDescription": "Six-digit code from your authenticator app.",
+  "main.auth.totpDescription": "Six-digit code from your authenticator app, or one of your recovery codes.",
   "main.auth.genericError": "Sign in failed. Check your details.",
   "main.auth.invalidCredentials": "Email, password, or authentication code is incorrect.",
   "main.auth.invalidToken": "This link is invalid, expired or already used. Request a new one.",
