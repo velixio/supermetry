@@ -81,7 +81,7 @@ ingest handler ─► session store (in memory, per process) ─► realtime hub
 - Web: engine unit tests with a fake EventSource (reconnect, leader handover, fallback switch, cache bridge); Playwright: ingest an event via the API, see the live count and feed update within 2 s without a reload; kill the stream → badge shows "polling" and data still updates.
 
 ### 4.5 Rollout
-Feature flag `SUPERMETRY_REALTIME_STREAM` (default on in dev, then on by default one release later). Polling paths stay as fallback for proxies that buffer SSE.
+Feature flag `SUPERMETRY_REALTIME_STREAM` (on by default). Polling paths stay as fallback for proxies that buffer SSE.
 
 ### 4.6 Multiple instances
 Live state is per process today (audit finding). v2 ships **single-instance realtime** and documents it. For Cloud: route ingest per site to one instance (consistent hashing at the proxy) and fan out snapshots between instances with Postgres `LISTEN/NOTIFY` carrying **per-site 1 s aggregates**, never per event. Decide before Cloud launch.

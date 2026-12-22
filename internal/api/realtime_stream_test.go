@@ -16,6 +16,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/config"
+	"supermetry/internal/health"
 	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authn"
@@ -373,6 +374,54 @@ func TestRealtimeStreamOutlivesServerTimeoutsAndEndsOnShutdown(t *testing.T) {
 	if response, err := net.Dial("tcp", rig.server.Listener.Addr().String()); err == nil {
 		response.Close()
 		t.Fatal("server still listens")
+	}
+}
+
+// A client that stopped reading blocks its write. Shutdown must not wait for the
+// ordinary write timeout: container runtimes kill the process after 10 seconds.
+func TestRealtimeStreamShutdownDoesNotWaitForStalledClient(t *testing.T) {
+	registry, query := streamRegistry{}, "site_id=1"
+	for id := int32(1); id <= 50; id++ {
+		registry[id] = sites.Site{ID: id, OrgID: 1}
+		if id > 1 {
+			query += fmt.Sprintf("&site_id=%d", id)
+		}
+	}
+	rig := newStreamRig(t, rigOptions{auth: api.StaticKey("test-key"), sites: registry, mode: privacy.Identified, configure: func(server *http.Server) {
+		server.ConnState = func(conn net.Conn, state http.ConnState) {
+			if tcp, ok := conn.(*net.TCPConn); ok && state == http.StateNew {
+				_ = tcp.SetWriteBuffer(4096)
+			}
+		}
+	}})
+	conn, err := net.Dial("tcp", rig.server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+	fmt.Fprintf(conn, "GET %s?%s HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer test-key\r\n\r\n", streamPath, query)
+	if _, err := io.ReadFull(conn, make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	// From here on the client reads nothing. Each tick sends 50 snapshots.
+	before := health.RealtimeFramesDropped.Load()
+	for deadline := time.Now().Add(20 * time.Second); health.RealtimeFramesDropped.Load() == before; {
+		if time.Now().After(deadline) {
+			t.Fatal("the client never fell behind, so no write is blocked")
+		}
+		rig.advance(realtime.SnapshotInterval)
+	}
+
+	started := time.Now()
+	rig.hub.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	defer cancel()
+	if err := rig.server.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("shutdown took %v", took)
 	}
 }
 
