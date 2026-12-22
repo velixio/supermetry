@@ -34,3 +34,27 @@ func TestDocumentedInstallerCommands(t *testing.T) {
 		}
 	}
 }
+
+// The install docs and the sign-in page must show the same setup link commands.
+func TestDocumentedSetupLinkCommands(t *testing.T) {
+	read := func(file string) string {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	commands := regexp.MustCompile(`command: "([^"]+)"`).FindAllStringSubmatch(read("../../web/src/routes/-SetupHelp.tsx"), -1)
+	if len(commands) != 2 {
+		t.Fatalf("found %d commands on the sign-in page, want systemd and Docker Compose", len(commands))
+	}
+	readme, deploy := read("../../README.md"), read("../../deploy/README.md")
+	for _, match := range commands {
+		if !strings.Contains(deploy, "\n"+match[1]+"\n") {
+			t.Errorf("deploy/README.md does not show: %s", match[1])
+		}
+		if strings.Contains(match[1], "docker compose") && !strings.Contains(readme, "\n"+match[1]+"\n") {
+			t.Errorf("README.md does not show: %s", match[1])
+		}
+	}
+}
