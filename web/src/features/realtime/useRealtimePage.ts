@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 
-import { liveSummaryKey } from './useLiveSummary'
+import { settlePoll, usePollingNeeded } from './liveConnection'
+import { liveSummaryKey } from './liveSummaryKey'
+import { realtimePageKey } from './realtimePageKey'
 import { dataErrors } from '@/messages/dataErrors'
 
 type Problem = components['schemas']['Problem']
@@ -19,23 +21,25 @@ const realtimeApi = api as unknown as RealtimeApi
 
 export function useRealtimePage(siteId: number) {
   const queryClient = useQueryClient()
+  const polling = usePollingNeeded()
 
   return useQuery<Realtime, Problem>({
-    queryKey: ['realtime', siteId],
+    queryKey: realtimePageKey(siteId),
     queryFn: async () => {
+      const requestedAt = performance.now()
       const { data, error } = await realtimeApi.GET('/api/private/realtime', {
         params: { query: { site_id: siteId } },
       })
       if (error) throw error
       if (!data) throw new Error(dataErrors.realtime.empty)
-      queryClient.setQueryData(liveSummaryKey(siteId), {
+      queryClient.setQueryData(liveSummaryKey(siteId), settlePoll('summary', siteId, {
         active_visitors: data.active_visitors,
         visitors_last_30m: data.visitors_last_30m,
-      })
-      return data
+      }, requestedAt))
+      return settlePoll('page', siteId, data, requestedAt)
     },
     staleTime: 5_000,
-    refetchInterval: () => document.hidden ? false : 5_000,
+    refetchInterval: () => document.hidden || !polling ? false : 5_000,
     refetchIntervalInBackground: false,
   })
 }

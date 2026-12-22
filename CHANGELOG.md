@@ -8,10 +8,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Added
 
-- Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. The dashboard still polls. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off. New metrics report open streams, frames sent and dropped, and tick duration.
 - App Monitoring: an issue page lists all events of the selected period, ten at a time, newest or oldest first. Before, it showed only the five latest. The private API has the same list at `GET /api/private/sites/{site}/app/issues/{issue}/events`.
 - App Monitoring: search issues by a tag your app sets (`tag:plan:enterprise`) and by an affected user (`user:4821`, the ID your app gives the Sentry SDK), in the dashboard and in the MCP tools. User IDs stay stored only as a keyed hash; emails, usernames and IP addresses are not stored, so they cannot be searched. A `release:`, `environment:`, `platform:`, `process:` or `level:` search now finds a new event at once instead of after up to ten minutes.
 - App Monitoring: the issue page shows the newest event's stack trace with its source lines, from uploaded source maps or from the SDK, with the frames of your app first. Before, source was only on the full event page.
+- The live visitor count in the header and the Realtime page now update about a second after a visit instead of every 30 or 5 seconds, over one connection per organization that all tabs of a browser share. The Realtime page says whether it is live, reconnecting or polling. Without the live stream, or when it is down for more than 10 seconds, the dashboard polls as before. The other reports still refresh on their own timers.
+- Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off, and the dashboard polls. New metrics report open streams, frames sent and dropped, and tick duration.
 
 ### Changed
 
@@ -21,6 +22,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- User feedback is now linked to its issue also when the report is stored before the error. Before, it stayed without an issue unless more feedback arrived within 15 minutes. After the update, recent feedback without an issue is linked too, up to 200 reports per project and as long as the details of its error are still stored.
+- The release commands of `sentry-cli` 2.x and 4.x now work with the project's ID or slug, so a CI job that installs the current version no longer fails. When `SENTRY_ORG` still names your old Sentry organization, `sentry-cli` 4.x now tells you the right one.
 - Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
 - The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
 - The Docker installer stops before it changes anything when `docker-compose.yml` is a broken link, or when a container from outside the installation uses its database volume.

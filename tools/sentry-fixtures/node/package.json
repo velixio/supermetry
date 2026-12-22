@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@sentry/node": "11.13.0"
+    "@sentry/node": "11.29.0"
   }
 }

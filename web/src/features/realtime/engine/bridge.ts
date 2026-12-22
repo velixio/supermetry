@@ -1,0 +1,115 @@
+import type { QueryClient } from '@tanstack/react-query'
+
+import type { components } from '@/lib/api.gen'
+
+import { lastPoll, type PollKind } from '../liveConnection'
+import { liveSummaryKey } from '../liveSummaryKey'
+import { realtimePageKey } from '../realtimePageKey'
+import { mergeFrame, type Frame, type SiteState } from './frames'
+
+type Page = components['schemas']['RealtimeResponse']
+
+/** The page's other breakdowns and the feed's details are fetched when something changed, at most this often. */
+export const detailsEveryMs = 5_000
+
+/** Lets the frames of one update cause one request. */
+const settleMs = 100
+/** A server clock that was set back by more than this is followed, not taken for a late frame. */
+const clockChangeMs = 60_000
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The fields of a polled query that the stream covers. In anonymous tracking mode that is only the summary. */
+function covered(kind: PollKind, state: SiteState): Partial<Page> {
+  const { active_visitors, visitors_last_30m, pageviews_last_30m, top_pages, countries, visitors_per_minute } = state
+  const summary = { active_visitors, visitors_last_30m }
+  if (kind === 'summary' || !top_pages || !countries || !visitors_per_minute || pageviews_last_30m === undefined) return summary
+  return { ...summary, pageviews_last_30m, top_pages, countries, visitors_per_minute }
+}
+
+/**
+ * Writes the frames of one site into the two queries that otherwise poll. Every other query, such
+ * as the statistics with filters and date ranges, is left alone and keeps its own timer.
+ */
+export function createBridge(client: QueryClient, siteId: number) {
+  let state: SiteState | undefined
+  // The least difference seen between this tab's clock and the server's time in a frame, which is
+  // the clocks' difference plus the shortest delay. So receivedAt() is never before the real time
+  // of a frame, and a frame that it places before a poll is certainly older than the answer.
+  let offset = Infinity
+  // Whether the page lacks something that only a full answer brings.
+  let owed = false
+  let detailsTimer: ReturnType<typeof setTimeout> | undefined
+
+  // The server cuts its times to a millisecond.
+  const receivedAt = (at: string) => Date.parse(at) + 1 + offset
+  const pageKey = realtimePageKey(siteId)
+  const pageQuery = () => client.getQueryCache().find({ queryKey: pageKey, exact: true })
+
+  function refreshDetails() {
+    clearTimeout(detailsTimer)
+    const query = pageQuery()
+    // Still owed when the page is opened, or when the tab is shown again: the next frame asks for it.
+    if (!query?.isActive() || document.hidden) return
+    const { dataUpdatedAt, errorUpdatedAt, fetchStatus } = query.state
+    const next = Math.max(dataUpdatedAt, errorUpdatedAt) + detailsEveryMs - Date.now()
+    detailsTimer = setTimeout(() => {
+      // A request under way may have started before the change.
+      if (query.state.fetchStatus === 'fetching' || document.hidden) return refreshDetails()
+      owed = false
+      void client.refetchQueries({ queryKey: pageKey, exact: true, type: 'active' }).then(() => {
+        if (!state || query.state.status !== 'error') return
+        owed = true
+        refreshDetails()
+      })
+    }, Math.max(next, fetchStatus === 'fetching' ? 1_000 : settleMs))
+  }
+
+  return {
+    /** Returns whether the state of the site is known, so that the tab can rely on the stream. */
+    apply(frame: Frame): boolean {
+      offset = Math.min(offset, performance.now() - Date.parse(frame.data.at))
+      const previous = state
+      const next = mergeFrame(previous, frame)
+      if (!next) return false
+      const query = pageQuery()
+      // After every connection the page is fetched once: what happened before it was not reported.
+      if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
+      const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
+      // Only possible right after another tab took over: a late frame of the previous leader.
+      if (behind > 0 && behind < clockChangeMs) return true
+      if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
+      state = next
+      if (receivedAt(state.at) >= lastPoll('summary', siteId)) {
+        client.setQueryData(liveSummaryKey(siteId), covered('summary', state))
+      }
+      const page = client.getQueryData<Page>(pageKey)
+      if (page && receivedAt(state.at) >= lastPoll('page', siteId)) {
+        const known: Partial<Page> = previous ? covered('page', previous) : page
+        const { visitors_per_minute: _minutes, ...counts } = covered('page', state)
+        owed ||= Object.entries(counts).some(([field, value]) => !same(value, known[field as keyof Page]))
+        // Keep the age of the last full answer, or the fields the stream lacks would pass for fresh.
+        const updatedAt = client.getQueryState(pageKey)?.dataUpdatedAt
+        client.setQueryData<Page>(pageKey, { ...page, ...covered('page', state) }, { updatedAt })
+      }
+      if (owed) refreshDetails()
+      return true
+    },
+    /** Puts what arrived while a poll was under way over its answer. */
+    overlay<T extends object>(kind: PollKind, site: number, data: T, requestedAt: number): T {
+      return site === siteId && state && receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
+    },
+    /** Forgets the stream's state, which goes stale without a connection. */
+    reset() {
+      state = undefined
+      offset = Infinity
+      clearTimeout(detailsTimer)
+    },
+    /** Fetches both queries now instead of after a full interval. */
+    poll() {
+      for (const queryKey of [pageKey, liveSummaryKey(siteId)]) {
+        void client.refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: false })
+      }
+    },
+  }
+}

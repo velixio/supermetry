@@ -6,6 +6,7 @@
   check.py uploadtoken BASE STATE NAME           app site, DSN key and an upload token (sntrys_ format); prints "<id> <key> <token>"
   check.py frame BASE STATE SITE WAIT_S EXPECT_FILE EXPECT_LINE [EXPECT_FUNC]  top in-app frame of the newest event is the original file and line (and function)
   check.py debugfiles BASE STATE SITE WAIT_S KIND:STATE...  wait until the project lists a debug file of each kind in that cache state (STATE "any" = any but error)
+  check.py release BASE STATE SITE VERSION COMMITS ENV...  the dashboard's release page has the version, that many commits and a deploy to each ENV
   check.py issues BASE STATE SITE [WAIT_S]       wait for issues; prints "<n> <titles...>"; exit 1 if none
   check.py sessions BASE STATE SITE WAIT_S DB_URL  wait for session rows (crash-free rate, else rows in app_events)
   check.py feedback BASE STATE SITE WAIT_S DB_URL  wait for user feedback: stored, scrubbed, linked to an issue, no raw email
@@ -114,6 +115,11 @@ def main(argv):
             print(sid, k["public_key"])
         return 0
     site = argv[4]
+    if cmd == "release":
+        r = need(*c.call(f"/api/private/sites/{site}/app/releases/{urllib.parse.quote(argv[5], safe='')}"), (200,), "release page")
+        envs = sorted(d["environment"] for d in r["deploys"])
+        print(f"{r['release']}: {r['commit_count']} commits, deploys to {', '.join(envs) or 'nothing'}")
+        return 0 if r["release"] == argv[5] and r["commit_count"] == int(argv[6]) and envs == sorted(argv[7:]) else 1
     wait = float(argv[5]) if len(argv) > 5 and cmd != "breadcrumbs" else 25
     deadline = time.time() + wait
     if cmd == "debugfiles":
@@ -230,6 +236,9 @@ def main(argv):
                 if f["url"] != "/checkout":
                     print(f"FAIL: url {f['url']!r}, expected the path only")
                     return 1
+                if not f["issue_id"] and time.time() < deadline:
+                    time.sleep(1)  # the event may be stored after the report
+                    continue
                 if not f["issue_id"]:
                     print("FAIL: feedback is not linked to the issue of its event")
                     return 1

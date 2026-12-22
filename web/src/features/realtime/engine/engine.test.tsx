@@ -1,0 +1,355 @@
+import type { PropsWithChildren } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { fakeTime, FakeServer, setHidden, shareBrowser, snapshot } from './fakes'
+
+const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/lib/api', () => ({ api: { GET: get } }))
+
+// The session lifecycle wraps the fetch it finds first, once.
+let server: FakeServer
+globalThis.fetch = (...args) => server.fetch(...args)
+
+import { resetAfterLogin } from '@/lib/session-lifecycle'
+import { useLiveState, useLiveStream, type LiveScope } from '../liveConnection'
+import { liveSummaryKey } from '../liveSummaryKey'
+import { realtimePageKey } from '../realtimePageKey'
+import { useLiveSummary } from '../useLiveSummary'
+import { useRealtimePage } from '../useRealtimePage'
+
+const scope: LiveScope = { userId: 1, session: '', orgId: 3, siteId: 7 }
+
+/** What the polled endpoints answer. */
+let polled: number
+const page = () => ({ ...snapshot(7, polled), recent_activity: [], top_sources: [{ source: `source ${polled}`, visitors: polled }] })
+const calls = (path: string) => get.mock.calls.filter(([url]) => url === path).length
+const pagePolls = () => calls('/api/private/realtime')
+const summaryPolls = () => calls('/api/private/realtime/summary')
+
+function setup(initial: LiveScope = scope) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const hook = renderHook((current: LiveScope) => {
+    useLiveStream(current)
+    return { state: useLiveState(), summary: useLiveSummary(current.siteId).data, page: useRealtimePage(current.siteId).data }
+  }, { wrapper, initialProps: initial })
+  return { client, ...hook }
+}
+
+const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
+const send = async (...args: Parameters<FakeServer['last']['send']>) => {
+  server.last.send(...args)
+  await wait()
+}
+
+/** Lets time pass on a healthy connection. */
+const waitConnected = async (ms: number) => {
+  for (let left = ms; left > 0; left -= 15_000) {
+    await wait(Math.min(left, 15_000))
+    if (left > 15_000) await send('heartbeat', {})
+  }
+}
+
+describe('live stream in the dashboard', () => {
+  beforeEach(async () => {
+    await import('./index')
+    fakeTime()
+    server = new FakeServer()
+    shareBrowser()
+    setHidden(false)
+    polled = 1
+    get.mockImplementation(async (path: string) => ({
+      data: path.endsWith('summary') ? { active_visitors: polled, visitors_last_30m: polled } : page(),
+      response: { status: 200 },
+    }))
+  })
+  afterEach(async () => {
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  async function live() {
+    const view = setup()
+    await wait(10)
+    await send('snapshot', snapshot(7, 1))
+    expect(view.result.current.state).toBe('live')
+    return view
+  }
+
+  it('shows a frame in both queries and stops their timers', async () => {
+    const { result, unmount } = await live()
+    // Once after connecting the page is fetched.
+    await wait(6_000)
+    const before = [pagePolls(), summaryPolls()]
+    await waitConnected(120_000)
+    expect([pagePolls(), summaryPolls()]).toEqual(before)
+
+    await send('delta', { site_id: 7, active_visitors: 6, top_pages: [{ page: '/new', visitors: 6 }] })
+    expect(result.current.summary).toEqual({ active_visitors: 6, visitors_last_30m: 1 })
+    expect(result.current.page).toMatchObject({ active_visitors: 6, visitors_last_30m: 1, top_pages: [{ page: '/new', visitors: 6 }] })
+    unmount()
+  })
+
+  it('updates the summary from frames that carry only the two counts (anonymous tracking)', async () => {
+    const { result, unmount } = await live()
+    const before = result.current.page
+    await send('snapshot', { site_id: 7, active_visitors: 4, visitors_last_30m: 9 })
+    expect(result.current.summary).toEqual({ active_visitors: 4, visitors_last_30m: 9 })
+    expect(result.current.page).toEqual({ ...before, active_visitors: 4, visitors_last_30m: 9 })
+    unmount()
+  })
+
+  it('merges changed minutes and keeps the latest 30', async () => {
+    const minute = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()
+    const view = setup()
+    await wait(10)
+    await send('snapshot', snapshot(7, 1, { visitors_per_minute: Array.from({ length: 30 }, (_, i) => ({ minute: minute(i), visitors: 0 })) }))
+    await send('delta', { site_id: 7, visitors_per_minute: [{ minute: minute(29), visitors: 2 }, { minute: minute(30), visitors: 1 }] })
+    const minutes = view.result.current.page!.visitors_per_minute
+    expect(minutes).toHaveLength(30)
+    expect(minutes[0]!.minute).toBe(minute(1))
+    expect(minutes.slice(-2).map((item) => item.visitors)).toEqual([2, 1])
+    view.unmount()
+  })
+
+  it('fetches what the stream lacks once per change, at most every 5 s', async () => {
+    const { result, unmount } = await live()
+    await wait(14_000)
+    const before = pagePolls()
+    polled = 2
+    await send('event', { site_id: 7, items: [], skipped: 1 })
+    await send('delta', { site_id: 7, active_visitors: 2 })
+    await wait(200)
+    expect(pagePolls()).toBe(before + 1)
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
+    for (let i = 0; i < 10; i++) { await send('event', { site_id: 7, items: [], skipped: 1 }); await wait(1_000) }
+    expect(pagePolls()).toBeLessThanOrEqual(before + 3)
+    unmount()
+  })
+
+  const failing = async (path: string) => path.endsWith('summary')
+    ? { data: { active_visitors: 1, visitors_last_30m: 1 }, response: { status: 200 } }
+    : { error: { status: 503, title: 'Service unavailable' }, response: { status: 503 } }
+
+  it.each([['first', false], ['a later', true]])('recovers without a visit when %s answer for the page fails', async (_, later) => {
+    const works = get.getMockImplementation()!
+    if (!later) get.mockImplementation(failing)
+    const { result, unmount } = setup()
+    await wait(10)
+    if (later) get.mockImplementation(failing)
+    await send('snapshot', snapshot(7, 1))
+    await wait(12_000)
+    await send('heartbeat', {})
+    expect(pagePolls()).toBeGreaterThan(1)
+    get.mockImplementation(works)
+    polled = 3
+    await wait(6_000)
+    expect(result.current.state).toBe('live')
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 3', visitors: 3 }])
+    unmount()
+  })
+
+  it('fetches the page once after every connection, for what no count shows', async () => {
+    const { result, unmount } = await live()
+    await wait(12_000)
+    const before = pagePolls()
+    server.last.end()
+    polled = 2
+    await wait()
+    for (let i = 0; i < 100 && server.open.length === 0; i++) await wait(100)
+    await send('snapshot', snapshot(7, 1))
+    await wait(200)
+    expect(pagePolls()).toBe(before + 1)
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
+    await waitConnected(60_000)
+    expect(pagePolls()).toBe(before + 1)
+    unmount()
+  })
+
+  it('fetches after a short time in the background what happened there', async () => {
+    const { result, unmount } = await live()
+    await wait(6_000)
+    const before = pagePolls()
+    setHidden(true)
+    polled = 2
+    await send('event', { site_id: 7, items: [], skipped: 1 })
+    await wait(3_000)
+    expect(pagePolls()).toBe(before)
+    act(() => setHidden(false))
+    await send('heartbeat', {})
+    await wait(5_000)
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
+    unmount()
+  })
+
+  it('leaves statistics with filters and date ranges alone', async () => {
+    const view = await live()
+    const key = ['stats', 7, { filters: [{ dimension: 'country', operator: 'is', values: ['DE'] }] }]
+    view.client.setQueryData(key, { rows: [{ visitors: 1 }] })
+    const before = view.client.getQueryState(key)
+    await send('snapshot', snapshot(7, 99))
+    expect(view.client.getQueryState(key)).toEqual(before)
+    view.unmount()
+  })
+
+  it('does not let an older frame replace a newer answer', async () => {
+    const { client, result, unmount } = await live()
+    const old = new Date().toISOString()
+    await wait(6_000)
+    polled = 8
+    await act(() => client.refetchQueries({ queryKey: realtimePageKey(7) }))
+    await wait()
+    await send('delta', { site_id: 7, active_visitors: 2 }, old)
+    expect(result.current.page!.active_visitors).toBe(8)
+    expect(result.current.summary!.active_visitors).toBe(8)
+    await send('delta', { site_id: 7, active_visitors: 9 })
+    expect(result.current.page!.active_visitors).toBe(9)
+    unmount()
+  })
+
+  it('does not let a slow answer replace newer frames', async () => {
+    const { client, result, unmount } = await live()
+    let answer: () => void = () => undefined
+    get.mockImplementation(() => new Promise((resolve) => { answer = () => resolve({ data: page(), response: { status: 200 } }) }))
+    void client.refetchQueries({ queryKey: realtimePageKey(7) })
+    await wait(1_000)
+    await send('delta', { site_id: 7, active_visitors: 5 })
+    answer()
+    await wait()
+    expect(result.current.page!.active_visitors).toBe(5)
+    expect(result.current.summary!.active_visitors).toBe(5)
+    unmount()
+  })
+
+  it('polls again once the stream is down for 10 s, and stops when it is back', async () => {
+    const { result, unmount } = await live()
+    await wait(6_000)
+    const before = pagePolls()
+    server.refuse = 'offline'
+    server.last.end()
+    await wait(5_900)
+    expect(result.current.state).toBe('live')
+    await wait(200)
+    expect(result.current.state).toBe('reconnecting')
+    expect(pagePolls()).toBe(before)
+    polled = 4
+    await wait(4_000)
+    expect(result.current.state).toBe('polling')
+    expect(result.current.page!.active_visitors).toBe(4)
+    await wait(10_000)
+    expect(pagePolls()).toBeGreaterThanOrEqual(before + 3)
+
+    server.refuse = undefined
+    // Until the next attempt; the client gives up on a connection that stays silent.
+    for (let second = 0; second < 60 && server.open.length === 0; second++) await wait(1_000)
+    await send('snapshot', snapshot(7, 3))
+    expect(result.current.state).toBe('live')
+    expect(result.current.page!.active_visitors).toBe(3)
+    unmount()
+  })
+
+  it('says nothing about an ordinary reconnect', async () => {
+    server.retryMs = 5_000
+    const { result, unmount } = await live()
+    const states = new Set<string>()
+    server.last.end()
+    await wait()
+    for (let i = 0; i < 100 && server.open.length === 0; i++) { await wait(100); states.add(result.current.state) }
+    await wait(900)
+    await send('snapshot', snapshot(7, 1))
+    states.add(result.current.state)
+    expect([...states]).toEqual(['live'])
+    unmount()
+  })
+
+  it('keeps polling when the connection opens but nothing arrives', async () => {
+    const { result, unmount } = setup()
+    await wait(12_000)
+    expect(result.current.state).toBe('polling')
+    expect(pagePolls()).toBeGreaterThanOrEqual(3)
+    unmount()
+  })
+
+  it.each([401, 403, 404, 429])('polls at once and sends no further requests after status %i', async (status) => {
+    server.refuse = { status, headers: { 'Retry-After': '30' } }
+    const { result, unmount } = setup()
+    await wait(20_000)
+    expect(result.current.state).toBe('polling')
+    expect(server.connections).toHaveLength(1)
+    expect(pagePolls()).toBeGreaterThanOrEqual(4)
+    unmount()
+  })
+
+  it('closes the stream 60 s after the tab is hidden and resumes with fresh data', async () => {
+    const { result, unmount } = await live()
+    setHidden(true)
+    await waitConnected(59_000)
+    expect(server.open).toHaveLength(1)
+    await wait(1_100)
+    expect(server.open).toHaveLength(0)
+    const before = pagePolls()
+    await wait(600_000)
+    expect(server.connections).toHaveLength(1)
+    expect(pagePolls()).toBe(before)
+
+    polled = 7
+    act(() => setHidden(false))
+    await wait(10)
+    expect(server.open).toHaveLength(1)
+    await send('snapshot', snapshot(7, 7))
+    expect(result.current.state).toBe('live')
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 7', visitors: 7 }])
+    unmount()
+  })
+
+  it('keeps the stream when the tab is hidden only briefly', async () => {
+    const { unmount } = await live()
+    setHidden(true)
+    await waitConnected(30_000)
+    act(() => setHidden(false))
+    await send('heartbeat', {})
+    await waitConnected(60_000)
+    expect(server.connections).toHaveLength(1)
+    unmount()
+  })
+
+  it('follows a switch of the site and ignores late frames of the old one', async () => {
+    const { client, result, rerender, unmount } = await live()
+    const old = server.last
+    old.send('snapshot', snapshot(7, 50))
+    rerender({ ...scope, siteId: 8 })
+    expect(result.current.state).toBe('connecting')
+    await wait(10)
+    expect(old.open).toBe(false)
+    expect(server.last.url.search).toBe('?site_id=8')
+    expect(client.getQueryData(liveSummaryKey(7))).toMatchObject({ active_visitors: 1 })
+    await send('snapshot', snapshot(8, 3))
+    expect(client.getQueryData(liveSummaryKey(8))).toMatchObject({ active_visitors: 3 })
+    unmount()
+  })
+
+  it.each<Partial<LiveScope>>([{ userId: 2 }, { session: 'as another user' }, { orgId: 4 }])('opens a new connection for %o', async (change) => {
+    const { rerender, unmount } = await live()
+    const old = server.last
+    rerender({ ...scope, ...change })
+    await wait(10)
+    expect(old.open).toBe(false)
+    expect(server.open).toHaveLength(1)
+    expect(server.last.headers.get('X-Supermetry-Org')).toBe(String(change.orgId ?? 3))
+    unmount()
+  })
+
+  it('stops with the session and does not refill the cleared cache', async () => {
+    const { client, unmount } = await live()
+    const seen: unknown[] = []
+    client.getQueryCache().subscribe(({ query }) => seen.push((query.state.data as { active_visitors?: number } | undefined)?.active_visitors))
+    server.last.send('snapshot', snapshot(7, 77))
+    act(() => resetAfterLogin())
+    await wait(10_000)
+    expect(server.open).toHaveLength(0)
+    expect(seen).not.toContain(77)
+    unmount()
+  })
+})

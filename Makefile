@@ -26,12 +26,12 @@ sdk-compat:
 sdk-compat-sourcemaps:
 	bash tools/sentry-fixtures/live/sourcemaps.sh
 
-# Live release/deploy acceptance (sentry-cli releases new, set-commits --auto, finalize, deploys, archive, delete).
+# Live release/deploy acceptance: sentry-cli 2.x, 3.x and 4.x, project by id and by slug.
 # Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-releases
 sdk-compat-releases:
 	bash tools/sentry-fixtures/live/releases.sh
 
-# Live debug file upload acceptance (sentry-cli 3.8.2 with the Gradle plugin and Xcode build phase command lines).
+# Live debug file upload acceptance (sentry-cli 3.8.4 with the Gradle plugin and Xcode build phase command lines).
 # Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-debugfiles
 sdk-compat-debugfiles:
 	bash tools/sentry-fixtures/live/debugfiles.sh
@@ -101,7 +101,7 @@ test-e2e: build
 	cd web && bunx playwright test e2e/account-navigation.spec.ts e2e/authorization.spec.ts --reporter=list --workers=1
 	cd web && bunx playwright test e2e/not-found.spec.ts e2e/privacy-navigation.spec.ts --reporter=list --workers=1
 	cd web && bunx playwright test e2e/a11y-audit.spec.ts e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/navigation.spec.ts e2e/pixels.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
-	cd web && bunx playwright test e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+	cd web && bunx playwright test e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
 	cd web && bunx playwright test e2e/app-alert-rules.spec.ts e2e/app-issues.spec.ts e2e/app-performance.spec.ts e2e/obs-logs.spec.ts --reporter=list --workers=1
 
 test-all: fixtures

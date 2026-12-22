@@ -21,7 +21,8 @@ function watchPrivacyRequests(page: Page) {
     if (response.status() === 403 && response.url().includes('/api/')) forbidden.push(response.url())
   })
   page.on('request', (request) => {
-    if (historyAPI.test(request.url()) && !request.url().includes('/realtime/summary')) history.push(request.url())
+    // In anonymous mode the stream carries only the two counts of the summary.
+    if (historyAPI.test(request.url()) && !/\/realtime\/(?:summary|stream)/.test(request.url())) history.push(request.url())
   })
   return { forbidden, history }
 }

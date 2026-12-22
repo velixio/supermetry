@@ -318,7 +318,7 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
 
   ci-ok:
     name: CI OK

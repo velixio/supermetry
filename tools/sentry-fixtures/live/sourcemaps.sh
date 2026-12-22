@@ -33,14 +33,14 @@ echo "== deps"
 (cd "$app" && bun install --frozen-lockfile >/dev/null) || exit 1
 (cd "$root" && go build -o "$work/supermetry" ./cmd/supermetry) || exit 1
 cli="$app/node_modules/.bin/sentry-cli"; vite="$app/node_modules/.bin/vite"
-versions="sentry-cli $("$cli" --version 2>&1 | awk '{print $NF}'), @sentry/vite-plugin $(node -p "require('$app/node_modules/@sentry/vite-plugin/package.json').version"), sentry $(node -p "require('$app/node_modules/sentry/package.json').version")"
+versions="sentry-cli $(env "${sentry_quiet[@]}" "$cli" --version 2>/dev/null | awk '{print $NF}'), @sentry/vite-plugin $(node -p "require('$app/node_modules/@sentry/vite-plugin/package.json').version"), sentry $(node -p "require('$app/node_modules/sentry/package.json').version")"
 echo "tools: $versions"
 
 echo "== server"
 sm_start "$work/supermetry" SUPERMETRY_SENTRY_IP_PER_MIN=100000 SUPERMETRY_APP_SPIKE_PER_MIN=100000 || exit 1
 
 # clean_env <cmd...>: a clean environment plus what the tool needs to run.
-clean_env() { env -i HOME="$home" PATH=/usr/bin:/bin:"$(dirname "$(command -v node)")" "$@"; }
+clean_env() { env -i HOME="$home" PATH=/usr/bin:/bin:"$(dirname "$(command -v node)")" "${sentry_quiet[@]}" "$@"; }
 
 # stage <tool> <upload cmd...>: build the app, upload (inside $dir), run it, check.
 # Variables set by the caller: site, key, token.
