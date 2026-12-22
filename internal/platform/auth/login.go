@@ -181,6 +181,9 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 	}
 	if user.TOTPEnabled {
 		if totpCode == "" {
+			// The browser asks for the code next and sends the password again.
+			// Together they are one sign-in and cost one attempt.
+			a.limits.refundPair(normalizedEmail, clientKey(ctx))
 			return "", ErrTOTPRequired
 		}
 		valid, err := a.validSecondFactor(ctx, user, totpCode, now)

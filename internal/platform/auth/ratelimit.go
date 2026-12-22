@@ -310,6 +310,27 @@ func (l *loginLimiter) allow(account, client string, now time.Time) bool {
 	return take(l.account, account, accountCapacity, now)
 }
 
+// refundPair gives back the per account and client attempt that allow took. Call
+// it only for an attempt whose answer already said that the password was right,
+// so it adds no password guess and reveals nothing. The client and account
+// buckets stay charged: they bound the password hashing, also for a caller who
+// knows the password and repeats the request.
+func (l *loginLimiter) refundPair(account, client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := accountClientKey{account: account, client: client}
+	b, ok := l.accountClient[key]
+	if !ok {
+		return
+	}
+	capacity := float64(accountClientCapacity)
+	if l.loginCapacity > 0 {
+		capacity = l.loginCapacity
+	}
+	b.tokens = min(b.tokens+1, capacity)
+	l.accountClient[key] = b
+}
+
 func pruneAccountClientBuckets(buckets map[accountClientKey]bucket, now time.Time) {
 	for key, b := range buckets {
 		if now.Sub(b.last) >= time.Minute {
