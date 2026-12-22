@@ -75,7 +75,7 @@ describe('AdminUsersPage', () => {
     expect(screen.getByText('User new@example.test created.')).toHaveAttribute('role', 'status')
   })
 
-  it('signs in as a user after re-entering the admin password and code', async () => {
+  it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('signs in as a user after re-entering the admin password and the %s', async (label, typed, sent) => {
     privateRequest.mockResolvedValue(undefined)
     const onImpersonated = vi.fn()
     renderPage(<AdminUsersPage currentUserId={1} adminTotpEnabled onImpersonated={onImpersonated} />)
@@ -85,9 +85,10 @@ describe('AdminUsersPage', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Sign in as cara@example.test?' })
     expect(dialog).toHaveTextContent('1-hour session')
     fireEvent.change(within(dialog).getByLabelText('Your password'), { target: { value: 'admin-password' } })
-    fireEvent.change(within(dialog).getByLabelText('Your authentication code'), { target: { value: '123456' } })
+    if (label === 'Recovery code') fireEvent.click(within(dialog).getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value: typed } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in as user' }))
     await waitFor(() => expect(onImpersonated).toHaveBeenCalled())
-    expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/admin/users/3/impersonate', { body: { password: 'admin-password', totp_code: '123456' } })
+    expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/admin/users/3/impersonate', { body: { password: 'admin-password', totp_code: sent } })
   })
 })

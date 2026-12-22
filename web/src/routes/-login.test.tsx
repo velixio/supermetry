@@ -168,7 +168,7 @@ describe('login form', () => {
     )
   })
 
-  it.each([['an app', ' 123 456 ', '123456'], ['a recovery', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for a second factor and sends %s code on the next attempt', async (_, typed, sent) => {
+  it.each([['an app', 'Authentication code', ' 123 456 ', '123456'], ['a recovery', 'Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for a second factor and sends %s code on the next attempt', async (_, label, typed, sent) => {
     const login = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, type: 'totp-required' })
@@ -183,7 +183,15 @@ describe('login form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    const code = await screen.findByLabelText(/authentication code/i)
+    expect(await screen.findByLabelText('Authentication code')).toHaveFocus()
+    // Only spaces: an error, no request.
+    fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the six-digit code')
+    expect(login).toHaveBeenCalledTimes(1)
+
+    if (label === 'Recovery code') fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    const code = screen.getByLabelText(label)
     fireEvent.change(code, { target: { value: typed } })
     expect((code as HTMLInputElement).validity.valid).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /verify/i }))

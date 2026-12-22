@@ -111,6 +111,24 @@ describe('AdminUpdatePage', () => {
     }), expect.any(Object))
   })
 
+  it('starts the update with a recovery code, and not without a code', async () => {
+    available()
+    render(<AdminUpdatePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 1.3.0' }))
+    expect(screen.getByRole('button', { name: 'Start update' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'pw-123456789' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start update' }))
+    expect(screen.getByText('Enter the six-digit code from your authenticator app.')).toHaveAttribute('role', 'alert')
+    expect(mutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.change(screen.getByLabelText('Recovery code'), { target: { value: 'Ab3_recovery-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start update' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce())
+    expect(mutate.mock.calls[0][0]).toEqual({
+      target_version: '1.3.0', password: 'pw-123456789', totp_code: 'Ab3_recovery-code', idempotency_key: expect.any(String),
+    })
+  })
+
   it('does not request a TOTP code when two-factor authentication is off', async () => {
     available()
     useMe.mockReturnValue({ data: { user: { totp_enabled: false } } })

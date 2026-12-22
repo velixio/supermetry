@@ -33,8 +33,6 @@ export const routePagesAccount = {
     enterPasswordAndCode: 'Enter your current password and a current authenticator or recovery code.',
     done: 'Done',
     currentPassword: 'Current password',
-    code: 'Authentication or recovery code',
-    codeOnce: 'Each authenticator code can be used only once.',
     cancel: 'Cancel',
   },
 }

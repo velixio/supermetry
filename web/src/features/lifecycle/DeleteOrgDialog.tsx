@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -56,7 +57,7 @@ export function DeleteOrgDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const code = String(data.get('totp_code') ?? '')
+    const code = secondFactorCode(event.currentTarget)
     mutation.mutate({
       password: String(data.get('password') ?? ''),
       ...(code ? { totp_code: code } : {}),
@@ -90,12 +91,7 @@ export function DeleteOrgDialog({
                   <FieldLabel htmlFor="delete-organization-password">{pagesReportLifecycle.deleteOrg.password}</FieldLabel>
                   <Input id="delete-organization-password" name="password" type="password" autoComplete="current-password" required />
                 </Field>
-                {totpEnabled ? (
-                  <Field>
-                    <FieldLabel htmlFor="delete-organization-totp">{pagesReportLifecycle.deleteOrg.totp}</FieldLabel>
-                    <Input id="delete-organization-totp" name="totp_code" inputMode="numeric" autoComplete="one-time-code" required />
-                  </Field>
-                ) : null}
+                {totpEnabled ? <SecondFactorField /> : null}
                 {mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}
               </FieldGroup>
               <DialogFooter>
