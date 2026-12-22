@@ -903,8 +903,8 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			insert into sessions (`+joinColumns(sessionColumns)+`)
-			select `+joinColumns(sessionColumns)+` from sessions_stage
+			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
+			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
 			on conflict (site_id, start, session_id, retention_class) do update set
 				last = excluded.last,
 				exit_path = excluded.exit_path,
@@ -915,17 +915,6 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			where excluded.last >= sessions.last`)
 		return err
 	})
-}
-
-func joinColumns(columns []string) string {
-	result := ""
-	for i, column := range columns {
-		if i != 0 {
-			result += ", "
-		}
-		result += column
-	}
-	return result
 }
 
 type sessionSource struct {

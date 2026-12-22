@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"time"
@@ -57,6 +58,9 @@ func releaseIdleMemory(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if releaser.due(heapSizes()) {
+				// Pooled buffers and matchers survive one collection and go in the
+				// second, which FreeOSMemory runs before it releases.
+				runtime.GC()
 				debug.FreeOSMemory()
 				_, releaser.floor = heapSizes()
 			}
