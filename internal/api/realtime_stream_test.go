@@ -16,6 +16,12 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/config"
+	"supermetry/internal/platform/admin"
+	platformauth "supermetry/internal/platform/auth"
+	"supermetry/internal/platform/authn"
+	platformcrypto "supermetry/internal/platform/crypto"
+	"supermetry/internal/platform/orgs"
+	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	"supermetry/internal/realtime"
 	"supermetry/internal/session"
@@ -199,6 +205,10 @@ func (s *openStream) wantEnd() {
 	}
 }
 
+type streamClock func() time.Time
+
+func (c streamClock) Now() time.Time { return c() }
+
 func bearer(headers ...string) http.Header {
 	result := http.Header{"Authorization": {"Bearer test-key"}}
 	for i := 0; i < len(headers); i += 2 {
@@ -370,13 +380,39 @@ func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 	env := testapi.New(t)
 	org, otherOrg := env.Org(t), env.Org(t)
 	site, secondSite, foreignSite := env.Site(t, org), env.Site(t, org), env.Site(t, otherOrg)
-	rig := newStreamRig(t, rigOptions{auth: env.PrivateAuth, sites: env.Sites(), mode: privacy.Identified, start: env.Now})
+	deletedSite, movedSite := env.Site(t, org), env.Site(t, org)
+	// The production services on the clock of the stream, with the two-factor policy.
+	var rig *streamRig
+	data := &store.Store{Pool: env.Pool}
+	box, err := platformcrypto.NewSecretBox([]byte("0123456789abcdef0123456789abcdef"), "supermetry/totp/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := admin.New(data)
+	authService := platformauth.New(data, nil, box, "https://supermetry.example", platformauth.WithClock(streamClock(func() time.Time { return rig.clock() })), platformauth.WithPolicySource(accounts))
+	t.Cleanup(func() { _ = authService.Shutdown(context.Background()) })
+	rig = newStreamRig(t, rigOptions{auth: authn.New(authService, nil, nil, orgs.New(data)), sites: env.Sites(), mode: privacy.Identified, start: env.Now})
+	impersonator := env.Org(t).Owner
 	exec := func(t *testing.T, query string, args ...any) {
 		t.Helper()
 		if tag, err := env.Pool.Exec(context.Background(), query, args...); err != nil || tag.RowsAffected() == 0 {
 			t.Fatalf("%s: %v (%d rows)", query, err, tag.RowsAffected())
 		}
 	}
+	exec(t, `update users set is_admin=true,totp_enabled=true,totp_secret_enc='x' where id=$1`, impersonator.ID)
+	impersonate := func(t *testing.T, member testapi.User, expires time.Time) *http.Cookie {
+		t.Helper()
+		token := fmt.Sprintf("impersonation-%d", member.ID)
+		if err := store.CreateSession(context.Background(), env.Pool, store.UserSession{
+			IDHash: platformcrypto.HashToken(token), UserID: member.ID, CreatedAt: rig.clock(), ExpiresAt: rig.clock().Add(time.Hour),
+			ImpersonatedBy: impersonator.ID, HardExpiresAt: &expires,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Cookie{Name: platformauth.CookieName, Value: token}
+	}
+	// Each case below re-checks 17 s after the start, still allowed, and at 32 s.
+	const between = 25 * time.Second
 	cookies := func(cookie *http.Cookie) http.Header { return http.Header{"Cookie": {cookie.String()}} }
 	query := func(sites ...testapi.Site) string {
 		var parts []string
@@ -415,42 +451,83 @@ func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		sites  []testapi.Site
+		signIn func(t *testing.T, member testapi.User) *http.Cookie // an ordinary session when nil
 		revoke func(t *testing.T, member testapi.User, session *http.Cookie)
 	}{
-		{"logout", []testapi.Site{site}, func(t *testing.T, _ testapi.User, session *http.Cookie) {
+		{"logout", []testapi.Site{site}, nil, func(t *testing.T, _ testapi.User, session *http.Cookie) {
 			got := env.Do(t, testapi.Req{Method: http.MethodPost, Path: "/api/private/auth/logout", Headers: testapi.SessionHeaders(session)})
 			if got.Status != http.StatusNoContent {
 				t.Fatalf("logout status=%d body=%s", got.Status, got.Body)
 			}
 		}},
-		{"session revoked", []testapi.Site{site}, func(t *testing.T, member testapi.User, _ *http.Cookie) {
+		{"session revoked", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `delete from user_sessions where user_id=$1`, member.ID)
 		}},
-		{"user disabled", []testapi.Site{site}, func(t *testing.T, member testapi.User, _ *http.Cookie) {
+		{"user disabled", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `update users set disabled_at=now() where id=$1`, member.ID)
 		}},
-		{"one of two sites lost", []testapi.Site{site, secondSite}, func(t *testing.T, member testapi.User, _ *http.Cookie) {
+		{"one of two sites lost", []testapi.Site{site, secondSite}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `update memberships set site_ids=$2 where user_id=$1`, member.ID, []int32{site.ID})
 		}},
-		{"removed from the organization", []testapi.Site{site}, func(t *testing.T, member testapi.User, _ *http.Cookie) {
+		{"removed from the organization", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `delete from memberships where user_id=$1`, member.ID)
 		}},
+		{"password reset required", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
+			exec(t, `update users set password_reset_required=true where id=$1`, member.ID)
+		}},
+		{"site deleted", []testapi.Site{site, deletedSite}, nil, func(t *testing.T, _ testapi.User, _ *http.Cookie) {
+			got := env.Do(t, testapi.Req{Method: http.MethodDelete, Path: "/api/private/sites/" + deletedSite.String(), Headers: testapi.SessionHeaders(env.Session(t, org.Owner))})
+			if got.Status != http.StatusOK {
+				t.Fatalf("delete status=%d body=%s", got.Status, got.Body)
+			}
+		}},
+		{"site moved to another organization", []testapi.Site{movedSite}, nil, func(t *testing.T, _ testapi.User, _ *http.Cookie) {
+			exec(t, `update sites set org_id=$2 where id=$1`, movedSite.ID, otherOrg.ID)
+			env.RefreshSites(t)
+		}},
+		{"impersonation expired", []testapi.Site{site}, func(t *testing.T, member testapi.User) *http.Cookie {
+			return impersonate(t, member, rig.clock().Add(between))
+		}, nil},
+		{"impersonator lost admin rights", []testapi.Site{site}, func(t *testing.T, member testapi.User) *http.Cookie {
+			return impersonate(t, member, rig.clock().Add(time.Hour))
+		}, func(t *testing.T, _ testapi.User, _ *http.Cookie) {
+			exec(t, `update users set is_admin=false where id=$1`, impersonator.ID)
+			t.Cleanup(func() { exec(t, `update users set is_admin=true where id=$1`, impersonator.ID) })
+		}},
+		// Last, because the policy applies to the whole instance.
+		{"two-factor grace expired", []testapi.Site{site}, func(t *testing.T, member testapi.User) *http.Cookie {
+			if err := accounts.UpdateTwoFactorPolicy(context.Background(), impersonator.ID, admin.TwoFactorPolicy{Scope: admin.ScopeEveryone, GraceDays: 1}); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, `update users set two_factor_grace_started_at=$2 where id=$1`, member.ID, rig.clock().Add(between-24*time.Hour))
+			return env.Session(t, member)
+		}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			member := env.Member(t, org, "viewer", []int32{site.ID, secondSite.ID})
-			session := env.Session(t, member)
+			var granted []int32
+			for _, site := range test.sites {
+				granted = append(granted, site.ID)
+			}
+			member := env.Member(t, org, "viewer", granted)
+			signIn := test.signIn
+			if signIn == nil {
+				signIn = func(t *testing.T, member testapi.User) *http.Cookie { return env.Session(t, member) }
+			}
+			session := signIn(t, member)
 			stream := rig.connect(query(test.sites...), cookies(session))
 			rig.advance(2 * time.Second)
 			for range test.sites {
 				stream.want("snapshot")
 			}
 			// Still authorized: the re-check passes and data keeps flowing.
-			rig.view(site.ID, time.Now().UnixNano())
+			rig.view(test.sites[0].ID, time.Now().UnixNano())
 			rig.advance(realtime.RecheckInterval)
 			stream.want("event")
 
-			test.revoke(t, member, session)
-			rig.view(site.ID, time.Now().UnixNano())
+			if test.revoke != nil {
+				test.revoke(t, member, session)
+			}
+			rig.view(test.sites[0].ID, time.Now().UnixNano())
 			rig.advance(realtime.RecheckInterval)
 			for {
 				frame, err := stream.next()
