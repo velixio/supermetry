@@ -1,4 +1,4 @@
-.PHONY: sdk-compat-electron build build-go fixtures test test-fast test-all test-e2e lint web web-test release release-build test-release run dev dev-embedded test-dev migrate clean distclean kill dev-db-up dev-db-down dev-db-psql soak accuracy-ab accuracy-live api-inventory sdk-compat sdk-compat-sourcemaps sdk-compat-releases envelope-bench bench-otlp-metrics bench bench-full bench-compare bench-otlp-logs sdk-compat-debugfiles bench-log-search
+.PHONY: sdk-compat-electron build build-go fixtures test test-fast test-all test-e2e lint web web-test release release-build test-release run dev dev-embedded test-dev migrate clean distclean kill dev-db-up dev-db-down dev-db-psql soak accuracy-ab accuracy-live api-inventory sdk-compat sdk-compat-sourcemaps sdk-compat-releases envelope-bench bench-otlp-metrics bench bench-full bench-compare bench-otlp-logs sdk-compat-debugfiles bench-log-search bench-realtime
 
 # Build everything: the dashboard UI, then the binary with the UI embedded.
 build: web
@@ -59,6 +59,11 @@ bench-otlp-logs:
 bench-log-search:
 	go run ./tools/bench/logs load -scale $(or $(LOG_BENCH_SCALE),1)
 	go run ./tools/bench/logs search
+
+# Live stream load test: 1,000 streams, 50 sites, 200 events/s, about a minute, on its own PostgreSQL.
+# Run under the heavy lock: flock /tmp/claude-1000/supermetry-heavy.lock make bench-realtime
+bench-realtime:
+	bash tools/bench/realtime/run.sh
 
 accuracy-live:
 	python3 tools/bench/accuracy/compare_live.py --live --creds "$(ACCURACY_CREDS)"
