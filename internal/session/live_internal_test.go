@@ -1,0 +1,100 @@
+package session
+
+import (
+	"math/rand/v2"
+	"reflect"
+	"testing"
+	"time"
+)
+
+const testLiveWindow = 5 * time.Minute
+
+func TestLiveSnapshotsMatchRealtimeSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 34, 56, 0, time.UTC)
+	memory := NewMemory(4, nil)
+	random := rand.New(rand.NewPCG(1, 2))
+	countries := []string{"US", "DE", "FR", ""}
+	for range 4000 {
+		// Up to 40 minutes old and a little into the future, on both window edges.
+		at := now.Add(time.Minute - time.Duration(random.IntN(41*60))*time.Second)
+		hit := Hit{SiteID: int32(1 + random.IntN(3)), TS: at, VisitorID: int64(1 + random.IntN(400)), Kind: int16(random.IntN(2)), PathID: int32(1 + random.IntN(15)), Country: countries[random.IntN(4)]}
+		result := memory.Touch(hit)
+		memory.RecordActivity(Activity{SiteID: hit.SiteID, Timestamp: at, VisitorID: result.VisitorID, Kind: hit.Kind, PathID: hit.PathID, Country: hit.Country})
+	}
+	live := memory.LiveSnapshots([]LiveQuery{{SiteID: 1}, {SiteID: 2}, {SiteID: 3}, {SiteID: 4}}, testLiveWindow, now)
+	for i, got := range live {
+		siteID := int32(i + 1)
+		want := memory.RealtimeSnapshot(siteID, now)
+		if got.SiteID != siteID || got.Pageviews != want.Pageviews {
+			t.Errorf("site %d: pageviews=%d, want %d", siteID, got.Pageviews, want.Pageviews)
+		}
+		if active := memory.ActiveVisitorsSince(siteID, now.Add(-testLiveWindow), now); got.ActiveVisitors != active {
+			t.Errorf("site %d: active=%d, want %d", siteID, got.ActiveVisitors, active)
+		}
+		if window := memory.ActiveVisitorsSince(siteID, now.Add(-IdleTimeout), now); got.VisitorsLast30m != window {
+			t.Errorf("site %d: last 30m=%d, want %d", siteID, got.VisitorsLast30m, window)
+		}
+		for name, pair := range map[string][2]any{
+			"pages": {got.Pages, want.Pages}, "countries": {got.Countries, want.Countries},
+			"minutes": {got.VisitorsPerMinute, want.VisitorsPerMinute}, "recent": {got.Recent, want.RecentActivity},
+		} {
+			if !reflect.DeepEqual(pair[0], pair[1]) {
+				t.Errorf("site %d: %s=%v, want %v", siteID, name, pair[0], pair[1])
+			}
+		}
+	}
+	if live[0].ActiveVisitors == 0 || live[0].VisitorsLast30m <= live[0].ActiveVisitors || len(live[0].Pages) != realtimeTopLimit {
+		t.Fatalf("fixture does not exercise the windows: %+v", live[0])
+	}
+}
+
+func TestLiveSnapshotReturnsOnlyNewActivity(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 30, 0, time.UTC)
+	memory := NewMemory(2, nil)
+	record := func(count int, path int32) {
+		for range count {
+			memory.RecordActivity(Activity{SiteID: 1, Timestamp: now, VisitorID: 1, PathID: path})
+		}
+	}
+	take := func(after uint64) LiveSnapshot {
+		return memory.LiveSnapshots([]LiveQuery{{SiteID: 1, After: after}}, testLiveWindow, now)[0]
+	}
+	if memory.ActivitySequence(1) != 0 {
+		t.Fatal("an unknown site has a sequence")
+	}
+	record(2, 1)
+	first := take(0)
+	if first.Sequence == 0 || first.Sequence != memory.ActivitySequence(1) || len(first.New) != 2 {
+		t.Fatalf("first=%+v", first)
+	}
+	if again := take(first.Sequence); again.Sequence != first.Sequence || len(again.New) != 0 || again.Missed != 0 {
+		t.Fatalf("unchanged site reported new=%d missed=%d", len(again.New), again.Missed)
+	}
+	record(3, 2)
+	second := take(first.Sequence)
+	if len(second.New) != 3 || second.New[0].PathID != 2 || second.Missed != 0 {
+		t.Fatalf("second=%+v", second)
+	}
+	record(activityFeedLimit+20, 3)
+	third := take(second.Sequence)
+	if len(third.New) != recentActivityLimit || third.Missed != activityFeedLimit+20-recentActivityLimit {
+		t.Fatalf("new=%d missed=%d", len(third.New), third.Missed)
+	}
+}
+
+func TestActivitySequenceNeverRepeatsAfterPrune(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	memory := NewMemory(2, nil)
+	memory.RecordActivity(Activity{SiteID: 1, Timestamp: now, VisitorID: 1, PathID: 1})
+	before := memory.ActivitySequence(1)
+	later := now.Add(time.Hour)
+	memory.Expire(later)
+	memory.RecordActivity(Activity{SiteID: 1, Timestamp: later, VisitorID: 1, PathID: 2})
+	if after := memory.ActivitySequence(1); after == before || after == 0 {
+		t.Fatalf("sequence=%d after pruning, was %d", after, before)
+	}
+	snapshot := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, After: before}}, testLiveWindow, later)[0]
+	if len(snapshot.New) != 1 || snapshot.New[0].PathID != 2 || snapshot.Missed != 0 {
+		t.Fatalf("snapshot=%+v", snapshot)
+	}
+}
