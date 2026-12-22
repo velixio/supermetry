@@ -408,7 +408,16 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	ev.Frames = eventFrames(exceptions)
 	ev.Culprit = culprit(exceptions, ev.Transaction)
 	body.Row.Culprit = ev.Culprit
-	ev.Fingerprint, ev.GroupingVersion = appingest.GroupingKeyRules(ev, body, sdkFP, body.Row.Rules)
+	raw, rawVersion := ev.Fingerprint, body.Row.GroupingVersion
+	g := appingest.Group(ev, body, sdkFP, body.Row.Rules)
+	ev.Fingerprint, ev.GroupingVersion, ev.GroupingAliases = g.Fingerprint, g.Version, g.Aliases
+	// Events that came before the source map was uploaded opened an issue under
+	// the raw key. A raw version 3 key is specific to one error, so that issue
+	// goes on; a raw version 2 key is not (every "?" of a bundle shares it).
+	if rawVersion == appingest.GroupingVersionV3 && raw != ev.Fingerprint {
+		ev.GroupingAliases = append(ev.GroupingAliases, raw)
+	}
+	body.Row.GroupingAliases = ev.GroupingAliases
 	ev.OwnerUserID = appingest.OwnerOf(body, body.Row.Rules)
 	body.Row.GroupingVersion = ev.GroupingVersion
 	return ev, body

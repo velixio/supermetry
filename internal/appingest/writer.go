@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,7 +166,35 @@ type issueGroup struct {
 	inserted                   bool // the upsert created the issue
 	level, culprit             string
 	groupingVersion            int16
-	owner                      int64 // ownership-rule candidate; applied only when the upsert creates the issue
+	candidates                 []string // the fingerprint and its aliases
+	aliased                    bool     // an existing issue took the group: fingerprint and groupingVersion are that issue's
+	owner                      int64    // ownership-rule candidate; applied only when the upsert creates the issue
+}
+
+// groupKey tells apart events of one fingerprint with different aliases: they
+// may belong to different existing issues.
+func groupKey(q Queued) string {
+	return fmt.Sprint(q.SiteID) + "\x00" + q.Event.Fingerprint + "\x00" + strings.Join(q.Event.GroupingAliases, "\x00")
+}
+
+func (g *issueGroup) upsertArgs() []any {
+	return []any{g.siteID, g.fingerprint, g.kind, g.errType, g.title,
+		g.firstSeen, g.lastSeen, g.firstRelease, g.lastRelease, g.count, g.level, g.culprit, g.groupingVersion, g.candidates}
+}
+
+// scanUpsert reads upsertIssueSQL's row. When an existing issue holds one of
+// the aliases, the group takes over that issue's fingerprint and version, so
+// its events are stored, merged and unmerged like the issue's older ones.
+func (g *issueGroup) scanUpsert(row pgx.Row) error {
+	var fingerprint string
+	var version int16
+	if err := row.Scan(&g.id, &g.status, &g.resolvedIn, &g.resolvedNext, &g.inserted, &fingerprint, &version); err != nil {
+		return err
+	}
+	if fingerprint != g.fingerprint {
+		g.aliased, g.fingerprint, g.groupingVersion = true, fingerprint, version
+	}
+	return nil
 }
 
 func (w *Writer) flush(ctx context.Context, batch []Queued) error {
@@ -198,14 +227,14 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		return err
 	}
 
-	groups := map[[2]string]*issueGroup{}
+	groups := map[string]*issueGroup{}
 	var order []*issueGroup
 	for _, q := range live {
 		e := q.Event
 		if e.Kind == "session" || e.Fingerprint == "" {
 			continue
 		}
-		key := [2]string{fmt.Sprint(q.SiteID), e.Fingerprint}
+		key := groupKey(q)
 		g := groups[key]
 		if g == nil {
 			g = &issueGroup{
@@ -213,6 +242,7 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 				title: issueTitle(e), firstSeen: e.TS, lastSeen: e.TS,
 				firstRelease: e.Release, lastRelease: e.Release, releases: map[string]struct{}{},
 				level: e.Level, culprit: e.Culprit, groupingVersion: groupingVersion(e),
+				candidates: append([]string{e.Fingerprint}, e.GroupingAliases...),
 			}
 			groups[key] = g
 			order = append(order, g)
@@ -241,13 +271,12 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		if len(order) > 0 {
 			pgBatch := &pgx.Batch{}
 			for _, g := range order {
-				pgBatch.Queue(upsertIssueSQL, g.siteID, g.fingerprint, g.kind, g.errType, g.title,
-					g.firstSeen, g.lastSeen, g.firstRelease, g.lastRelease, g.count, g.level, g.culprit, g.groupingVersion)
+				pgBatch.Queue(upsertIssueSQL, g.upsertArgs()...)
 			}
 			results := tx.SendBatch(ctx, pgBatch)
 			var again []*issueGroup
 			for _, g := range order {
-				if err := results.QueryRow().Scan(&g.id, &g.status, &g.resolvedIn, &g.resolvedNext, &g.inserted); err != nil {
+				if err := g.scanUpsert(results.QueryRow()); err != nil {
 					if errors.Is(err, pgx.ErrNoRows) {
 						again = append(again, g) // a merge committed under the statement
 						continue
@@ -260,9 +289,7 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 				return err
 			}
 			for _, g := range again {
-				if err := tx.QueryRow(ctx, upsertIssueSQL, g.siteID, g.fingerprint, g.kind, g.errType, g.title,
-					g.firstSeen, g.lastSeen, g.firstRelease, g.lastRelease, g.count, g.level, g.culprit, g.groupingVersion).
-					Scan(&g.id, &g.status, &g.resolvedIn, &g.resolvedNext, &g.inserted); err != nil {
+				if err := g.scanUpsert(tx.QueryRow(ctx, upsertIssueSQL, g.upsertArgs()...)); err != nil {
 					return fmt.Errorf("upsert issue after merge: %w", err)
 				}
 			}
@@ -286,8 +313,11 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		for _, q := range live {
 			e := q.Event
 			var issueID any
-			if g := groups[[2]string{fmt.Sprint(q.SiteID), e.Fingerprint}]; g != nil && e.Kind != "session" {
+			if g := groups[groupKey(q)]; g != nil && e.Kind != "session" {
 				issueID = g.id
+				if g.aliased {
+					e.Fingerprint, e.GroupingVersion = g.fingerprint, g.groupingVersion
+				}
 			}
 			secret := secrets[q.SiteID]
 			rows = append(rows, []any{
@@ -368,6 +398,12 @@ func groupingVersion(e Event) int16 {
 // events keep first_seen and last_seen right. It never changes the status:
 // regress decides that with the release ordering, which SQL cannot do.
 //
+// $14 lists the fingerprint and its aliases. The oldest issue that has one of
+// them takes the event, so a new grouping version, or a source map uploaded
+// after the first event, never opens a second issue beside an existing one,
+// whatever its status. This is part of the same statement: no extra round trip.
+// (id + 0 keeps the planner from walking the primary key to serve the limit.)
+//
 // A fingerprint whose issue was merged (merged_into set) is redirected to the
 // merge target inside the same statement, so the redirect costs no extra round
 // trip: the redirect branch updates the target, and the insert branch skips the
@@ -376,7 +412,8 @@ func groupingVersion(e Event) int16 {
 // locks neither branch returns a row, and the caller runs the statement again.
 const upsertIssueSQL = `
 with src as (
-  select merged_into from app_issues where site_id = $1 and fingerprint = $2 and merged_into is not null
+  select fingerprint, grouping_version, merged_into from app_issues
+  where site_id = $1 and fingerprint = any($14::text[]) order by id + 0 limit 1
 ), redirected as (
   update app_issues t set
     first_seen    = least(t.first_seen, $6),
@@ -390,7 +427,7 @@ with src as (
   returning t.id, t.status, t.resolved_in_release, t.resolved_next, false as inserted
 ), upserted as (
   insert into app_issues (site_id, fingerprint, kind, error_type, title, first_seen, last_seen, first_release, last_release, event_count, level, culprit, grouping_version)
-  values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+  values ($1, coalesce((select fingerprint from src), $2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce((select grouping_version from src), $13))
   on conflict (site_id, fingerprint) do update set
     first_seen    = least(app_issues.first_seen, excluded.first_seen),
     last_seen     = greatest(app_issues.last_seen, excluded.last_seen),
@@ -402,9 +439,8 @@ with src as (
   where app_issues.merged_into is null
   returning id, status, resolved_in_release, resolved_next, (xmax = 0) as inserted
 )
-select id, status, resolved_in_release, resolved_next, inserted from redirected
-union all
-select id, status, resolved_in_release, resolved_next, inserted from upserted`
+select r.*, coalesce((select fingerprint from src), $2), coalesce((select grouping_version from src), $13)
+from (select * from redirected union all select * from upserted) r`
 
 // shouldRegress applies the regression rule to the releases of a batch's
 // events for a resolved issue. With no recorded release any event regresses.

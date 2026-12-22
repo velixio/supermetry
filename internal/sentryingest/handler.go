@@ -674,6 +674,7 @@ func applyRow(ev *appingest.Event, r appingest.RowExtras) {
 	ev.Title, ev.MessageHash, ev.UserHash = r.Title, r.MessageHash, r.UserHash
 	ev.Culprit, ev.Transaction, ev.Dist = r.Culprit, r.Transaction, r.Dist
 	ev.SDKName, ev.SDKVersion, ev.GroupingVersion = r.SDKName, r.SDKVersion, r.GroupingVersion
+	ev.GroupingAliases = r.GroupingAliases
 }
 
 // safeCategory keeps a hostile item type from minting unbounded categories.

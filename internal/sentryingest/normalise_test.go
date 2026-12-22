@@ -125,7 +125,7 @@ func TestNormaliseFixtures(t *testing.T) {
 				if len(ev.ID) != 32 || ev.TS.IsZero() || !reHex64.MatchString(ev.Fingerprint) || ev.Occurrences != 1 {
 					t.Fatalf("bad row %+v", ev)
 				}
-				if body.Row.GroupingVersion != appingest.GroupingVersion || body.SiteID != 42 || body.EventID != ev.ID || !body.TS.Equal(ev.TS) {
+				if (body.Row.GroupingVersion == appingest.GroupingVersionV3) != (len(body.Row.GroupingAliases) == 1) || body.Row.GroupingVersion < appingest.GroupingVersion || body.SiteID != 42 || body.EventID != ev.ID || !body.TS.Equal(ev.TS) {
 					t.Fatalf("bad body keys %+v", body.Row)
 				}
 				if (body.Row.Title == "" || len(body.Row.MessageHash) != 32) && (len(body.Exceptions) > 0 || body.Message != "") {

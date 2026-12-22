@@ -64,7 +64,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	sdk := asMap(m["sdk"])
 	body.SDK = appingest.SDKInfo{Name: clip(firstNonEmpty(str(sdk["name"]), ctx.SDKName), 64), Version: clip(firstNonEmpty(str(sdk["version"]), ctx.SDKVersion), 32)}
 
-	body.Exceptions = parseExceptions(m["exception"])
+	body.Exceptions = attachThreadStack(parseExceptions(m["exception"]), m)
 	body.Message = scrubClip(messageOf(m), maxMessage)
 	contexts := asMap(m["contexts"])
 	body.Contexts = scrubContexts(contexts)
@@ -163,7 +163,8 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	if site.App != nil {
 		ex.Rules = site.App.Rules
 	}
-	ev.Fingerprint, ex.GroupingVersion = appingest.GroupingKeyRules(ev, body, ex.SDKFingerprint, ex.Rules)
+	g := appingest.Group(ev, body, ex.SDKFingerprint, ex.Rules)
+	ev.Fingerprint, ex.GroupingVersion, ex.GroupingAliases = g.Fingerprint, g.Version, g.Aliases
 	ev.OwnerUserID = appingest.OwnerOf(body, ex.Rules)
 	if len(body.Contexts) == 0 {
 		body.Contexts = nil
@@ -273,17 +274,24 @@ func parseExceptions(v any) []appingest.Exception {
 			}
 			ex.Mechanism = mm
 		}
-		st := asMap(m["stacktrace"])
-		frames := asList(st["frames"])
-		if len(frames) > maxFrames {
-			frames = frames[len(frames)-maxFrames:]
-		}
-		for _, f := range frames {
-			if fm := asMap(f); fm != nil {
-				ex.Frames = append(ex.Frames, parseFrame(fm))
-			}
-		}
+		ex.Frames = parseStack(m["stacktrace"])
 		out = append(out, ex)
+	}
+	return out
+}
+
+// parseStack reads the innermost frames of a stacktrace interface. It is the
+// only way frames get in, so every stack is bounded and scrubbed alike.
+func parseStack(v any) []appingest.Frame {
+	frames := asList(asMap(v)["frames"])
+	if len(frames) > maxFrames {
+		frames = frames[len(frames)-maxFrames:]
+	}
+	var out []appingest.Frame
+	for _, f := range frames {
+		if fm := asMap(f); fm != nil {
+			out = append(out, parseFrame(fm))
+		}
 	}
 	return out
 }
@@ -575,6 +583,8 @@ func eventFrames(excs []appingest.Exception) string {
 	return appingest.ScrubFrames(strings.Join(lines, "\n"))
 }
 
+// culprit names the innermost in-app function. An anonymous function has no
+// name to show, so its file and line stand for it.
 func culprit(excs []appingest.Exception, transaction string) string {
 	if len(excs) > 0 {
 		frames := excs[len(excs)-1].Frames
@@ -583,11 +593,20 @@ func culprit(excs []appingest.Exception, transaction string) string {
 			if !f.InApp {
 				continue
 			}
-			fn := firstNonEmpty(f.Function, "?")
-			if f.Module != "" {
-				return clip(f.Module+"."+fn, 200)
+			if f.Function == "" || appingest.AnonymousFunction(f) {
+				where := firstNonEmpty(f.Filename, f.Module, f.Package)
+				if where == "" {
+					continue
+				}
+				if f.Lineno > 0 {
+					return clip(where, 180) + ":" + strconv.Itoa(f.Lineno)
+				}
+				return where
 			}
-			return clip(fn, 200)
+			if f.Module != "" {
+				return clip(f.Module+"."+f.Function, 200)
+			}
+			return clip(f.Function, 200)
 		}
 	}
 	return transaction

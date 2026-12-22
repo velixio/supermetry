@@ -47,6 +47,7 @@ type RowExtras struct {
 	SDKName         string
 	SDKVersion      string
 	GroupingVersion int16
+	GroupingAliases []string      // see Event.GroupingAliases
 	Rules           *apprules.Set // the project's rules, in memory only: symbolication regroups with them
 	SDKFingerprint  []string      // the SDK's custom fingerprint, kept to regroup after symbolication
 }
@@ -86,6 +87,19 @@ type Exception struct {
 	Module    string     `json:"module,omitempty"`
 	Mechanism *Mechanism `json:"mechanism,omitempty"`
 	Frames    []Frame    `json:"frames,omitempty"` // oldest call first, as the SDKs send them
+	// Thread is set when the frames came from the event's thread list (or its
+	// own top-level stack) instead of the exception itself.
+	Thread *Thread `json:"thread,omitempty"`
+	// ForMessage marks an entry that only carries the stack of an event without
+	// exceptions, usually a message. In memory only.
+	ForMessage bool `json:"-"`
+}
+
+// Thread names the thread a stack was taken from.
+type Thread struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Crashed bool   `json:"crashed,omitempty"`
 }
 
 // Mechanism says how the SDK caught the exception.

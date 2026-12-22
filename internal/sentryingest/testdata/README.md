@@ -24,6 +24,8 @@ Notes on how they differ from a plain `init`:
 - android/cocoa: built by `tools/sentry-fixtures/synthetic/build.py` (`python3 -I build.py internal/sentryingest/testdata`); every sidecar cites the SDK source lines (sentry-java 4fc0b1e, sentry-cocoa fedc5e3) and marks inferred fields.
 - Cases that are not unhandled-error shaped use the SDK's own mechanism (`beforeSend` returning null for client reports, an HTTP request for session aggregates).
 
+`grouping-v2.json` holds the issue keys that the code before grouping version 3 computed for these fixtures. It must not be regenerated: it proves that existing issues are still found. New fixtures need no entry.
+
 Re-recording: each SDK directory under `tools/sentry-fixtures/` has its lockfile and generator.
 Install (Bun: `bun install --frozen-lockfile`; Python: `uv venv .venv && uv pip install --require-hashes -r requirements.txt`),
 then run `tools/sentry-fixtures/record-case.sh <sdk> <case> <first item type> <notes> -- <generator command>`
