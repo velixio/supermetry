@@ -4747,7 +4747,7 @@ export interface paths {
         };
         /**
          * Stream live updates as server-sent events
-         * @description Off unless SUPERMETRY_REALTIME_STREAM is set. Each frame has an opaque id, an event name (snapshot, delta, event or heartbeat) and one JSON object in data. A stream starts with one snapshot per site; a snapshot replaces everything known about its site and also comes every 30 seconds and after a client fell behind. A delta carries only changed fields: lists are complete, visitors_per_minute holds only the minutes to update. In anonymous tracking mode frames carry only active_visitors and visitors_last_30m, and there are no event frames. Access is checked again every 15 seconds; the stream ends when it is lost, and the reconnect gets the matching error status.
+         * @description On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id, an event name (snapshot, delta, event or heartbeat) and one JSON object in data. A stream starts with one snapshot per site; a snapshot replaces everything known about its site and also comes every 30 seconds and after a client fell behind. A delta carries only changed fields: lists are complete, visitors_per_minute holds only the minutes to update. In anonymous tracking mode frames carry only active_visitors and visitors_last_30m, and there are no event frames. Access is checked again every 15 seconds; the stream ends when it is lost, and the reconnect gets the matching error status.
          */
         get: operations["realtimeStream"];
         put?: never;

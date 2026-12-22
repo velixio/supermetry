@@ -1,6 +1,9 @@
 package session
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // LiveQuery asks for one site's live view. After is the Sequence of the
 // previous view, or zero for the first one.
@@ -22,7 +25,7 @@ type LiveSnapshot struct {
 	Countries         []ActiveCountry
 	VisitorsPerMinute []MinuteVisitors
 	// Recent and New are ordered newest first and leave out activity older than
-	// 30 minutes. Unlike the realtime API they include activity stamped after
+	// 30 minutes. Activity stamped after now takes its place by arrival. Unlike the realtime API they include activity stamped after
 	// now, which a fast visitor clock or a hit during the read produces: it is
 	// reported once, when it arrives, although the numbers count it only once
 	// its time has come.
@@ -135,17 +138,19 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 
 	site.mu.Lock()
 	result.Sequence = site.seq.Load()
-	added := site.length
+	// The low half of a sequence counts the activity since the site was created,
+	// so a site created after After has everything it counted to report.
+	since := int(uint32(result.Sequence))
 	if query.After>>32 == result.Sequence>>32 {
-		since := int(result.Sequence - query.After)
-		added = min(since, site.length)
-		result.Missed = since - added
+		since = int(result.Sequence - query.After)
 	}
+	added := min(since, site.length)
+	result.Missed = since - added
 	result.Recent = site.recentLocked(site.length, windowStart, anyTime)
 	result.New = site.recentLocked(added, windowStart, anyTime)
 	site.mu.Unlock()
-	result.Recent = newestActivity(result.Recent)
-	result.New = newestActivity(result.New)
+	result.Recent = newestLiveActivity(result.Recent, now)
+	result.New = newestLiveActivity(result.New, now)
 	result.Missed += added - len(result.New)
 
 	windowNS, liveNS, nowNS := windowStart.UnixNano(), now.Add(-liveWindow).UnixNano(), now.UnixNano()
@@ -185,4 +190,37 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 	}
 	result.VisitorsLast30m = len(seen)
 	return result
+}
+
+// newestLiveActivity orders entries like newestActivity. Activity stamped after
+// now sorts by its neighbours in arrival order instead of by its own time, so a
+// fast clock cannot hold the top of the feed. entries come newest arrival first.
+func newestLiveActivity(entries []RecentActivity, now time.Time) []RecentActivity {
+	type placed struct {
+		entry RecentActivity
+		at    time.Time
+	}
+	feed := make([]placed, len(entries))
+	later := now
+	for i, entry := range entries {
+		if !entry.Timestamp.After(now) {
+			later = entry.Timestamp
+		}
+		feed[i] = placed{entry, later}
+	}
+	// A neighbour can itself be a late report, so take the newer of the two.
+	var earlier time.Time
+	for i := len(feed) - 1; i >= 0; i-- {
+		if !feed[i].entry.Timestamp.After(now) {
+			earlier = feed[i].entry.Timestamp
+		} else if earlier.After(feed[i].at) {
+			feed[i].at = earlier
+		}
+	}
+	slices.SortStableFunc(feed, func(a, b placed) int { return b.at.Compare(a.at) })
+	entries = entries[:min(len(entries), recentActivityLimit)]
+	for i := range entries {
+		entries[i] = feed[i].entry
+	}
+	return entries
 }

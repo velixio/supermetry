@@ -306,9 +306,10 @@ selected, but never installs proxy packages.
 
 ### Live updates
 
-`SUPERMETRY_REALTIME_STREAM=true` serves live dashboard updates over long-lived
-responses (server-sent events, `/api/private/realtime/stream`). The nginx and
-Caddy examples above need no change:
+Supermetry serves live updates over long-lived responses (server-sent events,
+`/api/private/realtime/stream`). They are on by default, and
+`SUPERMETRY_REALTIME_STREAM=false` turns them off. The nginx and Caddy examples
+above need no change:
 
 - **nginx:** Supermetry sends `X-Accel-Buffering: no`, which turns buffering off
   for the stream. Do not list that header in `proxy_ignore_headers`, and do not

@@ -371,11 +371,11 @@ func TestRealtimeStreamSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RealtimeStream || got.RealtimeMaxStreams != 1000 || got.RealtimeStreamsPerUser != 6 {
+	if !got.RealtimeStream || got.RealtimeMaxStreams != 1000 || got.RealtimeStreamsPerUser != 6 {
 		t.Fatalf("defaults: stream=%t max=%d per user=%d", got.RealtimeStream, got.RealtimeMaxStreams, got.RealtimeStreamsPerUser)
 	}
-	values["SUPERMETRY_REALTIME_STREAM"], values["SUPERMETRY_REALTIME_MAX_STREAMS"], values["SUPERMETRY_REALTIME_STREAMS_PER_USER"] = "true", "50", "2"
-	if got, err = Load(env(values)); err != nil || !got.RealtimeStream || got.RealtimeMaxStreams != 50 || got.RealtimeStreamsPerUser != 2 {
+	values["SUPERMETRY_REALTIME_STREAM"], values["SUPERMETRY_REALTIME_MAX_STREAMS"], values["SUPERMETRY_REALTIME_STREAMS_PER_USER"] = "false", "50", "2"
+	if got, err = Load(env(values)); err != nil || got.RealtimeStream || got.RealtimeMaxStreams != 50 || got.RealtimeStreamsPerUser != 2 {
 		t.Fatalf("configured: %t %d %d %v", got.RealtimeStream, got.RealtimeMaxStreams, got.RealtimeStreamsPerUser, err)
 	}
 }

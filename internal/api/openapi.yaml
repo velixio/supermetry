@@ -5289,7 +5289,7 @@ paths:
       security: [{ cookieAuth: [] }]
       summary: Stream live updates as server-sent events
       description: >-
-        Off unless SUPERMETRY_REALTIME_STREAM is set. Each frame has an opaque id,
+        On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id,
         an event name (snapshot, delta, event or heartbeat) and one JSON object in
         data. A stream starts with one snapshot per site; a snapshot replaces
         everything known about its site and also comes every 30 seconds and after

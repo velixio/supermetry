@@ -37,12 +37,20 @@ func TestLiveSnapshotsMatchRealtimeSnapshot(t *testing.T) {
 		}
 		// The stream lists activity ahead of now as soon as it arrives; the API
 		// waits for its time. Everything else must be the same.
-		var ahead []RecentActivity
-		for len(got.Recent) > 0 && got.Recent[0].Timestamp.After(now) {
-			ahead, got.Recent = append(ahead, got.Recent[0]), got.Recent[1:]
+		var ahead, past []RecentActivity
+		for _, entry := range got.Recent {
+			if !entry.Timestamp.After(now) {
+				past = append(past, entry)
+				continue
+			}
+			ahead = append(ahead, entry)
+			if got.DueAt.Before(now) || got.DueAt.After(entry.Timestamp) {
+				t.Errorf("site %d: due at %v, but an entry is stamped %v", siteID, got.DueAt, entry.Timestamp)
+			}
 		}
-		if siteID < 4 && (len(ahead) == 0 || got.DueAt.Before(now) || got.DueAt.After(ahead[len(ahead)-1].Timestamp)) {
-			t.Errorf("site %d: %d entries ahead, due at %v", siteID, len(ahead), got.DueAt)
+		got.Recent = past
+		if siteID < 4 && len(ahead) == 0 {
+			t.Errorf("site %d: no entry ahead of now", siteID)
 		}
 		want.RecentActivity = want.RecentActivity[:min(len(want.RecentActivity), recentActivityLimit-len(ahead))]
 		for name, pair := range map[string][2]any{
@@ -107,6 +115,60 @@ func TestActivitySequenceNeverRepeatsAfterPrune(t *testing.T) {
 	snapshot := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, After: before}}, testLiveWindow, later)[0]
 	if len(snapshot.New) != 1 || snapshot.New[0].PathID != 2 || snapshot.Missed != 0 {
 		t.Fatalf("snapshot=%+v", snapshot)
+	}
+}
+
+func TestLiveSnapshotCountsEverythingWhenAnIdleSiteWakes(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	for _, idle := range []string{"never active", "pruned"} {
+		memory := NewMemory(2, nil)
+		at := now
+		if idle == "pruned" {
+			memory.RecordActivity(Activity{SiteID: 1, Timestamp: at, VisitorID: 1, PathID: 1})
+			at = now.Add(time.Hour)
+		}
+		before := memory.ActivitySequence(1)
+		memory.Expire(at)
+		for range 250 {
+			memory.RecordActivity(Activity{SiteID: 1, Timestamp: at, VisitorID: 1, PathID: 1})
+		}
+		live := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, After: before}}, testLiveWindow, at)[0]
+		if len(live.New) != recentActivityLimit || len(live.New)+live.Missed != 250 {
+			t.Errorf("%s: new=%d missed=%d, want 250 in total", idle, len(live.New), live.Missed)
+		}
+	}
+}
+
+func TestLiveSnapshotFastClocksDoNotHoldTheFeed(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	memory := NewMemory(2, nil)
+	record := func(at time.Time, path int32) {
+		memory.RecordActivity(Activity{SiteID: 1, Timestamp: at, VisitorID: 1, PathID: path})
+	}
+	paths := func() (got []int32) {
+		for _, entry := range memory.LiveSnapshots([]LiveQuery{{SiteID: 1}}, testLiveWindow, now)[0].Recent {
+			got = append(got, entry.PathID)
+		}
+		return got
+	}
+	for range recentActivityLimit {
+		record(now.Add(5*time.Minute), 9)
+	}
+	for path := range int32(3) {
+		now = now.Add(time.Second)
+		record(now, path+1)
+	}
+	if got := paths(); len(got) != recentActivityLimit || !reflect.DeepEqual(got[:4], []int32{3, 2, 1, 9}) {
+		t.Errorf("feed starts with %v (%d entries), want 3 2 1 9", got[:4], len(got))
+	}
+	// A fast clock right now is on top, also when a late report follows it.
+	record(now.Add(time.Minute), 4)
+	if got := paths(); got[0] != 4 {
+		t.Errorf("feed starts with %v, want the latest arrival 4", got[:3])
+	}
+	record(now.Add(-10*time.Minute), 5)
+	if got := paths(); got[0] != 4 || got[1] != 3 {
+		t.Errorf("feed starts with %v, want 4 3", got[:3])
 	}
 }
 

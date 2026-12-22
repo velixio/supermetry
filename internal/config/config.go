@@ -166,7 +166,7 @@ type Config struct {
 	RouteHitsFile        string
 
 	// RealtimeStream serves live updates at /api/private/realtime/stream
-	// (SUPERMETRY_REALTIME_STREAM, default off). The limits bound open streams
+	// (SUPERMETRY_REALTIME_STREAM, default on). The limits bound open streams
 	// in this process.
 	RealtimeStream         bool
 	RealtimeMaxStreams     int
@@ -295,6 +295,7 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 			StartTLS: true,
 		},
 
+		RealtimeStream:         true,
 		RealtimeMaxStreams:     defaultRealtimeMaxStreams,
 		RealtimeStreamsPerUser: defaultRealtimeStreamsPerUser,
 	}
