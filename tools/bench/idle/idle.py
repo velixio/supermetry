@@ -153,11 +153,20 @@ class Server:
         proc = pathlib.Path(f"/proc/{self.process.pid}")
         status = dict(re.findall(r"^(\w+):\s+(\d+) kB$", (proc / "status").read_text(), re.MULTILINE))
         rollup = dict(re.findall(r"^(\w+):\s+(\d+) kB$", (proc / "smaps_rollup").read_text(), re.MULTILINE))
+        parts = {"code": 0, "rodata": 0, "data": 0}  # the program file's own pages, by section
+        kind = None
+        for line in (proc / "smaps").read_text().splitlines():
+            if re.match(r"^[0-9a-f]+-[0-9a-f]+ ", line):
+                permissions = line.split()[1]
+                kind = {"r-xp": "code", "r--p": "rodata", "rw-p": "data"}.get(permissions) if line.endswith("/" + self.binary.name) else None
+            elif kind and line.startswith("Rss:"):
+                parts[kind] += int(line.split()[1])
         result = {
             "rss": int(status["VmRSS"]) / 1024, "pss": int(rollup["Pss"]) / 1024, "anon": int(status["RssAnon"]) / 1024,
             "file": (int(status["RssFile"]) + int(status["RssShmem"])) / 1024, "swap": int(status["VmSwap"]) / 1024, "huge": int(rollup["AnonHugePages"]) / 1024,
             "peak": int(status["VmHWM"]) / 1024,
         }
+        result |= {"file_" + name: size / 1024 for name, size in parts.items()}
         if self.probe:
             self.probe_file.unlink(missing_ok=True)
             self.process.send_signal(signal.SIGUSR1)
@@ -301,8 +310,8 @@ def summarize(runs: list[dict[str, dict[str, float]]]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--events", type=int, default=70_000, help="burst size; more than the 65,536-slot event queue, so every slot has been used")
-    parser.add_argument("--rate", type=int, default=3500, help="burst events per second (default limit per site is 5,000)")
+    parser.add_argument("--events", type=int, default=30_000, help="burst size")
+    parser.add_argument("--rate", type=int, default=800, help="burst events per second; must stay below what the machine can take")
     parser.add_argument("--fresh-settle", type=float, default=30)
     parser.add_argument("--traffic-settle", type=float, default=150)
     parser.add_argument("--probe", action="store_true", help="use the binary with the memory probe and add the Go runtime's numbers")

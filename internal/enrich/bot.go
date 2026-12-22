@@ -40,14 +40,30 @@ var referrerSpam []byte
 
 type crawlerMatcher struct {
 	pattern *regexp.Regexp
-	// rules names the pattern that matched. Compiling all of them costs about
-	// 3 ms and 1.7 MiB, so that waits for the first bot.
+	// rules names the pattern that matched. Building them costs about
+	// 1 ms and 0.7 MiB, so that waits for the first bot.
 	rules func() []crawlerRule
 }
 
+// crawlerRule matches one pattern of the list. Three quarters of them are plain
+// text, which needs no compiled expression: lower holds the lower-case text then.
 type crawlerRule struct {
 	name    string
+	lower   string
 	pattern *regexp.Regexp
+}
+
+func (r crawlerRule) match(ua, folded string) bool {
+	if r.pattern == nil {
+		return strings.Contains(folded, r.lower)
+	}
+	return r.pattern.MatchString(ua)
+}
+
+// foldUA lower-cases like the (?i) flag does for ASCII patterns, where U+017F
+// also matches "s".
+func foldUA(ua string) string {
+	return strings.ToLower(strings.ReplaceAll(ua, "\u017f", "s"))
 }
 
 type crawlerEntry struct {
@@ -86,8 +102,9 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	case BotSpamReferrer:
 		return "spam_referrer"
 	case BotUserAgent:
+		folded := foldUA(ua)
 		for _, rule := range e.crawler.rules() {
-			if rule.pattern.MatchString(ua) {
+			if rule.match(ua, folded) {
 				return rule.name
 			}
 		}
@@ -202,7 +219,13 @@ var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
 func crawlerRules(patterns []string) []crawlerRule {
 	rules := make([]crawlerRule, 0, len(patterns))
 	for _, pattern := range patterns {
-		rules = append(rules, crawlerRule{name: pattern, pattern: regexp.MustCompile(`(?i)(?:` + pattern + `)`)})
+		rule := crawlerRule{name: pattern}
+		if regexp.QuoteMeta(pattern) == pattern {
+			rule.lower = strings.ToLower(pattern)
+		} else {
+			rule.pattern = regexp.MustCompile(`(?i)(?:` + pattern + `)`)
+		}
+		rules = append(rules, rule)
 	}
 	return rules
 }

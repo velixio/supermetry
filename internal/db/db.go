@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -16,6 +17,11 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
 	config.ConnConfig.RuntimeParams["application_name"] = "supermetry"
+	// pgx reserves a 512-entry description cache for each connection, but uses it
+	// only in the cache_describe mode, which a DSN may select.
+	if config.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheDescribe {
+		config.ConnConfig.DescriptionCacheCapacity = 0
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {

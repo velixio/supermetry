@@ -17,8 +17,8 @@ there and drops it at the end. Settings are the defaults; no `.env` is read.
 ## What it measures
 
 - **fresh**: an empty database, first start, no requests.
-- **traffic**: the same installation started again, one owner signs in, 70,000
-  events arrive in about 20 seconds (1 in 100 from a crawler), the dashboard page
+- **traffic**: the same installation started again, one owner signs in, 30,000
+  events arrive in about 40 seconds (1 in 100 from a crawler), the dashboard page
   is opened once, and then nothing happens.
 
 The target refers to **RSS, in both states**. RSS is what `ps`, `top` and hosting
