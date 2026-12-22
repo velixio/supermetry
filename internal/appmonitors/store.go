@@ -325,7 +325,7 @@ func (s *Store) pullBackSlots(ctx context.Context) error {
 		return fmt.Errorf("list crontab monitors: %w", err)
 	}
 	type fix struct {
-		id        int64
+		id           int64
 		active, next time.Time
 	}
 	var fixes []fix
