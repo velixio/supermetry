@@ -3,7 +3,7 @@
 Supermetry compared with Plausible, Umami and OpenPanel, feature by feature.
 ✓ has it · – lacks it · ? not verified yet.
 **Supermetry**: ✅ done · ⏳ in progress · ❌ not started · ⏸ deferred.
-Last updated 2026-11-18. Comparison cells marked `?` have not been checked against the other product yet.
+Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session replay, Heatmaps, Search Console and Database cells were checked against the [Umami 3.5.1 source](https://github.com/umami-software/umami/tree/v3.5.1) on that date; other comparison cells are older. Cells marked `?` have not been checked against the other product yet.
 
 ## Analytics
 
@@ -34,12 +34,12 @@ Last updated 2026-11-18. Comparison cells marked `?` have not been checked again
 | Retention (cohort) report | – | ✓ | ✓ | ✅ (cross-day with profiles; same-day for anonymous) |
 | User journeys / path flow | ✓ (paid) | ✓ | ✓ | ✅ |
 | Web Vitals | – | ✓ | ? | ✅ (full script: LCP, CLS, INP, FCP, TTFB) |
-| Session replay | – | ✓ | ✓ | ✅ (responsive contain-fit player and independent detail scrolling) |
+| Session replay | – | ✓ | ✓ | ✅ (off by default: needs `SUPERMETRY_REPLAY_ENABLED=true` on the server and opt-in per project) |
 | Heatmaps | – | ✓ | – | ✅ (aggregated clicks + scroll map, opt-in) |
-| User profiles and `identify` | – | ✓ | ✓ | ✅ (opt-in per site) |
+| User profiles and `identify` | – | ✓ | ✓ | ✅ (on for new projects in the default tracking mode, off per project) |
 | Saved cohorts and power users | – | ✓ | ? | ✅ (identified mode with profiles; condition builder, size and sample on demand, cohort as dashboard filter, top profiles by sessions or events) |
 | Revenue report: orders, average order value, revenue per visitor, repeat purchases, breakdowns and attribution | ✓ (paid) | ✓ | ? | ✅ (by country, region, source, campaign, page or product; first-click, last-click or event attribution with a 1 to 90 day lookback; customers table in identified mode; CSV) |
-| Search Console queries and pages | ✓ | ? | ? | ✅ (Google OAuth, sealed tokens, daily sync, disconnect deletes tokens and data; needs `SUPERMETRY_GSC_CLIENT_ID` and `SUPERMETRY_GSC_CLIENT_SECRET`) |
+| Search Console queries and pages | ✓ | – (Umami Cloud only) | ? | ✅ (Google OAuth, sealed tokens, daily sync, disconnect deletes tokens and data; needs `SUPERMETRY_GSC_CLIENT_ID` and `SUPERMETRY_GSC_CLIENT_SECRET`) |
 | Stripe revenue: purchases, renewals and refunds | ? | ? | ? | ✅ (signed per-site webhook, no API key; attributed to the visit's source and campaign through a 24 hour id passed as `client_reference_id`, renewals keep the first channel; refunds in a ledger; zero- and three-decimal currencies) |
 | Custom dashboards | ? | ? | ? | ✅ (saved per-site layouts of nine widget kinds, switcher, editor with reorder and resize, per-dashboard period and filters, default dashboard) |
 | "View full report" dialog for breakdown cards | ? | ? | ? | ✅ (search, sort, keyboard operable; export to CSV or JSON with column choice) |
@@ -59,11 +59,11 @@ Last updated 2026-11-18. Comparison cells marked `?` have not been checked again
 
 | Feature | Plausible | Umami | OpenPanel | Supermetry |
 |---|---|---|---|---|
-| Script under 1 KB gzip | ✓ | – | – | ⚠️ (1,255 B core; 2,895 B all-feature initial response, with optional modules) |
+| Script under 1 KB gzip | ✓ | – | – | ❌ (a new site's script is 2.7 KB; 1.4 KB with every automatic event off; the generic `/js/script.js` is 1.25 KB) |
 | No cookies | ✓ | ✓ | ✓ | ✅ |
 | SPA pageviews | ✓ | ✓ | ✓ | ✅ |
 | Scroll depth and engagement time | ✓ | – | ? | ✅ |
-| Automatic outbound-link, file-download and 404 tracking | ✓ | ✓ | ✓ | ✅ (full script, 1.5 KB gz) |
+| Automatic outbound-link, file-download and 404 tracking | ✓ | ✓ | ✓ | ✅ (on by default in the per-site script) |
 | Click tracking from HTML attributes | ✓ | ✓ | ✓ | ✅ (`data-supermetry-event`) |
 | Server-side events API, with examples | ✓ | ✓ | ✓ | ✅ (`docs/api.md`) |
 | Bot filtering; IP, path and country exclusion | ✓ | ✓ | ✓ | ✅ |
@@ -116,7 +116,7 @@ Last updated 2026-11-18. Comparison cells marked `?` have not been checked again
 |---|---|---|---|---|
 | No ClickHouse | – | ✓ | – | ✅ |
 | Single binary | – | – | – | ✅ |
-| Database | PG + ClickHouse | PG / MySQL | PG + ClickHouse + Redis | PG only |
+| Database | PG + ClickHouse | PG | PG + ClickHouse + Redis | PG only |
 | Minimum RAM | ~2 GB | ~150 MB | 2 GB | ⏳ (~90 MB idle, target <50 MB) |
 | Protected metrics endpoint | ✓ | ? | ? | ✅ (`SUPERMETRY_METRICS_TOKEN` or localhost only) |
 | Data retention / purge | ? | – | ? | ✅ (per site, partition drop) |
@@ -152,7 +152,7 @@ Hosting, docs, Docker, security and optimisation come later (user, 2026-10-08).
 15. ~~Webhooks, Slack and Discord~~ ✅
 16. ~~MCP server for AI assistants~~ ✅
 17. ~~Web Vitals~~ ✅
-18. ~~User profiles and `identify`~~ ✅ (opt-in per site, D40)
+18. ~~User profiles and `identify`~~ ✅ (per-project setting, D40)
 19. ~~Heatmaps: aggregated click grid and scroll map~~ ✅ (opt-in per site)
 20. ~~Richer realtime (live feed, per-minute chart, all breakdowns) and SVG country flags~~ ✅
 21. ~~Exact five-minute distinct live visitor counts with three-product accuracy observation~~ ✅

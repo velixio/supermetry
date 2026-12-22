@@ -32,9 +32,9 @@ Gotchas:
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
-| `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8080` | `127.0.0.1:8787` |
+| `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8787` | `127.0.0.1:8787` |
 | `SUPERMETRY_TRUSTED_PROXIES` | Comma-separated IPs or CIDR prefixes of reverse proxies whose `X-Forwarded-For` is trusted. A bare IP means a single-host prefix. | empty: loopback and private networks (`127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). `none` trusts no proxy. | `127.0.0.1/32,10.0.0.5` |
-| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. | `open` | `invite` |
+| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. | `invite` | `open` |
 | `SUPERMETRY_DATABASE_HOST` | Alternative to `SUPERMETRY_DATABASE_URL` when that is not set: the app builds the URL from separate settings. Also `SUPERMETRY_DATABASE_PORT` (`5432`), `SUPERMETRY_DATABASE_USER`, `SUPERMETRY_DATABASE_PASSWORD`, `SUPERMETRY_DATABASE_NAME` (each falls back to `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, then `supermetry`) and `SUPERMETRY_DATABASE_SSLMODE` (`disable`). The Docker Compose setup uses this for its bundled database. | empty | `postgres` |
 | `SUPERMETRY_MAX_ORGS_PER_USER` | Most organizations one user may own. Instance admins are exempt. Must be a positive integer. | `3` | `5` |
 | `SUPERMETRY_MAX_GITHUB_REPOS_PER_ORG` | Most GitHub repositories one organization may track for star history. An instance admin can override it for one organization through the admin API (a number, 0 for none, or null for unlimited). Lowering a limit never removes repositories already tracked. Must be a positive integer. | `5` | `10` |
@@ -52,7 +52,7 @@ Gotchas:
 
 Notification destinations, including Telegram, are configured in the application rather than through environment variables. See [Notification channels](notifications.md) for routing, secret handling, testing, and Telegram setup.
 
-Gotcha: the default `open` signup lets anyone who can reach the server register. Set `invite` on a public install if that is not what you want.
+Gotcha: `SUPERMETRY_SIGNUP=open` lets anyone who can reach the server register. The default, `invite`, does not.
 
 ### How SUPERMETRY_TRUSTED_PROXIES works
 
