@@ -6,6 +6,9 @@ import { createAuthConfigApi, postPrivate, type SignupMode } from '@/features/au
 import { safeAuthNext } from '@/features/auth/navigation'
 import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
+import { routePagesAuth } from '@/messages/routePagesAuth'
+
+import { needsSetupHelp, SetupHelp } from './-SetupHelp'
 
 const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation']
 
@@ -53,23 +56,32 @@ function LoginPage() {
   const search = Route.useSearch()
   const router = useRouter()
   const [signup, setSignup] = useState<SignupMode>()
+  const [setupHelp, setSetupHelp] = useState(false)
 
   useEffect(() => {
     let active = true
-    void createAuthConfigApi()().then((config) => { if (active) setSignup(config.signup) }).catch(() => { if (active) setSignup('invite') })
+    void createAuthConfigApi()().then((config) => {
+      if (!active) return
+      setSignup(config.signup)
+      setSetupHelp(needsSetupHelp(config))
+    }).catch(() => { if (active) setSignup('invite') })
     return () => { active = false }
   }, [])
 
-  return <LoginForm
-    login={(credentials) => postPrivate('/api/private/auth/login', credentials)}
-    next={safeAuthNext(search.next ?? '/app')}
-    onSuccess={async (next) => {
-      resetAfterLogin()
-      applyPreferredTheme()
-      if (next.startsWith('/api/')) window.location.assign(next)
-      else router.history.replace((await signedInTarget(next)) ?? '/app')
-    }}
-    signup={signup}
-    notice={search.notice}
-  />
+  // The help replaces the form after the page has loaded, so the live region has to be there before it.
+  return <>
+    <span role="status" className="sr-only">{setupHelp ? routePagesAuth.setupHelp.title : null}</span>
+    {setupHelp ? <SetupHelp onSetupDone={() => setSetupHelp(false)} /> : <LoginForm
+      login={(credentials) => postPrivate('/api/private/auth/login', credentials)}
+      next={safeAuthNext(search.next ?? '/app')}
+      onSuccess={async (next) => {
+        resetAfterLogin()
+        applyPreferredTheme()
+        if (next.startsWith('/api/')) window.location.assign(next)
+        else router.history.replace((await signedInTarget(next)) ?? '/app')
+      }}
+      signup={signup}
+      notice={search.notice}
+    />}
+  </>
 }

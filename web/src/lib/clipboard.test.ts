@@ -16,6 +16,17 @@ describe("copyText", () => {
     expect(await copyText("snippet")).toBe(true);
     expect(exec).toHaveBeenCalledWith("copy");
   });
+  it("gives the focus back after the fallback", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    // Browsers focus the textarea on select(); jsdom does not.
+    const exec = vi.fn(() => { document.querySelector("textarea")!.focus(); return true; });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
+    const button = document.body.appendChild(document.createElement("button"));
+    button.focus();
+    await copyText("x");
+    expect(document.activeElement).toBe(button);
+    button.remove();
+  });
   it("reports failure when nothing can copy", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     Object.defineProperty(document, "execCommand", { configurable: true, value: vi.fn().mockReturnValue(false) });
