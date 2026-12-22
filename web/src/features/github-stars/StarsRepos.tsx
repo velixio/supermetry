@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { copyText } from '@/lib/clipboard'
 import { en } from '@/messages/en'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
 import {
@@ -25,7 +26,8 @@ export type Reveal = Pick<StarsRepoSecret, 'webhook_secret' | 'webhook_url'> & {
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false)
   const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
+    void copyText(text).then((ok) => {
+      if (!ok) return
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
     })

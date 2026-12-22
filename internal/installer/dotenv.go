@@ -1,7 +1,9 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 )
 
@@ -13,7 +15,14 @@ func adoptDotEnv(opts Options, p *Prompter) (Options, error) {
 	if opts.DotEnv == "" {
 		return opts, nil
 	}
-	values := readDotEnv(opts.DotEnv)
+	values, err := readDotEnv(opts.DotEnv)
+	if errors.Is(err, fs.ErrNotExist) {
+		return opts, nil
+	}
+	if err != nil {
+		fmt.Fprintf(p.out, "Not offering %s as answers: %v\n", opts.DotEnv, err)
+		return opts, nil
+	}
 	dbURL := values["SUPERMETRY_DATABASE_URL"]
 	if dbURL == "" || opts.DB.URL != "" || opts.DB.Host != "" {
 		return opts, nil
@@ -34,6 +43,7 @@ func adoptDotEnv(opts Options, p *Prompter) (Options, error) {
 		return opts, err
 	}
 	opts.DB.URL = dbURL
+	opts.adoptedSecret = values["SUPERMETRY_SECRET_KEY"]
 	if opts.BaseURL == "" {
 		opts.BaseURL = values["SUPERMETRY_BASE_URL"]
 	}
@@ -43,13 +53,16 @@ func adoptDotEnv(opts Options, p *Prompter) (Options, error) {
 	return opts, nil
 }
 
+// maskDatabaseURL hides the password. A value it cannot take apart, such as a
+// "host=... password=..." string, is hidden completely.
 func maskDatabaseURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return "set, hidden"
 	}
-	if _, hasPassword := u.User.Password(); hasPassword {
-		u.User = url.UserPassword(u.User.Username(), "****")
+	if query := u.Query(); query.Has("password") {
+		query.Set("password", "xxxxx")
+		u.RawQuery = query.Encode()
 	}
-	return u.String()
+	return u.Redacted()
 }

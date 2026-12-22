@@ -4,8 +4,8 @@ Measures how much memory Supermetry holds when nobody is using it.
 
 ```sh
 make web   # once: the release binary embeds the dashboard
-flock /tmp/claude-1000/supermetry-heavy.lock python3 tools/bench/idle/idle.py            # 5 runs of the release build
-flock /tmp/claude-1000/supermetry-heavy.lock python3 tools/bench/idle/idle.py --probe    # adds the Go runtime's numbers
+python3 tools/bench/idle/idle.py            # 5 runs of the release build
+python3 tools/bench/idle/idle.py --probe    # adds the Go runtime's numbers
 python3 tools/bench/idle/idle.py --runs 1 --profile /tmp/idle                             # heap and goroutine profiles
 python3 tools/bench/idle/idle.py --limit 50                                               # exit 1 above 50 MiB
 ```

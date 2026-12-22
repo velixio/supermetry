@@ -34,8 +34,11 @@ type testEnv struct {
 	authenticator *authn.Authenticator
 	key           string
 	keyID         int64
+	userID        int64
+	viewerID      int64
 	session       string
 	viewerSession string
+	adminSession  string
 	share         string
 	orgID         int64
 	otherOrgID    int64
@@ -77,14 +80,21 @@ func TestAuthenticator_Authenticate(t *testing.T) {
 			name:    "private session uses only membership",
 			path:    "/api/private/stats/summary",
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.session}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.userID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
 			wantOK:  true,
 		},
 		{
 			name:    "restricted viewer session",
 			path:    "/api/private/stats/summary",
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.viewerSession}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: []string{"stats:read"}, SiteIDs: []int32{env.siteID}},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.viewerID, Scopes: []string{"stats:read"}, SiteIDs: []int32{env.siteID}},
+			wantOK:  true,
+		},
+		{
+			name:    "admin signed in as the viewer",
+			path:    "/api/private/stats/summary",
+			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.adminSession}},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.viewerID, ImpersonatedBy: env.userID, Scopes: []string{"stats:read"}, SiteIDs: []int32{env.siteID}},
 			wantOK:  true,
 		},
 		{
@@ -94,7 +104,7 @@ func TestAuthenticator_Authenticate(t *testing.T) {
 				"X-Supermetry-Org": integer(env.orgID),
 			},
 			cookies: []*http.Cookie{{Name: auth.CookieName, Value: env.session}},
-			want:    api.Principal{OrgID: env.orgID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
+			want:    api.Principal{OrgID: env.orgID, UserID: env.userID, Scopes: authz.APIScopes(authz.Principal{OrgID: env.orgID, Role: authz.RoleOwner})},
 			wantOK:  true,
 		},
 		{
@@ -237,6 +247,16 @@ func newTestEnv(t *testing.T) testEnv {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `update users set is_admin=true where id=$1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	adminSession, hardExpiry := "admin-as-viewer-token", now.Add(time.Hour)
+	if err := store.CreateSession(ctx, pool, store.UserSession{
+		IDHash: platformcrypto.HashToken(adminSession), UserID: viewerID,
+		CreatedAt: now, ExpiresAt: hardExpiry, HardExpiresAt: &hardExpiry, ImpersonatedBy: userID,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	keyService := keys.New(data)
 	t.Cleanup(keyService.Close)
@@ -253,7 +273,7 @@ func newTestEnv(t *testing.T) testEnv {
 
 	env := testEnv{
 		authenticator: authn.New(authService, keyService, shareService, orgs.New(data)),
-		key:           key, keyID: keyInfo.ID, session: session, viewerSession: viewerSession, share: share,
+		key:           key, keyID: keyInfo.ID, userID: userID, viewerID: viewerID, session: session, viewerSession: viewerSession, adminSession: adminSession, share: share,
 		orgID: orgID, otherOrgID: otherOrgID, siteID: siteID, otherSiteID: otherSiteID,
 		pool: pool,
 	}

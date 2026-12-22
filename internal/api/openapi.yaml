@@ -5283,6 +5283,43 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { description: The Origin is not one of the site's allowed hosts. }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/private/realtime/stream:
+    get:
+      operationId: realtimeStream
+      security: [{ cookieAuth: [] }]
+      summary: Stream live updates as server-sent events
+      description: >-
+        On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id,
+        an event name (snapshot, delta, event or heartbeat) and one JSON object in
+        data. A stream starts with one snapshot per site; a snapshot replaces
+        everything known about its site and also comes every 30 seconds and after
+        a client fell behind. A delta carries only changed fields: lists are
+        complete, visitors_per_minute holds only the minutes to update. In
+        anonymous tracking mode frames carry only active_visitors and
+        visitors_last_30m, and there are no event frames. Access is checked again
+        every 15 seconds; the stream ends when it is lost, and the reconnect gets
+        the matching error status.
+      parameters:
+        - { name: site_id, in: query, required: true, description: One or more sites of one organization., schema: { type: array, minItems: 1, maxItems: 50, items: { type: integer, format: int32, minimum: 1 } } }
+        - { name: org, in: query, description: 'Organization to use, for EventSource clients that cannot send X-Supermetry-Org. The header wins.', schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: Last-Event-ID, in: header, description: Accepted on reconnect. The stream always resumes with fresh snapshots., schema: { type: string } }
+      responses:
+        '200':
+          description: An open event stream.
+          content:
+            text/event-stream:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RealtimeStreamSnapshot'
+                  - $ref: '#/components/schemas/RealtimeStreamDelta'
+                  - $ref: '#/components/schemas/RealtimeStreamEvent'
+                  - $ref: '#/components/schemas/RealtimeStreamHeartbeat'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 'A site is unknown or not accessible, or streaming is off (problem type realtime-stream-disabled).', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '429': { description: The user or the organization has too many open streams. Retry-After is set., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { description: The instance is at its stream limit or shutting down. Retry-After is set., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /api/private/sites/{site}/search-console/top:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -9775,6 +9812,68 @@ components:
         visitors_last_30m: 41
         top_pages: [{ page: /docs, visitors: 7 }]
         top_sources: [{ source: google, visitors: 5 }]
+    RealtimeStreamSnapshot:
+      description: Full state of one site. Only the two visitor counts are present in anonymous tracking mode.
+      type: object
+      additionalProperties: false
+      required: [v, site_id, at, active_visitors, visitors_last_30m]
+      properties:
+        v: { type: integer, description: "Frame version, now 1." }
+        site_id: { type: integer, format: int32 }
+        at: { type: string, format: date-time }
+        active_visitors: { type: integer, format: int64 }
+        visitors_last_30m: { type: integer, format: int64 }
+        pageviews_last_30m: { type: integer, format: int64 }
+        top_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
+        countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
+        visitors_per_minute: { type: array, minItems: 30, maxItems: 30, items: { $ref: '#/components/schemas/RealtimeMinute' } }
+        recent_activity: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/RealtimeStreamActivity' } }
+    RealtimeStreamDelta:
+      description: Changed fields of one site since the previous frame.
+      type: object
+      additionalProperties: false
+      required: [v, site_id, at]
+      properties:
+        v: { type: integer, description: "Frame version, now 1." }
+        site_id: { type: integer, format: int32 }
+        at: { type: string, format: date-time }
+        active_visitors: { type: integer, format: int64 }
+        visitors_last_30m: { type: integer, format: int64 }
+        pageviews_last_30m: { type: integer, format: int64 }
+        top_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
+        countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
+        visitors_per_minute: { type: array, description: Minutes to add or replace; keep the latest 30., items: { $ref: '#/components/schemas/RealtimeMinute' } }
+    RealtimeStreamEvent:
+      description: |
+        Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
+        once, in `items` or in `skipped`, when it arrives. A visitor whose clock is ahead is listed at once but counted
+        in the numbers only when that time comes, as in the polling endpoint. `items` can be empty.
+      type: object
+      additionalProperties: false
+      required: [v, site_id, at, items, skipped]
+      properties:
+        v: { type: integer, description: "Frame version, now 1." }
+        site_id: { type: integer, format: int32 }
+        at: { type: string, format: date-time }
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/RealtimeStreamActivity' } }
+        skipped: { type: integer, description: 'Activity recorded since the previous update that is not in items: beyond the 20 newest, or older than 30 minutes because it was delivered late.' }
+    RealtimeStreamActivity:
+      type: object
+      additionalProperties: false
+      required: [kind, page, country_code, seconds_ago]
+      properties:
+        kind: { type: string, description: pageview or custom. }
+        page: { type: string }
+        country_code: { type: string }
+        seconds_ago: { type: integer, description: "Age relative to the at of the frame; 0 for a visitor whose clock is ahead." }
+    RealtimeStreamHeartbeat:
+      description: Sent every 15 seconds so that proxies and clients see a live connection.
+      type: object
+      additionalProperties: false
+      required: [v, at]
+      properties:
+        v: { type: integer, description: "Frame version, now 1." }
+        at: { type: string, format: date-time }
     RealtimeSummary:
       type: object
       additionalProperties: false

@@ -13,11 +13,15 @@ const (
 	activityFeedLimit  = 100
 	realtimeTopLimit   = 10
 	realtimeMinutes    = 30
+	// recentActivityLimit is how many feed entries one snapshot returns.
+	recentActivityLimit = 50
 )
 
 type activityIndex struct {
 	shards [activityShardCount]activityShard
 	total  atomic.Int32
+	// generation numbers every siteActivity ever created, see siteActivity.seq.
+	generation atomic.Uint64
 }
 
 type activityShard struct {
@@ -26,7 +30,12 @@ type activityShard struct {
 }
 
 type siteActivity struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// seq changes with every recorded activity. It is written under mu and read
+	// without it. The high 32 bits are the entry's generation, so an entry that
+	// was pruned and created again never repeats an earlier value; the low bits
+	// count the activities, which is also the position in feed.
+	seq     atomic.Uint64
 	minutes [realtimeMinutes]minuteActivity
 	feed    [activityFeedLimit]RecentActivity
 	next    int
@@ -76,6 +85,7 @@ func (a *activityIndex) site(siteID int32, create bool) *siteActivity {
 		return nil
 	}
 	site = &siteActivity{}
+	site.seq.Store(a.generation.Add(1) << 32)
 	sh.sites[siteID] = site
 	return site
 }
@@ -152,15 +162,21 @@ func (m *Memory) RecordActivity(activity Activity) {
 			bucket.events[activity.NameID]++
 		}
 	}
+	placedAt := activity.Timestamp
+	if received := activity.ReceivedAt; !received.IsZero() && received.Before(placedAt) {
+		placedAt = received
+	}
 	site.feed[site.next] = RecentActivity{
 		Kind: activity.Kind, PathID: activity.PathID, NameID: activity.NameID,
 		CountryCode: activity.Country, CityID: activity.CityID, Device: activity.Device,
 		BrowserID: activity.BrowserID, SourceID: activity.SourceID, Timestamp: activity.Timestamp,
+		placedAt: placedAt,
 	}
 	site.next = (site.next + 1) % activityFeedLimit
 	if site.length < activityFeedLimit {
 		site.length++
 	}
+	site.seq.Add(1)
 	site.mu.Unlock()
 }
 
@@ -306,6 +322,33 @@ func rankLocations(counts map[locationKey]int) []ActiveLocation {
 	return values
 }
 
+// recentLocked copies the count most recently recorded feed entries whose
+// timestamps lie in [cutoff, now]. Callers hold site.mu.
+func (s *siteActivity) recentLocked(count int, cutoff, now time.Time) []RecentActivity {
+	var recent []RecentActivity
+	for offset := 0; offset < count; offset++ {
+		index := s.next - 1 - offset
+		if index < 0 {
+			index += activityFeedLimit
+		}
+		entry := s.feed[index]
+		if entry.Timestamp.Before(cutoff) || entry.Timestamp.After(now) {
+			continue
+		}
+		recent = append(recent, entry)
+	}
+	return recent
+}
+
+// newestActivity orders entries newest first and keeps the API's feed size.
+func newestActivity(entries []RecentActivity) []RecentActivity {
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Timestamp.After(entries[j].Timestamp) })
+	if len(entries) > recentActivityLimit {
+		entries = entries[:recentActivityLimit]
+	}
+	return entries
+}
+
 func (m *Memory) snapshotActivity(siteID int32, now time.Time, result *RealtimeSnapshot) {
 	currentMinute := now.UTC().Truncate(time.Minute)
 	result.VisitorsPerMinute = make([]MinuteVisitors, realtimeMinutes)
@@ -336,24 +379,9 @@ func (m *Memory) snapshotActivity(siteID int32, now time.Time, result *RealtimeS
 		}
 	}
 	cutoff := now.Add(-IdleTimeout)
-	for offset := 0; offset < site.length; offset++ {
-		index := site.next - 1 - offset
-		if index < 0 {
-			index += activityFeedLimit
-		}
-		entry := site.feed[index]
-		if entry.Timestamp.Before(cutoff) || entry.Timestamp.After(now) {
-			continue
-		}
-		result.RecentActivity = append(result.RecentActivity, entry)
-	}
+	result.RecentActivity = site.recentLocked(site.length, cutoff, now)
 	site.mu.Unlock()
-	sort.SliceStable(result.RecentActivity, func(i, j int) bool {
-		return result.RecentActivity[i].Timestamp.After(result.RecentActivity[j].Timestamp)
-	})
-	if len(result.RecentActivity) > 50 {
-		result.RecentActivity = result.RecentActivity[:50]
-	}
+	result.RecentActivity = newestActivity(result.RecentActivity)
 	result.Events = make([]ActiveEvent, 0, len(eventCounts))
 	for name, count := range eventCounts {
 		result.Events = append(result.Events, ActiveEvent{name, count})

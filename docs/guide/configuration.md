@@ -32,9 +32,9 @@ Gotchas:
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
-| `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8080` | `127.0.0.1:8787` |
+| `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8787` | `127.0.0.1:8787` |
 | `SUPERMETRY_TRUSTED_PROXIES` | Comma-separated IPs or CIDR prefixes of reverse proxies whose `X-Forwarded-For` is trusted. A bare IP means a single-host prefix. | empty: loopback and private networks (`127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). `none` trusts no proxy. | `127.0.0.1/32,10.0.0.5` |
-| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. | `open` | `invite` |
+| `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. | `invite` | `open` |
 | `SUPERMETRY_DATABASE_HOST` | Alternative to `SUPERMETRY_DATABASE_URL` when that is not set: the app builds the URL from separate settings. Also `SUPERMETRY_DATABASE_PORT` (`5432`), `SUPERMETRY_DATABASE_USER`, `SUPERMETRY_DATABASE_PASSWORD`, `SUPERMETRY_DATABASE_NAME` (each falls back to `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, then `supermetry`) and `SUPERMETRY_DATABASE_SSLMODE` (`disable`). The Docker Compose setup uses this for its bundled database. | empty | `postgres` |
 | `SUPERMETRY_MAX_ORGS_PER_USER` | Most organizations one user may own. Instance admins are exempt. Must be a positive integer. | `3` | `5` |
 | `SUPERMETRY_MAX_GITHUB_REPOS_PER_ORG` | Most GitHub repositories one organization may track for star history. An instance admin can override it for one organization through the admin API (a number, 0 for none, or null for unlimited). Lowering a limit never removes repositories already tracked. Must be a positive integer. | `5` | `10` |
@@ -46,10 +46,13 @@ Gotchas:
 | `SUPERMETRY_ALLOW_PRIVATE_WEBHOOKS` | Boolean (Go `ParseBool`: `1`, `t`, `true`, `0`, `f`, `false`, ...). Passed to the alert webhook client as "allow private". Exact effect: see source, `internal/alerts` and `cmd/supermetry/serve.go`. | `false` | `false` |
 | `SUPERMETRY_CSP` | Content-Security-Policy mode for the dashboard, share pages and API: `enforce`, `report-only` (sends `Content-Security-Policy-Report-Only`; violations appear only in the browser console) or `off` (no CSP header; the other security headers stay). Anything else fails startup. | `enforce` | `report-only` |
 | `SUPERMETRY_CSP_EXTRA` | Extra CSP sources, as `directive source source; directive source`. They are appended to the built-in directives of the dashboard and share pages. `default-src`, `script-src`, `object-src`, `base-uri` and `frame-ancestors` cannot be changed here. | empty | `img-src https://cdn.example.com; connect-src https://api.example.com` |
+| `SUPERMETRY_REALTIME_STREAM` | Boolean; serve live updates as server-sent events at `/api/private/realtime/stream`. The dashboard does not use them yet and still polls. Behind a proxy, see [Live updates](../../deploy/README.md#live-updates). | `true` | `false` |
+| `SUPERMETRY_REALTIME_MAX_STREAMS` | Most open streams on this server. More get status 503. One organization can use at most half of them, rounded up, and then gets status 429, so double the number for a large single organization. Each stream holds one connection, so keep the process's open-file limit well above it. | `1000` | `2000` |
+| `SUPERMETRY_REALTIME_STREAMS_PER_USER` | Most open streams for one signed-in user, over all their browsers. More get status 429. Streams an administrator opens while signed in as another user count for the administrator. | `6` | `10` |
 
 Notification destinations, including Telegram, are configured in the application rather than through environment variables. See [Notification channels](notifications.md) for routing, secret handling, testing, and Telegram setup.
 
-Gotcha: the default `open` signup lets anyone who can reach the server register. Set `invite` on a public install if that is not what you want.
+Gotcha: `SUPERMETRY_SIGNUP=open` lets anyone who can reach the server register. The default, `invite`, does not.
 
 ### How SUPERMETRY_TRUSTED_PROXIES works
 

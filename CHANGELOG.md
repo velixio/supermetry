@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. The dashboard still polls. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off. New metrics report open streams, frames sent and dropped, and tick duration.
+
 ### Changed
 
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
@@ -13,7 +17,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
+- The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
+- The Docker installer stops before it changes anything when `docker-compose.yml` is a broken link, or when a container from outside the installation uses its database volume.
+- Docker installs start again after a reboot. Existing installs get this when you run the installer again.
+- After a new Docker install, the installer points to the one-time setup link instead of an existing account.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
+- On servers without HTTPS, copy buttons inside dialogs and menus now copy the right text. This covers new and rolled API keys and their setup snippets, the password link for a new user, app ingest key snippets, regenerated recovery codes and the tracking snippet in the project menu. Pixel snippets and the GitHub stars webhook URL and secret now copy too. Before, nothing or the wrong text was copied, and several of these places still said "Copied". If you copied an API key or recovery codes this way, check what you saved.
 
 ## v0.1.37 (2026-12-14)
 

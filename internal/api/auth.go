@@ -20,6 +20,12 @@ type Principal struct {
 	Scopes       []string
 	SiteIDs      []int32
 	CredentialID string
+	// UserID identifies the signed-in person for per-user limits. It is zero
+	// for API keys, share links and the static administrator key.
+	UserID int64
+	// ImpersonatedBy is the instance admin signed in as UserID; zero for the
+	// user's own session.
+	ImpersonatedBy int64
 }
 
 // Authenticator resolves an HTTP request to its authenticated principal.

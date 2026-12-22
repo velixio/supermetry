@@ -66,7 +66,7 @@ ingest handler ─► session store (in memory, per process) ─► realtime hub
 - **Hub**: per-site subscriber sets; a ticker (1 s) builds one snapshot per site *only if it has subscribers and changed* (dirty flag set by the session store on update; no DB reads). Snapshot reuses `RichSnapshotWithMinutes`.
 - **Payload**: versioned JSON frames: `snapshot` (full, on connect and every 30 s), `delta` (changed fields: active visitors, visitors/minute tail, top pages/sources/countries changes), `event` (privacy-safe live feed: kind, path, source, country, device class, relative time; never visitor IDs, IPs or props values unless the site allows it), `heartbeat` every 15 s. `id:` per frame; `Last-Event-ID` resume sends a fresh snapshot.
 - **Endpoint**: `GET /api/private/realtime/stream?site=<id>[&site=…]` (one stream, several sites, for the multi-site overview). Same session auth and the **same org/site scope check** as other private routes (use the audit's `loadScoped` helper, not ad-hoc). Share links get a read-only variant if sharing allows realtime.
-- **Limits**: max streams per user (e.g. 6) and per instance (configurable), per-client bounded queue with drop-to-latest (a slow client gets the next snapshot, never blocks the hub), `X-Accel-Buffering: no`, documented proxy settings (nginx/Caddy) in deploy docs.
+- **Limits**: max streams per user (e.g. 6) and per instance (configurable), at most half of the instance's streams for one organization, per-client bounded queue with drop-to-latest (a slow client gets the next snapshot, never blocks the hub), `X-Accel-Buffering: no`, documented proxy settings (nginx/Caddy) in deploy docs.
 - **Metrics**: `/metrics` gains streams open, frames sent/dropped, tick duration.
 
 ### 4.3 Client (`web/src/features/realtime/engine/`)
@@ -81,7 +81,7 @@ ingest handler ─► session store (in memory, per process) ─► realtime hub
 - Web: engine unit tests with a fake EventSource (reconnect, leader handover, fallback switch, cache bridge); Playwright: ingest an event via the API, see the live count and feed update within 2 s without a reload; kill the stream → badge shows "polling" and data still updates.
 
 ### 4.5 Rollout
-Feature flag `SUPERMETRY_REALTIME_STREAM` (default on in dev, then on by default one release later). Polling paths stay as fallback for proxies that buffer SSE.
+Feature flag `SUPERMETRY_REALTIME_STREAM` (on by default). Polling paths stay as fallback for proxies that buffer SSE.
 
 ### 4.6 Multiple instances
 Live state is per process today (audit finding). v2 ships **single-instance realtime** and documents it. For Cloud: route ingest per site to one instance (consistent hashing at the proxy) and fan out snapshots between instances with Postgres `LISTEN/NOTIFY` carrying **per-site 1 s aggregates**, never per event. Decide before Cloud launch.

@@ -80,6 +80,7 @@ done
 cat >"$destination/supermetry" <<'SCRIPT'
 #!/bin/sh
 printf '%s\n' "$*" >"$TEST_RUN_LOG"
+exit "${TEST_RUN_STATUS:-0}"
 SCRIPT
 chmod +x "$destination/supermetry"
 EOF
@@ -170,5 +171,19 @@ set -e
 expected_message='install.sh: no terminal for questions; pass --yes with the settings as flags (see supermetry install --help)'
 printf '%s' "$no_tty_output" | grep -Fq "$expected_message" ||
     fail "closed stdin message was missing"
+
+# The download is removed and the installer's exit status is passed on.
+for wanted_status in 0 7; do
+    download_dir=$test_root/tmp-$wanted_status
+    mkdir "$download_dir"
+    set +e
+    TMPDIR=$download_dir TEST_RUN_STATUS=$wanted_status run_installer Linux amd64 amd64 >/dev/null 2>&1
+    run_status=$?
+    set -e
+    [ "$run_status" -eq "$wanted_status" ] ||
+        fail "installer exit status $wanted_status was reported as $run_status"
+    [ -z "$(ls -A "$download_dir")" ] ||
+        fail "temporary download was left behind: $(ls -A "$download_dir")"
+done
 
 printf '%s\n' 'install.sh tests passed'
