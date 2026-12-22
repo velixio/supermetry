@@ -190,6 +190,16 @@ Stack frames are scrubbed before anything is stored: home folders
 absolute path keeps only its last three segments, and `file://` prefixes are
 removed. Raw `install_id` and `session_id` values are never stored.
 
+In messages, breadcrumbs, logs, stack traces and the source lines around a frame,
+emails, IP addresses, card numbers and tokens are replaced. So is the value next
+to a name such as `password`, `secret`, `token`, `api_key`, `authorization`,
+`cookie` or `private_key`: `password='...'`, `"api_key": "..."` and
+`DB_PASSWORD=...` are stored with `[token]` as the value. Code that only names
+one, such as `password = getPassword()`, stays readable. This catches common
+forms, not every secret, so keep secrets out of messages and source code.
+
+An event with very long source lines keeps those of its innermost frames only.
+
 ### Inbound filters
 
 Events that are noise are dropped before anything is stored. They still get a `200`
@@ -227,11 +237,14 @@ for you. The work resumes by itself after a restart.
 
 The user is matched by a keyed hash of `user_id`, so the id itself is never
 stored, and it is not written to the audit log either; only the counts are.
+Of a longer id, the first 128 bytes count, in stored data as well as here, so
+two ids that begin with the same 128 bytes are treated as one user.
 
 Erased:
 
 - the stored event bodies (the scrubbed event detail) of the user's events;
-- the user hash on the user's event rows, which can no longer be tied to them.
+- the user hash on the user's event rows, which can no longer be tied to them;
+- the user's log records.
 
 Not erased:
 
@@ -384,6 +397,17 @@ Environment, release, platform, level and issue kind (and, for issue and event t
 
 A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. Owners, admins and editors create and change rules; viewers cannot see them.
 
+### Messages
+
+A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone.
+
+Webhook channels receive JSON:
+
+- **Issue and issue event rules**: `type`, `rule`, `issue`, `value`, `threshold`, `project`, `reason` (`new`, `regressed`, `escalated`, `frequency` or `spike`) and `message`. `issue.url` is the path and `issue.link` the full link.
+- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1.
+
+Titles come from your app's events. Webhook bodies carry them unchanged, so escape them before you show them.
+
 ### Silences and maintenance windows
 
 Settings, Silences mutes rules, one rule or all of them, for a one-off period or on a weekly schedule in a time zone (for example Sundays 02:00 for two hours, Europe/Berlin; the window keeps its length across a clock change). A muted notice is recorded in the delivery history as **Suppressed** and is never sent later. An incident still open when a silence ends is announced once; one that opens and resolves inside a silence sends nothing.
@@ -523,13 +547,25 @@ Two issues that are really the same bug can be merged. Open the issue you want t
 
 Through the private API: `POST .../issues/{issue}/merge` with `{"source_ids": [..]}`, `GET .../issues/{issue}/merged`, and `POST .../issues/{issue}/unmerge` with `{"hashes": ["<64 hex characters>"]}`.
 
+### How events are grouped
+
+Events from Sentry SDKs share an issue when they have the same kind, error types and innermost in-app functions. Line numbers do not count, so an edit elsewhere in the file does not open a new issue.
+
+- **Anonymous functions** (arrow functions, callbacks, closures) have no name to compare. When the error is thrown in one, the text of its source line is used instead. Changing that line opens a new issue; moving it does not. Two identical lines in one file, such as `throw err`, still share an issue when the rest of the stack is the same.
+- **Minified code without a source map** has no usable source line, so the error's text is used, without numbers, hexadecimal ids and the build hash in the file name. A text with other parts that change, such as names or random ids, opens an issue for each variant; there is no limit on the number of issues in a project. A release can also open a new issue for the same error when other minified functions are in the stack, because the bundler renames them. Source maps avoid both. After you upload one, the error gets a new issue by its source location, and the older issue keeps the events it has.
+- **Exceptions with a thread's stack** (see below) group by their text and that stack, so errors reported from one shared function stay apart.
+- **Messages with a stack trace** group by their text and the function that sent them. A Go panic with a string groups by its text and stack.
+- **Threads:** if the exception has no stack trace of its own, the stack of the crashed thread is used, or else that of the current thread. Other threads are not stored.
+
+These rules for anonymous functions and threads were added after v0.1.37. An issue that existed before keeps receiving its events, whatever its status, also when it was merged. An old issue that mixes several errors therefore stays mixed; use an SDK fingerprint or a grouping rule to split it.
+
 ## Ownership and grouping rules
 
 Project settings have two ordered rule lists. Owners, admins and editors can change them; viewers can read them. Each list holds up to 200 rules, and a value is a glob of at most 200 characters: `*` matches any run of characters (including `/`), `?` matches one character, and a backslash makes the next character literal. Matching is case-sensitive. The first matching rule wins, so order matters.
 
 **Ownership rules** route a new issue to a member. A rule matches the file path or module of an in-app frame, or a tag (`path`, `module`, `tag:<key>`), and names the owner. The rule runs once, when an issue is first created: the issue is assigned and the timeline shows an `assigned` row by "System". It never changes the assignee of an existing issue, so unassigning stays unassigned, and an owner who has since left the project is skipped. Matching sees the original file names of symbolicated frames.
 
-**Grouping rules** decide which events share an issue. A rule matches the error type, the message, a frame path or module, or a tag (`error_type`, `message`, `path`, `module`, `tag:<key>`) and gives a fingerprint of 1 to 64 characters. Matching events are grouped by that fingerprint instead of the computed one (an SDK fingerprint included), so different stacks can land in one issue. Put `{{ default }}` in the fingerprint to keep the default grouping and add to it, for example `{{ default }}-acme` splits the default groups by customer. Rules apply to new events only: issues that already exist are not regrouped.
+**Grouping rules** decide which events share an issue. A rule matches the error type, the message, a frame path or module, or a tag (`error_type`, `message`, `path`, `module`, `tag:<key>`) and gives a fingerprint of 1 to 64 characters. Matching events are grouped by that fingerprint instead of the computed one (an SDK fingerprint included), so different stacks can land in one issue. Path and module rules also match a stack taken from a thread; if an issue from v0.1.37 or earlier already has such an error, its events stay there and the rule has no effect on them. Put `{{ default }}` in the fingerprint to keep the default grouping and add to it, for example `{{ default }}-acme` splits the default groups by customer. Rules apply to new events only: issues that already exist are not regrouped.
 
 Through the private API, `GET` and `PUT /api/private/sites/{site}/app/rules` read and replace both lists as `{"ownership": [{"matcher", "value", "owner_user_id"}], "grouping": [{"matcher", "value", "fingerprint"}]}`. A bad rule is a 400 that names its position, such as `ownership[1]`. Changes reach ingestion with the next site refresh, which the save triggers; no database lookup happens per event.
 

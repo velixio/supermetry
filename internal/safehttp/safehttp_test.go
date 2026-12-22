@@ -16,6 +16,7 @@ func TestGuardedDialRejectsBlockedAddressesBeforeDial(t *testing.T) {
 		{name: "private", addr: "10.0.0.1"},
 		{name: "loopback", addr: "127.0.0.1"},
 		{name: "link local", addr: "169.254.1.1"},
+		{name: "cloud platform", addr: "168.63.129.16"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,6 +39,9 @@ func TestBlockedAddressRejectsIPv6TransitionRanges(t *testing.T) {
 		addr string
 	}{
 		{name: "IPv4 compatible", addr: "::7f00:1"},
+		{name: "IPv4 translated", addr: "::ffff:0:7f00:1"},
+		{name: "benchmarking", addr: "2001:2::1"},
+		{name: "segment routing", addr: "5f00::1"},
 		{name: "6to4", addr: "2002:7f00:1::1"},
 		{name: "Teredo", addr: "2001:0:4136:e378:8000:63bf:3fff:fdd2"},
 		{name: "local use NAT64", addr: "64:ff9b:1::1"},
@@ -106,4 +110,17 @@ type resolverFunc func(context.Context, string, string) ([]netip.Addr, error)
 
 func (f resolverFunc) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
 	return f(ctx, network, host)
+}
+
+func TestBlockedAddressIgnoresZone(t *testing.T) {
+	for _, a := range []string{"64:ff9b::a9fe:a9fe%eth0", "2002:7f00:1::%eth0", "fe80::1%eth0", "fd00::1%eth0", "::1%lo", "::ffff:127.0.0.1"} {
+		if !BlockedAddress(netip.MustParseAddr(a)) {
+			t.Errorf("%s is not blocked", a)
+		}
+	}
+	for _, a := range []string{"2606:4700::1%eth0", "168.63.129.15", "168.63.129.17", "::ffff:8.8.8.8", "2001:4860:4860::8888"} {
+		if BlockedAddress(netip.MustParseAddr(a)) {
+			t.Errorf("%s is blocked", a)
+		}
+	}
 }

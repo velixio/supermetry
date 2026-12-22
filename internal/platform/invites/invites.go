@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,10 +23,17 @@ import (
 
 const invitationLifetime = 7 * 24 * time.Hour
 
+// acceptAttempts is how often per minute one invitation can be accepted with a
+// new password. It is charged before hashing, because an abandoned request
+// leaves the invitation usable.
+const acceptAttempts = 5
+
 var (
 	ErrForbidden = errors.New("forbidden")
 	ErrInvalid   = errors.New("invalid invitation")
 	ErrNotFound  = errors.New("invitation not found")
+	// ErrRateLimited means the invitation was tried too often with a new password.
+	ErrRateLimited = errors.New("too many attempts to accept the invitation")
 )
 
 type Clock interface {
@@ -48,12 +56,14 @@ type Invites struct {
 	mail    mail.Sender
 	baseURL string
 	clock   Clock
+	accepts *platformcrypto.Budget
 }
 
 func New(data *store.Store, accounts *users.Users, sender mail.Sender, baseURL string, options ...Option) *Invites {
 	service := &Invites{
 		store: data, users: accounts, mail: sender,
 		baseURL: strings.TrimRight(baseURL, "/"), clock: realClock{},
+		accepts: platformcrypto.NewBudget(acceptAttempts),
 	}
 	for _, option := range options {
 		option(service)
@@ -162,6 +172,13 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 	}
 	tokenHash := platformcrypto.HashToken(token)
 	now := i.clock.Now()
+	var passwordHash string
+	if userID == 0 {
+		var err error
+		if passwordHash, err = i.hashNewPassword(ctx, tokenHash, name, password, now); err != nil {
+			return 0, err
+		}
+	}
 	var createdEmail, createdName string
 	err := i.store.Tx(ctx, func(tx pgx.Tx) error {
 		// Every invite/member mutation locks the organization first. Looking up its
@@ -203,10 +220,7 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 			}
 		}
 		if userID == 0 {
-			if err := platformcrypto.ValidateNewPassword(password); err != nil {
-				return err
-			}
-			userID, err = i.users.CreateWithDB(ctx, tx, invitation.Email, name, password, now)
+			userID, err = i.users.CreateWithHash(ctx, tx, invitation.Email, name, passwordHash, now)
 			if err != nil {
 				return err
 			}
@@ -243,6 +257,33 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 		mail.SendWelcomeAsync(i.mail, i.baseURL, createdEmail, createdName)
 	}
 	return userID, nil
+}
+
+// hashNewPassword hashes the password of an invited person without an account.
+// It runs before the accepting transaction, which locks the organization, and
+// checks first that the invitation can still be used. That transaction checks
+// everything again.
+func (i *Invites) hashNewPassword(ctx context.Context, tokenHash []byte, name, password string, now time.Time) (string, error) {
+	var id int64
+	err := i.store.Pool.QueryRow(ctx, `
+		select i.id from invitations i join orgs o on o.id=i.org_id and o.deleted_at is null
+		where i.token_hash=$1 and i.accepted_at is null and i.revoked_at is null and i.expires_at>$2`, tokenHash, now).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrInvalid
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := platformcrypto.ValidateNewPassword(password); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(name) == "" {
+		return "", ErrInvalid
+	}
+	if !i.accepts.Take(strconv.FormatInt(id, 10), now) {
+		return "", ErrRateLimited
+	}
+	return platformcrypto.HashPassword(ctx, password)
 }
 
 func (i *Invites) Revoke(ctx context.Context, principal authz.Principal, id int64) error {

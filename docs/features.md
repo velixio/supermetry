@@ -3,7 +3,7 @@
 Supermetry compared with Plausible, Umami and OpenPanel, feature by feature.
 ✓ has it · – lacks it · ? not verified yet.
 **Supermetry**: ✅ done · ⏳ in progress · ❌ not started · ⏸ deferred.
-Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session replay, Heatmaps, Search Console and Database cells were checked against the [Umami 3.5.1 source](https://github.com/umami-software/umami/tree/v3.5.1) on that date; other comparison cells are older. Cells marked `?` have not been checked against the other product yet.
+Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session replay, Heatmaps, Search Console and Database cells were checked against the [Umami 3.5.1 source](https://github.com/umami-software/umami/tree/v3.5.1) on that date. The Plausible and Umami cells for Sentry SDK compatibility were checked against [Plausible 3.2.2](https://github.com/plausible/analytics/tree/v3.2.2) and Umami 3.5.1 on that date too. Other comparison cells are older. Cells marked `?` have not been checked against the other product yet.
 
 ## Analytics
 
@@ -34,7 +34,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Retention (cohort) report | – | ✓ | ✓ | ✅ (cross-day with profiles; same-day for anonymous) |
 | User journeys / path flow | ✓ (paid) | ✓ | ✓ | ✅ |
 | Web Vitals | – | ✓ | ? | ✅ (full script: LCP, CLS, INP, FCP, TTFB) |
-| Session replay | – | ✓ | ✓ | ✅ (off by default: needs `SUPERMETRY_REPLAY_ENABLED=true` on the server and opt-in per project) |
+| Session replay | – | ✓ | ✓ | ✅ (off by default: needs `SUPERMETRY_REPLAY_ENABLED=true` on the server and opt-in per project; search, duration and event filters, saved recordings) |
 | Heatmaps | – | ✓ | – | ✅ (aggregated clicks + scroll map, opt-in) |
 | User profiles and `identify` | – | ✓ | ✓ | ✅ (on for new projects in the default tracking mode, off per project) |
 | Saved cohorts and power users | – | ✓ | ? | ✅ (identified mode with profiles; condition builder, size and sample on demand, cohort as dashboard filter, top profiles by sessions or events) |
@@ -45,9 +45,10 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | "View full report" dialog for breakdown cards | ? | ? | ? | ✅ (search, sort, keyboard operable; export to CSV or JSON with column choice) |
 | Short links and tracking pixels | ? | ✓ | ? | ✅ (`/l/{slug}`, `/px/{id}.gif`, default UTM tags, expiry, click limits, QR code, per-link stats) |
 | Pixel analytics projects and open GitHub counters | ? | ? | ? | ✅ (aggregate-only GIF pixels, branded SVG badges, snippets and a dedicated dashboard; open counters are opt-in) |
+| GitHub star history | ? | ? | ? | ✅ (each organization tracks its own repositories, 5 by default; webhook, hourly and daily charts, event log; managed by owners and admins; opt-in public count at `GET /api/github/stars/{owner}/{name}`) |
 | App health for desktop, mobile and backend apps | ? | ? | ? | ✅ (app projects with a write-only ingest key, crash and error reports grouped into issues, crash-free users and sessions, regressions by release, compatibility matrix, releases page, issue alerts, TypeScript and Python client kits, read-only MCP tools) |
-| App Monitoring: Sentry SDK compatibility | ? | ? | ? | ✅ (point an unmodified Sentry SDK at the project DSN; tested end to end with the JavaScript browser, Node, Python and Go SDKs; DSN keys with allowed origins and revoke; per-SDK setup screen; event detail with exception chain, in-app frames, breadcrumbs, contexts and tags; inbound filters with per-project switches; app user erasure; app data in the site export) |
-| App Monitoring: issues and releases | ? | ? | ? | ✅ (issues with search, bulk actions, merge, comments and activity; user feedback per issue and per project; releases list, detail, compare and health; deploy markers; attachments; suspect commits from release commit data in `internal/appquery/suspects.go`) |
+| App Monitoring: Sentry SDK compatibility | – | – (own script for browser errors) | ? | ✅ (point an unmodified Sentry SDK at the project DSN; tested end to end with the JavaScript browser, Node, Python and Go SDKs; DSN keys with allowed origins and revoke; per-SDK setup screen; event detail with exception chain, in-app frames, breadcrumbs, contexts and tags; inbound filters with per-project switches; app user erasure; app data in the site export) |
+| App Monitoring: issues and releases | ? | ? | ? | ✅ (issues grouped by in-app frames, with anonymous functions told apart by source line; search, bulk actions, merge, comments and activity; user feedback per issue and per project; releases list, detail, compare and health; deploy markers; attachments; suspect commits from release commit data in `internal/appquery/suspects.go`) |
 | App Monitoring: symbolication | ? | ? | ? | ✅ (JavaScript source maps uploaded with unmodified `sentry-cli`, `@sentry/vite-plugin` or the `sentry` CLI; ProGuard mappings; native debug files with minidump stack walking; symbols settings page; see `docs/guide/source-maps.md`) |
 | App Monitoring: performance and traces | ? | ? | ? | ✅ (transaction list and detail, trace page with a span waterfall, span rollups) |
 | App Monitoring: logs and metrics | ? | ? | ? | ✅ (logs and metrics explorers; OTLP ingest in `internal/otlpingest`; per-project quotas) |
@@ -91,7 +92,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Configurable public share links (sections, locked scope, date, theme, opt-in embeds) | ✓ | ✓ | ✓ | ✅ |
 | Notification history, retries and editable message templates | ? | – | ? | ✅ |
 | Email reports | ✓ | – | ? | ✅ |
-| Alerts: traffic spike or drop, goal hit | ✓ (email, traffic spike) | – | ✓ | ✅ |
+| Alerts: traffic spike or drop, goal hit | ✓ (email, traffic spike) | – | ✓ | ✅ (a spike is measured over the whole local day) |
 | Webhooks, Slack, Discord | – | – | ✓ | ✅ |
 | CSV export | ✓ | ✓ | ? | ✅ (every report, streamed) |
 | Full export; import from Plausible, Umami, GA4, Mixpanel, Amplitude | ✓ | partial | ✓ | ✅ (file imports with dry-run preview, per-day de-duplication and undo; identifiers and IPs are never stored) |
@@ -128,57 +129,6 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Fast local, full CI, and API-session end-to-end test lanes | ? | ? | ? | ✅ |
 | License | AGPL-3.0 | MIT | AGPL-3.0 | ✅ (Apache-2.0, `LICENSE`) |
 
-## Priority
-
-Most used features first: what people look at every day, then what they configure, then integrations.
-Hosting, docs, Docker, security and optimisation come later (user, 2026-10-08).
-
-### Build now (most used)
-
-1. ~~Entry and exit pages~~ ✅ (already built)
-2. ~~Region and city breakdowns~~ ✅
-3. ~~Automatic outbound-link, file-download and 404 tracking~~ ✅
-4. ~~Click tracking from HTML attributes~~ ✅
-5. ~~Site exclusion rules: IP ranges, paths~~ ✅
-6. ~~Saved segments~~ ✅
-7. ~~Revenue goals~~ ✅
-8. ~~Stats API: timeseries, breakdowns, realtime~~ ✅
-9. ~~Full CSV export of every report~~ ✅
-10. ~~User journeys / path flow~~ ✅
-11. ~~Retention report~~ ✅ (cross-day for identified profiles; same-day for anonymous visitors)
-12. ~~Alerts: traffic spike or drop, goal hit~~ ✅ (spike window is the whole local day for now)
-13. ~~Annotations on the chart~~ ✅
-14. ~~Importers from Plausible and Umami~~ ✅ (GA4 CSV added with preview and undo)
-15. ~~Webhooks, Slack and Discord~~ ✅
-16. ~~MCP server for AI assistants~~ ✅
-17. ~~Web Vitals~~ ✅
-18. ~~User profiles and `identify`~~ ✅ (per-project setting, D40)
-19. ~~Heatmaps: aggregated click grid and scroll map~~ ✅ (opt-in per site)
-20. ~~Richer realtime (live feed, per-minute chart, all breakdowns) and SVG country flags~~ ✅
-21. ~~Exact five-minute distinct live visitor counts with three-product accuracy observation~~ ✅
-22. ~~Replay triage: search, duration/event filters, saved recordings and responsive list layouts~~ ✅
-23. ~~Notification delivery history, retries, retention and editable channel templates~~ ✅
-24. ~~Revenue report with breakdowns, attribution and customers~~ ✅
-25. ~~Short links and tracking pixels~~ ✅
-26. ~~Cohorts and power users~~ ✅
-27. ~~Importers: GA4, Mixpanel, Amplitude~~ ✅
-28. ~~Google Search Console integration~~ ✅
-29. ~~Custom dashboards (viewer and editor)~~ ✅
-30. ~~Instance admin console and two-factor policy~~ ✅
-31. ~~Install recipes, full report dialog and exports~~ ✅
-32. ~~Interface languages (Spanish and German first translations)~~ ✅
-33. ~~Pixel analytics projects and opt-in open GitHub counters~~ ✅
-34. ~~GitHub star tracking per organization: each organization tracks its own repositories (5 by default, adjustable per organization): webhook, per-user event log, hourly and daily charts, daily reconcile; page at /app/{org}/github-stars, readable by every member and managed by owners and admins; opt-in public star-count endpoint `GET /api/github/stars/{owner}/{name}` returning `{"stars":N}`~~ ✅
-35. ~~Admin storage estimates per site and organization, with logical PostgreSQL bytes plus replay recording/CSS blobs~~ ✅
-36. ~~App health: app projects with ingest keys, `POST /api/public/v1/app-events`, issues with resolve/regress by release, crash-free users and sessions, compatibility and releases pages, four app alert kinds, MIT client kits for TypeScript and Python (`sdk/`)~~ ✅
-37. ~~Stripe revenue integration: webhook purchases, renewals and refunds with cookieless attribution~~ ✅
-
-### Later
-
-- ~~LICENSE file~~ ✅, ~~Docker image, release binaries, systemd unit, installer~~ ✅, ~~backup/restore~~ ✅
-- ~~Server-side events API docs~~ ✅ (`docs/api.md`); landing page and docs (Astro + Starlight)
-- ~~Trust fixes T1–T8~~ ✅; full security review still to do
-- ~~Accuracy check (reference, 0 mismatches)~~ ✅; real-traffic comparison with Plausible (`tools/bench/accuracy/compare_live.py`) and product benchmark (D25) ⏳
-- Optimisation: ~~startup time~~ ✅ (9.8 s → 160 ms), idle RAM (~40 MB on a new server, ~65–75 MB after a burst of traffic; target <50 MB in both; see `tools/bench/idle`), product benchmark (D25)
+### Not available yet
 
 Deferred: AI insights, SSO/OIDC, Camo IP-range verification, and more open-counter hosts.

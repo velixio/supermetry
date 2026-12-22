@@ -27,7 +27,8 @@ const (
 	appErasureJobPeriod = 5 * time.Second
 )
 
-// AppUserHash returns the keyed hash app_events.user_hash carries for userID,
+// AppUserHash returns the keyed hash of userID as given, which is what
+// app_events.user_hash carries for an id in the form of appproduct.UserID,
 // or ok=false when the project never hashed a user (no secret exists), in
 // which case there is nothing to erase.
 func AppUserHash(ctx context.Context, q interface {
@@ -55,6 +56,7 @@ type AppRequest struct {
 	ID               int64
 	SiteID           int32
 	UserHash         []byte
+	LogHashes        [][]byte // further hashes that only logs carry
 	Status           Status
 	BodiesDeleted    int64
 	EventsAnonymized int64
@@ -66,11 +68,11 @@ type AppRequest struct {
 	CompletedAt      *time.Time
 }
 
-const appColumns = `id,site_id,user_hash,status,bodies_deleted,events_anonymized,attempts,last_error,requested_by,created_at,updated_at,completed_at`
+const appColumns = `id,site_id,user_hash,log_hashes,status,bodies_deleted,events_anonymized,attempts,last_error,requested_by,created_at,updated_at,completed_at`
 
 func scanAppRequest(row scanner) (AppRequest, error) {
 	var r AppRequest
-	err := row.Scan(&r.ID, &r.SiteID, &r.UserHash, &r.Status, &r.BodiesDeleted, &r.EventsAnonymized,
+	err := row.Scan(&r.ID, &r.SiteID, &r.UserHash, &r.LogHashes, &r.Status, &r.BodiesDeleted, &r.EventsAnonymized,
 		&r.Attempts, &r.LastError, &r.RequestedBy, &r.CreatedAt, &r.UpdatedAt, &r.CompletedAt)
 	return r, err
 }
@@ -84,7 +86,11 @@ func NewAppStore(pool *pgxpool.Pool) *AppStore { return &AppStore{pool: pool} }
 // the same user. The caller owns the transaction. When the project never
 // hashed a user the request is stored already done with zero counts.
 func (s *AppStore) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, userID, requestedBy string) (AppRequest, error) {
-	hash, ok, err := AppUserHash(ctx, tx, siteID, userID)
+	id := appproduct.UserID(userID)
+	if id == "" {
+		return AppRequest{}, errors.New("empty user id")
+	}
+	hash, ok, err := AppUserHash(ctx, tx, siteID, id)
 	if err != nil {
 		return AppRequest{}, err
 	}
@@ -93,17 +99,29 @@ func (s *AppStore) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, u
 			insert into app_erasure_requests(site_id,status,requested_by,completed_at)
 			values ($1,'done',$2,now()) returning `+appColumns, siteID, requestedBy))
 	}
+	// Logs stored before every intake shortened the id carry the hash of the
+	// whole id.
+	logHashes := [][]byte{}
+	if whole := appproduct.WholeUserID(userID); whole != id {
+		h, _, err := AppUserHash(ctx, tx, siteID, whole)
+		if err != nil {
+			return AppRequest{}, err
+		}
+		logHashes = append(logHashes, h)
+	}
 	return scanAppRequest(tx.QueryRow(ctx, `
-		insert into app_erasure_requests(site_id,user_hash,requested_by)
-		values ($1,$2,$3)
+		insert into app_erasure_requests(site_id,user_hash,requested_by,log_hashes)
+		values ($1,$2,$3,$4)
 		on conflict (site_id,user_hash) where status <> 'done'
 		do update set
+			log_hashes=case when app_erasure_requests.log_hashes @> excluded.log_hashes then app_erasure_requests.log_hashes
+				else app_erasure_requests.log_hashes || excluded.log_hashes end,
 			status=case when app_erasure_requests.status='failed' then 'pending' else app_erasure_requests.status end,
 			attempts=case when app_erasure_requests.status='failed' then 0 else app_erasure_requests.attempts end,
 			last_error=case when app_erasure_requests.status='failed' then null else app_erasure_requests.last_error end,
 			retry_after=case when app_erasure_requests.status='failed' then null else app_erasure_requests.retry_after end,
 			updated_at=case when app_erasure_requests.status='failed' then now() else app_erasure_requests.updated_at end
-		returning `+appColumns, siteID, hash, requestedBy))
+		returning `+appColumns, siteID, hash, requestedBy, logHashes))
 }
 
 // GetForSite returns a request of the site, or ErrNotFound.
@@ -258,14 +276,19 @@ where id = $4 returning (select count(*) from upd)`, r); err != nil {
 	if err := w.pool.QueryRow(ctx, `select to_regclass('logs') is not null`).Scan(&hasLogs); err != nil {
 		return fmt.Errorf("check logs: %w", err)
 	}
-	if hasLogs {
+	for _, hash := range append([][]byte{r.UserHash}, r.LogHashes...) {
+		if !hasLogs {
+			break
+		}
+		byHash := r
+		byHash.UserHash = hash
 		if err := w.drain(ctx, r.ID, `
 with target as (
   select tableoid, ctid from logs where site_id = $1 and user_hash = $2 limit $3
 ), del as (
   delete from logs l using target t where l.tableoid = t.tableoid and l.ctid = t.ctid returning 1
 ) update app_erasure_requests set updated_at = now()
-where id = $4 returning (select count(*) from del)`, r); err != nil {
+where id = $4 returning (select count(*) from del)`, byHash); err != nil {
 			return fmt.Errorf("delete app logs: %w", err)
 		}
 	}
@@ -288,7 +311,7 @@ where id = $4 returning (select count(*) from upd)`, r); err != nil {
 			return fmt.Errorf("clear %s install hash: %w", table, err)
 		}
 	}
-	return w.finish(ctx, r.ID)
+	return w.finish(ctx, r)
 }
 
 // drain repeats a batch statement until a batch comes back short.
@@ -312,13 +335,14 @@ func (w *AppWorker) drain(ctx context.Context, id int64, sql string, r AppReques
 }
 
 // finish marks the request done and writes the audit row (counts only) in one
-// transaction, so the audit is written exactly once.
-func (w *AppWorker) finish(ctx context.Context, id int64) error {
+// transaction, so the audit is written exactly once. A request that got another
+// log hash while it ran is not done: the error sends it back to the queue.
+func (w *AppWorker) finish(ctx context.Context, claimed AppRequest) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		r, err := scanAppRequest(tx.QueryRow(ctx, `
 			update app_erasure_requests
 			set status='done',last_error=null,retry_after=null,updated_at=now(),completed_at=now()
-			where id=$1 and status='running' returning `+appColumns, id))
+			where id=$1 and status='running' and cardinality(log_hashes)=$2 returning `+appColumns, claimed.ID, len(claimed.LogHashes)))
 		if err != nil {
 			return fmt.Errorf("mark app erasure done: %w", err)
 		}
@@ -366,6 +390,7 @@ func AppHashSecret(ctx context.Context, q interface {
 // active-day rows deleted. The caller owns the transaction. The raw install id
 // is only hashed here, never stored.
 func EraseAppInstall(ctx context.Context, tx pgx.Tx, profiles *Store, siteID int32, installID string, secret []byte, requestedBy string) (int64, error) {
+	installID = appproduct.UserID(installID)
 	if installID == "" || len(secret) == 0 {
 		return 0, errors.New("install id and hash secret are required")
 	}

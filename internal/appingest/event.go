@@ -97,8 +97,11 @@ type Event struct {
 	Dist            string
 	Symbolication   string // "", "ok", "missing" or "partial"
 	GroupingVersion int16  // 0 means 1
-	OwnerUserID     int64  // the user ownership rules route a new issue to; 0 for none
-	Title           string // issue title when the normaliser derived one; else built from kind, type and frames
+	// GroupingAlias is the version 2 key of an event with a newer one, or "". In
+	// memory only; the writer keeps the event on the oldest issue that has either.
+	GroupingAlias string
+	OwnerUserID   int64  // the user ownership rules route a new issue to; 0 for none
+	Title         string // issue title when the normaliser derived one; else built from kind, type and frames
 }
 
 var errInvalid = errors.New("invalid app event")

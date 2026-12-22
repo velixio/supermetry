@@ -44,7 +44,7 @@ func newPagingEnv(t *testing.T) pagingEnv {
 	if e.svcUser, err = store.AdminServiceUserID(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	rootHash, err := platformcrypto.HashPassword(pagingAdminPassword)
+	rootHash, err := platformcrypto.HashPassword(t.Context(), pagingAdminPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

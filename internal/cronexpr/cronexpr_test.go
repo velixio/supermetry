@@ -33,6 +33,8 @@ func TestNext(t *testing.T) {
 		{"dom and dow are OR", "0 0 1 * mon", "2026-11-02T00:00:00Z", "2026-11-09T00:00:00Z", nil},
 		{"sunday as 7", "0 0 * * 7", "2026-11-20T00:00:00Z", "2026-11-22T00:00:00Z", nil},
 		{"step from value", "5/20 * * * *", "2026-11-20T10:30:00Z", "2026-11-20T10:45:00Z", nil},
+		{"clocks go back, before the change", "30 2 * * *", "2026-10-24T00:30:00Z", "2026-10-25T00:30:00Z", berlin},
+		{"clocks go back, once a day", "30 2 * * *", "2026-10-25T00:30:00Z", "2026-10-26T01:30:00Z", berlin},
 		{"leap day", "0 0 29 2 *", "2026-11-20T00:00:00Z", "2028-02-29T00:00:00Z", nil},
 	}
 	for _, c := range cases {
@@ -46,6 +48,61 @@ func TestNext(t *testing.T) {
 				t.Fatalf("Next = %s, want %s", got.Format(time.RFC3339), want.Format(time.RFC3339))
 			}
 		})
+	}
+}
+
+// Next agrees with a walk over every minute around the clock changes of zones
+// with unusual offsets or changes at midnight.
+func TestNextInTimeZones(t *testing.T) {
+	exprs := []string{"0 0 * * *", "30 0 * * *", "0 9 * * *", "30 2 * * *", "50 3 * * *", "15 1-3 * * *", "45 23 * * 1-5", "0 0 1 * *", "*/20 * * * *", "0 12 * 3,9 0"}
+	for _, zone := range []string{
+		"Europe/Berlin", "Asia/Kolkata", "Asia/Kathmandu", "Australia/Adelaide", "Australia/Lord_Howe", "America/St_Johns", "Pacific/Chatham",
+		"America/Santiago", "America/Havana", "America/Asuncion", "Atlantic/Azores", "Africa/Cairo", "Asia/Beirut",
+	} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skip("tzdata unavailable")
+		}
+		// Three days around every clock change of 2023, or in January without one.
+		var windows []time.Time
+		for at := time.Date(2023, 1, 1, 0, 0, 0, 0, loc); at.Year() == 2023; {
+			_, end := at.ZoneBounds()
+			if end.IsZero() || end.Year() != 2023 {
+				break
+			}
+			windows = append(windows, end.Add(-36*time.Hour))
+			at = end
+		}
+		windows = append(windows, time.Date(2023, 1, 30, 7, 13, 0, 0, time.UTC))
+		for _, expr := range exprs {
+			s, err := Parse(expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, start := range windows {
+				seen := map[string]bool{}
+				var want []time.Time
+				for at := start.Truncate(time.Minute).Add(-3 * time.Hour); at.Before(start.Add(72 * time.Hour)); at = at.Add(time.Minute) {
+					local := at.In(loc)
+					wall := local.Format("2006-01-02 15:04")
+					first := !seen[wall]
+					seen[wall] = true
+					if at.After(start) && has(s.minute, local.Minute()) && has(s.hour, local.Hour()) && has(s.month, int(local.Month())) && s.dayMatches(local) &&
+						(first || strings.Fields(expr)[1] == "*") {
+						want = append(want, at)
+					}
+				}
+				at := start
+				for _, w := range want {
+					if at = s.Next(at, loc); !at.Equal(w) {
+						t.Fatalf("%s %q: %s, want %s", zone, expr, at.In(loc), w.In(loc))
+					}
+				}
+				if at = s.Next(at, loc); at.Before(start.Add(72 * time.Hour)) {
+					t.Fatalf("%s %q: unexpected %s", zone, expr, at.In(loc))
+				}
+			}
+		}
 	}
 }
 

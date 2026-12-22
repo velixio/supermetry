@@ -1,11 +1,9 @@
 package otlpingest
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -203,12 +201,8 @@ func optFloat(f *flexFloat) *float64 {
 // as strings and enums sent as names or numbers. Attributes whose values are
 // arrays or maps are ignored.
 func DecodeMetricsJSON(body []byte) (*MetricsRequest, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
 	var in jsonMetricsRequest
-	if err := dec.Decode(&in); err != nil {
-		return nil, fmt.Errorf("%w: json", ErrMalformed)
-	}
-	if dec.More() {
+	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, fmt.Errorf("%w: json", ErrMalformed)
 	}
 	out := &MetricsRequest{}
@@ -296,34 +290,17 @@ func (h *Handler) respondMetrics(w http.ResponseWriter, ct string, rejected int,
 }
 
 // serveMetrics handles an authenticated, content-type-checked metrics export.
-func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site sites.Site, ct string, now time.Time) {
+func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site sites.Site, key sites.DSNKey, ct string, now time.Time) {
 	m := h.metrics
-	if !h.acquire(r) {
-		w.Header().Set("Retry-After", "5")
-		fail(w, http.StatusServiceUnavailable, "too many requests in flight")
+	body, done, ok := h.receive(w, r, routeMetrics, ct, key.PublicKey, func(what string) {
+		if m.stats != nil {
+			m.stats.Add("metric_"+what, 1)
+		}
+	})
+	if !ok {
 		return
 	}
-	released := false
-	release := func() {
-		if !released {
-			released = true
-			<-h.inflight
-		}
-	}
-	defer release()
-
-	body, err := readBody(r.Body, r.Header.Get("Content-Encoding"), MaxCompressedBytes, MaxDecompressedBytes)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrTooLarge):
-			fail(w, http.StatusRequestEntityTooLarge, "request too large")
-		case errors.Is(err, ErrEncoding):
-			fail(w, http.StatusUnsupportedMediaType, "unsupported content encoding")
-		default:
-			fail(w, http.StatusBadRequest, "malformed request body")
-		}
-		return
-	}
+	defer done()
 	// A leading "metrics" tag keeps the digest apart from a traces body.
 	hs := sha256.New()
 	var id [4]byte
@@ -339,6 +316,7 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 		return
 	}
 	var req *MetricsRequest
+	var err error
 	if ct == ctProto {
 		req, err = DecodeMetricsProto(body)
 	} else {
@@ -348,7 +326,6 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 		m.quota.AddBytes(site.ID, obsquota.ClassMetrics, len(body))
 	}
 	body = nil
-	release()
 	if err != nil {
 		h.dedup.release(digest)
 		fail(w, http.StatusBadRequest, "malformed request")
@@ -361,6 +338,7 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 	}
 	points, rejected := obsmetrics.Normalise(req.ResourceMetrics, site.ID, now, m.stats)
 	req = nil
+	done()
 
 	msg := ""
 	taken, quotaRejected := 0, 0

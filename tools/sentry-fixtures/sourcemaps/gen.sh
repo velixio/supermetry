@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates internal/sourcemap/testdata/vite/. Builds in /tmp so no machine
 # path reaches the source map; nothing is uploaded. Run under the heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock tools/sentry-fixtures/sourcemaps/gen.sh
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" tools/sentry-fixtures/sourcemaps/gen.sh
 # The debug id is random per build, so regenerating changes every fixture file
 # (and the README line numbers must still hold).
 set -euo pipefail

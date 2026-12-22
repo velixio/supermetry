@@ -7,10 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"supermetry/internal/appattach"
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
 	"supermetry/internal/appsessions"
@@ -76,7 +79,10 @@ type Handler struct {
 	stats     *Stats
 	ips       *ipLimiter
 	inflight  chan struct{}
-	localhost bool // drop events raised on localhost (off by default)
+	keyless   chan struct{} // slots for envelopes that carry their key inside
+	bodyMem   *bodyBudget
+	peek      sync.Mutex // one envelope header is decoded ahead of authentication at a time
+	localhost bool       // drop events raised on localhost (off by default)
 	spans     SpanSink
 	budget    *spans.Budget
 	names     *spans.NameCaps
@@ -129,7 +135,8 @@ func NewHandler(reg sites.DSNRegistry, intake *appingest.Intake, bodies BodyQueu
 	}
 	return &Handler{sites: reg, intake: intake, bodies: bodies, geo: geo, trusted: trusted, now: now,
 		spike: newSpikeGuard(DefaultSpikePerMinute), stats: &Stats{}, normalise: Normalise,
-		ips: newIPLimiter(DefaultIPPerMinute), inflight: make(chan struct{}, DefaultMaxInflight)}
+		ips: newIPLimiter(DefaultIPPerMinute), inflight: make(chan struct{}, DefaultMaxInflight),
+		keyless: make(chan struct{}, DefaultMaxInflight), bodyMem: newBodyBudget(DefaultBodyBudget)}
 }
 
 // WithSpans turns performance ingest on: transaction items and span v2
@@ -212,10 +219,24 @@ func (h *Handler) WithSpikeLimit(perMinute int) *Handler {
 // negative value disables the limit.
 func (h *Handler) WithIPLimit(perMinute int) *Handler { h.ips = newIPLimiter(perMinute); return h }
 
+// maxKeylessInflight caps the envelopes in flight that carry no key in a header
+// or the query, whatever WithMaxInflight says. They have slots of their own, so
+// they take none from senders that are known from the start.
+//
+// Until the key is found each holds one firstBuffer, and one of them at a time
+// holds a decoder of up to 20 MiB: 28 MiB with the default 32 slots and 36 MiB
+// with 64, which leaves 60 MiB of DefaultBodyBudget to known senders. Once the
+// key is found the sender is known too: its body, up to
+// MaxUnauthenticatedBytes compressed and MaxEnvelopeBytes decoded, is limited
+// by the shared budget like any other.
+const maxKeylessInflight = 64
+
 // WithMaxInflight caps the requests whose bodies are being read and parsed at
-// once; at least 1.
+// once; at least 1. As many envelopes that carry their key inside are allowed
+// on top, up to maxKeylessInflight.
 func (h *Handler) WithMaxInflight(n int) *Handler {
 	h.inflight = make(chan struct{}, max(n, 1))
+	h.keyless = make(chan struct{}, min(max(n, 1), maxKeylessInflight))
 	return h
 }
 
@@ -313,8 +334,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Per-client limit and the global cap on concurrent body reads come first,
-	// so a flood costs neither memory nor a decompression.
+	// The per-client limit, the key and the caps on concurrent body reads come
+	// first, so a flood costs neither memory nor a decompression.
 	if !h.ips.allow(h.clientKey(r), now) {
 		h.stats.Add("ip_rate_limited", 1)
 		h.intake.DropRequest(h.sites, rt.siteID, now, dropstats.AppRateLimitedIP)
@@ -323,8 +344,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
+	// Authenticate early when a header or query parameter carries a key (or a
+	// bad version), so unauthenticated senders cost no body read. Only an
+	// envelope can carry its key in the body instead.
+	p := collectAuth(r, EnvelopeHeader{})
+	mayFollow := len(p.keys) == 0 && rt.kind == "envelope"
+	if _, _, err := authenticate(p, rt.siteID, h.sites, now); err != nil && !(mayFollow && errors.Is(err, ErrAuthMissing)) {
+		h.authFailure(w, rt.siteID, now, err)
+		return
+	}
+
+	slots := h.inflight
+	if mayFollow {
+		slots = h.keyless
+	}
 	select {
-	case h.inflight <- struct{}{}:
+	case slots <- struct{}{}:
 	default:
 		h.stats.Add("inflight_full", 1)
 		hdr.Set("Retry-After", "5")
@@ -335,29 +370,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	release := func() {
 		if !released {
 			released = true
-			<-h.inflight
+			<-slots
 		}
 	}
 	defer release()
 
-	// Authenticate early when a header or query parameter carries a key (or a
-	// bad version), so unauthenticated senders cost no body read. A request
-	// whose only carrier is the envelope header's dsn is checked after parsing.
-	p := collectAuth(r, EnvelopeHeader{})
-	if len(p.keys) > 0 || p.version != "" {
-		if _, _, err := authenticate(p, rt.siteID, h.sites, now); err != nil && (len(p.keys) > 0 || errors.Is(err, ErrVersion)) {
+	// The items alias the decoded body, so its share of the budget is held
+	// until the request is done.
+	lease := h.bodyMem.lease()
+	defer lease.close()
+	var body []byte
+	var err error
+	if len(p.keys) > 0 {
+		body, err = decodeBodyCaps(r, MaxEnvelopeBytes, MaxEnvelopeBytes, lease)
+	} else {
+		var header EnvelopeHeader
+		var prefix []byte
+		var whole bool
+		if header, prefix, whole, err = h.readHeader(r, lease); err != nil {
+			h.bodyFailure(w, err)
+			return
+		}
+		if _, _, err := Authenticate(r, header, rt.siteID, h.sites, now); err != nil {
 			h.authFailure(w, rt.siteID, now, err)
 			return
 		}
+		body, err = readRest(r, prefix, whole, lease)
 	}
-
-	// A request whose only key travels in the envelope header is unauthenticated
-	// until the header is parsed, so it gets a small compressed-size cap.
-	maxCompressed := int64(MaxEnvelopeBytes)
-	if len(p.keys) == 0 {
-		maxCompressed = MaxUnauthenticatedBytes
-	}
-	body, err := decodeBodyCaps(r, maxCompressed, MaxEnvelopeBytes)
 	if err != nil {
 		h.bodyFailure(w, err)
 		return
@@ -380,7 +419,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		env = Envelope{Items: []Item{{Type: "csp", Payload: body}}}
 	}
 
-	release() // the body is parsed; the rest of the work holds no big buffers
+	release() // the body is read and parsed; the lease still covers its memory
 	// Re-check with the envelope header's dsn: a second, different key is an error.
 	site, key, err := Authenticate(r, env.Header, rt.siteID, h.sites, now)
 	if err != nil {
@@ -390,6 +429,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.applyOrigin(w, r, key); err != nil {
 		h.intake.Drop(site, now, dropstats.AppOriginRefused)
 		h.fail(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	if err := h.detachParts(env.Items, lease); err != nil {
+		h.bodyFailure(w, err)
 		return
 	}
 
@@ -455,6 +498,70 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, `{}`)
 		}
 	}
+}
+
+// readHeader reads the first part of a body and decodes the envelope header
+// from it, before the sender is known. whole reports that prefix is already
+// the complete (still encoded) body.
+func (h *Handler) readHeader(r *http.Request, lease *bodyLease) (header EnvelopeHeader, prefix []byte, whole bool, err error) {
+	if err := lease.reserve(firstBuffer); err != nil {
+		return EnvelopeHeader{}, nil, false, err
+	}
+	prefix = make([]byte, firstBuffer)
+	n, err := io.ReadFull(r.Body, prefix)
+	prefix = prefix[:n]
+	switch err {
+	case nil:
+	case io.EOF, io.ErrUnexpectedEOF:
+		whole = true
+	default:
+		return EnvelopeHeader{}, nil, false, err
+	}
+	// Decoding works on bytes in memory, so the lock is held briefly and never
+	// while waiting for a client.
+	h.peek.Lock()
+	defer h.peek.Unlock()
+	header, err = decodeHeader(prefix, whole, contentEncoding(r), lease)
+	return header, prefix, whole, err
+}
+
+// readRest reads what follows prefix and decodes the whole body.
+func readRest(r *http.Request, prefix []byte, whole bool, lease *bodyLease) ([]byte, error) {
+	if !whole {
+		var err error
+		if prefix, err = readBody(r.Body, prefix, MaxUnauthenticatedBytes, lease); err != nil {
+			return nil, err
+		}
+	}
+	return decodeBytes(prefix, contentEncoding(r), MaxEnvelopeBytes, lease)
+}
+
+// detachParts covers the parts of an event's envelope that can wait in a queue
+// after the request ends and so must not keep the whole body alive. It copies
+// the minidump that process hands to symbolication, and reserves room for the
+// copies prepareAttachments makes.
+func (h *Handler) detachParts(items []Item, lease *bodyLease) error {
+	if !slices.ContainsFunc(items, func(it Item) bool { return it.Type == "event" }) {
+		return nil
+	}
+	files, dump := 0, h.symb == nil
+	for i := range items {
+		it := &items[i]
+		switch {
+		case it.Type != "attachment":
+		case it.AttachmentType != "event.minidump":
+			if len(it.Payload) <= appattach.MaxFile {
+				files += len(it.Payload)
+			}
+		case !dump && len(it.Payload) <= MaxMinidump:
+			dump = true
+			if err := lease.reserve(int64(len(it.Payload))); err != nil {
+				return err
+			}
+			it.Payload = append(make([]byte, 0, len(it.Payload)), it.Payload...)
+		}
+	}
+	return lease.reserve(int64(min(files, appattach.MaxEvent)))
 }
 
 type outcome struct {
@@ -680,6 +787,7 @@ func applyRow(ev *appingest.Event, r appingest.RowExtras) {
 	ev.Title, ev.MessageHash, ev.UserHash = r.Title, r.MessageHash, r.UserHash
 	ev.Culprit, ev.Transaction, ev.Dist = r.Culprit, r.Transaction, r.Dist
 	ev.SDKName, ev.SDKVersion, ev.GroupingVersion = r.SDKName, r.SDKVersion, r.GroupingVersion
+	ev.GroupingAlias = r.GroupingAlias
 }
 
 // safeCategory keeps a hostile item type from minting unbounded categories.
@@ -749,6 +857,12 @@ func (h *Handler) authFailure(w http.ResponseWriter, siteID int32, now time.Time
 }
 
 func (h *Handler) bodyFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBodyBudget) {
+		h.stats.Add("body_budget_full", 1)
+		w.Header().Set("Retry-After", "5")
+		h.fail(w, http.StatusServiceUnavailable, "too many request bytes in flight")
+		return
+	}
 	if errors.Is(err, ErrTooLarge) {
 		h.fail(w, http.StatusRequestEntityTooLarge, "envelope too large")
 		return

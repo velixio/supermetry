@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Envelope endpoint load test on a scratch database. Run under the heavy lock:
-#   ENVELOPE_BENCH_MINUTES=3 flock /tmp/claude-1000/supermetry-heavy.lock make envelope-bench
+#   ENVELOPE_BENCH_MINUTES=3 flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make envelope-bench
 # ENVELOPE_BENCH_RATE=N paces the load to N accepted events (OTLP: spans) a second.
 # ENVELOPE_BENCH_SITES (default 300) app sites with one DSN key each carry the
 # load, because the per-key budget is 600 events a minute.

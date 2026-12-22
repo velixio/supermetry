@@ -120,7 +120,7 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 | Start body capped at 4 KiB; chunk at 256 KiB, which must be gzip | `internal/replay/handler.go:27-29,392-406` |
 | Origin header must match `allowed_hosts` **if present**; the body URL must match too | `internal/replay/handler.go:190,462-469` |
 | Separate limiter: 250/s, burst 500, per site + IP, shared with CSS | `cmd/supermetry/serve.go:336`, `internal/replay/handler.go:387-390` |
-| 64 concurrent uploads; per-site byte budget of 64 MiB/min | `internal/replay/handler.go:31-35` |
+| 128 concurrent uploads, of which one address can hold 64 for one site and 96 for all sites; per-site byte budget of 64 MiB/min | `internal/replay/handler.go`, `internal/intakeshare/shares.go` |
 | Disk guard: refuse writes below 2 GiB free | `internal/replay/diskguard.go:5` |
 | CSS: SHA-256 must match the path; 1 MiB compressed, 4 MiB decompressed; per-site cap of 10k blobs or 512 MiB | `internal/replay/css_handler.go:21-26,130-210` |
 | The server never fetches CSS URLs (no SSRF here) | `internal/replay/css_handler.go` (upload only) |
@@ -334,8 +334,8 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 `safehttp` (`internal/safehttp/safehttp.go:20-77`) resolves the host, rejects the destination if **any** answer is in a blocked range, then dials the vetted IP (no DNS-rebinding gap). The blocked ranges are:
 
 - private, loopback, link-local (including 169.254.169.254), multicast and unspecified addresses
-- 0/8, CGNAT 100.64/10, 192.0.0/24, 198.18/15, 240/4
-- NAT64, Teredo, 6to4 and site-local IPv6
+- 0/8, CGNAT 100.64/10, 192.0.0/24, 198.18/15, 240/4, and 168.63.129.16 (Azure platform address)
+- IPv4-compatible and IPv4-translated IPv6, NAT64, Teredo, 6to4, benchmarking (2001:2::/48), segment routing (5f00::/16) and site-local IPv6
 
 `SUPERMETRY_ALLOW_PRIVATE_WEBHOOKS=true` turns the block off for webhooks.
 

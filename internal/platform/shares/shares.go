@@ -25,6 +25,10 @@ import (
 const (
 	shareSessionLifetime = 12 * time.Hour
 	attemptBucketCap     = 4096
+
+	// protectedSharesPerMinute limits how many password-protected links one
+	// user can create; each costs a password hash.
+	protectedSharesPerMinute = 10
 )
 
 var (
@@ -32,7 +36,7 @@ var (
 	ErrNotFound         = errors.New("shared link not found")
 	ErrPasswordRequired = errors.New("share password required")
 	ErrInvalid          = errors.New("invalid shared link or password")
-	ErrRateLimited      = errors.New("too many share password attempts")
+	ErrRateLimited      = errors.New("too many share password requests")
 )
 
 type clientKeyContextKey struct{}
@@ -72,12 +76,13 @@ type Shares struct {
 	now       func() time.Time
 	limiter   attemptLimiter
 	viewLimit attemptLimiter
+	protected *platformcrypto.Budget
 	secretMu  sync.RWMutex
 	cookieKey []byte
 }
 
 func New(data *store.Store, secrets ...[]byte) *Shares {
-	service := &Shares{store: data, now: time.Now}
+	service := &Shares{store: data, now: time.Now, protected: platformcrypto.NewBudget(protectedSharesPerMinute)}
 	service.limiter = newAttemptLimiter()
 	service.viewLimit = newAttemptLimiter()
 	if len(secrets) > 0 {
@@ -137,7 +142,10 @@ func (s *Shares) CreateConfigured(ctx context.Context, principal authz.Principal
 		if err := platformcrypto.ValidateNewPassword(password); err != nil {
 			return "", ShareInfo{}, err
 		}
-		hash, hashErr := platformcrypto.HashPassword(password)
+		if !s.protected.Take(strconv.FormatInt(principal.UserID, 10), s.now()) {
+			return "", ShareInfo{}, ErrRateLimited
+		}
+		hash, hashErr := platformcrypto.HashPassword(ctx, password)
 		if hashErr != nil {
 			return "", ShareInfo{}, hashErr
 		}
@@ -213,7 +221,10 @@ func (s *Shares) Open(ctx context.Context, slug, password string) (cookieValue s
 	if password == "" {
 		return "", ErrPasswordRequired
 	}
-	valid, err := platformcrypto.VerifyPassword(*link.PasswordHash, password)
+	valid, err := platformcrypto.VerifyPassword(ctx, *link.PasswordHash, password)
+	if errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		return "", err
+	}
 	if err != nil || !valid {
 		return "", ErrInvalid
 	}

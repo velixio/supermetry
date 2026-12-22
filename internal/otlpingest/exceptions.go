@@ -14,7 +14,10 @@ import (
 	"supermetry/internal/spans"
 )
 
-const maxStackLines = 50
+const (
+	maxStackLines = 50
+	maxStackBytes = 64 << 10
+)
 
 // exceptionEvents turns the "exception" events of a span into app events so
 // they group into issues like Sentry errors. At most limit are returned. The
@@ -31,7 +34,8 @@ func exceptionEvents(sp *tracepb.Span, res resourceInfo, s spans.Span, limit int
 		}
 		a := indexAttrs(ev.Attributes)
 		typ := clip(a.str("exception.type"), 64)
-		msg := sentryingest.ScrubText(clip(a.str("exception.message"), 1000))
+		raw := clip(a.str("exception.message"), 1000)
+		msg := sentryingest.ScrubText(raw)
 		if typ == "" && msg == "" {
 			continue
 		}
@@ -56,7 +60,7 @@ func exceptionEvents(sp *tracepb.Span, res resourceInfo, s spans.Span, limit int
 			Environment: s.Environment,
 			Platform:    res.eventPlatform(),
 			ErrorType:   typ,
-			Frames:      appingest.ScrubFrames(firstLines(a.str("exception.stacktrace"), maxStackLines)),
+			Frames:      sentryingest.ScrubStackText(firstLines(a.str("exception.stacktrace"), maxStackLines)),
 			Transaction: s.Name,
 			TraceID:     append([]byte(nil), s.TraceID[:]...),
 			SpanID:      append([]byte(nil), s.SpanID[:]...),
@@ -69,7 +73,7 @@ func exceptionEvents(sp *tracepb.Span, res resourceInfo, s spans.Span, limit int
 				e.TS = t
 			}
 		}
-		body := appingest.Body{Exceptions: []appingest.Exception{{Type: typ, Value: msg}}, Message: msg}
+		body := appingest.Body{Exceptions: []appingest.Exception{{Type: typ, Value: msg, GroupValue: sentryingest.GroupingText(raw)}}, Message: msg}
 		e.Fingerprint, e.GroupingVersion = appingest.GroupingKey(e, body, nil)
 		sum := sha256.Sum256([]byte(title))
 		e.MessageHash = sum[:]
@@ -90,9 +94,15 @@ func eventID(s spans.Span, index int) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
+// firstLines returns the first n lines, of a long text only those that end
+// within 64 KiB.
 func firstLines(s string, n int) string {
 	if n <= 0 || s == "" {
 		return ""
+	}
+	if len(s) > maxStackBytes {
+		s = s[:maxStackBytes]
+		s = s[:max(strings.LastIndexByte(s, '\n'), 0)]
 	}
 	idx := 0
 	for i := 0; i < n; i++ {

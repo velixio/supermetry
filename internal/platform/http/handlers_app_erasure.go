@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"supermetry/internal/appproduct"
 	"supermetry/internal/profileerasure"
 
 	"github.com/jackc/pgx/v5"
@@ -35,12 +36,12 @@ func (h *handler) eraseAppUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.UserID) == "" || len(in.UserID) > maxAppUserIDBytes {
+	if strings.TrimSpace(appproduct.WholeUserID(in.UserID)) == "" || len(in.UserID) > maxAppUserIDBytes {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "user_id is required and at most 512 bytes")
 		return
 	}
-	if len(in.InstallID) > maxAppUserIDBytes {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "install_id is at most 512 bytes")
+	if len(in.InstallID) > maxAppUserIDBytes || (in.InstallID != "" && appproduct.UserID(in.InstallID) == "") {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "install_id must not be blank and is at most 512 bytes")
 		return
 	}
 	if in.InstallID != "" && h.deps.ProfileErasures == nil {

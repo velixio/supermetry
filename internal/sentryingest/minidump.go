@@ -46,6 +46,12 @@ type minidumpForm struct {
 // and a few allowlisted fields are read; every other part is skipped unread.
 // A dump over MaxMinidump is ErrTooLarge.
 func parseMinidumpForm(body []byte, boundary string) (minidumpForm, error) {
+	return readMinidumpForm(body, boundary, nil)
+}
+
+// readMinidumpForm is parseMinidumpForm with the lease covering the dump and
+// the event.
+func readMinidumpForm(body []byte, boundary string, lease *bodyLease) (minidumpForm, error) {
 	f := minidumpForm{fields: map[string]string{}}
 	mr := multipart.NewReader(bytes.NewReader(body), boundary)
 	fieldBytes := 0
@@ -63,21 +69,29 @@ func parseMinidumpForm(body []byte, boundary string) (minidumpForm, error) {
 			if f.file != nil {
 				continue
 			}
-			data, err := io.ReadAll(io.LimitReader(part, MaxMinidump+1))
+			data, err := readGrowing(part, nil, MaxMinidump, lease)
+			if errors.Is(err, ErrTooLarge) || errors.Is(err, errBodyBudget) {
+				return f, err
+			}
 			if err != nil {
 				return f, errMinidumpForm
-			}
-			if len(data) > MaxMinidump {
-				return f, ErrTooLarge
 			}
 			f.file = data
 		case name == "sentry":
-			data, err := io.ReadAll(io.LimitReader(part, MaxEventBytes+1))
-			if err != nil {
+			if f.sentry != nil { // the first usable one counts, as in Relay
+				continue
+			}
+			data, err := readGrowing(part, nil, MaxEventBytes, lease)
+			if errors.Is(err, errBodyBudget) {
+				return f, err
+			}
+			if err != nil && !errors.Is(err, ErrTooLarge) {
 				return f, errMinidumpForm
 			}
-			if len(data) <= MaxEventBytes {
+			if err == nil && json.Valid(data) {
 				f.sentry = data
+			} else {
+				lease.release(int64(cap(data)))
 			}
 		case minidumpFieldAllowed(name):
 			data, err := io.ReadAll(io.LimitReader(part, maxMinidumpFieldLen))
@@ -195,6 +209,12 @@ func (h *Handler) minidumpFail(w http.ResponseWriter, status int, detail string)
 	_, _ = io.WriteString(w, detail+"\n")
 }
 
+func (h *Handler) minidumpBusy(w http.ResponseWriter) {
+	h.stats.Add("body_budget_full", 1)
+	w.Header().Set("Retry-After", "5")
+	h.minidumpFail(w, http.StatusServiceUnavailable, "too many request bytes in flight")
+}
+
 // serveMinidump handles POST /api/{id}/minidump/: a Crashpad-style multipart
 // upload. It authenticates by DSN key before reading the body, caps the body
 // before and after decompression, and sends the dump through the same
@@ -244,15 +264,21 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 		h.minidumpFail(w, http.StatusServiceUnavailable, "too many requests in flight")
 		return
 	}
+	lease := h.bodyMem.lease()
+	defer lease.close()
 	form, err := func() (minidumpForm, error) {
 		defer func() { <-minidumpSlots }()
-		body, err := decodeBodyCaps(r, maxMinidumpBody, maxMinidumpBody)
+		body, err := decodeBodyCaps(r, maxMinidumpBody, maxMinidumpBody, lease)
 		if err != nil {
 			return minidumpForm{}, err
 		}
-		return parseMinidumpForm(body, params["boundary"])
+		defer lease.release(int64(cap(body)))
+		return readMinidumpForm(body, params["boundary"], lease)
 	}()
 	switch {
+	case errors.Is(err, errBodyBudget):
+		h.minidumpBusy(w)
+		return
 	case errors.Is(err, ErrTooLarge):
 		h.stats.Add("minidump_too_large", 1)
 		h.minidumpFail(w, http.StatusRequestEntityTooLarge, "minidump too large")
@@ -297,6 +323,10 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 		},
 	}
 	form = minidumpForm{}
+	if err := h.detachParts(env.Items, lease); err != nil {
+		h.minidumpBusy(w)
+		return
+	}
 	out := h.process(site, key, env, nil, req, now)
 	switch {
 	case out.accepted == 0 && out.queueFull > 0:

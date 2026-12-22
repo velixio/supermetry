@@ -59,7 +59,7 @@ func (a *Auth) CompleteSetup(ctx context.Context, token, email, name, password, 
 	if preliminaryCompleted || !equalTokenHash(preliminaryHash, token) {
 		return 0, 0, ErrInvalid
 	}
-	passwordHash, err := platformcrypto.HashPassword(password)
+	passwordHash, err := platformcrypto.HashPassword(ctx, password)
 	if err != nil {
 		return 0, 0, err
 	}

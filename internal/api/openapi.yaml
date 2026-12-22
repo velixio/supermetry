@@ -134,6 +134,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/admin/system:
     get:
       operationId: adminSystem
@@ -184,6 +185,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: The user must reset their password first., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/admin/organizations:
     get:
       operationId: adminListOrganizations
@@ -999,7 +1001,14 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: An update is already active, this deployment is not managed by the updater, or the instance is managed by its operator (SUPERMETRY_MANAGED=true)., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503':
+          description: The server is too busy to check the password (with Retry-After), or the updater could not take the request.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/private/setup/status:
     get:
       operationId: getSetupStatus
@@ -1068,6 +1077,7 @@ paths:
         '204': { description: Account anonymised and authentication cookies cleared. }
         '409': { description: Transfer ownership or delete the organization first. }
         '429': { description: Too many password checks. }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/me/demo-prompt/dismiss:
     post:
       operationId: dismissDemoPrompt
@@ -1225,6 +1235,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/orgs/{org}/sites/deleted:
     get:
       operationId: listDeletedSites
@@ -1336,6 +1348,7 @@ paths:
         '202': { description: Accepted. A confirmation is sent to the new address unless it is already registered; the response is the same either way. }
         '409': { description: SMTP is not configured. }
         '429': { description: Too many password checks. }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/auth/email-change/confirm:
     get:
       operationId: confirmCurrentUserEmailChangeLink
@@ -1381,6 +1394,7 @@ paths:
         '204': { description: Password changed and other sessions revoked. }
         '429': { description: Too many password checks. }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/sites/{site_id}/shares:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1407,6 +1421,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/sites/{site_id}/shares/{share_id}:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1448,6 +1464,7 @@ paths:
         '204': { description: Link opened; protected links set an unlock cookie. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Busy' }
   /api/private/share/{slug}/stats/summary:
     parameters:
       - { name: slug, in: path, required: true, schema: { type: string, minLength: 1 } }
@@ -3229,7 +3246,7 @@ paths:
       summary: Erase what an app project stores about one end user
       description: |
         Queues the erasure of the user's stored event bodies and of the user hash on their event rows, which stay
-        as anonymous counts. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
+        as anonymous counts, and of the user's log records. Of an id longer than 128 bytes the first 128 count. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
         it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
         request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
         running returns the same request; after it is done a repeat is a new request that reports zeros.
@@ -5641,6 +5658,15 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/HealthResponse'
+    Busy:
+      description: The server is busy and did not check the password or change anything. Retry after the indicated delay.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     ServiceUnavailable:
       description: The service is not ready.
       content:

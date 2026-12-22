@@ -367,7 +367,7 @@ func TestLatestReleaseFilterIsResolvedBeforeTheQuery(t *testing.T) {
 
 func TestActionWebhookPayloadPrivacy(t *testing.T) {
 	n := Notification{
-		Value: 9, Threshold: 8,
+		Kind: AlertRule, Value: 9, Threshold: 8,
 		Rule: &RuleNotification{ID: 3, Name: "Frequent", TriggerType: TriggerEvent, Status: ruleStatusFiring},
 		App: &AppNotification{
 			AppName: "VoiceStudio", IssueID: 9, IssueTitle: "Crash in render", IssueURL: "/app/acme/voice/issues/9", IssueLevel: "fatal", IssueState: "open",
@@ -378,7 +378,7 @@ func TestActionWebhookPayloadPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"alert.fired","rule":{"id":3,"name":"Frequent"},"issue":{"id":9,"title":"Crash in render","culprit":"render()","level":"fatal","status":"open","url":"/app/acme/voice/issues/9","first_seen":"2026-11-18T10:00:00Z","last_seen":"2026-11-18T11:00:00Z","events":12},"value":9,"threshold":8}`
+	want := `{"type":"alert.fired","rule":{"id":3,"name":"Frequent"},"issue":{"id":9,"title":"Crash in render","culprit":"render()","level":"fatal","status":"open","url":"/app/acme/voice/issues/9","first_seen":"2026-11-18T10:00:00Z","last_seen":"2026-11-18T11:00:00Z","events":12},"value":9,"threshold":8,"project":"VoiceStudio","message":"Issue in VoiceStudio: Crash in render\nRule: Frequent\n/app/acme/voice/issues/9"}`
 	if string(body) != want {
 		t.Fatalf("body = %s\nwant   %s", body, want)
 	}

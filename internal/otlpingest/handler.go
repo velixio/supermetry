@@ -3,9 +3,9 @@ package otlpingest
 import (
 	"crypto/sha256"
 	"encoding/binary"
-	"errors"
 	"mime"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,16 +23,8 @@ const (
 	DedupTTL = 10 * time.Minute
 	// DedupEntries bounds the digest set.
 	DedupEntries = 200_000
-	// maxInflight bounds concurrent body reads and decodes, so a burst of
-	// large requests cannot hold more than this many decoded bodies at once.
-	maxInflight = 8
-	// inflightWait is how long a request waits for a free slot before it is
-	// answered 503: a stall of a few milliseconds (garbage collection, a busy
-	// CPU) must not turn a burst of exporters into rejected batches.
-	inflightWait = 250 * time.Millisecond
-
-	ctProto = "application/x-protobuf"
-	ctJSON  = "application/json"
+	ctProto      = "application/x-protobuf"
+	ctJSON       = "application/json"
 )
 
 // Sink takes converted spans; spans.Writer implements it. Enqueue is all or
@@ -43,16 +35,17 @@ type Sink interface {
 
 // Handler serves POST /api/{project_id}/otlp/v1/traces.
 type Handler struct {
-	sites    sites.DSNRegistry
-	intake   *appingest.Intake
-	sink     Sink
-	budget   *spans.Budget
-	stats    spans.Stats
-	now      func() time.Time
-	dedup    *digestSet
-	inflight chan struct{}
-	metrics  *metricsFront
-	logs     *logsFront
+	sites   sites.DSNRegistry
+	intake  *appingest.Intake
+	sink    Sink
+	budget  *spans.Budget
+	stats   spans.Stats
+	now     func() time.Time
+	dedup   *digestSet
+	trusted []netip.Prefix
+	intakeLimits
+	metrics *metricsFront
+	logs    *logsFront
 }
 
 // NewHandler builds the handler. intake, budget and stats may be nil (no
@@ -63,7 +56,7 @@ func NewHandler(reg sites.DSNRegistry, intake *appingest.Intake, sink Sink, budg
 	}
 	return &Handler{
 		sites: reg, intake: intake, sink: sink, budget: budget, stats: stats, now: now,
-		dedup: newDigestSet(DedupEntries, DedupTTL), inflight: make(chan struct{}, maxInflight),
+		dedup: newDigestSet(DedupEntries, DedupTTL), intakeLimits: newIntakeLimits(),
 	}
 }
 
@@ -118,26 +111,6 @@ func (h *Handler) enabled(kind routeKind) bool {
 func (h *Handler) Matches(r *http.Request) bool {
 	_, kind, ok := parseRoute(r.URL.Path)
 	return ok && h.enabled(kind)
-}
-
-// acquire takes an in-flight slot, waiting up to inflightWait for one. It
-// reports false when none came free or the client went away.
-func (h *Handler) acquire(r *http.Request) bool {
-	select {
-	case h.inflight <- struct{}{}:
-		return true
-	default:
-	}
-	t := time.NewTimer(inflightWait)
-	defer t.Stop()
-	select {
-	case h.inflight <- struct{}{}:
-		return true
-	case <-t.C:
-		return false
-	case <-r.Context().Done():
-		return false
-	}
 }
 
 func (h *Handler) count(name string, n int) {
@@ -247,7 +220,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case routeMetrics:
-		h.serveMetrics(w, r, site, ct, now)
+		h.serveMetrics(w, r, site, key, ct, now)
 		return
 	case routeLogs:
 		h.serveLogs(w, r, site, key, ct, now)
@@ -258,32 +231,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.acquire(r) {
-		hdr.Set("Retry-After", "5")
-		fail(w, http.StatusServiceUnavailable, "too many requests in flight")
+	body, done, ok := h.receive(w, r, routeTraces, ct, key.PublicKey, func(what string) { h.count("span_"+what, 1) })
+	if !ok {
 		return
 	}
-	released := false
-	release := func() {
-		if !released {
-			released = true
-			<-h.inflight
-		}
-	}
-	defer release()
-
-	body, err := readBody(r.Body, r.Header.Get("Content-Encoding"), MaxCompressedBytes, MaxDecompressedBytes)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrTooLarge):
-			fail(w, http.StatusRequestEntityTooLarge, "request too large")
-		case errors.Is(err, ErrEncoding):
-			fail(w, http.StatusUnsupportedMediaType, "unsupported content encoding")
-		default:
-			fail(w, http.StatusBadRequest, "malformed request body")
-		}
-		return
-	}
+	defer done()
 	// The digest covers the project, so one project's body never suppresses
 	// another's.
 	hs := sha256.New()
@@ -305,7 +257,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req, err = DecodeJSON(body)
 	}
 	body = nil
-	release()
 	if err != nil {
 		h.dedup.release(digest)
 		fail(w, http.StatusBadRequest, "malformed request")
@@ -314,6 +265,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	batch, events, rejected := Convert(req, site, now)
 	req = nil
+	done()
 	h.count("span_invalid", rejected)
 
 	if n := len(batch); n > 0 && h.budget != nil {

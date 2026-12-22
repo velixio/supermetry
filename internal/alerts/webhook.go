@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -84,11 +86,15 @@ func (c *WebhookClient) Send(ctx context.Context, kind ChannelKind, rawURL, secr
 }
 
 func (c *WebhookClient) SendRendered(ctx context.Context, kind ChannelKind, rawURL, secret string, notification Notification, message string) error {
+	return c.sendRendered(ctx, kind, rawURL, secret, notification, message, messageStyle{})
+}
+
+func (c *WebhookClient) sendRendered(ctx context.Context, kind ChannelKind, rawURL, secret string, notification Notification, message string, style messageStyle) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
 		return errors.New("invalid webhook URL")
 	}
-	body, err := webhookBodyRendered(kind, notification, message)
+	body, err := webhookBodyRendered(kind, notification, message, style)
 	if err != nil {
 		return err
 	}
@@ -96,14 +102,14 @@ func (c *WebhookClient) SendRendered(ctx context.Context, kind ChannelKind, rawU
 }
 
 // SendJSON posts a caller-built JSON body to a webhook channel, signed like
-// an alert webhook. Slack and Discord channels get message as their text.
+// an alert webhook. Slack and Discord channels get the plain text message.
 func (c *WebhookClient) SendJSON(ctx context.Context, kind ChannelKind, rawURL, secret string, payload any, message string) error {
 	var body []byte
 	var err error
 	if kind == ChannelWebhook {
 		body, err = json.Marshal(payload)
 	} else {
-		body, err = webhookBodyRendered(kind, Notification{}, message)
+		body, err = webhookBodyRendered(kind, Notification{}, escapeTemplateValue(kind, withoutBidi(message)), messageStyle{})
 	}
 	if err != nil {
 		return err
@@ -160,30 +166,127 @@ type webhookPayload struct {
 	Threshold float64   `json:"threshold"`
 	FiredAt   time.Time `json:"fired_at"`
 	Message   string    `json:"message"`
+	*webhookRule
+}
+
+// webhookRule is what metric and cron monitor rules add to the payload.
+type webhookRule struct {
+	Rule struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"rule"`
+	Status   string          `json:"status"`
+	Severity string          `json:"severity,omitempty"`
+	Project  string          `json:"project"`
+	Release  string          `json:"release,omitempty"`
+	Link     string          `json:"link,omitempty"`
+	Metric   *webhookMetric  `json:"metric,omitempty"`
+	Monitor  *webhookMonitor `json:"monitor,omitempty"`
+}
+
+type webhookMetric struct {
+	Name         string `json:"name"`
+	Transaction  string `json:"transaction,omitempty"`
+	Op           string `json:"op"`
+	ChangeWindow string `json:"change_window,omitempty"`
+}
+
+type webhookMonitor struct {
+	Slug        string `json:"slug"`
+	Environment string `json:"environment"`
+	Status      string `json:"status"`
+}
+
+func newWebhookRule(n Notification) *webhookRule {
+	if n.Kind != AlertRule || n.Rule == nil || n.App == nil {
+		return nil
+	}
+	out := &webhookRule{Status: n.Rule.Status, Severity: n.Rule.Severity, Project: n.App.AppName, Release: n.App.Release, Link: n.App.Link}
+	out.Rule.ID, out.Rule.Name = n.Rule.ID, n.Rule.Name
+	switch {
+	case n.App.MonitorSlug != "":
+		out.Monitor = &webhookMonitor{Slug: n.App.MonitorSlug, Environment: n.App.MonitorEnvironment, Status: n.App.MonitorStatus}
+	case n.App.Metric != "":
+		out.Metric = &webhookMetric{Name: n.App.Metric, Transaction: n.App.Transaction, Op: n.App.Op, ChangeWindow: n.App.ChangeWindow}
+	}
+	return out
+}
+
+// messageStyle is what a customized template may do in a chat message. The zero
+// value is for text that Supermetry wrote.
+type messageStyle struct {
+	markup   bool            // Slack
+	mentions discordMentions // Discord
+}
+
+type discordMessage struct {
+	Content         string          `json:"content"`
+	AllowedMentions discordMentions `json:"allowed_mentions"`
+}
+
+// discordMentions is Discord's allowed_mentions object: who a message may
+// notify. The zero value notifies nobody.
+type discordMentions struct {
+	Parse []string `json:"parse"`
+	Users []string `json:"users,omitempty"`
+	Roles []string `json:"roles,omitempty"`
+}
+
+func (m discordMentions) MarshalJSON() ([]byte, error) {
+	type plain discordMentions
+	if m.Parse == nil {
+		m.Parse = []string{} // null would mean "use the defaults"
+	}
+	return json.Marshal(plain(m))
+}
+
+var discordMentionPattern = regexp.MustCompile(`@everyone|@here|<@(!|&)?([0-9]{1,20})>`)
+
+// templateMentions lists the mentions written in a message template itself, so
+// that a customized template keeps notifying the people it names. Discord
+// takes at most 100 users and 100 roles.
+func templateMentions(source string) discordMentions {
+	var m discordMentions
+	add := func(list *[]string, value string) {
+		if len(*list) < 100 && !slices.Contains(*list, value) {
+			*list = append(*list, value)
+		}
+	}
+	for _, match := range discordMentionPattern.FindAllStringSubmatch(source, -1) {
+		switch {
+		case match[2] == "":
+			add(&m.Parse, "everyone") // covers @here as well
+		case match[1] == "&":
+			add(&m.Roles, match[2])
+		default:
+			add(&m.Users, match[2])
+		}
+	}
+	return m
 }
 
 func webhookBody(kind ChannelKind, notification Notification) ([]byte, error) {
-	return webhookBodyRendered(kind, notification, notificationText(notification))
+	return webhookBodyRendered(kind, notification, notificationText(notification), messageStyle{})
 }
 
-func webhookBodyRendered(kind ChannelKind, notification Notification, message string) ([]byte, error) {
+func webhookBodyRendered(kind ChannelKind, notification Notification, message string, style messageStyle) ([]byte, error) {
 	switch kind {
 	case ChannelWebhook:
-		if body, ok := ruleIssueWebhookBody(notification); ok {
+		if body, ok := ruleIssueWebhookBody(notification, message); ok {
 			return json.Marshal(body)
 		}
 		return json.Marshal(webhookPayload{
 			Alert: notification.Kind, Site: notification.SiteID, Value: notification.Value,
 			Threshold: notification.Threshold, FiredAt: notification.FiredAt, Message: message,
+			webhookRule: newWebhookRule(notification),
 		})
 	case ChannelSlack:
 		return json.Marshal(struct {
-			Text string `json:"text"`
-		}{Text: message})
+			Text   string `json:"text"`
+			Mrkdwn bool   `json:"mrkdwn"`
+		}{Text: message, Mrkdwn: style.markup})
 	case ChannelDiscord:
-		return json.Marshal(struct {
-			Content string `json:"content"`
-		}{Content: message})
+		return json.Marshal(discordMessage{Content: message, AllowedMentions: style.mentions})
 	default:
 		return nil, fmt.Errorf("unsupported webhook channel %q", kind)
 	}

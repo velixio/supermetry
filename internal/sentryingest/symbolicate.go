@@ -408,7 +408,12 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	ev.Frames = eventFrames(exceptions)
 	ev.Culprit = culprit(exceptions, ev.Transaction)
 	body.Row.Culprit = ev.Culprit
-	ev.Fingerprint, ev.GroupingVersion = appingest.GroupingKeyRules(ev, body, sdkFP, body.Row.Rules)
+	// The key from before the source map is not an alias, although an issue may
+	// have it from events that came first. In minified code it stands for every
+	// error of the bundle with the same text, and that issue would collect them.
+	g := appingest.Group(ev, body, sdkFP, body.Row.Rules)
+	ev.Fingerprint, ev.GroupingVersion, ev.GroupingAlias = g.Fingerprint, g.Version, g.Alias
+	body.Row.GroupingAlias = ev.GroupingAlias
 	ev.OwnerUserID = appingest.OwnerOf(body, body.Row.Rules)
 	body.Row.GroupingVersion = ev.GroupingVersion
 	return ev, body
@@ -425,9 +430,11 @@ func (jsResolver) Resolve(ctx context.Context, ev appingest.Event, body *appinge
 	siteID := body.SiteID
 	maps := map[string]*sourcemap.Map{} // per event, by script URL
 	missing := map[string]bool{}
-	for i := range body.Exceptions {
+	budget := newStackBudget(true)                   // names are short: from the uploaded map, or cut by parseFrame
+	for i := len(body.Exceptions) - 1; i >= 0; i-- { // innermost frames first: they use the budget first
 		frames := body.Exceptions[i].Frames
-		for k := range frames {
+		lines := map[int]string{} // of the resolved frames, not scrubbed
+		for k := len(frames) - 1; k >= 0; k-- {
 			f := frames[k]
 			if !jsFrame(body.Platform, f) {
 				continue
@@ -445,9 +452,15 @@ func (jsResolver) Resolve(ctx context.Context, ev appingest.Event, body *appinge
 			if m == nil {
 				continue
 			}
-			if nf, ok := resolveFrame(m, f); ok {
-				frames[k] = nf
+			if nf, line, ok := resolveFrame(m, f, budget); ok {
+				frames[k], lines[k] = nf, line
 				resolved++
+			}
+		}
+		// An anonymous function groups by its line; see appingest.
+		if k := appingest.GroupingFrame(frames); len(body.Exceptions)-i <= groupingExceptions {
+			if line, ok := lines[k]; ok {
+				frames[k].GroupLine = groupingLine(line, frames[k].ContextLine)
 			}
 		}
 	}
@@ -476,16 +489,16 @@ func (s *Symbolicator) cacheFor(ctx context.Context, siteID int32, kind, debugID
 }
 
 // resolveFrame rewrites one frame from the map; ok is false when the map has
-// no mapping at the position.
-func resolveFrame(m *sourcemap.Map, f appingest.Frame) (appingest.Frame, bool) {
+// no mapping at the position. line is the source line as it is in the map.
+func resolveFrame(m *sourcemap.Map, f appingest.Frame, budget *stackBudget) (out appingest.Frame, line string, ok bool) {
 	mp, ok := m.Lookup(max(f.Lineno-1, 0), max(f.Colno-1, 0))
 	if !ok {
-		return f, false
+		return f, "", false
 	}
 	src := cleanSource(mp.Source)
-	out := f
-	out.AbsPath = scrubFilename(f.AbsURL)
-	out.Filename = scrubFilename(src)
+	out = f
+	out.AbsPath = budget.name(f.AbsURL, true)
+	out.Filename = budget.name(src, true)
 	out.Lineno = mp.Line
 	out.Colno = mp.Col + 1
 	if name, ok := m.ScopeName(max(f.Lineno-1, 0), max(f.Colno-1, 0)); ok {
@@ -494,18 +507,10 @@ func resolveFrame(m *sourcemap.Map, f appingest.Frame) (appingest.Frame, bool) {
 		out.Function = clip(mp.Name, 200)
 	}
 	out.InApp = inAppSource(src)
-	out.PreContext, out.ContextLine, out.PostContext = nil, "", nil
 	pre, cur, post := m.SourceContext(mp.Source, mp.Line, frameContextLines)
-	if cur != "" || len(pre) > 0 || len(post) > 0 {
-		out.ContextLine = scrubClip(cur, maxContextLine)
-		for _, l := range pre {
-			out.PreContext = append(out.PreContext, scrubClip(l, maxContextLine))
-		}
-		for _, l := range post {
-			out.PostContext = append(out.PostContext, scrubClip(l, maxContextLine))
-		}
-	}
-	return out, true
+	out.PreContext, out.ContextLine, out.PostContext = budget.source(pre, cur, post)
+	out.GroupLine = nil
+	return out, cur, true
 }
 
 // cleanSource turns a map source name into a display path: bundler schemes

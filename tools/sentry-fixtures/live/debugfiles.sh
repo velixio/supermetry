@@ -5,7 +5,7 @@
 # themselves are not run here), then check that every file is listed by the
 # Symbols API with a usable cache.
 # Run under the heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-debugfiles
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-debugfiles
 # Command shapes, from the plugin and sample app sources:
 #   Gradle ProGuard   sentry-cli upload-proguard --uuid <uuid> <mapping.txt>
 #                     (SentryUploadProguardMappingsTask.getArguments)

@@ -82,6 +82,7 @@ func main() {
 		if err == nil {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			limitMemory()
 			err = serve(ctx, cfg)
 		}
 		if err != nil {

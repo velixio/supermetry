@@ -179,6 +179,7 @@ func TestAnonymousAuthRouteMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := &store.Store{Pool: pool}
+	createSetupAdmin(t, ctx, data)
 	box, err := platformcrypto.NewSecretBox([]byte("0123456789abcdef0123456789abcdef"), "supermetry/totp/v1")
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +236,9 @@ func TestAuthHTTPPasswordLengthBoundary(t *testing.T) {
 		},
 		{
 			name: "signup",
-			prepare: func(_ *testing.T, _ context.Context, _ *platformauth.Auth, _ *store.Store) (string, func(string) string, int) {
+			prepare: func(t *testing.T, ctx context.Context, _ *platformauth.Auth, data *store.Store) (string, func(string) string, int) {
+				t.Helper()
+				createSetupAdmin(t, ctx, data)
 				return "/api/private/auth/signup", func(password string) string {
 					return fmt.Sprintf(`{"email":"owner@example.test","name":"Owner","password":%q,"org_name":"Acme"}`, password)
 				}, http.StatusCreated
@@ -336,6 +339,7 @@ func TestSignupCreatesOwnerOrganizationAuditAndSessionCookies(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := &store.Store{Pool: pool}
+	createSetupAdmin(t, ctx, data)
 	box, err := platformcrypto.NewSecretBox([]byte("0123456789abcdef0123456789abcdef"), "supermetry/totp/v1")
 	if err != nil {
 		t.Fatal(err)

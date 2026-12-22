@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"supermetry/internal/ingest"
+	"supermetry/internal/intakeshare"
 )
 
 func TestCSSPutRejectsHashMismatch(t *testing.T) {
@@ -19,7 +20,7 @@ func TestCSSPutRejectsHashMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), nil)
+	handler := newTestCSSHandler(store, 1, nil)
 
 	request := httptest.NewRequest(http.MethodPut, "/api/replay/css/"+cssHash([]byte("different"))+"?s=public-site", bytes.NewReader(gzipCSS(t, []byte("body{}"))))
 	response := httptest.NewRecorder()
@@ -35,7 +36,7 @@ func TestCSSPutIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), nil)
+	handler := newTestCSSHandler(store, 1, nil)
 	css := []byte("body { color: rebeccapurple; }")
 	compressed := gzipCSS(t, css)
 	url := "/api/replay/css/" + cssHash(css) + "?s=public-site"
@@ -68,7 +69,7 @@ func TestCSSPutRejectsCompressedBodyOverLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), nil)
+	handler := newTestCSSHandler(store, 1, nil)
 	css := make([]byte, 2*1024*1024)
 	if _, err := rand.Read(css); err != nil {
 		t.Fatal(err)
@@ -92,7 +93,7 @@ func TestCSSPutRejectsDecompressionBomb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), nil)
+	handler := newTestCSSHandler(store, 1, nil)
 	css := make([]byte, 4*1024*1024+1)
 	compressed := gzipCSS(t, css)
 	if len(compressed) >= 1024*1024 {
@@ -113,10 +114,9 @@ func TestCSSPutRejectsWhenSemaphoreIsFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sem := make(chan struct{}, 1)
-	sem <- struct{}{}
 	var drops atomic.Int32
-	handler := newTestCSSHandler(store, sem, func() { drops.Add(1) })
+	handler := newTestCSSHandler(store, 1, func() { drops.Add(1) })
+	handler.(*cssHandler).uploads.Take(intakeshare.Client{}, 1)
 	css := []byte("body{}")
 
 	request := httptest.NewRequest(http.MethodPut, "/api/replay/css/"+cssHash(css)+"?s=public-site", bytes.NewReader(gzipCSS(t, css)))
@@ -137,7 +137,7 @@ func TestCSSPutRejectsWhenRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	var drops atomic.Int32
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), func() { drops.Add(1) },
+	handler := newTestCSSHandler(store, 1, func() { drops.Add(1) },
 		WithCSSLimiter(denyRateLimiter{}, nil))
 	css := []byte("body{}")
 	request := httptest.NewRequest(http.MethodPut, "/api/replay/css/"+cssHash(css)+"?s=public-site", bytes.NewReader(gzipCSS(t, css)))
@@ -159,7 +159,7 @@ func TestCSSPutRejectsWhenDiskGuardTripped(t *testing.T) {
 		t.Fatal(err)
 	}
 	var drops atomic.Int32
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), func() { drops.Add(1) },
+	handler := newTestCSSHandler(store, 1, func() { drops.Add(1) },
 		WithCSSDiskGuard(func() bool { return true }))
 	css := []byte("body{}")
 	request := httptest.NewRequest(http.MethodPut, "/api/replay/css/"+cssHash(css)+"?s=public-site", bytes.NewReader(gzipCSS(t, css)))
@@ -181,7 +181,7 @@ func TestCSSPutEnforcesPerSiteCountCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var drops atomic.Int32
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), func() { drops.Add(1) }, WithCSSLimits(1, 1<<20))
+	handler := newTestCSSHandler(store, 1, func() { drops.Add(1) }, WithCSSLimits(1, 1<<20))
 	first := []byte("body{color:red}")
 	second := []byte("body{color:blue}")
 	for _, css := range [][]byte{first, second} {
@@ -207,7 +207,7 @@ func TestCSSPutEnforcesPerSiteByteCap(t *testing.T) {
 	}
 	first := []byte("body{color:red}")
 	firstCompressed := gzipCSS(t, first)
-	handler := newTestCSSHandler(store, make(chan struct{}, 1), nil, WithCSSLimits(10, int64(len(firstCompressed))))
+	handler := newTestCSSHandler(store, 1, nil, WithCSSLimits(10, int64(len(firstCompressed))))
 	firstRequest := httptest.NewRequest(http.MethodPut, "/api/replay/css/"+cssHash(first)+"?s=public-site", bytes.NewReader(firstCompressed))
 	firstResponse := httptest.NewRecorder()
 	handler.ServeHTTP(firstResponse, firstRequest)
@@ -230,10 +230,10 @@ func (denyRateLimiter) Allow(string) bool { return false }
 
 var _ ingest.RateLimiter = denyRateLimiter{}
 
-func newTestCSSHandler(store BlobStore, sem chan struct{}, onDrop func(), options ...CSSHandlerOption) http.Handler {
+func newTestCSSHandler(store BlobStore, uploads int, onDrop func(), options ...CSSHandlerOption) http.Handler {
 	return NewCSSHandler(store, func(publicID string) (int32, bool) {
 		return 42, publicID == "public-site"
-	}, sem, onDrop, options...)
+	}, uploads, onDrop, options...)
 }
 
 func gzipCSS(t *testing.T, css []byte) []byte {
