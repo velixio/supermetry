@@ -16,10 +16,18 @@ With the Rust `sentry-cli` (npm package `@sentry/cli`):
 
 ```sh
 export SENTRY_AUTH_TOKEN=<your upload token>
-export SENTRY_PROJECT=<project id>
+export SENTRY_PROJECT=<project id or slug>
 npx @sentry/cli sourcemaps inject ./dist
 npx @sentry/cli sourcemaps upload --release <release> ./dist
 ```
+
+**Coming from Sentry:** remove `SENTRY_ORG` (plugins: the `org` option), or set it to
+your organization in Supermetry. With the old value, `sentry-cli` 4.x and plugin
+version 11 ask for an organization that does not exist here. `sentry-cli` then fails
+and names the right one, except for `releases list`, which only prints that there are
+no releases. The Vite plugin reports a 404 in the build log, uploads nothing and still
+lets the build succeed. To make the build fail instead, add
+`errorHandler: (err) => { throw err; }` to the plugin options.
 
 `SENTRY_URL` is only needed with a plain API key (scope `releases:write`) instead
 of an upload token; set it to your server's address without a path.
@@ -38,5 +46,6 @@ release you upload.
 ## Tested versions
 
 `make sdk-compat-sourcemaps` uploads a Vite build with each tool against a real
-server and checks the upload. Tested: `@sentry/cli` 3.8.2, `@sentry/vite-plugin`
-4.6.1, `sentry` (TypeScript CLI) 0.49.0.
+server and checks the upload. Tested: `@sentry/cli` 4.9.0, `@sentry/vite-plugin`
+11.29.0, `sentry` (TypeScript CLI) 4.9.0. `make sdk-compat-releases` uploads source
+maps and runs the release commands with `@sentry/cli` 2.58.6, 3.8.4 and 4.9.0.
