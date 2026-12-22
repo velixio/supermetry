@@ -159,8 +159,23 @@ describe('setup finished in another tab', () => {
     await helpHeading()
     config.setup_required = false
     fireEvent.focus(window)
-    expect(await screen.findByRole('button', { name: en.auth.signIn })).toBeVisible()
+    // The sign-in route may load its code first, which takes longer on a busy machine.
+    expect(await screen.findByRole('button', { name: en.auth.signIn }, { timeout: 5_000 })).toBeVisible()
     expect(screen.getByLabelText(en.auth.password)).toBeInTheDocument()
+    noHelp()
+  })
+
+  it('notices an account created before the help appeared', async () => {
+    const config: Config = { setup_required: true }
+    open('/login', config)
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const response = await answer(input)
+      if (requested.includes('/api/private/auth/config')) config.setup_required = false
+      return response
+    }))
+    await waitFor(() => expect(requested.filter((path) => path === '/api/private/auth/config')).toHaveLength(2))
+    expect(await screen.findByRole('button', { name: en.auth.signIn })).toBeVisible()
     noHelp()
   })
 

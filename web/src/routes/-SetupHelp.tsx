@@ -77,6 +77,7 @@ export function SetupHelp({ onSetupDone }: { onSetupDone: () => void }) {
     window.addEventListener('focus', check)
     window.addEventListener('pageshow', check)
     document.addEventListener('visibilitychange', check)
+    check() // setup may have finished while the page was still loading its first answer
     return () => {
       active = false
       window.removeEventListener('focus', check)

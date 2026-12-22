@@ -18,7 +18,9 @@ describe("copyText", () => {
   });
   it("gives the focus back after the fallback", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-    Object.defineProperty(document, "execCommand", { configurable: true, value: vi.fn().mockReturnValue(true) });
+    // Browsers focus the textarea on select(); jsdom does not.
+    const exec = vi.fn(() => { document.querySelector("textarea")!.focus(); return true; });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: exec });
     const button = document.body.appendChild(document.createElement("button"));
     button.focus();
     await copyText("x");
