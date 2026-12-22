@@ -70,15 +70,16 @@ supported and for the files that are only stored.
 ## What is not supported yet
 
 - **Performance**: transactions, spans and traces.
-- **Session replay**, **profiles**, **cron monitors**, **user feedback**, logs and
-  metrics.
+- **Session replay**, **profiles**, **cron monitors**, logs and metrics.
+- The **report dialog** (`Sentry.showReportDialog()`): it does not open. Use the feedback
+  widget or `Sentry.captureFeedback` instead, see [User feedback](apps.md#user-feedback).
 - Native crash dumps: Crashpad minidumps from Electron (as an envelope attachment or on `/api/<id>/minidump/`) are stack-walked and symbolicated for amd64 and arm64; see [Electron apps and native crashes](apps.md#electron-apps-and-native-crashes). x86 and 32-bit ARM dumps keep modules and the crash reason only. Crashes sent as events by the other native SDKs are symbolicated from uploaded debug files.
 
 ### Why the SDK stops sending performance data
 
 Every successful reply carries an `X-Sentry-Rate-Limits` header that tells the SDK
 to stop sending the categories Supermetry does not store yet (transactions,
-spans, profiles, replays, logs, check-ins and feedback). SDKs honour it, so you
+spans, profiles, replays, logs and check-ins). SDKs honour it, so you
 do not pay the bandwidth for data that would be thrown away. Errors, sessions and
 client reports keep flowing. When a category becomes supported, the header drops
 it and SDKs resume sending it.

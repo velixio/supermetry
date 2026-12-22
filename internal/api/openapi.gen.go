@@ -3813,19 +3813,26 @@ type AppFeatureSetInput struct {
 
 // AppFeedback defines model for AppFeedback.
 type AppFeedback struct {
-	At      time.Time `json:"at"`
-	EventId string    `json:"event_id"`
+	At time.Time `json:"at"`
+
+	// Environment The environment of that event.
+	Environment string `json:"environment"`
+	EventId     string `json:"event_id"`
 
 	// HasContact Whether the reporter gave an email. The address itself is stored only as a keyed hash and never returned.
 	HasContact bool  `json:"has_contact"`
 	Id         int64 `json:"id"`
 
-	// IssueId Null when the event the report names is unknown.
-	IssueId int64  `json:"issue_id"`
-	Message string `json:"message"`
+	// IssueId Null when the event the report names is unknown. After a merge, the issue it was merged into.
+	IssueId    int64  `json:"issue_id"`
+	IssueTitle string `json:"issue_title"`
+	Message    string `json:"message"`
 
 	// Name Always null until the opt-in to keep names exists.
 	Name string `json:"name"`
+
+	// Release The release of the event the report is about. Null without a linked event or once its details have expired.
+	Release string `json:"release"`
 
 	// Url The page path
 	Url string `json:"url"`
@@ -7419,6 +7426,12 @@ type GetAppDeploysParams struct {
 type ListAppFeedbackParams struct {
 	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
 	Before *time.Time `form:"before,omitempty" json:"before,omitempty"`
+
+	// BeforeId Together with before
+	BeforeId *int64 `form:"before_id,omitempty" json:"before_id,omitempty"`
+
+	// Linked Only reports with (true) or without (false) an issue.
+	Linked *bool `form:"linked,omitempty" json:"linked,omitempty"`
 }
 
 // ListAppIssuesParams defines parameters for ListAppIssues.
@@ -7513,6 +7526,9 @@ type ListAppIssueEventsParamsOrder string
 type ListAppIssueFeedbackParams struct {
 	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
 	Before *time.Time `form:"before,omitempty" json:"before,omitempty"`
+
+	// BeforeId Together with before
+	BeforeId *int64 `form:"before_id,omitempty" json:"before_id,omitempty"`
 }
 
 // ListAppMonitorCheckinsParams defines parameters for ListAppMonitorCheckins.
@@ -14066,6 +14082,32 @@ func (siw *ServerInterfaceWrapper) ListAppFeedback(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "before_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before_id", r.URL.Query(), &params.BeforeId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "linked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "linked", r.URL.Query(), &params.Linked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "linked"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linked", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAppFeedback(w, r, site, params)
 	}))
@@ -14959,6 +15001,19 @@ func (siw *ServerInterfaceWrapper) ListAppIssueFeedback(w http.ResponseWriter, r
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before_id", r.URL.Query(), &params.BeforeId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before_id", Err: err})
 		}
 		return
 	}

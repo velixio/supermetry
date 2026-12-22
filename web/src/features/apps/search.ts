@@ -64,6 +64,15 @@ const compact = <T extends object>(value: T): Partial<T> => Object.fromEntries(O
 export const appSearchInput = (search: Record<string, unknown>): Partial<AppSearch> => compact(parseAppSearch(search))
 export const appIssuesSearchInput = (search: Record<string, unknown>): Partial<AppIssuesSearch> => compact(parseAppIssuesSearch(search))
 
+export const FEEDBACK_FILTERS = ['all', 'linked', 'unlinked'] as const
+export type FeedbackFilter = (typeof FEEDBACK_FILTERS)[number]
+
+/** Search of the feedback page: `show` is left out when it lists everything. */
+export function feedbackSearchInput(search: Record<string, unknown>): { show?: FeedbackFilter } {
+  const show = oneOf(FEEDBACK_FILTERS, search.show)
+  return show && show !== 'all' ? { show } : {}
+}
+
 /** The issue search `query` with the process filter appended as a `process:` term (the issues API has no separate parameter). */
 export function issueSearchQuery(search: { query?: string; process?: string }): string | undefined {
   const parts = [search.query?.trim(), search.process ? `process:${search.process}` : undefined].filter(Boolean)

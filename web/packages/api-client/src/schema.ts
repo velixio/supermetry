@@ -3397,7 +3397,7 @@ export interface paths {
         };
         /**
          * All user feedback of the project, newest first
-         * @description Includes reports whose event is unknown (not linked to an issue).
+         * @description Includes reports whose event is unknown (not linked to an issue). For the next page, send `at` and `id` of the last report as `before` and `before_id`.
          */
         get: operations["listAppFeedback"];
         put?: never;
@@ -6753,9 +6753,10 @@ export interface components {
             at: string;
             /**
              * Format: int64
-             * @description Null when the event the report names is unknown.
+             * @description Null when the event the report names is unknown. After a merge, the issue it was merged into.
              */
             issue_id: number | null;
+            issue_title: string | null;
             event_id: string | null;
             /** @description Always null until the opt-in to keep names exists. */
             name: string | null;
@@ -6764,6 +6765,10 @@ export interface components {
             message: string;
             /** @description The page path */
             url: string | null;
+            /** @description The release of the event the report is about. Null without a linked event or once its details have expired. */
+            release: string | null;
+            /** @description The environment of that event. */
+            environment: string | null;
         };
         AppFeedbackList: {
             feedback: components["schemas"]["AppFeedback"][];
@@ -14781,6 +14786,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string;
+                /** @description Together with before */
+                before_id?: number;
             };
             header?: never;
             path: {
@@ -15194,6 +15201,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string;
+                /** @description Together with before */
+                before_id?: number;
+                /** @description Only reports with (true) or without (false) an issue. */
+                linked?: boolean;
             };
             header?: never;
             path: {

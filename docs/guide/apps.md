@@ -462,11 +462,21 @@ Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webh
 
 ## User feedback
 
-Sentry SDKs can ask people what went wrong: `Sentry.captureFeedback(...)`, the feedback widget, and the older user report dialog. Supermetry accepts these (`feedback` and `user_report` envelope items) and stops telling SDKs to skip them. Reports count toward the project's per-minute spike limit.
+**User feedback** in the project menu lists everything people wrote about your app, newest first, with the page path, the issue, and the release and environment of the error. You can show only feedback with or without an issue.
+
+Send feedback with the Sentry JavaScript SDK:
+
+- **Widget** (browser): add `Sentry.feedbackIntegration({ showName: false, showEmail: false })` to `integrations` in `Sentry.init`. It puts a feedback button and a form on your pages.
+- **Your own form** (browser and Node): call `Sentry.captureFeedback({ message: "..." })`. Add `associatedEventId` with the ID that `Sentry.captureException` returned to link the report to that error's issue, and `url` to record the page; only the widget sends the page by itself.
+
+The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetry reads the `feedback` and `user_report` envelope items. Reports count toward the project's per-minute spike limit.
+
+**The older report dialog is not supported.** `Sentry.showReportDialog()` loads its form from the server (`/api/embed/error-page/`), and Supermetry answers 404, so no dialog opens. Use the widget or your own form instead.
 
 - The message is scrubbed like event text (emails, tokens, card numbers and the like are replaced) and cut to 5,000 characters. The page URL is reduced to its path.
 - The reporter's **email address is never stored**: only a keyed hash, so the list can show that a contact address was given. Their **name is not stored** either. Names are kept only after an opt-in that does not exist yet.
-- A report that names the event it is about is linked to that event's issue and appears under **User feedback** on the issue. A report for an unknown event is kept without a link and shows in the project's feedback list (`GET /api/private/sites/{site}/app/feedback`). Per issue: `GET .../issues/{issue}/feedback`.
+- A report that names the event it is about is linked to that event's issue and appears under **User feedback** on the issue. A report for an unknown event is kept without a link and appears only on the project's **User feedback** page. Feedback itself has no release or environment: they are read from the linked event, while its details are stored (30 days).
+- API: `GET /api/private/sites/{site}/app/feedback`, with `linked=true` or `linked=false` for reports with or without an issue. Per issue: `GET .../issues/{issue}/feedback`. For the next page, send `at` and `id` of the last report as `before` and `before_id`.
 - Feedback text is user content: it is part of the project export (`app_feedback.csv`, without any email) and is removed with the project.
 
 ## GitHub link
