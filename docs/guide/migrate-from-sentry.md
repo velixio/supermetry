@@ -25,7 +25,7 @@ older SDK version needs something else, the step says so.
 | Performance (transactions, spans, traces) | Works |
 | Logs | Works |
 | Cron monitors | Works |
-| User feedback (widget and `captureFeedback`) | Works. The older dialog, `Sentry.showReportDialog()`, does not open |
+| User feedback (widget and `captureFeedback`) | Works. The older dialog, `Sentry.showReportDialog()`, does not open. See [User feedback](apps.md#user-feedback) |
 | Attachments | Images (PNG, JPEG, WebP), text and JSON are stored. Other files keep their name and size only |
 | CSP reports (`/api/<project id>/security/`) | Works |
 | Session replay and profiles from the Sentry SDK | Not supported |
@@ -147,9 +147,6 @@ sentry_sdk.flush(5)
 Open **Issues** in the project. The error is there after a few seconds. `sent` only
 means that the SDK has nothing left to send. If the issue does not appear, see
 [When something is missing](#when-something-is-missing).
-
-Search terms such as `release:` and `environment:` can need up to ten minutes to find
-a new event. Do not use them for this first check.
 
 ## 4. Upload source maps
 
@@ -274,7 +271,7 @@ Supermetry removes personal data before it stores an event. You cannot turn this
 |---|---|
 | User email, username, name | Removed |
 | IP address | Used to find the country, then thrown away |
-| User ID | Stored as a keyed hash. Supermetry counts users, but you cannot read the ID |
+| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one |
 | Custom context and extra data | Removed. Only the standard contexts stay, such as device, system, browser and runtime |
 | Cookies, most request headers, query strings, request bodies | Removed. The path, the method and four harmless headers stay |
 | Local variables in stack frames | Removed. The lines of source code that the SDK sends are kept |
@@ -283,9 +280,13 @@ Supermetry removes personal data before it stores an event. You cannot turn this
 
 What this means for your daily work:
 
-- You cannot find an error by a customer's email or by an order number in a tag. A tag
+- To find the errors of one customer, search for the user ID your app sets, for example
+  `user:4821`. This needs the permission to read profiles, and it is off in anonymous
+  tracking mode. You cannot search by email, unless your app uses it as the user ID.
+- You can search tags with `tag:plan:enterprise`, but not by an order number. A tag
   `order_id` with `20261222001` is stored as `[num]`, and a UUID as `[uuid]`. A short
-  value such as `48211` or `enterprise` stays.
+  value such as `48211` or `enterprise` stays. See
+  [search terms](apps.md#searching-issues-saved-views-and-bulk-actions).
 - If you need data from `setContext` or `setExtra`, send it as a tag or as a log
   attribute. The same replacements apply there, but `plan: "pro"` arrives unchanged.
 - Tag values are cut to 200 characters. An event keeps at most 50 tags, and its issue

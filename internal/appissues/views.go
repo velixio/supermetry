@@ -48,8 +48,12 @@ func checkView(name, query string) (string, string, error) {
 		return "", "", invalid("a view name must be 1 to %d characters", maxViewName)
 	}
 	query = strings.TrimSpace(query)
-	if _, err := search.Parse(query); err != nil {
+	q, err := search.Parse(query)
+	if err != nil {
 		return "", "", invalid("query: %s", err.Error())
+	}
+	if q.NamesUser() {
+		return "", "", invalid("a search with user: cannot be saved, because user IDs are never stored")
 	}
 	return name, query, nil
 }

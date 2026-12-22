@@ -117,8 +117,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, platformauth.ErrRateLimited):
-			w.Header().Set("Retry-After", "60")
-			writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")
+			authRateLimited(w, err)
 		case errors.Is(err, platformauth.ErrTOTPRequired):
 			writeProblem(w, http.StatusUnauthorized, "TOTP required", "a verification code or recovery code is required")
 		case errors.Is(err, platformauth.ErrPasswordResetRequired):

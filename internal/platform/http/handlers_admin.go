@@ -631,7 +631,7 @@ func (h *handler) adminImpersonateUser(w http.ResponseWriter, r *http.Request) {
 func sensitiveActionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrTOTPRequired):
 		writeProblem(w, http.StatusBadRequest, "Verification required", "a TOTP code is required")
 	case errors.Is(err, platformauth.ErrInvalid):

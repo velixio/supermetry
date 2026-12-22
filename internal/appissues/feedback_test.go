@@ -243,7 +243,7 @@ func TestFeedbackLinksToTheIssueOfItsEventAndKeepsUnknownUnlinked(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := f.svc.Feedback(ctx, 7, 0, 50, time.Time{})
+	list, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{})
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list = %+v %v", list, err)
 	}
@@ -261,11 +261,11 @@ func TestFeedbackLinksToTheIssueOfItsEventAndKeepsUnknownUnlinked(t *testing.T) 
 		t.Fatalf("unknown = %+v", got)
 	}
 	// The issue view lists only its own report; another site's issue is not found.
-	own, err := f.svc.Feedback(ctx, 7, f.issue, 50, time.Time{})
+	own, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{IssueID: f.issue})
 	if err != nil || len(own) != 1 || own[0].Message != "it broke" {
 		t.Fatalf("issue list = %+v %v", own, err)
 	}
-	if _, err := f.svc.Feedback(ctx, 7, f.foreign, 50, time.Time{}); err == nil {
+	if _, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{IssueID: f.foreign}); err == nil {
 		t.Fatal("foreign issue was readable")
 	}
 	// Reads never return the hash.

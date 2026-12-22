@@ -1,0 +1,32 @@
+import '@testing-library/jest-dom/vitest'
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+
+vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children?: ReactNode }) => <a href="#">{children}</a> }))
+const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
+vi.mock('@/features/settings/privateApi', async (original) => ({
+  ...await original<typeof import('@/features/settings/privateApi')>(),
+  privateRequest,
+}))
+vi.mock('./adminApi', async (original) => ({
+  ...await original<typeof import('./adminApi')>(),
+  useAdminUser: () => ({ isPending: false, error: null, data: { id: 3, email: 'cara@example.test', name: 'Cara', active_sessions: 0, two_factor_exempt: false, memberships: [] } }),
+}))
+
+import { AdminUserDetailPage } from './AdminUserDetailPage'
+
+afterEach(cleanup)
+
+it.each([['an app', 'Authentication code', '123 456', '123456'], ['a recovery', 'Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('starts a password reset with %s code', async (_, label, typed, sent) => {
+  privateRequest.mockReset().mockResolvedValue({ sent: true })
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} adminTotpEnabled /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Send password reset' }))
+  fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'admin-password' } })
+  if (label === 'Recovery code') fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+  fireEvent.change(screen.getByLabelText(label), { target: { value: typed } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(privateRequest).toHaveBeenCalledExactlyOnceWith('POST', '/api/private/admin/users/3/password-reset', { body: { password: 'admin-password', totp_code: sent } }))
+})

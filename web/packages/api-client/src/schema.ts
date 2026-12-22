@@ -2599,7 +2599,7 @@ export interface paths {
          * Change many issues at once
          * @description Give `ids` (1 to 1,000) or a `query`; with a query the change applies to the issues the search matches, using
          *     the range, filters and the `status`, `kind` and `q` parameters of the issue list (at most 1,000 matches, else
-         *     400). Ids that are not issues of this project are left alone and returned in `skipped`. The whole change is
+         *     400). A `query` with `user` needs the profiles.read capability, as in the list. Ids that are not issues of this project are left alone and returned in `skipped`. The whole change is
          *     one transaction and adds one activity row per changed field and issue. Owner, admin or editor only.
          */
         post: operations["bulkUpdateAppIssues"];
@@ -2890,6 +2890,31 @@ export interface paths {
          *     an explicit release R regresses on events from R or a later release. Owner, admin or editor only.
          */
         patch: operations["updateAppIssue"];
+        trace?: never;
+    };
+    "/api/private/sites/{site}/app/issues/{issue}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Page through the events of one issue
+         * @description Every stored event of the issue in the range, with the same filters as the issue. Continue with `cursor` set
+         *     to the page's `next_cursor`, keeping the other parameters; it is null on the last page. Install, session and
+         *     user identifiers (hashed or not) are never returned.
+         */
+        get: operations["listAppIssueEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/private/sites/{site}/app/issues/{issue}/comments": {
@@ -3372,7 +3397,7 @@ export interface paths {
         };
         /**
          * All user feedback of the project, newest first
-         * @description Includes reports whose event is unknown (not linked to an issue).
+         * @description Includes reports whose event is unknown (not linked to an issue). For the next page, send `at` and `id` of the last report as `before` and `before_id`.
          */
         get: operations["listAppFeedback"];
         put?: never;
@@ -5929,6 +5954,7 @@ export interface components {
             idempotency_key: string;
             /** Format: password */
             password: string;
+            /** @description Six-digit code of the authenticator app or a recovery code. */
             totp_code?: string;
         };
         AdminUpdateJob: {
@@ -6518,6 +6544,11 @@ export interface components {
             /** @description Sender of the event; otlp-logs when the issue was created from an error log record. Absent when empty. */
             sdk_name?: string;
         };
+        AppIssueEvents: {
+            events: components["schemas"]["AppEventSample"][];
+            /** @description Null on the last page. */
+            next_cursor: string | null;
+        };
         AppEventBody: {
             event_id: string;
             /** Format: date-time */
@@ -6722,9 +6753,10 @@ export interface components {
             at: string;
             /**
              * Format: int64
-             * @description Null when the event the report names is unknown.
+             * @description Null when the event the report names is unknown. After a merge, the issue it was merged into.
              */
             issue_id: number | null;
+            issue_title: string | null;
             event_id: string | null;
             /** @description Always null until the opt-in to keep names exists. */
             name: string | null;
@@ -6733,6 +6765,10 @@ export interface components {
             message: string;
             /** @description The page path */
             url: string | null;
+            /** @description The release of the event the report is about. Null without a linked event or once its details have expired. */
+            release: string | null;
+            /** @description The environment of that event. */
+            environment: string | null;
         };
         AppFeedbackList: {
             feedback: components["schemas"]["AppFeedback"][];
@@ -9041,6 +9077,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -9099,6 +9136,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -10812,6 +10850,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -11054,6 +11093,7 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
+                    /** @description Six-digit code of the authenticator app or a recovery code. */
                     totp_code?: string;
                 };
             };
@@ -13940,7 +13980,12 @@ export interface operations {
                  *     (unresolved, resolved, ignored, archived, snoozed, assigned, unassigned), `assigned` (me, none or a member
                  *     email; email lookups work for owners, admins and editors), `release`, `environment`, `platform`, `process` (Electron: main, renderer, gpu, utility), `level`,
                  *     `kind`, `priority` (high, medium, low), `first-seen` and `last-seen` (-24h, -7d, +30d or an ISO date),
-                 *     `events` and `users` (>N, <N, >=N, <=N, N; counts within the range). At most 20 terms and 200 characters.
+                 *     `events` and `users` (>N, <N, >=N, <=N, N; counts within the range), `tag` (`tag:name:value`, an exact value of
+                 *     a tag the app sets, quotes allowed around either part) and `user` (the user ID the app's Sentry SDK sent as
+                 *     `user.id`; it is hashed with the project's key and compared with the stored hash, and never stored or
+                 *     returned). A search with `user` needs the profiles.read capability and is refused in anonymous tracking mode:
+                 *     a 403 whose `code` is `user_search_forbidden` or `user_search_anonymous`. `tag` and `user` look at the events in the range: some event has the value, or with `!` none has.
+                 *     Emails, usernames and IP addresses are not stored and cannot be searched. At most 20 terms and 200 characters.
                  *     A syntax error is a 400 whose `position` is the character offset of the problem.
                  */
                 query?: string;
@@ -14464,6 +14509,43 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listAppIssueEvents: {
+        parameters: {
+            query?: {
+                /** @description First day, YYYY-MM-DD in the site's time zone. Defaults to 29 days before `to`. */
+                from?: components["parameters"]["AppFrom"];
+                /** @description Last day, inclusive, YYYY-MM-DD in the site's time zone. Defaults to today. The range is at most 366 days. */
+                to?: components["parameters"]["AppTo"];
+                release?: components["parameters"]["AppRelease"];
+                environment?: components["parameters"]["AppEnvironment"];
+                platform?: components["parameters"]["AppPlatform"];
+                order?: "newest" | "oldest";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppIssueEvents"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listAppIssueComments: {
         parameters: {
             query?: never;
@@ -14704,6 +14786,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string;
+                /** @description Together with before */
+                before_id?: number;
             };
             header?: never;
             path: {
@@ -15117,6 +15201,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string;
+                /** @description Together with before */
+                before_id?: number;
+                /** @description Only reports with (true) or without (false) an issue. */
+                linked?: boolean;
             };
             header?: never;
             path: {

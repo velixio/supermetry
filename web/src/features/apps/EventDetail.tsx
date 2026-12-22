@@ -15,27 +15,36 @@ import { crumbTime, frameLabel, readBody, show, type BodyException, type BodyFra
 
 export type AppEventBody = components['schemas']['AppEventBody']
 
-export function useAppEvent(siteId: number, eventId: string) {
-  return useQuery({ queryKey: ['app-event', siteId, eventId], queryFn: () => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`) })
+export function useAppEvent(siteId: number, eventId: string, options: { retry?: boolean } = {}) {
+  return useQuery({ ...options, queryKey: ['app-event', siteId, eventId], queryFn: () => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`) })
 }
 
-function Frame({ frame }: { frame: BodyFrame }) {
+/** The lines around a frame, numbered when the frame's own line is known. */
+function SourceLines({ frame }: { frame: BodyFrame }) {
+  const before = frame.pre_context ?? []
+  const first = frame.lineno ? frame.lineno - before.length : 0
+  return (
+    <pre dir="ltr" role="group" tabIndex={0} aria-label={appsCore.event.frame.source(frameLabel(frame))} className="mt-1 overflow-auto whitespace-pre rounded text-foreground"><code>{[...before, frame.context_line, ...(frame.post_context ?? [])].map((line, i) => (
+      <span key={i} data-current={i === before.length ? 'true' : undefined} className={i === before.length ? 'font-semibold' : 'text-muted-foreground'}>
+        {first > 0 ? <span className="me-3 inline-block min-w-8 select-none text-end tabular-nums">{first + i}</span> : null}
+        {line}{'\n'}
+      </span>
+    ))}</code></pre>
+  )
+}
+
+export function Frame({ frame }: { frame: BodyFrame }) {
   const t = appsCore.event.frame
   const inApp = frame.in_app === true
-  const context = frame.context_line
   return (
     <li data-in-app={inApp ? 'true' : 'false'} className={`rounded-md px-3 py-2 font-mono text-xs ${inApp ? 'bg-chart-1/10' : 'bg-muted/40 text-muted-foreground'}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={inApp ? 'font-semibold text-foreground' : ''}>{frameLabel(frame)}</span>
-        {frame.function ? <span>{t.inFunction(frame.function)}</span> : null}
+        <span dir="ltr" className={`min-w-0 [overflow-wrap:anywhere] ${inApp ? 'font-semibold text-foreground' : ''}`}>{frameLabel(frame)}</span>
+        {frame.function ? <span className="min-w-0 [overflow-wrap:anywhere]">{t.inFunction(frame.function)}</span> : null}
         {inApp ? <Badge variant="secondary">{t.inApp}</Badge> : null}
         {frame.trust && frame.trust !== 'context' && frame.trust !== 'cfi' ? <Badge variant="outline" title={t.inexactTip}>{frame.trust === 'fp' ? t.framePointer : t.stackScan}</Badge> : null}
       </div>
-      {context ? (
-        <pre className="mt-1 overflow-auto whitespace-pre text-foreground"><code>{[...(frame.pre_context ?? []), context, ...(frame.post_context ?? [])].map((line, i) => (
-          <span key={i} className={line === context && i === (frame.pre_context ?? []).length ? 'font-semibold' : 'text-muted-foreground'}>{line}{'\n'}</span>
-        ))}</code></pre>
-      ) : null}
+      {frame.context_line ? <SourceLines frame={frame} /> : null}
     </li>
   )
 }
@@ -101,6 +110,13 @@ function MissingSymbolsBanner({ missing, status, settings }: { missing: { kind?:
   )
 }
 
+/** Says which source maps or debug files are missing, if any. */
+export function UnresolvedFramesBanner({ view, settings }: { view: ReturnType<typeof readBody>; settings?: { org: string; site: string } }) {
+  return (view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0
+    ? <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
+    : <SourceMapsBanner status={view.symbolication} release={view.release} />
+}
+
 function KeyValues({ entries }: { entries: [string, unknown][] }) {
   return (
     <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
@@ -117,9 +133,7 @@ export function EventBodyView({ body, source, settings }: { body: unknown; sourc
   const nothing = !view.message && view.exceptions.length === 0 && view.breadcrumbs.length === 0 && view.contexts.length === 0 && view.tags.length === 0
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {(view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0
-        ? <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
-        : <SourceMapsBanner status={view.symbolication} release={view.release} />}
+      <UnresolvedFramesBanner view={view} settings={settings} />
       {view.message ? <Card><CardHeader><CardTitle className="text-base">{t.message}</CardTitle></CardHeader><CardContent><p className="break-words text-sm">{view.message}</p></CardContent></Card> : null}
       {view.exceptions.map((exception, i) => <ExceptionBlock key={i} exception={exception} index={i} total={view.exceptions.length} />)}
       {view.breadcrumbs.length > 0 ? (

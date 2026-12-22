@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiProblem } from './apiProblem'
+import { ApiProblem, apiProblem } from './apiProblem'
 import { isReauthRequired } from './reauth'
 import { useReauth } from './useReauth'
 
@@ -52,16 +52,28 @@ describe('useReauth', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
-  it('asks for the authentication code when the server requires it', async () => {
+  it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for the second factor when the server requires it: %s', async (label, typed, sent) => {
     const run = vi.fn().mockRejectedValueOnce(needsReauth()).mockResolvedValueOnce('ok')
     const submit = vi.fn().mockRejectedValueOnce(new ApiProblem(401, { code: 'totp_required' })).mockResolvedValueOnce(undefined)
     render(<Harness run={run} submit={submit} />)
     fireEvent.click(screen.getByRole('button', { name: 'Go' }))
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    fireEvent.change(await screen.findByLabelText('Authentication code'), { target: { value: '123456' } })
+    expect(await screen.findByLabelText('Authentication code')).toHaveFocus()
+    expect(screen.queryByRole('alert')).toBeNull()
+    if (label === 'Recovery code') fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.change(screen.getByLabelText(label), { target: { value: typed } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(document.title).toBe('ok'))
-    expect(submit).toHaveBeenLastCalledWith({ password: 'pw', totp_code: '123456' })
+    expect(submit).toHaveBeenLastCalledWith({ password: 'pw', totp_code: sent })
+  })
+
+  it('says how long the second factor is locked', async () => {
+    const locked = apiProblem(new Response(null, { status: 429, headers: { 'Retry-After': '840' } }), { code: 'second_factor_locked' })
+    render(<Harness run={vi.fn().mockRejectedValue(needsReauth())} submit={vi.fn().mockRejectedValue(locked)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many wrong codes. Try again in 14 minutes.')
   })
 })

@@ -416,7 +416,7 @@ func (h *handler) listAppIssueFeedback(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not found", "issue not found")
 		return
 	}
-	h.writeAppFeedback(w, r, site.ID, id)
+	h.writeAppFeedback(w, r, site.ID, appissues.FeedbackQuery{IssueID: id})
 }
 
 func (h *handler) listAppFeedback(w http.ResponseWriter, r *http.Request) {
@@ -424,28 +424,42 @@ func (h *handler) listAppFeedback(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.writeAppFeedback(w, r, site.ID, 0)
+	var q appissues.FeedbackQuery
+	switch v := r.URL.Query().Get("linked"); v {
+	case "":
+	case "true", "false":
+		linked := v == "true"
+		q.Linked = &linked
+	default:
+		writeProblem(w, http.StatusBadRequest, "Bad request", "linked must be true or false")
+		return
+	}
+	h.writeAppFeedback(w, r, site.ID, q)
 }
 
-// writeAppFeedback lists user reports; the stored contact hash never leaves
-// the database.
-func (h *handler) writeAppFeedback(w http.ResponseWriter, r *http.Request, siteID int32, issueID int64) {
-	limit := 0
+// writeAppFeedback reads the page from the request and lists user reports; the
+// stored contact hash never leaves the database.
+func (h *handler) writeAppFeedback(w http.ResponseWriter, r *http.Request, siteID int32, q appissues.FeedbackQuery) {
 	var err error
 	if v := r.URL.Query().Get("limit"); v != "" {
-		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > 200 {
+		if q.Limit, err = strconv.Atoi(v); err != nil || q.Limit < 1 || q.Limit > 200 {
 			writeProblem(w, http.StatusBadRequest, "Bad request", "limit must be between 1 and 200")
 			return
 		}
 	}
-	var before time.Time
 	if v := r.URL.Query().Get("before"); v != "" {
-		if before, err = time.Parse(time.RFC3339Nano, v); err != nil {
+		if q.Before, err = time.Parse(time.RFC3339Nano, v); err != nil {
 			writeProblem(w, http.StatusBadRequest, "Bad request", "before must be an RFC 3339 time")
 			return
 		}
 	}
-	items, err := h.appIssues().Feedback(r.Context(), siteID, issueID, limit, before)
+	if v := r.URL.Query().Get("before_id"); v != "" {
+		if q.BeforeID, err = parseInt64(v); err != nil || q.BeforeID < 1 || q.Before.IsZero() {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "before_id must be a report ID and needs before")
+			return
+		}
+	}
+	items, err := h.appIssues().Feedback(r.Context(), siteID, q)
 	if err != nil {
 		appIssueError(w, err)
 		return

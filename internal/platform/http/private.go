@@ -414,6 +414,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/private/sites/{site}/app/issues/{issue}/comments", h.createAppIssueComment)
 	mux.HandleFunc("PATCH /api/private/sites/{site}/app/issues/{issue}/comments/{comment}", h.editAppIssueComment)
 	mux.HandleFunc("DELETE /api/private/sites/{site}/app/issues/{issue}/comments/{comment}", h.deleteAppIssueComment)
+	mux.HandleFunc("GET /api/private/sites/{site}/app/issues/{issue}/events", h.listAppIssueEvents)
 	mux.HandleFunc("GET /api/private/sites/{site}/app/issues/{issue}/activity", h.listAppIssueActivity)
 	mux.HandleFunc("GET /api/private/sites/{site}/app/issues/{issue}/feedback", h.listAppIssueFeedback)
 	mux.HandleFunc("GET /api/private/sites/{site}/app/feedback", h.listAppFeedback)

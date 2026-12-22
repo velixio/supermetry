@@ -45,6 +45,21 @@ describe('account profile self-service', () => {
     expect(onDeleted).toHaveBeenCalledOnce()
   })
 
+  it('deletes the account with a recovery code', async () => {
+    const request = vi.fn().mockResolvedValue(undefined)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountProfilePage name="Owner" email="owner@example.test" totpEnabled request={request} onDeleted={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    fireEvent.change(screen.getByLabelText('Delete account password'), { target: { value: 'pw-123456789' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.change(screen.getByLabelText('Recovery code'), { target: { value: 'Ab3_recovery-code' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete account' }))
+    await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith('DELETE', '/api/private/me', { password: 'pw-123456789', totp_code: 'Ab3_recovery-code' }))
+  })
+
   function renderPage(request: (method: 'PATCH' | 'POST' | 'DELETE', path: string, body: Record<string, unknown>) => Promise<unknown>, onDeleted = vi.fn()) {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>

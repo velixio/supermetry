@@ -25,6 +25,10 @@ export class ApiProblem extends Error {
 
 export function apiProblem(response: Response, body?: unknown, fallback?: string): ApiProblem {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
+  if (value.code === 'second_factor_locked') {
+    const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
+    if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
+  }
   return new ApiProblem(response.status, value, fallback)
 }
 

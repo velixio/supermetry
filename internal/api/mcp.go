@@ -263,7 +263,8 @@ func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, 
 		return h.runProductTool(ctx, r, name, arguments)
 	}
 	if mcpAppToolNames[name] && h.deps.AppHealth != nil {
-		// App tools hold no visitor history, so every tracking mode serves them.
+		// App tools return no identifiers, so every tracking mode serves them. A
+		// search for one user is the exception; parseSearch refuses it.
 		return h.runAppTool(ctx, r, name, arguments)
 	}
 	if mcpWebToolNames[name] {

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/store"
@@ -242,7 +244,7 @@ func (h *handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	err := h.deps.Auth.DeleteAccount(h.clientContext(r), principal.UserID, request.Password, request.TOTPCode)
 	switch {
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrLastOwner):
 		writeProblem(w, http.StatusConflict, "Account cannot be deleted", "transfer ownership or delete the organization first")
 	case errors.Is(err, platformauth.ErrTOTPRequired):
@@ -256,6 +258,19 @@ func (h *handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		h.clearCookie(w, r, "supermetry_csrf", false)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// authRateLimited answers a platformauth.ErrRateLimited. A locked second factor
+// gets the time that is left and a code of its own; every other limit answers
+// the same fixed delay.
+func authRateLimited(w http.ResponseWriter, err error) {
+	var locked *platformauth.SecondFactorLockedError
+	if !errors.As(err, &locked) {
+		rateLimited(w)
+		return
+	}
+	w.Header().Set("Retry-After", strconv.FormatInt(int64((locked.RetryAfter+time.Second-1)/time.Second), 10))
+	writeProblemCode(w, http.StatusTooManyRequests, "Rate limit exceeded", "too many wrong codes; retry after the indicated delay", "second_factor_locked")
 }
 
 func rateLimited(w http.ResponseWriter) {

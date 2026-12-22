@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ShieldCheckIcon } from "lucide-react";
+import { SecondFactorField, secondFactorCode } from "@/components/SecondFactorField";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -73,7 +74,7 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
     event.preventDefault();
     if (!action) return;
     const data = new FormData(event.currentTarget);
-    mutation.mutate({ action, body: { current_password: String(data.get("current_password") ?? ""), code: String(data.get("code") ?? "") } });
+    mutation.mutate({ action, body: { current_password: String(data.get("current_password") ?? ""), code: secondFactorCode(event.currentTarget) } });
   };
   const t = routePagesAccount.security;
   const title = action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateRecoveryCodes : t.setUpAuthenticator;
@@ -104,7 +105,7 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
       </CardContent>
       {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button variant="outline" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("regenerate"); }}>{t.regenerateRecoveryCodes}</Button><Button variant="destructive" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("disable"); }}>{t.disableAuthenticator}</Button></> : <Button onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("setup"); }}>{t.setUpAuthenticator}</Button>}</CardFooter> : null}
     </Card>
-    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) { setAction(null); setRecoveryCodes(null); mutation.reset(); } }}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={() => { setAction(null); setRecoveryCodes(null); }}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <Field><FieldLabel htmlFor="totp-current-code">{t.code}</FieldLabel><Input id="totp-current-code" name="code" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required /><FieldDescription>{t.codeOnce}</FieldDescription></Field> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={() => setAction(null)}>{t.cancel}</Button><Button type="submit" variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
+    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) { setAction(null); setRecoveryCodes(null); mutation.reset(); } }}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={() => { setAction(null); setRecoveryCodes(null); }}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <SecondFactorField /> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={() => setAction(null)}>{t.cancel}</Button><Button type="submit" variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
   </PageContainer>;
 }
 

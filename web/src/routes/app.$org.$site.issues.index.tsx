@@ -3,6 +3,8 @@ import { createFileRoute } from '@tanstack/react-router'
 import { IssuesTable } from '@/features/apps/IssuesTable'
 import { appIssuesSearchInput, parseAppIssuesSearch } from '@/features/apps/search'
 import { useSite } from '@/features/settings/routeContext'
+import { hasCapability } from '@/lib/authorization'
+import { isAnonymousTracking } from '@/lib/tracking-policy'
 import { routePages } from '@/messages/routePages'
 
 export const Route = createFileRoute('/app/$org/$site/issues/')({
@@ -19,6 +21,7 @@ function IssuesRoute() {
   return (
     <IssuesTable
       org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} canEdit={membership?.role !== 'viewer'}
+      canSearchUsers={hasCapability(membership, 'profiles.read') && !isAnonymousTracking(site)}
       onSearch={(next) => void navigate({ search: appIssuesSearchInput({ ...next }) })}
     />
   )

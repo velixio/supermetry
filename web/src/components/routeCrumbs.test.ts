@@ -18,6 +18,7 @@ describe('buildCrumbs', () => {
     expect(labels('/app/acme/desk', appMembership)).toEqual(['Overview'])
     expect(labels('/app/acme/desk/issues', appMembership)).toEqual(['Issues'])
     expect(labels('/app/acme/desk/issues/4', appMembership)).toEqual(['Issues', 'Detail'])
+    expect(labels('/app/acme/desk/feedback', appMembership)).toEqual(['User feedback'])
     expect(labels('/app/acme/desk/compatibility', appMembership)).toEqual(['Compatibility'])
     expect(labels('/app/acme/desk/releases', appMembership)).toEqual(['Releases'])
     expect(labels('/app/acme/desk/settings/app', appMembership)).toEqual(['Settings', 'App'])

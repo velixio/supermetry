@@ -1,14 +1,15 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 
-import { appQuery, type AppSearch } from './search'
+import { appQuery, type AppSearch, type FeedbackFilter } from './search'
 
 export type AppOverviewData = components['schemas']['AppOverview']
 export type AppIssueRow = components['schemas']['AppIssueRow']
 export type AppIssueList = components['schemas']['AppIssueList']
 export type AppIssueDetailData = components['schemas']['AppIssueDetail']
+export type AppIssueEvents = components['schemas']['AppIssueEvents']
 export type AppIssueStatus = components['schemas']['AppIssueStatus']
 export type AppIssueChange = components['schemas']['AppIssueChange']
 export type AppIssueComment = components['schemas']['AppIssueComment']
@@ -41,6 +42,19 @@ export function useAppIssues(siteId: number, search: AppSearch, timezone: string
 export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
   return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: () => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`) })
+}
+
+export const EVENTS_PAGE = 10
+export type EventOrder = 'newest' | 'oldest'
+
+/** One page of the issue's events; cursor is the previous page's next_cursor, empty for the first page. */
+export function useIssueEvents(siteId: number, issueId: number, search: AppSearch, timezone: string, order: EventOrder, cursor: string) {
+  const query = appQuery(search, timezone, { order, limit: EVENTS_PAGE, cursor }).toString()
+  return useQuery({
+    queryKey: ['app-issue-events', siteId, issueId, query],
+    queryFn: () => privateRequest<AppIssueEvents>('GET', `${base(siteId)}/issues/${issueId}/events?${query}`),
+    placeholderData: keepPreviousData,
+  })
 }
 
 export function useAppCompatibility(siteId: number, search: AppSearch, timezone: string) {
@@ -205,14 +219,32 @@ export function useIssueActivity(siteId: number, issueId: number) {
 
 export const FEEDBACK_PAGE = 20
 
-/** User reports linked to the issue, newest first; the reporter's email is never returned. */
+type FeedbackPage = { feedback: AppFeedback[]; more: boolean }
+
+/**
+ * Pages of user reports, newest first. The next page continues after the last report, by its time and ID.
+ * One report more than a page is asked for, to know whether there is a next page.
+ */
+function feedbackPages(path: string, filter: Record<string, string> = {}) {
+  return {
+    initialPageParam: undefined as AppFeedback | undefined,
+    queryFn: async ({ pageParam: last }: { pageParam: AppFeedback | undefined }): Promise<FeedbackPage> => {
+      const query = new URLSearchParams({ ...filter, limit: String(FEEDBACK_PAGE + 1), ...(last ? { before: last.at, before_id: String(last.id) } : {}) })
+      const { feedback } = await privateRequest<{ feedback: AppFeedback[] }>('GET', `${path}?${query}`)
+      return { feedback: feedback.slice(0, FEEDBACK_PAGE), more: feedback.length > FEEDBACK_PAGE }
+    },
+    getNextPageParam: (page: FeedbackPage) => (page.more ? page.feedback[FEEDBACK_PAGE - 1] : undefined),
+  }
+}
+
+/** User reports linked to the issue; the reporter's email is never returned. */
 export function useIssueFeedback(siteId: number, issueId: number) {
-  return useInfiniteQuery({
-    queryKey: ['app-issue-feedback', siteId, issueId],
-    initialPageParam: '',
-    queryFn: ({ pageParam }) => privateRequest<{ feedback: AppFeedback[] }>('GET', `${base(siteId)}/issues/${issueId}/feedback?limit=${FEEDBACK_PAGE}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`),
-    getNextPageParam: (last) => (last.feedback?.length === FEEDBACK_PAGE ? last.feedback[last.feedback.length - 1].at : undefined),
-  })
+  return useInfiniteQuery({ queryKey: ['app-issue-feedback', siteId, issueId], ...feedbackPages(`${base(siteId)}/issues/${issueId}/feedback`) })
+}
+
+/** All user reports of the project, or only those with or without an issue. */
+export function useProjectFeedback(siteId: number, filter: FeedbackFilter, enabled = true) {
+  return useInfiniteQuery({ enabled, queryKey: ['app-feedback', siteId, filter], ...feedbackPages(`${base(siteId)}/feedback`, filter === 'all' ? {} : { linked: String(filter === 'linked') }) })
 }
 
 export function useMergedIssues(siteId: number, issueId: number) {
@@ -224,6 +256,7 @@ export function useMergeMutations(siteId: number, issueId: number) {
   const client = useQueryClient()
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: ['app-issue', siteId] }),
+    client.invalidateQueries({ queryKey: ['app-issue-events', siteId] }),
     client.invalidateQueries({ queryKey: ['app-issues', siteId] }),
     client.invalidateQueries({ queryKey: ['app-overview', siteId] }),
     client.invalidateQueries({ queryKey: ['app-issue-merged', siteId, issueId] }),

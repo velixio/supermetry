@@ -8,6 +8,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Added
 
+- App Monitoring: an issue page lists all events of the selected period, ten at a time, newest or oldest first. Before, it showed only the five latest. The private API has the same list at `GET /api/private/sites/{site}/app/issues/{issue}/events`.
+- App Monitoring: search issues by a tag your app sets (`tag:plan:enterprise`) and by an affected user (`user:4821`, the ID your app gives the Sentry SDK), in the dashboard and in the MCP tools. Searching by user needs the permission to read profiles (`profiles:read` for API keys) and is off in anonymous tracking mode. User IDs stay stored only as a keyed hash; emails, usernames and IP addresses are not stored, so they cannot be searched. A `release:`, `environment:`, `platform:`, `process:` or `level:` search now finds a new event at once instead of after up to ten minutes.
+- App Monitoring: the issue page shows the newest event's stack trace with its source lines, from uploaded source maps or from the SDK, with the frames of your app first. Before, source was only on the full event page.
+- App projects have a **User feedback** page with everything people wrote about your app, also when it belongs to no issue. Before, such feedback was only in the API. The guide now says that the older `showReportDialog` of the Sentry SDK does not work with Supermetry and what to use instead.
 - The live visitor count in the header and the Realtime page now update about a second after a visit instead of every 30 or 5 seconds, over one connection per organization that all tabs of a browser share. The Realtime page says whether it is live, reconnecting or polling. Without the live stream, or when it is down for more than 10 seconds, the dashboard polls as before. The other reports still refresh on their own timers.
 - Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off, and the dashboard polls. New metrics report open streams, frames sent and dropped, and tick duration.
 
@@ -16,10 +20,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The guide [Move from Sentry](docs/guide/migrate-from-sentry.md) is rewritten: what moves, what is removed for privacy, limits, running both side by side and common error messages. It no longer says that performance, logs, cron monitors and feedback are unsupported.
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
 - Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
+- App Monitoring: the issue list stays fast on projects with many events. Before, it became about twice as slow after the same database connection had served it five times.
 
 ### Fixed
 
 - Accounts with two-factor authentication can sign in to the dashboard. The sign-in page sent the code under a name the server does not accept, so the second step always failed. The page now takes recovery codes too.
+- Every place that asks for an authentication code now also takes a recovery code, through a "Use a recovery code" button. The admin dialogs refused them before. After five wrong codes, the message says how many minutes to wait.
 - User feedback is now linked to its issue also when the report is stored before the error. Before, it stayed without an issue unless more feedback arrived within 15 minutes. After the update, recent feedback without an issue is linked too, up to 200 reports per project and as long as the details of its error are still stored.
 - The release commands of `sentry-cli` 2.x and 4.x now work with the project's ID or slug, so a CI job that installs the current version no longer fails. When `SENTRY_ORG` still names your old Sentry organization, `sentry-cli` 4.x now tells you the right one.
 - Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
