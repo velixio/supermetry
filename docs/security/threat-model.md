@@ -206,7 +206,7 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 | Argon2id (t=3, 64 MiB, p=2, 16-byte salt) | `internal/platform/crypto/password.go:17-21,55-70` |
 | Password policy: 10 or more characters, not on the embedded common-password list (only 11 entries; no breach check). Applied at signup, setup, reset, invite and share creation, **but not on password change** (`ChangePassword` hashes the new password without calling `ValidateNewPassword`) | `internal/platform/crypto/password.go:44-52`, `internal/platform/crypto/common_passwords.txt`, `internal/platform/auth/account.go:147-165` |
 | Unknown email still runs a dummy Argon2 verify (timing parity) | `internal/platform/auth/login.go:122-125` |
-| Login limits: 20/min per client, 3/min per account + client, 30/min per account across clients (5/min if no client key). In memory, per process | `internal/platform/auth/ratelimit.go:11-16,84-108` |
+| Login limits: 20/min per client, 3/min per account + client, 30/min per account across clients (5/min if no client key). A right password that only lacks the two-factor code gives the account + client attempt back. In memory, per process | `internal/platform/auth/ratelimit.go:11-16,84-108` |
 | Failed logins are audited as `auth.login_failed`, with a client hash keyed by the secret | `internal/platform/auth/login.go:107,164-188` |
 | Signup is off unless `SUPERMETRY_SIGNUP=open` (404 otherwise). Default `invite` | `internal/platform/http/handlers_auth.go:89-93`, `internal/config/config.go:27,179` |
 | First-user setup needs a one-time token; the setup URL is generated only while no user exists | `internal/platform/auth/setup.go:21-60` |
@@ -224,7 +224,7 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 |---|---|---|
 | Credential stuffing from one IP | Blocked | 20/min per client |
 | Distributed credential stuffing | Slowed | 30/min per account; no global login ceiling and no CAPTCHA |
-| Lock a victim out | **Partly** | One client cannot (3/min per account + client), but about 10 or more clients together can keep the 30/min account bucket empty for as long as the attack runs. The lockout is soft and ends a minute after the attack stops |
+| Lock a victim out | **Partly** | One client that does not know the password cannot (3/min per account + client), but about 10 or more clients together can keep the 30/min account bucket empty for as long as the attack runs. The lockout is soft and ends a minute after the attack stops. Someone who knows the password of a two-factor account needs fewer clients, or can lock the second factor with wrong codes |
 | Online TOTP guessing by someone who has the password | Slow but real | TOTP shares the login buckets, so 30 guesses/min per account from many clients. The window is ±1 step (`internal/platform/auth/totp.go:173`), so about 3 codes are valid at any time. At 43,200 guesses/day that is roughly a 12% chance per day of a hit (*inference*, simple arithmetic) |
 | Weak password set through "change password" | Yes, by the user themselves | No policy on change (`internal/platform/auth/account.go:147-165`) |
 | Memory pressure from login floods | Possible | Each verify allocates 64 MiB; there is no concurrency cap on Argon2. Per-client limits bound it only per IP |
