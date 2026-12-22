@@ -82,7 +82,9 @@ func (a *Authenticator) authenticateSession(r *http.Request) (api.Principal, boo
 		UserID: session.UserID, OrgID: membership.OrgID, Role: membership.Role,
 		SiteIDs: cloneSites(membership.SiteIDs), Capabilities: cloneStrings(membership.Capabilities), BillingAdmin: membership.BillingAdmin,
 	}
-	return apiPrincipal(principal, authz.APIScopes(principal)), true
+	result := apiPrincipal(principal, authz.APIScopes(principal))
+	result.UserID = session.UserID
+	return result, true
 }
 
 func (a *Authenticator) authenticateShare(r *http.Request, slug string) (api.Principal, bool) {

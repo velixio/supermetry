@@ -365,9 +365,24 @@ func TestLoadGeoIPDoesNotRequireServerConfiguration(t *testing.T) {
 	}
 }
 
+func TestRealtimeStreamSettings(t *testing.T) {
+	values := baseEnv()
+	got, err := Load(env(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RealtimeStream || got.RealtimeMaxStreams != 1000 || got.RealtimeStreamsPerUser != 6 {
+		t.Fatalf("defaults: stream=%t max=%d per user=%d", got.RealtimeStream, got.RealtimeMaxStreams, got.RealtimeStreamsPerUser)
+	}
+	values["SUPERMETRY_REALTIME_STREAM"], values["SUPERMETRY_REALTIME_MAX_STREAMS"], values["SUPERMETRY_REALTIME_STREAMS_PER_USER"] = "true", "50", "2"
+	if got, err = Load(env(values)); err != nil || !got.RealtimeStream || got.RealtimeMaxStreams != 50 || got.RealtimeStreamsPerUser != 2 {
+		t.Fatalf("configured: %t %d %d %v", got.RealtimeStream, got.RealtimeMaxStreams, got.RealtimeStreamsPerUser, err)
+	}
+}
+
 func TestLoadRejectsBadValues(t *testing.T) {
 	base := baseEnv()
-	for k, v := range map[string]string{"SUPERMETRY_QUEUE_SIZE": "0", "SUPERMETRY_DEDUP_ENTRIES": "-1", "SUPERMETRY_EVENT_PATH": "no-slash", "SUPERMETRY_FLUSH_EVERY": "-1s", "SUPERMETRY_BASE_URL": "ftp://x"} {
+	for k, v := range map[string]string{"SUPERMETRY_QUEUE_SIZE": "0", "SUPERMETRY_DEDUP_ENTRIES": "-1", "SUPERMETRY_EVENT_PATH": "no-slash", "SUPERMETRY_FLUSH_EVERY": "-1s", "SUPERMETRY_REALTIME_STREAM": "maybe", "SUPERMETRY_REALTIME_MAX_STREAMS": "0", "SUPERMETRY_REALTIME_STREAMS_PER_USER": "x", "SUPERMETRY_BASE_URL": "ftp://x"} {
 		m := map[string]string{}
 		for a, b := range base {
 			m[a] = b

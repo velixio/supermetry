@@ -75,7 +75,7 @@ func sessionRequestIsActive(r *http.Request) bool {
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		switch path {
-		case "/api/private/me/sessions", "/api/private/realtime", "/api/private/realtime/summary", "/api/private/health":
+		case "/api/private/me/sessions", "/api/private/realtime", "/api/private/realtime/summary", "/api/private/realtime/stream", "/api/private/health":
 			return false
 		}
 		// Installation status and import progress are polled by the dashboard.

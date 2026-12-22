@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- Server side of live updates: `SUPERMETRY_REALTIME_STREAM=true` serves visitor counts, top pages, countries and recent page activity as server-sent events, about once a second and only when something changed. It is off by default, and the dashboard still polls. New metrics report open streams, frames sent and dropped, and tick duration.
+
 ## v0.1.37 (2026-12-14)
 
 ### Security

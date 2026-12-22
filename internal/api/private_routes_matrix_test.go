@@ -263,6 +263,7 @@ func privateMatrixRoutes() []privateMatrixRoute {
 		{name: "retention query", method: http.MethodPost, path: "/api/private/retention/query", body: `{}`},
 		{name: "realtime", method: http.MethodGet, path: "/api/private/realtime?site_id=1"},
 		{name: "realtime summary", method: http.MethodGet, path: "/api/private/realtime/summary?site_id=1"},
+		{name: "realtime stream", method: http.MethodGet, path: "/api/private/realtime/stream?site_id=1"},
 		{name: "health", method: http.MethodGet, path: "/api/private/health"},
 	}
 }

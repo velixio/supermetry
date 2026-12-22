@@ -6088,6 +6088,70 @@ type RealtimeResponse struct {
 	VisitorsPerMinute []RealtimeMinute `json:"visitors_per_minute"`
 }
 
+// RealtimeStreamActivity defines model for RealtimeStreamActivity.
+type RealtimeStreamActivity struct {
+	CountryCode string `json:"country_code"`
+
+	// Kind pageview or custom.
+	Kind string `json:"kind"`
+	Page string `json:"page"`
+
+	// SecondsAgo Age relative to the at of the frame.
+	SecondsAgo int `json:"seconds_ago"`
+}
+
+// RealtimeStreamDelta Changed fields of one site since the previous frame.
+type RealtimeStreamDelta struct {
+	ActiveVisitors   *int64             `json:"active_visitors,omitempty"`
+	At               time.Time          `json:"at"`
+	Countries        *[]RealtimeCountry `json:"countries,omitempty"`
+	PageviewsLast30m *int64             `json:"pageviews_last_30m,omitempty"`
+	SiteId           int32              `json:"site_id"`
+	TopPages         *[]TopPage         `json:"top_pages,omitempty"`
+
+	// V Frame version, now 1.
+	V               int    `json:"v"`
+	VisitorsLast30m *int64 `json:"visitors_last_30m,omitempty"`
+
+	// VisitorsPerMinute Minutes to add or replace; keep the latest 30.
+	VisitorsPerMinute *[]RealtimeMinute `json:"visitors_per_minute,omitempty"`
+}
+
+// RealtimeStreamEvent New activity since the previous frame, newest first. skipped counts activity left out of items.
+type RealtimeStreamEvent struct {
+	At      time.Time                `json:"at"`
+	Items   []RealtimeStreamActivity `json:"items"`
+	SiteId  int32                    `json:"site_id"`
+	Skipped int                      `json:"skipped"`
+
+	// V Frame version, now 1.
+	V int `json:"v"`
+}
+
+// RealtimeStreamHeartbeat Sent every 15 seconds so that proxies and clients see a live connection.
+type RealtimeStreamHeartbeat struct {
+	At time.Time `json:"at"`
+
+	// V Frame version, now 1.
+	V int `json:"v"`
+}
+
+// RealtimeStreamSnapshot Full state of one site. Only the two visitor counts are present in anonymous tracking mode.
+type RealtimeStreamSnapshot struct {
+	ActiveVisitors   int64                     `json:"active_visitors"`
+	At               time.Time                 `json:"at"`
+	Countries        *[]RealtimeCountry        `json:"countries,omitempty"`
+	PageviewsLast30m *int64                    `json:"pageviews_last_30m,omitempty"`
+	RecentActivity   *[]RealtimeStreamActivity `json:"recent_activity,omitempty"`
+	SiteId           int32                     `json:"site_id"`
+	TopPages         *[]TopPage                `json:"top_pages,omitempty"`
+
+	// V Frame version, now 1.
+	V                 int               `json:"v"`
+	VisitorsLast30m   int64             `json:"visitors_last_30m"`
+	VisitorsPerMinute *[]RealtimeMinute `json:"visitors_per_minute,omitempty"`
+}
+
 // RealtimeSummary defines model for RealtimeSummary.
 type RealtimeSummary struct {
 	// ActiveVisitors Distinct visitors with an accepted pageview or custom event in the exact inclusive interval from five minutes ago through the response instant. Rejected and imported events are not included.
@@ -7235,6 +7299,18 @@ type OrgImportSettingsParams struct {
 
 	// InviteMembers Invite the bundle's members (never owners). Off by default.
 	InviteMembers *bool `form:"invite_members,omitempty" json:"invite_members,omitempty"`
+}
+
+// RealtimeStreamParams defines parameters for RealtimeStream.
+type RealtimeStreamParams struct {
+	// SiteId One or more sites of one organization.
+	SiteId []int32 `form:"site_id" json:"site_id"`
+
+	// Org Organization to use, for EventSource clients that cannot send X-Supermetry-Org. The header wins.
+	Org *int64 `form:"org,omitempty" json:"org,omitempty"`
+
+	// LastEventID Accepted on reconnect. The stream always resumes with fresh snapshots.
+	LastEventID *string `json:"Last-Event-ID,omitempty"`
 }
 
 // GetSitesOverviewParams defines parameters for GetSitesOverview.
@@ -8940,6 +9016,9 @@ type ServerInterface interface {
 	// RequestProfileErasure Queue durable profile erasure
 	// (DELETE /api/private/profiles/{profile_id})
 	RequestProfileErasure(w http.ResponseWriter, r *http.Request, profileId int64)
+	// RealtimeStream Stream live updates as server-sent events
+	// (GET /api/private/realtime/stream)
+	RealtimeStream(w http.ResponseWriter, r *http.Request, params RealtimeStreamParams)
 	// GetSetupStatus Check whether first-run setup is available
 	// (GET /api/private/setup/status)
 	GetSetupStatus(w http.ResponseWriter, r *http.Request)
@@ -12420,6 +12499,73 @@ func (siw *ServerInterfaceWrapper) RequestProfileErasure(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RequestProfileErasure(w, r, profileId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RealtimeStream operation middleware
+func (siw *ServerInterfaceWrapper) RealtimeStream(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RealtimeStreamParams
+
+	// ------------- Required query parameter "site_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "site_id", r.URL.Query(), &params.SiteId, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "org" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "org", r.URL.Query(), &params.Org, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "org"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Last-Event-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Last-Event-ID")]; found {
+		var LastEventID string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Last-Event-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Last-Event-ID", valueList[0], &LastEventID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Last-Event-ID", Err: err})
+			return
+		}
+
+		params.LastEventID = &LastEventID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RealtimeStream(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21716,6 +21862,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/public/v1/integrations/stripe/webhook/{endpoint}", wrapper.ReceiveStripeWebhook)
 	m.HandleFunc(http.MethodOptions+" "+options.BaseURL+"/api/public/v1/attribution", wrapper.PreflightAttribution)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/public/v1/attribution", wrapper.CreateAttributionId)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/realtime/stream", wrapper.RealtimeStream)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/search-console/top", wrapper.GetSearchConsoleTop)
 
 	return m

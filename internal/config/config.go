@@ -42,6 +42,12 @@ const (
 	defaultRetentionDays = 30
 )
 
+// Realtime stream limits: the instance default is the level the load test covers.
+const (
+	defaultRealtimeMaxStreams     = 1000
+	defaultRealtimeStreamsPerUser = 6
+)
+
 var allowedMaxMindEditions = map[string]bool{
 	"GeoLite2-City":    true,
 	"GeoLite2-ASN":     true,
@@ -158,6 +164,13 @@ type Config struct {
 	ReferrerSpamFile     string
 	TombstonePoll        time.Duration
 	RouteHitsFile        string
+
+	// RealtimeStream serves live updates at /api/private/realtime/stream
+	// (SUPERMETRY_REALTIME_STREAM, default off). The limits bound open streams
+	// in this process.
+	RealtimeStream         bool
+	RealtimeMaxStreams     int
+	RealtimeStreamsPerUser int
 }
 
 type ReplayEnv struct {
@@ -281,6 +294,9 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 			From:     getenv("SUPERMETRY_SMTP_FROM"),
 			StartTLS: true,
 		},
+
+		RealtimeMaxStreams:     defaultRealtimeMaxStreams,
+		RealtimeStreamsPerUser: defaultRealtimeStreamsPerUser,
 	}
 	if raw := getenv("SUPERMETRY_E2E_LOGIN_LIMIT"); raw != "" {
 		value, err := strconv.Atoi(raw)
@@ -365,6 +381,7 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	parseOptionalBool(getenv("SUPERMETRY_BADGE_BRANDING"), "SUPERMETRY_BADGE_BRANDING", &c.BadgeBranding, &errs)
+	parseOptionalBool(getenv("SUPERMETRY_REALTIME_STREAM"), "SUPERMETRY_REALTIME_STREAM", &c.RealtimeStream, &errs)
 	parseOptionalBool(getenv("SUPERMETRY_OPEN_COUNTERS"), "SUPERMETRY_OPEN_COUNTERS", &c.OpenCounters, &errs)
 	parseOptionalBoolPointer(getenv("SUPERMETRY_REPLAY_MASK"), "SUPERMETRY_REPLAY_MASK", &c.Replay.Mask, &errs)
 	parseOptionalIntPointer(getenv("SUPERMETRY_REPLAY_SAMPLE_RATE"), "SUPERMETRY_REPLAY_SAMPLE_RATE", 0, 100, &c.Replay.SampleRate, &errs)
@@ -426,6 +443,8 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 		{"SUPERMETRY_MAX_ORGS_PER_USER", &c.MaxOrgsPerUser},
 		{"SUPERMETRY_MAX_SITES_PER_ORG", &c.MaxSitesPerOrg},
 		{"SUPERMETRY_MAX_GITHUB_REPOS_PER_ORG", &c.MaxGitHubReposPerOrg},
+		{"SUPERMETRY_REALTIME_MAX_STREAMS", &c.RealtimeMaxStreams},
+		{"SUPERMETRY_REALTIME_STREAMS_PER_USER", &c.RealtimeStreamsPerUser},
 	} {
 		if raw := getenv(limit.name); raw != "" {
 			value, err := strconv.Atoi(raw)

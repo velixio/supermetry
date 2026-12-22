@@ -104,6 +104,7 @@ type Deps struct {
 	RateLimiter         ingest.RateLimiter
 	Sessions            session.Store
 	MinuteSource        realtime.MinuteSource
+	RealtimeStream      *realtime.Hub // live updates over server-sent events; nil turns them off
 	Dictionary          dictionaryResolver
 	// Platform serves the application routes implemented under
 	// internal/platform/http. Those handlers resolve the complete platform
@@ -208,6 +209,7 @@ func NewRouter(deps Deps) http.Handler {
 	private.HandleFunc("GET "+privatePrefix+"/health", dataHealthHandler(deps.RollupBackfillProgress, deps.FailedProfileErasures, deps.DropStats, deps.Sites, now))
 	private.HandleFunc(privatePrefix+"/", func(w http.ResponseWriter, _ *http.Request) { writeProblem(w, notFound("API route not found")) })
 	mux.Handle(privatePrefix+"/", authenticate(deps.PrivateAuth, deps.Sites, requireCSRF(trackingReads(deps.Config.Tracking.Mode, routehits.WrapFile(private, routehits.File(deps.Config.RouteHitsFile))))))
+	mux.Handle("GET "+privatePrefix+"/realtime/stream", organizationFromQuery(authenticate(deps.PrivateAuth, deps.Sites, trackingReads(deps.Config.Tracking.Mode, realtimeStreamHandler(deps.RealtimeStream, deps.PrivateAuth)))))
 	registerPlatformRoutes(mux, deps.Platform, deps.PublicAuth, deps.Sites, deps.RateLimiter, apiLimiter, deps.Config.TrustedProxies, rateLimitNow)
 
 	neutral := neutralDeps{replay: deps.Replay, replayCSS: deps.ReplayCSS, recorder: recorderHandler(deps.Config.Replay.Enabled), replayEnabled: deps.Config.Replay.Enabled, eventPath: deps.Config.EventPath}
