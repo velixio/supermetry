@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "保存",
   "appsMoreIssues.search.cancel": "キャンセル",
   "appsMoreIssues.search.syntaxLabel": "検索の構文",
+  "appsMoreIssues.search.userForbidden": "ユーザーで検索するには「プロフィールの閲覧」権限が必要です。オーナーまたは管理者が付与できます。",
+  "appsMoreIssues.search.userAnonymous": "このサーバーは匿名トラッキングモードで動作しているため、ユーザーで検索できません。",
   "appsMoreIssues.workflow.title": "ワークフロー",
   "appsMoreIssues.workflow.assignee": "担当者",
   "appsMoreIssues.workflow.formerMember": "元メンバー",

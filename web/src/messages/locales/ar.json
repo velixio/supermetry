@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "حفظ",
   "appsMoreIssues.search.cancel": "إلغاء",
   "appsMoreIssues.search.syntaxLabel": "صياغة البحث",
+  "appsMoreIssues.search.userForbidden": "يتطلب البحث حسب المستخدم إذن «قراءة الملفات الشخصية». يمكن لمالك أو مسؤول منحك إياه.",
+  "appsMoreIssues.search.userAnonymous": "البحث حسب المستخدم غير متاح لأن هذا الخادم يعمل في وضع التتبع المجهول.",
   "appsMoreIssues.workflow.title": "سير العمل",
   "appsMoreIssues.workflow.assignee": "المعيَّن",
   "appsMoreIssues.workflow.formerMember": "عضو سابق",

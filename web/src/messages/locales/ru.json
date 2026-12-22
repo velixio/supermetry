@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Сохранить",
   "appsMoreIssues.search.cancel": "Отмена",
   "appsMoreIssues.search.syntaxLabel": "Синтаксис поиска",
+  "appsMoreIssues.search.userForbidden": "Для поиска по пользователю нужно разрешение «Просмотр профилей». Его может выдать владелец или администратор.",
+  "appsMoreIssues.search.userAnonymous": "Поиск по пользователю недоступен, потому что этот сервер работает в режиме анонимного отслеживания.",
   "appsMoreIssues.workflow.title": "Рабочий процесс",
   "appsMoreIssues.workflow.assignee": "Исполнитель",
   "appsMoreIssues.workflow.formerMember": "Бывший участник",

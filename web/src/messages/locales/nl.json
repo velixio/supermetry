@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Opslaan",
   "appsMoreIssues.search.cancel": "Annuleren",
   "appsMoreIssues.search.syntaxLabel": "Zoeksyntaxis",
+  "appsMoreIssues.search.userForbidden": "Voor zoeken op gebruiker is de machtiging ‘Profielen lezen’ nodig. Een eigenaar of beheerder kan je die geven.",
+  "appsMoreIssues.search.userAnonymous": "Zoeken op gebruiker is niet beschikbaar, omdat deze server in de anonieme trackingmodus draait.",
   "appsMoreIssues.workflow.title": "Workflow",
   "appsMoreIssues.workflow.assignee": "Toegewezen aan",
   "appsMoreIssues.workflow.formerMember": "Voormalig lid",

@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Salva",
   "appsMoreIssues.search.cancel": "Annulla",
   "appsMoreIssues.search.syntaxLabel": "Sintassi di ricerca",
+  "appsMoreIssues.search.userForbidden": "Per cercare per utente serve l’autorizzazione “Leggere i profili”. Un proprietario o un amministratore può concedertela.",
+  "appsMoreIssues.search.userAnonymous": "La ricerca per utente non è disponibile perché questo server funziona in modalità di tracciamento anonimo.",
   "appsMoreIssues.workflow.title": "Flusso di lavoro",
   "appsMoreIssues.workflow.assignee": "Assegnatario",
   "appsMoreIssues.workflow.formerMember": "Ex membro",

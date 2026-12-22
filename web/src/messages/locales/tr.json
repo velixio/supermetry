@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Kaydet",
   "appsMoreIssues.search.cancel": "İptal",
   "appsMoreIssues.search.syntaxLabel": "Arama sözdizimi",
+  "appsMoreIssues.search.userForbidden": "Kullanıcıya göre arama için “Profilleri oku” izni gerekir. Bir sahip veya yönetici size bu izni verebilir.",
+  "appsMoreIssues.search.userAnonymous": "Bu sunucu anonim izleme modunda çalıştığı için kullanıcıya göre arama yapılamaz.",
   "appsMoreIssues.workflow.title": "İş akışı",
   "appsMoreIssues.workflow.assignee": "Atanan kişi",
   "appsMoreIssues.workflow.formerMember": "Eski üye",

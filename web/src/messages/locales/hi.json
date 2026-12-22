@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "सेव करें",
   "appsMoreIssues.search.cancel": "रद्द करें",
   "appsMoreIssues.search.syntaxLabel": "खोज सिंटैक्स",
+  "appsMoreIssues.search.userForbidden": "यूज़र से खोजने के लिए “प्रोफ़ाइल देखें” अनुमति चाहिए। कोई ओनर या एडमिन आपको यह दे सकता है।",
+  "appsMoreIssues.search.userAnonymous": "यूज़र से खोज उपलब्ध नहीं है, क्योंकि यह सर्वर अनाम ट्रैकिंग मोड में चलता है।",
   "appsMoreIssues.workflow.title": "वर्कफ़्लो",
   "appsMoreIssues.workflow.assignee": "असाइनी",
   "appsMoreIssues.workflow.formerMember": "पूर्व सदस्य",

@@ -7430,7 +7430,8 @@ type ListAppIssuesParams struct {
 	// `events` and `users` (>N, <N, >=N, <=N, N; counts within the range), `tag` (`tag:name:value`, an exact value of
 	// a tag the app sets, quotes allowed around either part) and `user` (the user ID the app's Sentry SDK sent as
 	// `user.id`; it is hashed with the project's key and compared with the stored hash, and never stored or
-	// returned). `tag` and `user` look at the events in the range: some event has the value, or with `!` none has.
+	// returned). A search with `user` needs the profiles.read capability and is refused in anonymous tracking mode:
+	// a 403 whose `code` is `user_search_forbidden` or `user_search_anonymous`. `tag` and `user` look at the events in the range: some event has the value, or with `!` none has.
 	// Emails, usernames and IP addresses are not stored and cannot be searched. At most 20 terms and 200 characters.
 	// A syntax error is a 400 whose `position` is the character offset of the problem.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`

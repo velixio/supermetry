@@ -71,8 +71,8 @@ export function IssueRowsTable({ org, site, issues, search, selection }: { org: 
   )
 }
 
-export function IssuesTable({ org, site, siteId, timezone, search, onSearch, canEdit = false }: {
-  org: string; site: string; siteId: number; timezone: string; search: AppIssuesSearch; onSearch: (next: AppIssuesSearch) => void; canEdit?: boolean
+export function IssuesTable({ org, site, siteId, timezone, search, onSearch, canEdit = false, canSearchUsers = false }: {
+  org: string; site: string; siteId: number; timezone: string; search: AppIssuesSearch; onSearch: (next: AppIssuesSearch) => void; canEdit?: boolean; canSearchUsers?: boolean
 }) {
   const offset = search.offset ?? 0
   const filters = { status: search.status === 'all' ? undefined : search.status, kind: search.kind, q: search.q, query: issueSearchQuery(search) }
@@ -117,7 +117,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
           </form>
         </div>
       </div>
-      <IssueSearchBar key={search.query ?? ''} siteId={siteId} value={search.query ?? ''} error={issues.error} canEdit={canEdit} onSubmit={(next) => change({ query: next || undefined })} />
+      <IssueSearchBar key={search.query ?? ''} siteId={siteId} value={search.query ?? ''} error={issues.error} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next) => change({ query: next || undefined })} />
       {selection && selected.size > 0 ? (
         <>
           <IssueBulkBar siteId={siteId} count={allMatching ? total : selected.size} matching={allMatching} target={allMatching ? matchTarget : { ids: [...selected] }} onDone={(summary) => { setBulkNote(summary); setSelected(new Set()); setAllMatching(false) }} />

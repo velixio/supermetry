@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "저장",
   "appsMoreIssues.search.cancel": "취소",
   "appsMoreIssues.search.syntaxLabel": "검색 구문",
+  "appsMoreIssues.search.userForbidden": "사용자로 검색하려면 ‘프로필 읽기’ 권한이 필요합니다. 소유자나 관리자가 부여할 수 있습니다.",
+  "appsMoreIssues.search.userAnonymous": "이 서버는 익명 추적 모드로 실행 중이므로 사용자로 검색할 수 없습니다.",
   "appsMoreIssues.workflow.title": "워크플로",
   "appsMoreIssues.workflow.assignee": "담당자",
   "appsMoreIssues.workflow.formerMember": "이전 멤버",

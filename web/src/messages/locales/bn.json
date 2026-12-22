@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "সংরক্ষণ",
   "appsMoreIssues.search.cancel": "বাতিল",
   "appsMoreIssues.search.syntaxLabel": "অনুসন্ধানের সিনট্যাক্স",
+  "appsMoreIssues.search.userForbidden": "ব্যবহারকারী দিয়ে খুঁজতে “প্রোফাইল পড়ুন” অনুমতি লাগে। একজন মালিক বা অ্যাডমিন আপনাকে এটি দিতে পারেন।",
+  "appsMoreIssues.search.userAnonymous": "ব্যবহারকারী দিয়ে খোঁজা যায় না, কারণ এই সার্ভার বেনামি ট্র্যাকিং মোডে চলছে।",
   "appsMoreIssues.workflow.title": "কর্মপ্রবাহ",
   "appsMoreIssues.workflow.assignee": "দায়িত্বপ্রাপ্ত",
   "appsMoreIssues.workflow.formerMember": "প্রাক্তন সদস্য",

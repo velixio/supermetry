@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Speichern",
   "appsMoreIssues.search.cancel": "Abbrechen",
   "appsMoreIssues.search.syntaxLabel": "Suchsyntax",
+  "appsMoreIssues.search.userForbidden": "Für die Suche nach Nutzern ist die Berechtigung „Profile lesen“ nötig. Ein Inhaber oder Admin kann sie dir geben.",
+  "appsMoreIssues.search.userAnonymous": "Die Suche nach Nutzern ist nicht verfügbar, weil dieser Server im anonymen Tracking-Modus läuft.",
   "appsMoreIssues.workflow.title": "Workflow",
   "appsMoreIssues.workflow.assignee": "Zugewiesen an",
   "appsMoreIssues.workflow.formerMember": "Ehemaliges Mitglied",

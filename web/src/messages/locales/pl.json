@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Zapisz",
   "appsMoreIssues.search.cancel": "Anuluj",
   "appsMoreIssues.search.syntaxLabel": "Składnia wyszukiwania",
+  "appsMoreIssues.search.userForbidden": "Wyszukiwanie według użytkownika wymaga uprawnienia „Odczyt profili”. Może je nadać właściciel lub administrator.",
+  "appsMoreIssues.search.userAnonymous": "Wyszukiwanie według użytkownika jest niedostępne, ponieważ ten serwer działa w trybie anonimowego śledzenia.",
   "appsMoreIssues.workflow.title": "Przepływ pracy",
   "appsMoreIssues.workflow.assignee": "Przypisany",
   "appsMoreIssues.workflow.formerMember": "Były członek",

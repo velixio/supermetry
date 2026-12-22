@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "保存",
   "appsMoreIssues.search.cancel": "取消",
   "appsMoreIssues.search.syntaxLabel": "搜索语法",
+  "appsMoreIssues.search.userForbidden": "按用户搜索需要“读取用户档案”权限。所有者或管理员可以授予您该权限。",
+  "appsMoreIssues.search.userAnonymous": "此服务器以匿名跟踪模式运行，因此无法按用户搜索。",
   "appsMoreIssues.workflow.title": "工作流",
   "appsMoreIssues.workflow.assignee": "被分配人",
   "appsMoreIssues.workflow.formerMember": "前成员",

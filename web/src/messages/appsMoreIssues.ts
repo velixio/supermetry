@@ -170,6 +170,9 @@ export const appsMoreIssues = {
     save: 'Save',
     cancel: 'Cancel',
     syntaxLabel: 'Search syntax',
+    // "Read profiles" is the label of the grant on the members page.
+    userForbidden: 'Searching by user needs the “Read profiles” permission. An owner or admin can give it to you.',
+    userAnonymous: 'Searching by user is not available, because this server runs in anonymous tracking mode.',
   },
   workflow: {
     title: 'Workflow',

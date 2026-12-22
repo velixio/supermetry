@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Save",
   "appsMoreIssues.search.cancel": "Cancel",
   "appsMoreIssues.search.syntaxLabel": "Search syntax",
+  "appsMoreIssues.search.userForbidden": "Searching by user needs the “Read profiles” permission. An owner or admin can give it to you.",
+  "appsMoreIssues.search.userAnonymous": "Searching by user is not available, because this server runs in anonymous tracking mode.",
   "appsMoreIssues.workflow.title": "Workflow",
   "appsMoreIssues.workflow.assignee": "Assignee",
   "appsMoreIssues.workflow.formerMember": "Former member",

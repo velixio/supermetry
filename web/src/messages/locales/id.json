@@ -1606,6 +1606,8 @@
   "appsMoreIssues.search.save": "Simpan",
   "appsMoreIssues.search.cancel": "Batal",
   "appsMoreIssues.search.syntaxLabel": "Sintaks pencarian",
+  "appsMoreIssues.search.userForbidden": "Pencarian menurut pengguna memerlukan izin “Membaca profil”. Pemilik atau admin dapat memberikannya kepada Anda.",
+  "appsMoreIssues.search.userAnonymous": "Pencarian menurut pengguna tidak tersedia karena server ini berjalan dalam mode pelacakan anonim.",
   "appsMoreIssues.workflow.title": "Alur kerja",
   "appsMoreIssues.workflow.assignee": "Penerima tugas",
   "appsMoreIssues.workflow.formerMember": "Mantan anggota",
