@@ -115,6 +115,11 @@ func (h *Handler) routes() {
 	m.HandleFunc("POST /api/0/organizations/{org}/releases/{$}", h.org(h.createRelease))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{$}", h.org(h.listOrgReleases))
 	m.HandleFunc("GET /api/0/projects/{org}/{project}/releases/{$}", h.org(h.listProjectReleases))
+	m.HandleFunc("GET /api/0/projects/{org}/{project}/{$}", h.org(h.project(h.projectInfo)))
+	m.HandleFunc("POST /api/0/projects/{org}/{project}/releases/{$}", h.org(h.project(h.createRelease)))
+	m.HandleFunc("GET /api/0/projects/{org}/{project}/releases/{version}/{$}", h.org(h.project(h.getRelease)))
+	m.HandleFunc("PUT /api/0/projects/{org}/{project}/releases/{version}/{$}", h.org(h.project(h.updateRelease)))
+	m.HandleFunc("DELETE /api/0/projects/{org}/{project}/releases/{version}/{$}", h.org(h.project(h.deleteRelease)))
 	m.HandleFunc("DELETE /api/0/organizations/{org}/releases/{version}/{$}", h.org(h.deleteRelease))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/{$}", h.org(h.getRelease))
 	m.HandleFunc("PUT /api/0/organizations/{org}/releases/{version}/{$}", h.org(h.updateRelease))
@@ -142,6 +147,9 @@ type call struct {
 	orgID     int64
 	orgSlug   string
 	orgName   string
+	// site is the project named in a /projects/{org}/{project}/ path, 0 on
+	// organization routes. Releases of other projects do not exist there.
+	site int32
 }
 
 func (h *Handler) root(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +173,7 @@ func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http
 		var c call
 		err := h.deps.Pool.QueryRow(r.Context(), `select id, slug, name from orgs where slug=$1 and deleted_at is null`, slug).Scan(&c.orgID, &c.orgSlug, &c.orgName)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && c.orgID != principal.OrgID {
-			notFound(w)
+			h.wrongOrg(w, r, principal)
 			return
 		}
 		if err != nil {
@@ -179,6 +187,25 @@ func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http
 		c.principal = principal
 		next(w, r, &c)
 	}
+}
+
+// wrongOrg answers a request for an organization the key does not belong to,
+// typically a SENTRY_ORG left over from the old Sentry account. The text names
+// only the key's own organization, never whether the requested one exists, and
+// only for a key that may use this API.
+func (h *Handler) wrongOrg(w http.ResponseWriter, r *http.Request, p authz.Principal) {
+	var own string
+	if slices.Contains(p.Scopes, Scope) {
+		if err := h.deps.Pool.QueryRow(r.Context(), `select slug from orgs where id=$1 and deleted_at is null`, p.OrgID).Scan(&own); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			serverError(w)
+			return
+		}
+	}
+	if own == "" {
+		notFound(w)
+		return
+	}
+	writeDetail(w, http.StatusNotFound, "organization not found; this token belongs to the organization \""+own+"\": set SENTRY_ORG (or the org option) to \""+own+"\" or remove it")
 }
 
 // ParseToken extracts the API key from a bearer credential: a plain key, or a
@@ -277,6 +304,31 @@ func (h *Handler) findSite(orgID int64, slug string) (sites.Site, bool) {
 		}
 	}
 	return sites.Site{}, false
+}
+
+// project resolves the {project} path value. A project the token may not use
+// gets the same 404 as one that does not exist.
+func (h *Handler) project(next func(http.ResponseWriter, *http.Request, *call)) func(http.ResponseWriter, *http.Request, *call) {
+	return func(w http.ResponseWriter, r *http.Request, c *call) {
+		site, ok := h.findSite(c.orgID, r.PathValue("project"))
+		if !ok || !c.canUseSites([]int32{site.ID}) {
+			notFound(w)
+			return
+		}
+		c.site = site.ID
+		next(w, r, c)
+	}
+}
+
+// projectInfo serves GET /projects/{org}/{project}/, which sentry-cli 4.x
+// reads to turn a project id into a slug.
+func (h *Handler) projectInfo(w http.ResponseWriter, _ *http.Request, c *call) {
+	site, ok := h.deps.Sites.Site(c.site)
+	if !ok {
+		notFound(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": strconv.Itoa(int(site.ID)), "slug": site.PublicID, "name": site.PublicID})
 }
 
 func (h *Handler) orgInfo(w http.ResponseWriter, _ *http.Request, c *call) {

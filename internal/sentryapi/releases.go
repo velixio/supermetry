@@ -126,8 +126,14 @@ func nilIfEmpty(s string) any {
 }
 
 // canUseRelease reports whether the principal may see and change a release.
-// Callers answer 404 when it is false so a foreign release is not revealed.
-func (h *Handler) canUseRelease(c *call, rel releaseRow) bool { return c.canUseSites(rel.siteIDs) }
+// Callers answer 404 when it is false so a foreign release is not revealed. On
+// a project route the release must also belong to that project or be org-wide.
+func (h *Handler) canUseRelease(c *call, rel releaseRow) bool {
+	if c.site != 0 && len(rel.siteIDs) > 0 && !slices.Contains(rel.siteIDs, c.site) {
+		return false
+	}
+	return c.canUseSites(rel.siteIDs)
+}
 
 func (h *Handler) loadRelease(ctx context.Context, orgID int64, version string) (releaseRow, error) {
 	var rel releaseRow
@@ -147,6 +153,9 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	if msg := body.validate(); msg != "" {
 		writeDetail(w, http.StatusBadRequest, msg)
 		return
+	}
+	if c.site != 0 { // the path names a project
+		body.Projects = append(body.Projects, strconv.Itoa(int(c.site)))
 	}
 	siteIDs, perr := h.resolveProjects(c, body.Projects)
 	if perr != nil {
@@ -185,9 +194,20 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 		serverError(w)
 		return
 	}
-	if !inserted && !h.canUseRelease(c, rel) {
+	if !inserted && !c.canUseSites(rel.siteIDs) {
 		notFound(w)
 		return
+	}
+	if !inserted && !h.canUseRelease(c, rel) {
+		// Another project of the key already has this version: add this one.
+		if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set site_ids = array_append(site_ids, $2) where id=$1 and site_ids <> '{}' and not $2 = any(site_ids)`, rel.id, c.site); err != nil {
+			serverError(w)
+			return
+		}
+		if rel, err = h.loadRelease(r.Context(), c.orgID, body.Version); err != nil {
+			serverError(w)
+			return
+		}
 	}
 	if !inserted && body.Status != nil && *body.Status != rel.status {
 		// sentry-cli archive and restore re-POST the release with a status.
@@ -259,34 +279,27 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 		notFound(w)
 		return
 	}
-	if len(body.Projects) > 0 {
-		siteIDs, perr := h.resolveProjects(c, body.Projects)
-		if perr != nil {
+	var siteIDs []int32
+	if len(body.Projects) > 0 { // without a list, resolveProjects answers with all of the key's
+		var perr *projectError
+		if siteIDs, perr = h.resolveProjects(c, body.Projects); perr != nil {
 			writeDetail(w, perr.status, perr.detail)
 			return
 		}
-		for _, id := range siteIDs {
-			if !slices.Contains(rel.siteIDs, id) {
-				rel.siteIDs = append(rel.siteIDs, id)
-			}
-		}
 	}
-	if body.URL != nil {
-		rel.url = *body.URL
+	// One statement, so that requests for the same release at the same time keep
+	// each other's changes. A release of the whole organization stays one.
+	err = rel.scan(h.deps.Pool.QueryRow(r.Context(), `update app_releases set
+		site_ids = case when site_ids = '{}' then site_ids
+			else site_ids || array(select distinct id from unnest($2::int[]) id where not id = any(site_ids)) end,
+		url = coalesce($3, url), date_released = coalesce($4, date_released), date_started = coalesce($5, date_started),
+		ref = coalesce($6, ref), status = coalesce($7, status)
+		where id = $1 returning `+releaseColumns, rel.id, siteIDs, body.URL, body.DateReleased, body.DateStarted, body.Ref, body.Status))
+	if errors.Is(err, pgx.ErrNoRows) { // deleted in the meantime
+		notFound(w)
+		return
 	}
-	if body.DateReleased != nil {
-		rel.dateReleased = body.DateReleased
-	}
-	if body.DateStarted != nil {
-		rel.dateStarted = body.DateStarted
-	}
-	if body.Ref != nil {
-		rel.ref = *body.Ref
-	}
-	if body.Status != nil {
-		rel.status = *body.Status
-	}
-	if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set site_ids=$2, url=$3, date_released=$4, date_started=$5, ref=$6, status=$7 where id=$1`, rel.id, rel.siteIDs, rel.url, rel.dateReleased, rel.dateStarted, rel.ref, rel.status); err != nil {
+	if err != nil {
 		serverError(w)
 		return
 	}

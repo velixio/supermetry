@@ -46,13 +46,16 @@ change applies at once, and saving an empty list lets any origin send.
 
 Keep using `sentry-cli`, `@sentry/vite-plugin` or another Sentry bundler plugin.
 Create an upload token under Settings, Installation, set `SENTRY_AUTH_TOKEN`
-(plugins: `authToken` and `url`) and upload as before. See
-[Upload source maps](source-maps.md).
+(plugins: `authToken` and `url`), set `SENTRY_PROJECT` to the project's ID or slug in
+Supermetry, and **remove `SENTRY_ORG`** (plugins: `org`) or set it to your organization
+in Supermetry. A leftover value stops the upload, and the Vite plugin still lets the
+build succeed. Then upload as before. See [Upload source maps](source-maps.md).
 
 ## Releases and deploys
 
 `sentry-cli releases new`, `set-commits --auto`, `finalize`, `list`, `archive`, `delete`
-and `deploys new` work unchanged with the same upload token. Commits are read from your
+and `deploys new` work with the same upload token and variables, on `sentry-cli` 2.x, 3.x
+and 4.x. In CI, 4.x itself asks for `--yes` on `releases delete`. Commits are read from your
 local git checkout; Supermetry does not fetch them from GitHub. See
 [Releases and deploys](apps.md#releases-and-deploys).
 

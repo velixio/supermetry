@@ -16,7 +16,7 @@
 # The tool sees only SENTRY_URL, SENTRY_AUTH_TOKEN and SENTRY_PROJECT (the
 # plugin's `url` and token settings, the Xcode phase's environment); the org
 # comes from the sntrys_ token as it does for the plugin.
-# sentry-cli 3.8.2 comes from the npm package's locked, hash-pinned platform
+# sentry-cli 3.8.4 comes from the npm package's locked, hash-pinned platform
 # binary (the version the Gradle plugin bundles); nothing is vendored.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -44,7 +44,7 @@ echo "== deps"
 (cd "$app" && bun install --frozen-lockfile >/dev/null) || exit 1
 (cd "$root" && go build -o "$work/supermetry" ./cmd/supermetry) || exit 1
 cli="$app/node_modules/.bin/sentry-cli"
-version="sentry-cli $("$cli" --version 2>&1 | awk '{print $NF}')"
+version="sentry-cli $(env "${sentry_quiet[@]}" "$cli" --version 2>/dev/null | awk '{print $NF}')"
 echo "tool: $version"
 
 echo "== server"
@@ -63,7 +63,7 @@ cp "$root/tools/sentry-fixtures/native/fixture.c" "$work/in/src/fixture.c"
 cp "$root/internal/sentryingest/testdata/android/mapping.txt" "$work/in/mapping.txt"
 uuid="6a1b8c0e-3d5f-3e2a-9b47-0c1d2e3f4a5b"
 
-clean_env() { env -i HOME="$home" PATH=/usr/bin:/bin:"$(dirname "$(command -v node)")" \
+clean_env() { env -i HOME="$home" PATH=/usr/bin:/bin:"$(dirname "$(command -v node)")" "${sentry_quiet[@]}" \
   SENTRY_URL="$base" SENTRY_AUTH_TOKEN="$token" SENTRY_PROJECT="$site" "$@"; }
 run() { # name dir cmd...: run the tool, record its exit status
   local name="$1" dir="$2" out rc; shift 2
