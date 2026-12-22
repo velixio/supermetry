@@ -38,7 +38,7 @@ type BodyWriterConfig struct {
 // interval and on shutdown.
 type BodyWriter struct {
 	pool       *pgxpool.Pool
-	ch         chan bodyRow
+	ch         chan *bodyRow
 	closed     bool
 	closeMu    sync.RWMutex
 	batchSize  int
@@ -90,7 +90,7 @@ func NewBodyWriter(pool *pgxpool.Pool, cfg BodyWriterConfig) *BodyWriter {
 	}
 	w := &BodyWriter{
 		attachmentBytes: cfg.AttachmentBytes,
-		pool:            pool, ch: make(chan bodyRow, cfg.QueueSize), batchSize: cfg.BatchSize,
+		pool:            pool, ch: make(chan *bodyRow, cfg.QueueSize), batchSize: cfg.BatchSize,
 		flushEvery: cfg.FlushEvery, retryDelay: defaultRetryDelay, partitions: map[time.Time]struct{}{},
 	}
 	w.copyRows = w.copy
@@ -135,7 +135,7 @@ func (w *BodyWriter) Enqueue(b Body) bool {
 		return false
 	}
 	select {
-	case w.ch <- bodyRow{siteID: b.SiteID, ts: b.TS, eventID: b.EventID, json: raw, files: b.Files}:
+	case w.ch <- &bodyRow{siteID: b.SiteID, ts: b.TS, eventID: b.EventID, json: raw, files: b.Files}:
 		return true
 	default:
 		w.queuedBytes.Add(-reserved)
@@ -154,17 +154,20 @@ func (w *BodyWriter) close() {
 func (w *BodyWriter) Run(ctx context.Context) error {
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
-	batch := make([]bodyRow, 0, w.batchSize)
+	var batch []bodyRow // grows with traffic, up to batchSize
 	flush := func(c context.Context) {
 		if len(batch) > 0 {
 			w.flushRetry(c, batch)
+			clear(batch) // do not keep written bodies and attachments alive
 			batch = batch[:0]
+		} else {
+			batch = nil // a quiet interval: give a burst's buffer back
 		}
 	}
 	for {
 		select {
 		case r := <-w.ch:
-			batch = append(batch, r)
+			batch = append(batch, *r)
 			if len(batch) >= w.batchSize {
 				flush(ctx)
 			}
@@ -177,7 +180,7 @@ func (w *BodyWriter) Run(ctx context.Context) error {
 			for {
 				select {
 				case r := <-w.ch:
-					batch = append(batch, r)
+					batch = append(batch, *r)
 					if len(batch) >= w.batchSize {
 						flush(final)
 					}
