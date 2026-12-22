@@ -193,10 +193,11 @@ Version 4 of `sentry-cli` prints a warning that these are the names of version 3
 still work. The new names are `release create`, `release set-commits`,
 `release finalize` and `release deploy my-app@1.0.0 production`.
 
-Supermetry reads commits from your checkout, not from GitHub. `--local` takes the
-newest 20 commits by default. `--auto` works too: `sentry-cli` 4 looks for a repository
-integration first, prints a warning, and then reads the local commits. A CI job that fetches only one commit can
-send only one. See [Releases and deploys](apps.md#releases-and-deploys).
+Supermetry reads commits from your checkout, not from GitHub. `--local` takes the newest
+20 commits by default. `--auto` works too: `sentry-cli` 4 looks for a repository
+integration first, prints a warning, and then reads the local commits. A CI job that
+fetches only one commit can send only one. See [Releases and
+deploys](apps.md#releases-and-deploys).
 
 ## 6. Performance, logs and cron monitors
 
