@@ -22,6 +22,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
 - In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
 - Explanations behind the "i" buttons stay open for keyboard users. Before, moving to a button outside the view with the Tab key scrolled the page, and the scrolling closed the explanation at once. The same applies to other tooltips, such as those of the collapsed sidebar and of the API key list. On a touch screen, the first tap on an "i" button opens its explanation and the next one closes it. Before, the first tap showed nothing.
+- App Monitoring: the empty **Logs** page no longer tells everyone to set `enableLogs: true`, which version 11 of the Sentry JavaScript SDK removed. It names the logger call and the older JavaScript and Python versions that still need an option.
 
 ## v0.1.38 (2026-12-22)
 
