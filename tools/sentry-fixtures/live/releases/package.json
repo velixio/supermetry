@@ -1,0 +1,10 @@
+{
+  "name": "sentry-fixtures-live-releases",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sentry-cli-2": "npm:@sentry/cli@2.58.6",
+    "sentry-cli-3": "npm:@sentry/cli@3.8.4",
+    "sentry-cli-4": "npm:@sentry/cli@4.9.0"
+  }
+}
