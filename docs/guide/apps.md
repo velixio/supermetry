@@ -514,7 +514,7 @@ The issue list filters by the tags each issue's events carried (release, environ
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry unchanged. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN`, the server in `SENTRY_URL`, and the project in `SENTRY_PROJECT`:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN`, the server in `SENTRY_URL`, and the project's ID or slug in `SENTRY_PROJECT`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
 
 ```sh
 sentry-cli releases new 1.4.0
@@ -523,7 +523,7 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too. Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
 
 **Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
