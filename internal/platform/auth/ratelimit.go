@@ -128,6 +128,17 @@ func (l *secondFactorLimiter) begin(accountID int64, now time.Time) (*secondFact
 	return &secondFactorAttempt{accountID: accountID, account: account, generation: account.generation}, true
 }
 
+// lockedFor returns how long the account stays locked, or 0 when it is not.
+func (l *secondFactorLimiter) lockedFor(accountID int64, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	account := l.accounts[accountID]
+	if account == nil || !now.Before(account.lockedUntil) {
+		return 0
+	}
+	return account.lockedUntil.Sub(now)
+}
+
 // failed records a rejected code and reports whether this failure newly
 // triggered a lockout.
 func (l *secondFactorLimiter) failed(attempt *secondFactorAttempt, now time.Time) bool {
