@@ -26,7 +26,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The guide [Move from Sentry](docs/guide/migrate-from-sentry.md) is rewritten: what moves, what is removed for privacy, limits, running both side by side and common error messages. It no longer says that performance, logs, cron monitors and feedback are unsupported.
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
 - On Linux, Supermetry now takes the memory limit of its container, service or machine into account and collects garbage more often as use nears three quarters of it. A `GOMEMLIMIT` in the process environment overrides this.
-- Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
+- Supermetry uses less memory when idle: about 45 to 60 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
 - App Monitoring: the issue list stays fast on projects with many events. Before, it became about twice as slow after the same database connection had served it five times.
 
 ### Fixed
