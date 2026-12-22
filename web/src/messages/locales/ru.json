@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.app_filtered": "входящий фильтр проекта отбросил событие (расширение браузера, поисковый робот или localhost).",
   "pagesReportHealth.explanations.app_key_refused": "в запросе не было ключа, либо ключ неверен, истёк или отозван. Считаются запросы, а не события.",
   "pagesReportHealth.explanations.app_origin_refused": "запрос пришёл со страницы, которой нет среди разрешённых источников ключа. Считаются запросы, а не события.",
-  "pagesReportHealth.explanations.app_rate_limited_ip": "один IP-адрес отправил слишком много запросов в этот сервер. Считаются запросы, а не события.",
+  "pagesReportHealth.explanations.app_rate_limited_ip": "один IP-адрес отправил слишком много запросов на этот сервер. Считаются запросы, а не события.",
   "pagesReportHealth.explanations.app_checkin_invalid": "у check-in задания cron недопустимое имя, статус или расписание, либо в проекте слишком много мониторов.",
   "pagesReportHealth.explanations.app_checkin_no_schedule": "check-in указал монитор, которого ещё нет, и не передал расписание для его создания.",
   "pagesReportHealth.explanationFallback": "трафик не принят по этой причине.",
