@@ -11,4 +11,13 @@ export async function setTheme(page: Page, theme: 'light' | 'dark') {
     await page.keyboard.press('d')
   }
   await expect.poll(isDark).toBe(theme === 'dark')
+  // Colors change over a few frames, also with reduced motion: a color inherited from an element
+  // that changes starts its own change after it. Wait for three frames in which none is running.
+  await page.waitForFunction(async () => {
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      if (document.getAnimations().some((animation) => animation instanceof CSSTransition)) return false
+    }
+    return true
+  })
 }
