@@ -103,7 +103,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
                 <FieldLabel htmlFor="reset-password">{uiFlows.admin.yourPassword}</FieldLabel>
                 <PasswordInput id="reset-password" name="password" autoComplete="current-password" required aria-invalid={Boolean(reset.error) || undefined} aria-describedby={reset.error ? 'reset-error' : undefined} />
               </Field>
-              {adminTotpEnabled ? <SecondFactorField /> : null}
+              {adminTotpEnabled ? <SecondFactorField onSwitch={() => { if (reset.isError) reset.reset() }} /> : null}
               {reset.error ? <FieldError id="reset-error">{reset.error instanceof Error ? reset.error.message : String(reset.error)}</FieldError> : null}
             </FieldGroup>
             <DialogFooter>

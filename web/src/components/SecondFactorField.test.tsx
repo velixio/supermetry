@@ -25,7 +25,7 @@ describe('SecondFactorField', () => {
     const field = screen.getByLabelText('Authentication code')
     expect(field).toHaveAttribute('inputmode', 'numeric')
     expect(field).toHaveAttribute('autocomplete', 'one-time-code')
-    expect(field).toHaveAccessibleDescription('Six-digit code from your authenticator app.')
+    expect(field).toHaveAccessibleDescription('Six-digit code from your authenticator app. Each code works once.')
     expect(field).not.toHaveFocus()
     type('Authentication code', ' 123 456 ')
     send()
@@ -50,6 +50,16 @@ describe('SecondFactorField', () => {
     expect(screen.getByLabelText('Authentication code')).toHaveValue('')
   })
 
+  it('tells the form about a change of the kind of code', () => {
+    const onSwitch = vi.fn()
+    renderForm({ onSwitch })
+    type('Authentication code', '123')
+    expect(onSwitch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use a code from your app' }))
+    expect(onSwitch).toHaveBeenCalledTimes(2)
+  })
+
   it.each(['', '   ', '12345', '1234567', 'recovery'])('explains that %j is not an app code', (value) => {
     const { sent, send } = renderForm()
     type('Authentication code', value)
@@ -59,7 +69,7 @@ describe('SecondFactorField', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the six-digit code from your authenticator app.')
     expect(field).toHaveFocus()
     expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(field).toHaveAccessibleDescription(/^Six-digit code from your authenticator app\. Enter the six-digit code/)
+    expect(field).toHaveAccessibleDescription(/^Six-digit code from your authenticator app\. Each code works once\. Enter the six-digit code/)
     type('Authentication code', '123456')
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -75,7 +85,7 @@ describe('SecondFactorField', () => {
 
   it('may stay empty when it is optional, but not hold only spaces', () => {
     const { sent, send } = renderForm({ required: false, note: 'Only with two-factor.' })
-    expect(screen.getByLabelText('Authentication code')).toHaveAccessibleDescription('Six-digit code from your authenticator app. Only with two-factor.')
+    expect(screen.getByLabelText('Authentication code')).toHaveAccessibleDescription('Six-digit code from your authenticator app. Each code works once. Only with two-factor.')
     type('Authentication code', '  ')
     send()
     expect(sent).not.toHaveBeenCalled()

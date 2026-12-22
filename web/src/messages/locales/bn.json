@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL:",
   "routePagesSite.replays.accessSubject": "রিপ্লে দেখার",
   "secondFactor.label": "প্রমাণীকরণ কোড",
-  "secondFactor.hint": "আপনার অথেন্টিকেটর অ্যাপের ছয় অঙ্কের কোড।",
+  "secondFactor.hint": "আপনার অথেন্টিকেটর অ্যাপের ছয় অঙ্কের কোড। প্রতিটি কোড একবার কাজ করে।",
   "secondFactor.invalid": "আপনার অথেন্টিকেটর অ্যাপের ছয় অঙ্কের কোডটি লিখুন।",
   "secondFactor.useRecovery": "রিকভারি কোড ব্যবহার করুন",
   "secondFactor.recoveryLabel": "রিকভারি কোড",

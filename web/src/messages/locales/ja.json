@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL：",
   "routePagesSite.replays.accessSubject": "リプレイを視聴",
   "secondFactor.label": "認証コード",
-  "secondFactor.hint": "認証アプリに表示される6桁のコードです。",
+  "secondFactor.hint": "認証アプリに表示される6桁のコードです。各コードは1回だけ使えます。",
   "secondFactor.invalid": "認証アプリに表示される6桁のコードを入力してください。",
   "secondFactor.useRecovery": "リカバリーコードを使う",
   "secondFactor.recoveryLabel": "リカバリーコード",

@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL:",
   "routePagesSite.replays.accessSubject": "리플레이 시청",
   "secondFactor.label": "인증 코드",
-  "secondFactor.hint": "인증 앱의 6자리 코드입니다.",
+  "secondFactor.hint": "인증 앱의 6자리 코드입니다. 각 코드는 한 번만 사용할 수 있습니다.",
   "secondFactor.invalid": "인증 앱의 6자리 코드를 입력하세요.",
   "secondFactor.useRecovery": "복구 코드 사용",
   "secondFactor.recoveryLabel": "복구 코드",

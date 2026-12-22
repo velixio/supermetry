@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "رابط OTLP:",
   "routePagesSite.replays.accessSubject": "مشاهدة إعادة التشغيل",
   "secondFactor.label": "رمز المصادقة",
-  "secondFactor.hint": "الرمز المكوّن من ستة أرقام من تطبيق المصادقة.",
+  "secondFactor.hint": "الرمز المكوّن من ستة أرقام من تطبيق المصادقة. يعمل كل رمز مرة واحدة.",
   "secondFactor.invalid": "أدخل الرمز المكوّن من ستة أرقام من تطبيق المصادقة.",
   "secondFactor.useRecovery": "استخدام رمز استرداد",
   "secondFactor.recoveryLabel": "رمز الاسترداد",

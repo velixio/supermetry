@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "URL OTLP:",
   "routePagesSite.replays.accessSubject": "guardare i replay",
   "secondFactor.label": "Codice di autenticazione",
-  "secondFactor.hint": "Codice a sei cifre della tua app di autenticazione.",
+  "secondFactor.hint": "Codice a sei cifre della tua app di autenticazione. Ogni codice funziona una sola volta.",
   "secondFactor.invalid": "Inserisci il codice a sei cifre della tua app di autenticazione.",
   "secondFactor.useRecovery": "Usa un codice di recupero",
   "secondFactor.recoveryLabel": "Codice di recupero",

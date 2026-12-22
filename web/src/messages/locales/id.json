@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "URL OTLP:",
   "routePagesSite.replays.accessSubject": "menonton replay",
   "secondFactor.label": "Kode autentikasi",
-  "secondFactor.hint": "Kode enam digit dari aplikasi autentikator Anda.",
+  "secondFactor.hint": "Kode enam digit dari aplikasi autentikator Anda. Setiap kode berlaku satu kali.",
   "secondFactor.invalid": "Masukkan kode enam digit dari aplikasi autentikator Anda.",
   "secondFactor.useRecovery": "Gunakan kode pemulihan",
   "secondFactor.recoveryLabel": "Kode pemulihan",

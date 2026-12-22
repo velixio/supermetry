@@ -78,6 +78,8 @@ describe('DataPurgeCard', () => {
     fill('Your password', 'wrong')
     fireEvent.click(screen.getByRole('button', { name: 'Delete matching traffic' }))
     expect(await screen.findByText('password or verification code is invalid')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    expect(screen.queryByText('password or verification code is invalid')).not.toBeInTheDocument()
   })
 
   it('disables the button while a deletion is running', async () => {

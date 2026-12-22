@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL'si:",
   "routePagesSite.replays.accessSubject": "oturum tekrarlarını izleme",
   "secondFactor.label": "Doğrulama kodu",
-  "secondFactor.hint": "Kimlik doğrulayıcı uygulamanızdaki altı haneli kod.",
+  "secondFactor.hint": "Kimlik doğrulayıcı uygulamanızdaki altı haneli kod. Her kod bir kez çalışır.",
   "secondFactor.invalid": "Kimlik doğrulayıcı uygulamanızdaki altı haneli kodu girin.",
   "secondFactor.useRecovery": "Kurtarma kodu kullan",
   "secondFactor.recoveryLabel": "Kurtarma kodu",

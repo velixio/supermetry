@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -108,7 +109,8 @@ func (a *Auth) validSecondFactor(ctx context.Context, user store.User, code stri
 		}
 	}
 
-	hash := platformcrypto.HashToken(code)
+	// Recovery codes hold only capital letters and digits, so case tells nothing.
+	hash := platformcrypto.HashToken(strings.ToUpper(code))
 	for _, candidate := range user.TOTPRecovery {
 		if subtle.ConstantTimeCompare(hash, candidate) == 1 {
 			accepted, consumeErr := a.store.ConsumeRecoveryCode(ctx, user.ID, hash)

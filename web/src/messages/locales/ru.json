@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL:",
   "routePagesSite.replays.accessSubject": "смотреть записи сессий",
   "secondFactor.label": "Код аутентификации",
-  "secondFactor.hint": "Шестизначный код из приложения-аутентификатора.",
+  "secondFactor.hint": "Шестизначный код из приложения-аутентификатора. Каждый код действует один раз.",
   "secondFactor.invalid": "Введите шестизначный код из приложения-аутентификатора.",
   "secondFactor.useRecovery": "Использовать резервный код",
   "secondFactor.recoveryLabel": "Резервный код",

@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "Adres URL OTLP:",
   "routePagesSite.replays.accessSubject": "oglądać nagrania sesji",
   "secondFactor.label": "Kod uwierzytelniający",
-  "secondFactor.hint": "Sześciocyfrowy kod z aplikacji uwierzytelniającej.",
+  "secondFactor.hint": "Sześciocyfrowy kod z aplikacji uwierzytelniającej. Każdy kod działa raz.",
   "secondFactor.invalid": "Wpisz sześciocyfrowy kod z aplikacji uwierzytelniającej.",
   "secondFactor.useRecovery": "Użyj kodu odzyskiwania",
   "secondFactor.recoveryLabel": "Kod odzyskiwania",

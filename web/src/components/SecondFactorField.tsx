@@ -14,12 +14,14 @@ export const secondFactorCode = (form: HTMLFormElement) => String(new FormData(f
  * Asks for the second factor: a six-digit app code, or a recovery code after a click. The form must
  * validate (no noValidate), and reads the value with secondFactorCode.
  */
-export function SecondFactorField({ required = true, autoFocus = false, note }: {
+export function SecondFactorField({ required = true, autoFocus = false, note, onSwitch }: {
   required?: boolean
   /** Focus the field when it appears, for a step that replaces or extends the form. */
   autoFocus?: boolean
   /** More about this field, after the hint. */
   note?: string
+  /** Called on a change between app and recovery code: clear the error of the last attempt. */
+  onSwitch?: () => void
 }) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -70,6 +72,7 @@ export function SecondFactorField({ required = true, autoFocus = false, note }: 
             moveFocus.current = true
             setInvalid(false)
             setRecovery(!recovery)
+            onSwitch?.()
           }}
         >
           {recovery ? t.useApp : t.useRecovery}

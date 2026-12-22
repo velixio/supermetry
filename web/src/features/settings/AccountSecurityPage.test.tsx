@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AccountSecurityPage, totpSecret } from "./app.account.security";
+import { AccountSecurityPage, totpSecret } from "./AccountSecurityPage";
 
 afterEach(cleanup);
 
@@ -48,6 +48,26 @@ describe("account 2FA security", () => {
       current_password: "pw-123456789",
       code: "recovery-code",
     }));
+  });
+
+  it("drops the error after a change to a recovery code and after closing", async () => {
+    renderPage(vi.fn().mockRejectedValue(new Error("password or verification code is invalid")));
+    const fail = async () => {
+      fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "pw" } });
+      fireEvent.change(screen.getByLabelText("Authentication code"), { target: { value: "123456" } });
+      fireEvent.click(screen.getByRole("button", { name: "Disable 2FA" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("code is invalid");
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Disable authenticator" }));
+    await fail();
+    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Use a code from your app" }));
+    await fail();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate recovery codes" }));
+    expect(screen.getByRole("dialog", { name: "Regenerate recovery codes" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("offers a typeable setup key and saved recovery codes before confirming", async () => {

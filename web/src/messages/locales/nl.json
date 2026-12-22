@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP-URL:",
   "routePagesSite.replays.accessSubject": "opnames te bekijken",
   "secondFactor.label": "Verificatiecode",
-  "secondFactor.hint": "Zescijferige code uit je authenticator-app.",
+  "secondFactor.hint": "Zescijferige code uit je authenticator-app. Elke code werkt één keer.",
   "secondFactor.invalid": "Voer de zescijferige code uit je authenticator-app in.",
   "secondFactor.useRecovery": "Een herstelcode gebruiken",
   "secondFactor.recoveryLabel": "Herstelcode",

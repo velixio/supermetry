@@ -4021,7 +4021,7 @@
   "routePagesSite.logs.otlpUrl": "OTLP URL:",
   "routePagesSite.replays.accessSubject": "रीप्ले देखने",
   "secondFactor.label": "ऑथेंटिकेशन कोड",
-  "secondFactor.hint": "आपके ऑथेंटिकेटर ऐप से छह अंकों का कोड।",
+  "secondFactor.hint": "आपके ऑथेंटिकेटर ऐप से छह अंकों का कोड। हर कोड एक बार काम करता है।",
   "secondFactor.invalid": "अपने ऑथेंटिकेटर ऐप का छह अंकों का कोड डालें।",
   "secondFactor.useRecovery": "रिकवरी कोड इस्तेमाल करें",
   "secondFactor.recoveryLabel": "रिकवरी कोड",
