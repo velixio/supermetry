@@ -9,6 +9,11 @@ describe('openStream', () => {
   const handlers = { onFrame: vi.fn(), onDown: vi.fn(), onRefused: vi.fn() }
   const start = () => { stream = openStream({ orgId: 3, sites: () => [7, 8], ...handlers }) }
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  /** The fake server sends nothing by itself, so a new connection lasts only until the client gives up on it. */
+  const openWithin = async (seconds: number) => {
+    for (let second = 0; second < seconds && server.open.length === 0; second++) await wait(1_000)
+    expect(server.open).toHaveLength(1)
+  }
 
   beforeEach(() => {
     fakeTime()
@@ -66,8 +71,7 @@ describe('openStream', () => {
     expect(attempts).toBeLessThan(28)
 
     server.refuse = undefined
-    await wait(60_000)
-    expect(server.open).toHaveLength(1)
+    await openWithin(60)
   })
 
   it('reconnects when the stream goes silent', async () => {
@@ -105,8 +109,7 @@ describe('openStream', () => {
     await wait(600_000)
     expect(server.connections.length).toBeLessThan(21)
     server.refuse = undefined
-    await wait(100_000)
-    expect(server.open).toHaveLength(1)
+    await openWithin(100)
   })
 
   it('stops for good when closed, connected or waiting', async () => {
