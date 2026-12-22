@@ -3634,6 +3634,32 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/private/sites/{site}/app/issues/{issue}/events:
+    parameters:
+      - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+      - { name: issue, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      operationId: listAppIssueEvents
+      tags: [Apps]
+      summary: Page through the events of one issue
+      description: |
+        Every stored event of the issue in the range, with the same filters as the issue. Continue with `cursor` set
+        to the page's `next_cursor`, keeping the other parameters; it is null on the last page. Install, session and
+        user identifiers (hashed or not) are never returned.
+      parameters:
+        - $ref: '#/components/parameters/AppFrom'
+        - $ref: '#/components/parameters/AppTo'
+        - $ref: '#/components/parameters/AppRelease'
+        - $ref: '#/components/parameters/AppEnvironment'
+        - $ref: '#/components/parameters/AppPlatform'
+        - { name: order, in: query, schema: { type: string, enum: [newest, oldest], default: newest } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        '200': { description: One page of events, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueEvents' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/private/sites/{site}/app/issues/{issue}/comments:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -7377,6 +7403,12 @@ components:
         frames: { type: string }
         tags: { type: object, additionalProperties: true }
         sdk_name: { type: string, description: 'Sender of the event; otlp-logs when the issue was created from an error log record. Absent when empty.' }
+    AppIssueEvents:
+      type: object
+      required: [events, next_cursor]
+      properties:
+        events: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AppEventSample' } }
+        next_cursor: { type: string, nullable: true, description: Null on the last page. }
     AppEventBody:
       type: object
       required: [event_id, ts, body]

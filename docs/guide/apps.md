@@ -31,7 +31,8 @@ environment), give each a label, restrict a key to allowed origins (browser
 requests from other origins are refused), and revoke a key at once. A key
 belongs to one app project.
 
-An issue lists its latest events. **Full event detail** shows the exception
+An issue lists every stored event of the selected period, ten at a time, from
+the newest or the oldest. **Full event detail** shows the exception
 chain with in-app frames highlighted, breadcrumbs, contexts (OS, device, app,
 runtime, browser), tags and attachments. Screenshots (PNG, JPEG, WebP) show as
 thumbnails and text or JSON files open in a viewer, both with a download link;
@@ -424,7 +425,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 - **Comments:** up to 10,000 characters each. You can edit or delete your own comments; owners and admins can edit or delete anyone's. Comments are visible to everyone in the project, so keep secrets and personal data out of them.
 - **Activity:** a timeline of every change (status, assignee, priority, snooze, archive, comments) plus system rows for the first sighting and for regressions. It records the member who acted, or "System".
 
-Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. A change that alters nothing writes no activity row.
+Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. `GET .../issues/{issue}/events` pages through the issue's events (`order` is `newest` or `oldest`, `limit` at most 50); continue with `cursor` set to the last page's `next_cursor`. A change that alters nothing writes no activity row.
 
 ### Snooze, archive and wake-ups
 

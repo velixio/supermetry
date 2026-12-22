@@ -602,6 +602,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"POST " + privatePrefix + "/sites/{site}/app/issues/{issue}/comments",
 		"PATCH " + privatePrefix + "/sites/{site}/app/issues/{issue}/comments/{comment}",
 		"DELETE " + privatePrefix + "/sites/{site}/app/issues/{issue}/comments/{comment}",
+		"GET " + privatePrefix + "/sites/{site}/app/issues/{issue}/events",
 		"GET " + privatePrefix + "/sites/{site}/app/issues/{issue}/activity",
 		"GET " + privatePrefix + "/sites/{site}/app/issues/{issue}/feedback",
 		"GET " + privatePrefix + "/sites/{site}/app/feedback",

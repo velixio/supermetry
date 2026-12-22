@@ -323,7 +323,7 @@ where `+eventWhere+` and issue_id = $7 and `+dim+` <> '' group by 1 order by 2 d
 	if err := q.tagBreakdowns(ctx, args, d.Breakdowns); err != nil {
 		return d, err
 	}
-	if d.LatestEvents, err = q.latest(ctx, args); err != nil {
+	if d.LatestEvents, err = q.issueEvents(ctx, w, id, latestEvents, false, nil); err != nil {
 		return d, err
 	}
 	return d, q.introducedIn(ctx, scope, &d)
@@ -398,28 +398,6 @@ func countTags(m map[string][]Breakdown) int {
 		}
 	}
 	return n
-}
-
-func (q *Querier) latest(ctx context.Context, args []any) ([]EventSample, error) {
-	rows, err := q.pool.Query(ctx, `
-select event_id, ts, release, platform, os_version, arch, device_class, runtime, exit_reason, signal, exit_code, frames, tags, sdk_name
-from app_events where `+eventWhere+` and issue_id = $7 order by ts desc, event_id limit `+fmt.Sprint(latestEvents), args...)
-	if err != nil {
-		return nil, fmt.Errorf("read latest events: %w", err)
-	}
-	defer rows.Close()
-	out := []EventSample{}
-	for rows.Next() {
-		var e EventSample
-		if err := rows.Scan(&e.EventID, &e.TS, &e.Release, &e.Platform, &e.OSVersion, &e.Arch, &e.DeviceClass, &e.Runtime, &e.ExitReason, &e.Signal, &e.ExitCode, &e.Frames, &e.Tags, &e.SDKName); err != nil {
-			return nil, err
-		}
-		if e.Tags == nil {
-			e.Tags = map[string]any{}
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 // TopIssue is an issue ranked within a compatibility row.

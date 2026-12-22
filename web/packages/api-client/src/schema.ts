@@ -2892,6 +2892,31 @@ export interface paths {
         patch: operations["updateAppIssue"];
         trace?: never;
     };
+    "/api/private/sites/{site}/app/issues/{issue}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Page through the events of one issue
+         * @description Every stored event of the issue in the range, with the same filters as the issue. Continue with `cursor` set
+         *     to the page's `next_cursor`, keeping the other parameters; it is null on the last page. Install, session and
+         *     user identifiers (hashed or not) are never returned.
+         */
+        get: operations["listAppIssueEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/sites/{site}/app/issues/{issue}/comments": {
         parameters: {
             query?: never;
@@ -6517,6 +6542,11 @@ export interface components {
             };
             /** @description Sender of the event; otlp-logs when the issue was created from an error log record. Absent when empty. */
             sdk_name?: string;
+        };
+        AppIssueEvents: {
+            events: components["schemas"]["AppEventSample"][];
+            /** @description Null on the last page. */
+            next_cursor: string | null;
         };
         AppEventBody: {
             event_id: string;
@@ -14457,6 +14487,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppIssueStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAppIssueEvents: {
+        parameters: {
+            query?: {
+                /** @description First day, YYYY-MM-DD in the site's time zone. Defaults to 29 days before `to`. */
+                from?: components["parameters"]["AppFrom"];
+                /** @description Last day, inclusive, YYYY-MM-DD in the site's time zone. Defaults to today. The range is at most 366 days. */
+                to?: components["parameters"]["AppTo"];
+                release?: components["parameters"]["AppRelease"];
+                environment?: components["parameters"]["AppEnvironment"];
+                platform?: components["parameters"]["AppPlatform"];
+                order?: "newest" | "oldest";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppIssueEvents"];
                 };
             };
             400: components["responses"]["BadRequest"];

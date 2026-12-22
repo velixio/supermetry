@@ -163,6 +163,45 @@ func (h *handler) getAppIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// listAppIssueEvents pages through the events of one issue.
+func (h *handler) listAppIssueEvents(w http.ResponseWriter, r *http.Request) {
+	site, ok := h.appReadSite(w, r)
+	if !ok {
+		return
+	}
+	id, err := parseInt64(r.PathValue("issue"))
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "Not found", "issue not found")
+		return
+	}
+	var in appquery.IssueEventsQuery
+	if in.Filter, ok = appFilter(w, r, site, h.deps.Now()); !ok {
+		return
+	}
+	query := r.URL.Query()
+	in.Cursor = query.Get("cursor")
+	if raw := query.Get("limit"); raw != "" {
+		if in.Limit, err = strconv.Atoi(raw); err != nil || in.Limit < 1 {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "limit must be a positive integer")
+			return
+		}
+	}
+	switch query.Get("order") {
+	case "", "newest":
+	case "oldest":
+		in.OldestFirst = true
+	default:
+		writeProblem(w, http.StatusBadRequest, "Bad request", "order must be newest or oldest")
+		return
+	}
+	out, err := h.appQuerier().IssueEvents(r.Context(), appScope(site), id, in)
+	if err != nil {
+		appQueryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (h *handler) getAppEvent(w http.ResponseWriter, r *http.Request) {
 	site, ok := h.appReadSite(w, r)
 	if !ok {
