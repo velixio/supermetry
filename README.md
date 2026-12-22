@@ -40,10 +40,10 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 ## Why Supermetry
 
-- **Simple to run.** One Go binary and a PostgreSQL database. Redis is not needed. Installers for Linux, macOS and Windows, plus backup and restore commands.
+- **Simple to run.** One Go binary and a PostgreSQL database. Redis is not needed. An installer sets both up with Docker, and backup and restore commands are built in.
 - **Private by design.** No cookies, no fingerprinting, no raw IP addresses stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
-- **Light on servers and pages.** The tracker is about 1.2 KB gzipped. In a 4-hour test one process ingested 200 events per second, 2.88 million events in all, with no loss, no errors, a worst-case p99 latency of 23 ms and under 190 MiB of memory ([details](tools/bench/soak/README.md)).
-- **Numbers you can check.** Side by side with Plausible Community Edition on identical real-browser traffic, every metric and breakdown matched, in both products and against hand-computed truth ([details](tools/bench/accuracy/ab/README.md)).
+- **Light on pages.** A new site's script is 2.7 KB gzipped, with outbound-link, download, form and 404 tracking on; Web Vitals adds 0.8 KB after it. With all of those off it is 1.4 KB.
+- **Numbers you can check.** `make accuracy-ab` sends the same browser traffic to Supermetry and Plausible Community Edition and compares both with independently computed counts ([how it works](tools/bench/accuracy/ab/README.md)). `make soak` runs 200 events per second for 4 hours and reports memory, latency and lost events on your hardware ([how it works](tools/bench/soak/README.md)).
 - **More than pageviews.** Goals, funnels, revenue, retention, user journeys, Web Vitals, heatmaps and session replay, all in the open-source release. No feature locks.
 - **Yours to leave.** Apache-2.0, a REST API, an MCP endpoint for AI assistants, CSV export, scheduled exports to S3-compatible storage, and imports from Google Analytics 4, Plausible, Matomo, Umami, Mixpanel and Amplitude.
 
@@ -91,7 +91,7 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 - Short links with UTM tags, expiry, click limits and a QR code, and tracking pixels and badges for places a script cannot run, such as emails and READMEs.
 
 **Product analytics**
-- Web Vitals (LCP, CLS, INP, FCP, TTFB), heatmaps with click and scroll maps, and session replay, each opt-in per project.
+- Web Vitals (LCP, CLS, INP, FCP, TTFB), heatmaps with click and scroll maps, and session replay. Heatmaps and replay are opt-in per project, and replay also needs `SUPERMETRY_REPLAY_ENABLED=true` on the server.
 - A sessions explorer, an events explorer and user profiles with `identify` (opt-in per project).
 
 **App Monitoring**
@@ -113,48 +113,67 @@ Supermetry is an open-source, self-hosted web analytics platform and a privacy-f
 
 ## Quick start
 
-Linux and macOS:
+You need [Docker](https://docs.docker.com/get-started/get-docker/) with the Compose plugin, on Linux or macOS. PostgreSQL is included.
+
+**1. Install.** This writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
+
+```sh
+curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
+```
+
+To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` here and `sudo docker` below.
+
+**2. Create your account.** Print the one-time setup link, open it, then sign in:
+
+```sh
+docker compose --project-directory ~/supermetry logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
+```
+
+**3. Add your site.** Enter its domain and paste the snippet you get into every page. It looks like this:
+
+```html
+<script defer data-site="YOUR_SITE_ID" src="https://analytics.example.com/js/YOUR_SITE_ID.js"></script>
+```
+
+**4. See the first event.** Open your site in another tab. The install page changes to **First event received** within a few seconds.
+
+- **No site yet?** Choose **Explore with demo data** after you sign in: 90 days of sample traffic in a project that deletes itself after 24 hours.
+- **Trying it on `localhost`?** Pages on `localhost` are ignored by default. Add a site with the domain `localhost` and put `data-allow-localhost` in the script tag.
+- **Nothing arrives?** Browsers that send Do Not Track or Global Privacy Control are not counted.
+- **Going live?** `http://localhost:8787` works only on this machine. Put an HTTPS [reverse proxy](deploy/README.md#reverse-proxy) in front, then run step 1 again with `--base-url https://analytics.example.com`.
+
+To look around without installing, open the [live demo](https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-intro): a read-only shop dashboard, no signup.
+
+### Other ways to install
+
+**Linux without Docker.** This runs Supermetry as a systemd service. You need systemd, PostgreSQL 14 or newer (18 is what CI tests) with an empty database, and `pg_dump` and `pg_restore` of the server's major version or newer. The installer asks for the rest:
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh
 ```
 
-Windows PowerShell:
+**Windows.** With Docker Desktop running, use PowerShell and answer `docker` when asked for the install mode:
 
 ```powershell
 irm https://github.com/velixio/supermetry/releases/latest/download/install.ps1 | iex
 ```
 
-To see what the installer would do first, add `--dry-run`, for example `curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --dry-run`. **Docker Compose**, with a bundled PostgreSQL:
+**Docker Compose from a checkout:**
 
 ```sh
 git clone https://github.com/velixio/supermetry.git && cd supermetry
-cp .env.example .env    # set SUPERMETRY_SECRET_KEY and POSTGRES_PASSWORD
-docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
+cp .env.example .env    # then set SUPERMETRY_SECRET_KEY and POSTGRES_PASSWORD in .env
+docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
 ```
 
-Docker serves the dashboard on `http://localhost:8787/app`; see [Docker Compose](deploy/README.md#docker-compose-by-hand) for an external database.
+It runs the published image; add `--build` to build your checkout. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
 
-**One-click deploy** to a hosted platform with a managed PostgreSQL ([details](deploy/README.md#one-click-deploy)), or use the [Helm chart](deploy/helm/supermetry) on Kubernetes:
+**Kubernetes:** use the [Helm chart](deploy/helm/supermetry). **Hosted platforms** with a managed PostgreSQL ([details](deploy/README.md#one-click-deploy)):
 
-<!-- TODO: add the Deploy on Railway button once the template is published, see deploy/railway/README.md. The template URL does not exist yet. -->
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/velixio/supermetry)
 [![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/velixio/supermetry/tree/main)
 
-Open `<your URL>/app` and create your admin account. Then add the tracking script to your site. Copy the exact snippet from **Settings, Installation** in the dashboard. It looks like this:
-
-```html
-<script defer src="https://analytics.supermetry.com/js/YOUR_SITE_ID.js"></script>
-```
-
-**Just want to look around?** Open the [live demo](https://app.supermetry.com/demo?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=demo-intro): no signup, a read-only dashboard for a small online shop, with live visitors, goals and campaigns, for up to 60 minutes. On your own install, choose **Explore with demo data** after you sign up. Supermetry creates a project with 90 days of realistic sample traffic and keeps it moving while you explore. It deletes itself after 24 hours, and you can remove it earlier.
-
-See [deploy/README.md](deploy/README.md) for unattended installs, manual deployment, service management, upgrades, backups and reverse proxies, and [docs/guide/configuration.md](docs/guide/configuration.md) for every setting.
-
-### Requirements
-
-- PostgreSQL (18 is what CI runs). Redis is not needed; a single instance runs without it.
-- Release binaries for Linux, macOS and Windows on amd64 and arm64, plus 32-bit Linux armv6/armv7 for Raspberry Pi.
+[deploy/README.md](deploy/README.md) covers unattended installs, upgrades, backups and proxies, and [Configuration](docs/guide/configuration.md) lists every setting. Docker images are for amd64 and arm64; [release binaries](https://github.com/velixio/supermetry/releases/latest) also cover 32-bit Raspberry Pi.
 
 ## Supermetry vs Plausible, Umami and Google Analytics
 
@@ -165,9 +184,9 @@ See [deploy/README.md](deploy/README.md) for unattended installs, manual deploym
 | What you run | One Go binary + PostgreSQL | Elixir app + PostgreSQL + ClickHouse | Node.js app + PostgreSQL | Nothing; Google hosts it |
 | Cookies | None | None | None | Yes |
 | Funnels, journeys and revenue | Yes | No (Plausible Cloud only) | Yes | Yes |
-| Session replay and heatmaps | Yes | No | Yes | No |
+| Session replay and heatmaps | Yes (opt-in) | No | Yes | No |
 
-<sub>Checked against the Plausible Community Edition and Umami 3.4 source code in October 2026. Corrections are welcome in an issue.</sub>
+<sub>Checked in December 2026 against the source of [Plausible Community Edition 3.2.2](https://github.com/plausible/analytics/tree/v3.2.2) and [Umami 3.5.1](https://github.com/umami-software/umami/tree/v3.5.1). Corrections are welcome in an issue.</sub>
 
 ## Privacy modes
 
@@ -194,7 +213,7 @@ Yes. It measures visitors, pageviews, sources, goals and conversions without coo
 <details>
 <summary><b>How is it different from Plausible or Umami?</b></summary>
 
-Plausible's self-hosted edition needs ClickHouse next to PostgreSQL, and Umami runs on Node.js. Supermetry is a single Go binary and PostgreSQL only, and it includes funnels, revenue, retention, session replay and heatmaps in the open-source release.
+Mostly in what you run and what is included. Plausible's self-hosted edition needs ClickHouse next to PostgreSQL and has no funnels or revenue. Umami has funnels, revenue, retention, session replay and heatmaps, as Supermetry does, and runs on Node.js. Supermetry is a single Go binary with PostgreSQL, and also takes errors, logs and traces from Sentry SDKs and OpenTelemetry.
 
 Switching keeps your history: see [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md).
 </details>
@@ -226,7 +245,7 @@ Yes. The import wizard takes files from Google Analytics 4, Plausible, Umami, Mi
 <details>
 <summary><b>What does it need to run?</b></summary>
 
-A small server and PostgreSQL. In the 4-hour test above, a single process used under 190 MiB of memory at a sustained 200 events per second.
+One Linux server with Docker, or PostgreSQL 14 or newer and the binary. Memory use depends on your traffic; the [soak test](tools/bench/soak/README.md) measures it on your hardware.
 </details>
 
 <details>
