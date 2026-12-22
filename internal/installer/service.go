@@ -48,7 +48,7 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
-func installService(ctx context.Context, runner Runner, writeFile func(string, []byte, os.FileMode) error, version, listen string) error {
+func installService(ctx context.Context, runner Runner, writeFile func(string, []byte, os.FileMode) error, version, listen string, newSettings bool) error {
 	if runner == nil {
 		return errors.New("service installation needs a command runner")
 	}
@@ -74,10 +74,10 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 		return err
 	}
 	versionDir := filepath.Join("/opt/supermetry/versions", version)
-	if _, err := runner.Run(ctx, "install", "-d", "-o", "root", "-g", "root", "-m", "0755", versionDir, "/opt/supermetry/updater"); err != nil {
+	if err := runCommand(ctx, runner, "install", "-d", "-o", "root", "-g", "root", "-m", "0755", versionDir, "/opt/supermetry/updater"); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "install", "-d", "-o", "root", "-g", updaterGroup, "-m", "0750", "/var/lib/supermetry-updater", "/var/lib/supermetry-updater/backups", "/var/lib/supermetry-updater/jobs"); err != nil {
+	if err := runCommand(ctx, runner, "install", "-d", "-o", "root", "-g", updaterGroup, "-m", "0750", "/var/lib/supermetry-updater", "/var/lib/supermetry-updater/backups", "/var/lib/supermetry-updater/jobs"); err != nil {
 		return err
 	}
 	if err := writeFile(filepath.Join(versionDir, "supermetry"), binary, 0o755); err != nil {
@@ -89,37 +89,52 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 	if err := writeFile("/etc/systemd/system/supermetry.service", serviceUnit, 0o644); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "ln", "-sfn", versionDir, "/opt/supermetry/current.next"); err != nil {
+	if err := runCommand(ctx, runner, "ln", "-sfn", versionDir, "/opt/supermetry/current.next"); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "mv", "-Tf", "/opt/supermetry/current.next", "/opt/supermetry/current"); err != nil {
+	if err := runCommand(ctx, runner, "mv", "-Tf", "/opt/supermetry/current.next", "/opt/supermetry/current"); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "chown", "root:supermetry", "/etc/supermetry/supermetry.env"); err != nil {
+	// An existing settings file keeps the owner the operator gave it.
+	if newSettings {
+		if err := runCommand(ctx, runner, "chown", "root:supermetry", linuxEnvFile); err != nil {
+			return err
+		}
+	}
+	if err := runCommand(ctx, runner, "systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
+	if err := startUpdater(ctx, runner); err != nil {
 		return err
 	}
-	if _, err := runner.Run(ctx, "systemctl", "enable", "--now", "supermetry-updater.socket"); err != nil {
+	if err := runCommand(ctx, runner, "systemctl", "enable", "supermetry"); err != nil {
 		return err
 	}
-	_, err = runner.Run(ctx, "systemctl", "enable", "--now", "supermetry")
-	return err
+	// "enable --now" leaves a running service on the old version. Restart also
+	// starts a stopped service.
+	return runCommand(ctx, runner, "systemctl", "restart", "supermetry")
+}
+
+// startUpdater enables the update socket. A helper that is already running is
+// restarted so that it does not keep running the previous version.
+func startUpdater(ctx context.Context, runner Runner) error {
+	if err := runCommand(ctx, runner, "systemctl", "enable", "--now", "supermetry-updater.socket"); err != nil {
+		return err
+	}
+	return runCommand(ctx, runner, "systemctl", "try-restart", "supermetry-updater.service")
 }
 
 func ensureApplicationUser(ctx context.Context, runner Runner) error {
 	if _, err := runner.Run(ctx, "id", "-u", "supermetry"); err == nil {
 		return nil
 	}
-	_, err := runner.Run(ctx, "useradd", "--system", "--home", "/var/lib/supermetry", "--shell", "/usr/sbin/nologin", "supermetry")
-	return err
+	return runCommand(ctx, runner, "useradd", "--system", "--home", "/var/lib/supermetry", "--shell", "/usr/sbin/nologin", "supermetry")
 }
 
 func ensureUpdaterGroup(ctx context.Context, runner Runner, addApplicationUser bool) (string, error) {
 	output, err := runner.Run(ctx, "getent", "group", updaterGroup)
 	if err != nil || len(strings.TrimSpace(string(output))) == 0 {
-		if _, createErr := runner.Run(ctx, "groupadd", "--system", updaterGroup); createErr != nil {
+		if createErr := runCommand(ctx, runner, "groupadd", "--system", updaterGroup); createErr != nil {
 			return "", createErr
 		}
 		output, err = runner.Run(ctx, "getent", "group", updaterGroup)
@@ -132,7 +147,7 @@ func ensureUpdaterGroup(ctx context.Context, runner Runner, addApplicationUser b
 		return "", errors.New("read updater group: getent returned an invalid record")
 	}
 	if addApplicationUser {
-		if _, err := runner.Run(ctx, "usermod", "--append", "--groups", updaterGroup, "supermetry"); err != nil {
+		if err := runCommand(ctx, runner, "usermod", "--append", "--groups", updaterGroup, "supermetry"); err != nil {
 			return "", err
 		}
 	}
@@ -159,19 +174,19 @@ func installDockerUpdater(ctx context.Context, runner Runner, writeFile func(str
 	if err != nil {
 		return "", err
 	}
-	if _, err := runner.Run(ctx, "install", "-d", "-o", "root", "-g", "root", "-m", "0755", "/opt/supermetry/updater"); err != nil {
+	if err := runCommand(ctx, runner, "install", "-d", "-o", "root", "-g", "root", "-m", "0755", "/opt/supermetry/updater"); err != nil {
 		return "", err
 	}
-	if _, err := runner.Run(ctx, "install", "-d", "-o", "root", "-g", updaterGroup, "-m", "0750", "/var/lib/supermetry-updater", "/var/lib/supermetry-updater/backups", "/var/lib/supermetry-updater/jobs"); err != nil {
+	if err := runCommand(ctx, runner, "install", "-d", "-o", "root", "-g", updaterGroup, "-m", "0750", "/var/lib/supermetry-updater", "/var/lib/supermetry-updater/backups", "/var/lib/supermetry-updater/jobs"); err != nil {
 		return "", err
 	}
 	if err := writeUpdaterFiles(writeFile, binary, descriptor); err != nil {
 		return "", err
 	}
-	if _, err := runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
+	if err := runCommand(ctx, runner, "systemctl", "daemon-reload"); err != nil {
 		return "", err
 	}
-	if _, err := runner.Run(ctx, "systemctl", "enable", "--now", "supermetry-updater.socket"); err != nil {
+	if err := startUpdater(ctx, runner); err != nil {
 		return "", err
 	}
 	return gid, nil

@@ -93,7 +93,7 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 			mode os.FileMode
 		}{data: data, mode: mode}
 		return nil
-	}, "v1.2.3", "127.0.0.1:8787")
+	}, "v1.2.3", "127.0.0.1:8787", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,9 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 		"chown root:supermetry /etc/supermetry/supermetry.env",
 		"systemctl daemon-reload",
 		"systemctl enable --now supermetry-updater.socket",
-		"systemctl enable --now supermetry",
+		"systemctl try-restart supermetry-updater.service",
+		"systemctl enable supermetry",
+		"systemctl restart supermetry",
 	}
 	if strings.Join(runner.calls, "\n") != strings.Join(wantCalls, "\n") {
 		t.Fatalf("calls = %v, want %v", runner.calls, wantCalls)

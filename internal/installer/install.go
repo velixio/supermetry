@@ -294,7 +294,7 @@ func runBinary(ctx context.Context, opts Options, p *Prompter, sys System) error
 		return err
 	}
 	if sys.GOOS == "linux" {
-		if err := installService(ctx, sys.Runner, sys.WriteFile, opts.Version, opts.Listen); err != nil {
+		if err := installService(ctx, sys.Runner, sys.WriteFile, opts.Version, opts.Listen, true); err != nil {
 			return err
 		}
 		if err := sys.Ready(ctx, localBaseURL(opts.Listen), 60*time.Second); err != nil {
@@ -712,7 +712,7 @@ func applySavedPlan(ctx context.Context, path string, sys System) error {
 		return err
 	}
 	if plan.InstallBinary {
-		if err := installService(ctx, sys.Runner, sys.WriteFile, plan.Version, plan.Listen); err != nil {
+		if err := installService(ctx, sys.Runner, sys.WriteFile, plan.Version, plan.Listen, true); err != nil {
 			return err
 		}
 		if err := sys.Ready(ctx, localBaseURL(plan.Listen), 60*time.Second); err != nil {
