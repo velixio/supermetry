@@ -1,10 +1,8 @@
 package installer
 
 import (
-	"bufio"
 	"crypto/rand"
 	"encoding/base64"
-	"os"
 	"strings"
 )
 
@@ -56,43 +54,4 @@ func writeEnv(b *strings.Builder, key, value string) {
 		b.WriteString(value)
 		b.WriteByte('\n')
 	}
-}
-
-// ReadExistingSecret reads a secret from an existing dotenv file without
-// mutating the process environment.
-func ReadExistingSecret(path string) string {
-	return readExistingValue(path, "SUPERMETRY_SECRET_KEY")
-}
-
-func readExistingValue(path, wanted string) string {
-	return readDotEnv(path)[wanted]
-}
-
-// readDotEnv parses KEY=VALUE lines without touching the process environment.
-func readDotEnv(path string) map[string]string {
-	values := map[string]string{}
-	f, err := os.Open(path)
-	if err != nil {
-		return values
-	}
-	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		text := strings.TrimSpace(scanner.Text())
-		text = strings.TrimPrefix(text, "export ")
-		key, value, ok := strings.Cut(text, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" || strings.HasPrefix(key, "#") {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
-			value = value[1 : len(value)-1]
-		}
-		if _, seen := values[key]; !seen {
-			values[key] = value
-		}
-	}
-	return values
 }

@@ -3,20 +3,19 @@ package installer
 import (
 	"errors"
 	"net"
-	"strings"
 )
 
 // suggestBaseURL is the default public URL for a listen address. Listening on all
 // interfaces suggests this machine's address so other devices can reach it.
 func suggestBaseURL(listen string, localIP func() (string, error)) string {
-	host, port, _ := strings.Cut(listen, ":")
-	if host == "0.0.0.0" {
+	host, port, _ := net.SplitHostPort(listen)
+	if listensEverywhere(listen) {
 		host = "127.0.0.1"
 		if ip, err := localIP(); err == nil && ip != "" {
 			host = ip
 		}
 	}
-	return "http://" + host + ":" + port
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // detectLocalIP returns the IPv4 address of the interface that carries outbound

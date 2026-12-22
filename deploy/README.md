@@ -5,7 +5,15 @@ path; the manual paths below are available when you need complete control.
 
 ## Install with the installer
 
-Linux and macOS:
+On Linux and macOS, the shortest way is Docker, which includes PostgreSQL. It
+asks nothing and needs only Docker with the Compose plugin. If Supermetry already
+runs on this machine, see [Upgrade](#upgrade) instead:
+
+```sh
+curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
+```
+
+To answer questions instead, run it without flags:
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh
@@ -17,12 +25,27 @@ Windows PowerShell:
 irm https://github.com/velixio/supermetry/releases/latest/download/install.ps1 | iex
 ```
 
-The installer asks for the deployment mode (Docker or binary), public URL,
-PostgreSQL connection, listen address, reverse proxy, and whether to download or
-build the Docker image. Docker image downloads are the default. Reverse proxy
-setup defaults to none, and the recommended listen address is
-`127.0.0.1:8787`. On macOS and Windows, a binary install writes `.env` and prints
-the command to start Supermetry; it does not create a service.
+It asks for the mode (binary or Docker, if Docker is installed), listen address,
+public URL and reverse proxy, and for the PostgreSQL connection in binary mode.
+The proxy defaults to none.
+
+Listen on `127.0.0.1:PORT`, the default, with a reverse proxy in front, or on
+`0.0.0.0:PORT`, which opens the port on every network interface. Without HTTPS,
+passwords then cross the network unencrypted. A single LAN address is not
+supported. Docker's published ports bypass `ufw`.
+
+What each choice needs:
+
+| | Needs |
+|---|---|
+| `--mode docker` with your own `--dir` | Docker with the Compose plugin |
+| `--mode docker` in `/opt/supermetry`, the default on Linux | Also root or `sudo`, systemd, and `pg_restore` 18 or newer on the host. This allows updates from the dashboard. |
+| `--mode binary` on Linux | Root or `sudo`, systemd, PostgreSQL 14 or newer with an empty database (18 is what CI tests), and `pg_dump` and `pg_restore` of the server's major version or newer |
+
+On macOS and Windows, use Docker mode. Binary mode there only writes a `.env`
+file: download the program from the
+[latest release](https://github.com/velixio/supermetry/releases/latest) and
+start it in the folder that holds that file.
 
 Binary archives are published for Linux, macOS and Windows on amd64 and arm64.
 Linux also has armv6 and armv7 archives for 32-bit Raspberry Pi systems. The
@@ -39,15 +62,46 @@ For unattended use, pass `--yes` and every required value. Available flags are:
 - `--proxy nginx|caddy|none`
 - `--image download|build`
 - `--dir`
+- `--replace-compose`, which replaces a `docker-compose.yml` you edited (not in 0.1.37; see [Upgrade](#upgrade))
+- `--dry-run`, which prints the plan and changes nothing; it needs the same values as `--yes`
 - `--yes`
+
+For example, to see what a binary install would do:
+
+```sh
+curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode binary --database-url postgres://supermetry:CHANGE_ME@127.0.0.1:5432/supermetry --base-url https://analytics.example.com --dry-run
+```
 
 With `--yes`, omitted required values and a failed database check are errors.
 Without a TTY, the piped shell installer also requires `--yes`. The binary path
 tests PostgreSQL before it writes files or creates a user or service.
 
-When installation finishes, open `<your URL>/app` and create the admin account.
+## Create the first account
+
+Until an account exists, Supermetry prints a one-time setup link in its log, and
+the sign-in page shows how to find it. Print the link, open it, create the admin
+account, then sign in. Only the newest link works: every restart prints a new one.
+If the link starts with `http://localhost:8787` and Supermetry is on a remote
+server, run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer and keep it
+open while you use the link.
+
+Binary install:
+
+```sh
+sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1
+```
+
+Docker, from the folder that holds `docker-compose.yml` (`/opt/supermetry`, your
+own `--dir`, or `deploy` in a checkout). Leave out `sudo` if you installed without it:
+
+```sh
+sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
+```
 
 ## Docker Compose by hand
+
+Use this or the installer on one machine, not both. A checkout and an installer
+folder named `supermetry` share the same Compose project and data volumes.
 
 From a repository checkout, copy and edit the example configuration:
 
@@ -56,24 +110,34 @@ cp .env.example .env
 ${EDITOR:-vi} .env
 ```
 
-Set `SUPERMETRY_BASE_URL` and `SUPERMETRY_SECRET_KEY`. For an external database,
-also set `SUPERMETRY_DATABASE_URL`, then start the application:
+Set `SUPERMETRY_SECRET_KEY` (`openssl rand -base64 32`), and `SUPERMETRY_BASE_URL`
+if people will not open Supermetry at `http://localhost:8787`. Then choose a database.
+
+**Included `postgres:18-alpine`:** set `POSTGRES_PASSWORD` (`openssl rand -hex 32`),
+leave `SUPERMETRY_DATABASE_URL` commented out, and run the command below. If you
+leave the password empty, it is `supermetry`. PostgreSQL stores it on the first
+start, so changing only `.env` later breaks the connection.
 
 ```sh
-docker compose -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
+```
+
+**Your own PostgreSQL:** set `SUPERMETRY_DATABASE_URL` and run:
+
+```sh
+docker compose -f deploy/docker-compose.yml up -d
 ```
 
 Inside the container, `localhost` is the container itself. Use
 `host.docker.internal` to reach PostgreSQL on the Docker host. The database must
 accept connections from the Docker network.
 
-To use the included `postgres:18-alpine` service instead, leave
-`SUPERMETRY_DATABASE_URL` commented out, set `POSTGRES_USER`,
-`POSTGRES_PASSWORD`, and `POSTGRES_DB` in `.env`, and run:
-
-```sh
-docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
-```
+The first start downloads the latest release. Later starts reuse that image until
+you [upgrade](#from-a-checkout). To choose a release, put `SUPERMETRY_VERSION=0.1.37`
+in front of the command (`.env` is not read for this). To build the checkout instead, add `--build`; this needs the
+Docker buildx plugin. If you have been building newer code than the latest
+release, keep using `--build`: an older release does not notice that a newer
+build has already changed the database.
 
 The database is not published outside the Compose network. Application data is
 stored in `supermetry_supermetry-data`; PostgreSQL data is stored in
@@ -82,15 +146,24 @@ default.
 
 ## Binary and systemd by hand
 
-Install PostgreSQL first and create a dedicated database. From an extracted
-Linux release archive, install the user, directories, binary, and unit:
+Install PostgreSQL first and create a dedicated database:
 
 ```sh
+sudo -u postgres createuser --pwprompt supermetry
+sudo -u postgres createdb --owner supermetry supermetry
+```
+
+From an extracted Linux release archive, install the user, directories, binary, and
+unit. The paths are the ones the installer uses, so you can switch to it later:
+
+```sh
+VERSION=0.1.37    # the release you extracted
 getent group supermetry >/dev/null || sudo groupadd --system supermetry
 getent passwd supermetry >/dev/null || sudo useradd --system --gid supermetry --home-dir /var/lib/supermetry --shell /usr/sbin/nologin supermetry
 sudo install -d -m 0750 -o root -g supermetry /etc/supermetry
 sudo install -d -m 0700 -o supermetry -g supermetry /var/lib/supermetry
-sudo install -m 0755 supermetry /usr/local/bin/supermetry
+sudo install -D -m 0755 supermetry "/opt/supermetry/versions/$VERSION/supermetry"
+sudo ln -sfn "/opt/supermetry/versions/$VERSION" /opt/supermetry/current
 sudo install -m 0644 supermetry.service /etc/systemd/system/supermetry.service
 sudoedit /etc/supermetry/supermetry.env
 sudo chown root:supermetry /etc/supermetry/supermetry.env
@@ -98,15 +171,17 @@ sudo chmod 0640 /etc/supermetry/supermetry.env
 ```
 
 Set `SUPERMETRY_DATABASE_URL`, `SUPERMETRY_SECRET_KEY`,
-`SUPERMETRY_BASE_URL`, and `SUPERMETRY_LISTEN` in the environment file. Generate
-a secret with:
+`SUPERMETRY_BASE_URL`, and `SUPERMETRY_LISTEN` in the environment file. Put
+comments on their own line: after a value, they become part of it. Generate a
+secret with:
 
 ```sh
 openssl rand -base64 32
 ```
 
-The unit runs as `supermetry`, stores writable data in `/var/lib/supermetry`,
-and must contain `ExecStart=/usr/local/bin/supermetry`. Start it with:
+The unit runs `/opt/supermetry/current/supermetry` as the user `supermetry` and
+stores writable data in `/var/lib/supermetry`. Start it, then
+[create the first account](#create-the-first-account):
 
 ```sh
 sudo systemctl daemon-reload
@@ -131,12 +206,10 @@ secrets, storage and the full list of values.
 
 ## One-click deploy
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/supermetry)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/velixio/supermetry)
 [![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/velixio/supermetry/tree/main)
 
-Each template runs the published image `ghcr.io/velixio/supermetry` (Railway
-can also build `deploy/Dockerfile`) with a managed PostgreSQL database, health
+Each template runs the published image `ghcr.io/velixio/supermetry` with a managed PostgreSQL database, health
 checks on `/healthz`, a generated or prompted `SUPERMETRY_SECRET_KEY`, and one
 instance. Live sessions are kept in memory, so never scale Supermetry to more
 than one instance. After the first deploy, find the one-time
@@ -152,12 +225,12 @@ and remove the flag again.
 
 ### Railway
 
-The template (TODO: not published yet, see
-[deploy/railway/README.md](railway/README.md)) adds a PostgreSQL service, a
-volume at `/data`, and these references: `SUPERMETRY_DATABASE_URL=${{Postgres.DATABASE_URL}}`,
+There is no one-click template yet. Follow
+[deploy/railway/README.md](railway/README.md) to set it up by hand: it adds a
+PostgreSQL service, a volume at `/data`, and these references: `SUPERMETRY_DATABASE_URL=${{Postgres.DATABASE_URL}}`,
 `SUPERMETRY_BASE_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}` and a generated
-`SUPERMETRY_SECRET_KEY`. It trusts Railway's proxy range `100.64.0.0/10` and
-runs as root (`RAILWAY_RUN_UID=0`) because Railway volumes are root-owned.
+`SUPERMETRY_SECRET_KEY`. Trust Railway's proxy range `100.64.0.0/10` and
+run as root (`RAILWAY_RUN_UID=0`) because Railway volumes are root-owned.
 [`railway.json`](../railway.json) holds the build and deploy settings for
 services created from the repository.
 
@@ -200,6 +273,8 @@ domain on the `supermetry` service before deploying, or change
 
 ## Manage the service
 
+Binary install:
+
 ```sh
 sudo systemctl start supermetry
 sudo systemctl stop supermetry
@@ -209,6 +284,18 @@ sudo systemctl disable supermetry
 sudo systemctl status supermetry
 sudo journalctl -u supermetry -f
 ```
+
+Docker (use your own `--dir`, with `sudo` for `/opt/supermetry`):
+
+```sh
+docker compose --project-directory ~/supermetry up -d                 # start, or apply changes to .env
+docker compose --project-directory ~/supermetry restart supermetry
+docker compose --project-directory ~/supermetry stop
+docker compose --project-directory ~/supermetry logs -f supermetry
+```
+
+Installs made with 0.1.37 or older do not start again by themselves, for example
+after a reboot. Run `up -d` then, until you upgrade.
 
 ## Email (SMTP), optional
 
@@ -226,44 +313,164 @@ sudoedit /etc/supermetry/supermetry.env
 sudo systemctl restart supermetry
 ```
 
-For Docker, edit `.env` in the install directory and run:
+For Docker, edit `.env` in the install directory and run `up -d` there. `restart`
+does not read `.env` again:
 
 ```sh
 ${EDITOR:-vi} .env
-docker compose restart supermetry
+docker compose up -d supermetry
 ```
 
 ## Upgrade
 
-Run the installer again. It replaces the binary or image and restarts the
-service while keeping the existing configuration and secret key.
+1. [Back up the database](#backup-and-restore) and copy the settings file, which
+   holds the secret key.
 
-Linux and macOS:
+   Binary install:
+
+   ```sh
+   sudo cp -p /etc/supermetry/supermetry.env ~/supermetry.env.$(date +%Y%m%d-%H%M%S)
+   ```
+
+   Docker, from the install directory. Leave out `sudo` if you installed without it:
+
+   ```sh
+   sudo cp -p .env ~/supermetry-docker.env.$(date +%Y%m%d-%H%M%S)
+   sudo cp -p docker-compose.yml ~/docker-compose.yml.$(date +%Y%m%d-%H%M%S)
+   ```
+
+2. Check the version of the
+   [latest release](https://github.com/velixio/supermetry/releases/latest). **If it is
+   0.1.37 or older**, its installer replaces your files and keeps only the secret key
+   and the Docker database password:
+
+   - If you edited `docker-compose.yml`, do not use this installer. Change the version
+     in the `image:` line, then run `docker compose pull` and `docker compose up -d`.
+   - It does not suggest your current settings. Have the copy open, choose the install
+     mode you use now, and answer `y` to replace the files.
+   - Afterwards, put the whole settings file back from your copy. Then run
+     `sudo systemctl restart supermetry` or, for Docker, `docker compose up -d`.
+     Without the restart, a binary install keeps running the old version.
+
+3. Run the installer again with `sudo sh`, so that it can read the settings file.
+   Binary install, or Docker in `/opt/supermetry`:
+
+   ```sh
+   curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh
+   ```
+
+   Choose the install mode you use now; Enter selects `binary`, also on a Docker
+   install. If the installer offers settings from an `.env` file in the current folder,
+   answer `n`: they would replace your database address. Answer `y` to update the files.
+
+   Docker in your own directory: use the install command with the same `--dir` and
+   `--listen`, and the `SUPERMETRY_BASE_URL` that is in `.env` now. Use `sh` without
+   `sudo` if you installed that way. On Windows, run the PowerShell command again.
+
+4. Open Supermetry and check that it works. Database migrations run at startup.
+
+Newer installers keep your settings and comments; only values you give in that run
+change. They also:
+
+- save the previous settings file next to the new one with a dated name, such as
+  `supermetry.env.bak-20261222-125113`, and never overwrite or delete a backup.
+- stop before any change if you edited `docker-compose.yml`, and show the `image:` line
+  to set if you want to keep your edits. With `--replace-compose` they replace the
+  file and save your version next to it. Edits to `supermetry.service` are
+  saved but not carried over; use `sudo systemctl edit supermetry` for those.
+- stop without changing anything if the settings file cannot be read, or is missing
+  on a server that was already used. Do not restart or remove the running service or
+  container until you have the original key; the installer lists where it may be.
+- name the previous version and the backups when the new version does not start.
+  Going back is not always safe, because the new version may have changed the
+  database. Restore the database backup before you start the old version.
+
+### From a checkout
+
+Back up first. Leave out `--profile bundled-db` if you use your own PostgreSQL.
+
+**You run the published image:**
 
 ```sh
-curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh
+docker compose -f deploy/docker-compose.yml pull supermetry
+docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
 ```
 
-Windows PowerShell:
+**You build from the checkout.** Do not run the commands above: an older release may
+not work with your database.
 
-```powershell
-irm https://github.com/velixio/supermetry/releases/latest/download/install.ps1 | iex
+```sh
+git pull
+docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
 ```
-
-Database migrations run automatically at startup.
 
 ## Backup and restore
 
-Run `supermetry backup --out FILE` against the configured database. The archive is
-created with mode `0600`; it contains the PostgreSQL dump and a manifest, but
-not `SUPERMETRY_SECRET_KEY`, GeoIP databases, or replay files.
+Binary install:
 
-Stop Supermetry before running `supermetry restore FILE --yes`, and restore only into its
-dedicated PostgreSQL database. Restore replaces database objects and is not
-atomic, so a `pg_restore` failure can leave the target partially restored. A
-binary accepts archives whose schema version is no newer than its highest
-embedded migration and refuses archives created by a newer schema. After a
-successful restore, restart Supermetry so any migrations newer than the archive run.
+```sh
+sudo SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry backup --out FILE
+```
+
+Keep `SUPERMETRY_ENV_FILE` in the backup and restore commands. Without it, an `.env`
+file in the current folder is used first, which can point to another database.
+
+Docker, from the folder that holds `docker-compose.yml`. If you installed with `sudo`,
+for example in `/opt/supermetry`, open a root shell with `sudo -i` and go to that
+folder first, for the backup and for the restore:
+
+```sh
+docker compose exec supermetry /supermetry backup --out /data/backup.tar.gz
+docker compose cp supermetry:/data/backup.tar.gz "./backup-$(date +%Y%m%d-%H%M%S).tar.gz" &&
+  docker compose exec supermetry rm /data/backup.tar.gz
+```
+
+The archive contains the PostgreSQL dump and a manifest, but not GeoIP databases,
+replay files or `SUPERMETRY_SECRET_KEY`. Save the settings file (`supermetry.env` or
+`.env`) separately: without the key, two-factor and notification secrets cannot be
+read.
+
+**Restore deletes the current data.** Everything recorded after the backup was made is
+lost, and this cannot be undone. Back up the current database under another file name
+first. Restore accepts archives from the same or an older version of Supermetry, not
+from a newer one. Restore only into a database used by nothing else, with Supermetry
+stopped.
+
+On a new server, first put the old `SUPERMETRY_SECRET_KEY` in the settings file.
+
+Binary install:
+
+```sh
+sudo systemctl stop supermetry
+sudo SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore FILE --yes
+```
+
+Docker, from the folder that holds `docker-compose.yml`. Replace `backup-DATE.tar.gz`
+with the name of your backup:
+
+```sh
+docker compose stop supermetry
+docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
+  cat > /tmp/backup.tar.gz
+  password=$(printf %s "${POSTGRES_PASSWORD:-supermetry}" | od -An -v -tx1 | tr -d "\n" | tr " " %)
+  export SUPERMETRY_DATABASE_URL="${SUPERMETRY_DATABASE_URL:-postgres://${POSTGRES_USER:-supermetry}:$password@postgres:5432/${POSTGRES_DB:-supermetry}?sslmode=disable}"
+  /supermetry restore /tmp/backup.tar.gz --yes' < backup-DATE.tar.gz
+```
+
+`restore` needs the database as a URL, in which characters such as `/`, `+` and `=`
+must be percent-encoded; the `password` line does that. If you set
+`SUPERMETRY_DATABASE_URL` for your own PostgreSQL, that address is used instead.
+
+Start Supermetry only if you see `Restore completed`. If the restore failed, the
+database may be incomplete: keep Supermetry stopped, fix the cause and restore again.
+
+```sh
+sudo systemctl start supermetry        # binary install
+```
+
+```sh
+docker compose up -d supermetry        # Docker
+```
 
 ## Reverse proxy
 
@@ -289,7 +496,8 @@ sudoedit /etc/caddy/Caddyfile
 ```
 
 ```caddyfile
-analytics.supermetry.com {
+analytics.example.com {
+    encode gzip zstd
     reverse_proxy 127.0.0.1:8787
 }
 ```
@@ -301,6 +509,7 @@ sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
+Supermetry does not compress responses itself, so keep `encode` (nginx: `gzip on`).
 Caddy manages HTTPS automatically. The installer configures either proxy when
 selected, but never installs proxy packages.
 
@@ -324,9 +533,9 @@ Live counts come from the memory of one Supermetry process. Run a single instanc
 
 ## Session replay
 
-Off by default. `SUPERMETRY_REPLAY_ENABLED=true` is the only switch: it turns replay on
-for every site, and the dashboard shows the status read-only. Restart supermetry after
-changing it.
+Off by default. It needs both `SUPERMETRY_REPLAY_ENABLED=true` on the server and session
+replay turned on in each project's settings. Apply the server setting as described for
+[email](#email-smtp-optional).
 
 - **Tracker:** sites must use the per-site snippet from Site settings → Installation
   (`/js/<site-id>.js`). The generic `/js/script.js` and `/js/script.full.js` never start replay.
@@ -354,6 +563,10 @@ buildx plugin, or turn bake off for this run:
 ```sh
 COMPOSE_BAKE=false docker compose -f deploy/docker-compose.yml up -d --build
 ```
+
+**`failed to parse platform` when building:** Docker has no buildx plugin and falls
+back to its old builder. Install buildx, or leave out `--build` to run the published
+image.
 
 Running `docker compose` (the plugin) instead of the standalone
 `docker-compose` binary can also avoid the error when the plugin is newer.

@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// CheckSetupRequired reads the anonymous setup status after readiness succeeds.
+// CheckSetupRequired reports whether the first account still has to be created.
+// It reads the anonymous setup status after readiness succeeds.
 func CheckSetupRequired(ctx context.Context, baseURL string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -29,12 +30,15 @@ func CheckSetupRequired(ctx context.Context, baseURL string) (bool, error) {
 		return false, fmt.Errorf("setup status returned HTTP %d", resp.StatusCode)
 	}
 	var status struct {
-		SetupRequired bool `json:"setup_required"`
+		Available *bool `json:"available"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
 		return false, fmt.Errorf("decode setup status: %w", err)
 	}
-	return status.SetupRequired, nil
+	if status.Available == nil {
+		return false, errors.New("setup status response has no \"available\" field")
+	}
+	return *status.Available, nil
 }
 
 // WaitReady polls the server readiness endpoint until it succeeds or times out.

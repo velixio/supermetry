@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -62,5 +63,29 @@ func TestAdoptDotEnvKeepsFlags(t *testing.T) {
 	got, _ := adoptDotEnv(opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}))
 	if got.DB.URL != "postgres://flag" {
 		t.Fatalf("flag overridden: %+v", got)
+	}
+}
+
+// The answers of an upgrade come from the installed settings, also when only
+// root can read them, and never from a file in the current folder.
+func TestUpgradeIgnoresDotEnvInCurrentFolder(t *testing.T) {
+	for _, tt := range []struct {
+		name                string
+		installed, rootOnly bool
+	}{{"new install", false, false}, {"upgrade", true, false}, {"upgrade, root-only settings", true, true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			inTempDir(t, "SUPERMETRY_DATABASE_URL=postgres://u:p@elsewhere:5432/other\n")
+			host := newFakeHost()
+			if tt.installed {
+				host.files[linuxEnvFile] = []byte(operatorEnv)
+				host.rootOnly[linuxEnvFile] = tt.rootOnly
+			}
+			var out bytes.Buffer
+			// The input ends at the first question; only the offer matters here.
+			_ = Run(context.Background(), Options{Mode: "binary", DotEnv: ".env"}, NewPrompter(strings.NewReader(""), &out), host.system(false))
+			if offered := strings.Contains(out.String(), "Found configuration"); offered == tt.installed {
+				t.Fatalf("offered=%t with installed settings=%t:\n%s", offered, tt.installed, out.String())
+			}
+		})
 	}
 }

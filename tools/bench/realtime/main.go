@@ -165,7 +165,7 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	for i := range streams {
 		limit <- struct{}{}
 		streamContext := streamCtx
-		if i%2 == 1 {
+		if i >= (streams+1)/2 { // the last ones: Go only frees a block of stacks when all in it ended
 			streamContext = halfCtx
 		}
 		readers.Go(func() { b.stream(streamContext, b.sites[i%len(b.sites)], func() { <-limit }) })

@@ -53,7 +53,8 @@ func TestRenderCompose(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			want := `services:
   supermetry:
-` + tt.app + `    env_file: .env
+` + tt.app + `    restart: unless-stopped
+    env_file: .env
     environment:
       SUPERMETRY_DATABASE_HOST: postgres
       SUPERMETRY_DATABASE_USER: supermetry
@@ -70,6 +71,7 @@ func TestRenderCompose(t *testing.T) {
         condition: service_healthy
   postgres:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: supermetry
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

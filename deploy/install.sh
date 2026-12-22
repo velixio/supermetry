@@ -98,7 +98,10 @@ esac
 
 archive=supermetry_${version}_${os}_${arch}.tar.gz
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/supermetry-install.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 download "$release_url/$archive" "$tmp/$archive"
 download "$release_url/SHA256SUMS" "$tmp/SHA256SUMS"
@@ -119,7 +122,11 @@ fi
 tar -xzf "$tmp/$archive" -C "$tmp"
 [ -x "$tmp/supermetry" ] || die "release archive does not contain an executable supermetry"
 
+# Not exec: this shell has to stay to remove the download when the installer ends.
+status=0
 if [ ! -t 0 ] && (: </dev/tty) 2>/dev/null; then
-    exec "$tmp/supermetry" install "$@" </dev/tty
+    "$tmp/supermetry" install "$@" </dev/tty || status=$?
+else
+    "$tmp/supermetry" install "$@" || status=$?
 fi
-exec "$tmp/supermetry" install "$@"
+exit "$status"
