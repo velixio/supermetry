@@ -148,6 +148,9 @@ func (h *Hub) Close() {
 	h.wg.Wait()
 }
 
+// Context ends when the hub closes.
+func (h *Hub) Context() context.Context { return h.ctx }
+
 func (h *Hub) run() {
 	defer h.wg.Done()
 	ticks := h.opts.Ticks
