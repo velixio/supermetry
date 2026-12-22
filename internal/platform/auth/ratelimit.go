@@ -296,8 +296,10 @@ func (l *loginLimiter) allow(account, client string, now time.Time) bool {
 	if client != "" && !takeAccountClient(l.accountClient, accountClientKey{account: account, client: client}, pairCapacity, now) {
 		return false
 	}
-	// One client can spend only accountClientCapacity per minute, so a single
-	// attacker cannot drain the shared account bucket and lock the user out.
+	// A client that does not know the password can spend only accountClientCapacity
+	// per minute, so it cannot drain the shared account bucket and lock the user
+	// out. With the right password of a two-factor account, refundPair raises that
+	// to the client capacity, which is still below the account ceiling.
 	// The account ceiling stays as a backstop against distributed guessing; it
 	// is high enough that it takes many distinct clients to reach it. Callers
 	// without a derived client key keep the strict cap.
