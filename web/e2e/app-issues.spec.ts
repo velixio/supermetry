@@ -6,6 +6,9 @@ import { expect, test } from './fixtures'
 // The page's CSP blocks the injected axe script; the other axe specs do the same.
 test.use({ bypassCSP: true })
 
+/** A path without a space to break at; the intake keeps 200 bytes of one. */
+const longPath = `src/${'verylongfoldername'.repeat(9)}/index.js`
+
 /** One error as a Sentry SDK sends it, with the SDK's own source context lines. */
 function errorEnvelope(n: number, over: Record<string, unknown> = {}): string {
   const id = n.toString(16).padStart(32, '0')
@@ -13,6 +16,7 @@ function errorEnvelope(n: number, over: Record<string, unknown> = {}): string {
     event_id: id, platform: 'node', level: 'error', release: '1.4.0', environment: 'production', timestamp: Date.now() / 1000 - (60 - n),
     exception: { values: [{ type: 'TypeError', value: 'total is undefined', stacktrace: { frames: [
       { filename: 'node_modules/express/index.js', function: 'handle', lineno: 7, in_app: false },
+      { filename: longPath, function: 'checkout', lineno: 12, in_app: true },
       { filename: 'src/cart.js', function: 'pay', lineno: 3, colno: 9, in_app: true, pre_context: ['// cart', 'export function pay(cart) {'], context_line: '  return cart.total.value()', post_context: ['}'] },
     ] } }] },
     ...over,
@@ -62,16 +66,44 @@ test('app project: find an issue by tag and user, page through its events and re
   const source = page.getByRole('group', { name: 'Source code at src/cart.js:3:9' })
   await expect(source).toContainText('return cart.total.value()')
   await expect(page.getByText('node_modules/express/index.js:7')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show all 2 frames' }).press('Enter')
+  await page.getByRole('button', { name: 'Show all 3 frames' }).press('Enter')
   await expect(page.getByText('node_modules/express/index.js:7')).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, 0)) // axe counts a control half under the sticky header as too small.
   expect(describeViolations(blocking(await runAxe(page))), 'issue detail').toBe('')
 
-  // Twelve events: ten, then two, with the keyboard.
+  // Twelve events: ten, then two, with the keyboard only. Keys go to whatever has the focus, so a lost focus fails.
+  const next = page.getByRole('button', { name: 'Next page' })
+  const previous = page.getByRole('button', { name: 'Previous page' })
   await expect(page.getByText('Events 1–10')).toBeVisible()
-  await page.getByRole('button', { name: 'Next page' }).press('Enter')
+  await next.focus()
+  await page.keyboard.press('Enter')
   await expect(page.getByText('Events 11–12')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Events', exact: true }).locator('> li')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Previous page' }).press('Enter')
+  await expect(next).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(previous).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(page.getByText('Events 1–10')).toBeVisible()
+  await expect(previous).toBeFocused()
+
+  // The user ID searched for above is in no storage of the browser.
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))
+  expect(stored).toContain('contextPanel.recent')
+  expect(stored).not.toContain('cust-7')
+
+  // A long file path wraps inside the page, on a phone and in a right-to-left language too.
+  for (const locale of ['', 'ar']) {
+    await page.evaluate((code) => { if (code) localStorage.setItem('supermetry.locale', code) }, locale)
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.reload()
+      await expect(page.getByText(longPath).first()).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.dir || 'ltr')).toBe(locale ? 'rtl' : 'ltr')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways scroll at ${width} px ${locale}`).toBeLessThanOrEqual(0)
+      // A clipped path would pass the check above, so the text itself must also lie inside the window.
+      const box = await page.getByText(longPath).first().boundingBox()
+      expect(box && box.x >= 0 && box.x + box.width <= width, JSON.stringify(box)).toBe(true)
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/issue-${width}${locale}.png` })
+    }
+  }
 })
