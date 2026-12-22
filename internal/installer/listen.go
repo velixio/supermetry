@@ -72,6 +72,7 @@ func warnOpenListen(out io.Writer, opts Options) {
 var (
 	composePort   = regexp.MustCompile(`(?m)^\s+- ["']?(?:([^"'\s]+):)?(\d+):8787(?:/tcp)?["']?\s*$`)
 	composeAppRef = regexp.MustCompile(`(?m)^    image: (ghcr\.io/velixio/supermetry[:@]\S+)$`)
+	composeBuild  = regexp.MustCompile(`(?m)^        VERSION: "(.*)"$`)
 	composeGroup  = regexp.MustCompile(`(?m)^    group_add:\n      - "(\d+)"$`)
 )
 
@@ -112,14 +113,18 @@ func composeImage(compose []byte) string {
 // or an earlier installer wrote for the same image, address and update helper.
 func composeEdited(installed []byte) bool {
 	const placeholder = "installed-version"
-	values := ComposeValues{Version: placeholder, Image: "build"}
+	// A local build of the latest version does not name one.
+	values := ComposeValues{Version: "latest", Image: "build"}
+	if match := composeBuild.FindSubmatch(installed); match != nil {
+		values.Version = string(match[1])
+	}
 	if match := composePort.FindSubmatch(installed); match != nil {
 		// As written: earlier installers did not turn localhost into an IP address.
 		values.ListenHost, values.Port = string(match[1]), string(match[2])
 	}
 	image := composeImage(installed)
 	if image != "" {
-		values.Image = "download"
+		values.Version, values.Image = placeholder, "download"
 	}
 	if group := composeGroup.FindSubmatch(installed); group != nil {
 		values.Updater, values.UpdaterGID = true, string(group[1])

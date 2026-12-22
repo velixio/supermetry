@@ -25,11 +25,14 @@ var composeTemplate string
 //go:embed templates/docker-compose-v0.1.0.yml.tmpl
 var composeTemplateV010 string
 
+//go:embed templates/docker-compose-v0.1.38.yml.tmpl
+var composeTemplateV0138 string
+
 // earlierComposeTemplates holds every template that a release has shipped before
 // the current one, named after its first release. When the template changes
 // after a release, keep the old one here: otherwise the files it wrote look
 // edited and every Docker upgrade stops.
-var earlierComposeTemplates = []string{composeTemplateV010}
+var earlierComposeTemplates = []string{composeTemplateV010, composeTemplateV0138}
 
 // ComposeValues controls the generated Docker Compose file.
 type ComposeValues struct {
