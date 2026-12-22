@@ -2,7 +2,7 @@
 # Live Electron native-crash acceptance: a real @sentry/electron app (Electron 40
 # under xvfb) with only the DSN pointed at a fresh Supermetry. Run under the
 # heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat-electron
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat-electron
 # Needs network: the first native crash makes the server fetch Electron's public
 # symbols (symbols.electronjs.org, ~0.75 GB for the linux x64 binary) and
 # Electron itself is downloaded by `bun install` the first time. The app gets a

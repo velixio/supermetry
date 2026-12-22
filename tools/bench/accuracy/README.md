@@ -29,8 +29,9 @@ removes its temporary files. Override the thresholds only for testing with
 
 ## Real-traffic comparison
 
-For the three-product online-count observation, keep the nine `*_URL`,
-`*_USER`, and `*_PASS` values in the approved credential file and run:
+For the three-product online-count observation, write a file with one
+`KEY=value` per line: `_URL`, `_USER` and `_PASS` for each of `SUPERMETRY_LIVE`,
+`PLAUSIBLE` and `UMAMI`. Keep it outside the repository, then run:
 
 ```sh
 ACCURACY_CREDS=/path/to/cmp-creds.env make accuracy-live

@@ -2,7 +2,7 @@
 # Live SDK acceptance: point the real Sentry SDK generators (Node, browser,
 # Python, Go; plus the OpenTelemetry Go and Python trace exporters) at a freshly started Supermetry by changing only the DSN, then
 # check the private API. Run under the heavy lock:
-#   flock /tmp/claude-1000/supermetry-heavy.lock make sdk-compat
+#   flock "${HEAVY_LOCK:-/tmp/supermetry-heavy.lock}" make sdk-compat
 # The server runs on a scratch database (created on the dev Postgres, dropped
 # at the end). SDK processes get a clean environment so nothing from this
 # machine reaches them. Nothing is recorded or committed.

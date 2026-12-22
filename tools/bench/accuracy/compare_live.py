@@ -20,7 +20,6 @@ from typing import Any
 
 
 SUMMARY_METRICS = ["visitors", "visits", "pageviews", "events", "bounce_rate"]
-DEFAULT_CREDS = "/tmp/claude-1000/-home-user-code-supermetry/a367a7b0-447b-4879-9004-f5690263327e/scratchpad/cmp-creds.env"
 
 
 class BrowserSession:
@@ -402,12 +401,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--from", dest="date_from")
     parser.add_argument("--to", dest="date_to")
     parser.add_argument("--live", action="store_true", help="sample the three signed-in dashboards read-only")
-    parser.add_argument("--creds", default=os.environ.get("ACCURACY_CREDS", DEFAULT_CREDS))
+    parser.add_argument("--creds", default=os.environ.get("ACCURACY_CREDS"), help="credentials file for --live (default: $ACCURACY_CREDS)")
     parser.add_argument("--samples", type=int, default=31, help="31 samples span 15 minutes at the default interval")
     parser.add_argument("--interval", type=float, default=30.0)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     if args.live:
+        if not args.creds:
+            parser.error("--live needs --creds or ACCURACY_CREDS")
         if args.samples <= 0 or args.interval < 0:
             parser.error("--samples must be positive and --interval must be non-negative")
         try:
