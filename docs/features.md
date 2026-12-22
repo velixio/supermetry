@@ -36,7 +36,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Web Vitals | – | ✓ | ? | ✅ (full script: LCP, CLS, INP, FCP, TTFB) |
 | Session replay | – | ✓ | ✓ | ✅ (off by default: needs `SUPERMETRY_REPLAY_ENABLED=true` on the server and opt-in per project) |
 | Heatmaps | – | ✓ | – | ✅ (aggregated clicks + scroll map, opt-in) |
-| User profiles and `identify` | – | ✓ | ✓ | ✅ (opt-in per site) |
+| User profiles and `identify` | – | ✓ | ✓ | ✅ (on for new projects in the default tracking mode, off per project) |
 | Saved cohorts and power users | – | ✓ | ? | ✅ (identified mode with profiles; condition builder, size and sample on demand, cohort as dashboard filter, top profiles by sessions or events) |
 | Revenue report: orders, average order value, revenue per visitor, repeat purchases, breakdowns and attribution | ✓ (paid) | ✓ | ? | ✅ (by country, region, source, campaign, page or product; first-click, last-click or event attribution with a 1 to 90 day lookback; customers table in identified mode; CSV) |
 | Search Console queries and pages | ✓ | – (Umami Cloud only) | ? | ✅ (Google OAuth, sealed tokens, daily sync, disconnect deletes tokens and data; needs `SUPERMETRY_GSC_CLIENT_ID` and `SUPERMETRY_GSC_CLIENT_SECRET`) |
@@ -152,7 +152,7 @@ Hosting, docs, Docker, security and optimisation come later (user, 2026-10-08).
 15. ~~Webhooks, Slack and Discord~~ ✅
 16. ~~MCP server for AI assistants~~ ✅
 17. ~~Web Vitals~~ ✅
-18. ~~User profiles and `identify`~~ ✅ (opt-in per site, D40)
+18. ~~User profiles and `identify`~~ ✅ (per-project setting, D40)
 19. ~~Heatmaps: aggregated click grid and scroll map~~ ✅ (opt-in per site)
 20. ~~Richer realtime (live feed, per-minute chart, all breakdowns) and SVG country flags~~ ✅
 21. ~~Exact five-minute distinct live visitor counts with three-product accuracy observation~~ ✅
