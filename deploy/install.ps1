@@ -26,30 +26,80 @@ switch ($env:PROCESSOR_ARCHITECTURE.ToUpperInvariant()) {
     default { throw "install.ps1: unsupported architecture: $env:PROCESSOR_ARCHITECTURE" }
 }
 
-# Runs Invoke-WebRequest with a short timeout and a few attempts. A stalled
-# connection would otherwise hold the installation for minutes.
-function Invoke-Download([hashtable]$Request) {
-    $attempts = 4
-    # Time to connect and get an answer; the download itself may take longer.
-    $Request["TimeoutSec"] = 15
-    $Request["UseBasicParsing"] = $true
-    if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey("OperationTimeoutSeconds")) {
-        # PowerShell 7.4 and later: how long the connection may stay silent.
-        $Request["OperationTimeoutSeconds"] = 20
+# Milliseconds to connect and get an answer, and milliseconds a connection may
+# stay silent. A stalled connection would otherwise hold the installation for
+# minutes. Invoke-WebRequest can limit the silence only from PowerShell 7.4 on.
+$answerTimeout = 15000
+$stallTimeout = 20000
+
+# Makes one attempt and returns the address after redirects. Without $OutFile it
+# asks for the headers only.
+function Invoke-Request([string]$Uri, [string]$OutFile) {
+    $request = [System.Net.WebRequest]::Create($Uri)
+    $request.UserAgent = "supermetry-install"
+    if (-not $OutFile) {
+        $request.Method = "HEAD"
     }
+    $response = $null
+    $file = $null
+    try {
+        $answer = $request.GetResponseAsync()
+        if (-not $answer.Wait($answerTimeout)) {
+            throw "the server did not answer"
+        }
+        $response = $answer.Result
+        if ($OutFile) {
+            $stream = $response.GetResponseStream()
+            $file = [System.IO.File]::Create($OutFile)
+            $buffer = New-Object byte[] 65536
+            while ($true) {
+                $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+                if (-not $read.Wait($stallTimeout)) {
+                    throw "the server stopped answering"
+                }
+                if ($read.Result -eq 0) {
+                    break
+                }
+                $file.Write($buffer, 0, $read.Result)
+            }
+            # Windows PowerShell does not report a connection that ends early.
+            if ($response.ContentLength -ge 0 -and $file.Length -ne $response.ContentLength) {
+                throw "the connection ended early"
+            }
+        }
+        return $response.ResponseUri.AbsoluteUri
+    }
+    finally {
+        if ($file) {
+            $file.Dispose()
+        }
+        # First, because closing a stalled response would wait for the rest of it.
+        $request.Abort()
+        if ($response) {
+            $response.Dispose()
+        }
+    }
+}
+
+function Invoke-Download([string]$Uri, [string]$OutFile) {
+    $attempts = 4
     for ($attempt = 1; ; $attempt++) {
         try {
-            return Invoke-WebRequest @Request
+            return Invoke-Request $Uri $OutFile
         }
         catch {
+            $reason = $_.Exception
+            while ($reason.InnerException -and $reason -isnot [System.Net.WebException]) {
+                $reason = $reason.InnerException
+            }
             $status = 0
-            if ($_.Exception.PSObject.Properties["Response"] -and $_.Exception.Response) {
-                $status = [int]$_.Exception.Response.StatusCode
+            if ($reason -is [System.Net.WebException] -and $reason.Response) {
+                $status = [int]$reason.Response.StatusCode
             }
             # Another attempt cannot help for a file that does not exist.
             $final = $status -ge 400 -and $status -lt 500 -and $status -ne 408 -and $status -ne 429
             if ($final -or $attempt -ge $attempts) {
-                throw "install.ps1: could not download $($Request['Uri']): $($_.Exception.Message)"
+                throw "install.ps1: could not download ${Uri}: $($reason.Message)"
             }
             Write-Host "install.ps1: the download did not work; trying again ($attempt of $($attempts - 1))"
             Start-Sleep -Seconds $attempt
@@ -58,17 +108,7 @@ function Invoke-Download([hashtable]$Request) {
 }
 
 if ($version -eq "latest") {
-    $response = Invoke-Download @{
-        Uri = "https://github.com/velixio/supermetry/releases/latest"
-        Method = "Head"
-        MaximumRedirection = 10
-    }
-    if ($response.BaseResponse.ResponseUri) {
-        $effectiveUri = $response.BaseResponse.ResponseUri.AbsoluteUri
-    }
-    else {
-        $effectiveUri = $response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri
-    }
+    $effectiveUri = Invoke-Download "https://github.com/velixio/supermetry/releases/latest"
     $version = ($effectiveUri.TrimEnd("/") -split "/")[-1] -replace "^v", ""
     $releaseUrl = "https://github.com/velixio/supermetry/releases/latest/download"
 }
@@ -91,8 +131,8 @@ New-Item -ItemType Directory -Path $tempDir | Out-Null
 try {
     $archivePath = Join-Path $tempDir $archive
     $sumsPath = Join-Path $tempDir "SHA256SUMS"
-    Invoke-Download @{ Uri = "$releaseUrl/$archive"; OutFile = $archivePath }
-    Invoke-Download @{ Uri = "$releaseUrl/SHA256SUMS"; OutFile = $sumsPath }
+    Invoke-Download "$releaseUrl/$archive" $archivePath | Out-Null
+    Invoke-Download "$releaseUrl/SHA256SUMS" $sumsPath | Out-Null
 
     $escapedArchive = [regex]::Escape($archive)
     $checksumLines = @(Get-Content $sumsPath | Where-Object {

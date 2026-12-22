@@ -84,7 +84,8 @@ run_wget() {
 }
 
 # Each fetch_ function makes one attempt. It returns 2 when another attempt
-# cannot help, for example for a file that does not exist.
+# cannot help, for example for a file that does not exist. BusyBox wget does not
+# tell why it failed, so with it a missing file is tried again too.
 fetch_file() {
     if [ "$fetcher" != curl ]; then
         fetch_status=0
