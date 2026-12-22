@@ -1,9 +1,12 @@
 package updaterdaemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,6 +134,60 @@ func TestControllerRequiresOperatorWhenBackendCannotRecoverStoppedJob(t *testing
 	if got.State != updatehelper.StateRecoveryRequired || got.ErrorCode != "backend_initialization_failed" {
 		t.Fatalf("job = %+v", got)
 	}
+}
+
+// Not parallel: it replaces the default logger.
+func TestControllerLogsWhyAnUpdateFailed(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+
+	for name, test := range map[string]struct {
+		factory BackendFactory
+		recover bool
+	}{
+		"prepare": {factory: func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
+			return nil, errors.New("reason: prepare")
+		}},
+		"run":     {factory: failingFactory("reason: run")},
+		"recover": {factory: failingFactory("reason: recover"), recover: true},
+	} {
+		log.Reset()
+		dir := t.TempDir()
+		controller := NewController(Config{JobsDir: dir, BackendFactory: test.factory})
+		if test.recover {
+			job := updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateRequested}
+			if err := updatehelper.NewFileStore(dir).Save(job); err != nil {
+				t.Fatal(err)
+			}
+			if err := controller.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			controller.Handle(t.Context(), startRequest("42", "v1.2.3", 1))
+		}
+		controller.Wait()
+		if got := log.String(); !strings.Contains(got, "reason: "+name) || !strings.Contains(got, "job=42") {
+			t.Errorf("%s: log = %q", name, got)
+		}
+	}
+}
+
+func failingFactory(reason string) BackendFactory {
+	return func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
+		return failingBackend{errors.New(reason)}, nil
+	}
+}
+
+type failingBackend struct{ err error }
+
+func (b failingBackend) RunStep(context.Context, updatehelper.State, updatehelper.Job) error {
+	return b.err
+}
+
+func (b failingBackend) Recover(context.Context, updatehelper.RecoveryAction, updatehelper.Job) error {
+	return b.err
 }
 
 func startRequest(jobID, target string, fill byte) updatehelper.Request {

@@ -143,3 +143,38 @@ func TestBodyWaitsForTheReader(t *testing.T) {
 		t.Fatalf("read %d bytes, err=%v", n, err)
 	}
 }
+
+// Closing the body early has to end the request, or the connection stays open.
+func TestCloseCancelsTheRequest(t *testing.T) {
+	request, _ := serve(t, func(w http.ResponseWriter, _ *http.Request, _ int32) { _, _ = io.WriteString(w, "file") })
+	var sent context.Context
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent = r.Context()
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	response, err := Do(client, request, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.Err() != nil {
+		t.Fatal("the request was canceled before its body was read")
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(sent.Err(), context.Canceled) {
+		t.Fatalf("context after Close = %v, want canceled", sent.Err())
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The other tests use shorter times.
+func TestStandardPolicy(t *testing.T) {
+	want := policy{attempts: 4, pause: time.Second, answer: 15 * time.Second, idle: 30 * time.Second}
+	if standard != want {
+		t.Fatalf("standard = %+v, want %+v", standard, want)
+	}
+}
