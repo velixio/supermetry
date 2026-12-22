@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	idleCheckEvery = 15 * time.Second
+	idleCheckEvery = 5 * time.Second
 	// A server that allocated less than this since the last check is quiet.
-	idleQuietBytes = 2 << 20
+	idleQuietBytes = 1 << 20
 	// There must be this much more to reclaim than the last release left behind.
 	idleReclaimBytes = 8 << 20
 )
@@ -54,6 +54,7 @@ func releaseIdleMemory(ctx context.Context) {
 	ticker := time.NewTicker(idleCheckEvery)
 	defer ticker.Stop()
 	var releaser idleReleaser
+	releaser.allocated, _ = heapSizes()
 	for {
 		select {
 		case <-ctx.Done():

@@ -14,11 +14,11 @@ func TestIdleReleaserWaitsForQuietAndSomethingToReclaim(t *testing.T) {
 		want                   bool
 	}{
 		{"startup is not quiet", 110 * mib, 70 * mib, false},
-		{"quiet after startup", 111 * mib, 70 * mib, true}, // leaves 3 MiB
-		{"quiet, little to gain", 112 * mib, 10 * mib, false},
+		{"quiet after startup", 110*mib + 1, 70 * mib, true}, // leaves 3 MiB
+		{"quiet, little to gain", 110*mib + 2, 10 * mib, false},
 		{"busy", 900 * mib, 40 * mib, false},
 		{"still busy", 1800 * mib, 40 * mib, false},
-		{"quiet after the burst", 1801 * mib, 40 * mib, true},
+		{"quiet after the burst", 1800*mib + 1, 40 * mib, true},
 	}
 	for _, step := range steps {
 		if got := releaser.due(step.allocated, step.reclaimable); got != step.want {
