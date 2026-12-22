@@ -6,13 +6,19 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
+
 ### Changed
 
+- App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 
 ### Fixed
 
+- Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
 - In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
 

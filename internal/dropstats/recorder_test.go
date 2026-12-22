@@ -322,6 +322,8 @@ func TestReasonTooOldName(t *testing.T) {
 func TestAppReasonNames(t *testing.T) {
 	want := map[dropstats.Reason]string{
 		dropstats.AppInvalid: "app_invalid", dropstats.AppDuplicate: "app_duplicate", dropstats.AppRateLimited: "app_rate_limited",
+		dropstats.AppFiltered: "app_filtered", dropstats.AppKeyRefused: "app_key_refused", dropstats.AppOriginRefused: "app_origin_refused",
+		dropstats.AppRateLimitedIP: "app_rate_limited_ip", dropstats.AppCheckInInvalid: "app_checkin_invalid", dropstats.AppCheckInNoSchedule: "app_checkin_no_schedule",
 	}
 	for reason, name := range want {
 		if reason.String() != name {
@@ -333,6 +335,37 @@ func TestAppReasonNames(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%s missing from Reasons()", name)
+		}
+	}
+}
+
+// The table's CHECK list and Reasons() must name the same reasons: one refused
+// reason would keep every other counter of the flush from being stored.
+func TestEveryReasonCanBeStored(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(7,1,'appsite00007','App','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 1})
+	day := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	for _, reason := range dropstats.Reasons() {
+		recorder.Record(7, day, reason, "")
+	}
+	if err := recorder.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := recorder.Read(ctx, []dropstats.SiteDay{{SiteID: 7, Today: day}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reason := range dropstats.Reasons() {
+		if rows[0].Today[reason] != 1 {
+			t.Errorf("%s = %d, want 1", reason, rows[0].Today[reason])
 		}
 	}
 }

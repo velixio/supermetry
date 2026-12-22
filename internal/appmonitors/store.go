@@ -15,7 +15,7 @@ import (
 
 // Errors reported by Record.
 var (
-	// ErrUnknownMonitor: the slug is unknown and the check-in carried no config.
+	// ErrUnknownMonitor: the slug is unknown and the check-in carried no schedule.
 	ErrUnknownMonitor = errors.New("unknown monitor")
 	// ErrInvalidConfig: the monitor_config cannot be used.
 	ErrInvalidConfig = errors.New("invalid monitor config")
@@ -162,7 +162,7 @@ func pick(v, current int) int {
 }
 
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
-	if ci.Config == nil {
+	if ci.Config == nil || ci.Config.Schedule == "" {
 		return Monitor{}, ErrUnknownMonitor
 	}
 	c := *ci.Config

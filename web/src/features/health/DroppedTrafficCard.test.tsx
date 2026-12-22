@@ -1,9 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 
+import { readFileSync } from "node:fs";
+
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
 import type { components } from "@/lib/api.gen";
+import { pagesReportHealth } from "@/messages/pagesReportHealth";
 import { DroppedTrafficCard } from "./DroppedTrafficCard";
 
 type SiteDropHealth = components["schemas"]["SiteDropHealth"];
@@ -32,4 +35,12 @@ it("falls back to the raw name for an unknown reason", () => {
 it("labels the app report drops", () => {
   render(<DroppedTrafficCard site={site("app_invalid")} />);
   expect(screen.getByText("App report invalid")).toBeInTheDocument();
+});
+
+it("labels and explains every reason the API can return", () => {
+  const spec = readFileSync("../internal/api/openapi.yaml", "utf8");
+  const reasons = /enum: \[(bot_user_agent[^\]]*)\]/.exec(spec)?.[1].split(", ") ?? [];
+  expect(reasons).toContain("app_checkin_no_schedule");
+  expect(Object.keys(pagesReportHealth.reasons).sort()).toEqual([...reasons].sort());
+  expect(Object.keys(pagesReportHealth.explanations).sort()).toEqual([...reasons].sort());
 });

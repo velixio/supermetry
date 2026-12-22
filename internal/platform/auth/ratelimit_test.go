@@ -172,3 +172,27 @@ func TestSecondFactorLockIsNeverLongerThanItsLength(t *testing.T) {
 		t.Fatalf("lockedFor after a minute = %v, want 14m", got)
 	}
 }
+
+func TestLoginLimiterRefundNeverExceedsTheCapacity(t *testing.T) {
+	limiter := newLoginLimiter()
+	now := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	limiter.refundPair("owner", "client") // nothing was taken
+	if len(limiter.accountClient) != 0 {
+		t.Fatal("a refund created a bucket")
+	}
+	if !limiter.allow("owner", "client", now) {
+		t.Fatal("first attempt rejected")
+	}
+	for range 5 {
+		limiter.refundPair("owner", "client")
+	}
+	allowed := 0
+	for range 10 {
+		if limiter.allow("owner", "client", now) {
+			allowed++
+		}
+	}
+	if allowed != accountClientCapacity {
+		t.Fatalf("%d attempts, want %d", allowed, accountClientCapacity)
+	}
+}

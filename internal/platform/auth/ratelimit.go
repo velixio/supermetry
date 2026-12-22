@@ -298,8 +298,10 @@ func (l *loginLimiter) allow(account, client string, now time.Time) bool {
 	if client != "" && !takeAccountClient(l.accountClient, accountClientKey{account: account, client: client}, pairCapacity, now) {
 		return false
 	}
-	// One client can spend only accountClientCapacity per minute, so a single
-	// attacker cannot drain the shared account bucket and lock the user out.
+	// A client that does not know the password can spend only accountClientCapacity
+	// per minute, so it cannot drain the shared account bucket and lock the user
+	// out. With the right password of a two-factor account, refundPair raises that
+	// to the client capacity, which is still below the account ceiling.
 	// The account ceiling stays as a backstop against distributed guessing; it
 	// is high enough that it takes many distinct clients to reach it. Callers
 	// without a derived client key keep the strict cap.
@@ -310,6 +312,27 @@ func (l *loginLimiter) allow(account, client string, now time.Time) bool {
 		return take(l.account, account, 5, now)
 	}
 	return take(l.account, account, accountCapacity, now)
+}
+
+// refundPair gives back the per account and client attempt that allow took. Call
+// it only for an attempt whose answer already said that the password was right,
+// so it adds no password guess and reveals nothing. The client and account
+// buckets stay charged: they bound the password hashing, also for a caller who
+// knows the password and repeats the request.
+func (l *loginLimiter) refundPair(account, client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := accountClientKey{account: account, client: client}
+	b, ok := l.accountClient[key]
+	if !ok {
+		return
+	}
+	capacity := float64(accountClientCapacity)
+	if l.loginCapacity > 0 {
+		capacity = l.loginCapacity
+	}
+	b.tokens = min(b.tokens+1, capacity)
+	l.accountClient[key] = b
 }
 
 func pruneAccountClientBuckets(buckets map[accountClientKey]bucket, now time.Time) {

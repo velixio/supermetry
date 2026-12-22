@@ -338,6 +338,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// first, so a flood costs neither memory nor a decompression.
 	if !h.ips.allow(h.clientKey(r), now) {
 		h.stats.Add("ip_rate_limited", 1)
+		h.intake.DropRequest(h.sites, rt.siteID, now, dropstats.AppRateLimitedIP)
 		hdr.Set("Retry-After", "60")
 		hdr.Set("X-Sentry-Rate-Limits", ipLimits)
 		h.fail(w, http.StatusTooManyRequests, "rate limited")
@@ -349,7 +350,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := collectAuth(r, EnvelopeHeader{})
 	mayFollow := len(p.keys) == 0 && rt.kind == "envelope"
 	if _, _, err := authenticate(p, rt.siteID, h.sites, now); err != nil && !(mayFollow && errors.Is(err, ErrAuthMissing)) {
-		h.authFailure(w, err)
+		h.authFailure(w, rt.siteID, now, err)
 		return
 	}
 
@@ -391,7 +392,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, _, err := Authenticate(r, header, rt.siteID, h.sites, now); err != nil {
-			h.authFailure(w, err)
+			h.authFailure(w, rt.siteID, now, err)
 			return
 		}
 		body, err = readRest(r, prefix, whole, lease)
@@ -422,10 +423,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Re-check with the envelope header's dsn: a second, different key is an error.
 	site, key, err := Authenticate(r, env.Header, rt.siteID, h.sites, now)
 	if err != nil {
-		h.authFailure(w, err)
+		h.authFailure(w, rt.siteID, now, err)
 		return
 	}
 	if err := h.applyOrigin(w, r, key); err != nil {
+		h.intake.Drop(site, now, dropstats.AppOriginRefused)
 		h.fail(w, http.StatusForbidden, "origin not allowed")
 		return
 	}
@@ -646,6 +648,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			}
 			if reason := filterEvent(it.Payload, req.UserAgent, h.filtersFor(site)); reason != "" {
 				h.stats.Add("filtered", 1)
+				h.intake.Drop(site, now, dropstats.AppFiltered)
 				continue
 			}
 			ev, body, err := h.normalise(it.Payload, ctx, site, now)
@@ -724,12 +727,15 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			switch ci, err := ParseCheckIn(it.Payload); {
 			case err != nil:
 				h.stats.Add("checkin_invalid", 1)
+				h.intake.Drop(site, now, dropstats.AppCheckInInvalid)
 			case h.checkins == nil:
 				h.stats.Add("checkin_discarded", 1)
 			default:
 				ci.SiteID, ci.At = site.ID, checkInAt(now)
 				if h.checkins.Enqueue(ci) {
 					h.stats.Add("checkin_queued", 1)
+				} else {
+					h.intake.Drop(site, now, dropstats.AppRateLimited) // the queue is full; it counts its own drops
 				}
 			}
 		case "feedback", "user_report":
@@ -834,7 +840,10 @@ func (h *Handler) applyOrigin(w http.ResponseWriter, r *http.Request, key sites.
 	return errors.New("origin not allowed")
 }
 
-func (h *Handler) authFailure(w http.ResponseWriter, err error) {
+func (h *Handler) authFailure(w http.ResponseWriter, siteID int32, now time.Time, err error) {
+	if !errors.Is(err, ErrVersion) {
+		h.intake.DropRequest(h.sites, siteID, now, dropstats.AppKeyRefused)
+	}
 	switch {
 	case errors.Is(err, ErrVersion):
 		h.fail(w, http.StatusBadRequest, "unsupported sentry_version")

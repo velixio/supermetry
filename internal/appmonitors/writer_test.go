@@ -3,9 +3,12 @@ package appmonitors
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
+
+	"supermetry/internal/dropstats"
 )
 
 type fakeRecorder struct {
@@ -109,5 +112,30 @@ func TestWriterRetriesOnceThenCountsWriteFailed(t *testing.T) {
 	w.Close()
 	if len(rec.got) != 2 || stats.get("checkin_write_failed") != 1 {
 		t.Fatalf("attempts=%d failed=%d, want 2 and 1", len(rec.got), stats.get("checkin_write_failed"))
+	}
+}
+
+func TestCountRejectedReportsEachRefusedCheckInOnce(t *testing.T) {
+	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	for err, want := range map[error]string{
+		ErrUnknownMonitor:     "[7 app_checkin_no_schedule]",
+		ErrInvalidConfig:      "[7 app_checkin_invalid]",
+		ErrMonitorLimit:       "[7 app_checkin_invalid]",
+		errors.New("db down"): "[]", // retried, not refused
+		nil:                   "[]",
+	} {
+		got := []any{}
+		w := NewWriter(CountRejected(&fakeRecorder{err: err}, func(siteID int32, when time.Time, reason dropstats.Reason) {
+			if !when.Equal(at) {
+				t.Errorf("at = %v", when)
+			}
+			got = append(got, siteID, reason)
+		}), 4, nil)
+		w.retry = time.Millisecond
+		w.Enqueue(CheckIn{SiteID: 7, At: at})
+		w.Close()
+		if fmt.Sprint(got) != want {
+			t.Errorf("%v: reported %v, want %s", err, got, want)
+		}
 	}
 }
