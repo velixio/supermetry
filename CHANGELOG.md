@@ -18,6 +18,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - Running the installer again keeps your settings and comments. It saves the previous settings file next to the new one, restarts Supermetry with the new version, and stops without changing anything if it cannot read the settings file. Before, other settings were lost, and running it as a normal user with sudo also replaced the secret key and, with Docker, the database password.
 - The Docker installer no longer replaces a `docker-compose.yml` you edited. It stops and explains the choices; `--replace-compose` uses the installer's file and saves yours next to it.
+- The Docker installer stops before it changes anything when `docker-compose.yml` is a broken link, or when a container from outside the installation uses its database volume.
 - Docker installs start again after a reboot. Existing installs get this when you run the installer again.
 - After a new Docker install, the installer points to the one-time setup link instead of an existing account.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
