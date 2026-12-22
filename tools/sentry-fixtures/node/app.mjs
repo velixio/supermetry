@@ -31,6 +31,16 @@ switch (which) {
     await delay(300);
     await Sentry.flush(2000);
     break;
+  case "anonymous-timeout":
+  case "anonymous-email": {
+    // two arrow functions of one file, each with its own error
+    // (called through forEach, so V8 has no name for the function that throws)
+    if (which === "anonymous-timeout") {
+      [0].forEach(() => { throw new Error("payment gateway timeout"); });
+    }
+    [0].forEach(() => { throw new Error("user has no email"); });
+    break;
+  }
   case "transaction":
     // the SDK's span API, so the scenario does not depend on a traced server
     await Sentry.startSpan({ name: "GET /api/items", op: "http.server", attributes: { "sentry.source": "route" } }, async () => {

@@ -109,9 +109,9 @@ func BuildPagerDutyEvent(routingKey string, n Notification, summary, baseURL str
 		Summary: summary, Source: source, Severity: pagerDutySeverity(n),
 		Timestamp: n.FiredAt.UTC().Format(time.RFC3339),
 	}
-	if n.App != nil && strings.HasPrefix(n.App.IssueURL, "/") && baseURL != "" {
-		if parsed, err := url.Parse(strings.TrimRight(baseURL, "/") + n.App.IssueURL); err == nil && parsed.Host != "" {
-			event.Links = []pagerDutyLink{{Href: parsed.String()}}
+	if n.App != nil {
+		if link := absoluteLink(baseURL, n.App.IssueURL); link != "" {
+			event.Links = []pagerDutyLink{{Href: link}}
 		}
 	}
 	return json.Marshal(event)

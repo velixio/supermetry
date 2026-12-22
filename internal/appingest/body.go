@@ -24,6 +24,7 @@ type Body struct {
 	Level         string                    `json:"level,omitempty"`
 	Platform      string                    `json:"platform,omitempty"`
 	Message       string                    `json:"message,omitempty"`
+	GroupMessage  string                    `json:"-"` // in memory only, for grouping: see groupText
 	Country       string                    `json:"country,omitempty"`
 	Exceptions    []Exception               `json:"exceptions,omitempty"`
 	Breadcrumbs   []Breadcrumb              `json:"breadcrumbs,omitempty"`
@@ -47,6 +48,7 @@ type RowExtras struct {
 	SDKName         string
 	SDKVersion      string
 	GroupingVersion int16
+	GroupingAlias   string        // see Event.GroupingAlias
 	Rules           *apprules.Set // the project's rules, in memory only: symbolication regroups with them
 	SDKFingerprint  []string      // the SDK's custom fingerprint, kept to regroup after symbolication
 }
@@ -86,6 +88,21 @@ type Exception struct {
 	Module    string     `json:"module,omitempty"`
 	Mechanism *Mechanism `json:"mechanism,omitempty"`
 	Frames    []Frame    `json:"frames,omitempty"` // oldest call first, as the SDKs send them
+	// GroupValue is in memory only, for grouping: see groupText.
+	GroupValue string `json:"-"`
+	// Thread is set when the frames came from the event's thread list (or its
+	// own top-level stack) instead of the exception itself.
+	Thread *Thread `json:"thread,omitempty"`
+	// ForMessage marks an entry that only carries the stack of an event without
+	// exceptions, usually a message. In memory only.
+	ForMessage bool `json:"-"`
+}
+
+// Thread names the thread a stack was taken from.
+type Thread struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Crashed bool   `json:"crashed,omitempty"`
 }
 
 // Mechanism says how the SDK caught the exception.
@@ -110,6 +127,7 @@ type Frame struct {
 	Trust           string   `json:"trust,omitempty"` // how a minidump frame was found: context, cfi, fp or scan
 	PreContext      []string `json:"pre_context,omitempty"`
 	ContextLine     string   `json:"context_line,omitempty"`
+	GroupLine       *string  `json:"-"` // in memory only, for grouping: see groupLine
 	PostContext     []string `json:"post_context,omitempty"`
 }
 

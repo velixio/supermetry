@@ -110,3 +110,35 @@ func setupAuthFromHandler(t *testing.T, handler *setupTestHandler) *platformauth
 	t.Helper()
 	return handler.auth
 }
+
+// createSetupAdmin gives the server its administrator so that signup is available.
+func createSetupAdmin(t *testing.T, ctx context.Context, data *store.Store) {
+	t.Helper()
+	if _, err := data.Pool.Exec(ctx, `insert into users(email,name,password_hash,is_admin) values ('root@admin.test','Root','x',true)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSignupBeforeSetupPointsToTheSetupLink(t *testing.T) {
+	handler, data, ctx := newSetupTestHandler(t)
+	open := platformhttp.New(platformhttp.Deps{Auth: handler.auth, Signup: "open"})
+	signup := func() *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		open.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/auth/signup", strings.NewReader(`{"email":"new@example.test","name":"New","password":"pw-123456789","org_name":"New"}`)))
+		return response
+	}
+
+	refused := signup()
+	var problem struct{ Type, Detail string }
+	if err := json.Unmarshal(refused.Body.Bytes(), &problem); err != nil {
+		t.Fatal(err)
+	}
+	if refused.Code != http.StatusConflict || !strings.HasSuffix(problem.Type, "/setup-required") || !strings.Contains(problem.Detail, "setup link") || len(refused.Result().Cookies()) != 0 {
+		t.Fatalf("signup before setup: status=%d body=%s", refused.Code, refused.Body.String())
+	}
+
+	createSetupAdmin(t, ctx, data)
+	if created := signup(); created.Code != http.StatusCreated {
+		t.Fatalf("signup after setup: status=%d body=%s", created.Code, created.Body.String())
+	}
+}

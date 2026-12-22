@@ -288,7 +288,7 @@ where i.id = $1`, r.issueID, r.actor).Scan(&p.Issue.Title, &p.Issue.Culprit, &p.
 			p.Actor.Name = *actorName
 		}
 	}
-	title := p.Issue.Title
+	title := strings.Join(strings.Fields(p.Issue.Title), " ")
 	if len(title) > 200 {
 		title = title[:200]
 	}

@@ -25,6 +25,7 @@ const (
 	maxAttrValue     = 200
 	maxDescription   = 1000
 	maxName          = 200
+	maxInput         = 4 * maxDescription // of a text that is cut again once it is converted
 	maxSpanDuration  = 7 * 24 * time.Hour
 	maxFutureSkew    = time.Hour
 	maxSegmentWalk   = 64
@@ -103,7 +104,7 @@ func readResource(a attrs) resourceInfo {
 		release:     clip(a.str("service.version"), maxEnvReleaseLen),
 		environment: clip(a.str("deployment.environment.name", "deployment.environment"), maxEnvReleaseLen),
 	}
-	lang := strings.ToLower(a.str("telemetry.sdk.language"))
+	lang := strings.ToLower(clip(a.str("telemetry.sdk.language"), maxInput))
 	r.webjs = lang == "webjs"
 	switch lang {
 	case "nodejs":
@@ -113,7 +114,7 @@ func readResource(a attrs) resourceInfo {
 	default:
 		r.platform = clip(lang, 32)
 	}
-	switch strings.ToLower(a.str("os.type")) {
+	switch strings.ToLower(clip(a.str("os.type"), maxInput)) {
 	case "windows":
 		r.osPlatform = "windows"
 	case "darwin":
@@ -249,7 +250,7 @@ func convertSpan(sp *tracepb.Span, res resourceInfo, site sites.Site, oldest, ne
 	}
 	c.kind = sp.Kind
 
-	method := strings.ToUpper(a.str("http.request.method", "http.method"))
+	method := strings.ToUpper(clip(a.str("http.request.method", "http.method"), maxInput))
 	route := a.str("http.route")
 	dbSystem := a.str("db.system.name", "db.system")
 	msgSystem := a.str("messaging.system")
@@ -271,7 +272,7 @@ func convertSpan(sp *tracepb.Span, res resourceInfo, site sites.Site, oldest, ne
 
 	name := parameteriseName(sp.Name)
 	if route != "" {
-		name = clip(strings.TrimSpace(method+" "+route), maxName)
+		name = clip(strings.TrimSpace(method+" "+clip(route, maxInput)), maxName)
 	} else if server && method != "" && rawURL == "" {
 		// A server span named only by its method and a raw path: normalise it.
 		if p := a.str("url.path", "http.target"); p != "" {
@@ -293,7 +294,7 @@ func convertSpan(sp *tracepb.Span, res resourceInfo, site sites.Site, oldest, ne
 		if p, ok := parameteriseURL(rawURL); ok {
 			desc = clip(method+" "+p, maxDescription)
 		} else if host := a.str("server.address", "net.peer.name", "http.host"); host != "" {
-			desc = clip(method+" "+host+parameterisePath(a.str("url.path", "http.target")), maxDescription)
+			desc = clip(method+" "+clip(host, maxInput)+parameterisePath(a.str("url.path", "http.target")), maxDescription)
 		}
 	}
 	s.Description = clip(sentryingest.ScrubText(desc), maxDescription)

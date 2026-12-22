@@ -11,12 +11,22 @@ package attrs
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+)
+
+// Text over maxText bytes is cut before it is cleaned, scrubbed or encoded, like
+// the scrubber does itself. A secret at the cut may no longer look like one, so
+// the last cutMargin bytes are dropped after scrubbing.
+const (
+	maxText   = 64 << 10
+	cutMargin = 16 << 10
 )
 
 // maxDepth bounds how deep an array or map value is walked.
@@ -112,7 +122,8 @@ func CleanText(s string) string {
 	return s
 }
 
-// Cut returns s cut to at most n bytes on a UTF-8 boundary.
+// Cut returns s cut to at most n bytes on a UTF-8 boundary. A cut text is a
+// copy, so it does not keep the whole one in memory.
 func Cut(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -120,20 +131,25 @@ func Cut(s string, n int) string {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n]
+	return strings.Clone(s[:n])
 }
+
+// Short cleans and cuts an identifier, which is not scrubbed.
+func Short(s string, n int) string { return Cut(CleanText(Cut(s, maxText)), n) }
 
 // Text cleans, scrubs and cuts free text such as a log body. It reports
 // whether the text was cut.
 func (c Config) Text(s string, limit int) (string, bool) {
-	s = CleanText(s)
+	long := len(s) > maxText
+	s = CleanText(Cut(s, maxText))
+	long = long || len(s) > maxText // a replacement character is longer
 	if c.Scrub != nil {
 		s = c.Scrub(s)
 	}
-	if len(s) > limit {
-		return Cut(s, limit), true
+	if long {
+		s = Cut(s, max(len(s)-cutMargin, 0))
 	}
-	return s, false
+	return Cut(s, limit), long || len(s) > limit
 }
 
 // Set collects the attributes of one record.
@@ -161,6 +177,9 @@ func (s *Set) AddOTLP(kvs []*commonpb.KeyValue) {
 // Add adds one attribute; v is a string, bool, int, int64, float64, []any,
 // map[string]any or nil (ignored). A later Add of the same key wins.
 func (s *Set) Add(key string, v any) {
+	if len(key) > maxText {
+		return
+	}
 	key = CleanText(key)
 	if key == "" || len(key) > s.cfg.MaxKeyBytes {
 		return
@@ -184,7 +203,7 @@ func (s *Set) Add(key string, v any) {
 func scalarString(v any) string {
 	switch x := v.(type) {
 	case string:
-		return CleanText(x)
+		return CleanText(Cut(x, maxText))
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case int:
@@ -194,11 +213,8 @@ func scalarString(v any) string {
 }
 
 func (s *Set) str(v string) string {
-	v = CleanText(v)
-	if s.cfg.Scrub != nil {
-		v = s.cfg.Scrub(v)
-	}
-	return Cut(v, s.cfg.MaxValBytes)
+	v, _ = s.cfg.Text(v, s.cfg.MaxValBytes)
+	return v
 }
 
 func (s *Set) value(v any) (any, bool) {
@@ -226,7 +242,7 @@ func (s *Set) value(v any) (any, bool) {
 		if !s.cfg.Typed {
 			return nil, false
 		}
-		raw, err := json.Marshal(sanitize(x, 0))
+		raw, err := appendJSON(nil, x)
 		if err != nil {
 			return nil, false
 		}
@@ -242,42 +258,60 @@ func (s *Set) number(n int64) (any, bool) {
 	return strconv.FormatInt(n, 10), true
 }
 
-// EncodeValue renders a decoded value as text: a string as is, anything else
-// as JSON. NULs and invalid UTF-8 inside it are cleaned first.
+// EncodeValue renders a decoded value as text for Text: a string as is, anything
+// else as JSON.
 func EncodeValue(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return ""
 	case string:
-		return CleanText(x)
+		return x
 	}
-	raw, err := json.Marshal(sanitize(v, 0))
+	raw, err := appendJSON(nil, v)
 	if err != nil {
 		return ""
 	}
 	return string(raw)
 }
 
-// sanitize removes NULs and invalid UTF-8 from every string inside a decoded
-// value before it is encoded.
-func sanitize(v any, depth int) any {
-	switch x := v.(type) {
-	case string:
-		return CleanText(x)
-	case []any:
-		out := make([]any, 0, len(x))
-		for _, e := range x {
-			out = append(out, sanitize(e, depth+1))
-		}
-		return out
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[CleanText(k)] = sanitize(e, depth+1)
-		}
-		return out
+// appendJSON appends v like json.Marshal does, without NULs and invalid UTF-8.
+// It stops once there is more than Text reads.
+func appendJSON(b []byte, v any) ([]byte, error) {
+	if len(b) > maxText {
+		return b, nil
 	}
-	return v
+	var err error
+	switch x := v.(type) {
+	case []any:
+		b = append(b, '[')
+		for i, e := range x {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			if b, err = appendJSON(b, e); err != nil || len(b) > maxText {
+				return b, err
+			}
+		}
+		return append(b, ']'), nil
+	case map[string]any:
+		b = append(b, '{')
+		for i, k := range slices.Sorted(maps.Keys(x)) {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			if b, err = appendJSON(b, k); err != nil {
+				return b, err
+			}
+			if b, err = appendJSON(append(b, ':'), x[k]); err != nil || len(b) > maxText {
+				return b, err
+			}
+		}
+		return append(b, '}'), nil
+	case string:
+		v = CleanText(Cut(x, maxText))
+	}
+	raw, err := json.Marshal(v)
+	return append(b, raw...), err
 }
 
 // Finish applies the count and encoded-size caps and returns the attributes
@@ -338,7 +372,8 @@ func Strings(m map[string]any) map[string]string {
 }
 
 // AnyToGo converts an OTLP AnyValue to a plain Go value: string, int64,
-// bool, float64, []any or map[string]any (nil for an empty value).
+// bool, float64, []any or map[string]any (nil for an empty value). Bytes become
+// base64, long ones only as far as Text reads them.
 func AnyToGo(v *commonpb.AnyValue, depth int) any {
 	switch x := v.GetValue().(type) {
 	case *commonpb.AnyValue_StringValue:
@@ -350,7 +385,7 @@ func AnyToGo(v *commonpb.AnyValue, depth int) any {
 	case *commonpb.AnyValue_DoubleValue:
 		return x.DoubleValue
 	case *commonpb.AnyValue_BytesValue:
-		return base64.StdEncoding.EncodeToString(x.BytesValue)
+		return base64.StdEncoding.EncodeToString(x.BytesValue[:min(len(x.BytesValue), maxText/3*3)])
 	case *commonpb.AnyValue_ArrayValue:
 		if depth >= maxDepth {
 			return nil

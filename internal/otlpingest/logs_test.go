@@ -614,3 +614,14 @@ func TestSpanAndLogExceptionShareIssue(t *testing.T) {
 		t.Fatalf("span %q/%q vs log %q/%q", errs[0].Fingerprint, errs[0].ID, got[0].Event.Fingerprint, got[0].Event.ID)
 	}
 }
+
+// A long user id is hashed in the same form as on error reports, so one
+// erasure finds both.
+func TestLogUserHashOfLongID(t *testing.T) {
+	id := strings.Repeat("a", 127) + "é" + strings.Repeat("z", 50)
+	rec := logRec(logspb.SeverityNumber_SEVERITY_NUMBER_INFO, "x", kv("user.id", id))
+	recs, _, _ := NormaliseLogs(logsReq(nil, rec), SiteContext{ID: 42, HashSecret: logSecret}, testNow)
+	if len(recs) != 1 || !bytes.Equal(recs[0].UserHash, sentryingest.HashUser(logSecret, strings.Repeat("a", 127))) {
+		t.Fatalf("records %+v", recs)
+	}
+}

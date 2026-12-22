@@ -276,6 +276,7 @@ type handler struct {
 	systemCache     adminSystemResponse
 	systemCachedAt  time.Time
 	emailTests      map[int64]adminRateWindow
+	passwordLimits  *platformcrypto.ClientLimits
 }
 
 // New returns the platform route set. It owns platform authentication so the
@@ -303,12 +304,13 @@ func New(deps Deps) http.Handler {
 		iconRefetched:   make(map[int32]time.Time),
 		overviewLimits:  make(map[int64]overviewRateWindow),
 		adminLimits:     make(map[int64]adminRateWindow),
+		passwordLimits:  platformcrypto.NewClientLimits(deps.Now),
 	}
 	mux := http.NewServeMux()
 	h.registerPrivate(mux)
 	h.registerAuth(mux)
 	h.registerPublic(mux)
-	return withRouteHitRecorder(csrf(mux, deps.AdminAPIKey, deps.BaseURL))
+	return h.withPasswordLimits(withRouteHitRecorder(csrf(mux, deps.AdminAPIKey, deps.BaseURL)))
 }
 
 func (h *handler) registerPrivate(mux *http.ServeMux) {
@@ -951,6 +953,26 @@ func writePasswordPolicyProblem(w http.ResponseWriter, err error) bool {
 	}
 }
 
+// passwordBusyRetrySeconds is the Retry-After of a request whose password could
+// not be hashed or checked in time.
+const passwordBusyRetrySeconds = "5"
+
+// writePasswordBusyProblem answers crypto.ErrPasswordBusy with a temporary
+// failure, or 429 when the client itself caused it, and reports whether err was that. The answer never depends on the
+// account or the password.
+func writePasswordBusyProblem(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, platformcrypto.ErrPasswordLimited) {
+		rateLimited(w)
+		return true
+	}
+	if !errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		return false
+	}
+	w.Header().Set("Retry-After", passwordBusyRetrySeconds)
+	writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the server is busy; retry after the indicated delay")
+	return true
+}
+
 func csrfExempt(path string) bool {
 	switch path {
 	case "/api/private/auth/login", "/api/private/auth/signup", "/api/private/auth/password-reset", "/api/private/auth/password-reset/confirm", "/api/private/setup":
@@ -1001,6 +1023,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func serviceError(w http.ResponseWriter, err error) {
 	switch {
+	case writePasswordBusyProblem(w, err):
 	case errors.Is(err, sitesvc.ErrNotFound), errors.Is(err, keys.ErrNotFound),
 		errors.Is(err, orgs.ErrNotFound), errors.Is(err, invites.ErrNotFound),
 		errors.Is(err, shares.ErrNotFound), errors.Is(err, reports.ErrSiteNotFound):

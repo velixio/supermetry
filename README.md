@@ -62,7 +62,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
     <td width="50%" valign="top">
       <img src="docs/assets/readme/realtime.webp" alt="Realtime view with live visitors, visitors per minute and top pages">
       <h3>Realtime</h3>
-      Who is on the site right now, visitors per minute, and the pages, sources and countries they come from. Updates about a second after a visit; version 0.1.37 updates every 5 seconds.
+      Who is on the site right now, visitors per minute, and the pages, sources and countries they come from. Updates about a second after a visit.
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/readme/journeys.webp" alt="User journeys diagram showing how visitors move between pages">
@@ -162,7 +162,6 @@ Leave out `sudo` if step 1 worked without it. Only the newest link works: every 
 - **No site yet?** Choose **Explore with demo data** after you sign in: 90 days of sample traffic in a project that deletes itself after 24 hours.
 - **Trying it on `localhost`?** Pages on `localhost` are ignored by default. Add a site with the domain `localhost` and put `data-allow-localhost` in the script tag.
 - **Nothing arrives?** `example.com` and `www.example.com` are different domains, so add the one you open. Browsers that send Do Not Track or Global Privacy Control are not counted, and an ad blocker can stop the script.
-- **Version 0.1.37?** Its installer ends by telling you to sign in with an existing account; on a new install, go on with step 2. It also does not start again after a reboot: run `docker compose up -d` in `~/supermetry`.
 
 ### Going live
 

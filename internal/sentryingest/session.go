@@ -100,7 +100,7 @@ func parseSession(raw []byte, ctx EventContext, site sites.Site, now time.Time) 
 	}
 	init, _ := m["init"].(bool)
 	started := sessionTime(firstNonNil(m["started"], m["timestamp"]), ctx, site, now)
-	did := clip(userIDString(m["did"]), 128)
+	did := appproduct.UserID(userIDString(m["did"]))
 
 	var events []appingest.Event
 	var start *appproduct.SessionStart

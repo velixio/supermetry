@@ -2413,7 +2413,7 @@ export interface paths {
         /**
          * Erase what an app project stores about one end user
          * @description Queues the erasure of the user's stored event bodies and of the user hash on their event rows, which stay
-         *     as anonymous counts. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
+         *     as anonymous counts, and of the user's log records. Of an id longer than 128 bytes the first 128 count. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
          *     it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
          *     request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
          *     running returns the same request; after it is done a repeat is a new request that reports zeros.
@@ -8798,6 +8798,16 @@ export interface components {
                 "application/json": components["schemas"]["HealthResponse"];
             };
         };
+        /** @description The server is busy and did not check the password or change anything. Retry after the indicated delay. */
+        Busy: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The service is not ready. */
         ServiceUnavailable: {
             headers: {
@@ -9097,6 +9107,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["Busy"];
         };
     };
     adminSystem: {
@@ -9172,6 +9183,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["Busy"];
         };
     };
     adminListOrganizations: {
@@ -10787,7 +10799,16 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            /** @description The server is too busy to check the password (with Retry-After), or the updater could not take the request. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getSetupStatus: {
@@ -10877,6 +10898,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Busy"];
         };
     };
     updateCurrentUser: {
@@ -11111,6 +11133,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Busy"];
         };
     };
     renameOrganization: {
@@ -11325,6 +11349,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Busy"];
         };
     };
     confirmCurrentUserEmailChangeLink: {
@@ -11418,6 +11443,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Busy"];
         };
     };
     listSharedLinks: {
@@ -11473,6 +11499,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Busy"];
         };
     };
     revokeSharedLink: {
@@ -11552,6 +11580,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["Busy"];
         };
     };
     getSharedDashboard: {

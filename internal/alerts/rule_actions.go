@@ -121,12 +121,16 @@ type ruleIssueWebhook struct {
 		FirstSeen string `json:"first_seen"`
 		LastSeen  string `json:"last_seen"`
 		Events    int64  `json:"events"`
+		Link      string `json:"link,omitempty"` // URL with the server's address
 	} `json:"issue"`
 	Value     float64 `json:"value"`
 	Threshold float64 `json:"threshold"`
+	Project   string  `json:"project"`
+	Reason    string  `json:"reason,omitempty"`
+	Message   string  `json:"message"`
 }
 
-func ruleIssueWebhookBody(n Notification) (ruleIssueWebhook, bool) {
+func ruleIssueWebhookBody(n Notification, message string) (ruleIssueWebhook, bool) {
 	var body ruleIssueWebhook
 	if n.Rule == nil || n.App == nil || n.App.IssueID == 0 {
 		return body, false
@@ -140,6 +144,8 @@ func ruleIssueWebhookBody(n Notification) (ruleIssueWebhook, bool) {
 	body.Issue.ID, body.Issue.Title, body.Issue.Culprit = issue.IssueID, issue.IssueTitle, issue.Culprit
 	body.Issue.Level, body.Issue.Status, body.Issue.URL = issue.IssueLevel, issue.IssueState, issue.IssueURL
 	body.Issue.FirstSeen, body.Issue.LastSeen, body.Issue.Events = issue.FirstSeen, issue.LastSeen, issue.Events
+	body.Issue.Link = issue.Link
 	body.Value, body.Threshold = n.Value, n.Threshold
+	body.Project, body.Reason, body.Message = issue.AppName, issue.Reason, message
 	return body, true
 }

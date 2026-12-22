@@ -14,6 +14,7 @@ import (
 
 	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/mail"
+	"supermetry/internal/platform/store"
 	"supermetry/internal/platform/users"
 )
 
@@ -23,6 +24,20 @@ const emailChangeLifetime = time.Hour
 // user and per client, so a stolen session cannot be used to guess the password.
 func (a *Auth) allowAccountCheck(ctx context.Context, userID int64) bool {
 	return a.limits.allow(fmt.Sprintf("user:%d", userID), clientKey(ctx), a.clock.Now())
+}
+
+// checkAccountPassword re-checks a user's own password for a call admitted by
+// allowAccountCheck. A wrong password is ErrInvalid. When the check could not
+// run it returns ErrPasswordBusy.
+func checkAccountPassword(ctx context.Context, user store.User, password string) error {
+	valid, err := platformcrypto.VerifyPassword(ctx, user.PasswordHash, password)
+	if errors.Is(err, platformcrypto.ErrPasswordBusy) {
+		return err
+	}
+	if err != nil || !valid {
+		return ErrInvalid
+	}
+	return nil
 }
 
 // auditUserOrgs records an account event in the audit log of every
@@ -61,8 +76,10 @@ func (a *Auth) StartEmailChange(ctx context.Context, userID int64, newEmail, pas
 	if err != nil {
 		return ErrInvalid
 	}
-	valid, err := platformcrypto.VerifyPassword(user.PasswordHash, password)
-	if err != nil || !valid || strings.EqualFold(user.Email, newEmail) {
+	if err := checkAccountPassword(ctx, user, password); err != nil {
+		return err
+	}
+	if strings.EqualFold(user.Email, newEmail) {
 		return ErrInvalid
 	}
 	var exists bool
@@ -155,14 +172,13 @@ func (a *Auth) ChangePassword(ctx context.Context, userID int64, currentPassword
 	if err != nil {
 		return ErrInvalid
 	}
-	valid, err := platformcrypto.VerifyPassword(user.PasswordHash, currentPassword)
-	if err != nil || !valid {
-		return ErrInvalid
+	if err := checkAccountPassword(ctx, user, currentPassword); err != nil {
+		return err
 	}
 	if currentPassword == newPassword {
 		return ErrInvalid
 	}
-	passwordHash, err := platformcrypto.HashPassword(newPassword)
+	passwordHash, err := platformcrypto.HashPassword(ctx, newPassword)
 	if err != nil {
 		return err
 	}
@@ -196,9 +212,8 @@ func (a *Auth) DeleteAccount(ctx context.Context, userID int64, password, totpCo
 	if err != nil {
 		return ErrInvalid
 	}
-	valid, err := platformcrypto.VerifyPassword(user.PasswordHash, password)
-	if err != nil || !valid {
-		return ErrInvalid
+	if err := checkAccountPassword(ctx, user, password); err != nil {
+		return err
 	}
 	if user.TOTPEnabled {
 		if strings.TrimSpace(totpCode) == "" {
@@ -211,10 +226,6 @@ func (a *Auth) DeleteAccount(ctx context.Context, userID int64, password, totpCo
 		if !valid {
 			return ErrInvalid
 		}
-	}
-	tombstonePassword, err := TombstonePasswordHash()
-	if err != nil {
-		return err
 	}
 	now := a.clock.Now()
 	return a.store.Tx(ctx, func(tx pgx.Tx) error {
@@ -249,22 +260,16 @@ func (a *Auth) DeleteAccount(ctx context.Context, userID int64, password, totpCo
 				return ErrLastOwner
 			}
 		}
-		return TombstoneUserTx(ctx, tx, userID, &userID, now, tombstonePassword)
+		return TombstoneUserTx(ctx, tx, userID, &userID, now, platformcrypto.UnusablePasswordHash())
 	})
-}
-
-// TombstonePasswordHash returns the hash of a random, never disclosed secret
-// to store on a deleted account so it can never sign in.
-func TombstonePasswordHash() (string, error) {
-	secret, _ := platformcrypto.NewToken("")
-	return platformcrypto.HashPassword(secret)
 }
 
 // TombstoneUserTx deletes an account inside tx: it audits the event in every
 // organization the user belongs to (attributed to actor), removes sessions,
 // memberships, report subscriptions and pending resets,
 // and blanks the user row. The email is rewritten to a unique placeholder, so
-// the address can sign up again. API keys and shared links stay with their
+// the address can sign up again. passwordHash must be one that no password
+// matches (crypto.UnusablePasswordHash). API keys and shared links stay with their
 // organization.
 func TombstoneUserTx(ctx context.Context, tx pgx.Tx, userID int64, actor *int64, now time.Time, passwordHash string) error {
 	if err := auditUserOrgsWithActor(ctx, tx, userID, actor, "account.deleted", nil); err != nil {

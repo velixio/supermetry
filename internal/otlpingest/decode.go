@@ -6,11 +6,11 @@ package otlpingest
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -20,6 +20,8 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"supermetry/internal/intakeshare"
 )
 
 // Size caps from the phase 4 plan: 4 MiB on the wire, 20 MiB decompressed.
@@ -37,51 +39,48 @@ const (
 var (
 	ErrTooLarge  = errors.New("request too large")
 	ErrMalformed = errors.New("malformed request")
-	ErrEncoding  = errors.New("unsupported content encoding")
 )
 
-// readBody reads the request body, undoing gzip, with both sizes capped. A
-// gzip bomb stops at maxDecompressed, so it costs about that much memory.
-func readBody(r io.Reader, encoding string, maxCompressed, maxDecompressed int64) ([]byte, error) {
-	raw, err := readLimited(r, maxCompressed)
-	if err != nil {
-		return nil, err
-	}
+// isGzip reports whether a Content-Encoding is gzip; ok is false for one that
+// is not supported.
+func isGzip(encoding string) (gz, ok bool) {
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "", "identity":
-		if int64(len(raw)) > maxDecompressed {
-			return nil, ErrTooLarge
-		}
-		return raw, nil
+		return false, true
 	case "gzip", "x-gzip":
-		zr, err := gzip.NewReader(bytes.NewReader(raw))
-		if err != nil {
-			return nil, fmt.Errorf("%w: gzip", ErrMalformed)
-		}
-		defer zr.Close()
-		out, err := readLimited(zr, maxDecompressed)
-		if err != nil {
-			if errors.Is(err, ErrTooLarge) {
-				return nil, err
-			}
-			return nil, fmt.Errorf("%w: gzip", ErrMalformed)
-		}
-		return out, nil
-	default:
-		return nil, ErrEncoding
+		return true, true
 	}
+	return false, false
 }
 
-func readLimited(r io.Reader, max int64) ([]byte, error) {
-	var buf bytes.Buffer
-	n, err := buf.ReadFrom(io.LimitReader(r, max+1))
+// inflatedSize returns the room that gunzip needs, as far as raw tells. The last
+// four bytes give the size, as long as there is one member; deflate expands at
+// most 1032 times.
+func inflatedSize(raw []byte) int64 {
+	if len(raw) < 4 {
+		return 512
+	}
+	return 512 + min(int64(binary.LittleEndian.Uint32(raw[len(raw)-4:])), 1032*int64(len(raw)), MaxDecompressedBytes)
+}
+
+// gunzip decompresses raw into buf, up to max bytes. A buf that is too small is
+// replaced; reserve and release cover that as in intakeshare.ReadGrowing.
+func gunzip(raw, buf []byte, max int64, reserve func(int64) error, release func(int64)) ([]byte, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: gzip", ErrMalformed)
 	}
-	if n > max {
+	defer zr.Close()
+	out, err := intakeshare.ReadGrowing(zr, buf, firstBuffer, 2, max, reserve, release)
+	switch {
+	case errors.Is(err, intakeshare.ErrTooLarge):
 		return nil, ErrTooLarge
+	case errors.Is(err, errBusy):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("%w: gzip", ErrMalformed)
 	}
-	return buf.Bytes(), nil
+	return out, nil
 }
 
 // Request is an OTLP ExportTraceServiceRequest. It is declared here, not
@@ -248,12 +247,8 @@ type jsonRequest struct {
 // that is not valid hex of the right length becomes nil so Convert rejects
 // that span alone; the rest of the request is kept.
 func DecodeJSON(body []byte) (*Request, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
 	var in jsonRequest
-	if err := dec.Decode(&in); err != nil {
-		return nil, fmt.Errorf("%w: json", ErrMalformed)
-	}
-	if dec.More() {
+	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, fmt.Errorf("%w: json", ErrMalformed)
 	}
 	out := &Request{}

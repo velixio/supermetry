@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/intakeshare"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
 )
@@ -388,9 +389,9 @@ func TestPreflightAndOrigin(t *testing.T) {
 
 func TestInflightBound(t *testing.T) {
 	r := newRig(t, 0)
-	for i := 0; i < maxInflight; i++ {
-		r.h.inflight <- struct{}{}
-	}
+	r.h.reading = intakeshare.New(1)
+	other := intakeshare.Client{}
+	r.h.reading.Take(other, 1)
 	w := r.post(path42, marshalRequest(goHTTP()), nil)
 	if w.Code != 503 || w.Header().Get("Retry-After") != "5" {
 		t.Fatalf("%d", w.Code)
@@ -405,12 +406,12 @@ func TestInflightBound(t *testing.T) {
 // bouncing it: short stalls must not become 503s at a sustained rate.
 func TestInflightWaitsBrieflyForASlot(t *testing.T) {
 	r := newRig(t, 0)
-	for i := 0; i < maxInflight; i++ {
-		r.h.inflight <- struct{}{}
-	}
+	r.h.reading = intakeshare.New(1)
+	other := intakeshare.Client{}
+	r.h.reading.Take(other, 1)
 	go func() {
 		time.Sleep(30 * time.Millisecond)
-		<-r.h.inflight
+		r.h.reading.Give(other, 1)
 	}()
 	if w := r.post(path42, marshalRequest(goHTTP()), nil); w.Code != 200 {
 		t.Fatalf("status %d, want 200 once a slot freed", w.Code)

@@ -140,37 +140,62 @@ func (s Schedule) dayMatches(t time.Time) bool {
 
 // Next returns the first matching minute strictly after the given time, in loc
 // (UTC when nil). Wall-clock times that do not exist (a spring-forward gap) are
-// skipped. The zero time is returned only when nothing matches within 8 years
-// (an impossible date such as 31 February).
+// skipped. When clocks go back, a time that occurs twice matches the first time
+// only, unless the schedule runs in every hour. The zero time is returned only
+// when nothing matches within 8 years (an impossible date such as 31 February).
 func (s Schedule) Next(after time.Time, loc *time.Location) time.Time {
 	if loc == nil {
 		loc = time.UTC
 	}
+	everyHour := s.hour == 1<<24-1
 	t := after.In(loc).Truncate(time.Minute).Add(time.Minute)
 	limit := t.AddDate(8, 0, 0)
 	for t.Before(limit) {
-		if !has(s.month, int(t.Month())) {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc)
-			continue
-		}
-		if !s.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
-			continue
-		}
-		if !has(s.hour, t.Hour()) {
-			t = t.Truncate(time.Hour).Add(time.Hour)
-			continue
-		}
-		if !has(s.minute, t.Minute()) {
+		switch {
+		case !has(s.month, int(t.Month())):
+			t = midnight(t, 1, 1-t.Day())
+		case !s.dayMatches(t):
+			t = midnight(t, 0, 1)
+		case !has(s.hour, t.Hour()):
+			hour := t.Add(time.Duration(60-t.Minute()) * time.Minute)
+			// A clock change can fall inside the hour (Pacific/Chatham).
+			if _, end := t.ZoneBounds(); !end.IsZero() && end.Before(hour) {
+				hour = end
+			}
+			t = hour
+		case !has(s.minute, t.Minute()), !everyHour && repeated(t) > 0:
 			t = t.Add(time.Minute)
-			continue
-		}
-		if t.After(after) {
+		default:
 			return t.UTC()
 		}
-		t = t.Add(time.Minute)
 	}
 	return time.Time{}
+}
+
+// midnight returns the start of the day that many months and days after t, or the
+// next clock change where that day has no midnight.
+func midnight(t time.Time, months, days int) time.Time {
+	next := time.Date(t.Year(), t.Month()+time.Month(months), t.Day()+days, 0, 0, 0, 0, t.Location())
+	next = next.Add(-repeated(next))
+	if !next.After(t) {
+		_, next = t.ZoneBounds()
+	}
+	return next
+}
+
+// repeated returns how far clocks went back if the wall-clock time of t already
+// occurred before that change, and 0 otherwise.
+func repeated(t time.Time) time.Duration {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return 0
+	}
+	_, before := start.Add(-time.Second).Zone()
+	_, now := t.Zone()
+	if back := time.Duration(before-now) * time.Second; t.Sub(start) < back {
+		return back
+	}
+	return 0
 }
 
 // NextInterval returns last plus n units (minute, hour, day, week, month,

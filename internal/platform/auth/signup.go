@@ -16,6 +16,11 @@ import (
 	"supermetry/internal/platform/users"
 )
 
+// ErrSetupRequired is returned while the server has no account: the first one is
+// the administrator and is created with the setup link.
+var ErrSetupRequired = errors.New("setup required")
+
+// Signup creates an ordinary account that owns a new organization.
 func (a *Auth) Signup(ctx context.Context, email, name, password, orgName, deviceLabel string) (string, error) {
 	now := a.clock.Now()
 	if !a.limits.allowClient(clientKey(ctx), now) {
@@ -31,13 +36,22 @@ func (a *Auth) Signup(ctx context.Context, email, name, password, orgName, devic
 	if err := platformcrypto.ValidateNewPassword(password); err != nil {
 		return "", err
 	}
-	passwordHash, err := platformcrypto.HashPassword(password)
+	passwordHash, err := platformcrypto.HashPassword(ctx, password)
 	if err != nil {
 		return "", err
 	}
 
 	var token string
 	err = a.store.Tx(ctx, func(tx pgx.Tx) error {
+		// An account can only be seen here once the setup that created it has
+		// committed, so a signup never gets in ahead of a running setup.
+		var initialized bool
+		if err := tx.QueryRow(ctx, `select exists(select 1 from users where not is_system)`).Scan(&initialized); err != nil {
+			return err
+		}
+		if !initialized {
+			return ErrSetupRequired
+		}
 		userID, err := store.CreateUser(ctx, tx, email, name, passwordHash, now)
 		if err != nil {
 			return err

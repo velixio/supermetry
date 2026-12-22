@@ -35,7 +35,7 @@ func (e *RuleEvaluator) evalIssue(ctx context.Context, alert Alert, site sites.S
 				return nil, err
 			}
 			for _, issue := range issues {
-				out = append(out, issueCandidate("issue:"+strconv.FormatInt(issue.ID, 10), info, issue, issue.Events, 1, issue.FirstSeen, now))
+				out = append(out, issueCandidate(reasonNew, "issue:"+strconv.FormatInt(issue.ID, 10), info, issue, issue.Events, 1, issue.FirstSeen, now))
 			}
 		case "regressed":
 			issues, err := e.app.RegressedIssues(ctx, site.ID, since, appCandidateLimit)
@@ -44,7 +44,7 @@ func (e *RuleEvaluator) evalIssue(ctx context.Context, alert Alert, site sites.S
 			}
 			for _, issue := range issues {
 				key := "regress:" + strconv.FormatInt(issue.ID, 10) + ":" + strconv.FormatInt(issue.RegressedAt.Unix(), 10)
-				out = append(out, issueCandidate(key, info, issue, issue.Events, 1, issue.RegressedAt, now))
+				out = append(out, issueCandidate(reasonRegressed, key, info, issue, issue.Events, 1, issue.RegressedAt, now))
 			}
 		case "escalated":
 			issues, err := e.app.EscalatedIssues(ctx, site.ID, since, appCandidateLimit)
@@ -53,7 +53,7 @@ func (e *RuleEvaluator) evalIssue(ctx context.Context, alert Alert, site sites.S
 			}
 			for _, issue := range issues {
 				key := "escalate:" + strconv.FormatInt(issue.ID, 10) + ":" + strconv.FormatInt(issue.ActivityID, 10)
-				out = append(out, issueCandidate(key, info, issue, issue.Events, 1, issue.EscalatedAt, now))
+				out = append(out, issueCandidate(reasonEscalated, key, info, issue, issue.Events, 1, issue.EscalatedAt, now))
 			}
 		}
 	}
@@ -97,7 +97,9 @@ func (e *RuleEvaluator) evalEvent(ctx context.Context, alert Alert, site sites.S
 			}
 		}
 		issue := row.AppIssue
-		out = append(out, issueCandidate("freq:"+id+":"+strconv.FormatInt(from.Unix(), 10), info, issue, row.Count, float64(trigger.Above), from, now))
+		c := issueCandidate(reasonFrequency, "freq:"+id+":"+strconv.FormatInt(from.Unix(), 10), info, issue, row.Count, float64(trigger.Above), from, now)
+		c.Notification.App.Measure = trigger.Measure
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -118,14 +120,14 @@ func (e *RuleEvaluator) eventSpike(ctx context.Context, siteID int32, info AppSi
 		}
 		issue := row.AppIssue
 		issue.Events = row.Events
-		c := issueCandidate("spike:"+strconv.FormatInt(issue.ID, 10)+":"+strconv.FormatInt(hour.Unix(), 10), info, issue, row.Events, average*s.Factor, hour, hour.Add(time.Hour))
+		c := issueCandidate(reasonSpike, "spike:"+strconv.FormatInt(issue.ID, 10)+":"+strconv.FormatInt(hour.Unix(), 10), info, issue, row.Events, average*s.Factor, hour, hour.Add(time.Hour))
 		c.Notification.App.Baseline = average
 		out = append(out, c)
 	}
 	return e.filterIssues(ctx, siteID, filters, out)
 }
 
-func issueCandidate(key string, info AppSite, issue AppIssue, value int64, threshold float64, from, to time.Time) Candidate {
+func issueCandidate(reason, key string, info AppSite, issue AppIssue, value int64, threshold float64, from, to time.Time) Candidate {
 	return Candidate{
 		Key: key, GroupKey: "issue:" + strconv.FormatInt(issue.ID, 10), IssueID: issue.ID, AssigneeUserID: issue.AssigneeUserID,
 		Notification: Notification{
@@ -135,6 +137,7 @@ func issueCandidate(key string, info AppSite, issue AppIssue, value int64, thres
 				IssueURL:   fmt.Sprintf("/app/%s/%s/issues/%d", info.OrgSlug, info.SiteSlug, issue.ID),
 				IssueLevel: issue.Level, IssueState: issue.Status, Culprit: issue.Culprit,
 				FirstSeen: formatIssueTime(issue.FirstSeen), LastSeen: formatIssueTime(issue.LastSeen),
+				Reason: reason,
 			},
 		},
 	}

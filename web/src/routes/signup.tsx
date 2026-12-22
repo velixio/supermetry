@@ -117,7 +117,7 @@ export function SignupPageContent({
     )
   }
 
-  if (setupHelp && signup === 'invite') return <SetupHelp onSetupDone={onSetupDone} />
+  if (setupHelp) return <SetupHelp onSetupDone={onSetupDone} />
 
   if (signup === 'invite') {
     return (
@@ -144,7 +144,11 @@ export function SignupPageContent({
       if (result.ok) {
         onSuccess('/')
       } else {
-        setError(result.type?.endsWith('password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))
+        setError(
+          result.type?.endsWith('password-policy') ? en.auth.passwordPolicy
+            : result.type?.endsWith('setup-required') ? routePagesAuth.setupHelp.signupNote
+              : authProblemMessage(result.problem),
+        )
       }
     } catch (reason) {
       setError(reason instanceof TypeError ? en.auth.networkError : en.auth.serverError)
@@ -155,12 +159,6 @@ export function SignupPageContent({
 
   return (
     <AuthScreen title={en.auth.signupHeading} description={en.auth.signupDescription}>
-      {setupHelp ? (
-        <p className="rounded-lg bg-muted/40 p-3 text-sm">
-          {routePagesAuth.setupHelp.signupNote}{' '}
-          <Link to="/login" className="underline underline-offset-4">{routePagesAuth.setupHelp.findLink}</Link>
-        </p>
-      ) : null}
       <form onSubmit={handleSubmit}>
         <FieldGroup>
           <Field>

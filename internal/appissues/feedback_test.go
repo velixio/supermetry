@@ -232,6 +232,7 @@ func TestFeedbackLinksToTheIssueOfItsEventAndKeepsUnknownUnlinked(t *testing.T) 
 	f := newFixture(t)
 	ctx := context.Background()
 	f.event(t, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", f.issue, testNow.Add(-time.Minute))
+	f.eventBody(t, 7, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", testNow.Add(-time.Minute))
 	w := appissues.NewFeedbackWriter(f.pool, 0)
 	hash := []byte("0123456789abcdef0123456789abcdef")
 	err := w.Write(ctx, []appissues.FeedbackItem{
@@ -272,6 +273,67 @@ func TestFeedbackLinksToTheIssueOfItsEventAndKeepsUnknownUnlinked(t *testing.T) 
 	var raw string
 	if err := f.pool.QueryRow(ctx, `select count(*)::text from app_feedback where email_hash is not null`).Scan(&raw); err != nil || raw != "1" {
 		t.Fatalf("hash rows = %s %v", raw, err)
+	}
+}
+
+// An event is found by its body, whatever its age within two days, and not
+// without one.
+func TestFeedbackFindsTheEventByItsBody(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	events := map[string]struct {
+		age  time.Duration
+		body bool
+		want int64
+	}{
+		"old with body": {30 * time.Hour, true, f.issue},
+		"without body":  {time.Minute, false, 0},
+		"too old":       {50 * time.Hour, true, 0},
+	}
+	var items []appissues.FeedbackItem
+	for id, e := range events {
+		ts := now.Add(-e.age)
+		f.event(t, id, f.issue, ts)
+		if e.body {
+			f.eventBody(t, 7, id, ts)
+		}
+		items = append(items, appissues.FeedbackItem{SiteID: 7, At: now, EventID: id, Message: id})
+	}
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	for id, e := range events {
+		var issue int64
+		if err := f.pool.QueryRow(ctx, `select coalesce(issue_id, 0) from app_feedback where event_id = $1`, id).Scan(&issue); err != nil || issue != e.want {
+			t.Errorf("%s: issue %d, want %d (%v)", id, issue, e.want, err)
+		}
+	}
+}
+
+// Event ids come from the clients. One that another project has does not link a
+// report to that project's issue.
+func TestFeedbackDoesNotFindAnotherProjectsEvent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const id = "cccccccccccccccccccccccccccccccc"
+	ts := testNow.Add(-time.Minute)
+	f.event(t, id, f.foreign, ts)
+	if _, err := f.pool.Exec(ctx, `update app_events set site_id = 8 where event_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	f.eventBody(t, 8, id, ts)
+	err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, []appissues.FeedbackItem{
+		{SiteID: 7, At: testNow, EventID: id, Message: "own"}, {SiteID: 8, At: testNow, EventID: id, Message: "theirs"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for message, want := range map[string]int64{"own": 0, "theirs": f.foreign} {
+		var issue int64
+		if err := f.pool.QueryRow(ctx, `select coalesce(issue_id, 0) from app_feedback where message = $1`, message).Scan(&issue); err != nil || issue != want {
+			t.Errorf("%s: issue %d, want %d (%v)", message, issue, want, err)
+		}
 	}
 }
 

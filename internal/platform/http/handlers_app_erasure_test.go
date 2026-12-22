@@ -86,7 +86,7 @@ values ($1,'2026-10-12T10:00:00Z','2026-10-12T10:00:00Z',$2,'error','1.0',$3)`, 
 	if res := f.request(t, "foreign-owner", http.MethodPost, path, body); res.Code != http.StatusNotFound {
 		t.Fatalf("foreign owner = %d", res.Code)
 	}
-	for _, bad := range []string{`{}`, `{"user_id":" "}`, `{"user_id":"a","x":1}`, `nope`} {
+	for _, bad := range []string{`{}`, `{"user_id":" "}`, `{"user_id":"a","x":1}`, `nope`, `{"user_id":"\u0000"}`, `{"user_id":"alice","install_id":"\u0000"}`} {
 		if res := f.request(t, "owner", http.MethodPost, path, bad); res.Code != http.StatusBadRequest {
 			t.Fatalf("body %q = %d", bad, res.Code)
 		}

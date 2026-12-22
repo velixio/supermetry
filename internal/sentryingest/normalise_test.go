@@ -91,6 +91,10 @@ func TestNormaliseFixtures(t *testing.T) {
 		"node/unhandled-exception":    {"crash", "linux", false},
 		"node/unhandled-rejection":    {"error", "linux", false},
 		"node/captured-message":       {"error", "linux", true},
+		"node/anonymous-timeout":      {"crash", "linux", false},
+		"node/anonymous-email":        {"crash", "linux", false},
+		"go/string-panic":             {"crash", "linux", false},
+		"python/logging-stack":        {"error", "other", true},
 		"browser/onerror":             {"error", "web", false},
 		"browser/unhandledrejection":  {"error", "web", false},
 		"browser/breadcrumbs":         {"error", "web", false},
@@ -121,7 +125,7 @@ func TestNormaliseFixtures(t *testing.T) {
 				if len(ev.ID) != 32 || ev.TS.IsZero() || !reHex64.MatchString(ev.Fingerprint) || ev.Occurrences != 1 {
 					t.Fatalf("bad row %+v", ev)
 				}
-				if body.Row.GroupingVersion != appingest.GroupingVersion || body.SiteID != 42 || body.EventID != ev.ID || !body.TS.Equal(ev.TS) {
+				if (body.Row.GroupingVersion == appingest.GroupingVersionV3) != (body.Row.GroupingAlias != "") || body.Row.GroupingVersion < appingest.GroupingVersion || body.SiteID != 42 || body.EventID != ev.ID || !body.TS.Equal(ev.TS) {
 					t.Fatalf("bad body keys %+v", body.Row)
 				}
 				if (body.Row.Title == "" || len(body.Row.MessageHash) != 32) && (len(body.Exceptions) > 0 || body.Message != "") {

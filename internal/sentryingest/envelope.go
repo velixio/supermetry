@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/netip"
 	"time"
+
+	"supermetry/internal/intakeshare"
 )
 
 // Parse limits of the envelope format.
@@ -22,7 +24,10 @@ const (
 	// MaxUnauthenticatedBytes caps the compressed body of a request that
 	// carries no key in a header or the query.
 	MaxUnauthenticatedBytes = 2 << 20
-	MaxAttachment           = 1 << 20
+	// MaxHeaderLine caps the decoded envelope header line of a request that
+	// carries its key there. Real headers are at most a few KiB.
+	MaxHeaderLine = 64 << 10
+	MaxAttachment = 1 << 20
 	// MaxMinidump caps a minidump after decompression, whether it arrives as
 	// an envelope attachment or on /minidump/.
 	MaxMinidump = 16 << 20
@@ -121,16 +126,11 @@ func parseEnvelopeBytes(data []byte, limits Limits) (Envelope, error) {
 		limits.MaxItems = MaxItems
 	}
 	line, rest := cutLine(data)
-	var header rawHeader
-	if err := json.Unmarshal(bytes.TrimSpace(line), &header); err != nil {
-		return Envelope{}, fmt.Errorf("%w: header: %v", ErrMalformed, err)
+	header, err := parseHeaderLine(line)
+	if err != nil {
+		return Envelope{}, err
 	}
-	env := Envelope{Header: EnvelopeHeader{EventID: header.EventID, DSN: header.DSN, SDK: header.SDK}}
-	if header.SentAt != "" {
-		if t, err := time.Parse(time.RFC3339Nano, header.SentAt); err == nil {
-			env.Header.SentAt = t.UTC()
-		}
-	}
+	env := Envelope{Header: header}
 	for len(rest) > 0 {
 		line, rest = cutLine(rest)
 		if len(bytes.TrimSpace(line)) == 0 {
@@ -164,6 +164,21 @@ func parseEnvelopeBytes(data []byte, limits Limits) (Envelope, error) {
 	return env, nil
 }
 
+// parseHeaderLine parses the first line of an envelope.
+func parseHeaderLine(line []byte) (EnvelopeHeader, error) {
+	var raw rawHeader
+	if err := json.Unmarshal(bytes.TrimSpace(line), &raw); err != nil {
+		return EnvelopeHeader{}, fmt.Errorf("%w: header: %v", ErrMalformed, err)
+	}
+	header := EnvelopeHeader{EventID: raw.EventID, DSN: raw.DSN, SDK: raw.SDK}
+	if raw.SentAt != "" {
+		if t, err := time.Parse(time.RFC3339Nano, raw.SentAt); err == nil {
+			header.SentAt = t.UTC()
+		}
+	}
+	return header, nil
+}
+
 // cutLine splits at the first newline; the line has no trailing \r or \n.
 func cutLine(data []byte) (line, rest []byte) {
 	i := bytes.IndexByte(data, '\n')
@@ -173,35 +188,29 @@ func cutLine(data []byte) (line, rest []byte) {
 	return bytes.TrimSuffix(data[:i], []byte{'\r'}), data[i+1:]
 }
 
-// readLimited reads up to max bytes in chunks, so a stream that exceeds the
-// cap is rejected after about max bytes of memory, never a doubling copy.
+// readLimited reads a whole body of up to max bytes. A stream that ends early
+// counts as complete; the parser decides whether what arrived is usable.
 func readLimited(r io.Reader, max int64) ([]byte, error) {
-	const chunkSize = 256 << 10
-	var chunks [][]byte
-	var total int64
-	for {
-		chunk := make([]byte, chunkSize)
-		n, err := io.ReadFull(r, chunk)
-		total += int64(n)
-		if total > max {
-			return nil, ErrTooLarge
-		}
-		if n > 0 {
-			chunks = append(chunks, chunk[:n])
-		}
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
+	return readBody(r, nil, max, nil)
+}
+
+// readBody is readLimited continuing buf, whose capacity the lease already
+// covers.
+func readBody(r io.Reader, buf []byte, max int64, lease *bodyLease) ([]byte, error) {
+	out, err := readGrowing(r, buf, max, lease)
+	if err == io.ErrUnexpectedEOF {
+		err = nil
 	}
-	if len(chunks) == 1 {
-		return chunks[0], nil
+	return out, err
+}
+
+const firstBuffer = 256 << 10
+
+// readGrowing is intakeshare.ReadGrowing with the lease covering the buffers.
+func readGrowing(r io.Reader, buf []byte, max int64, lease *bodyLease) ([]byte, error) {
+	out, err := intakeshare.ReadGrowing(r, buf, firstBuffer, 2, max, lease.reserve, lease.release)
+	if err == intakeshare.ErrTooLarge {
+		err = ErrTooLarge
 	}
-	out := make([]byte, 0, total)
-	for _, c := range chunks {
-		out = append(out, c...)
-	}
-	return out, nil
+	return out, err
 }

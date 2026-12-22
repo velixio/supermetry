@@ -279,7 +279,8 @@ type metricNotes struct {
 func (b metricNotes) note(inc *Incident, severity, status string, threshold float64) Notification {
 	return Notification{
 		Value: b.value, Threshold: threshold, From: b.from, To: b.to,
-		App:  &AppNotification{AppName: b.info.Name, Release: b.release, Metric: b.m.Name},
+		App: &AppNotification{AppName: b.info.Name, Release: b.release, Metric: b.m.Name, IssueURL: metricPage(b.info, b.m.Name),
+			Transaction: b.m.Transaction, Op: b.m.Op, ChangeWindow: b.m.ChangeWindow},
 		Rule: &RuleNotification{ID: b.alert.ID, Name: b.alert.Name, TriggerType: TriggerMetric, Severity: severity, Status: status, IncidentID: inc.ID},
 	}
 }

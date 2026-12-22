@@ -71,6 +71,7 @@ spike. Summaries and exponential histograms are counted and dropped.
 |---|---|
 | Request size | 4 MiB compressed, 20 MiB decompressed |
 | Records per request | 10,000 log records or 10,000 metric data points (413 above) |
+| Records with many attributes | about 10,000 records with 20 attributes, or 5,000 with 40, fit in one request (413 above; send smaller batches) |
 | Log body | 8,192 bytes (cut, marked truncated) |
 | Log attributes | 32 per record, key 128 bytes, string value 1,024 bytes, 4,096 bytes encoded in all |
 | Metric name | 255 bytes, `^[A-Za-z][A-Za-z0-9_.\-/]*$` |

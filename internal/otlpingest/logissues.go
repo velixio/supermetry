@@ -43,6 +43,17 @@ func logIssueEvents(records []obslogs.Record, limit int) (events []appingest.Eve
 		if msg == "" {
 			msg = firstLine(r.Body)
 		}
+		// The record was scrubbed once, and is again after the cut. That can find
+		// more, so the text of the key goes through both as well.
+		groupText := r.GroupText
+		if groupText == "" {
+			groupText = msg
+		}
+		if groupText = clip(groupText, 1000); sentryingest.GroupsAsShown(groupText) && r.GroupText == "" {
+			groupText = ""
+		} else {
+			groupText = sentryingest.GroupingText(groupText)
+		}
 		msg = sentryingest.ScrubText(clip(msg, 1000))
 		title := msg
 		if typ != "" {
@@ -68,7 +79,7 @@ func logIssueEvents(records []obslogs.Record, limit int) (events []appingest.Eve
 			Release:     r.Release,
 			Environment: r.Environment,
 			ErrorType:   typ,
-			Frames:      appingest.ScrubFrames(firstLines(stack, maxStackLines)),
+			Frames:      sentryingest.ScrubStackText(firstLines(stack, maxStackLines)),
 			Transaction: r.Service,
 			TraceID:     append([]byte(nil), r.TraceID...),
 			SpanID:      append([]byte(nil), r.SpanID...),
@@ -76,9 +87,9 @@ func logIssueEvents(records []obslogs.Record, limit int) (events []appingest.Eve
 			Title:       title,
 			Occurrences: 1,
 		}
-		body := appingest.Body{Message: msg}
+		body := appingest.Body{Message: msg, GroupMessage: groupText}
 		if typ != "" {
-			body.Exceptions = []appingest.Exception{{Type: typ, Value: msg}}
+			body.Exceptions = []appingest.Exception{{Type: typ, Value: msg, GroupValue: groupText}}
 		}
 		ev.Fingerprint, ev.GroupingVersion = appingest.GroupingKey(ev, body, nil)
 		sum := sha256.Sum256([]byte(title))

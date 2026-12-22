@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/mileusna/useragent"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/appproduct"
 	"supermetry/internal/sites"
 )
 
@@ -23,15 +25,19 @@ const (
 	maxExceptionValue = 2 << 10
 	maxExceptions     = 10
 	maxFrames         = 100
-	maxContextLines   = 5
-	maxContextLine    = 200
-	maxBodyTags       = 50
-	maxEventTags      = 20
-	defaultMaxAgeDays = 7
-	futureSkew        = 5 * time.Minute
-	skewCorrectAfter  = 5 * time.Minute
-	eventFrameLines   = 10
-	hexID             = 32
+	// What the grouping key reads of an event: the last exceptions, and of
+	// each the innermost in-app frames.
+	groupingExceptions = 5
+	groupingFrames     = 10
+	maxContextLines    = 5
+	maxContextLine     = 200
+	maxBodyTags        = 50
+	maxEventTags       = 20
+	defaultMaxAgeDays  = 7
+	futureSkew         = 5 * time.Minute
+	skewCorrectAfter   = 5 * time.Minute
+	eventFrameLines    = 10
+	hexID              = 32
 )
 
 var (
@@ -64,8 +70,11 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	sdk := asMap(m["sdk"])
 	body.SDK = appingest.SDKInfo{Name: clip(firstNonEmpty(str(sdk["name"]), ctx.SDKName), 64), Version: clip(firstNonEmpty(str(sdk["version"]), ctx.SDKVersion), 32)}
 
-	body.Exceptions = parseExceptions(m["exception"])
-	body.Message = scrubClip(messageOf(m), maxMessage)
+	hasRules := site.App != nil && site.App.Rules != nil
+	body.Exceptions = attachThreadStack(parseExceptions(m["exception"], hasRules), m, hasRules)
+	message := messageOf(m)
+	body.Message = scrubClip(message, maxMessage)
+	body.GroupMessage = groupingClip(message, maxMessage, body.Message)
 	contexts := asMap(m["contexts"])
 	body.Contexts = scrubContexts(contexts)
 	reqRaw := asMap(m["request"])
@@ -133,7 +142,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 
 	// identity: the raw id lives in memory only until the writer MACs it.
 	user := asMap(m["user"])
-	userID := clip(userIDString(user["id"]), 128)
+	userID := appproduct.UserID(userIDString(user["id"]))
 	ev.InstallID = userID
 
 	body.Country = country(ctx, sdk)
@@ -163,7 +172,8 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	if site.App != nil {
 		ex.Rules = site.App.Rules
 	}
-	ev.Fingerprint, ex.GroupingVersion = appingest.GroupingKeyRules(ev, body, ex.SDKFingerprint, ex.Rules)
+	g := appingest.Group(ev, body, ex.SDKFingerprint, ex.Rules)
+	ev.Fingerprint, ex.GroupingVersion, ex.GroupingAlias = g.Fingerprint, g.Version, g.Alias
 	ev.OwnerUserID = appingest.OwnerOf(body, ex.Rules)
 	if len(body.Contexts) == 0 {
 		body.Contexts = nil
@@ -247,14 +257,15 @@ func messageOf(m map[string]any) string {
 	return firstNonEmpty(str(le["formatted"]), str(le["message"]))
 }
 
-func parseExceptions(v any) []appingest.Exception {
+func parseExceptions(v any, hasRules bool) []appingest.Exception {
 	list := asList(v)
 	if len(list) > maxExceptions {
 		list = list[len(list)-maxExceptions:]
 	}
 	var out []appingest.Exception
-	for _, item := range list {
-		m := asMap(item)
+	budget := newStackBudget(hasRules)
+	for i := len(list) - 1; i >= 0; i-- { // the last one was thrown last: it is served first
+		m := asMap(list[i])
 		if m == nil {
 			continue
 		}
@@ -263,6 +274,7 @@ func parseExceptions(v any) []appingest.Exception {
 			Value:  scrubClip(str(m["value"]), maxExceptionValue),
 			Module: clip(str(m["module"]), 128),
 		}
+		ex.GroupValue = groupingClip(str(m["value"]), maxExceptionValue, ex.Value)
 		if mech := asMap(m["mechanism"]); mech != nil {
 			mm := &appingest.Mechanism{Type: clip(str(mech["type"]), 64)}
 			if h, ok := mech["handled"].(bool); ok {
@@ -273,36 +285,57 @@ func parseExceptions(v any) []appingest.Exception {
 			}
 			ex.Mechanism = mm
 		}
-		st := asMap(m["stacktrace"])
-		frames := asList(st["frames"])
-		if len(frames) > maxFrames {
-			frames = frames[len(frames)-maxFrames:]
-		}
-		for _, f := range frames {
-			if fm := asMap(f); fm != nil {
-				ex.Frames = append(ex.Frames, parseFrame(fm))
-			}
-		}
+		ex.Frames = parseStack(m["stacktrace"], len(out) < groupingExceptions, budget)
 		out = append(out, ex)
 	}
+	slices.Reverse(out)
 	return out
 }
 
-func parseFrame(m map[string]any) appingest.Frame {
+// parseStack reads the innermost frames of a stacktrace interface. It is the
+// only way frames get in, so every stack is bounded and scrubbed alike. inKey
+// says that the grouping key reads this stack.
+func parseStack(v any, inKey bool, budget *stackBudget) []appingest.Frame {
+	frames := asList(asMap(v)["frames"])
+	if len(frames) > maxFrames {
+		frames = frames[len(frames)-maxFrames:]
+	}
+	anyInApp := slices.ContainsFunc(frames, func(f any) bool { on, _ := asMap(f)["in_app"].(bool); return on })
+	var out []appingest.Frame
+	keyFrames := 0
+	for k := len(frames) - 1; k >= 0; k-- { // innermost first, as for the exceptions
+		if fm := asMap(frames[k]); fm != nil {
+			on, _ := fm["in_app"].(bool)
+			frameInKey := inKey && keyFrames < groupingFrames && on == anyInApp
+			if frameInKey {
+				keyFrames++
+			}
+			out = append(out, parseFrame(fm, inKey, frameInKey, budget))
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// parseFrame reads a frame of a stack that the grouping key reads if stackInKey is
+// set. inKey says that the key names this frame. Every line of such a stack gets
+// its grouping text: a source map can change which frame is the innermost one.
+func parseFrame(m map[string]any, stackInKey, inKey bool, budget *stackBudget) appingest.Frame {
 	f := appingest.Frame{
-		Filename:        scrubFilename(firstNonEmpty(str(m["filename"]), str(m["abs_path"]))),
+		Filename:        budget.name(firstNonEmpty(str(m["filename"]), str(m["abs_path"])), inKey),
 		AbsURL:          stripQuery(clip(firstNonEmpty(str(m["abs_path"]), str(m["filename"])), 1024)),
 		Module:          clip(str(m["module"]), 200),
 		Function:        clip(str(m["function"]), 200),
-		Package:         scrubFilename(str(m["package"])),
+		Package:         budget.name(str(m["package"]), inKey),
 		Lineno:          asInt(m["lineno"]),
 		Colno:           asInt(m["colno"]),
 		InstructionAddr: clip(reToken.ReplaceAllString(str(m["instruction_addr"]), ""), 32),
 	}
 	f.InApp, _ = m["in_app"].(bool)
-	f.ContextLine = scrubClip(str(m["context_line"]), maxContextLine)
-	f.PreContext = contextLines(m["pre_context"])
-	f.PostContext = contextLines(m["post_context"])
+	f.PreContext, f.ContextLine, f.PostContext = budget.source(contextLines(m["pre_context"]), str(m["context_line"]), contextLines(m["post_context"]))
+	if stackInKey {
+		f.GroupLine = groupingLine(str(m["context_line"]), f.ContextLine)
+	}
 	return f
 }
 
@@ -314,7 +347,7 @@ func contextLines(v any) []string {
 			break
 		}
 		if s, ok := x.(string); ok {
-			out = append(out, scrubClip(s, maxContextLine))
+			out = append(out, s)
 		}
 	}
 	return out
@@ -575,6 +608,8 @@ func eventFrames(excs []appingest.Exception) string {
 	return appingest.ScrubFrames(strings.Join(lines, "\n"))
 }
 
+// culprit names the innermost in-app function. An anonymous function has no
+// name to show, so its file and line stand for it.
 func culprit(excs []appingest.Exception, transaction string) string {
 	if len(excs) > 0 {
 		frames := excs[len(excs)-1].Frames
@@ -583,11 +618,20 @@ func culprit(excs []appingest.Exception, transaction string) string {
 			if !f.InApp {
 				continue
 			}
-			fn := firstNonEmpty(f.Function, "?")
-			if f.Module != "" {
-				return clip(f.Module+"."+fn, 200)
+			if f.Function == "" || appingest.AnonymousFunction(f) {
+				where := firstNonEmpty(f.Filename, f.Module, f.Package)
+				if where == "" {
+					continue
+				}
+				if f.Lineno > 0 {
+					return clip(where, 180) + ":" + strconv.Itoa(f.Lineno)
+				}
+				return where
 			}
-			return clip(fn, 200)
+			if f.Module != "" {
+				return clip(f.Module+"."+f.Function, 200)
+			}
+			return clip(f.Function, 200)
 		}
 	}
 	return transaction
