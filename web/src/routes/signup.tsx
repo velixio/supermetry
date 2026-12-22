@@ -16,6 +16,8 @@ import { PasswordInput } from '@/features/auth/PasswordInput'
 import { authProblemMessage, createAuthConfigApi, postPrivate, type LoginResult, type SignupMode } from '@/features/auth/api'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 
+import { needsSetupHelp, SetupHelp } from './-SetupHelp'
+
 export type SignupInput = {
   email: string
   name: string
@@ -34,6 +36,7 @@ export const Route = createFileRoute('/signup')({
 function SignupPage() {
   const navigate = Route.useNavigate()
   const [signup, setSignup] = useState<SignupMode>()
+  const [setupHelp, setSetupHelp] = useState(false)
   const [configFailed, setConfigFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -42,7 +45,9 @@ function SignupPage() {
     setConfigFailed(false)
     void createAuthConfigApi()()
       .then((config) => {
-        if (active) setSignup(config.signup)
+        if (!active) return
+        setSignup(config.signup)
+        setSetupHelp(needsSetupHelp(config))
       })
       .catch(() => {
         if (active) setConfigFailed(true)
@@ -55,6 +60,7 @@ function SignupPage() {
   return (
     <SignupPageContent
       signup={signup}
+      setupHelp={setupHelp}
       configFailed={configFailed}
       onRetryConfig={() => setAttempt((value) => value + 1)}
       submit={(input) => postPrivate('/api/private/auth/signup', input)}
@@ -73,6 +79,7 @@ export function SignupPageContent({
   onSuccess,
   configFailed = false,
   onRetryConfig,
+  setupHelp = false,
 }: {
   signup?: SignupMode
   submit: (input: SignupInput) => Promise<LoginResult>
@@ -80,6 +87,8 @@ export function SignupPageContent({
   /** The sign-up settings could not be loaded; never guess "invite-only" from a failure. */
   configFailed?: boolean
   onRetryConfig?: () => void
+  /** The server has no account yet: the setup link, not sign-up, creates its administrator. */
+  setupHelp?: boolean
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -103,6 +112,8 @@ export function SignupPageContent({
       </AuthScreen>
     )
   }
+
+  if (setupHelp && signup === 'invite') return <SetupHelp />
 
   if (signup === 'invite') {
     return (
@@ -140,6 +151,12 @@ export function SignupPageContent({
 
   return (
     <AuthScreen title={en.auth.signupHeading} description={en.auth.signupDescription}>
+      {setupHelp ? (
+        <p className="rounded-lg bg-muted/40 p-3 text-sm">
+          {routePagesAuth.setupHelp.signupNote}{' '}
+          <Link to="/login" className="underline underline-offset-4">{routePagesAuth.setupHelp.findLink}</Link>
+        </p>
+      ) : null}
       <form onSubmit={handleSubmit}>
         <FieldGroup>
           <Field>
