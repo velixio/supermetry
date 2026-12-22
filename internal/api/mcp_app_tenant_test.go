@@ -159,7 +159,7 @@ func TestMCPAppSearchByTagAndUser(t *testing.T) {
 	if _, err := env.Pool.Exec(ctx, `update app_events set tags = '{"plan":"enterprise"}', user_hash = $1 where site_id in ($2, $3)`, mac.Sum(nil), siteA.ID, siteB.ID); err != nil {
 		t.Fatal(err)
 	}
-	key := env.APIKeyForSites(t, org, []int32{siteA.ID}, "stats:read")
+	key := env.APIKeyForSites(t, org, []int32{siteA.ID}, "stats:read", "profiles:read")
 	for _, query := range []string{"tag:plan:enterprise", "user:cust-77"} {
 		args := func(site testapi.Site) string {
 			return `{"site":` + site.String() + `,"period":"30d","query":"` + query + `"}`
@@ -178,6 +178,10 @@ func TestMCPAppSearchByTagAndUser(t *testing.T) {
 		if other := string(mcpCall(t, env, key, "list_app_issues", args(siteB)).Body); !strings.Contains(other, "site not found") {
 			t.Errorf("%s on a project outside the key: %s", query, other)
 		}
+	}
+	stats := env.APIKeyForSites(t, org, []int32{siteA.ID}, "stats:read")
+	if r := string(mcpCall(t, env, stats, "list_app_issues", `{"site":`+siteA.String()+`,"period":"30d","query":"user:cust-77"}`).Body); !strings.Contains(r, "-32003") || strings.Contains(r, "Tagged") {
+		t.Errorf("a key without profiles:read: %s", r)
 	}
 	if r := string(mcpCall(t, env, key, "list_app_issues", `{"site":`+siteA.String()+`,"period":"30d","query":"user:cust-78"}`).Body); strings.Contains(r, "Tagged") {
 		t.Errorf("another user id matched: %s", r)

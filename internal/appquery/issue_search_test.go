@@ -196,12 +196,43 @@ values (7,'2026-11-15 09:55+00',now(),'fresh',$1,'error','warning','2.0.0','cana
 			t.Errorf("!%s before the rollup = %v", in, got)
 		}
 	}
+	// Several terms at once, one of them only in an older, rolled-up event.
+	if got := names(t, e, full(), strings.Join(terms, " ")+" !release:9.9"); !slices.Equal(got, []string{"I2"}) {
+		t.Errorf("all terms before the rollup = %v", got)
+	}
+	if got := names(t, e, full(), "release:2.0.0 !process:gpu"); len(got) != 0 {
+		t.Errorf("a term and a negated one of the same event = %v", got)
+	}
 	if err := approllup.RecomputeDay(ctx, e.f.Pool, 7, d("2026-11-15")); err != nil {
 		t.Fatal(err)
 	}
 	for _, in := range terms {
 		if got := names(t, e, full(), in); !slices.Equal(got, []string{"I2"}) {
 			t.Errorf("%q after the rollup = %v", in, got)
+		}
+	}
+}
+
+// A session record is not an error event: its tags, user and release must not
+// make an issue match, in the tag and user scan, the scan of recent events or
+// the event search.
+func TestSearchIgnoresSessionRecords(t *testing.T) {
+	e, _ := tagged(t)
+	if _, err := e.f.Pool.Exec(context.Background(), `
+insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,release,environment,platform,occurrences,tags,user_hash)
+values (7,'2026-11-15 09:55+00',now(),'sess',$1,'session','error','7.7.7','production','linux',1,'{"plan":"vip","process":"gpu"}',$2)`, e.f.Issues["I2"], userMAC("99")); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{"tag:plan:vip", "user:99", "release:7.7.7", "process:gpu"} {
+		if got := names(t, e, full(), in); len(got) != 0 {
+			t.Errorf("%q matched the session record: %v", in, got)
+		}
+		if got := names(t, e, full(), "!"+in); !slices.Contains(got, "I2") {
+			t.Errorf("!%s left I2 out because of the session record: %v", in, got)
+		}
+		hits, err := e.q.SearchEvents(context.Background(), e.scope, appquery.IssueQuery{Filter: full(), Search: parsed(t, in)}, 50)
+		if err != nil || len(hits) != 0 {
+			t.Errorf("%q events = %v %v", in, hits, err)
 		}
 	}
 }

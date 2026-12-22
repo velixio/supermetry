@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/appquery/search"
+	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
 
@@ -303,9 +304,9 @@ func (h *mcpHandler) runAppTool(ctx context.Context, r *http.Request, name strin
 	case "get_app_overview":
 		out, err = h.deps.AppHealth.Overview(ctx, scope, f)
 	case "list_app_issues":
-		out, err = h.listAppIssues(ctx, scope, f, issues)
+		out, err = h.listAppIssues(ctx, r, scope, f, issues)
 	case "search_app_events":
-		out, err = h.searchAppEvents(ctx, scope, f, searchIn)
+		out, err = h.searchAppEvents(ctx, r, scope, f, searchIn)
 	case "get_app_issue":
 		var detail appquery.IssueDetail
 		if detail, err = h.deps.AppHealth.Issue(ctx, scope, issueID, f); err == nil {
@@ -347,7 +348,7 @@ func (h *mcpHandler) runAppTool(ctx context.Context, r *http.Request, name strin
 	return out, nil
 }
 
-func (h *mcpHandler) listAppIssues(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpAppIssuesInput) (any, error) {
+func (h *mcpHandler) listAppIssues(ctx context.Context, r *http.Request, scope appquery.Scope, f appquery.Filter, in mcpAppIssuesInput) (any, error) {
 	switch in.Status {
 	case "", "open", "regressed", "resolved", "ignored", "archived", "all":
 	default:
@@ -366,7 +367,7 @@ func (h *mcpHandler) listAppIssues(ctx context.Context, scope appquery.Scope, f 
 	}
 	query := appquery.IssueQuery{Filter: f, Status: in.Status, Kind: in.Kind, Q: in.Q, Sort: in.Sort, Limit: in.Limit, Offset: in.Offset}
 	var err error
-	if query.Search, err = mcpParseSearch(in.Query); err != nil {
+	if query.Search, err = h.parseSearch(r, in.Query); err != nil {
 		return nil, err
 	}
 	if query.Status == "" {
@@ -378,9 +379,13 @@ func (h *mcpHandler) listAppIssues(ctx context.Context, scope appquery.Scope, f 
 	return h.deps.AppHealth.Issues(ctx, scope, query)
 }
 
-// mcpParseSearch parses the search syntax. API keys have no signed-in user and
-// no member directory, so assigned:me and assigned:<email> do not apply.
-func mcpParseSearch(raw string) (*search.Query, error) {
+var errMCPAnonymousUserSearch = errors.New("searching by user is not available in anonymous tracking mode")
+
+// parseSearch parses the search syntax. API keys have no signed-in user and no
+// member directory, so assigned:me and assigned:<email> do not apply. A user:
+// term asks about one identified person: it needs profiles:read and is refused
+// in anonymous tracking mode.
+func (h *mcpHandler) parseSearch(r *http.Request, raw string) (*search.Query, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
@@ -388,10 +393,18 @@ func mcpParseSearch(raw string) (*search.Query, error) {
 	if err != nil {
 		return nil, invalidMCPParams{detail: "query: " + err.Error()}
 	}
+	if q.NamesUser() {
+		if h.deps.TrackingMode != privacy.Identified {
+			return nil, errMCPAnonymousUserSearch
+		}
+		if !requestHasScope(r, "profiles:read") {
+			return nil, mcpAuthorizationError{scope: "profiles:read"}
+		}
+	}
 	return &q, nil
 }
 
-func (h *mcpHandler) searchAppEvents(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpAppSearchInput) (any, error) {
+func (h *mcpHandler) searchAppEvents(ctx context.Context, r *http.Request, scope appquery.Scope, f appquery.Filter, in mcpAppSearchInput) (any, error) {
 	if in.Query == "" {
 		return nil, invalidMCPParams{detail: "query is required"}
 	}
@@ -401,7 +414,7 @@ func (h *mcpHandler) searchAppEvents(ctx context.Context, scope appquery.Scope, 
 	if in.Limit < 1 || in.Limit > 50 {
 		return nil, invalidMCPParams{detail: "limit must be 1-50"}
 	}
-	q, err := mcpParseSearch(in.Query)
+	q, err := h.parseSearch(r, in.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -415,8 +428,9 @@ func (h *mcpHandler) searchAppEvents(ctx context.Context, scope appquery.Scope, 
 // mcpAppError maps appquery errors onto tool errors; anything else is hidden.
 func mcpAppError(err error) error {
 	var invalid invalidMCPParams
+	var authorization mcpAuthorizationError
 	switch {
-	case errors.As(err, &invalid):
+	case errors.As(err, &invalid), errors.As(err, &authorization), errors.Is(err, errMCPAnonymousUserSearch):
 		return err
 	case errors.Is(err, appquery.ErrNotFound):
 		return invalidMCPParams{detail: "issue not found"}
@@ -455,13 +469,13 @@ func mcpAppTools() []MCPTool {
 	}
 	return []MCPTool{
 		{Name: "get_app_overview", Description: "App projects only. Crash-free users and sessions, event and issue counts, and release health for a period.", InputSchema: schema(rangeProps(filters))},
-		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, newest first. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, tag:plan:enterprise (a tag the app sets), user:4821 (the user ID the app sends; emails, names and IP addresses are not stored), or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
+		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, newest first. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, tag:plan:enterprise (a tag the app sets), user:4821 (the user ID the app sends; needs the profiles:read scope; emails, names and IP addresses are not stored), or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
 		{Name: "get_app_issue", Description: "App projects only. One issue with its daily series, breakdowns and up to 5 latest events.", InputSchema: func() map[string]any {
 			s := schema(rangeProps(map[string]any{"issue_id": map[string]any{"type": "integer", "minimum": 1}, "release": filters["release"], "environment": filters["environment"], "platform": filters["platform"]}))
 			s["required"] = []string{"site", "issue_id"}
 			return s
 		}()},
-		{Name: "search_app_events", Description: "App projects only. Newest events of the issues a search matches: event ids, times, issue ids, release and platform, no event bodies. The query uses the issue search syntax, e.g. is:unresolved level:fatal release:1.4.0 events:>10. With tag:name:value or user:id terms, only events that carry all of them are returned.", InputSchema: func() map[string]any {
+		{Name: "search_app_events", Description: "App projects only. Newest events of the issues a search matches: event ids, times, issue ids, release and platform, no event bodies. The query uses the issue search syntax, e.g. is:unresolved level:fatal release:1.4.0 events:>10. With tag:name:value or user:id terms, only events that carry all of them are returned; user:id needs the profiles:read scope.", InputSchema: func() map[string]any {
 			s := schema(rangeProps(map[string]any{"query": str(200), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 				"release": filters["release"], "environment": filters["environment"], "platform": filters["platform"]}))
 			s["required"] = []string{"site", "query"}

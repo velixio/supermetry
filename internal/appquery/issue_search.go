@@ -41,7 +41,11 @@ func (q *Querier) compileSearch(ctx context.Context, w window, in IssueQuery, ar
 		return out, args, nil
 	}
 	issueTerms, eventTerms := in.Search.Split()
-	where, whereArgs, err := search.Compile(issueTerms, q.now(), in.Me, in.LookupMember, len(args))
+	live, err := q.liveIssues(ctx, w.scope.SiteID, issueTerms.RolledUp())
+	if err != nil {
+		return out, nil, err
+	}
+	where, whereArgs, err := search.Compile(issueTerms, q.now(), in.Me, in.LookupMember, live, len(args))
 	if err != nil {
 		return out, nil, invalid("%s", err.Error())
 	}
@@ -67,6 +71,42 @@ func (q *Querier) compileSearch(ctx context.Context, w window, in IssueQuery, ar
 	}
 	out.issues = fmt.Sprintf(" and issue_id + 0 = any($%d)", len(args))
 	return out, args, nil
+}
+
+// liveIssues returns, for each term the tag rollup answers, the issues with a
+// matching event too young for the rollup. One scan of those events answers all
+// terms, whatever their number.
+func (q *Querier) liveIssues(ctx context.Context, siteID int32, terms []search.Term) ([][]int64, error) {
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	args := []any{siteID, search.LiveSince(q.now())}
+	conds, more := search.CompileLive(terms, len(args))
+	hits := make([]string, len(conds))
+	for i, c := range conds {
+		hits[i] = "coalesce(bool_or(" + c + "), false)"
+	}
+	rows, err := q.pool.Query(ctx, `select issue_id, array[`+strings.Join(hits, ", ")+`] from app_events
+where site_id = $1 and ts >= $2 and issue_id is not null and kind <> 'session' and (`+strings.Join(conds, " or ")+`)
+group by issue_id`, append([]any{customPlan}, append(args, more...)...)...)
+	if err != nil {
+		return nil, fmt.Errorf("match recent events: %w", err)
+	}
+	defer rows.Close()
+	out := make([][]int64, len(terms))
+	for rows.Next() {
+		var id int64
+		var hit []bool
+		if err := rows.Scan(&id, &hit); err != nil {
+			return nil, fmt.Errorf("match recent events: %w", err)
+		}
+		for i, ok := range hit {
+			if ok {
+				out[i] = append(out[i], id)
+			}
+		}
+	}
+	return out, rows.Err()
 }
 
 // carriedBy is the condition that one event carries every tag and user the

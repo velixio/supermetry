@@ -358,3 +358,39 @@ func TestMCPReleaseTools(t *testing.T) {
 		}
 	}
 }
+
+// A user: search takes profiles:read in both tools that search, and is refused
+// for every key in anonymous tracking mode. The query must not run.
+func TestMCPAppUserSearchNeedsProfilesScope(t *testing.T) {
+	run := func(mode privacy.Mode, tool, query string, scopes ...string) (*appReaderStub, *httptest.ResponseRecorder) {
+		stub := &appReaderStub{}
+		args, _ := json.Marshal(map[string]any{"site": mcpAppSite, "period": "7d", "query": query})
+		response := httptest.NewRecorder()
+		mcpAppHandler(mode, stub).ServeHTTP(response, mcpAppRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+string(args)+`}}`, scopes...))
+		return stub, response
+	}
+	for _, tool := range []string{"list_app_issues", "search_app_events"} {
+		for _, query := range []string{"user:4821", "!user:4821", "user.id:4821", "is:unresolved !user.id:4821"} {
+			stub, response := run(privacy.Identified, tool, query, "stats:read")
+			if code, detail := mcpErrorOf(t, response); code != -32003 || !strings.Contains(detail, "profiles:read") || stub.issueQ.Search != nil {
+				t.Errorf("%s %q without the scope = %d %q", tool, query, code, detail)
+			}
+			if got := response.Header().Get("WWW-Authenticate"); got != `Bearer error="insufficient_scope", scope="profiles:read"` {
+				t.Errorf("%s %q header = %q", tool, query, got)
+			}
+			stub, response = run(privacy.Identified, tool, query, "stats:read", "profiles:read")
+			if code, detail := mcpErrorOf(t, response); code != 0 || stub.issueQ.Search == nil {
+				t.Errorf("%s %q with the scope = %d %q", tool, query, code, detail)
+			}
+			stub, response = run(privacy.Anonymous, tool, query, "stats:read", "profiles:read")
+			if body := response.Body.String(); !strings.Contains(body, `"isError":true`) || !strings.Contains(body, "not available in anonymous tracking mode") || stub.issueQ.Search != nil {
+				t.Errorf("%s %q in anonymous mode = %s", tool, query, body)
+			}
+		}
+		for _, mode := range []privacy.Mode{privacy.Identified, privacy.Anonymous} {
+			if stub, response := run(mode, tool, "tag:plan:free", "stats:read"); stub.issueQ.Search == nil {
+				t.Errorf("%s by tag = %s", tool, response.Body)
+			}
+		}
+	}
+}

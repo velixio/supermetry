@@ -64,8 +64,8 @@ func (q Query) Split() (issue Query, events []Term) {
 	return issue, events
 }
 
-// NamesUser reports whether the search holds a user id, which must not be
-// stored.
+// NamesUser reports whether the search holds a user id. Such a search must not
+// be stored, and needs the permission to read identified profiles.
 func (q Query) NamesUser() bool {
 	for _, t := range q.Terms {
 		if t.Key == "user" {
@@ -77,6 +77,10 @@ func (q Query) NamesUser() bool {
 
 // Keys is the set of keys the grammar knows.
 var Keys = []string{"is", "assigned", "release", "environment", "platform", "process", "level", "kind", "priority", "first-seen", "last-seen", "events", "users", "tag", "user"}
+
+// listedKeys are the keys an error message names. user is left out: not
+// everyone who searches may use it.
+var listedKeys = Keys[:len(Keys)-1]
 
 var (
 	isValues       = map[string]bool{"unresolved": true, "resolved": true, "ignored": true, "archived": true, "snoozed": true, "assigned": true, "unassigned": true}
@@ -183,7 +187,7 @@ func (p *parser) userField() (int, error) {
 	}
 	for _, f := range []string{"email", "username", "name", "ip", "ip_address"} {
 		if strings.HasPrefix(rest, "user."+f+":") {
-			return 0, p.errAt(p.i, "user.%s is not stored, so it cannot be searched; use user: with the user ID your app sends", f)
+			return 0, p.errAt(p.i, "user.%s is not stored, so it cannot be searched", f)
 		}
 	}
 	return 0, nil
@@ -264,7 +268,7 @@ func (p *parser) value() (string, error) {
 func (p *parser) keyed(t Term, start int) (Term, error) {
 	valPos := p.i
 	if !knownKey(t.Key) {
-		return t, p.errAt(start, "unknown search key %q; for a tag your app sets use tag:%s:value; keys are %s", t.Key, t.Key, strings.Join(Keys, ", "))
+		return t, p.errAt(start, "unknown search key %q; for a tag your app sets use tag:%s:value; keys are %s", t.Key, t.Key, strings.Join(listedKeys, ", "))
 	}
 	if t.Key == "tag" {
 		var err error

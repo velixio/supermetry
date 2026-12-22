@@ -116,6 +116,20 @@ func lookup(email string) (int64, bool) {
 	return 0, false
 }
 
+// Not everyone may search by user, so no error message suggests it.
+func TestErrorsDoNotSuggestUserSearch(t *testing.T) {
+	for _, in := range []string{"bogus:1", "user.email:ann@example.com"} {
+		_, err := Parse(in)
+		var pe *ParseError
+		if !errors.As(err, &pe) {
+			t.Fatalf("Parse(%q) = %v", in, err)
+		}
+		if strings.Contains(pe.Msg+",", "user,") || strings.Contains(pe.Msg, "user:") {
+			t.Errorf("Parse(%q) suggests user: %s", in, pe.Msg)
+		}
+	}
+}
+
 func TestCompile(t *testing.T) {
 	cases := []struct {
 		in       string
@@ -131,9 +145,9 @@ func TestCompile(t *testing.T) {
 		{"assigned:none", nil, "i.assignee_user_id is null"},
 		{"assigned:ann@example.com", []any{int64(7)}, "i.assignee_user_id = $3"},
 		{"assigned:zed@example.com", nil, "false"},
-		{"release:1.0", []any{"release", "1.0", now.Add(-time.Hour)}, "t.key = $3 and t.value = $4"},
-		{"process:gpu", []any{"process", "gpu", now.Add(-time.Hour)}, "e.ts >= $5 and e.kind <> 'session' and (e.tags ->> 'process') = $4"},
-		{"!level:error", []any{"level", "error", now.Add(-time.Hour)}, "not ((exists"},
+		{"release:1.0", []any{"release", "1.0"}, "t.key = $3 and t.value = $4"},
+		{"process:gpu", []any{"process", "gpu"}, "t.key = $3 and t.value = $4"},
+		{"!level:error", []any{"level", "error"}, "not (exists"},
 		{"kind:crash", []any{"crash"}, "i.kind = $3"},
 		{"priority:low", []any{"low"}, "i.priority = $3"},
 		{"events:>=4", []any{int64(4)}, "a.events >= $3"},
@@ -147,7 +161,7 @@ func TestCompile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse(%q): %v", c.in, err)
 		}
-		sql, args, err := Compile(q, now, 5, lookup, 2)
+		sql, args, err := Compile(q, now, 5, lookup, nil, 2)
 		if err != nil {
 			t.Fatalf("Compile(%q): %v", c.in, err)
 		}
@@ -159,8 +173,41 @@ func TestCompile(t *testing.T) {
 		}
 	}
 	q, _ := Parse("assigned:me")
-	if _, _, err := Compile(q, now, 0, nil, 0); !errors.Is(err, ErrNoUser) {
+	if _, _, err := Compile(q, now, 0, nil, nil, 0); !errors.Is(err, ErrNoUser) {
 		t.Errorf("assigned:me without a user: err = %v", err)
+	}
+}
+
+// liveFor pretends that every rolled-up term was seen in issue 1 just now.
+func liveFor(q Query) [][]int64 {
+	var out [][]int64
+	for range q.RolledUp() {
+		out = append(out, []int64{1})
+	}
+	return out
+}
+
+// Issues found in the events younger than the rollup go to their own term.
+func TestCompileLive(t *testing.T) {
+	q, err := Parse("release:1.0 Boom !process:gpu level:error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conds, args := CompileLive(q.RolledUp(), 2)
+	if got := strings.Join(conds, " | "); got != "release = $3 | (tags ->> 'process') = $4 | level = $5" || !reflect.DeepEqual(args, []any{"1.0", "gpu", "error"}) {
+		t.Errorf("CompileLive = %q %v", got, args)
+	}
+	sql, args, err := Compile(q, now, 1, nil, [][]int64{{7}, {8, 9}, nil}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"or i.id = any($3))", "not ((exists", "or i.id = any($7))"} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("sql %q lacks %q", sql, want)
+		}
+	}
+	if !reflect.DeepEqual(args[2], []int64{7}) || !reflect.DeepEqual(args[6], []int64{8, 9}) || len(args) != 9 {
+		t.Errorf("args = %v", args)
 	}
 }
 
@@ -195,7 +242,7 @@ func TestCompileEvents(t *testing.T) {
 	if _, _, err := CompileEvents(issue.Terms, hashOf, 0); err == nil {
 		t.Error("an issue term must not compile as an event term")
 	}
-	if _, _, err := Compile(q, now, 1, nil, 0); err == nil {
+	if _, _, err := Compile(q, now, 1, nil, nil, 0); err == nil {
 		t.Error("an event term must not compile as an issue term")
 	}
 }
@@ -239,11 +286,11 @@ func checkSQL(t testing.TB, base int, in string, q Query, sql string, args []any
 		}
 		canon.Terms = append(canon.Terms, term)
 	}
-	again, _, err := Compile(canon, now, 1, nil, base)
+	again, _, err := Compile(canon, now, 1, nil, liveFor(q), base)
 	if err != nil {
 		t.Fatalf("input %q: canonical compile: %v", in, err)
 	}
-	if got, _, _ := Compile(q, now, 1, nil, base); got != again {
+	if got, _, _ := Compile(q, now, 1, nil, liveFor(q), base); got != again {
 		t.Fatalf("input %q: SQL depends on input text:\n%q\n%q", in, got, again)
 	}
 }
@@ -284,7 +331,7 @@ func TestCompileNeverEmbedsInput(t *testing.T) {
 			t.Fatalf("Parse(%q): %v", in, err)
 		}
 		q, events := q.Split()
-		sql, args, err := Compile(q, now, 1, lookup, 0)
+		sql, args, err := Compile(q, now, 1, lookup, liveFor(q), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +370,7 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 		q, events := q.Split()
-		sql, args, err := Compile(q, now, 1, lookup, 3)
+		sql, args, err := Compile(q, now, 1, lookup, liveFor(q), 3)
 		if err != nil {
 			t.Fatalf("Compile(%q): %v", in, err)
 		}

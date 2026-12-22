@@ -14,9 +14,35 @@ func parseDay(s string) (time.Time, error) { return time.Parse(time.DateOnly, s)
 // younger events are read from app_events itself.
 const rollupLag = time.Hour
 
-// eventColumn is where app_events (as alias e) holds a rolled-up tag key.
+// eventColumn is where app_events holds a rolled-up tag key.
 var eventColumn = map[string]string{
-	"release": "e.release", "environment": "e.environment", "platform": "e.platform", "level": "e.level", "process": "(e.tags ->> 'process')",
+	"release": "release", "environment": "environment", "platform": "platform", "level": "level", "process": "(tags ->> 'process')",
+}
+
+// LiveSince is the time from which RolledUp terms also need the stored events.
+func LiveSince(now time.Time) time.Time { return now.Add(-rollupLag) }
+
+// RolledUp returns the terms answered from the tag rollup, in order. The rollup
+// lags, so the caller also looks for them in the events since LiveSince, with
+// the conditions of CompileLive, and hands the issues found to Compile.
+func (q Query) RolledUp() []Term {
+	var out []Term
+	for _, t := range q.Terms {
+		if eventColumn[t.Key] != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// CompileLive turns each RolledUp term into a SQL condition over an app_events
+// row, ignoring Negate. Placeholders start at $<base+1>.
+func CompileLive(terms []Term, base int) (conds []string, args []any) {
+	for _, t := range terms {
+		args = append(args, t.Value)
+		conds = append(conds, eventColumn[t.Key]+" = $"+strconv.Itoa(base+len(args)))
+	}
+	return conds, args
 }
 
 // ErrNoUser reports assigned:me without a signed-in user.
@@ -24,14 +50,14 @@ var ErrNoUser = errors.New("assigned:me needs a signed-in user")
 
 // Compile turns q into a SQL condition over app_issues as alias i, the
 // per-range event and user counts as alias a (columns events, users), and the
-// tag rollup app_issue_tags as alias t inside EXISTS subqueries, topped up with
-// the last hour of app_events. Terms on events are not accepted: Split them off
-// and use CompileEvents. The first
-// placeholder is $<base+1>. me is the signed-in user's id (0 when none) and
+// tag rollup app_issue_tags as alias t inside EXISTS subqueries. live holds, for
+// each RolledUp term, the issues with a matching event since LiveSince; it may
+// be shorter when there are none. Terms on events are not accepted: Split them
+// off and use CompileEvents. The first placeholder is $<base+1>. me is the signed-in user's id (0 when none) and
 // lookupMember resolves a member email to a user id (nil: emails never match).
 // The returned SQL contains only fixed fragments and placeholders: no input
 // text. An empty query returns "true".
-func Compile(q Query, now time.Time, me int64, lookupMember func(email string) (int64, bool), base int) (where string, args []any, err error) {
+func Compile(q Query, now time.Time, me int64, lookupMember func(email string) (int64, bool), live [][]int64, base int) (where string, args []any, err error) {
 	var conds []string
 	arg := func(v any) string {
 		args = append(args, v)
@@ -80,9 +106,13 @@ func Compile(q Query, now time.Time, me int64, lookupMember func(email string) (
 			c = "i.priority = " + arg(t.Value)
 		case "release", "environment", "platform", "process", "level":
 			k, v := arg(t.Key), arg(t.Value)
-			c = "(exists (select 1 from app_issue_tags t where t.issue_id = i.id and t.key = " + k + " and t.value = " + v + ")" +
-				" or exists (select 1 from app_events e where e.site_id = i.site_id and e.issue_id = i.id and e.ts >= " + arg(now.Add(-rollupLag)) +
-				" and e.kind <> 'session' and " + eventColumn[t.Key] + " = " + v + "))"
+			c = "exists (select 1 from app_issue_tags t where t.issue_id = i.id and t.key = " + k + " and t.value = " + v + ")"
+			if len(live) > 0 {
+				if len(live[0]) > 0 {
+					c = "(" + c + " or i.id = any(" + arg(live[0]) + "))"
+				}
+				live = live[1:]
+			}
 		case "events", "users":
 			col := "a.events"
 			if t.Key == "users" {
