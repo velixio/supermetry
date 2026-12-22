@@ -68,7 +68,7 @@ func realtimeStreamHandler(hub *realtime.Hub, auth Authenticator) http.HandlerFu
 			header.Set("Content-Type", "text/event-stream")
 			return
 		}
-		sub, err := hub.Subscribe(streamOwner(principal), siteIDs)
+		sub, err := hub.Subscribe(streamOwner(principal), principal.OrgID, siteIDs)
 		if err != nil {
 			writeStreamRefusal(w, err)
 			return
@@ -201,9 +201,15 @@ func streamStillAllowed(r *http.Request, auth Authenticator, opened Principal, s
 	return ok && principal.UserID == opened.UserID && streamAccess(r, principal, siteIDs) == nil
 }
 
+// streamOwner is the person a stream counts for: an admin who is signed in as
+// another user uses their own limit, not that user's.
 func streamOwner(principal Principal) string {
-	if principal.UserID != 0 {
-		return "user:" + strconv.FormatInt(principal.UserID, 10)
+	person := principal.UserID
+	if principal.ImpersonatedBy != 0 {
+		person = principal.ImpersonatedBy
+	}
+	if person != 0 {
+		return "user:" + strconv.FormatInt(person, 10)
 	}
 	return principal.CredentialID
 }
@@ -213,6 +219,8 @@ func writeStreamRefusal(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, realtime.ErrOwnerLimit):
 		writeProblem(w, newProblem(http.StatusTooManyRequests, "https://supermetry.com/problems/realtime-stream-limit", "Too many streams", "close another live view or use polling"))
+	case errors.Is(err, realtime.ErrOrgLimit):
+		writeProblem(w, newProblem(http.StatusTooManyRequests, "https://supermetry.com/problems/realtime-stream-limit", "Too many streams", "the organization has too many open live views; use polling"))
 	default:
 		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/realtime-stream-unavailable", "Service unavailable", "the server cannot open another stream now"))
 	}

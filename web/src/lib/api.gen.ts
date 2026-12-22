@@ -17459,7 +17459,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The user has too many open streams. Retry-After is set. */
+            /** @description The user or the organization has too many open streams. Retry-After is set. */
             429: {
                 headers: {
                     [name: string]: unknown;

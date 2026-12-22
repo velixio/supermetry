@@ -102,7 +102,7 @@ func TestActivityAheadOfTheTickIsNeverLost(t *testing.T) {
 				source.Touch(session.Hit{SiteID: 1, TS: at, VisitorID: visitor, PathID: path, Country: "DE"})
 				source.RecordActivity(session.Activity{SiteID: 1, Timestamp: at, VisitorID: visitor, PathID: path, Country: "DE"})
 			}
-			sub, err := hub.Subscribe("a", []int32{1})
+			sub, err := hub.Subscribe("a", 0, []int32{1})
 			if err != nil {
 				t.Fatal(err)
 			}

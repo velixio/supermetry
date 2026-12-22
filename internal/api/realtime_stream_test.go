@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +21,9 @@ import (
 	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authn"
+	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
+	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/orgs"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
@@ -71,6 +74,7 @@ type rigOptions struct {
 	sites     sites.Registry
 	mode      privacy.Mode
 	perUser   int
+	max       int
 	start     time.Time
 	configure func(*http.Server)
 }
@@ -82,7 +86,7 @@ func newStreamRig(t *testing.T, opts rigOptions) *streamRig {
 	}
 	rig := &streamRig{t: t, store: session.NewMemory(4, nil), ticks: make(chan time.Time), now: opts.start}
 	rig.hub = realtime.NewHub(realtime.HubOptions{
-		Source: rig.store, Now: rig.clock, Ticks: rig.ticks, MaxStreamsPerOwner: opts.perUser, CountsOnly: opts.mode != privacy.Identified,
+		Source: rig.store, Now: rig.clock, Ticks: rig.ticks, MaxStreamsPerOwner: opts.perUser, MaxStreams: opts.max, CountsOnly: opts.mode != privacy.Identified,
 	})
 	rig.server = httptest.NewUnstartedServer(api.NewRouter(api.Deps{
 		Config:      config.Config{Tracking: config.TrackingMode{Mode: opts.mode}},
@@ -425,6 +429,68 @@ func TestRealtimeStreamShutdownDoesNotWaitForStalledClient(t *testing.T) {
 	}
 }
 
+// changingAuth returns whatever principal the test holds at the moment.
+type changingAuth struct{ principal atomic.Pointer[api.Principal] }
+
+func (a *changingAuth) Authenticate(*http.Request) (api.Principal, bool) {
+	return *a.principal.Load(), true
+}
+
+func TestRealtimeStreamNeedsTheStatsScope(t *testing.T) {
+	auth := &changingAuth{}
+	grant := func(scopes ...string) {
+		auth.principal.Store(&api.Principal{OrgID: 1, SiteIDs: []int32{1}, CredentialID: "key:1", Scopes: scopes})
+	}
+	rig := newStreamRig(t, rigOptions{auth: auth, sites: streamTestSites, mode: privacy.Identified})
+	grant("goals:write")
+	if got := rig.open("site_id=1", nil).response.StatusCode; got != http.StatusForbidden {
+		t.Fatalf("without the scope: status=%d, want 403", got)
+	}
+	grant("goals:write", "stats:read")
+	stream := rig.connect("site_id=1", nil)
+	rig.advance(time.Second)
+	stream.want("snapshot")
+	rig.advance(realtime.RecheckInterval) // still allowed
+	rig.view(1, 1)
+	rig.advance(time.Second)
+	stream.want("event")
+	stream.want("delta")
+	grant("goals:write")
+	rig.advance(realtime.RecheckInterval)
+	stream.wantEnd()
+}
+
+func TestRealtimeStreamLimitsCountForTheRightPersonAndOrganization(t *testing.T) {
+	auth := &changingAuth{}
+	as := func(orgID, userID, impersonatedBy int64) {
+		auth.principal.Store(&api.Principal{OrgID: orgID, UserID: userID, ImpersonatedBy: impersonatedBy, Scopes: []string{"stats:read"}})
+	}
+	rig := newStreamRig(t, rigOptions{auth: auth, sites: streamRegistry{1: {ID: 1, OrgID: 1}, 2: {ID: 2, OrgID: 2}}, mode: privacy.Identified, perUser: 1, max: 5})
+	refused := func(name, query, detail string) {
+		t.Helper()
+		response := rig.open(query, nil).response
+		body, _ := io.ReadAll(response.Body)
+		if response.StatusCode != http.StatusTooManyRequests || response.Header.Get("Retry-After") == "" || !strings.Contains(string(body), detail) {
+			t.Fatalf("%s: status=%d body=%s", name, response.StatusCode, body)
+		}
+	}
+	as(1, 7, 99)
+	rig.connect("site_id=1", nil)
+	refused("second stream of the admin", "site_id=1", "another live view")
+	as(1, 8, 99)
+	refused("the admin as another user", "site_id=1", "another live view")
+	as(1, 7, 0)
+	rig.connect("site_id=1", nil) // the user's own limit is untouched
+	refused("second stream of the user", "site_id=1", "another live view")
+
+	as(1, 10, 0)
+	rig.connect("site_id=1", nil) // third of five
+	as(1, 11, 0)
+	refused("over the share of the organization", "site_id=1", "organization")
+	as(2, 12, 0)
+	rig.connect("site_id=2", nil)
+}
+
 func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 	env := testapi.New(t)
 	org, otherOrg := env.Org(t), env.Org(t)
@@ -521,6 +587,11 @@ func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 		{"removed from the organization", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `delete from memberships where user_id=$1`, member.ID)
 		}},
+		{"session expired", []testapi.Site{site}, func(t *testing.T, member testapi.User) *http.Cookie {
+			session := env.Session(t, member)
+			exec(t, `update user_sessions set expires_at=$2 where user_id=$1`, member.ID, rig.clock().Add(between))
+			return session
+		}, nil},
 		{"password reset required", []testapi.Site{site}, nil, func(t *testing.T, member testapi.User, _ *http.Cookie) {
 			exec(t, `update users set password_reset_required=true where id=$1`, member.ID)
 		}},
@@ -543,7 +614,8 @@ func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 			exec(t, `update users set is_admin=false where id=$1`, impersonator.ID)
 			t.Cleanup(func() { exec(t, `update users set is_admin=true where id=$1`, impersonator.ID) })
 		}},
-		// Last, because the policy applies to the whole instance.
+		// These two are last: the policy applies to the whole instance, and the
+		// organization is the one of every case.
 		{"two-factor grace expired", []testapi.Site{site}, func(t *testing.T, member testapi.User) *http.Cookie {
 			if err := accounts.UpdateTwoFactorPolicy(context.Background(), impersonator.ID, admin.TwoFactorPolicy{Scope: admin.ScopeEveryone, GraceDays: 1}); err != nil {
 				t.Fatal(err)
@@ -551,6 +623,12 @@ func TestRealtimeStreamAccessIsCheckedAgain(t *testing.T) {
 			exec(t, `update users set two_factor_grace_started_at=$2 where id=$1`, member.ID, rig.clock().Add(between-24*time.Hour))
 			return env.Session(t, member)
 		}, nil},
+		{"organization deleted", []testapi.Site{site}, nil, func(t *testing.T, _ testapi.User, _ *http.Cookie) {
+			owner := authz.Principal{UserID: org.Owner.ID, OrgID: org.ID, Role: authz.RoleOwner}
+			if err := (platformhttp.Services{Store: data}).DeleteOrg(context.Background(), owner, org.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var granted []int32

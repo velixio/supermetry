@@ -37,7 +37,7 @@ func BenchmarkRecordAcceptedActivity(b *testing.B) {
 		store := session.NewMemory(16, nil)
 		hub := realtime.NewHub(realtime.HubOptions{Source: store})
 		defer hub.Close()
-		stream, err := hub.Subscribe("bench", []int32{1})
+		stream, err := hub.Subscribe("bench", 0, []int32{1})
 		if err != nil {
 			b.Fatal(err)
 		}
