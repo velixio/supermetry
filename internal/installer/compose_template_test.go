@@ -64,6 +64,12 @@ func TestShippedComposeFilesAreNotEdited(t *testing.T) {
 									t.Fatalf("an edit was missed: %q in %+v", edit[1], values)
 								}
 							}
+							if image == "build" {
+								noted := composeBuild.ReplaceAll(compose, []byte(`        VERSION: "$1" # mine "x"`))
+								if !bytes.Equal(noted, compose) && !composeEdited(noted) {
+									t.Fatalf("a note on the version line was missed in %+v", values)
+								}
+							}
 						}
 					}
 				}

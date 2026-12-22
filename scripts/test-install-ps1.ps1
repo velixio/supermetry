@@ -24,12 +24,15 @@ function Invoke-Installer([string]$Script, [string]$Url, [string]$Version = "1.2
     $outFile = Join-Path $testRoot "stdout.txt"
     $errFile = Join-Path $testRoot "stderr.txt"
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    Write-Host -NoNewline "$($Url -replace '^.*/') (program exits with $ExitCode)"
     $process = Start-Process -FilePath $shell -Wait -PassThru -NoNewWindow `
         -ArgumentList "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "`"$Script`"", "--yes" `
         -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $seconds = $watch.Elapsed.TotalSeconds
+    Write-Host (": ended with {0} after {1:N1} seconds" -f $process.ExitCode, $seconds)
     return [pscustomobject]@{
         Status  = $process.ExitCode
-        Seconds = $watch.Elapsed.TotalSeconds
+        Seconds = $seconds
         Output  = [System.IO.File]::ReadAllText($outFile) + [System.IO.File]::ReadAllText($errFile)
     }
 }

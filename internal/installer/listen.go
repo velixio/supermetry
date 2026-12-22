@@ -72,7 +72,7 @@ func warnOpenListen(out io.Writer, opts Options) {
 var (
 	composePort   = regexp.MustCompile(`(?m)^\s+- ["']?(?:([^"'\s]+):)?(\d+):8787(?:/tcp)?["']?\s*$`)
 	composeAppRef = regexp.MustCompile(`(?m)^    image: (ghcr\.io/velixio/supermetry[:@]\S+)$`)
-	composeBuild  = regexp.MustCompile(`(?m)^        VERSION: "(.*)"$`)
+	composeBuild  = regexp.MustCompile(`(?m)^        VERSION: "([^"]*)"$`)
 	composeGroup  = regexp.MustCompile(`(?m)^    group_add:\n      - "(\d+)"$`)
 )
 
