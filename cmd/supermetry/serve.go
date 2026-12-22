@@ -645,7 +645,9 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		sentryHandler.WithSymbolicator(symbolicator).WithSpans(spanWriter, spanBudget).WithLogs(logWriter, obsQuota)
 		appSessions = appsessions.NewWriter(pool, appsessions.WriterConfig{}, sentryHandler.Stats())
 		sentryHandler.WithSessions(appSessions).WithProductSessions(appProduct)
-		appCheckins = appmonitors.NewWriter(appMonitorStore, 0, sentryHandler.Stats())
+		appCheckins = appmonitors.NewWriter(appmonitors.CountRejected(appMonitorStore, func(siteID int32, at time.Time, reason dropstats.Reason) {
+			appIntake.DropRequest(registry, siteID, at, reason)
+		}), 0, sentryHandler.Stats())
 		sentryHandler.WithCheckIns(appCheckins)
 		sentryIngest = sentryHandler
 		otlpIngest = otlpingest.NewHandler(dsnRegistry, appIntake, spanWriter, spanBudget, spans.HealthStats{}, settings.clock.Now).

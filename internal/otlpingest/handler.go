@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/platform/appkeys"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
@@ -229,11 +230,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// read, no decompression and no decode.
 	site, key, ok := h.authenticate(r, pathID, now)
 	if !ok {
+		h.intake.DropRequest(h.sites, pathID, now, dropstats.AppKeyRefused)
 		hdr.Set("WWW-Authenticate", "Bearer")
 		fail(w, http.StatusUnauthorized, "invalid or missing key")
 		return
 	}
 	if !applyOrigin(w, r, key) {
+		h.intake.Drop(site, now, dropstats.AppOriginRefused)
 		fail(w, http.StatusForbidden, "origin not allowed")
 		return
 	}

@@ -129,6 +129,19 @@ func (in *Intake) Drop(site sites.Site, now time.Time, reason dropstats.Reason) 
 	in.dropStats.Record(site.ID, salts.LocalDay(now, site.TZ), reason, "")
 }
 
+// DropRequest records a refused request that did not prove it belongs to a
+// project, such as one with a wrong key. Only a loaded app project is counted:
+// the lookup is the registry's in-memory snapshot, so an invented project id
+// costs no database read and leaves no counter behind.
+func (in *Intake) DropRequest(registry sites.Registry, siteID int32, now time.Time, reason dropstats.Reason) {
+	if in == nil || in.dropStats == nil {
+		return
+	}
+	if site, ok := registry.Site(siteID); ok && site.Kind == sites.KindApp && site.App != nil {
+		in.Drop(site, now, reason)
+	}
+}
+
 // Admit reports, without consuming budget, whether the ingest key still has
 // budget for one event. Callers that finish an event later (after an async
 // stage) use it to answer a rate-limited sender at request time; the later

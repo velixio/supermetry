@@ -133,6 +133,9 @@ func TestUnknownSlugWithoutConfigIsRejected(t *testing.T) {
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, nil); !errors.Is(err, ErrUnknownMonitor) {
 		t.Fatalf("err = %v, want ErrUnknownMonitor", err)
 	}
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{MarginMinutes: 5}); !errors.Is(err, ErrUnknownMonitor) {
+		t.Fatalf("config without a schedule: err = %v, want ErrUnknownMonitor", err)
+	}
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{ScheduleType: "interval", Schedule: "nope"}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("err = %v, want ErrInvalidConfig", err)
 	}

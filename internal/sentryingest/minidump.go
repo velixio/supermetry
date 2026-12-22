@@ -209,6 +209,7 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	}
 	if !h.ips.allow(h.clientKey(r), now) {
 		h.stats.Add("ip_rate_limited", 1)
+		h.intake.DropRequest(h.sites, rt.siteID, now, dropstats.AppRateLimitedIP)
 		hdr.Set("Retry-After", "60")
 		h.minidumpFail(w, http.StatusTooManyRequests, "rate limited")
 		return
@@ -217,6 +218,9 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	// carry one, so an unauthenticated body is never read.
 	site, key, err := Authenticate(r, EnvelopeHeader{}, rt.siteID, h.sites, now)
 	if err != nil {
+		if !errors.Is(err, ErrVersion) {
+			h.intake.DropRequest(h.sites, rt.siteID, now, dropstats.AppKeyRefused)
+		}
 		switch {
 		case errors.Is(err, ErrVersion):
 			h.minidumpFail(w, http.StatusBadRequest, "unsupported sentry_version")

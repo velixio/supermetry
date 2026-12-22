@@ -14,8 +14,11 @@ import (
 	"time"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
+	"supermetry/internal/testpg"
 )
 
 const otherKey = "fedcba9876543210fedcba9876543210"
@@ -432,4 +435,49 @@ func TestDigestSetBounds(t *testing.T) {
 		t.Fatal("expired entry must not count as seen")
 	}
 	_ = io.Discard
+}
+
+func TestRefusedRequestsReachDropStats(t *testing.T) {
+	pool, _ := testpg.New(t)
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, 0)
+	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
+	r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
+	site, _ := r.h.sites.Site(42)
+	site.App.DSNKeys[0].AllowedOrigins = []string{"https://app.example.test"}
+	body := marshalRequest(goHTTP())
+	for _, c := range []struct {
+		path string
+		hdr  map[string]string
+		code int
+	}{
+		{path42, map[string]string{"Authorization": "Bearer " + otherKey}, http.StatusUnauthorized},
+		{path42, map[string]string{"Authorization": ""}, http.StatusUnauthorized},
+		{"/api/999/otlp/v1/traces", nil, http.StatusUnauthorized}, // unknown project: not counted
+		{path42, map[string]string{"Origin": "https://other.example.test"}, http.StatusForbidden},
+	} {
+		if w := r.post(c.path, body, c.hdr); w.Code != c.code {
+			t.Fatalf("%s %v = %d, want %d", c.path, c.hdr, w.Code, c.code)
+		}
+	}
+	if got := recorder.TrackedSites(); got != 1 {
+		t.Errorf("counters for %d projects, want 1", got)
+	}
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := recorder.Read(t.Context(), []dropstats.SiteDay{{SiteID: 42, Today: testNow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0].Today; got[dropstats.AppKeyRefused] != 2 || got[dropstats.AppOriginRefused] != 1 {
+		t.Errorf("key refused %d, origin refused %d; want 2 and 1", got[dropstats.AppKeyRefused], got[dropstats.AppOriginRefused])
+	}
 }
