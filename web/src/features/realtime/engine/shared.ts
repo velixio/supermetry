@@ -6,11 +6,13 @@ import { openStream, type Stream } from './stream'
 const maxSites = 50
 /** Tabs that open together cause one reconnect, not one each. */
 const joinDelayMs = 200
+const probeMs = 10_000
 
 export type TabHandlers = {
   /** A frame about this tab's site, or a heartbeat of a stream that includes it. */
   onFrame: (frame: Frame) => void
   onDown: () => void
+  /** No live data for now: poll. */
   onRefused: () => void
 }
 
@@ -18,6 +20,8 @@ type Message =
   | { type: 'join'; siteId: number }
   | { type: 'frame'; frame: Frame; sites: number[] }
   | { type: 'down' | 'refused' }
+  /** The server refuses these sites for good. Their tabs leave; the others go on. */
+  | { type: 'denied'; sites: number[] }
 
 export const canShare = () => Boolean(globalThis.navigator?.locks) && typeof BroadcastChannel === 'function'
 
@@ -30,7 +34,8 @@ export const canShare = () => Boolean(globalThis.navigator?.locks) && typeof Bro
  * frames that were requested for someone else.
  *
  * Each tab also holds a lock named after its site. The leader reads those names to learn which
- * sites are wanted; a crashed tab disappears from the list by itself.
+ * sites are wanted; a crashed tab disappears from the list by itself. It compares them with the
+ * sites it asked for whenever a tab joins and whenever a connection opens.
  */
 export function joinStream({ userId, session, orgId, siteId }: LiveScope, handlers: TabHandlers): () => void {
   let stopped = false
@@ -59,22 +64,39 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
   const send = (message: Message) => channel.postMessage(message)
 
   // Leader only.
-  let sites: number[] = []
-  let ownSiteOnly = false
+  let asked: number[] = []
+  const denied = new Set<number>()
   let answer: 'down' | 'refused' | undefined
   let joinTimer: ReturnType<typeof setTimeout> | undefined
   const states = new Map<number, SiteState>()
 
   async function wantedSites() {
-    const others: number[] = []
-    if (!ownSiteOnly) {
-      const { held = [] } = await navigator.locks.query()
-      for (const lock of held) {
-        if (lock.name?.startsWith(siteLock)) others.push(parseInt(lock.name.slice(siteLock.length), 10))
-      }
+    const wanted = new Set<number>()
+    const { held = [] } = await navigator.locks.query()
+    for (const lock of held) {
+      if (lock.name?.startsWith(siteLock)) wanted.add(parseInt(lock.name.slice(siteLock.length), 10))
     }
-    sites = [...new Set([siteId, ...others])].slice(0, maxSites)
-    return sites
+    denied.forEach((site) => wanted.delete(site))
+    // Sites already asked for come first, so that more than the limit does not cause endless changes.
+    return [...new Set([siteId, ...asked.filter((site) => wanted.has(site)), ...wanted])].slice(0, maxSites)
+  }
+
+  async function reconcile() {
+    const wanted = await wantedSites().catch(() => asked)
+    if (!stopped && wanted.some((site) => !asked.includes(site))) stream?.restart()
+  }
+
+  /** Which of the asked sites the server refuses. HEAD runs its access checks without opening a stream. */
+  async function findDenied() {
+    if (asked.length === 1) return asked
+    const refused = await Promise.all(asked.map(async (site) => {
+      const response = await fetch(`/api/private/realtime/stream?site_id=${site}`, {
+        method: 'HEAD', cache: 'no-store', headers: { 'X-Supermetry-Org': String(orgId) }, signal: AbortSignal.timeout(probeMs),
+      }).catch(() => undefined)
+      return response !== undefined && [400, 403, 404].includes(response.status)
+        && response.headers.get('Content-Type') === 'application/problem+json'
+    }))
+    return asked.filter((_, index) => refused[index])
   }
 
   function deliver(frame: Frame, frameSites: number[]) {
@@ -84,11 +106,23 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     else if (!frameSites.includes(siteId)) handlers.onDown()
   }
 
+  function down() {
+    states.clear()
+    answer = 'down'
+    send({ type: 'down' })
+    handlers.onDown()
+  }
+
   function lead() {
     if (stopped || stream) return
     stream = openStream({
       orgId,
-      sites: () => wantedSites().catch(() => sites = [siteId]),
+      sites: async () => asked = await wantedSites().catch(() => [siteId]),
+      onOpen() {
+        states.clear()
+        // A tab may have joined while the server took its time to answer.
+        void reconcile()
+      },
       onFrame(frame) {
         answer = undefined
         const about = frame.data.site_id
@@ -96,34 +130,46 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
           const state = mergeFrame(states.get(about), frame)
           if (state) states.set(about, state)
         }
-        send({ type: 'frame', frame, sites })
-        deliver(frame, sites)
+        send({ type: 'frame', frame, sites: asked })
+        deliver(frame, asked)
       },
-      onDown() {
-        states.clear()
-        answer = 'down'
-        send({ type: 'down' })
-        handlers.onDown()
-      },
-      onRefused(final) {
-        states.clear()
-        // One site this user may no longer see refuses the whole stream: go on with this tab's own.
-        if (final && sites.length > 1) return ownSiteOnly = true
-        answer = 'refused'
-        send({ type: 'refused' })
-        handlers.onRefused()
+      onDown: down,
+      async onRefused(final) {
+        if (!final) {
+          states.clear()
+          answer = 'refused'
+          send({ type: 'refused' })
+          handlers.onRefused()
+          return true
+        }
+        // One site that this user may no longer see refuses the whole stream.
+        down()
+        const sites = await findDenied()
+        if (stopped) return false
+        sites.forEach((site) => denied.add(site))
+        if (sites.length > 0) send({ type: 'denied', sites })
+        if (!sites.includes(siteId)) return true
+        giveUp()
+        return false
       },
     })
+  }
+
+  /** Nothing to expect for this tab's site: poll, and let another tab lead. */
+  function giveUp() {
+    handlers.onRefused()
+    leave()
   }
 
   function onJoin(joined: number) {
     if (!stream) return
     const state = states.get(joined)
     if (answer) send({ type: answer })
-    else if (state) send({ type: 'frame', frame: { event: 'snapshot', data: state }, sites })
-    if (sites.includes(joined) || ownSiteOnly) return
+    else if (state) send({ type: 'frame', frame: { event: 'snapshot', data: state }, sites: asked })
+    // A new tab is a reason to ask again.
+    denied.delete(joined)
     clearTimeout(joinTimer)
-    joinTimer = setTimeout(() => stream?.restart(), joinDelayMs)
+    joinTimer = setTimeout(() => void reconcile(), joinDelayMs)
   }
 
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
@@ -131,6 +177,7 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     if (data.type === 'join') onJoin(data.siteId)
     else if (stream) return // The leader hears the server itself.
     else if (data.type === 'frame') deliver(data.frame, data.sites)
+    else if (data.type === 'denied') { if (data.sites.includes(siteId)) giveUp() }
     else if (data.type === 'down') handlers.onDown()
     else handlers.onRefused()
   }
@@ -147,7 +194,7 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     return left
   }).catch(failed)
 
-  return () => {
+  function leave() {
     if (stopped) return
     stopped = true
     clearTimeout(joinTimer)
@@ -156,4 +203,5 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     channel.close()
     leaving.abort()
   }
+  return leave
 }

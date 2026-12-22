@@ -5,7 +5,12 @@ type Delta = components['schemas']['RealtimeStreamDelta']
 type Minute = components['schemas']['RealtimeMinute']
 
 export type FrameEvent = 'snapshot' | 'delta' | 'event' | 'heartbeat'
-export type Frame = { event: FrameEvent; data: { v: number; at: string; site_id?: number } }
+export type Frame = {
+  event: FrameEvent
+  data: { v: number; at: string; site_id?: number }
+  /** Set on the first snapshot of a site on a connection: what happened before it may have been missed. */
+  first?: boolean
+}
 
 /** Everything the stream said about one site, except the feed, whose entries lack fields the page shows. */
 export type SiteState = Omit<Snapshot, 'recent_activity'>

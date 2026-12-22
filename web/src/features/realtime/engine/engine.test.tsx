@@ -80,6 +80,8 @@ describe('live stream in the dashboard', () => {
 
   it('shows a frame in both queries and stops their timers', async () => {
     const { result, unmount } = await live()
+    // Once after connecting the page is fetched.
+    await wait(6_000)
     const before = [pagePolls(), summaryPolls()]
     await waitConnected(120_000)
     expect([pagePolls(), summaryPolls()]).toEqual(before)
@@ -124,6 +126,61 @@ describe('live stream in the dashboard', () => {
     expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
     for (let i = 0; i < 10; i++) { await send('event', { site_id: 7, items: [], skipped: 1 }); await wait(1_000) }
     expect(pagePolls()).toBeLessThanOrEqual(before + 3)
+    unmount()
+  })
+
+  const failing = async (path: string) => path.endsWith('summary')
+    ? { data: { active_visitors: 1, visitors_last_30m: 1 }, response: { status: 200 } }
+    : { error: { status: 503, title: 'Service unavailable' }, response: { status: 503 } }
+
+  it.each([['first', false], ['a later', true]])('recovers without a visit when %s answer for the page fails', async (_, later) => {
+    const works = get.getMockImplementation()!
+    if (!later) get.mockImplementation(failing)
+    const { result, unmount } = setup()
+    await wait(10)
+    if (later) get.mockImplementation(failing)
+    await send('snapshot', snapshot(7, 1))
+    await wait(12_000)
+    await send('heartbeat', {})
+    expect(pagePolls()).toBeGreaterThan(1)
+    get.mockImplementation(works)
+    polled = 3
+    await wait(6_000)
+    expect(result.current.state).toBe('live')
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 3', visitors: 3 }])
+    unmount()
+  })
+
+  it('fetches the page once after every connection, for what no count shows', async () => {
+    const { result, unmount } = await live()
+    await wait(12_000)
+    const before = pagePolls()
+    server.last.end()
+    polled = 2
+    await wait()
+    for (let i = 0; i < 100 && server.open.length === 0; i++) await wait(100)
+    await send('snapshot', snapshot(7, 1))
+    await wait(200)
+    expect(pagePolls()).toBe(before + 1)
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
+    await waitConnected(60_000)
+    expect(pagePolls()).toBe(before + 1)
+    unmount()
+  })
+
+  it('fetches after a short time in the background what happened there', async () => {
+    const { result, unmount } = await live()
+    await wait(6_000)
+    const before = pagePolls()
+    setHidden(true)
+    polled = 2
+    await send('event', { site_id: 7, items: [], skipped: 1 })
+    await wait(3_000)
+    expect(pagePolls()).toBe(before)
+    act(() => setHidden(false))
+    await send('heartbeat', {})
+    await wait(5_000)
+    expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
     unmount()
   })
 
@@ -172,13 +229,13 @@ describe('live stream in the dashboard', () => {
     const before = pagePolls()
     server.refuse = 'offline'
     server.last.end()
-    await wait(1_000)
+    await wait(5_900)
     expect(result.current.state).toBe('live')
-    await wait(4_000)
+    await wait(200)
     expect(result.current.state).toBe('reconnecting')
     expect(pagePolls()).toBe(before)
     polled = 4
-    await wait(5_100)
+    await wait(4_000)
     expect(result.current.state).toBe('polling')
     expect(result.current.page!.active_visitors).toBe(4)
     await wait(10_000)
@@ -190,6 +247,20 @@ describe('live stream in the dashboard', () => {
     await send('snapshot', snapshot(7, 3))
     expect(result.current.state).toBe('live')
     expect(result.current.page!.active_visitors).toBe(3)
+    unmount()
+  })
+
+  it('says nothing about an ordinary reconnect', async () => {
+    server.retryMs = 5_000
+    const { result, unmount } = await live()
+    const states = new Set<string>()
+    server.last.end()
+    await wait()
+    for (let i = 0; i < 100 && server.open.length === 0; i++) { await wait(100); states.add(result.current.state) }
+    await wait(900)
+    await send('snapshot', snapshot(7, 1))
+    states.add(result.current.state)
+    expect([...states]).toEqual(['live'])
     unmount()
   })
 

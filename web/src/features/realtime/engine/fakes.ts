@@ -11,10 +11,15 @@ export type FakeConnection = {
   send: (event: FrameEvent, data: object, at?: string) => void
   end: () => void
 }
-type Refusal = { status: number; headers?: Record<string, string>; type?: string }
+/** Refuses as Supermetry does, unless `body` says what something else in between answers. */
+type Refusal = { status: number; headers?: Record<string, string>; type?: string; body?: string }
 
 export class FakeServer {
   connections: FakeConnection[] = []
+  /** The delay before a reconnect that the server suggests, 2 to 5 s. */
+  retryMs = 2_000
+  /** The sites asked about with HEAD. */
+  probes: string[] = []
   /** Set to refuse the next requests; 'offline' fails like a lost network. */
   refuse: Refusal | 'offline' | ((url: URL) => Refusal | undefined) | undefined
 
@@ -23,19 +28,26 @@ export class FakeServer {
 
   fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), 'http://localhost')
+    if (init?.method === 'HEAD') {
+      this.probes.push(url.searchParams.get('site_id')!)
+      const answer = typeof this.refuse === 'function' ? this.refuse(url) : this.refuse
+      if (answer === 'offline') throw new TypeError('Failed to fetch')
+      return new Response(null, { status: answer?.status ?? 200, headers: { 'Content-Type': answer ? answer.type ?? 'application/problem+json' : 'text/event-stream' } })
+    }
     const connection: FakeConnection = { url, headers: new Headers(init?.headers), open: false, send: () => undefined, end: () => undefined }
     this.connections.push(connection)
     if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
     if (this.refuse === 'offline') throw new TypeError('Failed to fetch')
     const refusal = typeof this.refuse === 'function' ? this.refuse(url) : this.refuse
     if (refusal) {
-      return new Response('{}', { status: refusal.status, headers: { 'Content-Type': refusal.type ?? 'application/problem+json', ...refusal.headers } })
+      return new Response(refusal.body ?? JSON.stringify({ type: 'https://supermetry.com/problems/refused' }), { status: refusal.status, headers: { 'Content-Type': refusal.type ?? 'application/problem+json', ...refusal.headers } })
     }
     const encoder = new TextEncoder()
+    const { retryMs } = this
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         connection.open = true
-        controller.enqueue(encoder.encode('retry: 2000\n\n'))
+        controller.enqueue(encoder.encode(`retry: ${retryMs}\n\n`))
         connection.send = (event, data, at = new Date().toISOString()) => {
           controller.enqueue(encoder.encode(`id: 1\nevent: ${event}\ndata: ${JSON.stringify({ v: 1, at, ...data })}\n\n`))
         }

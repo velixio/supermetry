@@ -7,8 +7,8 @@ import { createBridge } from './bridge'
 import type { Frame } from './frames'
 import { canShare, joinStream } from './shared'
 
-/** Shorter gaps, such as another tab taking over, are not worth telling. */
-const quietMs = 2_000
+/** An ordinary reconnect takes up to 5 s and is not worth telling. */
+const quietMs = 6_000
 export const pollAfterMs = 10_000
 const heartbeatMs = 15_000
 export const pauseAfterMs = 60_000

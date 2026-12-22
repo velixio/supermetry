@@ -112,29 +112,99 @@ describe('joinStream', () => {
     expect(first.frames).toEqual([])
   })
 
-  it('drops the other tabs\' sites when one of them refuses the stream', async () => {
-    server.refuse = (url) => url.searchParams.getAll('site_id').includes('8') ? { status: 404 } : undefined
+  const refuseSite = (site: number) => { server.refuse = (url) => url.searchParams.getAll('site_id').includes(String(site)) ? { status: 404 } : undefined }
+  const askedSites = () => server.last.url.searchParams.getAll('site_id')
+  /** Until a connection is open; the delay before a retry is random. */
+  const opened = async () => {
+    for (let i = 0; i < 100 && server.open.length === 0; i++) await wait(100)
+    expect(server.open).toHaveLength(1)
+  }
+
+  it('goes on without a site that the server refuses, and tells only its tabs', async () => {
+    refuseSite(8)
     const other = tab()
     const denied = tab({ siteId: 8 })
-    await wait(5_000)
-    expect(server.open).toHaveLength(1)
+    await wait()
+    await opened()
+    expect(server.probes.sort()).toEqual(['7', '8'])
+    expect(askedSites()).toEqual(['7'])
     server.last.send('snapshot', snapshot(7, 1))
     server.last.send('heartbeat', {})
-    await wait(60_000)
+    await wait(20_000)
     expect(other.frames).toHaveLength(2)
+    expect(other.onRefused).not.toHaveBeenCalled()
     expect(denied.frames).toEqual([])
-    expect(denied.onDown).toHaveBeenCalled()
+    expect(denied.onRefused).toHaveBeenCalledTimes(1)
   })
 
-  it('makes one request for all tabs when the server refuses', async () => {
+  it('hands over when the leader loses access to its own site', async () => {
+    const lost = tab()
+    const allowed = tab({ siteId: 8 })
+    await wait(1_000)
+    expect(askedSites()).toEqual(['7', '8'])
+    refuseSite(7)
+    server.last.end()
+    await wait()
+    await opened()
+    expect(askedSites()).toEqual(['8'])
+    expect(lost.onRefused).toHaveBeenCalledTimes(1)
+    expect(allowed.onRefused).not.toHaveBeenCalled()
+    server.last.send('snapshot', snapshot(8, 3))
+    await wait()
+    expect(allowed.active()).toBe(3)
+  })
+
+  it('takes in a tab on another site after one was refused, and the refused site once it is allowed', async () => {
+    refuseSite(8)
+    tab()
+    const denied = tab({ siteId: 8 })
+    await wait()
+    await opened()
+    denied.leave()
+    tab({ siteId: 9 })
+    await wait(1_000)
+    expect(server.open).toHaveLength(1)
+    expect(askedSites()).toEqual(['7', '9'])
+    server.refuse = undefined
+    tab({ siteId: 8 })
+    await wait(1_000)
+    expect(askedSites()).toEqual(['7', '9', '8'])
+  })
+
+  it('takes in a tab that joined while the server took its time to answer', async () => {
+    vi.stubGlobal('fetch', async (...args: Parameters<FakeServer['fetch']>) => {
+      await new Promise((resolve) => setTimeout(resolve, 5_000))
+      return server.fetch(...args)
+    })
+    tab()
+    await wait(1_000)
+    const late = tab({ siteId: 8 })
+    await wait(10_000)
+    expect(server.connections).toHaveLength(2)
+    expect(server.open).toHaveLength(1)
+    expect(askedSites()).toEqual(['7', '8'])
+    server.last.send('snapshot', snapshot(8, 2))
+    await wait()
+    expect(late.active()).toBe(2)
+  })
+
+  it('stays within the sites of one stream without reconnecting forever', async () => {
+    for (let site = 100; site < 160; site++) tab({ siteId: site })
+    await wait(20_000)
+    expect(askedSites()).toHaveLength(50)
+    expect(server.connections.length).toBeLessThanOrEqual(2)
+  })
+
+  it('asks once for all tabs, and once for a later tab, when the server refuses', async () => {
     server.refuse = { status: 404 }
     const first = tab()
     const second = tab()
-    await wait(1_000)
-    const third = tab()
     await wait(600_000)
     expect(server.connections).toHaveLength(1)
-    for (const { onRefused } of [first, second, third]) expect(onRefused).toHaveBeenCalled()
+    const third = tab()
+    await wait(600_000)
+    expect(server.connections).toHaveLength(2)
+    for (const { onRefused } of [first, second, third]) expect(onRefused).toHaveBeenCalledTimes(1)
   })
 
   it('does not shorten a wait the server asked for when a tab joins', async () => {

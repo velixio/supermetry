@@ -37,23 +37,32 @@ export function createBridge(client: QueryClient, siteId: number) {
   // the clocks' difference plus the shortest delay. So receivedAt() is never before the real time
   // of a frame, and a frame that it places before a poll is certainly older than the answer.
   let offset = Infinity
+  // Whether the page lacks something that only a full answer brings.
+  let owed = false
   let detailsTimer: ReturnType<typeof setTimeout> | undefined
 
   // The server cuts its times to a millisecond.
   const receivedAt = (at: string) => Date.parse(at) + 1 + offset
   const pageKey = realtimePageKey(siteId)
+  const pageQuery = () => client.getQueryCache().find({ queryKey: pageKey, exact: true })
 
   function refreshDetails() {
     clearTimeout(detailsTimer)
-    const query = client.getQueryState(pageKey)
-    if (!query) return
-    const next = Math.max(query.dataUpdatedAt, query.errorUpdatedAt) + detailsEveryMs - Date.now()
+    const query = pageQuery()
+    // Still owed when the page is opened, or when the tab is shown again: the next frame asks for it.
+    if (!query?.isActive() || document.hidden) return
+    const { dataUpdatedAt, errorUpdatedAt, fetchStatus } = query.state
+    const next = Math.max(dataUpdatedAt, errorUpdatedAt) + detailsEveryMs - Date.now()
     detailsTimer = setTimeout(() => {
       // A request under way may have started before the change.
-      if (client.getQueryState(pageKey)?.fetchStatus === 'fetching') refreshDetails()
-      // A hidden tab fetches when it is shown again: the data is stale by then.
-      else if (!document.hidden) void client.refetchQueries({ queryKey: pageKey, exact: true, type: 'active' })
-    }, Math.max(next, query.fetchStatus === 'fetching' ? 1_000 : settleMs))
+      if (query.state.fetchStatus === 'fetching' || document.hidden) return refreshDetails()
+      owed = false
+      void client.refetchQueries({ queryKey: pageKey, exact: true, type: 'active' }).then(() => {
+        if (!state || query.state.status !== 'error') return
+        owed = true
+        refreshDetails()
+      })
+    }, Math.max(next, fetchStatus === 'fetching' ? 1_000 : settleMs))
   }
 
   return {
@@ -63,6 +72,9 @@ export function createBridge(client: QueryClient, siteId: number) {
       const previous = state
       const next = mergeFrame(previous, frame)
       if (!next) return false
+      const query = pageQuery()
+      // After every connection the page is fetched once: what happened before it was not reported.
+      if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
       const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
       // Only possible right after another tab took over: a late frame of the previous leader.
       if (behind > 0 && behind < clockChangeMs) return true
@@ -72,16 +84,15 @@ export function createBridge(client: QueryClient, siteId: number) {
         client.setQueryData(liveSummaryKey(siteId), covered('summary', state))
       }
       const page = client.getQueryData<Page>(pageKey)
-      let changed = frame.event === 'event'
       if (page && receivedAt(state.at) >= lastPoll('page', siteId)) {
         const known: Partial<Page> = previous ? covered('page', previous) : page
         const { visitors_per_minute: _minutes, ...counts } = covered('page', state)
-        changed ||= Object.entries(counts).some(([field, value]) => !same(value, known[field as keyof Page]))
+        owed ||= Object.entries(counts).some(([field, value]) => !same(value, known[field as keyof Page]))
         // Keep the age of the last full answer, or the fields the stream lacks would pass for fresh.
         const updatedAt = client.getQueryState(pageKey)?.dataUpdatedAt
         client.setQueryData<Page>(pageKey, { ...page, ...covered('page', state) }, { updatedAt })
       }
-      if (changed) refreshDetails()
+      if (owed) refreshDetails()
       return true
     },
     /** Puts what arrived while a poll was under way over its answer. */

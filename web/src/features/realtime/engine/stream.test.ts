@@ -42,7 +42,7 @@ describe('openStream', () => {
     stream.close()
     start()
     await wait(0)
-    expect(handlers.onFrame).toHaveBeenCalledWith({ event: 'snapshot', data: expect.objectContaining({ site_id: 7, top_pages: [{ page: '/é' }] }) })
+    expect(handlers.onFrame).toHaveBeenCalledWith({ event: 'snapshot', first: true, data: expect.objectContaining({ site_id: 7, top_pages: [{ page: '/é' }] }) })
   })
 
   it('ignores frames of an unknown version or kind', async () => {
@@ -85,7 +85,22 @@ describe('openStream', () => {
     expect(server.open).toHaveLength(1)
   })
 
-  it.each([400, 401, 403, 404])('does not ask again after status %i', async (status) => {
+  it('marks the first snapshot of each site on every connection', async () => {
+    const firsts = () => handlers.onFrame.mock.calls.map(([frame]) => frame.first ?? false)
+    start()
+    await wait(0)
+    for (const site of [7, 8, 7]) server.last.send('snapshot', snapshot(site, 1))
+    await wait(0)
+    expect(firsts()).toEqual([true, true, false])
+    server.last.end()
+    await wait(0)
+    await openWithin(10)
+    server.last.send('snapshot', snapshot(7, 1))
+    await wait(0)
+    expect(firsts()).toEqual([true, true, false, true])
+  })
+
+  it.each([400, 403, 404])('does not ask again after status %i of the server', async (status) => {
     server.refuse = { status }
     start()
     await wait(3_600_000)
@@ -93,11 +108,35 @@ describe('openStream', () => {
     expect(handlers.onRefused).toHaveBeenCalledExactlyOnceWith(true)
   })
 
-  it('does not ask again when something else answers for the server', async () => {
-    server.refuse = { status: 200, type: 'text/html' }
+  it.each([
+    ['a session the server cannot confirm', { status: 401 }],
+    ['400 of a proxy', { status: 400, type: 'text/plain', body: 'bad request' }],
+    ['403 of a proxy', { status: 403, type: 'text/html', body: '<html>' }],
+    ['404 of a proxy', { status: 404, type: 'text/plain', body: '404 page not found' }],
+    ['a problem document of another program', { status: 404, body: '{"type":"about:blank"}' }],
+    ['a page instead of the stream', { status: 200, type: 'text/html', body: '<html>' }],
+  ])('asks again, but rarely, after %s', async (_, refusal) => {
+    server.refuse = refusal
     start()
-    await wait(3_600_000)
+    await wait(29_900)
     expect(server.connections).toHaveLength(1)
+    expect(handlers.onRefused).toHaveBeenCalledExactlyOnceWith(false)
+    // Waits of 30, 60, 120, 240 and then 300 s, each up to half longer.
+    await wait(3_570_000)
+    expect(server.connections.length).toBeGreaterThanOrEqual(9)
+    expect(server.connections.length).toBeLessThanOrEqual(15)
+    server.refuse = undefined
+    await openWithin(451)
+  })
+
+  it('asks again within a minute after the 404 of a proxy, however often the connection was lost before', async () => {
+    server.refuse = 'offline'
+    start()
+    await wait(120_000)
+    server.refuse = { status: 404, type: 'text/plain', body: '404 page not found' }
+    for (let second = 0; second < 61 && handlers.onRefused.mock.calls.length === 0; second++) await wait(1_000)
+    server.refuse = undefined
+    await openWithin(61)
   })
 
   it.each([429, 503])('waits as long as Retry-After says after status %i', async (status) => {
