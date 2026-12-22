@@ -40,6 +40,12 @@ export const pagesReportHealth = {
     app_invalid: 'App report invalid',
     app_duplicate: 'App report duplicate',
     app_rate_limited: 'App report rate limited',
+    app_filtered: 'Inbound filter',
+    app_key_refused: 'Key refused',
+    app_origin_refused: 'Origin not allowed',
+    app_rate_limited_ip: 'App requests over the IP limit',
+    app_checkin_invalid: 'Check-in invalid',
+    app_checkin_no_schedule: 'Check-in without a schedule',
   } as Record<string, string>,
   // Shown after the reason label and a colon, e.g. "Too old: the event's timestamp was…".
   explanations: {
@@ -57,6 +63,12 @@ export const pagesReportHealth = {
     app_invalid: 'an app report failed validation (a wrong type, an over-long value or an unknown enum value).',
     app_duplicate: 'an app report repeated an event id already received.',
     app_rate_limited: "an app exceeded its key's event allowance, or the intake queue was full.",
+    app_filtered: 'an inbound filter of the project dropped the event (browser extension, crawler or localhost).',
+    app_key_refused: 'a request had no key, or its key is wrong, expired or revoked. Requests are counted, not events.',
+    app_origin_refused: "a request came from a page that is not in the key's allowed origins. Requests are counted, not events.",
+    app_rate_limited_ip: 'one IP address sent too many requests to this server. Requests are counted, not events.',
+    app_checkin_invalid: 'a cron check-in had an invalid name, status or schedule, or the project has too many monitors.',
+    app_checkin_no_schedule: 'a check-in named a monitor that does not exist yet and sent no schedule to create it.',
   } as Record<string, string>,
   explanationFallback: 'traffic was not accepted for this reason.',
   droppedCard: {

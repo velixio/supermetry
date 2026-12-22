@@ -43,6 +43,12 @@ const (
 	AppInvalid
 	AppDuplicate
 	AppRateLimited
+	AppFiltered          // an inbound filter of the project
+	AppKeyRefused        // requests without a valid key for the project
+	AppOriginRefused     // requests from an origin the key does not allow
+	AppRateLimitedIP     // requests over the per-address limit
+	AppCheckInInvalid    // cron check-ins that cannot be used
+	AppCheckInNoSchedule // check-ins for an unknown monitor, sent without a schedule
 	reasonCount
 )
 
@@ -51,6 +57,8 @@ var reasonNames = [...]string{
 	"rate_limited_ip", "rate_limited_site", "rate_limited_global",
 	"privacy_signal", "dimension_overflow", "host_not_allowed", "clock_skew",
 	"too_old", "app_invalid", "app_duplicate", "app_rate_limited",
+	"app_filtered", "app_key_refused", "app_origin_refused", "app_rate_limited_ip",
+	"app_checkin_invalid", "app_checkin_no_schedule",
 }
 
 func (r Reason) String() string {

@@ -8671,7 +8671,7 @@ export interface components {
         };
         DropReasonHealth: {
             /** @enum {string} */
-            reason: "bot_user_agent" | "bot_headless" | "bot_spam_referrer" | "rate_limited_ip" | "rate_limited_site" | "rate_limited_global" | "privacy_signal" | "dimension_overflow" | "host_not_allowed" | "clock_skew" | "too_old" | "app_invalid" | "app_duplicate" | "app_rate_limited";
+            reason: "bot_user_agent" | "bot_headless" | "bot_spam_referrer" | "rate_limited_ip" | "rate_limited_site" | "rate_limited_global" | "privacy_signal" | "dimension_overflow" | "host_not_allowed" | "clock_skew" | "too_old" | "app_invalid" | "app_duplicate" | "app_rate_limited" | "app_filtered" | "app_key_refused" | "app_origin_refused" | "app_rate_limited_ip" | "app_checkin_invalid" | "app_checkin_no_schedule";
             /** Format: int64 */
             today: number;
             /** Format: int64 */

@@ -301,3 +301,48 @@ values(7,1,'appsite00001','App','UTC',30,'app')`); err != nil {
 			got[dropstats.AppInvalid], got[dropstats.TooOld], got[dropstats.AppDuplicate], got[dropstats.AppRateLimited])
 	}
 }
+
+func TestHandlerCountsRefusedKeysAndTheIPLimit(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+values(7,1,'appsite00001','App','UTC',30,'app'),(8,1,'websit000001','Web','UTC',30,'web')`); err != nil {
+		t.Fatal(err)
+	}
+	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
+	e := newHandlerEnv(t, Config{DropStats: recorder}, nil)
+	wrong, _, _, err := appkeys.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"", "malformed", wrong} { // counted: 3
+		if rr := e.post(batch(e.site.PublicID, oneEvent("a")), key, "198.51.100.1"); rr.Code != http.StatusUnauthorized {
+			t.Fatalf("key %q = %d", key, rr.Code)
+		}
+	}
+	for _, site := range []string{"nosuchsite01", "websit000001"} { // not app projects: not counted
+		if rr := e.post(batch(site, oneEvent("a")), e.key, "198.51.100.1"); rr.Code != http.StatusUnauthorized {
+			t.Fatalf("site %q = %d", site, rr.Code)
+		}
+	}
+	for i := range ipRequestsPerMin + 2 {
+		e.post(batch(e.site.PublicID, oneEvent(fmt.Sprint("e", i))), e.key, "198.51.100.1")
+	}
+	if got := recorder.TrackedSites(); got != 1 {
+		t.Errorf("counters for %d projects, want 1", got)
+	}
+	if err := recorder.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := recorder.Read(ctx, []dropstats.SiteDay{{SiteID: 7, Today: testNow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0].Today; got[dropstats.AppKeyRefused] != 3 || got[dropstats.AppRateLimitedIP] != 2 {
+		t.Errorf("key refused %d, ip limit %d; want 3 and 2", got[dropstats.AppKeyRefused], got[dropstats.AppRateLimitedIP])
+	}
+}
