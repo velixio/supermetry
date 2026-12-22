@@ -20,6 +20,12 @@ describe('checklist completion', () => {
     expect(checklistItems({ ...none, pendingInvitationCount: 1 }).find((item) => item.id === 'invite')?.done).toBe(true)
   })
 
+  it('has no goal step where goals are not available', () => {
+    const items = checklistItems({ eventReceived: true, goalCount: null, memberCount: 3, pendingInvitationCount: 0, keys: [{ scopes: ['stats:read'] }] })
+    expect(items.map((item) => item.id)).toEqual(['snippet', 'firstEvent', 'invite', 'mcp'])
+    expect(checklistProgress(items)).toEqual({ done: 4, total: 4, complete: true })
+  })
+
   it('completes when all five are done', () => {
     const items = checklistItems({ eventReceived: true, goalCount: 2, memberCount: 3, pendingInvitationCount: 0, keys: [{ scopes: ['stats:read'] }] })
     expect(checklistProgress(items)).toEqual({ done: 5, total: 5, complete: true })

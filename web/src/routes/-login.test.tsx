@@ -201,6 +201,19 @@ describe('login form', () => {
     expect(login).toHaveBeenLastCalledWith({ email: 'o@example.test', password: 'pw-123456789', totp_code: sent })
   })
 
+  it('drops the error after a change to a recovery code', async () => {
+    const login = vi.fn().mockResolvedValueOnce({ ok: false, type: 'totp-required' }).mockResolvedValue({ ok: false, type: 'invalid-credentials' })
+    renderWithRouter(<LoginForm login={login} next="/" onSuccess={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText(/email/i), { target: { value: 'o@example.test' } })
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    fireEvent.change(await screen.findByLabelText('Authentication code'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify/i }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('rejects backslash-based external return URLs', async () => {
     const onSuccess = vi.fn()
     renderWithRouter(

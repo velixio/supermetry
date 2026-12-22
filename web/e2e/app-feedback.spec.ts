@@ -67,6 +67,7 @@ test('app project: feedback with and without an issue, filter, paging and access
   await page.getByRole('option', { name: 'All feedback' }).click()
   await expect(page).toHaveURL(/\/feedback$/)
   await expect(rows).toHaveCount(20)
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('All feedback: the newest 20 reports')
   await older.focus()
   await page.keyboard.press('Enter')
   await expect(rows).toHaveCount(26)

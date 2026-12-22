@@ -12,7 +12,8 @@ export type ChecklistKey = {
 export type ChecklistFacts = {
   /** The site has received at least one accepted event. */
   eventReceived: boolean
-  goalCount: number
+  /** null when goals are not available: then there is no goal step. */
+  goalCount: number | null
   memberCount: number
   pendingInvitationCount: number
   keys: ChecklistKey[]
@@ -33,7 +34,7 @@ export function checklistItems(facts: ChecklistFacts): ChecklistItem[] {
   return [
     { id: 'snippet', done: facts.eventReceived },
     { id: 'firstEvent', done: facts.eventReceived },
-    { id: 'goal', done: facts.goalCount > 0 },
+    ...(facts.goalCount === null ? [] : [{ id: 'goal' as const, done: facts.goalCount > 0 }]),
     { id: 'invite', done: facts.memberCount > 1 || facts.pendingInvitationCount > 0 },
     { id: 'mcp', done: mcpConnected(facts.keys) },
   ]

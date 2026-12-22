@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
@@ -21,9 +21,19 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
   const feedback = useProjectFeedback(siteId, filter)
   const rows = feedback.data?.pages.flatMap((page) => page.feedback) ?? []
   // A filter that finds nothing may hide that the project has no feedback at all: then the page says how to send some.
-  const filteredEmpty = filter !== 'all' && feedback.isSuccess && rows.length === 0
+  // By the data, not by isSuccess: a failed refresh in the background keeps the last answer.
+  const empty = feedback.data !== undefined && rows.length === 0
+  const filteredEmpty = filter !== 'all' && empty
   const all = useProjectFeedback(siteId, 'all', filteredEmpty)
-  const none = filter === 'all' ? feedback.isSuccess && rows.length === 0 : filteredEmpty && all.data?.pages[0]?.feedback.length === 0
+  const none = filter === 'all' ? empty : filteredEmpty && all.data?.pages[0]?.feedback.length === 0
+  const loading = feedback.isPending || (filteredEmpty && all.isPending)
+  // Screen readers hear the result of a filter change, but not of the first load: then they read the page anyway.
+  const [last, setLast] = useState({ filter, changed: false })
+  if (last.filter !== filter) setLast({ filter, changed: true })
+  const first = feedback.data?.pages[0]
+  let result = ''
+  if (last.changed && none) result = t.empty.title
+  else if (last.changed && first) result = (first.more ? t.result.newest : t.result.count)(t.filter[filter], first.feedback.length)
   const list = useRef<HTMLUListElement>(null)
   // Takes the focus from buttons that disappear when they are used.
   const filterButton = useRef<HTMLButtonElement>(null)
@@ -53,12 +63,13 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
           </Select>
         )}
       />
-      {feedback.isPending || (filteredEmpty && all.isPending) ? <p role="status" className="text-sm text-muted-foreground">{appsMoreIssues.feedback.loading}</p> : null}
+      {/* Always in the page, so that a change of its text is announced. */}
+      <p role="status" className={loading ? 'text-sm text-muted-foreground' : 'sr-only'}>{loading ? appsMoreIssues.feedback.loading : result}</p>
       {feedback.isError && !feedback.data ? <ErrorState level="page" detail={t.loadFailed} onRetry={() => { filterButton.current?.focus(); void feedback.refetch() }} /> : null}
       {none ? <FeedbackSetup org={org} site={site} /> : null}
-      {filteredEmpty && !none && !all.isPending ? (
+      {filteredEmpty && !none && !loading ? (
         <div className="flex flex-col items-start gap-3 rounded-lg bg-card p-4">
-          <p role="status" className="text-sm text-muted-foreground">{t.filteredEmpty[filter]}</p>
+          <p className="text-sm text-muted-foreground">{t.filteredEmpty[filter]}</p>
           <Button type="button" size="sm" variant="outline" onClick={() => { filterButton.current?.focus(); onFilter('all') }}>{t.filteredEmpty.showAll}</Button>
         </div>
       ) : null}

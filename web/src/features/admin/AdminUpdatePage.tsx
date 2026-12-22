@@ -134,7 +134,7 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
               <FieldLabel htmlFor="update-password">{en.admin.currentPassword}</FieldLabel>
               <Input id="update-password" type="password" autoComplete="current-password" value={password} aria-invalid={apply.isError ? true : undefined} onChange={(event) => setPassword(event.currentTarget.value)} required />
             </Field>
-            {totpEnabled ? <SecondFactorField /> : null}
+            {totpEnabled ? <SecondFactorField onSwitch={() => { if (apply.isError) apply.reset() }} /> : null}
             {apply.error ? <FieldError>{apply.error.message}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>

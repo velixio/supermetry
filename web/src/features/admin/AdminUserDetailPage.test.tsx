@@ -30,3 +30,15 @@ it.each([['an app', 'Authentication code', '123 456', '123456'], ['a recovery', 
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
   await waitFor(() => expect(privateRequest).toHaveBeenCalledExactlyOnceWith('POST', '/api/private/admin/users/3/password-reset', { body: { password: 'admin-password', totp_code: sent } }))
 })
+
+it('drops the error after a change to a recovery code', async () => {
+  privateRequest.mockReset().mockRejectedValue(new Error('code is invalid'))
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} adminTotpEnabled /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Send password reset' }))
+  fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'pw' } })
+  fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '123456' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('code is invalid')
+  fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+})

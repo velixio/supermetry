@@ -157,6 +157,22 @@ func TestSecondFactorLimiterReservesConcurrentAttemptBudget(t *testing.T) {
 	}
 }
 
+func TestSecondFactorLockIsNeverLongerThanItsLength(t *testing.T) {
+	limiter := newSecondFactorLimiter(1, 5*time.Minute, 15*time.Minute)
+	now := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	attempt, allowed := limiter.begin(42, now)
+	if !allowed || !limiter.failed(attempt, now) {
+		t.Fatal("the failure did not lock the account")
+	}
+	// A request that read the clock before the failure of another one.
+	if got := limiter.lockedFor(42, now.Add(-300*time.Millisecond)); got != 15*time.Minute {
+		t.Fatalf("lockedFor with an older clock reading = %v, want 15m", got)
+	}
+	if got := limiter.lockedFor(42, now.Add(time.Minute)); got != 14*time.Minute {
+		t.Fatalf("lockedFor after a minute = %v, want 14m", got)
+	}
+}
+
 func TestLoginLimiterRefundNeverExceedsTheCapacity(t *testing.T) {
 	limiter := newLoginLimiter()
 	now := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)

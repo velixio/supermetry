@@ -8,7 +8,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import { appsCore } from '@/messages/appsCore'
 
 import { dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
-import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, tracingSnippets } from './sdkSnippets'
+import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, sentryLogsSnippet, tracingSnippets } from './sdkSnippets'
 import { TestReportCheck } from './TestReportCheck'
 import { UploadTokenSection } from './UploadTokenSection'
 
@@ -122,19 +122,28 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
         <h2 id="app-traces-title" className="text-lg font-semibold">{t.traces.title}</h2>
         <OtlpSetup endpoint={otlpEndpoint(host, siteId)} apiKey={primary?.public_key} />
         <p className="text-sm text-muted-foreground">
-          {t.traces.logsHelp.beforeLogsPath} <code>/v1/logs</code> {t.traces.logsHelp.betweenPaths} <code>/v1/metrics</code> {t.traces.logsHelp.beforeEnableLogs} <code>enableLogs: true</code> {t.traces.logsHelp.beforeInit} <code>Sentry.init</code> {t.traces.logsHelp.afterInit}
+          {t.traces.logsHelp.beforeLogsPath} <code>/v1/logs</code> {t.traces.logsHelp.betweenPaths} <code>/v1/metrics</code> {t.traces.logsHelp.afterPaths}
         </p>
+        <p className="text-sm text-muted-foreground">{t.traces.sentryLogs.intro}</p>
+        <pre role="group" aria-label={t.traces.sentryLogs.codeLabel} dir="ltr" tabIndex={0} className="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{sentryLogsSnippet}</code></pre>
+        <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+          <p>{t.traces.sentryLogs.older}</p>
+          <ul className="list-disc ps-5">
+            <li>{t.traces.sentryLogs.javascript} <code dir="ltr">enableLogs: true</code></li>
+            <li>{t.traces.sentryLogs.python} <code dir="ltr">enable_logs=True</code></li>
+          </ul>
+        </div>
         <Tabs defaultValue="env" className="min-w-0">
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="env">OpenTelemetry</TabsTrigger>
             {tracing.map((item) => <TabsTrigger key={item.value} value={`sentry-${item.value}`}>{item.label}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="env" className="min-w-0">
-            <pre className="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{otelEnvSnippet(otlpEndpoint(host, siteId), primary?.public_key ?? '<key>')}</code></pre>
+            <pre role="group" aria-label={t.sdk.setupLabel('OpenTelemetry')} dir="ltr" tabIndex={0} className="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{otelEnvSnippet(otlpEndpoint(host, siteId), primary?.public_key ?? '<key>')}</code></pre>
           </TabsContent>
           {tracing.map((item) => (
             <TabsContent key={item.value} value={`sentry-${item.value}`} className="min-w-0">
-              <pre className="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{item.code}</code></pre>
+              <pre role="group" aria-label={t.sdk.setupLabel(item.label)} dir="ltr" tabIndex={0} className="overflow-auto rounded-md bg-muted p-3 text-xs"><code>{item.code}</code></pre>
             </TabsContent>
           ))}
         </Tabs>

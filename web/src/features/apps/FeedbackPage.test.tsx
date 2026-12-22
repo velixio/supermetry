@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -115,6 +116,36 @@ describe('FeedbackPage', () => {
     show('unlinked')
     expect(await screen.findByRole('heading', { name: 'No feedback yet' })).toBeInTheDocument()
     expect(screen.queryByText('All feedback is linked to an issue.')).not.toBeInTheDocument()
+  })
+
+  it('announces the result of a filter change, but not of the first load', async () => {
+    const answers: Record<string, AppFeedback[]> = { all: fullPage(true), true: [report({ issue_id: 3 })], false: [] }
+    privateRequest.mockImplementation(async (_: string, path: string) => ({ feedback: answers[new URL(path, 'http://x').searchParams.get('linked') ?? 'all'] }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const page = (filter: FeedbackFilter) => <QueryClientProvider client={client}><FeedbackPage org="acme" site="desk" siteId={7} timezone="UTC" filter={filter} onFilter={onFilter} /></QueryClientProvider>
+    const { rerender } = render(page('all'))
+    const status = screen.getByRole('status')
+    expect(await screen.findByText('Report 100')).toBeInTheDocument()
+    expect(status).toBeEmptyDOMElement()
+    rerender(page('linked'))
+    await waitFor(() => expect(status).toHaveTextContent('With an issue: 1 report'))
+    rerender(page('unlinked'))
+    await waitFor(() => expect(status).toHaveTextContent('Without an issue: 0 reports'))
+    rerender(page('all'))
+    await waitFor(() => expect(status).toHaveTextContent('All feedback: the newest 20 reports'))
+    // The same element all the time: a new one with text in it may stay silent.
+    expect(screen.getByRole('status')).toBe(status)
+  })
+
+  it.each(['all', 'unlinked'] as const)('keeps the setup help when a refresh in the background fails, filter: %s', async (filter) => {
+    privateRequest.mockResolvedValue({ feedback: [] })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><FeedbackPage org="acme" site="desk" siteId={7} timezone="UTC" filter={filter} onFilter={onFilter} /></QueryClientProvider>)
+    expect(await screen.findByRole('heading', { name: 'No feedback yet' })).toBeInTheDocument()
+    privateRequest.mockRejectedValue(new Error('boom'))
+    await act(() => client.refetchQueries())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the feedback.')
+    expect(screen.getByRole('heading', { name: 'No feedback yet' })).toBeInTheDocument()
   })
 
   it('shows an error with a retry', async () => {

@@ -101,11 +101,18 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer ${key}`
 }
 
+/** Sending logs with a Sentry SDK. No switch: JavaScript 11 removed `enableLogs`, and only versions before 10.71.0 need it (Python: before 2.68.0). */
+export const sentryLogsSnippet = `// JavaScript
+Sentry.logger.info("Order created", { plan: "pro" });
+
+# Python
+sentry_sdk.logger.info("Order created", attributes={"plan": "pro"})`
+
 /** Turning on transactions in Sentry SDKs that already have the DSN; 1.0 sends every transaction, so lower it for busy apps. */
 export function tracingSnippets(): { value: string; label: string; code: string }[] {
   const { labels } = dataApps.sdk
   return [
-    { value: 'browser', label: labels.browserAndNode, code: 'Sentry.init({\n  // dsn and release as above\n  tracesSampleRate: 1.0,\n});' },
+    { value: 'browser', label: labels.browserAndNode, code: 'Sentry.init({\n  // dsn and release as above\n  integrations: [Sentry.browserTracingIntegration()], // browsers only\n  tracesSampleRate: 1.0,\n});' },
     { value: 'python', label: 'Python', code: 'sentry_sdk.init(\n    # dsn and release as above\n    traces_sample_rate=1.0,\n)' },
     { value: 'go', label: 'Go', code: 'sentry.Init(sentry.ClientOptions{\n    // Dsn and Release as above\n    EnableTracing:    true,\n    TracesSampleRate: 1.0,\n})' },
     { value: 'android', label: 'Android', code: 'options.tracesSampleRate = 1.0' },

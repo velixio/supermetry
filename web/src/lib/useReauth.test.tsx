@@ -52,7 +52,7 @@ describe('useReauth', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
-  it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('asks for the second factor when the server requires it: %s', async (label, typed, sent) => {
+  it.each([['Authentication code', '123 456', '123456'], ['Recovery code', ' ABCD EFGH\t2345 ', 'ABCDEFGH2345']])('asks for the second factor when the server requires it: %s', async (label, typed, sent) => {
     const run = vi.fn().mockRejectedValueOnce(needsReauth()).mockResolvedValueOnce('ok')
     const submit = vi.fn().mockRejectedValueOnce(new ApiProblem(401, { code: 'totp_required' })).mockResolvedValueOnce(undefined)
     render(<Harness run={run} submit={submit} />)
@@ -66,6 +66,20 @@ describe('useReauth', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(document.title).toBe('ok'))
     expect(submit).toHaveBeenLastCalledWith({ password: 'pw', totp_code: sent })
+  })
+
+  it('drops the error of the last code after a change to a recovery code', async () => {
+    const submit = vi.fn().mockRejectedValueOnce(new ApiProblem(401, { code: 'totp_required' })).mockRejectedValue(new ApiProblem(401, {}))
+    render(<Harness run={vi.fn().mockRejectedValue(needsReauth())} submit={submit} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    fireEvent.change(await screen.findByLabelText('Authentication code'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Password')).toHaveValue('pw')
   })
 
   it('says how long the second factor is locked', async () => {
