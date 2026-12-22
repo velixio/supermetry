@@ -466,8 +466,9 @@ not come from your app, so a high number does not always mean that it has a prob
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
 exist are not counted. Requests refused for their size, their format or an old protocol
-version, or because the server was busy (503), are not counted either; for those, see
-[When something is missing](migrate-from-sentry.md#when-something-is-missing).
+version are not counted either; for those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing). Requests
+that a busy server answers with status 503 are not counted either.
 
 ## Working on an issue
 
