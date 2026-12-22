@@ -326,7 +326,7 @@ func (s *Store) pullBackSlots(ctx context.Context) error {
 	}
 	type fix struct {
 		id        int64
-		old, next time.Time
+		active, next time.Time
 	}
 	var fixes []fix
 	for rows.Next() {
@@ -341,17 +341,25 @@ func (s *Store) pullBackSlots(ctx context.Context) error {
 			continue
 		}
 		if next := sched.AfterCheckIn(active, m.margin()); next.Before(*m.NextExpectedAt) {
-			fixes = append(fixes, fix{m.ID, *m.NextExpectedAt, next})
+			fixes = append(fixes, fix{m.ID, active, next})
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, f := range fixes {
-		// Only if no check-in moved the slot since the list.
-		if _, err := s.pool.Exec(ctx, `update app_monitors set next_expected_at=$3 where id=$1 and next_expected_at=$2`, f.id, f.old, f.next); err != nil {
-			return fmt.Errorf("correct next slot: %w", err)
+		if err := s.pullBackSlot(ctx, f.id, f.active, f.next); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// pullBackSlot does nothing after a check-in or a change later than active.
+func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Time) error {
+	if _, err := s.pool.Exec(ctx, `update app_monitors set next_expected_at=$3
+  where id=$1 and next_expected_at > $3 and greatest(last_checkin_at, updated_at) = $2`, id, active, next); err != nil {
+		return fmt.Errorf("correct next slot: %w", err)
 	}
 	return nil
 }

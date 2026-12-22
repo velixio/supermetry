@@ -41,7 +41,11 @@ func TestAfterCheckIn(t *testing.T) {
 		{"clock ahead within the margin", ScheduleCrontab, "0 3 * * *", berlin, 5, "2026-12-22T01:56:00Z", "2026-12-23T02:00:00Z"},
 		{"before the margin", ScheduleCrontab, "0 3 * * *", berlin, 5, "2026-12-22T01:54:00Z", "2026-12-22T02:00:00Z"},
 		{"late past the margin", ScheduleCrontab, "0 3 * * *", berlin, 5, "2026-12-22T02:40:00Z", "2026-12-23T02:00:00Z"},
-		{"long margin, frequent job", ScheduleCrontab, "*/10 * * * *", "UTC", 60, "2026-12-22T02:08:00Z", "2026-12-22T02:10:00Z"},
+		{"long margin, frequent job", ScheduleCrontab, "*/10 * * * *", "UTC", 60, "2026-12-22T02:07:00Z", "2026-12-22T02:10:00Z"},
+		{"frequent job, clock ahead by most of the margin", ScheduleCrontab, "*/5 * * * *", "UTC", 1, "2026-12-22T02:04:05Z", "2026-12-22T02:10:00Z"},
+		{"last run of a group, long margin", ScheduleCrontab, "0 9,10 * * *", "UTC", 60, "2026-12-22T09:00:01Z", "2026-12-22T10:00:00Z"},
+		{"last run of a group, clock ahead", ScheduleCrontab, "0 9,10 * * *", "UTC", 60, "2026-12-22T09:58:00Z", "2026-12-23T09:00:00Z"},
+		{"first run of a group", ScheduleCrontab, "0 9,10 * * *", "UTC", 60, "2026-12-22T08:30:00Z", "2026-12-22T09:00:00Z"},
 		{"every minute", ScheduleCrontab, "* * * * *", "UTC", 1, "2026-12-22T02:00:30Z", "2026-12-22T02:01:00Z"},
 		{"every minute, clock ahead", ScheduleCrontab, "* * * * *", "UTC", 1, "2026-12-22T02:00:55Z", "2026-12-22T02:02:00Z"},
 		// Berlin goes to summer time on 2026-03-29 and back on 2026-10-25.
@@ -134,6 +138,34 @@ func TestFirstSweepCorrectsSlotsTooFarAhead(t *testing.T) {
 	if m, _ := f.sweep(t, "2026-12-23T02:06:00Z"); m != 1 {
 		t.Fatalf("missed = %d, want 1", m)
 	}
+}
+
+// The correction only moves a slot back, runs once, and gives way to a check-in
+// that arrives while it runs.
+func TestSlotCorrectionIsCareful(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	store := func(at string) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update app_monitors set next_expected_at=$1`, ts(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.mustCheckin(t, "2026-12-22T03:00:01Z", id1, StatusOK, crontabCfg("0 3 * * *", "UTC", 5))
+	store("2026-12-22T20:00:00Z") // earlier than the schedule says
+	f.sweep(t, "2026-12-22T12:00:00Z")
+	f.wantNext(t, "2026-12-22T20:00:00Z")
+	store("2026-12-25T03:00:00Z")
+	f.sweep(t, "2026-12-22T12:01:00Z") // not the first sweep
+	f.wantNext(t, "2026-12-25T03:00:00Z")
+
+	ms, _ := f.store.ListMonitors(ctx, 7)
+	f.mustCheckin(t, "2026-12-23T03:00:01Z", id2, StatusOK, nil)
+	f.wantNext(t, "2026-12-24T03:00:00Z")
+	if err := f.store.pullBackSlot(ctx, ms[0].ID, ts("2026-12-22T03:00:01Z"), ts("2026-12-23T03:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	f.wantNext(t, "2026-12-24T03:00:00Z")
 }
 
 // Re-enabling starts from that moment: the runs while the monitor was off are
