@@ -1,9 +1,17 @@
 package installer
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
 	"strings"
 )
+
+// bundledPostgresMajor is the PostgreSQL version of the Compose template.
+const bundledPostgresMajor = 18
 
 type requirement struct {
 	command string
@@ -55,4 +63,65 @@ func checkRequirements(opts Options, sys System) error {
 		return nil
 	}
 	return errors.New("This machine is missing something Supermetry needs. Nothing was changed.\n" + strings.Join(missing, "\n") + "\nThen run the installer again")
+}
+
+func printRequirements(ctx context.Context, out io.Writer, opts Options, sys System) {
+	for _, r := range requirements(opts, sys) {
+		if _, err := sys.LookPath(r.command); err != nil {
+			fmt.Fprintf(out, "Requirement: %s: MISSING. %s\n", r.command, r.need)
+			continue
+		}
+		detail := "found"
+		if strings.HasPrefix(r.command, "pg_") {
+			detail += ", must be the PostgreSQL server's major version or newer"
+			if sys.ClientMajor != nil {
+				if major, err := sys.ClientMajor(ctx, r.command); err == nil {
+					detail = fmt.Sprintf("found version %d, must be the PostgreSQL server's major version or newer", major)
+				}
+			}
+		}
+		fmt.Fprintf(out, "Requirement: %s: %s\n", r.command, detail)
+	}
+}
+
+// warnOldClients explains why backups would fail when the PostgreSQL client
+// tools are older than the server.
+func warnOldClients(ctx context.Context, out io.Writer, opts Options, server int, sys System) {
+	if sys.ClientMajor == nil {
+		return
+	}
+	var old []string
+	for _, r := range requirements(opts, sys) {
+		if !strings.HasPrefix(r.command, "pg_") {
+			continue
+		}
+		if major, err := sys.ClientMajor(ctx, r.command); err != nil {
+			fmt.Fprintf(out, "Warning: could not read the version of %s: %v\n", r.command, err)
+		} else if major < server {
+			old = append(old, fmt.Sprintf("%s %d", r.command, major))
+		}
+	}
+	if len(old) == 0 {
+		return
+	}
+	fmt.Fprintf(out, `Warning: older than the PostgreSQL %[2]d server: %[1]s. Backups, and updates from the dashboard, would fail.
+Install postgresql-client-%[2]d from the PostgreSQL apt repository (https://www.postgresql.org/download/linux/). On Debian or Ubuntu:
+  sudo apt install -y postgresql-common ca-certificates
+  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+  sudo apt install -y postgresql-client-%[2]d
+`, strings.Join(old, ", "), server)
+}
+
+var clientVersion = regexp.MustCompile(`\(PostgreSQL\) (\d+)`)
+
+func clientMajor(ctx context.Context, tool string) (int, error) {
+	output, err := commandRunner{}.Run(ctx, tool, "--version")
+	if err != nil {
+		return 0, err
+	}
+	match := clientVersion.FindSubmatch(output)
+	if match == nil {
+		return 0, errors.New("unexpected --version output")
+	}
+	return strconv.Atoi(string(match[1]))
 }

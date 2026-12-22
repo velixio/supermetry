@@ -42,7 +42,9 @@ type System struct {
 	WriteFile func(path string, data []byte, mode os.FileMode) error
 	// ReplaceFile replaces an existing file, keeping its owner and mode, and
 	// saves the previous content at path.bak.
-	ReplaceFile   func(path string, previous, data []byte) error
+	ReplaceFile func(path string, previous, data []byte) error
+	// ClientMajor returns the major version of a PostgreSQL client command.
+	ClientMajor   func(ctx context.Context, tool string) (int, error)
 	GOOS          string
 	IsRoot        bool
 	LookPath      func(file string) (string, error)
@@ -78,6 +80,7 @@ func DefaultSystem() System {
 	sys.AdminExists = CheckAdminExists
 	sys.CheckPort = checkPortAvailable
 	sys.SetupRequired = CheckSetupRequired
+	sys.ClientMajor = clientMajor
 	sys.PrepareSource = prepareDockerBuildSource
 	if runtime.GOOS == "linux" {
 		current, err := user.Current()
@@ -193,7 +196,7 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		opts.Version = "latest"
 	}
 	if opts.DryRun {
-		return printDryRun(opts, p, sys)
+		return printDryRun(ctx, opts, p, sys)
 	}
 	if sys.GOOS == "linux" && opts.Proxy != "none" {
 		if _, err := sys.LookPath(opts.Proxy); err != nil {
@@ -205,6 +208,9 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	portMarker := settingsPath(opts, sys.GOOS)
 	if opts.Mode == "docker" {
 		portMarker = filepath.Join(opts.Dir, "docker-compose.yml")
+		if managedDocker(opts, sys.GOOS) {
+			warnOldClients(ctx, p.out, opts, bundledPostgresMajor, sys)
+		}
 	} else {
 		if opts.DB.URL == "" && opts.DB.Host == "" {
 			current := opts.DB
@@ -245,6 +251,7 @@ func checkDatabase(ctx context.Context, opts Options, p *Prompter, sys System) (
 			if version < 180000 {
 				fmt.Fprintln(p.out, "Warning: PostgreSQL 18 is the tested baseline and is recommended because it is the bundled version and the only version exercised by CI; older supported versions are not regularly tested.")
 			}
+			warnOldClients(ctx, p.out, opts, version/10000, sys)
 			if sys.AdminExists == nil {
 				return opts.DB, false, nil
 			}

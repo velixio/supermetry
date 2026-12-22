@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,8 +9,9 @@ import (
 	"strings"
 )
 
-func printDryRun(opts Options, p *Prompter, sys System) error {
+func printDryRun(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	fmt.Fprintln(p.out, "DRY RUN: no files, commands, users, services, proxies, sockets, or database connections will be changed.")
+	printRequirements(ctx, p.out, opts, sys)
 	if opts.Mode == "docker" {
 		return printDockerDryRun(opts, p, sys)
 	}
