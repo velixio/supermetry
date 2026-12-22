@@ -16,9 +16,10 @@ import (
 const (
 	// DedupTTL is how long an event id counts as already received.
 	DedupTTL = 15 * time.Minute
+	// DefaultKeyBudget is the events per minute per ingest key when Config sets none.
+	DefaultKeyBudget = 600
 
 	defaultQueueSize      = 4096
-	defaultKeyBudget      = 600 // events per minute per ingest key
 	defaultDedupEntries   = 200_000
 	tagValueCap           = 1000 // distinct values per tag key per app per UTC day
 	tagKeyCap             = 100  // distinct tag keys per app per UTC day
@@ -52,6 +53,14 @@ func WireReason(reason dropstats.Reason) string {
 }
 
 // Config tunes an Intake. Zero values use the defaults.
+//
+// KeyBudgetPerMinute bounds what one ingest key, or one linked website, can send:
+// events, product events and session updates. It keeps a single noisy or copied
+// key from filling the shared queue, and is the only event limit on the paths the
+// per-project Sentry limit does not cover (app-events, OTLP, session updates and
+// website links). The server raises it with the per-project limit, so one key can
+// use a raised limit, but never lowers it: session updates share this budget, and
+// losing them would distort crash-free numbers.
 type Config struct {
 	QueueSize          int
 	KeyBudgetPerMinute int
@@ -97,7 +106,7 @@ func NewIntake(cfg Config) *Intake {
 		cfg.QueueSize = defaultQueueSize
 	}
 	if cfg.KeyBudgetPerMinute <= 0 {
-		cfg.KeyBudgetPerMinute = defaultKeyBudget
+		cfg.KeyBudgetPerMinute = DefaultKeyBudget
 	}
 	if cfg.DedupEntries <= 0 {
 		cfg.DedupEntries = defaultDedupEntries
@@ -120,6 +129,19 @@ func (in *Intake) Drop(site sites.Site, now time.Time, reason dropstats.Reason) 
 		return
 	}
 	in.dropStats.Record(site.ID, salts.LocalDay(now, site.TZ), reason, "")
+}
+
+// DropRequest records a refused request that did not prove it belongs to a
+// project, such as one with a wrong key. Only a loaded app project is counted:
+// the lookup is the registry's in-memory snapshot, so an invented project id
+// costs no database read and leaves no counter behind.
+func (in *Intake) DropRequest(registry sites.Registry, siteID int32, now time.Time, reason dropstats.Reason) {
+	if in == nil || in.dropStats == nil {
+		return
+	}
+	if site, ok := registry.Site(siteID); ok && site.Kind == sites.KindApp && site.App != nil {
+		in.Drop(site, now, reason)
+	}
 }
 
 // Admit reports, without consuming budget, whether the ingest key still has

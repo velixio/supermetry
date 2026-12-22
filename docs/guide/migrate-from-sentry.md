@@ -312,13 +312,15 @@ see [App Monitoring intake](configuration.md#app-monitoring-intake).
 |---|---|---|---|
 | Requests from one IP address | 600 a minute, at most 120 at once | 429 `rate limited` | `SUPERMETRY_SENTRY_IP_PER_MIN` |
 | Errors and feedback for one project | 600 a minute | 429 `spike protection` | `SUPERMETRY_APP_SPIKE_PER_MIN` |
-| Errors and session updates for one DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | none |
+| Errors and session updates for one DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | Rises with `SUPERMETRY_APP_SPIKE_PER_MIN`, never below 600 |
 | Spans for one project | 60,000 a minute | 429, or 200 when a part was accepted | `SUPERMETRY_SPANS_PER_MIN` |
 | Log records for one project | 5,000,000 a day (UTC) | 200, and the rest is dropped | Project settings, **App** |
 | Size of a request, unpacked | 20 MiB | 413 `envelope too large` | none |
 | Size of one event | 1 MiB | 200, and the event is dropped | none |
 | Size of an attachment | 1 MiB, 5 MiB for one event | Only the name and size are kept | none |
 | Age of an event | 7 days | 200, and the event is dropped | Project settings, **App** |
+
+**Data health** counts what goes over the limits for requests per IP address and for errors.
 
 After a 429 the SDK sends no errors for 60 seconds. **Errors from that time are lost.**
 The SDK does not send them later.
@@ -402,9 +404,9 @@ reply and in the `X-Sentry-Error` header.
 **200, but no issue.** Crawlers and browser extensions are filtered by default. `curl` counts
 as a crawler, so a test event sent with `curl` disappears; use an SDK, or set another
 name with `curl -A my-test`. The switches are in the project settings under **App**,
-**Inbound filters**. **Data health** counts events that were too old, invalid or over
-a project or key limit. It does not count filtered events, refused keys, requests over
-the IP limit or check-ins that were not accepted.
+**Inbound filters**. **Data health** counts events that were filtered, too old, invalid or
+over a project or key limit, and also refused keys and origins, requests over the IP limit
+and check-ins that were not accepted. See [Checking delivery](apps.md#checking-delivery).
 
 **`sentry-cli`.** These are the messages of version 4. Versions 2 and 3 use the address
 and the organization from the upload token and print a warning.

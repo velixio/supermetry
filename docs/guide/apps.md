@@ -175,10 +175,13 @@ Otherwise the reply is `202`, and says what happened to each event:
 
 Drop reasons: `too_old` (older than the project's max report age or retention,
 whichever is shorter), `invalid`, `rate_limited` (more than 600 events a minute
-for the key, or the intake queue is full), and `duplicate`. If the project has a
+for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher, or the intake queue is
+full), and `duplicate`. If the project has a
 tag allowlist, other tags are removed, the event is kept, and a warning names
 each tag. At most 1,000 distinct values per tag key are kept per day; later ones
-are stored as `(other)`. Every drop also appears on the **Data health** page.
+are stored as `(other)`. Every drop also appears on the **Data health** page, as do
+requests refused with `401` for a project that exists and requests over the limit per
+address.
 
 ### What is scrubbed
 
@@ -200,7 +203,7 @@ An event with very long source lines keeps those of its innermost frames only.
 ### Inbound filters
 
 Events that are noise are dropped before anything is stored. They still get a `200`
-reply, so SDKs do not retry. They do not appear on the **Data health** page. Each filter is a
+reply, so SDKs do not retry. The **Data health** page counts them as **Inbound filter**. Each filter is a
 switch under **Settings, Inbound filters** of the app project (owner or admin):
 
 | Filter | What it drops | Default |
@@ -448,11 +451,24 @@ The **Data health** page counts dropped events by reason: bot user agent, host
 not allowed, too old, clock skew, rate limited, and so on. If reports go
 missing, look there first.
 
-For Sentry SDKs it counts events that were too old, invalid, repeated or over the limit of
-the project or the DSN key. It does not count events dropped by an inbound filter, refused
-DSN keys and origins, requests over the limit per IP address, and check-ins that were not
-accepted. For those, see
-[When something is missing](migrate-from-sentry.md#when-something-is-missing).
+For app projects it counts events that were too old, invalid, repeated, over the limit of
+the project or the key, or dropped by an inbound filter. It also counts:
+
+- **Key refused:** requests without a key, or with a wrong, expired or revoked one.
+- **Origin not allowed:** requests from a page that is not in the key's allowed origins.
+- **App requests over the IP limit:** requests over the limit per IP address.
+- **Check-in invalid:** cron check-ins with a bad name, status or schedule, or for more
+  than 200 monitors.
+- **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
+
+The first three count requests, because a refused request is not read. These requests may
+not come from your app, so a high number does not always mean that it has a problem.
+New counts appear within about 30 seconds. Only the number per project, day and reason
+is stored, never the key or the IP address. Requests for a project ID that does not
+exist are not counted. Requests refused for their size, their format or an old protocol
+version are not counted either; for those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing). Requests
+that a busy server answers with status 503 are not counted either.
 
 ## Working on an issue
 

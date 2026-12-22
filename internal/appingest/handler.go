@@ -103,18 +103,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plain := r.Header.Get(keyHeader)
-	if !appkeys.Valid(plain) {
+	site, found := h.sites.ByPublicID(publicID)
+	now := h.now()
+	if !found || site.Kind != sites.KindApp || site.App == nil {
 		h.reply(w, http.StatusUnauthorized, unauthorizedBody)
 		return
 	}
-	site, found := h.sites.ByPublicID(publicID)
-	hash := appkeys.Hash(plain)
-	now := h.now()
-	if !found || site.Kind != sites.KindApp || site.App == nil || !site.App.KeyValid(hash, now) {
+	var hash [32]byte
+	valid := appkeys.Valid(plain) // before hashing, so an overlong key costs nothing
+	if valid {
+		hash = appkeys.Hash(plain)
+		valid = site.App.KeyValid(hash, now)
+	}
+	if !valid {
+		h.intake.Drop(site, now, dropstats.AppKeyRefused)
 		h.reply(w, http.StatusUnauthorized, unauthorizedBody)
 		return
 	}
 	if !h.ips.take(h.clientKey(r), now) {
+		h.intake.Drop(site, now, dropstats.AppRateLimitedIP)
 		w.Header().Set("Retry-After", "1")
 		h.reply(w, http.StatusTooManyRequests, rateLimitedBody)
 		return

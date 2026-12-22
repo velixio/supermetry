@@ -6,8 +6,17 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
+
+### Changed
+
+- App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
+
 ### Fixed
 
+- Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again.
 
@@ -27,7 +36,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The guide [Move from Sentry](docs/guide/migrate-from-sentry.md) is rewritten: what moves, what is removed for privacy, limits, running both side by side and common error messages. It no longer says that performance, logs, cron monitors and feedback are unsupported.
 - On a new server without an account, the sign-in, sign-up and setup pages now explain how to find the one-time setup link in the server log, with commands for systemd and Docker Compose.
 - On Linux, Supermetry now takes the memory limit of its container, service or machine into account and collects garbage more often as use nears three quarters of it. A `GOMEMLIMIT` in the process environment overrides this.
-- Supermetry uses less memory when idle: about 40 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
+- Supermetry uses less memory when idle: about 45 to 60 MB on a new server (was about 114 MB) and 65 to 75 MB after a burst of traffic (was about 109 MB). Queue sizes and limits are unchanged.
 - App Monitoring: the issue list stays fast on projects with many events. Before, it became about twice as slow after the same database connection had served it five times.
 
 ### Fixed

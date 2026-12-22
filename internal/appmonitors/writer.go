@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
 )
 
@@ -24,6 +25,29 @@ type Stats interface {
 // Recorder stores one check-in; Store implements it, tests replace it.
 type Recorder interface {
 	Record(ctx context.Context, ci CheckIn) error
+}
+
+// CountRejected returns a Recorder that also reports each check-in rec refuses for
+// good, with its reason, so the project's drop statistics can count it. Failures
+// that are retried are not reported.
+func CountRejected(rec Recorder, drop func(siteID int32, at time.Time, reason dropstats.Reason)) Recorder {
+	return countingRecorder{rec, drop}
+}
+
+type countingRecorder struct {
+	Recorder
+	drop func(siteID int32, at time.Time, reason dropstats.Reason)
+}
+
+func (c countingRecorder) Record(ctx context.Context, ci CheckIn) error {
+	err := c.Recorder.Record(ctx, ci)
+	switch {
+	case errors.Is(err, ErrUnknownMonitor):
+		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInNoSchedule)
+	case isPermanent(err):
+		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInInvalid)
+	}
+	return err
 }
 
 // Writer takes check-ins from the ingest handler and records them on one
