@@ -3,6 +3,7 @@ package appissues
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 )
@@ -10,35 +11,74 @@ import (
 // Events and reports are written by separate queues, so a report is often
 // stored just before the event it is about. The writer remembers such reports
 // and looks for the event again after 2 s, then each time the report's age has
-// doubled, for about an hour. Nothing is queried while no report is waiting.
+// doubled, until a try after an hour fails. Nothing is queried while no report
+// is waiting. An event without a stored body (its queue was full) is not found.
 
 const (
-	feedbackLinkFor    = time.Hour           // no further try once a report is older
-	feedbackLinkBatch  = 100                 // reports looked up per pass
-	feedbackWaitingMax = 5000                // beyond this, reports wait for the next start
-	feedbackLoadMax    = 1000                // unlinked reports picked up at start
-	feedbackLoadAge    = 30 * 24 * time.Hour // event detail is kept no longer
+	feedbackLinkFor     = time.Hour           // the first failed try at this age is the last
+	feedbackLinkBatch   = 500                 // reports looked up per pass
+	feedbackLinkRetry   = time.Minute         // after a database error
+	feedbackWaitingSite = 200                 // remembered per project, and picked up at start
+	feedbackWaitingMax  = 5000                // remembered in all
+	feedbackLoadMax     = 1000                // unlinked reports picked up at start
+	feedbackLoadAge     = 30 * 24 * time.Hour // event detail is kept no longer
+	feedbackDroppedLog  = 10 * time.Minute    // how often reports given up early are logged
 )
 
 type waitingFeedback struct {
+	site int32
 	id   int64
 	at   time.Time
-	next time.Time // zero: due at once
+	next time.Time // the arrival at first: due at once
 }
 
+// wait remembers reports. One that finds no room takes the place of the oldest
+// of its own project, or of the project with the most, so that a project whose
+// events never come leaves room for the others.
 func (w *FeedbackWriter) wait(items []waitingFeedback) {
-	if room := feedbackWaitingMax - len(w.waiting); len(items) > room {
-		items = items[:max(room, 0)]
+	perSite := map[int32]int{}
+	for _, it := range w.waiting {
+		perSite[it.site]++
 	}
-	w.waiting = append(w.waiting, items...)
+	for _, it := range items {
+		from := it.site
+		if perSite[from] < feedbackWaitingSite && len(w.waiting) >= feedbackWaitingMax {
+			for site, n := range perSite {
+				if n > perSite[from] {
+					from = site
+				}
+			}
+		}
+		if perSite[from] >= feedbackWaitingSite || len(w.waiting) >= feedbackWaitingMax {
+			w.dropped++
+			i := slices.IndexFunc(w.waiting, func(o waitingFeedback) bool { return o.site == from })
+			if i < 0 {
+				continue
+			}
+			w.waiting = slices.Delete(w.waiting, i, i+1)
+			perSite[from]--
+		}
+		w.waiting = append(w.waiting, it)
+		perSite[it.site]++
+	}
 }
 
-// loadWaiting picks up the newest unlinked reports of an earlier run. Those
-// older than feedbackLinkFor get one try.
+// logDropped says now and then how many reports were given up for lack of room.
+func (w *FeedbackWriter) logDropped(now time.Time) {
+	if w.dropped > 0 && now.Sub(w.droppedLogged) >= feedbackDroppedLog {
+		slog.Warn("app feedback: too many reports without a stored event, some stay unlinked", "reports", w.dropped)
+		w.dropped, w.droppedLogged = 0, now
+	}
+}
+
+// loadWaiting picks up the newest unlinked reports of an earlier run, a limited
+// number of each project. Those older than feedbackLinkFor get one try.
 func (w *FeedbackWriter) loadWaiting(ctx context.Context) error {
-	rows, err := w.pool.Query(ctx, `select id, at from app_feedback
-where issue_id is null and event_id is not null and at > now() - $1::interval
-order by at desc limit $2`, feedbackLoadAge, feedbackLoadMax)
+	rows, err := w.pool.Query(ctx, `select site_id, id, at from (
+	select site_id, id, at, row_number() over (partition by site_id order by at desc) as n
+	from app_feedback
+	where issue_id is null and event_id is not null and at > now() - $1::interval
+) f where n <= $2 order by n, at desc limit $3`, feedbackLoadAge, feedbackWaitingSite, feedbackLoadMax)
 	if err != nil {
 		return err
 	}
@@ -46,14 +86,16 @@ order by at desc limit $2`, feedbackLoadAge, feedbackLoadMax)
 	var items []waitingFeedback
 	for rows.Next() {
 		var it waitingFeedback
-		if err := rows.Scan(&it.id, &it.at); err != nil {
+		if err := rows.Scan(&it.site, &it.id, &it.at); err != nil {
 			return err
 		}
+		it.next = it.at
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	slices.Reverse(items) // oldest first, as when they arrive
 	w.wait(items)
 	return nil
 }
@@ -61,17 +103,29 @@ order by at desc limit $2`, feedbackLoadAge, feedbackLoadMax)
 // linkWaiting looks up the events of up to feedbackLinkBatch due reports. The
 // event body's primary key finds the event without scanning the project's
 // events; the event row then names the issue, always of the report's project.
-func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) error {
+func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) (err error) {
 	var ids []int64
+	defer func() {
+		if err == nil {
+			return
+		}
+		for i := range w.waiting {
+			if slices.Contains(ids, w.waiting[i].id) {
+				w.waiting[i].next = now.Add(feedbackLinkRetry)
+			}
+		}
+	}()
+	var due []*waitingFeedback
 	for i := range w.waiting {
-		it := &w.waiting[i]
-		if it.next.After(now) {
-			continue
+		if it := &w.waiting[i]; !it.next.After(now) {
+			due = append(due, it)
 		}
+	}
+	// Those due longest go first, so that each gets its turn.
+	slices.SortStableFunc(due, func(a, b *waitingFeedback) int { return a.next.Compare(b.next) })
+	for _, it := range due[:min(len(due), feedbackLinkBatch)] {
 		it.next = now.Add(max(now.Sub(it.at), feedbackFlushEvery))
-		if ids = append(ids, it.id); len(ids) == feedbackLinkBatch {
-			break
-		}
+		ids = append(ids, it.id)
 	}
 	if len(ids) == 0 {
 		return nil

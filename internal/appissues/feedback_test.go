@@ -130,6 +130,84 @@ func TestFeedbackIsLinkedAfterARestart(t *testing.T) {
 	}
 }
 
+// Many reports of one project whose events never come do not keep another
+// project's report from its event, neither while running nor after a restart.
+func TestFeedbackOfABusyProjectLeavesRoomForOthers(t *testing.T) {
+	link := func(t *testing.T, f fixture, tick func(time.Time), now time.Time) {
+		t.Helper()
+		f.event(t, lateEvent, f.issue, now)
+		f.eventBody(t, 7, lateEvent, now)
+		for i := range 10 {
+			tick(now.Add(time.Duration(i+1) * 5 * time.Second))
+		}
+		if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+			t.Fatalf("issue = %d, want %d", got, f.issue)
+		}
+	}
+	t.Run("running", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		w := appissues.NewFeedbackWriter(f.pool, 0)
+		w.AddWaiting(8, 6000, now)
+		tick, _ := runFeedback(t, w)
+		f.store(t, w, tick, 7, lateEvent, now)
+		link(t, f, tick, now)
+	})
+	t.Run("many busy projects", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		w := appissues.NewFeedbackWriter(f.pool, 0)
+		for site := range int32(60) {
+			w.AddWaiting(100+site, 300, now.Add(-3*time.Second))
+		}
+		tick, stop := runFeedback(t, w)
+		f.store(t, w, tick, 7, lateEvent, now)
+		for range 60 { // more than the list holds, 100 at a time
+			tick(now)
+		}
+		link(t, f, tick, now)
+		if stop(); w.Waiting() > 5000 {
+			t.Fatalf("waiting = %d", w.Waiting())
+		}
+	})
+	t.Run("restart", func(t *testing.T) {
+		f := newFixture(t)
+		now := time.Now()
+		if _, err := f.pool.Exec(context.Background(), `insert into app_feedback(site_id, event_id, at, message)
+select 8, md5(n::text), now(), 'broken' from generate_series(1, 1500) n
+union all select 7, $1, now() - interval '1 minute', 'broken'`, lateEvent); err != nil {
+			t.Fatal(err)
+		}
+		tick, _ := runFeedback(t, appissues.NewFeedbackWriter(f.pool, 0))
+		link(t, f, tick, now)
+	})
+}
+
+// A failed lookup does not use up the only try of an old report.
+func TestFeedbackLinkIsTriedAgainAfterAnError(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	at := time.Now().Add(-10 * 24 * time.Hour)
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, []appissues.FeedbackItem{{SiteID: 7, At: at, EventID: lateEvent, Message: "broken"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.event(t, lateEvent, f.issue, at)
+	f.eventBody(t, 7, lateEvent, at)
+	tick, _ := runFeedback(t, appissues.NewFeedbackWriter(f.pool, 0))
+	if _, err := f.pool.Exec(ctx, `alter table app_event_bodies rename to app_event_bodies_away`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tick(now)
+	if _, err := f.pool.Exec(ctx, `alter table app_event_bodies_away rename to app_event_bodies`); err != nil {
+		t.Fatal(err)
+	}
+	tick(now.Add(5 * time.Minute))
+	if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+		t.Fatalf("issue = %d, want %d", got, f.issue)
+	}
+}
+
 // Another project's event with the same id is no match, and the search ends.
 func TestFeedbackNeverLinksAcrossProjectsAndGivesUp(t *testing.T) {
 	f := newFixture(t)

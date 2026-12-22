@@ -53,8 +53,10 @@ type FeedbackWriter struct {
 	closed bool
 	// waiting holds the reports whose event is not stored yet. Only Run (or the
 	// caller of Write, when Run is not used) touches it.
-	waiting []waitingFeedback
-	tick    <-chan time.Time // tests only; nil: every feedbackFlushEvery
+	waiting       []waitingFeedback
+	dropped       int // given up for lack of room since droppedLogged
+	droppedLogged time.Time
+	tick          <-chan time.Time // tests only; nil: every feedbackFlushEvery
 }
 
 // NewFeedbackWriter returns a writer with a bounded queue (1000 when size <= 0).
@@ -113,6 +115,7 @@ func (w *FeedbackWriter) Run(ctx context.Context) error {
 			if err := w.linkWaiting(ctx, now); err != nil && ctx.Err() == nil {
 				slog.Error("app feedback: link reports", "error", err)
 			}
+			w.logDropped(now)
 		case <-ctx.Done():
 			w.mu.Lock()
 			w.closed = true
@@ -153,7 +156,7 @@ func (w *FeedbackWriter) Write(ctx context.Context, items []FeedbackItem) error 
 		if it.URL != "" {
 			url = it.URL
 		}
-		wf := waitingFeedback{at: it.At}
+		wf := waitingFeedback{site: it.SiteID, at: it.At, next: it.At}
 		var linked bool
 		err := tx.QueryRow(ctx, `
 insert into app_feedback (site_id, issue_id, event_id, at, name, email_hash, message, url)
