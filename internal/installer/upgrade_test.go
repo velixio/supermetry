@@ -43,8 +43,10 @@ type fakeHost struct {
 	runErr   map[string]error
 	runOut   map[string][]byte
 	ready    error
-	current  string       // version /opt/supermetry/current points to
-	versions fstest.MapFS // content of /opt/supermetry/versions
+	current  string // version /opt/supermetry/current points to
+	onCall   func(string)
+	userErr  map[string]error // errors for commands run without root
+	versions fstest.MapFS     // content of /opt/supermetry/versions
 	updating []string
 }
 
@@ -64,6 +66,12 @@ func (r hostRunner) Run(_ context.Context, name string, args ...string) ([]byte,
 	r.host.calls = append(r.host.calls, call)
 	if version, ok := strings.CutPrefix(call, "ln -sfn /opt/supermetry/versions/"); ok {
 		r.host.current, _, _ = strings.Cut(version, " ")
+	}
+	if r.host.onCall != nil {
+		r.host.onCall(call)
+	}
+	if err := r.host.userErr[call]; err != nil && !r.root {
+		return nil, err
 	}
 	return r.host.runOut[call], r.host.runErr[call]
 }

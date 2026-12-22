@@ -5,12 +5,137 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+const volumeUsers = `docker ps --filter volume=supermetry_postgres-data --format {{.Names}} {{.Label "com.docker.compose.project"}}`
+
+func TestForeignContainerOnDatabaseVolumeStops(t *testing.T) {
+	own := "supermetry-postgres-1 supermetry\n"
+	for _, tt := range []struct {
+		name, users, late string
+		settings, root    bool
+		stop              string
+	}{
+		{"own container", own, own, true, true, ""},
+		{"other project", own + "copy-postgres-1 copy\n", "", true, true, "docker stop copy-postgres-1"},
+		{"no project", "helper \n", "", true, true, "docker stop helper"},
+		{"sudo user", "helper \n", "", true, false, "docker stop helper"},
+		{"secrets missing", "helper \n", "", false, true, "docker stop helper"},
+		{"started during the download", own, own + "helper \n", true, true, "docker stop helper"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			host := newFakeHost()
+			host.files["/opt/supermetry/docker-compose.yml"] = []byte(dockerCompose("0.1.37"))
+			if tt.settings {
+				host.files["/opt/supermetry/.env"] = []byte(operatorDockerEnv)
+			}
+			host.runOut["docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}"] = []byte("supermetry_postgres-data\n")
+			host.runOut[volumeUsers] = []byte(tt.users)
+			host.onCall = func(call string) {
+				if strings.HasPrefix(call, "docker pull") {
+					host.runOut[volumeUsers] = []byte(tt.late)
+				}
+			}
+			before := maps.Clone(host.files)
+			opts := upgradeOptions()
+			opts.Mode = "docker"
+			err := host.install(t, tt.root, "", opts)
+			if tt.stop == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.stop) || !strings.Contains(err.Error(), "Nothing was changed") {
+				t.Fatalf("error = %v", err)
+			}
+			if strings.Contains(err.Error(), "volume rm") || strings.Contains(err.Error(), "docker run") {
+				t.Errorf("unsafe advice:\n%v", err)
+			}
+			if !maps.EqualFunc(before, host.files, bytes.Equal) {
+				t.Error("files were changed")
+			}
+		})
+	}
+	t.Run("root step", func(t *testing.T) {
+		// The user may not ask Docker, so only the root step finds it.
+		host := newFakeHost()
+		host.files["/opt/supermetry/.env"] = []byte(operatorDockerEnv)
+		host.userErr = map[string]error{volumeUsers: errors.New("permission denied")}
+		host.runOut[volumeUsers] = []byte("helper \n")
+		opts := upgradeOptions()
+		opts.Mode = "docker"
+		if err := host.install(t, false, "", opts); err == nil || !strings.Contains(host.output.String(), "docker stop helper") || len(host.files) != 1 {
+			t.Fatalf("error = %v\n%s", err, host.output.String())
+		}
+	})
+}
+
+func TestPasswordResetIsOneSafeCommand(t *testing.T) {
+	if command := passwordReset("supermetry_postgres-data", "darwin"); strings.Contains(command, "setsid") {
+		t.Errorf("macOS has no setsid: %s", command)
+	}
+	command := passwordReset("supermetry_postgres-data", "linux")
+	for _, unwanted := range []string{"\n", "--detach", "--interactive", "--tty", "--name"} {
+		if strings.Contains(command, unwanted) {
+			t.Errorf("command contains %q: %s", unwanted, command)
+		}
+	}
+	// The script is one single-quoted word for the operator's shell.
+	if strings.Count(command, "'") != 2 || !strings.Contains(command, "--rm") || strings.Index(command, "postmaster.pid") > strings.Index(command, "--single") {
+		t.Errorf("command = %s", command)
+	}
+}
+
+func TestBrokenComposeLinkStops(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		for _, during := range []bool{false, true} {
+			dir := t.TempDir()
+			compose, target := filepath.Join(dir, "docker-compose.yml"), filepath.Join(dir, "gone.yml")
+			writeTestFile(t, filepath.Join(dir, ".env"), operatorDockerEnv)
+			link := func() {
+				if err := os.Symlink(target, compose); err != nil {
+					t.Skip(err)
+				}
+			}
+			runner := &fakeRunner{}
+			want := "is a link to " + target
+			if during {
+				want = "was changed while the installer was running"
+				runner.onRun = func(call string) {
+					if strings.HasPrefix(call, "docker pull") {
+						link()
+					}
+				}
+			} else {
+				link()
+			}
+			sys := System{GOOS: "linux", IsRoot: true, LookPath: allCommands, Runner: runner}
+			if !during {
+				// The running installation holds the port; that must not hide the reason.
+				sys.CheckPort = func(string) error { return errors.New("address already in use") }
+			}
+			opts := upgradeOptions()
+			opts.Mode, opts.Dir, opts.ReplaceCompose = "docker", dir, replace
+			err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("replace = %t, during = %t: error = %v", replace, during, err)
+			}
+			if got, err := os.Readlink(compose); err != nil || got != target {
+				t.Errorf("the link was replaced: %q, %v", got, err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, ".env")); string(got) != operatorDockerEnv {
+				t.Error("the settings were changed")
+			}
+		}
+	}
+}
 
 // editedCompose stores the database in a volume the installer does not know.
 func editedCompose() string {
@@ -57,7 +182,7 @@ func TestEditedComposeFileStopsBeforeChanges(t *testing.T) {
 				t.Error("files were changed")
 			}
 			for _, call := range host.calls {
-				if call != "docker compose version" {
+				if call != "docker compose version" && call != volumeUsers {
 					t.Errorf("ran %q", call)
 				}
 			}
@@ -79,7 +204,6 @@ func TestEditedComposeFileStopsBeforeChanges(t *testing.T) {
 
 func TestLeftoversSayHowToGoOn(t *testing.T) {
 	const (
-		psql    = `psql -U supermetry -d supermetry -c '\password supermetry'`
 		volumes = "docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}"
 		remove  = "sudo docker volume rm supermetry_postgres-data supermetry_supermetry-data"
 		purpose = "If you uninstalled Supermetry on purpose"
@@ -108,7 +232,7 @@ func TestLeftoversSayHowToGoOn(t *testing.T) {
 	}
 	t.Run("volumes", func(t *testing.T) {
 		err := docker(false, "")
-		contains(t, err, "Nothing was changed", psql, "--volume supermetry_postgres-data:/var/lib/postgresql", "WARNING: this permanently deletes all Supermetry data", remove)
+		contains(t, err, "Nothing was changed", "\n  "+passwordReset("supermetry_postgres-data", "linux")+"\n", "WARNING: this permanently deletes all Supermetry data", remove)
 		if strings.Index(err.Error(), "WARNING") > strings.Index(err.Error(), remove) {
 			t.Error("the warning comes after the command")
 		}
