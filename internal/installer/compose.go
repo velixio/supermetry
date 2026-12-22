@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
+
+	"supermetry/internal/download"
 )
 
 //go:embed templates/docker-compose.yml.tmpl
@@ -58,7 +60,9 @@ func prepareDockerBuildSource(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := download.Do(http.DefaultClient, req, func(attempt, attempts int) {
+		fmt.Fprintf(os.Stderr, "The download did not work; trying again (%d of %d)\n", attempt, attempts)
+	})
 	if err != nil {
 		return fmt.Errorf("download Docker build source: %w", err)
 	}

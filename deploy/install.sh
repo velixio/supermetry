@@ -52,30 +52,88 @@ case "$(uname -m)" in
     *) die "unsupported architecture: $(uname -m)" ;;
 esac
 
-download() {
-    url=$1
-    output=$2
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 3 -o "$output" "$url"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$output" "$url"
+# Seconds to connect, and seconds a connection may stay silent. A stalled
+# connection would otherwise hold the installation for minutes.
+connect_timeout=10
+stall_timeout=20
+attempts=4
+
+if command -v curl >/dev/null 2>&1; then
+    fetcher=curl
+elif command -v wget >/dev/null 2>&1; then
+    fetcher=wget
+    case "$(wget --version 2>/dev/null || :)" in
+        # Its own 20 attempts would be silent. BusyBox makes one anyway.
+        "GNU Wget"*) fetcher=gnu-wget ;;
+    esac
+else
+    die "curl or wget is required"
+fi
+
+run_curl() {
+    curl -sSL --connect-timeout "$connect_timeout" --speed-limit 1 --speed-time "$stall_timeout" "$@"
+}
+
+# BusyBox has one timeout for connecting and for silence.
+run_wget() {
+    if [ "$fetcher" = gnu-wget ]; then
+        wget --tries=1 -T "$connect_timeout" "$@"
     else
-        die "curl or wget is required"
+        wget -T "$connect_timeout" "$@"
     fi
+}
+
+# Each fetch_ function makes one attempt. It returns 2 when another attempt
+# cannot help, for example for a file that does not exist.
+fetch_file() {
+    if [ "$fetcher" != curl ]; then
+        fetch_status=0
+        run_wget -q -O "$2" "$1" || fetch_status=$?
+        case "$fetcher:$fetch_status" in
+            *:0) return 0 ;;
+            gnu-wget:8) return 2 ;; # the server answered with an error
+            *) return 1 ;;
+        esac
+    fi
+    http_status=$(run_curl -f -w '%{http_code}' -o "$2" "$1") && return 0
+    case "$http_status" in
+        408|429) return 1 ;;
+        4??) return 2 ;;
+    esac
+    return 1
+}
+
+fetch_latest_url() {
+    if [ "$fetcher" = curl ]; then
+        latest=$(run_curl -f -I -o /dev/null -w '%{url_effective}' "$1") || return 1
+        printf '%s\n' "$latest"
+        return
+    fi
+    headers=$(run_wget -S --spider "$1" 2>&1) || return 1
+    printf '%s\n' "$headers" |
+        awk 'tolower($1) == "location:" { url=$2 } END { sub(/\r$/, "", url); print url }'
+}
+
+retry() {
+    attempt=1
+    while :; do
+        retry_status=0
+        "$@" || retry_status=$?
+        [ "$retry_status" -ne 0 ] || return 0
+        [ "$retry_status" -ne 2 ] && [ "$attempt" -lt "$attempts" ] || return 1
+        echo "install.sh: the download did not work; trying again ($attempt of $((attempts - 1)))" >&2
+        sleep "$attempt"
+        attempt=$((attempt + 1))
+    done
+}
+
+download() {
+    retry fetch_file "$1" "$2" || die "could not download $1"
 }
 
 resolve_latest_version() {
     latest_url=https://github.com/velixio/supermetry/releases/latest
-    if command -v curl >/dev/null 2>&1; then
-        effective_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url")
-    elif command -v wget >/dev/null 2>&1; then
-        effective_url=$(
-            wget --max-redirect=10 --server-response --spider "$latest_url" 2>&1 |
-                awk '/^[[:space:]]*Location:/ { url=$2 } END { sub(/\r$/, "", url); print url }'
-        )
-    else
-        die "curl or wget is required"
-    fi
+    effective_url=$(retry fetch_latest_url "$latest_url") || die "could not reach $latest_url"
     resolved=${effective_url##*/}
     resolved=${resolved#v}
     [ -n "$resolved" ] || die "could not resolve the latest release version"

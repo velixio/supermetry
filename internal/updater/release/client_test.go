@@ -168,3 +168,27 @@ func response(status int, body []byte) *http.Response {
 func bytesOf(value byte, count int64) []byte {
 	return []byte(strings.Repeat(string(value), int(count)))
 }
+
+func TestClientFetchTriesAgain(t *testing.T) {
+	t.Parallel()
+	payload := []byte("artifact")
+	artifact := release.Artifact{
+		Name: "supermetry_1.2.0_linux_amd64.tar.gz", OS: "linux", Arch: "amd64",
+		Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)),
+	}
+	seen := map[string]int{}
+	client := release.NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		seen[request.URL.Path]++
+		if seen[request.URL.Path] == 1 {
+			return response(http.StatusBadGateway, nil), nil
+		}
+		return response(http.StatusOK, payload), nil
+	})})
+	if _, _, err := client.FetchManifest(context.Background(), "v1.2.0"); err != nil {
+		t.Error(err)
+	}
+	var destination bytes.Buffer
+	if err := client.FetchArtifact(context.Background(), "v1.2.0", artifact, &destination); err != nil || !bytes.Equal(destination.Bytes(), payload) {
+		t.Errorf("artifact = %q, err = %v", destination.Bytes(), err)
+	}
+}
