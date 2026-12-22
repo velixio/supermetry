@@ -30,8 +30,13 @@ No SDK in the app? See [Collect errors without changing the app](collect-without
 Sentry SDKs that support structured logs send them over the DSN:
 
 ```js
-Sentry.init({ dsn: "https://<public key>@<your host>/<project id>", enableLogs: true });
+Sentry.init({ dsn: "https://<public key>@<your host>/<project id>" });
+Sentry.logger.info("Order created", { plan: "pro" });
 ```
+
+JavaScript SDKs before 10.71.0 also need `enableLogs: true` in `Sentry.init`; version 11
+no longer has that option. For Python, see
+[Move from Sentry](migrate-from-sentry.md#6-performance-logs-and-cron-monitors).
 
 ## Search logs
 

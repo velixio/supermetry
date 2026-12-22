@@ -12,13 +12,15 @@ is the only secret you set. Copy it once; it is not shown again.
 
 ## 2. Inject debug IDs and upload
 
-With the Rust `sentry-cli` (npm package `@sentry/cli`):
+With `sentry-cli` (npm package `@sentry/cli`), after the build and before you publish
+the files:
 
 ```sh
-export SENTRY_AUTH_TOKEN=<your upload token>
-export SENTRY_PROJECT=<project id or slug>
-npx @sentry/cli sourcemaps inject ./dist
-npx @sentry/cli sourcemaps upload --release <release> ./dist
+npm install --save-dev @sentry/cli
+export SENTRY_AUTH_TOKEN="<your upload token>"
+export SENTRY_PROJECT="<project id or slug>"
+npx sentry-cli sourcemaps inject ./dist
+npx sentry-cli sourcemaps upload --release <release> ./dist
 ```
 
 **Coming from Sentry:** remove `SENTRY_ORG` (plugins: the `org` option), or set it to
@@ -32,16 +34,41 @@ lets the build succeed. To make the build fail instead, add
 `SENTRY_URL` is only needed with a plain API key (scope `releases:write`) instead
 of an upload token; set it to your server's address without a path.
 
-With `@sentry/vite-plugin` (other Sentry bundler plugins work the same way), set
-`url` and `authToken` in the plugin options. The plugin injects debug IDs and
-uploads during the build. Set the same `release` your SDK reports.
+With Vite, `@sentry/vite-plugin` injects the debug IDs and uploads during the build. Set
+`SENTRY_AUTH_TOKEN` in the environment and use the same release as your SDK:
 
-The TypeScript CLI (npm package `sentry`) uses the same variables:
-`sentry sourcemap inject ./dist` and `sentry sourcemap upload --release <release> ./dist`.
+```js
+import { defineConfig } from "vite";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
+
+export default defineConfig({
+  build: { sourcemap: true },
+  plugins: [
+    sentryVitePlugin({
+      url: "https://<your host>",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      project: "<project id or slug>",
+      release: { name: "my-app@1.0.0" },
+      telemetry: false, // no usage data from the plugin to Sentry
+      errorHandler: (err) => {
+        throw err; // a failed upload stops the build
+      },
+    }),
+  ],
+});
+```
+
+The other Sentry bundler plugins have the same options, but only the Vite plugin was
+tested.
+
+Version 4 of `sentry-cli` is the same program as the npm package `sentry`. Its new command
+names are `sentry sourcemap inject ./dist` and
+`sentry sourcemap upload --release <release> ./dist`. The names above still work.
 
 Debug IDs match a frame to its map exactly. Without them, Supermetry falls back to
 the release and the file URL. Keep `release` in `Sentry.init` identical to the
-release you upload.
+release you upload, and at most 64 characters long. A map helps only events that arrive
+after the upload.
 
 ## Tested versions
 
