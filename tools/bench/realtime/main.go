@@ -8,6 +8,11 @@
 //
 // The client runs on the same machine as the server, so its own CPU use is part
 // of the machine load; the reported CPU and memory are the server's alone.
+//
+// The memory of the streams is what the server frees when half of them close:
+// live heap and stacks right after a forced collection. No events are sent
+// meanwhile, since the growth of the session store would count too. Socket
+// buffers in the kernel are not included.
 package main
 
 import (
@@ -93,7 +98,7 @@ func main() {
 	state := flag.String("state", "", "state file written by check.py bootstrap")
 	flag.StringVar(&b.base, "base", "", "server base URL")
 	flag.IntVar(&b.pid, "pid", 0, "server process ID; the run stops it with SIGTERM, whatever the result")
-	flag.StringVar(&b.log, "log", "", "server log written with GODEBUG=gctrace=1, for memory in use")
+	flag.StringVar(&b.log, "log", "", "log of a server built with -tags realtimebench, for memory in use")
 	streams := flag.Int("streams", 1000, "concurrent streams, one site each")
 	siteCount := flag.Int("sites", 50, "sites")
 	rate := flag.Int("rate", 200, "events per second over all sites")
@@ -142,9 +147,9 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	defer cancel()
 	var senders sync.WaitGroup
 	senders.Go(func() { b.sendEvents(ctx, rate) })
-	time.Sleep(10 * time.Second) // Fill caches and create sessions first.
+	time.Sleep(8 * time.Second) // Fill caches and create sessions first.
 
-	before, err := b.phase(15 * time.Second)
+	before, err := b.phase(10 * time.Second)
 	if err != nil {
 		return err
 	}
@@ -195,11 +200,11 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	latencies := slices.Clone(b.frames)
 	b.mu.Unlock()
 	delivered := len(latencies)
-	cores, memory := after.cores-before.cores, after.usedMB-before.usedMB
+	cores := after.cores - before.cores
 	fmt.Printf("event to stream latency: %s\n", percentiles(latencies))
 	fmt.Printf("deliveries: %d of %d expected, %d repeated, %d counted as skipped\n", delivered, expected, b.repeated.Load(), b.skipped.Load())
 	fmt.Printf("frames: %.0f sent (%.0f/s), %.0f dropped\n", sent, sent/measure.Seconds(), dropped)
-	fmt.Printf("cost of %d streams with one site each: %.2f CPU cores, %.1f MB memory in use\n", streams, cores, memory)
+	fmt.Printf("cost of %d streams with one site each: %.2f CPU cores\n", streams, cores)
 	fmt.Printf("machine: load %s\n", loadAverage())
 
 	var failures []error
@@ -214,8 +219,14 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	check(dropped == 0, "%.0f frames were dropped", dropped)
 	check(quantile(latencies, 0.95) <= maxLatencyP95, "p95 latency %s is over %s", quantile(latencies, 0.95), maxLatencyP95)
 	check(cores <= maxStreamCores, "%.2f CPU cores are over %.1f", cores, maxStreamCores)
-	check(memory <= maxStreamMB, "%.1f MB are over %.0f", memory, maxStreamMB)
 
+	cancel()
+	senders.Wait()
+	time.Sleep(3 * time.Second) // Let the server write its queued events.
+	all, err := b.memoryInUse()
+	if err != nil {
+		return errors.Join(append(failures, err)...)
+	}
 	closeHalf()
 	want := float64((streams + 1) / 2)
 	deadline := time.Now().Add(10 * time.Second)
@@ -225,8 +236,13 @@ func (b *bench) run(state string, siteCount, streams, rate int, measure time.Dur
 	stillOpen := b.metric("realtime_streams_open")
 	fmt.Printf("after closing half the clients the server reports %.0f open streams\n", stillOpen)
 	check(stillOpen == want, "%.0f streams open after closing half, want %.0f", stillOpen, want)
-	cancel()
-	senders.Wait()
+	rest, err := b.memoryInUse()
+	if err != nil {
+		return errors.Join(append(failures, err)...)
+	}
+	perThousand := (all - rest) / float64(streams/2) * 1000
+	fmt.Printf("memory in use: %.1f MB with %d streams, %.1f MB with %.0f: %.1f MB per 1,000 streams\n", all, streams, rest, want, perThousand)
+	check(perThousand > 0 && perThousand <= maxStreamMB, "%.1f MB per 1,000 streams, want more than 0 and at most %.0f", perThousand, maxStreamMB)
 	if b.pid > 0 {
 		started = time.Now()
 		if err := b.stopServer(); err != nil {
@@ -414,7 +430,6 @@ func (b *bench) stream(ctx context.Context, target *site, opened func()) {
 type result struct {
 	events  int64
 	cores   float64
-	usedMB  float64 // live heap after collection plus stacks, averaged
 	rssMB   float64
 	posts   []time.Duration
 	failed  int64
@@ -423,8 +438,8 @@ type result struct {
 }
 
 func (r result) String() string {
-	return fmt.Sprintf("%d events accepted, %d failed; intake %s; server %.2f CPU cores, %.1f MB in use, %.1f MB resident; tick avg %.1f ms, max %.1f ms",
-		r.events, r.failed, percentiles(r.posts), r.cores, r.usedMB, r.rssMB, r.tickAvg*1000, r.tickMax*1000)
+	return fmt.Sprintf("%d events accepted, %d failed; intake %s; server %.2f CPU cores, %.1f MB resident; tick avg %.1f ms, max %.1f ms",
+		r.events, r.failed, percentiles(r.posts), r.cores, r.rssMB, r.tickAvg*1000, r.tickMax*1000)
 }
 
 // phase measures the server for the given time.
@@ -435,10 +450,6 @@ func (b *bench) phase(duration time.Duration) (result, error) {
 	b.skipped.Store(0)
 	accepted, failed := b.accepted.Load(), b.failed.Load()
 	cpu, err := cpuSeconds(b.pid)
-	if err != nil {
-		return result{}, err
-	}
-	logged, err := os.Stat(b.log)
 	if err != nil {
 		return result{}, err
 	}
@@ -464,41 +475,43 @@ func (b *bench) phase(duration time.Duration) (result, error) {
 	b.mu.Lock()
 	r.posts = slices.Clone(b.posts)
 	b.mu.Unlock()
-	if r.usedMB, err = memoryInUse(b.log, logged.Size()); err != nil {
-		return r, err
-	}
 	r.rssMB, err = residentMB(b.pid)
 	return r, err
 }
 
-var gcLine = regexp.MustCompile(`->(\d+) MB, \d+ MB goal, (\d+) MB stacks`)
+var memoryLine = regexp.MustCompile(`bench memory: (\d+) heap bytes, (\d+) stack bytes\n`)
 
-// memoryInUse averages live heap plus stacks over the collections logged after
-// offset, or takes the last one before it when a quiet phase had none, since
-// that is still the state the phase started from. Resident memory alone
-// misleads: the runtime returns the memory of the server's start-up work over
-// several minutes.
-func memoryInUse(log string, offset int64) (float64, error) {
-	raw, err := os.ReadFile(log)
-	if err != nil {
-		return 0, err
-	}
-	total, count := 0.0, 0
-	matches := gcLine.FindAllSubmatch(raw[min(offset, int64(len(raw))):], -1)
-	if len(matches) == 0 {
-		earlier := gcLine.FindAllSubmatch(raw, -1)
-		matches = earlier[max(0, len(earlier)-1):]
-	}
-	for _, match := range matches {
+// memoryInUse makes the server collect garbage and returns the lowest of three
+// readings in MB, since requests in progress only add to it.
+func (b *bench) memoryInUse() (float64, error) {
+	lowest := 0.0
+	for i := range 3 {
+		logged, err := os.Stat(b.log)
+		if err != nil {
+			return 0, err
+		}
+		if err := syscall.Kill(b.pid, syscall.SIGUSR1); err != nil {
+			return 0, err
+		}
+		var match [][]byte
+		for deadline := time.Now().Add(requestTimeout); match == nil; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				return 0, errors.New("the server reported no memory; build it with -tags realtimebench")
+			}
+			raw, err := os.ReadFile(b.log)
+			if err != nil {
+				return 0, err
+			}
+			match = memoryLine.FindSubmatch(raw[logged.Size():])
+		}
 		heap, _ := strconv.ParseFloat(string(match[1]), 64)
 		stacks, _ := strconv.ParseFloat(string(match[2]), 64)
-		total += heap + stacks
-		count++
+		if used := (heap + stacks) / 1e6; i == 0 || used < lowest {
+			lowest = used
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	if count == 0 {
-		return 0, errors.New("the server logged no garbage collection; it needs GODEBUG=gctrace=1")
-	}
-	return total / float64(count), nil
+	return lowest, nil
 }
 
 func (b *bench) metric(name string) float64 {
