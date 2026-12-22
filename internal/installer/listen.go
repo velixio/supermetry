@@ -109,12 +109,14 @@ func composeImage(compose []byte) string {
 }
 
 // composeEdited reports whether an installed Compose file differs from what this
-// installer writes for the same version and address. A file from an installer
-// with another template also counts, because its content is lost in the same way.
+// or an earlier installer wrote for the same image, address and update helper.
 func composeEdited(installed []byte) bool {
 	const placeholder = "installed-version"
 	values := ComposeValues{Version: placeholder, Image: "build"}
-	values.ListenHost, values.Port = composeAddress(composeListen(installed))
+	if match := composePort.FindSubmatch(installed); match != nil {
+		// As written: earlier installers did not turn localhost into an IP address.
+		values.ListenHost, values.Port = string(match[1]), string(match[2])
+	}
 	image := composeImage(installed)
 	if image != "" {
 		values.Image = "download"
@@ -122,6 +124,26 @@ func composeEdited(installed []byte) bool {
 	if group := composeGroup.FindSubmatch(installed); group != nil {
 		values.Updater, values.UpdaterGID = true, string(group[1])
 	}
-	expected := bytes.Replace(RenderCompose(values), []byte(dockerImage(placeholder)), []byte(image), 1)
-	return !bytes.Equal(installed, expected)
+	for _, source := range append([]string{composeTemplate}, earlierComposeTemplates...) {
+		expected := bytes.Replace(renderCompose(source, values), []byte(dockerImage(placeholder)), []byte(image), 1)
+		if bytes.Equal(installed, expected) {
+			return false
+		}
+	}
+	return true
+}
+
+// errComposeEdited stops an upgrade that would drop changes made by hand. It
+// does not suggest an override file, because dashboard updates ignore one.
+func errComposeEdited(path string, installed []byte, opts Options) error {
+	keep := "To keep your changes, do not use the installer for this upgrade: get the new version into your file yourself"
+	if composeImage(installed) != "" {
+		keep = fmt.Sprintf(`To keep your changes, set this line in the file yourself:
+    image: %s
+  and then run: sudo docker compose --project-directory %s up -d`, dockerImage(opts.Version), shellQuote(opts.Dir))
+	}
+	return fmt.Errorf(`%s was changed by hand, and the installer would replace it. Nothing was changed.
+- %s
+- To use the installer's file instead, run the installer again with --replace-compose. Your file is saved next to it.
+  WARNING: the installer's file keeps the database in the Docker volume %s_postgres-data. If your file uses another volume or database, Supermetry would start with an empty one`, path, keep, composeProject(opts.Dir))
 }

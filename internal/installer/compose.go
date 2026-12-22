@@ -18,6 +18,15 @@ import (
 //go:embed templates/docker-compose.yml.tmpl
 var composeTemplate string
 
+//go:embed templates/docker-compose-v0.1.0.yml.tmpl
+var composeTemplateV010 string
+
+// earlierComposeTemplates holds every template that a release has shipped before
+// the current one, named after its first release. When the template changes
+// after a release, keep the old one here: otherwise the files it wrote look
+// edited and every Docker upgrade stops.
+var earlierComposeTemplates = []string{composeTemplateV010}
+
 // ComposeValues controls the generated Docker Compose file.
 type ComposeValues struct {
 	Version    string
@@ -29,11 +38,13 @@ type ComposeValues struct {
 }
 
 // RenderCompose renders the bundled app and PostgreSQL services.
-func RenderCompose(c ComposeValues) []byte {
+func RenderCompose(c ComposeValues) []byte { return renderCompose(composeTemplate, c) }
+
+func renderCompose(source string, c ComposeValues) []byte {
 	if c.Version == "" {
 		c.Version = "latest"
 	}
-	tmpl := template.Must(template.New("compose").Option("missingkey=error").Parse(composeTemplate))
+	tmpl := template.Must(template.New("compose").Option("missingkey=error").Parse(source))
 	var out bytes.Buffer
 	if err := tmpl.Execute(&out, c); err != nil {
 		panic(err)
