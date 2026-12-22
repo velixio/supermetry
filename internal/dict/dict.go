@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/health"
@@ -334,6 +335,58 @@ func (d *Dict) Value(kind Kind, id int32) (string, bool) {
 	return value, ok
 }
 
+// persisted queries the bounded set of entries that Load keeps.
+func (d *Dict) persisted(ctx context.Context) (pgx.Rows, error) {
+	return d.pool.Query(ctx, `
+		SELECT kind, id, value, first_site_id FROM dict WHERE value = $1 AND gc_marked_at IS NULL
+		UNION ALL
+		SELECT entries.kind, entries.id, entries.value, entries.first_site_id
+		FROM generate_series($2::integer, $3::integer) AS kinds(kind)
+		CROSS JOIN LATERAL (
+			SELECT dict.kind, dict.id, dict.value, dict.first_site_id
+			FROM dict
+			WHERE dict.kind = kinds.kind AND dict.value <> $1 AND dict.gc_marked_at IS NULL
+			ORDER BY dict.id
+			LIMIT $4
+		) AS entries`, OtherValue, Path, Hostname, max(d.maxEntriesPerKind-1, 0))
+}
+
+// matches consumes rows and reports whether the cache holds exactly those
+// entries. It does not keep or copy any value. The caller holds every kindMu, which
+// all changes to the cache need, so reading it here takes no lock that a slow
+// database could make the intake wait for.
+func (d *Dict) matches(rows pgx.Rows) (bool, error) {
+	defer rows.Close()
+	var number int16
+	var id int32
+	var value pgtype.DriverBytes // valid until the next row
+	var firstSite pgtype.Int4
+	seen := 0
+	for rows.Next() {
+		if err := rows.Scan(&number, &id, &value, &firstSite); err != nil {
+			return false, err
+		}
+		kind := Kind(number)
+		cachedID, ok := d.byValue[kind][string(value)]
+		if !ok || cachedID != id || d.byID[kind][id] != string(value) {
+			return false, nil
+		}
+		cachedSite, attributed := d.firstSiteByID[kind][id]
+		if attributed != (firstSite.Valid && string(value) != OtherValue) || attributed && cachedSite != firstSite.Int32 {
+			return false, nil
+		}
+		seen++
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	cached := 0
+	for _, entries := range d.byID {
+		cached += len(entries)
+	}
+	return seen == cached, nil
+}
+
 // Load adds a bounded set of persisted dictionary entries to the cache. Older
 // values outside the bound resolve to OtherValue, preserving dashboard labels
 // without reloading an attacker-sized table into memory.
@@ -347,18 +400,24 @@ func (d *Dict) Load(ctx context.Context) error {
 		}
 	}()
 
-	rows, err := d.pool.Query(ctx, `
-		SELECT kind, id, value, first_site_id FROM dict WHERE value = $1 AND gc_marked_at IS NULL
-		UNION ALL
-		SELECT entries.kind, entries.id, entries.value, entries.first_site_id
-		FROM generate_series($2::integer, $3::integer) AS kinds(kind)
-		CROSS JOIN LATERAL (
-			SELECT dict.kind, dict.id, dict.value, dict.first_site_id
-			FROM dict
-			WHERE dict.kind = kinds.kind AND dict.value <> $1 AND dict.gc_marked_at IS NULL
-			ORDER BY dict.id
-			LIMIT $4
-		) AS entries`, OtherValue, Path, Hostname, max(d.maxEntriesPerKind-1, 0))
+	// The server reloads every 30 seconds, and nearly always nothing has changed.
+	// Compare first, so that a large dictionary is not rebuilt each time.
+	if len(d.byID) != 0 {
+		rows, err := d.persisted(ctx)
+		if err != nil {
+			return err
+		}
+		if same, err := d.matches(rows); err != nil {
+			return err
+		} else if same {
+			for kind := Path; kind <= Hostname; kind++ {
+				d.updateFill(kind)
+			}
+			return nil
+		}
+	}
+
+	rows, err := d.persisted(ctx)
 	if err != nil {
 		return err
 	}
