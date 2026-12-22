@@ -4,6 +4,18 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- User feedback: screen readers hear the number of reports after a change of the filter.
+- Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
+
+### Fixed
+
+- The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
+- In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
+
 ## v0.1.38 (2026-12-22)
 
 ### Added
@@ -11,7 +23,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: an issue page lists all events of the selected period, ten at a time, newest or oldest first. Before, it showed only the five latest. The private API has the same list at `GET /api/private/sites/{site}/app/issues/{issue}/events`.
 - App Monitoring: search issues by a tag your app sets (`tag:plan:enterprise`) and by an affected user (`user:4821`, the ID your app gives the Sentry SDK), in the dashboard and in the MCP tools. Searching by user needs the permission to read profiles (`profiles:read` for API keys) and is off in anonymous tracking mode. User IDs stay stored only as a keyed hash; emails, usernames and IP addresses are not stored, so they cannot be searched. A `release:`, `environment:`, `platform:`, `process:` or `level:` search now finds a new event at once instead of after up to ten minutes.
 - App Monitoring: the issue page shows the newest event's stack trace with its source lines, from uploaded source maps or from the SDK, with the frames of your app first. Before, source was only on the full event page.
-- App projects have a **User feedback** page with everything people wrote about your app, also when it belongs to no issue. Screen readers hear the number of reports after a change of the filter. Before, such feedback was only in the API. The guide now says that the older `showReportDialog` of the Sentry SDK does not work with Supermetry and what to use instead.
+- App projects have a **User feedback** page with everything people wrote about your app, also when it belongs to no issue. Before, such feedback was only in the API. The guide now says that the older `showReportDialog` of the Sentry SDK does not work with Supermetry and what to use instead.
 - The live visitor count in the header and the Realtime page now update about a second after a visit instead of every 30 or 5 seconds, over one connection per organization that all tabs of a browser share. The Realtime page says whether it is live, reconnecting or polling. Without the live stream, or when it is down for more than 10 seconds, the dashboard polls as before. The other reports still refresh on their own timers.
 - Server side of live updates, on by default: signed-in users can receive visitor counts, top pages, countries and recent page activity as server-sent events at `/api/private/realtime/stream`, about once a second and only when something changed. `SUPERMETRY_REALTIME_STREAM=false` turns the stream off, and the dashboard polls. New metrics report open streams, frames sent and dropped, and tick duration.
 
@@ -29,8 +41,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - With `SUPERMETRY_SIGNUP=open`, sign-up on a new server starts once the administrator has been created with the setup link. Until then the sign-up page shows how to find the link. If an existing server has accounts but no administrator, run `supermetry user make-admin --email you@example.com`.
 - Cron monitors calculate the next run correctly in every time zone, including those with half-hour offsets such as India, where most schedules were not accepted. When clocks go back, a job in the repeated hour is expected once.
 - Accounts with two-factor authentication can sign in to the dashboard. The sign-in page sent the code under a name the server does not accept, so the second step always failed. The page now takes recovery codes too.
-- Every place that asks for an authentication code now also takes a recovery code, through a "Use a recovery code" button. The admin dialogs refused them before. After five wrong codes, the message says how many minutes to wait. Recovery codes work in small letters too, the error of the last attempt disappears when you change between the two kinds of code, and the page says that an app code works only once.
-- The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
+- Every place that asks for an authentication code now also takes a recovery code, through a "Use a recovery code" button. The admin dialogs refused them before. After five wrong codes, the message says how many minutes to wait.
 - User feedback is now linked to its issue also when the report is stored before the error. Before, it stayed without an issue unless more feedback arrived within 15 minutes. After the update, recent feedback without an issue is linked too, up to 200 reports per project and as long as the details of its error are still stored.
 - App Monitoring: different errors thrown by anonymous functions of one file (arrow functions, callbacks, closures) no longer end up in one issue. They are told apart by their source line, which stays the same when other lines move, or by the error text in minified code without a source map. Issues you already have keep receiving their events, so an issue that already mixes such errors stays mixed. While servers of the old and the new version run side by side, a new error of this kind can get two issues; merge them if that happens.
 - App Monitoring: stack traces that SDKs send under `threads` are read, shown and used for grouping. This affects Go panics with a string and Go and Python messages with a stack trace. Before, they had no stack trace.
@@ -41,7 +52,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The Docker installer stops before it changes anything when `docker-compose.yml` is a broken link, or when a container from outside the installation uses its database volume.
 - Docker installs start again after a reboot. Existing installs get this when you run the installer again.
 - After a new Docker install, the installer points to the one-time setup link instead of an existing account.
-- In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
 - Copy buttons keep the keyboard focus on servers without HTTPS.
 - On servers without HTTPS, copy buttons inside dialogs and menus now copy the right text. This covers new and rolled API keys and their setup snippets, the password link for a new user, app ingest key snippets, regenerated recovery codes and the tracking snippet in the project menu. Pixel snippets and the GitHub stars webhook URL and secret now copy too. Before, nothing or the wrong text was copied, and several of these places still said "Copied". If you copied an API key or recovery codes this way, check what you saved.
 - Cron monitors with a crontab schedule notice a missed run again when a job checks in more than once per run, for example from retries, several hosts or a manual run. Before, each extra check-in moved the next expected run one further, so a job that stopped could go unreported for days. Monitors already affected are corrected after the update; a job that had stopped then counts as missed once. A check-in before the scheduled time counts for that run only within the monitor's margin, and at most a fifth of the time between runs. A job that always checks in earlier than that is now reported as missed.
