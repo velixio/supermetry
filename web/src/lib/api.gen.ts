@@ -5292,7 +5292,7 @@ export interface components {
             visitors: number;
             /**
              * Format: date
-             * @description Set when first or last click looked for earlier visits further back than raw data is kept. Visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+             * @description Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
              */
             visits_available_from?: string;
             /** Format: double */
@@ -7646,7 +7646,7 @@ export interface components {
             totals: components["schemas"]["HeatmapTotals"];
             /**
              * Format: date
-             * @description Set when the range starts before the clicks still kept (90 days). Clicks before this date are not included; scroll depth covers the whole range.
+             * @description Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
              */
             clicks_available_from?: string;
         };
@@ -7748,7 +7748,7 @@ export interface components {
             sample_withheld: boolean;
             /**
              * Format: date
-             * @description Set when the window is longer than raw data is kept. Activity before this date is gone and is not counted.
+             * @description Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
              */
             data_available_from?: string;
         };
@@ -8739,7 +8739,7 @@ export interface components {
             position?: number;
             /**
              * Format: date
-             * @description For a range that starts before the raw data still kept: the first date, in the site's time zone, the range may start on.
+             * @description For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
              */
             available_from?: string;
             /** Format: uri-reference */

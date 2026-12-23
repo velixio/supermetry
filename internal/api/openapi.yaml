@@ -6097,7 +6097,7 @@ components:
           type: string
           format: date
           description: >-
-            Set when first or last click looked for earlier visits further back than raw data is kept. Visits before
+            Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before
             this date are gone, so orders they led to may be credited to a later visit or to direct.
         revenue_per_visitor: { type: number, format: double }
         unique_customers: { type: integer, format: int64, minimum: 0 }
@@ -8635,7 +8635,7 @@ components:
         clicks_available_from:
           type: string
           format: date
-          description: Set when the range starts before the clicks still kept (90 days). Clicks before this date are not included; scroll depth covers the whole range.
+          description: Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
     Metric:
       type: string
       description: exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
@@ -8773,7 +8773,7 @@ components:
         data_available_from:
           type: string
           format: date
-          description: Set when the window is longer than raw data is kept. Activity before this date is gone and is not counted.
+          description: Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
     DashboardWidgetConfig:
       type: object
       additionalProperties: false
@@ -10117,7 +10117,7 @@ components:
           type: string
           format: date
           description: >-
-            For a range that starts before the raw data still kept: the first date, in the site's time zone, the
+            For a range that includes days whose raw data has expired: the first date, in the site's time zone, the
             range may start on.
         instance:
           type: string

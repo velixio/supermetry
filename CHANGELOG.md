@@ -12,7 +12,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
-- Reports that need raw data answer a date range from before the raw data retention in one way: `400` with the first possible date in the new field `available_from`. The dashboard names that date. This now also applies to the revenue report and its CSV export, revenue customers, power users and queries by `hour`, which used to return only the part they still had. The text of the older errors for Web Vitals, events, retention and the weekly grid has changed too.
+- Reports that need raw data answer a date range that includes days with expired raw data in one way: `400` with the first possible date in the new field `available_from`. The dashboard names that date. It follows from the data that is really left, not from the retention setting. This now also applies to the revenue report and its CSV export, revenue customers, power users and queries by `hour` (including those of shared dashboards, statistics exports and the MCP tools), which used to return only the part they still had. The text of the older errors for Web Vitals, events, retention and the weekly grid has changed too.
 - The dashboard chart shows days instead of hours, with a note, when the period starts before the hourly data.
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
 - User feedback: screen readers hear the number of reports after a change of the filter.
@@ -20,9 +20,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this.
+- Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this, and the revenue CSV export has the response header `X-Supermetry-Visits-Available-From`.
 - After the raw data retention of a website is changed, events, Web Vitals, retention and revenue include the data stored before the change that is still kept.
-- Websites younger than their raw data retention can ask these reports for any earlier start, such as the last 12 months. A comparison that would need older hourly data is left out with a note instead of failing or showing too little.
+- Websites that have not lost any raw data yet, such as new ones, can ask these reports for any earlier start, such as the last 12 months. A comparison that would need older hourly data is left out with a note instead of failing or showing too little.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.

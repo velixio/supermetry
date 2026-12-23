@@ -4589,7 +4589,7 @@ type CohortEvaluateRequest struct {
 
 // CohortEvaluation defines model for CohortEvaluation.
 type CohortEvaluation struct {
-	// DataAvailableFrom Set when the window is longer than raw data is kept. Activity before this date is gone and is not counted.
+	// DataAvailableFrom Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
 	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
 	Sample            []CohortMember      `json:"sample"`
 
@@ -5477,7 +5477,7 @@ type HeatmapRequest struct {
 type HeatmapResponse struct {
 	Cells []HeatmapCell `json:"cells"`
 
-	// ClicksAvailableFrom Set when the range starts before the clicks still kept (90 days). Clicks before this date are not included; scroll depth covers the whole range.
+	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
 	ClicksAvailableFrom *openapi_types.Date `json:"clicks_available_from,omitempty"`
 	ScrollBands         []ScrollBand        `json:"scroll_bands"`
 	Totals              HeatmapTotals       `json:"totals"`
@@ -5926,7 +5926,7 @@ type PowerUsers struct {
 
 // Problem defines model for Problem.
 type Problem struct {
-	// AvailableFrom For a range that starts before the raw data still kept: the first date, in the site's time zone, the range may start on.
+	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
 	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
 	Detail        *string             `json:"detail,omitempty"`
 	Errors        *[]ValidationError  `json:"errors,omitempty"`
@@ -6459,7 +6459,7 @@ type RevenueReport struct {
 	// Visitors Daily visitors in the period (ids are re-salted daily).
 	Visitors int64 `json:"visitors"`
 
-	// VisitsAvailableFrom Set when first or last click looked for earlier visits further back than raw data is kept. Visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+	// VisitsAvailableFrom Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
 	VisitsAvailableFrom *openapi_types.Date `json:"visits_available_from,omitempty"`
 }
 
