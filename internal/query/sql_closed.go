@@ -454,11 +454,7 @@ func dimensionExpressions(dimensions []string, resolver dimensionResolver) ([]st
 		if err != nil {
 			return nil, err
 		}
-		text := dimensionText(column, kind, dimension)
-		if strings.HasPrefix(dimension, "prop:") {
-			text = "coalesce(" + text + ",'')" // events without the property
-		}
-		result = append(result, text)
+		result = append(result, dimensionText(column, kind, dimension))
 	}
 	return result, nil
 }

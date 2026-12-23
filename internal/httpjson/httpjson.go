@@ -10,8 +10,19 @@ import (
 // writes nothing, not even the status, and returns the error: the caller can
 // still answer 500. A client that went away is not an error.
 func Write(w http.ResponseWriter, status int, value any) error {
+	return write(w, status, value, "")
+}
+
+// WriteIndented is Write for a file that people read.
+func WriteIndented(w http.ResponseWriter, status int, value any) error {
+	return write(w, status, value, "  ")
+}
+
+func write(w http.ResponseWriter, status int, value any, indent string) error {
 	answer := &answer{w: w, status: status}
-	if err := json.NewEncoder(answer).Encode(value); err != nil && !answer.started {
+	encoder := json.NewEncoder(answer)
+	encoder.SetIndent("", indent)
+	if err := encoder.Encode(value); err != nil && !answer.started {
 		return err
 	}
 	return nil

@@ -8676,6 +8676,7 @@ components:
         they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with
         an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source,
         channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400.
+        In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
       enum:
         - visitors
         - visits

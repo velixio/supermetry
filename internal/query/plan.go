@@ -94,6 +94,10 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 	return parts
 }
 
+// anonymousRevenueDimensions are few on purpose: with little traffic, a finer
+// breakdown, such as country, device and hour, could show the amount of one order.
+var anonymousRevenueDimensions = map[string]bool{"time": true, "channel": true}
+
 func closedRoute(req Normalized) Route {
 	if len(req.Filters) == 0 && len(req.Dimensions) <= 1 && allDimensions(req.Dimensions, rollupDimensions) && metricsSupported(req.Metrics, RouteRollup) {
 		return RouteRollup
@@ -244,6 +248,9 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	normalized, problem := Normalize(req, site, now)
 	if problem != nil {
 		return api.QueryResponse{}, inputError(problemDetail(problem))
+	}
+	if e.trackingMode != privacy.Identified && hasRevenueMetric(normalized.Metrics) && !allDimensions(normalized.Dimensions, anonymousRevenueDimensions) {
+		return api.QueryResponse{}, inputError("in anonymous tracking mode, total_revenue and average_revenue can be grouped only by time and channel")
 	}
 	if err := guardAppVisitors(normalized, site); err != nil {
 		return api.QueryResponse{}, err

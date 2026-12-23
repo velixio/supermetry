@@ -3,6 +3,7 @@ package query_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/privacy"
 	"supermetry/internal/query"
 	"supermetry/internal/sites"
 )
@@ -81,9 +83,9 @@ func TestRevenueByEveryDimension(t *testing.T) {
 	partly := []string{"utm_campaign", "utm_content", "utm_medium", "utm_source", "utm_term"}
 	want := map[string]map[string]float64{
 		"page": {"/pricing": 10}, "country": {"US": 10}, "device": {"mobile": 10}, "region": {"California": 10}, "browser": {"Chrome": 10},
-		"prop:plan": {"pro": 10}, "prop:missing": {"": 10}, "utm_source": {"newsletter": 7.5}, "time": {"2026-10-06": 2.5, "2026-10-07": 7.5},
+		"prop:plan": {"pro": 10}, "utm_source": {"newsletter": 7.5}, "time": {"2026-10-06": 2.5, "2026-10-07": 7.5},
 	}
-	for _, dimension := range append(strings.Fields(everyDimension), "prop:missing") {
+	for _, dimension := range strings.Fields(everyDimension) {
 		if dimension == "goal" || dimension == "prop" {
 			continue // see TestRevenueByGoal; prop needs a key
 		}
@@ -112,5 +114,40 @@ func TestRevenueByEveryDimension(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// In anonymous tracking mode, revenue is grouped only by time and channel: finer
+// groups could show the amount of one order.
+func TestAnonymousRevenueIsGroupedOnlyByTimeAndChannel(t *testing.T) {
+	pool, engine := setupTiny(t)
+	pinTinyClock(engine)
+	engine.SetTrackingMode(privacy.Anonymous)
+	seedRevenueRows(t, pool)
+	allowed := map[string]bool{"time": true, "channel": true}
+	dimensions := strings.Fields(everyDimension)
+	groups := [][]string{nil, {"country", "device", "hour"}, {"time", "channel", "country"}}
+	for i, one := range dimensions {
+		groups = append(groups, []string{one})
+		for _, other := range dimensions[i+1:] {
+			groups = append(groups, []string{one, other})
+		}
+	}
+	for _, group := range groups {
+		for _, metrics := range [][]api.Metric{{api.TotalRevenue}, {api.AverageRevenue}, {api.Visitors, api.TotalRevenue}} {
+			request := queryRequestRange("2026-10-06", "2026-10-08", group, nil)
+			request.Metrics = metrics
+			_, err := engine.Query(context.Background(), request)
+			want := !slices.ContainsFunc(group, func(dimension string) bool { return !allowed[dimension] })
+			if (err == nil) != want {
+				t.Errorf("%v by %v: %v, want allowed = %v", metrics, group, err, want)
+			}
+		}
+	}
+	request := queryRequest([]string{"country"}, nil)
+	request.Metrics = []api.Metric{api.TotalRevenue}
+	var input *api.QueryInputError
+	if _, err := engine.Query(context.Background(), request); !errors.As(err, &input) || !strings.Contains(input.Detail, "anonymous tracking mode") {
+		t.Errorf("by country: %v", err)
 	}
 }

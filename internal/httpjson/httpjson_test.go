@@ -27,17 +27,26 @@ func TestWriteKeepsTheAnswerOpenWhenTheValueCannotBeEncoded(t *testing.T) {
 	for range 200_000 {
 		rows = append(rows, map[string]any{"page": "/pricing", "visitors": 12})
 	}
+	for name, write := range map[string]func(http.ResponseWriter, int, any) error{"plain": Write, "indented": WriteIndented} {
+		w := httptest.NewRecorder()
+		var unsupported *json.UnsupportedValueError
+		if err := write(w, http.StatusOK, append(rows, math.NaN())); !errors.As(err, &unsupported) {
+			t.Fatalf("%s: error = %v", name, err)
+		}
+		if w.Body.Len() != 0 || len(w.Header()) != 0 {
+			t.Fatalf("%s: %d bytes and headers %v were written", name, w.Body.Len(), w.Header())
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("%s: status %d was already sent", name, w.Code)
+		}
+	}
+}
+
+func TestWriteIndented(t *testing.T) {
 	w := httptest.NewRecorder()
-	var unsupported *json.UnsupportedValueError
-	if err := Write(w, http.StatusOK, append(rows, math.NaN())); !errors.As(err, &unsupported) {
-		t.Fatalf("error = %v", err)
-	}
-	if w.Body.Len() != 0 || len(w.Header()) != 0 {
-		t.Fatalf("%d bytes and headers %v were written", w.Body.Len(), w.Header())
-	}
-	w.WriteHeader(http.StatusInternalServerError)
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status %d was already sent", w.Code)
+	if err := WriteIndented(w, http.StatusOK, map[string]int{"a": 1}); err != nil || w.Body.String() != "{\n  \"a\": 1\n}\n" {
+		t.Fatalf("%v, body %q", err, w.Body)
 	}
 }
 
