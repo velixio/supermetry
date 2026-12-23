@@ -39,8 +39,8 @@ export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSe
         <SelectContent>{appPeriods().map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={search.release ?? ALL} onOpenChange={wantReleases} onValueChange={(value) => set({ release: value === ALL ? undefined : value })}>
-        <SelectTrigger aria-label={t.release} onFocus={wantReleases} onPointerEnter={wantReleases}><SelectValue /></SelectTrigger>
-        <SelectContent><SelectItem value={ALL}>{t.allReleases}</SelectItem>{releaseOptions.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+        <SelectTrigger className="max-w-60" aria-label={t.release} onFocus={wantReleases} onPointerEnter={wantReleases}><SelectValue /></SelectTrigger>
+        <SelectContent className="max-w-[min(32rem,calc(100vw-1rem))]"><SelectItem value={ALL}>{t.allReleases}</SelectItem>{releaseOptions.map((value) => <SelectItem key={value} value={value} className="wrap-anywhere">{value}</SelectItem>)}</SelectContent>
       </Select>
       {hidePlatform ? null : <Select value={search.platform ?? ALL} onValueChange={(value) => set({ platform: value === ALL ? undefined : value })}>
         <SelectTrigger aria-label={t.platform}><SelectValue /></SelectTrigger>

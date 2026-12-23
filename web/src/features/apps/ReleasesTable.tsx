@@ -48,7 +48,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
             {releases.data.releases.map((item) => (
               <TableRow key={item.release}>
                 <TableCell><Checkbox aria-label={t.table.compareRelease(item.release)} checked={picked.includes(item.release)} onCheckedChange={(on) => toggle(item.release, on === true)} /></TableCell>
-                <TableCell className="font-medium"><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}>{item.release}</Link></TableCell>
+                <TableCell className="max-w-60 truncate font-medium" title={item.release}><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}>{item.release}</Link></TableCell>
                 <TableCell>{formatDay(item.first_seen)}</TableCell>
                 <TableCell>{formatDay(item.last_seen)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.adoption)}</TableCell>

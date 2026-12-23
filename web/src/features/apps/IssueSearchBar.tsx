@@ -62,8 +62,8 @@ export function IssueSearchBar({ siteId, value, error, canEdit, canSearchUsers, 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <form role="search" className="flex flex-1 gap-2" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()) }}>
-          <Input aria-label={t.search.query} aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-64 flex-1 font-mono" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
+        <form role="search" className="flex min-w-0 flex-1 gap-2 max-sm:basis-full" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()) }}>
+          <Input aria-label={t.search.query} aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-0 flex-1 font-mono sm:min-w-64" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" variant="secondary">{t.search.submit}</Button>
         </form>
         <Button type="button" variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp(!help)}>{t.search.help}</Button>

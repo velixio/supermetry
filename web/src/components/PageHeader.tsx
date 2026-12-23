@@ -82,12 +82,16 @@ function InlinePageHeader({ title, description, actions, className, titleId, inl
   titleId?: string
   inlineActions?: boolean
 }) {
+  // On a narrow screen a long title gets its own row; beside the actions it would wrap after every few letters.
+  const longTitle = typeof title === 'string' && title.length > 30
+  const hasTip = typeof description === 'string' && description !== ''
   return (
     <header className={cn('flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2', inlineActions && 'max-sm:flex-nowrap max-sm:gap-x-3', className)}>
       {/* The title, with its description one hover, focus or tap away in an InfoTip (D104). */}
-      <div className={cn('flex min-w-0 flex-1 items-center gap-x-2', inlineActions && 'max-sm:shrink-0')}>
-        <h1 id={titleId} className="min-w-0 shrink-0 wrap-anywhere text-base leading-tight font-semibold tracking-tight">{title}</h1>
-        {typeof description === 'string' && description ? <TooltipProvider><InfoTip label={typeof title === 'string' ? interpolate(shell.infoTip.about, { title }) : undefined}>{description}</InfoTip></TooltipProvider> : null}
+      <div className={cn('flex min-w-0 flex-1 items-center gap-x-2', inlineActions ? 'max-sm:shrink-0' : longTitle && 'max-md:basis-full')}>
+        {/* The title keeps its width and the description gives way, but never wider than the page (less the InfoTip). */}
+        <h1 id={titleId} className={cn('min-w-0 shrink-0 wrap-anywhere text-base leading-tight font-semibold tracking-tight', hasTip ? 'max-w-[calc(100%-1.5rem)]' : 'max-w-full')}>{title}</h1>
+        {hasTip ? <TooltipProvider><InfoTip label={typeof title === 'string' ? interpolate(shell.infoTip.about, { title }) : undefined}>{description}</InfoTip></TooltipProvider> : null}
         {description && typeof description !== 'string' ? <div className="min-w-0 truncate text-sm text-muted-foreground max-md:hidden">{description}</div> : null}
       </div>
       {actions ? (
