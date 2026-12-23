@@ -59,7 +59,7 @@ func TestSendToAllRepeatsNobody(t *testing.T) {
 	recipients := []string{"a@x.test", "b@x.test", "a@X.test ", "c@x.test", "A@x.test"}
 	sender := &answers{results: map[string]error{"b@x.test": refusal("set SMTP recipient", 550)}}
 	saved := &savedKeys{}
-	err := SendToAll(ctx, sender, recipients, saved.memory("1"), Message{Text: "x"})
+	err := SendToAll(ctx, sender, recipients, saved.memory("1"), nil, Message{Text: "x"})
 	var failed *RecipientsError
 	if !errors.As(err, &failed) || failed.Failed != 1 || failed.Total != 4 || err.Error() != "1 of 4 recipients failed: set SMTP recipient" {
 		t.Fatalf("first attempt = %v", err)
@@ -69,15 +69,16 @@ func TestSendToAllRepeatsNobody(t *testing.T) {
 	}
 	// The next attempt, after a change of the spelling and with one more.
 	sender.asked, sender.results = nil, nil
-	if err := SendToAll(ctx, sender, []string{" a@X.TEST", "b@x.test", "c@x.test", "A@x.test", "d@x.test"}, saved.memory("1"), Message{Text: "x"}); err != nil {
+	if err := SendToAll(ctx, sender, []string{" a@X.TEST", "b@x.test", "c@x.test", "A@x.test", "d@x.test"}, saved.memory("1"), nil, Message{Text: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(sender.asked, " "); got != "b@x.test d@x.test" {
+	// The one that failed comes last.
+	if got := strings.Join(sender.asked, " "); got != "d@x.test b@x.test" {
 		t.Fatalf("asked %q", got)
 	}
 	// Another message goes to all.
 	sender.asked = nil
-	if err := SendToAll(ctx, sender, []string{"a@x.test"}, saved.memory("2"), Message{}); err != nil || len(sender.asked) != 1 {
+	if err := SendToAll(ctx, sender, []string{"a@x.test"}, saved.memory("2"), nil, Message{}); err != nil || len(sender.asked) != 1 {
 		t.Fatalf("another message: %v, asked %q", err, sender.asked)
 	}
 	for _, key := range saved.keys {
@@ -96,16 +97,17 @@ func TestSendToAllStopsWhenTheServerIsTheProblem(t *testing.T) {
 		{refusal("set SMTP recipient", 450), true},
 		{refusal("finish SMTP message", 554), true},
 		{&SendError{cause: errors.New("parse SMTP recipient: no angle-addr")}, true},
-		{refusal("set SMTP recipient", 421), false},
+		{refusal("set SMTP recipient", 421), true},
 		{refusal("set SMTP sender", 550), false},
 		{refusal("authenticate SMTP", 535), false},
 		{&SendError{cause: errors.New("connect SMTP: refused")}, false},
-		{&SendError{cause: errors.New("set SMTP recipient: i/o timeout")}, false},
-		{&SendError{cause: errors.New("finish SMTP message: i/o timeout")}, false},
+		{&SendError{cause: errors.New("set SMTP recipient: i/o timeout")}, true},
+		{&SendError{cause: errors.New("finish SMTP message: i/o timeout")}, true},
+		{&SendError{cause: errors.New("SMTP greeting: i/o timeout")}, false},
 		{errors.New("something else"), false},
 	} {
 		sender := &answers{results: map[string]error{"b@x.test": c.err}}
-		err := SendToAll(context.Background(), sender, []string{"a@x.test", "b@x.test", "c@x.test"}, nil, Message{})
+		err := SendToAll(context.Background(), sender, []string{"a@x.test", "b@x.test", "c@x.test"}, nil, nil, Message{})
 		var failed *RecipientsError
 		if !errors.As(err, &failed) {
 			t.Fatalf("%v: got %v", c.err, err)
@@ -120,32 +122,87 @@ func TestSendToAllStopsWhenTheServerIsTheProblem(t *testing.T) {
 	}
 }
 
-func TestSendToAllHasALimitForAllRecipients(t *testing.T) {
-	sender := &answers{wait: 200 * time.Millisecond}
-	recipients := make([]string, 50)
+func timeout(step string) error {
+	return &SendError{cause: fmt.Errorf("%s: %w", step, context.DeadlineExceeded)}
+}
+
+// The time that is left decides who comes next, never who is cut off.
+func TestSendToAllInSeveralRuns(t *testing.T) {
+	sender := &answers{wait: 100 * time.Millisecond}
+	recipients := make([]string, 8)
 	for i := range recipients {
 		recipients[i] = fmt.Sprintf("r%d@x.test", i)
 	}
 	saved := &savedKeys{}
-	err := sendToAll(context.Background(), sender, recipients, saved.memory("1"), Message{}, time.Second)
-	var failed *RecipientsError
-	if !errors.As(err, &failed) || failed.Total != 50 || failed.Failed != 50-len(saved.keys) || len(saved.keys) == 0 || len(saved.keys) > 5 {
-		t.Fatalf("%v with %d sent", err, len(saved.keys))
+	runs := 0
+	for ; runs < 8; runs++ {
+		err := SendToAll(context.Background(), sender, recipients, saved.memory("1"), &Allowance{Start: 250 * time.Millisecond, Each: 10 * time.Second}, Message{})
+		if err == nil {
+			break
+		}
+		if !GotOn(err) {
+			t.Fatalf("run %d: %v", runs, err)
+		}
 	}
-	if !GotOn(err) {
-		t.Errorf("%v: it reached somebody and ran out of time", err)
+	if runs == 0 || runs == 8 || len(sender.asked) != 8 || len(saved.keys) != 8 {
+		t.Fatalf("%d runs, asked %q, %d saved", runs, sender.asked, len(saved.keys))
 	}
-	// Without a memory the next attempt would start at the first one again.
-	if err := sendToAll(context.Background(), sender, recipients, nil, Message{}, time.Second); err == nil || GotOn(err) {
+	// Without a memory the next attempt starts at the first one again.
+	if err := SendToAll(context.Background(), sender, recipients, nil, &Allowance{Start: 250 * time.Millisecond, Each: 10 * time.Second}, Message{}); err == nil || GotOn(err) {
 		t.Errorf("without a memory: %v", err)
 	}
-	// Nobody was reached, or it was no time-out.
-	if err := sendToAll(context.Background(), sender, recipients, (&savedKeys{}).memory("1"), Message{}, 50*time.Millisecond); err == nil || GotOn(err) {
-		t.Errorf("nobody reached: %v", err)
-	}
 	refused := &answers{results: map[string]error{"r1@x.test": refusal("authenticate SMTP", 535)}}
-	if err := SendToAll(context.Background(), refused, recipients, (&savedKeys{}).memory("1"), Message{}); err == nil || GotOn(err) {
+	if err := SendToAll(context.Background(), refused, recipients, (&savedKeys{}).memory("1"), nil, Message{}); err == nil || GotOn(err) {
 		t.Errorf("sign-in refused: %v", err)
+	}
+}
+
+// Addresses on which the server hangs use up the time only once before the others
+// had their turn.
+func TestSendToAllTriesBadAddressesLast(t *testing.T) {
+	sender := &answers{wait: 60 * time.Millisecond, results: map[string]error{"bad1@x.test": timeout("set SMTP recipient"), "bad2@x.test": timeout("set SMTP recipient")}}
+	recipients := []string{"bad1@x.test", "bad2@x.test", "a@x.test", "b@x.test"}
+	saved := &savedKeys{}
+	run := func() error {
+		return SendToAll(context.Background(), sender, recipients, saved.memory("1"), &Allowance{Start: 50 * time.Millisecond, Each: 10 * time.Second}, Message{})
+	}
+	for i := range 3 { // bad1, bad2, a
+		if err := run(); !GotOn(err) {
+			t.Fatalf("run %d: %v", i, err)
+		}
+	}
+	// b was the last one without a try, and is off the list before the next time-out.
+	if err := run(); !GotOn(err) || sender.asked[3] != "b@x.test" {
+		t.Fatalf("fourth run: %v, asked %q", err, sender.asked)
+	}
+	// Now only those are left that failed before: this counts.
+	var failed *RecipientsError
+	if err := run(); err == nil || GotOn(err) || !errors.As(err, &failed) || failed.Failed != 2 || failed.Total != 4 {
+		t.Fatalf("fifth run: %v, asked %q", err, sender.asked)
+	}
+}
+
+func TestAllowance(t *testing.T) {
+	try := func(a *Allowance, err error) {
+		if got := a.Do(context.Background(), func(context.Context) error { return err }); got != err {
+			t.Fatalf("Do() = %v, want %v", got, err)
+		}
+	}
+	for step, waits := range map[string]bool{
+		"connect SMTP": true, "start SMTP TLS": true, "create SMTP client": true, "SMTP greeting": true, "authenticate SMTP": true, "set SMTP sender": true,
+		"set SMTP recipient": false, "open SMTP message": false, "write SMTP message": false, "finish SMTP message": false,
+	} {
+		a := &Allowance{Start: time.Minute, Each: time.Minute}
+		if try(a, timeout(step)); a.Waits() != waits {
+			t.Errorf("after a time-out at %q: waits = %t", step, a.Waits())
+		}
+	}
+	a := &Allowance{Start: time.Minute, Each: time.Minute}
+	if try(a, refusal("authenticate SMTP", 535)); a.Waits() {
+		t.Error("waits after a quick refusal")
+	}
+	if a = nil; a.Waits() {
+		t.Error("nil waits")
 	}
 }
 
@@ -153,18 +210,18 @@ func TestSendToAllWhenASuccessCannotBeSaved(t *testing.T) {
 	recipients := []string{"a@x.test", "b@x.test", "c@x.test"}
 	// Once is tried again.
 	sender, saved := &answers{}, &savedKeys{fail: 1}
-	if err := SendToAll(context.Background(), sender, recipients, saved.memory("1"), Message{}); err != nil || len(saved.keys) != 3 {
+	if err := SendToAll(context.Background(), sender, recipients, saved.memory("1"), nil, Message{}); err != nil || len(saved.keys) != 3 {
 		t.Fatalf("one failure: %v, %d saved", err, len(saved.keys))
 	}
 	// Then it stops, so that only one email can be sent twice.
 	sender, saved = &answers{}, &savedKeys{fail: 2}
-	err := SendToAll(context.Background(), sender, recipients, saved.memory("1"), Message{})
+	err := SendToAll(context.Background(), sender, recipients, saved.memory("1"), nil, Message{})
 	if len(sender.asked) != 1 || err == nil || !strings.Contains(err.Error(), "2 of 3 recipients failed: save who has the email") {
 		t.Fatalf("asked %q, %v", sender.asked, err)
 	}
 	// After the last one everybody has it.
 	sender, saved = &answers{}, &savedKeys{fail: 2}
-	if err := SendToAll(context.Background(), sender, recipients[:1], saved.memory("1"), Message{}); err != nil {
+	if err := SendToAll(context.Background(), sender, recipients[:1], saved.memory("1"), nil, Message{}); err != nil {
 		t.Fatalf("last one: %v", err)
 	}
 }

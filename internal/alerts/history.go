@@ -212,6 +212,9 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 		}
 	}
 	if deliveryErr == nil {
+		// The last email starts early enough to end before the request does. One
+		// that is cut off could arrive twice.
+		channel.Allowance = &mail.Allowance{Start: mail.RequestTimeout / 2, Each: mail.RequestTimeout}
 		sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
 		deliveryErr = s.deliverer.Deliver(sendCtx, channel, record.Notification)
 		cancel()

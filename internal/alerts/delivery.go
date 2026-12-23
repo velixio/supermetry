@@ -24,7 +24,7 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, mail.Message{Subject: subject, Text: text}); err != nil {
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, channel.Allowance, mail.Message{Subject: subject, Text: text}); err != nil {
 			return fmt.Errorf("send email: %w", err)
 		}
 		return nil
@@ -103,7 +103,7 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, mail.Message{Subject: message.Subject, Text: message.Body}); err != nil {
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, channel.Allowance, mail.Message{Subject: message.Subject, Text: message.Body}); err != nil {
 			return fmt.Errorf("send alert email: %w", err)
 		}
 		return nil

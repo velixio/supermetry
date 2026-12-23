@@ -194,7 +194,7 @@ func ErrorDetail(err error) string {
 }
 
 // TimedOut reports whether err is an email that failed because the mail server did
-// not answer in time. The next email would wait for the same.
+// not answer in time.
 func TimedOut(err error) bool {
 	var failed *SendError
 	if !errors.As(err, &failed) {

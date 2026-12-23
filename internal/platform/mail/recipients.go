@@ -5,44 +5,52 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"net/textproto"
 	"regexp"
 	"strings"
 	"time"
 )
 
 const (
-	// RecipientsTimeout is for one message to all its recipients.
-	RecipientsTimeout = 3 * time.Minute
-	sentSaveTimeout   = 5 * time.Second
-	sentSavePause     = 500 * time.Millisecond
+	sentSaveTimeout = 5 * time.Second
+	sentSavePause   = 500 * time.Millisecond
 )
 
-// SentTo remembers who has a message, so that a new attempt leaves them out. A nil
-// SentTo remembers nothing.
+// defaultAllowance is for a message whose sender sets no limits.
+var defaultAllowance = Allowance{Start: 2 * time.Minute, Each: time.Minute}
+
+var errNoTimeLeft = errors.New("the mail server was too slow for all recipients at once")
+
+// SentTo remembers who has a message, so that a new attempt leaves them out, and for
+// whom it failed, so that these come last. A nil SentTo remembers nothing.
 type SentTo struct {
 	scope string
-	has   map[string]bool
+	keys  map[string]bool
 	save  func(ctx context.Context, key []byte) error
 }
 
 // NewSentTo makes the memory of one message. scope names the message and its
 // channel, keys are those saved before, and save stores one more for good.
 func NewSentTo(scope string, keys [][]byte, save func(ctx context.Context, key []byte) error) *SentTo {
-	s := &SentTo{scope: scope, has: make(map[string]bool, len(keys)), save: save}
+	s := &SentTo{scope: scope, keys: make(map[string]bool, len(keys)), save: save}
 	for _, key := range keys {
-		s.has[string(key)] = true
+		s.keys[string(key)] = true
 	}
 	return s
 }
 
-func (s *SentTo) key(address string) []byte {
-	sum := sha256.Sum256([]byte(s.scope + "\x00" + normalAddress(address)))
+func (s *SentTo) key(address, what string) []byte {
+	sum := sha256.Sum256([]byte(s.scope + "\x00" + normalAddress(address) + what))
 	return sum[:]
 }
 
+const failedKey = "\x00failed"
+
 func (s *SentTo) hasAddress(address string) bool {
-	return s != nil && s.has[string(s.key(address))]
+	return s != nil && s.keys[string(s.key(address, ""))]
+}
+
+func (s *SentTo) failedBefore(address string) bool {
+	return s != nil && s.keys[string(s.key(address, failedKey))]
 }
 
 // add saves that address has the message, also when ctx has ended meanwhile.
@@ -50,19 +58,31 @@ func (s *SentTo) add(ctx context.Context, address string) error {
 	if s == nil {
 		return nil
 	}
-	key := s.key(address)
-	s.has[string(key)] = true
-	save := func() error {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sentSaveTimeout)
-		defer cancel()
-		return s.save(ctx, key)
-	}
-	err := save()
+	key := s.key(address, "")
+	s.keys[string(key)] = true
+	err := s.store(ctx, key)
 	if err != nil {
 		time.Sleep(sentSavePause)
-		err = save()
+		err = s.store(ctx, key)
 	}
 	return err
+}
+
+// addFailed saves that the message failed for address. It reports whether that is
+// new and saved.
+func (s *SentTo) addFailed(ctx context.Context, address string) bool {
+	if s == nil || s.failedBefore(address) {
+		return false
+	}
+	key := s.key(address, failedKey)
+	s.keys[string(key)] = true
+	return s.store(ctx, key) == nil
+}
+
+func (s *SentTo) store(ctx context.Context, key []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sentSaveTimeout)
+	defer cancel()
+	return s.save(ctx, key)
 }
 
 // normalAddress is the form in which addresses are compared. The part before the
@@ -80,8 +100,8 @@ func normalAddress(address string) string {
 type RecipientsError struct {
 	Failed, Total int
 	cause         error
-	// sentNow is how many got it in this attempt and are saved.
-	sentNow int
+	// gotOn: see GotOn.
+	gotOn bool
 }
 
 func (e *RecipientsError) Error() string {
@@ -93,44 +113,52 @@ func (e *RecipientsError) Error() string {
 
 func (e *RecipientsError) Unwrap() error { return e.cause }
 
-// GotOn reports whether err is a delivery that only ran out of time and reached
-// somebody. It needs no limit of attempts, because each time fewer are left.
+// GotOn reports whether err is a delivery that only ran out of time and got on: it
+// tried somebody for the first time. It uses up no attempt, because each time fewer
+// are left, so that it ends all the same.
 func GotOn(err error) bool {
 	var recipients *RecipientsError
-	return errors.As(err, &recipients) && recipients.sentNow > 0 &&
-		(TimedOut(recipients.cause) || errors.Is(recipients.cause, context.DeadlineExceeded))
+	return errors.As(err, &recipients) && recipients.gotOn
 }
 
 // SendToAll sends a message to each recipient that does not have it yet, once for
-// each address. It goes on when the server refuses one address. After any other
-// error, such as a server that does not answer, it stops, because the next
-// recipients would only wait for the same. Those that were not tried count as failed.
-func SendToAll(ctx context.Context, sender Sender, recipients []string, sent *SentTo, message Message) error {
-	return sendToAll(ctx, sender, recipients, sent, message, RecipientsTimeout)
-}
-
-func sendToAll(ctx context.Context, sender Sender, recipients []string, sent *SentTo, message Message, limit time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
+// each address. What fails for one address does not stop the others. It stops when
+// the mail server itself is the problem, because the next recipients would only get
+// the same, and when the time in allowance is used up. Those that were not tried
+// count as failed. allowance can be nil.
+func SendToAll(ctx context.Context, sender Sender, recipients []string, sent *SentTo, allowance *Allowance, message Message) error {
+	if allowance == nil {
+		own := defaultAllowance
+		allowance = &own
+	}
 	seen := make(map[string]bool, len(recipients))
-	var open []string
+	var open, last []string
 	for _, recipient := range recipients {
 		address := normalAddress(recipient)
 		if seen[address] {
 			continue
 		}
 		seen[address] = true
-		if !sent.hasAddress(address) {
+		switch {
+		case sent.hasAddress(address):
+		case sent.failedBefore(address):
+			last = append(last, recipient) // it can use up the time of the others
+		default:
 			open = append(open, recipient)
 		}
 	}
-	failed, sentNow := 0, 0
+	open = append(open, last...)
+	failed := 0
+	progress, outOfTime := false, false
 	var first error
 	for i, recipient := range open {
 		err := ctx.Err()
+		if err == nil && allowance.Waits() {
+			err = errNoTimeLeft
+		}
 		if err == nil {
 			message.To = recipient
-			err = sender.Send(ctx, message)
+			err = allowance.Do(ctx, func(ctx context.Context) error { return sender.Send(ctx, message) })
 		}
 		if err == nil {
 			// More emails that cannot be saved would all be sent again, so it
@@ -142,34 +170,38 @@ func sendToAll(ctx context.Context, sender Sender, recipients []string, sent *Se
 				failed += len(open) - 1 - i
 				break
 			} else if err == nil && sent != nil {
-				sentNow++
+				progress = true
 			}
 			continue
 		}
-		if first == nil || !recipientRefused(err) {
+		if aboutRecipient(err) && ctx.Err() == nil {
+			if first == nil {
+				first = err
+			}
+			progress = sent.addFailed(ctx, recipient) || progress
+			failed++
+			continue
+		}
+		outOfTime = err == errNoTimeLeft || TimedOut(err) || errors.Is(err, context.DeadlineExceeded)
+		if first == nil || err != errNoTimeLeft {
 			first = err // what stopped it says more than one wrong address
 		}
-		if !recipientRefused(err) {
-			failed += len(open) - i
-			break
-		}
-		failed++
+		failed += len(open) - i
+		break
 	}
 	if failed == 0 {
 		return nil
 	}
-	return &RecipientsError{Failed: failed, Total: len(seen), cause: first, sentNow: sentNow}
+	return &RecipientsError{Failed: failed, Total: len(seen), cause: first, gotOn: progress && outOfTime}
 }
 
-// recipientRefused reports whether err is about one recipient: the server refused
-// the address, or this email after it had all of it, which some do instead.
-func recipientRefused(err error) bool {
+// aboutRecipient reports whether err says something about one address only. From
+// the moment the server hears the recipient it can refuse it, hang or close the
+// connection because of it. Before that every email has the same.
+func aboutRecipient(err error) bool {
 	switch ErrorStep(err) {
-	case "parse SMTP recipient":
+	case "parse SMTP recipient", "set SMTP recipient", "open SMTP message", "write SMTP message", "finish SMTP message":
 		return true
-	case "set SMTP recipient", "finish SMTP message":
-		var answer *textproto.Error
-		return errors.As(err, &answer) && answer.Code != 421 // 421: the server closes
 	}
 	return false
 }

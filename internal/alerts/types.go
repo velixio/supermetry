@@ -109,6 +109,8 @@ type DeliveryChannel struct {
 	// SentTo remembers who has an email that may be tried again. Without it each
 	// attempt goes to every recipient.
 	SentTo *mail.SentTo
+	// Allowance limits the time of an email channel; nil is the default limit.
+	Allowance *mail.Allowance
 }
 
 // DeliveryFailure is what the history says about a failed delivery.

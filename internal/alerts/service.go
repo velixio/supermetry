@@ -367,8 +367,10 @@ func (s *Service) EnabledRules(ctx context.Context) ([]Alert, error) {
 	return s.enabled(ctx, "=")
 }
 
+// enabled starts with the alerts whose last email is the longest ago, so that each
+// gets its turn when a run has no time for all emails.
 func (s *Service) enabled(ctx context.Context, op string) ([]Alert, error) {
-	rows, err := s.store.Pool.Query(ctx, fmt.Sprintf(`select a.id,a.site_id,a.kind,a.threshold,a.goal_id,a.channel_ids,a.enabled,a.last_fired_at,a.created_at,a.config,a.delivery_state,a.name,a.rule from alerts a join sites s on s.id=a.site_id join orgs o on o.id=s.org_id where a.enabled and a.kind %s 'app_rule' and s.deleted_at is null and o.deleted_at is null order by a.id`, op))
+	rows, err := s.store.Pool.Query(ctx, fmt.Sprintf(`select a.id,a.site_id,a.kind,a.threshold,a.goal_id,a.channel_ids,a.enabled,a.last_fired_at,a.created_at,a.config,a.delivery_state,a.name,a.rule from alerts a join sites s on s.id=a.site_id join orgs o on o.id=s.org_id where a.enabled and a.kind %s 'app_rule' and s.deleted_at is null and o.deleted_at is null order by a.email_tried_at nulls first,a.id`, op))
 	if err != nil {
 		return nil, fmt.Errorf("load enabled alerts: %w", err)
 	}
@@ -385,6 +387,15 @@ func (s *Service) enabled(ctx context.Context, op string) ([]Alert, error) {
 		return nil, fmt.Errorf("iterate enabled alerts: %w", err)
 	}
 	return result, nil
+}
+
+// EmailTried puts an alert behind the others in the next run. The time is the one of
+// the database, so that the order is right also within a run.
+func (s *Service) EmailTried(ctx context.Context, id int64) error {
+	if _, err := s.store.Pool.Exec(ctx, `update alerts set email_tried_at=clock_timestamp() where id=$1`, id); err != nil {
+		return fmt.Errorf("save the time of an alert email: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) SaveDeliveryState(ctx context.Context, id int64, state DeliveryState) error {

@@ -49,7 +49,7 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 	if !list[0].Enabled {
 		return nil
 	}
-	if m.SkipEmail && list[0].Kind == alerts.ChannelEmail {
+	if list[0].Kind == alerts.ChannelEmail && m.Emails.Waits() {
 		return appissues.ErrPostponed
 	}
 	if list[0].Kind == alerts.ChannelPagerDuty {
@@ -63,7 +63,7 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 		}
 		return err
 	}
-	list[0].SentTo = m.SentTo
+	list[0].SentTo, list[0].Allowance = m.SentTo, m.Emails
 	return s.dispatcher.DeliverEvent(ctx, list[0], "issue_"+m.Type, m.Subject, m.Text, m.Payload)
 }
 

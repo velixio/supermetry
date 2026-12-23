@@ -97,8 +97,8 @@ func TestAlertEmailGoesToEachRecipientOnce(t *testing.T) {
 			t.Errorf("%s has %d emails", r, mailer.got[r])
 		}
 	}
-	var keys [][]byte
-	if err := pool.QueryRow(ctx, `select sent_to from alert_delivery_log`).Scan(&keys); err != nil || len(keys) != 5 || slices.ContainsFunc(keys, func(k []byte) bool { return len(k) != 32 }) {
+	var keys [][]byte // of the five who have it, and of the two for whom it failed before
+	if err := pool.QueryRow(ctx, `select sent_to from alert_delivery_log`).Scan(&keys); err != nil || len(keys) != 7 || slices.ContainsFunc(keys, func(k []byte) bool { return len(k) != 32 }) {
 		t.Errorf("saved %x, %v", keys, err)
 	}
 

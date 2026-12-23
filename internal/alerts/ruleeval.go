@@ -215,7 +215,7 @@ func (e *RuleEvaluator) fireKeyed(ctx context.Context, alert Alert, candidates [
 		e.runAssignActions(assignCtx, alert, &c)
 		cancel()
 		n := c.Notification
-		n.AlertID, n.SiteID, n.Kind, n.FiredAt = alert.ID, alert.SiteID, AlertRule, now
+		n.AlertID, n.SiteID, n.Kind, n.FiredAt = alert.ID, alert.SiteID, AlertRule, firedAt(now, sent)
 		if n.Rule == nil {
 			n.Rule = &RuleNotification{ID: alert.ID, Name: alert.Name, TriggerType: alert.Rule.Trigger.Type, Status: ruleStatusFiring}
 		}
@@ -228,12 +228,22 @@ func (e *RuleEvaluator) fireKeyed(ctx context.Context, alert Alert, candidates [
 		}
 		routed := alert
 		routed.ChannelIDs = ruleChannels(alert, c)
-		if err := e.base.fireWithKey(ctx, routed, n, nil, c.Key); err != nil {
+		state, err := e.base.commit(ctx, routed, n, nil, c.Key)
+		if err != nil {
 			return err
 		}
+		var deliveryErr error
+		if state != nil {
+			deliveryErr = e.base.deliver(ctx, alert.ID, *state)
+		}
+		// From here on the key counts as fired, so what a channel did must not keep
+		// the owner from the email: no later run would send it.
 		e.runOwnerActions(ctx, alert, c)
 		if err := done(c); err != nil {
-			return err
+			return errors.Join(deliveryErr, err)
+		}
+		if deliveryErr != nil {
+			return deliveryErr
 		}
 		sent++
 	}

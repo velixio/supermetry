@@ -82,7 +82,8 @@ func ruleChannels(alert Alert, c Candidate) []int64 {
 
 // runOwnerActions mails the owner for notify_owner actions after the key has
 // committed. It runs at most once per key: a failure is logged, not retried,
-// so a flaky mail server cannot produce a second mail for the same key.
+// so a flaky mail server cannot produce a second mail for the same key. For that
+// reason it does not wait when the emails of the channels do.
 func (e *RuleEvaluator) runOwnerActions(ctx context.Context, alert Alert, c Candidate) {
 	if c.IssueID == 0 || c.AssigneeUserID == 0 {
 		return
@@ -95,12 +96,12 @@ func (e *RuleEvaluator) runOwnerActions(ctx context.Context, alert Alert, c Cand
 			slog.Warn("alert rule notify_owner action skipped: mailer unavailable", "alert_id", alert.ID)
 			return
 		}
-		if e.base.emailWaits() {
-			// The action runs once, so this email is lost.
+		if e.base.ownerEmails.Waits() {
+			// Many of them were slow already. The action runs once, so this one is lost.
 			slog.Warn("alert rule notify_owner action skipped: the mail server is slow or does not answer", "alert_id", alert.ID, "issue_id", c.IssueID)
 			return
 		}
-		if err := e.base.sendEmail(ctx, func(ctx context.Context) error {
+		if err := e.base.ownerEmails.Do(ctx, func(ctx context.Context) error {
 			return e.mailer.MailRuleOwner(ctx, alert.SiteID, c.IssueID, c.AssigneeUserID, alert.Name)
 		}); err != nil {
 			slog.Warn("alert rule notify_owner action failed", "alert_id", alert.ID, "issue_id", c.IssueID, "error", err)

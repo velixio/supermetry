@@ -425,14 +425,15 @@ func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
 	tried, sent := map[int64]int{}, map[string]int{}
 	send := channelSender(func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
 		if ch != hook {
-			if m.SkipEmail {
+			if m.Emails.Waits() {
 				return appissues.ErrPostponed
 			}
 			tried[ch]++
 			if stuck {
-				ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-				defer cancel()
-				return mailer.Send(ctx, mail.Message{To: "a@example.test", Text: "x"})
+				m.Emails.Each = 100 * time.Millisecond
+				return m.Emails.Do(ctx, func(ctx context.Context) error {
+					return mailer.Send(ctx, mail.Message{To: "a@example.test", Text: "x"})
+				})
 			}
 		}
 		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
@@ -471,6 +472,58 @@ func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
 		if n != 1 {
 			t.Errorf("%s was sent %d times", key, n)
 		}
+	}
+	var open int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d open, %v", open, err)
+	}
+}
+
+// Emails that wait must not take the places of the other messages, and end some day.
+func TestWaitingEmailsOfWebhooks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	hook, inbox := f.channel(t, 1), f.channel(t, 1)
+	if _, err := f.pool.Exec(ctx, `update notification_channels set kind='email' where id=$1`, inbox); err != nil {
+		t.Fatal(err)
+	}
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	if _, err := f.pool.Exec(ctx, `insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) select 7,$1,'created',array[$2::bigint],$3,$3 from generate_series(1,300)`, f.issue, inbox, now); err != nil {
+		t.Fatal(err)
+	}
+	hooks := 0
+	snd := &failureSender{channelSender: func(_ context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch == inbox {
+			m.Emails.Start = 0 // the first one used up the time
+			return appissues.ErrPostponed
+		}
+		hooks++
+		return nil
+	}}
+	now = now.Add(time.Minute)
+	if _, err := f.pool.Exec(ctx, `insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) values(7,$1,'created',array[$2::bigint],$3,$3)`, f.issue, hook, now); err != nil {
+		t.Fatal(err)
+	}
+	run := func() {
+		t.Helper()
+		if err := svc.DeliverWebhooks(ctx, snd, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if hooks != 1 {
+		t.Fatalf("%d webhooks in the first run, want 1", hooks)
+	}
+	now = testNow.Add(24*time.Hour - time.Second)
+	run()
+	if len(snd.lost) != 0 {
+		t.Fatalf("%d lost before the end of the day", len(snd.lost))
+	}
+	now = now.Add(time.Hour)
+	run()
+	if want := fmt.Sprintf("site 7 channel %d after 0: given up after 24 hours, because the mail server is slow or does not answer", inbox); len(snd.lost) != 300 || snd.lost[0] != want {
+		t.Fatalf("%d lost, %q", len(snd.lost), snd.lost[:min(1, len(snd.lost))])
 	}
 	var open int
 	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {

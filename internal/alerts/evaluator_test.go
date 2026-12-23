@@ -349,6 +349,7 @@ func (f *fakeRepository) DeliveryChannels(_ context.Context, ids []int64) ([]Del
 	}
 	return channels, nil
 }
+func (f *fakeRepository) EmailTried(context.Context, int64) error { return nil }
 func (f *fakeRepository) SaveDeliveryState(_ context.Context, id int64, state DeliveryState) error {
 	for i := range f.alerts {
 		if f.alerts[i].ID == id {

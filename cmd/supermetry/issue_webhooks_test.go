@@ -354,9 +354,9 @@ insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_a
 
 func TestIssueWebhookEmailWaitsForAStuckMailServer(t *testing.T) {
 	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelEmail, Enabled: true, Recipients: []string{"a@example.test"}}}, dispatcher: alerts.NewDispatcher(&mail.Fake{}, nil, nil)}
-	for skip, want := range map[bool]error{true: appissues.ErrPostponed, false: nil} {
-		if err := sender.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created", SkipEmail: skip}); !errors.Is(err, want) {
-			t.Errorf("skip %t: %v", skip, err)
+	for limit, want := range map[time.Duration]error{0: appissues.ErrPostponed, time.Minute: nil} {
+		if err := sender.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created", Emails: &mail.Allowance{Start: limit, Each: limit}}); !errors.Is(err, want) {
+			t.Errorf("limit %s: %v", limit, err)
 		}
 	}
 }
