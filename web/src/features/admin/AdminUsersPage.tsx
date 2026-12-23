@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -107,7 +107,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
   )
 }
 
-function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onSignedIn: () => void }) {
+function ImpersonateDialog({ user, adminTotpEnabled, onClose, onClosed, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onClosed: () => void; onSignedIn: () => void }) {
   const impersonate = useImpersonateUser()
   const close = () => {
     if (impersonate.isPending) return
@@ -125,7 +125,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
   }
   return (
     <Dialog open={user !== null} onOpenChange={(open) => { if (!open) close() }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); onClosed() }}>
         <DialogHeader>
           <DialogTitle>{user ? uiFlows.admin.signInAsTitle(user.email) : uiFlows.admin.signInAs}</DialogTitle>
           <DialogDescription>{uiFlows.admin.signInAsBody}</DialogDescription>
@@ -168,6 +168,8 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [pending, setPending] = useState<PendingAction>(null)
   const [creating, setCreating] = useState(false)
   const [impersonating, setImpersonating] = useState<AdminUser | null>(null)
+  // The dialog has no trigger of its own to return the focus to.
+  const impersonateOpener = useRef<HTMLButtonElement | null>(null)
   const [notice, setNotice] = useState('')
 
   const act = (user: AdminUser, patch: AdminUserPatch) => {
@@ -231,7 +233,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11"
                           disabled={self || user.instance_admin || user.disabled || user.password_reset_required}
-                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={() => setImpersonating(user)}>
+                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={(event) => { impersonateOpener.current = event.currentTarget; setImpersonating(user) }}>
                           {uiFlows.admin.signInAs}
                         </Button>
                       </div>
@@ -264,7 +266,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
         </AlertDialogContent>
       </AlertDialog>
       <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={(email) => setNotice(uiFlows.admin.created(email))} />
-      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onSignedIn={onImpersonated} />
+      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onClosed={() => impersonateOpener.current?.focus()} onSignedIn={onImpersonated} />
     </AdminPage>
   )
 }

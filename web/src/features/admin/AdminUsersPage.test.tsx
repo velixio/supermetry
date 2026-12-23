@@ -92,6 +92,17 @@ describe('AdminUsersPage', () => {
     expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/admin/users/3/impersonate', { body: { password: 'admin-password', totp_code: sent } })
   })
 
+  it.each(['Cancel', 'Escape'])('returns the focus to the button of the user after %s', async (way) => {
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Sign in as user: cara@example.test' })
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in as cara@example.test?' })
+    if (way === 'Cancel') fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    else fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
   it('drops the error after a change to a recovery code', async () => {
     privateRequest.mockRejectedValue(new Error('code is invalid'))
     renderPage(<AdminUsersPage currentUserId={1} adminTotpEnabled onImpersonated={vi.fn()} />)

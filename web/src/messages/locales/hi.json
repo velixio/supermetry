@@ -3131,7 +3131,7 @@
   "pagesSettings.keys.curlCommand": "curl कमांड",
   "pagesSettings.keys.clientConfiguration": "{client} कॉन्फ़िगरेशन",
   "pagesSettings.totp.qrLabel": "ऑथेंटिकेटर सेटअप QR कोड",
-  "pagesSettings.totp.urlTooLong": "ऑथेंटिकेटर URL एन्कोड करने के लिए बहुत लंबा है",
+  "pagesSettings.totp.urlTooLong": "पता QR कोड के लिए बहुत लंबा है। इसके बजाय नीचे दी गई सेटअप कुंजी अपने ऑथेंटिकेटर ऐप में दर्ज करें।",
   "pagesSettingsApp.settings.tagAllowlist": "टैग अनुमति सूची",
   "pagesSettingsApp.settings.tagAllowlistHelp": "कॉमा या नई पंक्ति से अलग करें। रिपोर्ट में केवल यही टैग हो सकते हैं।",
   "pagesSettingsApp.settings.maxReportAge": "रिपोर्ट की अधिकतम आयु (दिन)",
