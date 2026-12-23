@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"math/rand/v2"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 func d(s string) time.Time {
@@ -39,7 +42,7 @@ func setup(t *testing.T) env {
 			t.Fatal(err)
 		}
 	}
-	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }), scope: appquery.Scope{SiteID: f.SiteID, TZ: f.Loc, RetentionDays: 90}}
+	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0)), scope: appquery.Scope{SiteID: f.SiteID, TZ: f.Loc, RetentionDays: 90}}
 }
 
 func full() appquery.Filter { return appquery.Filter{From: d("2026-11-12"), To: d("2026-11-15")} }
@@ -372,6 +375,61 @@ func TestCompatibility(t *testing.T) {
 		t.Fatalf("linux 24.04 = %+v", r2)
 	}
 	near(t, "linux 24.04 cfu", r2.CrashFreeUsers, 1)
+}
+
+// The counts must be those of healthBy, also for retried pings, sessions
+// without a hash, rows without an install and combinations with pings only.
+func TestCompatibilityCountsEqualHealth(t *testing.T) {
+	e := setup(t)
+	pick := rand.New(rand.NewPCG(1, 2))
+	one := func(values ...string) string { return values[pick.IntN(len(values))] }
+	for i := range 400 {
+		e.f.Insert(t, appfixture.Event{
+			ID: fmt.Sprintf("r%d", i), Kind: one("session", "session", "error", "crash"), Level: one("error", "fatal", "info"),
+			Release: one("1.9.0", "1.10.0"), Platform: one("linux", "macos"), Env: one("production", "beta"),
+			OS: one("", "14.5", "22.04"), Arch: one("x64", "arm64"), Device: one("cpu", "cuda"),
+			At:      time.Date(2026, 11, 12+pick.IntN(3), pick.IntN(24), pick.IntN(60), 0, 0, time.UTC),
+			Install: one("", "A", "B", "C", "D"), Session: one("", "a1", "b1", "c1", "d1", "d2"), Issue: one("", "I1", "I2", "I3"), Occ: 1 + pick.IntN(4),
+		})
+	}
+	e.f.Insert(t, appfixture.Event{ID: "ping", Kind: "session", Release: "1.9.0", Platform: "linux", OS: "pings only", At: time.Date(2026, 11, 13, 1, 0, 0, 0, time.UTC), Install: "A", Session: "a1"})
+	filters := []appquery.Filter{full()}
+	for _, set := range []func(*appquery.Filter){
+		func(f *appquery.Filter) { f.Release = "1.9.0" },
+		func(f *appquery.Filter) { f.Environment = "beta" },
+		func(f *appquery.Filter) { f.Platform = "macos" },
+		func(f *appquery.Filter) { f.From, f.To = d("2026-11-13"), d("2026-11-13") },
+	} {
+		f := full()
+		set(&f)
+		filters = append(filters, f)
+	}
+	key := func(r appquery.CompatRow) string {
+		return strings.Join([]string{r.Platform, r.OSVersion, r.Arch, r.DeviceClass}, "|")
+	}
+	for _, f := range filters {
+		got, err := e.q.Compatibility(context.Background(), e.scope, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := e.q.CompatibilityByHealth(context.Background(), e.scope, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byKey := map[string]appquery.CompatRow{}
+		for _, r := range want {
+			byKey[key(r)] = r
+		}
+		if len(got) != len(want) || len(got) < 8 {
+			t.Fatalf("%+v: %d rows, want %d", f, len(got), len(want))
+		}
+		for _, r := range got {
+			r.TopIssues = nil
+			if !reflect.DeepEqual(r, byKey[key(r)]) {
+				t.Errorf("%+v: got %+v, want %+v", f, r, byKey[key(r)])
+			}
+		}
+	}
 }
 
 func TestReleases(t *testing.T) {

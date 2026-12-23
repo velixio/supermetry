@@ -61,14 +61,18 @@ func optionalInt(w http.ResponseWriter, r *http.Request, name string) (int, bool
 	return value, true
 }
 
-func writeRevenueError(w http.ResponseWriter, err error) {
+func writeRevenueError(w http.ResponseWriter, r *http.Request, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrRevenueInput):
 		writeProblem(w, badRequest(err.Error()))
 	case errors.Is(err, ErrMixedRevenueCurrency):
 		writeProblem(w, newProblem(http.StatusConflict, "https://supermetry.com/problems/currency-conflict", "Currency conflict", err.Error()))
 	default:
-		writeProblem(w, internalProblem())
+		writeQueryError(w, r, err)
 	}
 }
 
@@ -78,7 +82,7 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.revenue == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("revenue"))
 		return
 	}
 	lookback, ok := optionalInt(w, r, "lookback_days")
@@ -93,7 +97,7 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 		From: from, To: to, Dimension: r.URL.Query().Get("breakdown"), Attribution: r.URL.Query().Get("attribution"), LookbackDays: lookback, Limit: limit,
 	})
 	if err != nil {
-		writeRevenueError(w, err)
+		writeRevenueError(w, r, err)
 		return
 	}
 	if report.Rows == nil {
@@ -103,7 +107,7 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 		writeRevenueCSV(w, report)
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	writeJSON(w, r, http.StatusOK, report)
 }
 
 func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +116,7 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.revenue == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("revenue"))
 		return
 	}
 	limit, ok := optionalInt(w, r, "limit")
@@ -128,18 +132,21 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		writeRevenueError(w, err)
+		writeRevenueError(w, r, err)
 		return
 	}
 	if customers == nil {
 		customers = []RevenueCustomer{}
 	}
-	writeJSON(w, http.StatusOK, RevenueCustomersResponse{Data: customers})
+	writeJSON(w, r, http.StatusOK, RevenueCustomersResponse{Data: customers})
 }
 
 func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="revenue-`+report.Breakdown+`.csv"`)
+	if report.VisitsAvailableFrom != nil {
+		w.Header().Set("X-Supermetry-Visits-Available-From", report.VisitsAvailableFrom.Format(time.DateOnly))
+	}
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{report.Breakdown, "orders", "revenue", "average_order_value", "unique_customers", "repeat_customers", "repeat_rate"})
 	for _, row := range report.Rows {

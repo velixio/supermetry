@@ -141,7 +141,7 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
 
 func (e *Engine) importedDaysExist(ctx context.Context, req Normalized) (bool, error) {
 	var exists bool
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 select exists (
   select 1 from (
@@ -204,7 +204,7 @@ func importedTextMatchPredicate(builder *sqlBuilder, expression, match, value st
 
 func (e *Engine) firstNativeDay(ctx context.Context, siteID int32) (*time.Time, error) {
 	var day *time.Time
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 select min(day)::date
 from (

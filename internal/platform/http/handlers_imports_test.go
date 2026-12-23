@@ -56,8 +56,8 @@ func TestCopyUploadEnforcesFileSizeWithoutBuffering(t *testing.T) {
 
 type importTestAuth struct{ principal authz.Principal }
 
-func (a importTestAuth) Authenticate(*http.Request) (authz.Principal, bool) {
-	return a.principal, a.principal.OrgID != 0
+func (a importTestAuth) Authenticate(*http.Request) (authz.Principal, bool, error) {
+	return a.principal, a.principal.OrgID != 0, nil
 }
 
 type importTestSites map[int32]coresites.Site

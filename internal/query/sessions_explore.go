@@ -44,17 +44,17 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.SessionList{}, fmt.Errorf("unknown site %d", siteID)
+		return api.SessionList{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	from, to := civilDate(params.From.Time), civilDate(params.To.Time)
 	if from.IsZero() || to.IsZero() {
-		return api.SessionList{}, errors.New("from and to are required")
+		return api.SessionList{}, inputError("from and to are required")
 	}
 	if from.After(to) {
-		return api.SessionList{}, errors.New("from must not be after to")
+		return api.SessionList{}, inputError("from must not be after to")
 	}
 	if daysInclusive(from, to) > maxRangeDays {
-		return api.SessionList{}, fmt.Errorf("date range must not exceed %d days", maxRangeDays)
+		return api.SessionList{}, inputError(fmt.Sprintf("date range must not exceed %d days", maxRangeDays))
 	}
 	if err := ValidateFilters(filters); err != nil {
 		return api.SessionList{}, err
@@ -68,13 +68,13 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 		limit = int(*params.Limit)
 	}
 	if limit < 1 || limit > maxSessionLimit {
-		return api.SessionList{}, fmt.Errorf("limit must be between 1 and %d", maxSessionLimit)
+		return api.SessionList{}, inputError(fmt.Sprintf("limit must be between 1 and %d", maxSessionLimit))
 	}
 	var cursor *sessionCursor
 	if params.Cursor != nil {
 		parsed, err := decodeSessionCursor(string(*params.Cursor))
 		if err != nil {
-			return api.SessionList{}, errors.New("invalid cursor")
+			return api.SessionList{}, inputError("invalid cursor")
 		}
 		cursor = &parsed
 	}
@@ -84,11 +84,7 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 		return api.SessionList{}, err
 	}
 	response := api.SessionList{Data: make([]api.SessionSummary, 0, limit)}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.SessionList{}, fmt.Errorf("query sessions: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.Retention, site.TZ, from, to, filters, params.HasReplay)
 		if countErr != nil {
 			return countErr
@@ -134,33 +130,40 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.SessionDetail{}, fmt.Errorf("unknown site %d", siteID)
+		return api.SessionDetail{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if sessionID <= 0 {
 		return api.SessionDetail{}, api.ErrSessionNotFound
 	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.SessionDetail{}, fmt.Errorf("query session: %w", err)
+	coverage, err := e.rawCoverage(ctx, site)
+	if err != nil {
+		return api.SessionDetail{}, err
 	}
-	defer globalQuerySlots.Release(1)
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.SessionDetail{}, err
+	}
 
 	detail := api.SessionDetail{Timeline: make([]api.SessionTimelineItem, 0)}
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		var start, last time.Time
 		var localDay time.Time
 		row := tx.QueryRow(ctx, sessionSummarySQL("sessions", site.ProfilesEnabled)+`
-where s.site_id=$1 and s.retention_class=$2 and s.session_id=$3
-order by s.start desc limit 1`, siteID, site.Retention, sessionID)
+where s.site_id=$1 and s.retention_class=any($2) and s.session_id=$3
+order by s.start desc limit 1`, siteID, classes, sessionID)
 		item, scanErr := scanSessionSummary(row, &start, &last, &localDay)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
-			var closed bool
-			if err := tx.QueryRow(ctx, `select exists(select 1 from sessions_closed where site_id=$1 and session_id=$2)`, siteID, sessionID).Scan(&closed); err != nil {
+			var closedDay *time.Time
+			if err := tx.QueryRow(ctx, `select max(day) from sessions_closed where site_id=$1 and session_id=$2`, siteID, sessionID).Scan(&closedDay); err != nil {
 				return err
 			}
-			if closed {
-				return api.ErrSessionRawExpired
+			if closedDay == nil {
+				return api.ErrSessionNotFound
 			}
-			return api.ErrSessionNotFound
+			if boundary := coverage.availableFrom; closedDay.Before(boundary) {
+				return &api.RawRangeError{AvailableFrom: boundary, Cause: api.ErrSessionRawExpired}
+			}
+			return api.ErrSessionRawExpired
 		}
 		if scanErr != nil {
 			return scanErr
@@ -172,10 +175,10 @@ select e.ts, e.kind,
        case when e.kind=0 then 'pageview' else coalesce((select d.value from dict d where d.kind=$4 and d.id=e.name_id),'') end,
        coalesce((select d.value from dict d where d.kind=$5 and d.id=e.path_id),''), e.props
 from events e
-where e.site_id=$1 and e.retention_class=$2 and e.session_id=$3 and e.kind in (0,1)
+where e.site_id=$1 and e.retention_class=any($2) and e.session_id=$3 and e.kind in (0,1)
   and e.local_day=$6 and e.ts>=$7 and e.ts<$8
 order by e.ts, e.kind, e.name_id
-limit `+strconv.Itoa(maxSessionEvents), siteID, site.Retention, sessionID, dict.EventName, dict.Path,
+limit `+strconv.Itoa(maxSessionEvents), siteID, classes, sessionID, dict.EventName, dict.Path,
 			dateParam(localDay), start, last.Add(sessionTimelineSlack))
 		if err != nil {
 			return err
@@ -430,7 +433,7 @@ func decodeSessionCursor(value string) (sessionCursor, error) {
 	}
 	startedText, idText, ok := strings.Cut(string(raw), ":")
 	if !ok {
-		return sessionCursor{}, errors.New("invalid cursor")
+		return sessionCursor{}, inputError("invalid cursor")
 	}
 	started, err := strconv.ParseInt(startedText, 10, 64)
 	if err != nil {
@@ -438,7 +441,7 @@ func decodeSessionCursor(value string) (sessionCursor, error) {
 	}
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if err != nil || id <= 0 {
-		return sessionCursor{}, errors.New("invalid cursor")
+		return sessionCursor{}, inputError("invalid cursor")
 	}
 	return sessionCursor{startedAt: time.Unix(0, started).UTC(), id: id}, nil
 }

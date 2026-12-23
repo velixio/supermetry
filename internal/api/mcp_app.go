@@ -427,6 +427,9 @@ func (h *mcpHandler) searchAppEvents(ctx context.Context, r *http.Request, scope
 
 // mcpAppError maps appquery errors onto tool errors; anything else is hidden.
 func mcpAppError(err error) error {
+	if limit := queryLimitError(err); limit != nil {
+		return limit
+	}
 	var invalid invalidMCPParams
 	var authorization mcpAuthorizationError
 	switch {
@@ -437,7 +440,7 @@ func mcpAppError(err error) error {
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		return invalidMCPParams{detail: strings.TrimPrefix(err.Error(), appquery.ErrInvalid.Error()+": ")}
 	default:
-		return errors.New("app health query failed")
+		return mcpInternalError("app health query failed", err)
 	}
 }
 

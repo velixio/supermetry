@@ -60,7 +60,7 @@ func TestDefaultExpiryClampsToDelegatingKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller, _ := keys.Verify(ctx, plain)
+	caller, _, _ := keys.Verify(ctx, plain)
 	_, child, err := keys.CreateDefaultExpiry(ctx, caller, "child", []string{"stats:read"}, nil)
 	if err != nil {
 		t.Fatalf("default expiry must clamp to the caller, got %v", err)
@@ -103,11 +103,11 @@ func TestCurrentKeyFormatAndChecksum(t *testing.T) {
 		if _, ok := parseKeyPrefix(bad); ok {
 			t.Errorf("%s: parse accepted it", name)
 		}
-		if _, ok := keys.Verify(ctx, bad); ok {
+		if _, ok, _ := keys.Verify(ctx, bad); ok {
 			t.Errorf("%s: Verify accepted it", name)
 		}
 	}
-	if _, ok := keys.Verify(ctx, plain); !ok {
+	if _, ok, _ := keys.Verify(ctx, plain); !ok {
 		t.Fatal("the genuine key must verify")
 	}
 }
@@ -118,7 +118,7 @@ func TestMalformedKeyRejectedBeforeDatabase(t *testing.T) {
 	keys := &Keys{}
 	plain, _ := newCurrentKey("abcdefgh")
 	bad := plain[:len(plain)-1] + "!"
-	if _, ok := keys.Verify(context.Background(), bad); ok {
+	if _, ok, _ := keys.Verify(context.Background(), bad); ok {
 		t.Fatal("malformed key accepted")
 	}
 }
@@ -132,7 +132,7 @@ func TestLegacyKeyStillAuthenticates(t *testing.T) {
 		owner.OrgID, hash[:], owner.UserID); err != nil {
 		t.Fatal(err)
 	}
-	principal, ok := keys.Verify(ctx, legacy)
+	principal, ok, _ := keys.Verify(ctx, legacy)
 	if !ok || principal.Role != authz.RoleKey {
 		t.Fatalf("legacy key rejected: %+v %t", principal, ok)
 	}
@@ -183,7 +183,7 @@ func TestLastUsedMetadataIsThrottledAndNeverStoresRawInput(t *testing.T) {
 		}
 		return
 	}
-	if _, ok := keys.VerifyRequest(request("curl/8.5.0 secret-build-123"), plain); !ok {
+	if _, ok, _ := keys.VerifyRequest(request("curl/8.5.0 secret-build-123"), plain); !ok {
 		t.Fatal("verify")
 	}
 	time.Sleep(150 * time.Millisecond)
@@ -194,7 +194,7 @@ func TestLastUsedMetadataIsThrottledAndNeverStoresRawInput(t *testing.T) {
 	// Many more uses inside the minute change nothing and write nothing.
 	country = "FR"
 	for range 20 {
-		if _, ok := keys.VerifyRequest(request("Mozilla/5.0"), plain); !ok {
+		if _, ok, _ := keys.VerifyRequest(request("Mozilla/5.0"), plain); !ok {
 			t.Fatal("verify")
 		}
 	}
@@ -207,7 +207,7 @@ func TestLastUsedMetadataIsThrottledAndNeverStoresRawInput(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update api_keys set last_used_at = now() - interval '2 minutes' where id=$1`, info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keys.VerifyRequest(request("Mozilla/5.0"), plain); !ok {
+	if _, ok, _ := keys.VerifyRequest(request("Mozilla/5.0"), plain); !ok {
 		t.Fatal("verify")
 	}
 	time.Sleep(150 * time.Millisecond)
@@ -255,10 +255,10 @@ func TestRollKey(t *testing.T) {
 	if !strings.HasPrefix(newPlain, "smkapi_") || newPlain == oldPlain {
 		t.Fatalf("successor secret %q", newPlain)
 	}
-	if _, ok := keys.Verify(ctx, newPlain); !ok {
+	if _, ok, _ := keys.Verify(ctx, newPlain); !ok {
 		t.Fatal("successor must verify")
 	}
-	if _, ok := keys.Verify(ctx, oldPlain); !ok {
+	if _, ok, _ := keys.Verify(ctx, oldPlain); !ok {
 		t.Fatal("the old key keeps working during the grace window")
 	}
 	var oldExpires time.Time
@@ -281,10 +281,10 @@ func TestRollKey(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update api_keys set expires_at = now() - interval '1 second' where id=$1`, oldInfo.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keys.Verify(ctx, oldPlain); ok {
+	if _, ok, _ := keys.Verify(ctx, oldPlain); ok {
 		t.Fatal("the old key must stop after the grace window")
 	}
-	if _, ok := keys.Verify(ctx, newPlain); !ok {
+	if _, ok, _ := keys.Verify(ctx, newPlain); !ok {
 		t.Fatal("successor must keep working")
 	}
 }
@@ -303,7 +303,7 @@ func TestRollGraceChoicesAndNoExpiryPolicy(t *testing.T) {
 	if next.ExpiresAt != nil {
 		t.Fatalf("a never-expiring key rolls to a never-expiring successor, got %v", next.ExpiresAt)
 	}
-	if _, ok := keys.Verify(ctx, plain); ok {
+	if _, ok, _ := keys.Verify(ctx, plain); ok {
 		t.Fatal("grace 0 ends the old key immediately")
 	}
 	if _, _, err := keys.Roll(ctx, owner, 999999, 24); !errors.Is(err, ErrNotFound) {
@@ -345,7 +345,7 @@ func TestRollNoEscalation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller, _ := keys.Verify(ctx, callerPlain)
+	caller, _, _ := keys.Verify(ctx, callerPlain)
 	_, broad, _ := keys.Create(ctx, owner, "broad", []string{"stats:read", "sites:write"}, []int32{10}, nil)
 	_, allSites, _ := keys.Create(ctx, owner, "all", []string{"stats:read"}, nil, nil)
 	_, otherSite, _ := keys.Create(ctx, owner, "other", []string{"stats:read"}, []int32{20}, nil)
@@ -369,7 +369,7 @@ func TestRollNoEscalation(t *testing.T) {
 	// A key cannot lengthen life: the successor never outlives the caller.
 	callerExpiry := time.Now().Add(72 * time.Hour)
 	p2, _, _ := keys.Create(ctx, owner, "short mgr", []string{"keys:manage", "stats:read"}, []int32{10}, &callerExpiry)
-	short, _ := keys.Verify(ctx, p2)
+	short, _, _ := keys.Verify(ctx, p2)
 	_, forever, _ := keys.Create(ctx, owner, "forever", []string{"stats:read"}, []int32{10}, nil)
 	_, next, err := keys.Roll(ctx, short, forever.ID, 24)
 	if err != nil || next.ExpiresAt == nil || next.ExpiresAt.After(callerExpiry.Add(time.Second)) {

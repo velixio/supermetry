@@ -110,7 +110,7 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 	}
 	out := make(map[string]difResponse, len(req))
 	for sum, e := range req {
-		resp, status := h.assembleDIF(r, c, site.ID, sum, e)
+		resp, status := h.assembleDIF(w, r, c, site.ID, sum, e)
 		if status != 0 {
 			switch status {
 			case http.StatusNotFound:
@@ -119,20 +119,20 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 				w.Header().Set("Retry-After", "30")
 				writeDetail(w, status, "assembly queue is full, retry shortly")
 			default:
-				serverError(w)
+				writeDetail(w, http.StatusInternalServerError, "internal error") // logged where it happened
 			}
 			return
 		}
 		out[sum] = resp
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // assembleDIF handles one file of the request. A non-zero status aborts the
 // whole request with that HTTP status.
-func (h *Handler) assembleDIF(r *http.Request, c *call, siteID int32, sum string, e difEntry) (difResponse, int) {
+func (h *Handler) assembleDIF(w http.ResponseWriter, r *http.Request, c *call, siteID int32, sum string, e difEntry) (difResponse, int) {
 	ctx := r.Context()
-	state, detail, found, status := h.difState(ctx, c, siteID, sum)
+	state, detail, found, status := h.difState(w, r, c, siteID, sum)
 	if status != 0 {
 		return difResponse{}, status
 	}
@@ -143,7 +143,7 @@ func (h *Handler) assembleDIF(r *http.Request, c *call, siteID int32, sum string
 	for _, chunk := range e.Chunks {
 		ok, err := h.chunkExists(r, chunk)
 		if err != nil {
-			return difResponse{}, http.StatusInternalServerError
+			return difResponse{}, failure(w, r, err)
 		}
 		if !ok && !slices.Contains(missing, chunk) {
 			missing = append(missing, chunk)
@@ -160,14 +160,17 @@ func (h *Handler) assembleDIF(r *http.Request, c *call, siteID int32, sum string
 		on conflict (org_id, checksum) do nothing
 		returning id`, c.orgID, []int32{siteID}, sum, clipString(e.Name, maxNameLen), nullable(declared), e.Chunks).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) { // lost a race with an identical request
-		state, detail, found, status = h.difState(ctx, c, siteID, sum)
-		if status != 0 || !found {
-			return difResponse{}, max(status, http.StatusInternalServerError)
+		state, detail, found, status = h.difState(w, r, c, siteID, sum)
+		if status != 0 {
+			return difResponse{}, status
+		}
+		if !found {
+			return difResponse{}, failure(w, r, errors.New("a debug file upload disappeared while it was looked up"))
 		}
 		return h.difReply(ctx, c.orgID, siteID, sum, state, detail), 0
 	}
 	if err != nil {
-		return difResponse{}, http.StatusInternalServerError
+		return difResponse{}, failure(w, r, err)
 	}
 	select {
 	case h.difQueue <- id:
@@ -178,13 +181,20 @@ func (h *Handler) assembleDIF(r *http.Request, c *call, siteID int32, sum string
 	}
 }
 
+// failure logs the cause and returns the status for it.
+func failure(w http.ResponseWriter, r *http.Request, err error) int {
+	logFailure(w, r, err)
+	return http.StatusInternalServerError
+}
+
 // difState loads an existing upload and makes sure it covers the project: an
 // upload bound to other projects of the organization is extended to this one.
 // A 404 status means the key may not see the upload at all.
-func (h *Handler) difState(ctx context.Context, c *call, siteID int32, sum string) (state string, detail *string, found bool, status int) {
+func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, siteID int32, sum string) (state string, detail *string, found bool, status int) {
+	ctx := r.Context()
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
-		return "", nil, false, http.StatusInternalServerError
+		return "", nil, false, failure(w, r, err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id int64
@@ -194,28 +204,28 @@ func (h *Handler) difState(ctx context.Context, c *call, siteID int32, sum strin
 		return "", nil, false, 0
 	}
 	if err != nil {
-		return "", nil, false, http.StatusInternalServerError
+		return "", nil, false, failure(w, r, err)
 	}
 	if !c.canUseSites(sites) {
 		return "", nil, false, http.StatusNotFound
 	}
 	if len(sites) > 0 && !slices.Contains(sites, siteID) {
 		if _, err := tx.Exec(ctx, `update app_dif_uploads set site_ids = array_append(site_ids, $2) where id=$1`, id, siteID); err != nil {
-			return "", nil, false, http.StatusInternalServerError
+			return "", nil, false, failure(w, r, err)
 		}
 		// Rows already written for the upload get a sibling for the new project.
 		if _, err := tx.Exec(ctx, `
 			insert into app_debug_files(upload_id, org_id, site_id, debug_id, code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail)
 			select upload_id, org_id, $3, debug_id, code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail
 			from app_debug_files where upload_id=$1 and site_id=$2`, id, sites[0], siteID); err != nil {
-			return "", nil, false, http.StatusInternalServerError
+			return "", nil, false, failure(w, r, err)
 		}
 	}
 	if state == "created" || state == "assembling" {
 		detail = nil
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", nil, false, http.StatusInternalServerError
+		return "", nil, false, failure(w, r, err)
 	}
 	return state, detail, true, 0
 }

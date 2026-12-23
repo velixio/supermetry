@@ -21,6 +21,7 @@ export const pagesReportHeatmaps = {
   device: 'Device',
   devices: { mobile: 'Mobile', tablet: 'Tablet', desktop: 'Desktop' },
   totals: fmt('{clicks} clicks · {pageviews} pageviews sampled', (clicks: number, pageviews: number) => ({ clicks, pageviews })),
+  clicksFrom: fmt('Clicks are available from {date}. Earlier clicks in this range are not shown; scroll depth covers the whole range.', (date: string) => ({ date })),
   emptyTitle: 'No heatmap data for this selection',
   emptyDescription: 'Try another page, device, or date range.',
 }

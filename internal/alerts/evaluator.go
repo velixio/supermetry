@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 )
@@ -291,10 +292,10 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 					state.DeliveredChannelIDs = append(state.DeliveredChannelIDs, channel.ID)
 					delivered[channel.ID] = true
 				}
-				scrubbedError := scrubDeliveryError(channel, reportedErr.Error())
-				if e.onFailure != nil {
-					e.onFailure(alertID, channel.ID, channel.Kind, errors.New(scrubbedError))
+				if e.onFailure != nil { // logs it
+					e.onFailure(alertID, channel.ID, channel.Kind, errors.New(scrubDeliveryError(channel, reportedErr.Error())))
 				}
+				scrubbedError := scrubDeliveryError(channel, mail.ErrorDetail(reportedErr))
 				if recordErr := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], status, scrubbedError, e.now()); recordErr != nil {
 					return errors.Join(deliveryErr, recordErr)
 				}

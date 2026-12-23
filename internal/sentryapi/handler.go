@@ -17,8 +17,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/httpjson"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/sites"
 	"supermetry/internal/sourcemap"
 )
@@ -40,9 +42,10 @@ const (
 	maxJSONBody     = 1 << 20
 )
 
-// KeyVerifier resolves a plain API key into its principal.
+// KeyVerifier resolves a plain API key into its principal. An error means that
+// the key could not be checked.
 type KeyVerifier interface {
-	Verify(ctx context.Context, plain string) (authz.Principal, bool)
+	Verify(ctx context.Context, plain string) (authz.Principal, bool, error)
 }
 
 // Deps wires the handler to the platform.
@@ -127,7 +130,7 @@ func (h *Handler) routes() {
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/deploys/{$}", h.org(h.listDeploys))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/previous-with-commits/{$}", h.org(h.previousWithCommits))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/commits/{$}", h.org(h.listCommits))
-	m.HandleFunc("GET /api/0/organizations/{org}/repos/{$}", h.org(func(w http.ResponseWriter, _ *http.Request, _ *call) { writeJSON(w, http.StatusOK, []any{}) }))
+	m.HandleFunc("GET /api/0/organizations/{org}/repos/{$}", h.org(func(w http.ResponseWriter, r *http.Request, _ *call) { writeJSON(w, r, http.StatusOK, []any{}) }))
 	m.HandleFunc("/api/0/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 }
 
@@ -153,31 +156,40 @@ type call struct {
 }
 
 func (h *Handler) root(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authenticate(r); !ok {
+	_, ok, err := h.authenticate(r)
+	if err != nil {
+		checkFailed(w)
+		return
+	}
+	if !ok {
 		unauthorized(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, r, http.StatusOK, map[string]any{})
 }
 
 // org authenticates the key, hides organizations the key does not belong to
 // behind a 404, then requires the releases:write scope.
 func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := h.authenticate(r)
+		principal, ok, err := h.authenticate(r)
+		if err != nil {
+			checkFailed(w)
+			return
+		}
 		if !ok {
 			unauthorized(w)
 			return
 		}
 		slug := r.PathValue("org")
 		var c call
-		err := h.deps.Pool.QueryRow(r.Context(), `select id, slug, name from orgs where slug=$1 and deleted_at is null`, slug).Scan(&c.orgID, &c.orgSlug, &c.orgName)
+		err = h.deps.Pool.QueryRow(r.Context(), `select id, slug, name from orgs where slug=$1 and deleted_at is null`, slug).Scan(&c.orgID, &c.orgSlug, &c.orgName)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && c.orgID != principal.OrgID {
 			h.wrongOrg(w, r, principal)
 			return
 		}
 		if err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 		if !slices.Contains(principal.Scopes, Scope) {
@@ -197,7 +209,7 @@ func (h *Handler) wrongOrg(w http.ResponseWriter, r *http.Request, p authz.Princ
 	var own string
 	if slices.Contains(p.Scopes, Scope) {
 		if err := h.deps.Pool.QueryRow(r.Context(), `select slug from orgs where id=$1 and deleted_at is null`, p.OrgID).Scan(&own); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}
@@ -231,14 +243,14 @@ func ParseToken(credential string) string {
 
 const keyPrefixLen = 8
 
-func (h *Handler) authenticate(r *http.Request) (authz.Principal, bool) {
+func (h *Handler) authenticate(r *http.Request) (authz.Principal, bool, error) {
 	scheme, credential, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || credential == "" || h.deps.Keys == nil {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	key := ParseToken(strings.TrimSpace(credential))
 	if key == "" {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	return h.deps.Keys.Verify(r.Context(), key)
 }
@@ -322,17 +334,17 @@ func (h *Handler) project(next func(http.ResponseWriter, *http.Request, *call)) 
 
 // projectInfo serves GET /projects/{org}/{project}/, which sentry-cli 4.x
 // reads to turn a project id into a slug.
-func (h *Handler) projectInfo(w http.ResponseWriter, _ *http.Request, c *call) {
+func (h *Handler) projectInfo(w http.ResponseWriter, r *http.Request, c *call) {
 	site, ok := h.deps.Sites.Site(c.site)
 	if !ok {
 		notFound(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": strconv.Itoa(int(site.ID)), "slug": site.PublicID, "name": site.PublicID})
+	writeJSON(w, r, http.StatusOK, map[string]any{"id": strconv.Itoa(int(site.ID)), "slug": site.PublicID, "name": site.PublicID})
 }
 
-func (h *Handler) orgInfo(w http.ResponseWriter, _ *http.Request, c *call) {
-	writeJSON(w, http.StatusOK, map[string]any{"slug": c.orgSlug, "name": c.orgName})
+func (h *Handler) orgInfo(w http.ResponseWriter, r *http.Request, c *call) {
+	writeJSON(w, r, http.StatusOK, map[string]any{"slug": c.orgSlug, "name": c.orgName})
 }
 
 // origin is the public base URL: the configured one, else the request's.
@@ -348,7 +360,7 @@ func (h *Handler) origin(r *http.Request) string {
 }
 
 func (h *Handler) chunkOptions(w http.ResponseWriter, r *http.Request, c *call) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, r, http.StatusOK, map[string]any{
 		"url":              h.origin(r) + "/api/0/organizations/" + c.orgSlug + "/chunk-upload/",
 		"chunkSize":        chunkSize,
 		"chunksPerRequest": chunksPerRequest,
@@ -375,20 +387,36 @@ func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) boo
 	return true
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+// writeJSON answers with v, or with a logged 500 if it cannot be encoded.
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
+	if err := httpjson.Write(w, status, v); err != nil {
+		serverError(w, r, err)
+	}
 }
 
 func writeDetail(w http.ResponseWriter, status int, detail string) {
-	writeJSON(w, status, map[string]string{"detail": detail})
+	_ = httpjson.Write(w, status, map[string]string{"detail": detail}) // strings can always be encoded
 }
 
 func notFound(w http.ResponseWriter) { writeDetail(w, http.StatusNotFound, "not found") }
-func serverError(w http.ResponseWriter) {
+
+// serverError answers 500 and logs the cause, which the answer does not name.
+func serverError(w http.ResponseWriter, r *http.Request, err error) {
+	logFailure(w, r, err)
 	writeDetail(w, http.StatusInternalServerError, "internal error")
 }
+
+func logFailure(w http.ResponseWriter, r *http.Request, err error) {
+	reqlog.Failure(w, r, "sentry API request failed", err)
+}
+
+// checkFailed answers a request whose key could not be checked. The cause is in
+// the log already.
+func checkFailed(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeDetail(w, http.StatusServiceUnavailable, "the token could not be checked, retry later")
+}
+
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="supermetry"`)
 	writeDetail(w, http.StatusUnauthorized, "Invalid token")

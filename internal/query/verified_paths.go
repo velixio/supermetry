@@ -3,7 +3,6 @@ package query
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -50,14 +49,11 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 		siteLocation = time.UTC
 	}
 	if req.Location.String() != siteLocation.String() {
-		return api.QueryResponse{}, errors.New("verified path queries require the site time zone")
-	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, inputError("verified path queries require the site time zone")
 	}
 	var result []resultRow
 	totals := Sums{}
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, verifiedPathsSQL, req.SiteID, req.From, req.To, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint())
 		if err != nil {
 			return err
@@ -83,7 +79,6 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 		}
 		return rows.Err()
 	})
-	globalQuerySlots.Release(1)
 	if err != nil {
 		return api.QueryResponse{}, fmt.Errorf("verified paths: %w", err)
 	}
@@ -122,7 +117,7 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 		comparisonRequest.DateRange = &api.DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}
 		normalized, problem := Normalize(comparisonRequest, site, now)
 		if problem != nil {
-			return api.QueryResponse{}, errors.New(problemDetail(problem))
+			return api.QueryResponse{}, inputError(problemDetail(problem))
 		}
 		comparison, err := e.queryNormalized(ctx, comparisonRequest, site, normalized, now, metadata)
 		if err != nil {

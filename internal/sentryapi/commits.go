@@ -269,7 +269,7 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	rows, err := h.deps.Pool.Query(r.Context(), `
@@ -280,7 +280,7 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 		where rc.release_id=$1
 		order by rc.position limit $2`, rel.id, maxCommitsListed)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -289,7 +289,7 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 		var sha, message, name, email, repo string
 		var at *time.Time
 		if err := rows.Scan(&sha, &message, &at, &name, &email, &repo); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 		out = append(out, map[string]any{
@@ -298,10 +298,10 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 		})
 	}
 	if rows.Err() != nil {
-		serverError(w)
+		serverError(w, r, rows.Err())
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // previousWithCommits serves GET /releases/{version}/previous-with-commits/:
@@ -314,7 +314,7 @@ func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	var restrict any // nil: no key restriction
@@ -338,15 +338,15 @@ func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	_, last, err := h.releaseCommitSummary(r.Context(), id)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"version": version, "dateCreated": created.UTC().Format(time.RFC3339Nano), "lastCommit": last})
+	writeJSON(w, r, http.StatusOK, map[string]any{"version": version, "dateCreated": created.UTC().Format(time.RFC3339Nano), "lastCommit": last})
 }
 
 // CommitRef is one commit of a release with the paths it changed.

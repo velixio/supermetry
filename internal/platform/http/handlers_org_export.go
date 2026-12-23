@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/exportschedule"
+	"supermetry/internal/httpjson"
 	"supermetry/internal/orgbundle"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
@@ -255,12 +256,12 @@ func (h *handler) exportOrgSettings(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="supermetry-settings-%s.json"`, bundle.Org.Slug))
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(bundle)
+	if err := httpjson.WriteIndented(w, http.StatusOK, bundle); err != nil {
+		w.Header().Del("Content-Disposition")
+		internalError(w, err)
+	}
 }
 
 func (h *handler) importOrgSettings(w http.ResponseWriter, r *http.Request) {

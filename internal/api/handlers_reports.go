@@ -9,7 +9,7 @@ const maxJourneyPathBytes = 2048
 
 func (h *handlers) journeyRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request JourneyRequest
@@ -26,10 +26,10 @@ func (h *handlers) journeyRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Journey(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func validateJourneyRequest(request JourneyRequest) *Problem {
@@ -65,7 +65,7 @@ func validateJourneyRequest(request JourneyRequest) *Problem {
 
 func (h *handlers) retentionRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request RetentionRequest
@@ -85,10 +85,10 @@ func (h *handlers) retentionRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Retention(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func validateRetentionRequest(request RetentionRequest) *Problem {

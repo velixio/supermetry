@@ -16,14 +16,14 @@ func (h *handler) appMonitors() *appmonitors.Store {
 	return appmonitors.NewStore(h.deps.Store.Pool, h.deps.Now)
 }
 
-func appMonitorError(w http.ResponseWriter, err error) {
+func appMonitorError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, appmonitors.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not found", "monitor not found")
 	case errors.Is(err, appmonitors.ErrInvalidConfig):
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 	default:
-		serviceError(w, err)
+		appServiceError(w, r, err)
 	}
 }
 
@@ -43,7 +43,7 @@ func (h *handler) listAppMonitors(w http.ResponseWriter, r *http.Request) {
 	}
 	monitors, err := h.appMonitors().ListMonitors(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"monitors": monitors})
@@ -69,7 +69,7 @@ func (h *handler) listAppMonitorCheckins(w http.ResponseWriter, r *http.Request)
 	}
 	rows, err := h.appMonitors().ListCheckins(r.Context(), site.ID, id, limit)
 	if err != nil {
-		appMonitorError(w, err)
+		appMonitorError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"checkins": rows})
@@ -98,13 +98,13 @@ func (h *handler) patchAppMonitor(w http.ResponseWriter, r *http.Request) {
 		Disabled: in.Disabled, MarginMinutes: in.MarginMinutes, MaxRuntimeMinutes: in.MaxRuntimeMinutes,
 	})
 	if err != nil {
-		appMonitorError(w, err)
+		appMonitorError(w, r, err)
 		return
 	}
 	if err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
 		return audit.Write(r.Context(), tx, principal, "site.app_monitor_changed", "site", int64(site.ID), map[string]any{"monitor_id": id})
 	}); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
@@ -120,13 +120,13 @@ func (h *handler) deleteAppMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.appMonitors().Delete(r.Context(), site.ID, id); err != nil {
-		appMonitorError(w, err)
+		appMonitorError(w, r, err)
 		return
 	}
 	if err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
 		return audit.Write(r.Context(), tx, principal, "site.app_monitor_deleted", "site", int64(site.ID), map[string]any{"monitor_id": id})
 	}); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

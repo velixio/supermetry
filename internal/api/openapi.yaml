@@ -9,6 +9,9 @@ info:
     text/csv, format=csv, or limit=all) additionally requires data:export.
     Sensitive exports also require their corresponding read scopes. Existing
     stats-only keys and shared dashboards receive no sensitive or export grants.
+    When the server cannot check a session, key or shared link, for example because the
+    database does not answer, every route that needs one answers 503 with
+    Retry-After. A 401 means that the session or key is missing or not valid.
 servers:
   - url: /
 security:
@@ -1477,6 +1480,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/share/{slug}/query:
     parameters:
       - { name: slug, in: path, required: true, schema: { type: string, minLength: 1 } }
@@ -1493,6 +1497,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}/replays:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1895,7 +1900,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/vitals/query:
     post:
       operationId: vitalsQuery
@@ -1927,6 +1932,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/query:
     post:
       operationId: query
@@ -1969,7 +1975,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/summary:
     get:
       operationId: statsSummary
@@ -1998,7 +2004,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/timeseries:
     get:
       operationId: statsTimeseries
@@ -2041,7 +2047,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/breakdown:
     get:
       operationId: statsBreakdown
@@ -2095,7 +2101,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/funnels/query:
     post:
       operationId: funnelQuery
@@ -2133,6 +2139,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/journeys/query:
     post:
       operationId: journeyQuery
@@ -2171,6 +2178,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/retention/query:
     post:
       operationId: retentionQuery
@@ -2210,6 +2218,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/realtime:
     get:
       operationId: realtime
@@ -2438,6 +2447,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/profiles:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -2532,6 +2542,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sessions/{session_id}:
     parameters:
       - name: session_id
@@ -2562,6 +2573,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/profiles/{profile_id}:
     parameters:
       - name: profile_id
@@ -2892,6 +2904,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/obs/metrics/query:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -2909,6 +2922,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/segments:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3025,7 +3039,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3058,7 +3072,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties/{property_key}/values:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3095,7 +3109,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/suggestions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3132,7 +3146,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app-settings:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3300,6 +3314,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/obs/logs:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3328,6 +3343,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/obs/ingest:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3357,6 +3373,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issues:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3397,6 +3414,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issues/bulk:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3420,6 +3438,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/views:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3485,6 +3504,7 @@ paths:
         '200': { description: Event body, content: { application/json: { schema: { $ref: '#/components/schemas/AppEventBody' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/obs/metrics:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3497,6 +3517,7 @@ paths:
         '200': { description: Metric names, content: { application/json: { schema: { $ref: '#/components/schemas/ObsMetricList' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/obs/metrics/query:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3518,6 +3539,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/rules:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3644,6 +3666,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
     patch:
       operationId: updateAppIssue
       tags: [Apps]
@@ -3685,6 +3708,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issues/{issue}/comments:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3781,6 +3805,7 @@ paths:
         '200': { description: Merged issues, content: { application/json: { schema: { type: object, required: [merged], properties: { merged: { type: array, items: { $ref: '#/components/schemas/AppMergedIssue' } } } } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issues/{issue}/unmerge:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3816,6 +3841,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/product/active-users:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3837,6 +3863,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/product/adoption:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3856,6 +3883,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/product/engagement:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3873,6 +3901,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/product/features:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -3929,6 +3958,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/app/product/active-users:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3950,6 +3980,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/app/product/adoption:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3969,6 +4000,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/app/product/engagement:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3986,6 +4018,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/app/product/features:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -4016,6 +4049,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/feedback:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4034,6 +4068,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issue-webhooks:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4088,6 +4123,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/releases:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4106,6 +4142,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/releases/compare:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4125,6 +4162,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/releases/{release}:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4143,6 +4181,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/deploys:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4160,6 +4199,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/performance:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4178,6 +4218,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/transactions:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4197,6 +4238,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/transactions/detail:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4216,6 +4258,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/traces/{trace_id}:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4230,6 +4273,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/performance/regressions:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4249,6 +4293,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/performance/network:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4266,6 +4311,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/platforms:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4284,6 +4330,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/debug-files:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4702,6 +4749,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: Orders use more than one currency., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/revenue/customers:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4723,6 +4771,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/cohorts:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4780,7 +4829,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/cohorts/{cohort}:
     parameters:
       - { name: cohort, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -4986,7 +5035,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/alert-silences:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -5670,6 +5719,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    QueryLimit:
+      description: The query reached the server's time limit (type `https://supermetry.com/problems/query-timeout`), or too many other queries were running. The detail says which. Choose a shorter period or add a filter, or try again in a moment.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     ServiceUnavailable:
       description: The service is not ready.
       content:
@@ -6096,6 +6151,12 @@ components:
         revenue: { type: number, format: double }
         average_order_value: { type: number, format: double }
         visitors: { type: integer, format: int64, minimum: 0, description: Daily visitors in the period (ids are re-salted daily). }
+        visits_available_from:
+          type: string
+          format: date
+          description: >-
+            Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before
+            this date are gone, so orders they led to may be credited to a later visit or to direct.
         revenue_per_visitor: { type: number, format: double }
         unique_customers: { type: integer, format: int64, minimum: 0 }
         repeat_customers: { type: integer, format: int64, minimum: 0 }
@@ -8629,9 +8690,19 @@ components:
             $ref: '#/components/schemas/ScrollBand'
         totals:
           $ref: '#/components/schemas/HeatmapTotals'
+        clicks_available_from:
+          type: string
+          format: date
+          description: Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
     Metric:
       type: string
-      description: exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+      description: >-
+        exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+        total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal,
+        they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with
+        an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source,
+        channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400.
+        In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
       enum:
         - visitors
         - visits
@@ -8763,6 +8834,10 @@ components:
         window_to: { type: string, format: date-time }
         sample: { type: array, items: { $ref: '#/components/schemas/CohortMember' } }
         sample_withheld: { type: boolean, description: True when a sample was requested but the caller lacks profiles:read. }
+        data_available_from:
+          type: string
+          format: date
+          description: Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
     DashboardWidgetConfig:
       type: object
       additionalProperties: false
@@ -8912,7 +8987,7 @@ components:
         dimensions:
           type: array
           description: >-
-            Dimensions to group by. weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the
+            Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the
             site's time zone, read retained raw data, and require a range inside the site's raw-retention window;
             visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version,
             screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop,
@@ -8962,6 +9037,12 @@ components:
           type: boolean
         imported_included:
           type: boolean
+        comparison_available_from:
+          type: string
+          format: date
+          description: >-
+            Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day
+            query starts before this date, the first with complete raw data.
     QueryEventAttribution:
       type: object
       additionalProperties: false
@@ -10096,6 +10177,12 @@ components:
           type: integer
           minimum: 0
           description: For a rejected search, the character offset of the problem.
+        available_from:
+          type: string
+          format: date
+          description: >-
+            For a range that includes days whose raw data has expired: the first date, in the site's time zone, the
+            range may start on.
         instance:
           type: string
           format: uri-reference

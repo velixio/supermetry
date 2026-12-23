@@ -14,7 +14,6 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
-	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
@@ -29,7 +28,7 @@ const (
 
 type normalizedEventExplore struct {
 	siteID    int32
-	retention db.RetentionClass
+	retention []int16 // the retention classes to read (see rawClasses)
 	from      time.Time
 	to        time.Time
 	start     time.Time
@@ -42,7 +41,7 @@ type normalizedEventExplore struct {
 
 type normalizedExploreRange struct {
 	siteID    int32
-	retention db.RetentionClass
+	retention []int16 // the retention classes to read (see rawClasses)
 	from      time.Time
 	to        time.Time
 	start     time.Time
@@ -57,7 +56,7 @@ func (e *Engine) Events(ctx context.Context, req api.EventExploreRequest) (api.E
 	if err != nil {
 		return api.EventExploreList{}, err
 	}
-	normalized, err := normalizeEventExplore(req, site, e.reportNow())
+	normalized, err := e.normalizeEvents(ctx, req, site)
 	if err != nil {
 		return api.EventExploreList{}, err
 	}
@@ -67,7 +66,7 @@ func (e *Engine) Events(ctx context.Context, req api.EventExploreRequest) (api.E
 	}
 	response := api.EventExploreList{Data: make([]api.EventExploreItem, 0, normalized.limit)}
 	keys := make([]eventCursor, 0, normalized.limit+1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		countSQL, countArgs, countErr := buildEventsExploreCountSQL(normalized)
 		if countErr != nil {
 			return countErr
@@ -124,7 +123,7 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	rangeValue, err := e.normalizeExploreRange(req.SiteID, req.From, req.To)
+	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +134,7 @@ from events e ` + joins + ` cross join lateral jsonb_object_keys(e.props) proper
 where ` + where + ` and e.props is not null
 group by property.key order by count(*) desc,property.key limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyKeyCount, 0)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr
@@ -161,9 +160,9 @@ func (e *Engine) PropertyValues(ctx context.Context, req api.PropertyValueExplor
 		return nil, api.ErrAnonymousHistory
 	}
 	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 2000 {
-		return nil, errors.New("property key must be between 1 and 2000 characters")
+		return nil, inputError("property key must be between 1 and 2000 characters")
 	}
-	rangeValue, err := e.normalizeExploreRange(req.SiteID, req.From, req.To)
+	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +174,7 @@ from events e ` + joins + `
 where ` + where + ` and e.props ? ` + keyArg + `
 group by 1 order by count(*) desc,value limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyValueCount, 0)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr
@@ -200,12 +199,12 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	rangeValue, err := e.normalizeExploreRange(req.SiteID, req.From, req.To)
+	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
 	if err != nil {
 		return nil, err
 	}
 	if len(req.Query) > 2000 {
-		return nil, errors.New("suggestion query must not exceed 2000 characters")
+		return nil, inputError("suggestion query must not exceed 2000 characters")
 	}
 	builder := &sqlBuilder{}
 	where, _ := exploreBaseSQL(builder, rangeValue, "")
@@ -221,7 +220,7 @@ group by value
 order by (position(` + queryArg + ` in lower(` + valueSQL + `))=1) desc,count(*) desc,value
 limit ` + builder.arg(suggestionCap)
 	result := make([]api.Suggestion, 0, suggestionCap)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr
@@ -248,18 +247,18 @@ func (e *Engine) exploreSite(siteID int32) (sites.Site, error) {
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return sites.Site{}, fmt.Errorf("unknown site %d", siteID)
+		return sites.Site{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	return site, nil
 }
 
-func (e *Engine) normalizeExploreRange(siteID int32, from, to time.Time) (normalizedExploreRange, error) {
+func (e *Engine) normalizeExploreRange(ctx context.Context, siteID int32, from, to time.Time) (normalizedExploreRange, error) {
 	site, err := e.exploreSite(siteID)
 	if err != nil {
 		return normalizedExploreRange{}, err
 	}
 	request := api.EventExploreRequest{SiteID: siteID, From: from, To: to, Limit: eventExploreDefaultLimit}
-	normalized, err := normalizeEventExplore(request, site, e.reportNow())
+	normalized, err := e.normalizeEvents(ctx, request, site)
 	if err != nil {
 		return normalizedExploreRange{}, err
 	}
@@ -269,21 +268,36 @@ func (e *Engine) normalizeExploreRange(siteID int32, from, to time.Time) (normal
 	}, nil
 }
 
-func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, now time.Time) (normalizedEventExplore, error) {
+// normalizeEvents checks the request against the raw data that is left and
+// reads every retention class that holds rows of the site.
+func (e *Engine) normalizeEvents(ctx context.Context, req api.EventExploreRequest, site sites.Site) (normalizedEventExplore, error) {
+	boundary, err := e.rawStart(ctx, site, req.From)
+	if err != nil {
+		return normalizedEventExplore{}, err
+	}
+	normalized, err := normalizeEventExplore(req, site, boundary)
+	if err != nil {
+		return normalizedEventExplore{}, err
+	}
+	normalized.retention, err = e.rawClasses(ctx, site)
+	return normalized, err
+}
+
+func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, boundary time.Time) (normalizedEventExplore, error) {
 	dateRange := api.DateRange{From: openapi_types.Date{Time: req.From}, To: openapi_types.Date{Time: req.To}}
-	if err := validateRawReportRange(req.SiteID, dateRange, nil, site, now); err != nil {
+	if err := validateRawReportRange(req.SiteID, dateRange, nil, site, boundary); err != nil {
 		return normalizedEventExplore{}, err
 	}
 	if len(req.Filters) > maxFilters {
-		return normalizedEventExplore{}, errors.New("at most 10 filters are allowed")
+		return normalizedEventExplore{}, inputError("at most 10 filters are allowed")
 	}
 	for _, filter := range req.Filters {
 		if !filter.Operator.Valid() || len(filter.Values) == 0 {
-			return normalizedEventExplore{}, fmt.Errorf("invalid filter %q", filter.Dimension)
+			return normalizedEventExplore{}, inputError(fmt.Sprintf("invalid filter %q", filter.Dimension))
 		}
 		if strings.HasPrefix(filter.Dimension, "prop:") {
 			if strings.TrimPrefix(filter.Dimension, "prop:") == "" {
-				return normalizedEventExplore{}, errors.New("property filter requires a key")
+				return normalizedEventExplore{}, inputError("property filter requires a key")
 			}
 			continue
 		}
@@ -292,14 +306,14 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, now tim
 		}
 	}
 	if len(req.Name) > 2000 {
-		return normalizedEventExplore{}, errors.New("name must not exceed 2000 characters")
+		return normalizedEventExplore{}, inputError("name must not exceed 2000 characters")
 	}
 	limit := req.Limit
 	if limit == 0 {
 		limit = eventExploreDefaultLimit
 	}
 	if limit < 1 || limit > eventExploreMaxLimit {
-		return normalizedEventExplore{}, errors.New("limit must be between 1 and 100")
+		return normalizedEventExplore{}, inputError("limit must be between 1 and 100")
 	}
 	after, err := decodeEventCursor(req.Cursor)
 	if err != nil {
@@ -313,7 +327,7 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, now tim
 	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	end := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
 	return normalizedEventExplore{
-		siteID: req.SiteID, retention: site.Retention, from: from, to: to, start: start, end: end,
+		siteID: req.SiteID, retention: []int16{int16(site.Retention)}, from: from, to: to, start: start, end: end,
 		name: strings.TrimSpace(req.Name), filters: append([]api.Filter(nil), req.Filters...), after: after, limit: limit,
 	}, nil
 }
@@ -373,7 +387,7 @@ func buildEventsExploreCountSQL(req normalizedEventExplore) (string, []any, erro
 
 func exploreBaseSQL(builder *sqlBuilder, req normalizedExploreRange, event string) (string, string) {
 	where := "e.site_id=" + builder.arg(req.siteID) +
-		" and e.retention_class=" + builder.arg(req.retention) +
+		" and e.retention_class=any(" + builder.arg(req.retention) + ")" +
 		" and e.local_day between " + builder.arg(dateParam(req.from)) + "::date and " + builder.arg(dateParam(req.to)) + "::date" +
 		" and e.ts>=" + builder.arg(req.start) + " and e.ts<" + builder.arg(req.end)
 	joins := "left join dict event_name on event_name.kind=" + strconv.Itoa(int(dict.EventName)) + " and event_name.id=e.name_id"
@@ -391,7 +405,7 @@ func eventExploreFilterConditions(builder *sqlBuilder, filters []api.Filter) ([]
 		if strings.HasPrefix(filter.Dimension, "prop:") {
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			match, err := textMatch(builder, "e.props->>"+builder.arg(key), filter)
 			if err != nil {
@@ -444,7 +458,7 @@ func eventExploreResolver(alias string) dimensionResolver {
 		case "device":
 			return prefix + "device", nil, nil
 		default:
-			return "", nil, fmt.Errorf("filter dimension %q is not available for events", dimension)
+			return "", nil, inputError(fmt.Sprintf("filter dimension %q is not available for events", dimension))
 		}
 	}
 }
@@ -453,7 +467,7 @@ func suggestionValueSQL(builder *sqlBuilder, dimension string) (value, joins, wh
 	if strings.HasPrefix(dimension, "prop:") {
 		key := strings.TrimPrefix(dimension, "prop:")
 		if key == "" {
-			return "", "", "", errors.New("property suggestion requires a key")
+			return "", "", "", inputError("property suggestion requires a key")
 		}
 		keyArg := builder.arg(key)
 		return "e.props->>" + keyArg, "", " and e.props ? " + keyArg, nil
@@ -488,7 +502,7 @@ func decodeEventCursor(cursor *string) (*eventCursor, error) {
 	if cursor == nil || *cursor == "" {
 		return nil, nil
 	}
-	invalid := errors.New("invalid cursor")
+	invalid := inputError("invalid cursor")
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(*cursor)
 	if err != nil || len(decoded) > 128 {
 		return nil, invalid

@@ -13,11 +13,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-	"golang.org/x/sync/semaphore"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -48,7 +48,6 @@ var (
 		"browser_version": true, "os_version": true,
 		"screen_size": true, "language": true, "hostname": true, "time": true,
 	}
-	globalQuerySlots = semaphore.NewWeighted(16)
 )
 
 // Plan splits an inclusive range at closedThrough and chooses the cheapest
@@ -76,7 +75,7 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 	}
 	// Sub-day and weekday/hour grid buckets read retained raw sessions because
 	// the closed tier stores civil days only.
-	if containsAny(req.Dimensions, "hour", "weekday", "hour_of_day") {
+	if containsAny(req.Dimensions, rawOnlyDimensions...) {
 		return []Part{{Route: RouteHot, From: from, To: req.To}}
 	}
 	parts := make([]Part, 0, 3)
@@ -93,6 +92,10 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 	}
 	return parts
 }
+
+// anonymousRevenueDimensions are few on purpose: with little traffic, a finer
+// breakdown, such as country, device and hour, could show the amount of one order.
+var anonymousRevenueDimensions = map[string]bool{"time": true, "channel": true}
 
 func closedRoute(req Normalized) Route {
 	if len(req.Filters) == 0 && len(req.Dimensions) <= 1 && allDimensions(req.Dimensions, rollupDimensions) && metricsSupported(req.Metrics, RouteRollup) {
@@ -156,6 +159,8 @@ type Engine struct {
 	closeMemo    *Cache
 	forcedRoute  *Route
 	now          func() time.Time
+	rawMemo      *rawCoverageMemo
+	limit        *querylimit.Limiter
 }
 
 // NewEngine constructs a query engine.
@@ -164,7 +169,11 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	if len(definitions) > 0 {
 		lookup = definitions[0]
 	}
-	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now}
+	engine := &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawMemo: newRawCoverageMemo()}
+	if pool != nil {
+		engine.limit = querylimit.NewPlaces(pool.Config().MaxConns).Website(0)
+	}
+	return engine
 }
 
 // SetTrackingMode configures the restart-boundary policy before serving requests.
@@ -196,10 +205,11 @@ func (e *Engine) SetCache(cache *Cache) {
 
 // InvalidateSite forces the next request for siteID to reload close metadata.
 func (e *Engine) InvalidateSite(siteID int32) {
-	if e == nil || e.closeMemo == nil {
+	if e == nil {
 		return
 	}
 	e.closeMemo.InvalidateSite(siteID)
+	e.rawMemo.invalidate(siteID)
 }
 
 // WithForcedRoute returns a shallow test engine that reads the entire range
@@ -228,7 +238,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.QueryResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.QueryResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	now := time.Now()
 	if e.now != nil {
@@ -243,7 +253,10 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	}
 	normalized, problem := Normalize(req, site, now)
 	if problem != nil {
-		return api.QueryResponse{}, errors.New(problemDetail(problem))
+		return api.QueryResponse{}, inputError(problemDetail(problem))
+	}
+	if e.trackingMode != privacy.Identified && hasRevenueMetric(normalized.Metrics) && !allDimensions(normalized.Dimensions, anonymousRevenueDimensions) {
+		return api.QueryResponse{}, inputError("in anonymous tracking mode, total_revenue and average_revenue can be grouped only by time and channel")
 	}
 	if err := guardAppVisitors(normalized, site); err != nil {
 		return api.QueryResponse{}, err
@@ -265,7 +278,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 }
 
 func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata) (api.QueryResponse, error) {
-	if err := validateTrafficRange(normalized, site, now); err != nil {
+	if err := e.validateTrafficRange(ctx, normalized, site, now); err != nil {
 		return api.QueryResponse{}, err
 	}
 	closedThrough := metadata.closedThrough(normalized.From, normalized.To)
@@ -287,34 +300,24 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 		return e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 	}
 
-	result := e.cache.resultSF.DoChan(fmt.Sprintf("%x", cacheKey), func() (any, error) {
+	completed, err := e.cache.results.Do(ctx, e.limit, fmt.Sprintf("%x", cacheKey), queryTimeout, func(ctx context.Context) (any, error) {
 		if response, ok := e.cache.Get(cacheKey); ok {
 			return cachedQueryResult{response: response, cached: true}, nil
 		}
-		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
-		defer cancel()
-		response, queryErr := e.executeNormalized(sharedCtx, req, site, normalized, now, metadata, parts)
+		response, queryErr := e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {
 			return cachedQueryResult{}, queryErr
 		}
 		e.cache.Put(cacheKey, response)
 		return cachedQueryResult{response: response}, nil
 	})
-	select {
-	case <-ctx.Done():
-		return api.QueryResponse{}, ctx.Err()
-	case completed := <-result:
-		if err := ctx.Err(); err != nil {
-			return api.QueryResponse{}, err
-		}
-		if completed.Err != nil {
-			return api.QueryResponse{}, completed.Err
-		}
-		cached := completed.Val.(cachedQueryResult)
-		response := cloneResponse(cached.response)
-		response.Meta.Cached = cached.cached
-		return response, nil
+	if err != nil {
+		return api.QueryResponse{}, err
 	}
+	cached := completed.(cachedQueryResult)
+	response := cloneResponse(cached.response)
+	response.Meta.Cached = cached.cached
+	return response, nil
 }
 
 type cachedQueryResult struct {
@@ -456,7 +459,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
 		if problem != nil {
-			return api.QueryResponse{}, errors.New(problemDetail(problem))
+			return api.QueryResponse{}, inputError(problemDetail(problem))
 		}
 		if err := e.resolveGoalFilters(&comparisonNormalized); err != nil {
 			return api.QueryResponse{}, err
@@ -467,6 +470,13 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 			}
 		}
 		comparisonResponse, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+		var refused *api.RawRangeError
+		if errors.As(comparisonErr, &refused) {
+			// The requested range itself is complete: answer it, and say why
+			// there is nothing to compare it with.
+			response.Meta.ComparisonAvailableFrom = &openapi_types.Date{Time: refused.AvailableFrom}
+			return response, nil
+		}
 		if comparisonErr != nil {
 			return api.QueryResponse{}, comparisonErr
 		}
@@ -480,25 +490,21 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	return response, nil
 }
 
-func validateTrafficRange(req Normalized, site sites.Site, now time.Time) error {
-	if !containsAny(req.Dimensions, "weekday", "hour_of_day") {
+// rawOnlyDimensions need the time of day, which only raw rows have.
+var rawOnlyDimensions = []string{"hour", "weekday", "hour_of_day"}
+
+func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site sites.Site, now time.Time) error {
+	if !containsAny(req.Dimensions, rawOnlyDimensions...) {
 		return nil
 	}
 	location := site.TZ
 	if location == nil {
 		location = time.UTC
 	}
-	today := civilDate(now.In(location))
-	if req.To.After(today) {
-		return errors.New("date_range.to must not be after today in the site's timezone")
+	if containsAny(req.Dimensions, "weekday", "hour_of_day") && req.To.After(civilDate(now.In(location))) {
+		return inputError("date_range.to must not be after today in the site's timezone")
 	}
-	if site.Retention != 0 {
-		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
-		if req.From.Before(oldest) {
-			return fmt.Errorf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention)
-		}
-	}
-	return nil
+	return e.requireRawRange(ctx, site, req.From)
 }
 
 func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {
@@ -619,6 +625,9 @@ func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part) (
 }
 
 func (e *Engine) queryPart(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
+	if hasRevenueMetric(req.Metrics) && containsDimension(req.Dimensions, "goal") {
+		return e.queryGoalRevenue(ctx, req, part)
+	}
 	switch part.Route {
 	case RouteRollup:
 		return e.queryRollup(ctx, req, part)
@@ -716,11 +725,11 @@ func cursorOffset(cursor *string) (int, error) {
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(*cursor)
 	if err != nil {
-		return 0, errors.New("invalid query cursor")
+		return 0, inputError("invalid query cursor")
 	}
 	offset, err := strconv.Atoi(string(decoded))
 	if err != nil || offset < 0 {
-		return 0, errors.New("invalid query cursor")
+		return 0, inputError("invalid query cursor")
 	}
 	return offset, nil
 }
@@ -802,6 +811,15 @@ func hasRevenueMetric(metrics []api.Metric) bool {
 	return false
 }
 
+// inputError is an error the caller can fix by changing the request.
+func inputError(detail string) error { return &api.QueryInputError{Detail: detail} }
+
+// dimensionUnavailable rejects a dimension or filter that the stored rows of the
+// requested days cannot answer, such as an hour filter for completed days.
+func dimensionUnavailable(dimension string) error {
+	return inputError(fmt.Sprintf("dimension %q is not available for this combination of metrics, filters and dates", dimension))
+}
+
 func problemDetail(problem *api.Problem) string {
 	if problem.Detail != nil {
 		return *problem.Detail
@@ -848,7 +866,7 @@ func guardAppVisitors(req Normalized, site sites.Site) error {
 	}
 	for _, metric := range req.Metrics {
 		if metric == api.Visitors {
-			return errors.New("visitors over a range is not unique for apps; use /app/product/active-users")
+			return inputError("visitors over a range is not unique for apps; use /app/product/active-users")
 		}
 	}
 	return nil

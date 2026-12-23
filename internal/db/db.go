@@ -4,17 +4,75 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"runtime"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Open creates and verifies a PostgreSQL connection pool.
+// Open creates and verifies a PostgreSQL connection pool. When nobody chose its
+// size, it has one connection for each CPU, but at least 4.
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	config, err := poolConfig(dsn, runtime.NumCPU())
+	if err != nil {
+		return nil, err
+	}
+	return openPool(ctx, config)
+}
+
+// OpenForServer is Open for the server, which also needs connections for reports.
+// When nobody chose the size, the pool is larger, as far as the database allows.
+func OpenForServer(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	return openForServer(ctx, dsn, runtime.NumCPU())
+}
+
+func openForServer(ctx context.Context, dsn string, cpus int) (*pgxpool.Pool, error) {
+	config, err := poolConfig(dsn, cpus)
+	if err != nil {
+		return nil, err
+	}
+	if wanted := defaultMaxConns(cpus); !chosenMaxConns(dsn) && wanted > config.MaxConns {
+		conn, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
+		if err != nil {
+			return nil, pingError(config, err)
+		}
+		usable, err := usableConns(ctx, conn)
+		if err != nil {
+			slog.WarnContext(ctx, "could not read how many connections the database allows; using a small pool",
+				"connections", config.MaxConns, "error", err)
+		} else if config.MaxConns = limitedMaxConns(cpus, usable); config.MaxConns < wanted {
+			slog.InfoContext(ctx, "the database allows few connections; using a smaller pool than usual",
+				"connections", config.MaxConns, "usual", wanted, "allowed", usable)
+		}
+	}
+	return openPool(ctx, config)
+}
+
+func openPool(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, fmt.Errorf("open database pool: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, pingError(config, err)
+	}
+	return pool, nil
+}
+
+func pingError(config *pgxpool.Config, err error) error {
+	return fmt.Errorf("ping database: %w%s", err, connectionHint(config.ConnConfig.Host, err))
+}
+
+func poolConfig(dsn string, cpus int) (*pgxpool.Config, error) {
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+	if !chosenMaxConns(dsn) {
+		config.MaxConns = smallMaxConns(cpus)
 	}
 	config.ConnConfig.RuntimeParams["application_name"] = "supermetry"
 	// pgx reserves a 512-entry description cache for each connection, but uses it
@@ -22,16 +80,7 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if config.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheDescribe {
 		config.ConnConfig.DescriptionCacheCapacity = 0
 	}
-
-	pool, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		return nil, fmt.Errorf("open database pool: %w", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping database: %w%s", err, connectionHint(config.ConnConfig.Host, err))
-	}
-	return pool, nil
+	return config, nil
 }
 
 // connectionHint explains the one failure the Docker Compose setup produces on

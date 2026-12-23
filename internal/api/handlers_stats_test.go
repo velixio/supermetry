@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -249,7 +248,7 @@ values (1,0,1,101,'2026-10-10 18:20Z','2026-10-10 18:20Z','2026-10-10','US',3)`)
 
 func TestStatsBreakdownReturnsTrafficRetentionErrorAsProblem(t *testing.T) {
 	router := statsTestRouter(queryFunc{query: func(api.QueryRequest) (api.QueryResponse, error) {
-		return api.QueryResponse{}, errors.New("Traffic breakdowns are available only within the site's 30-day raw retention window")
+		return api.QueryResponse{}, &api.QueryInputError{Detail: "Traffic breakdowns are available only within the site's 30-day raw retention window"}
 	}}, nil)
 	request := httptest.NewRequest(http.MethodGet, "/api/public/v1/stats/breakdown?site_id=1&period=30d&dimension=weekday,hour_of_day", nil)
 	request.Header.Set("Authorization", "Bearer test-key")

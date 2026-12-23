@@ -8,10 +8,12 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
 	"path"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +33,7 @@ import (
 	"supermetry/internal/obslogs"
 	"supermetry/internal/opencounters"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/routehits"
 	"supermetry/internal/session"
@@ -300,19 +303,26 @@ func NewRouter(deps Deps) http.Handler {
 		}
 		return response
 	}
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, healthResponse())
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusOK, healthResponse())
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.Ready != nil && !deps.Ready() {
 			writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/not-ready", "Service unavailable", "the service is not ready"))
 			return
 		}
-		writeJSON(w, http.StatusOK, healthResponse())
+		writeJSON(w, r, http.StatusOK, healthResponse())
 	})
 	mux.HandleFunc("GET /metrics", metricsHandler(deps.Config))
 
-	var root http.Handler = mux
+	reading := querylimit.PerRequest(mux, deps.Config.HTTPWriteTimeout)
+	var root http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if readsReports(r.URL.Path, deps.Config.EventPath) {
+			reading.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	// Platform ingest paths (/api/{id}/...) cannot be registered on the mux next
 	// to the fixed /api/private/ subtree, so each front door is offered the
 	// request first.
@@ -330,6 +340,12 @@ func NewRouter(deps Deps) http.Handler {
 		})
 	}
 	return requestID(recoverProblems(routehits.WrapFile(root, routehits.File(deps.Config.RouteHitsFile))))
+}
+
+// readsReports leaves out the intake, which reads no reports and must stay cheap.
+func readsReports(path, eventPath string) bool {
+	return path != eventPath && path != publicPrefix+"/app-events" &&
+		(strings.HasPrefix(path, privatePrefix+"/") || strings.HasPrefix(path, publicPrefix+"/"))
 }
 
 func trackerCORS(next http.Handler) http.Handler {
@@ -742,9 +758,15 @@ func requestID(next http.Handler) http.Handler {
 func recoverProblems(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if recover() != nil {
-				writeProblem(w, internalProblem())
+			cause := recover()
+			if cause == nil {
+				return
 			}
+			if cause == http.ErrAbortHandler {
+				panic(cause) // a deliberate abort; the server handles it without a log line
+			}
+			slog.Error("request handler panicked", "method", r.Method, "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "panic", cause, "stack", string(debug.Stack()))
+			writeProblem(w, internalProblem())
 		}()
 		next.ServeHTTP(w, r)
 	})
@@ -756,7 +778,11 @@ func authenticate(auth Authenticator, registry sites.Registry, next http.Handler
 			writeProblem(w, unauthorized())
 			return
 		}
-		principal, ok := auth.Authenticate(r)
+		principal, ok, err := auth.Authenticate(r)
+		if err != nil {
+			writeCheckFailed(w)
+			return
+		}
 		if !ok {
 			writeProblem(w, unauthorized())
 			return
@@ -899,12 +925,16 @@ func authenticateRateLimited(auth Authenticator, registry sites.Registry, keyedL
 				return
 			}
 		}
-		principal, authenticated := Principal{}, false
+		principal, authenticated, checkErr := Principal{}, false, error(nil)
 		if auth != nil {
-			principal, authenticated = auth.Authenticate(r)
+			principal, authenticated, checkErr = auth.Authenticate(r)
 		}
-		if !authenticated {
+		if checkErr != nil || !authenticated {
 			if !allowAnonymousAPIRequest(w, r, anonymousLimiter, trustedProxies) {
+				return
+			}
+			if checkErr != nil {
+				writeCheckFailed(w)
 				return
 			}
 			if mcp {
@@ -1009,15 +1039,15 @@ func siteAllowed(r *http.Request, principal Principal, siteID int32) bool {
 	return found && principal.allowsSite(site)
 }
 
-func serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
+func serveOpenAPI(w http.ResponseWriter, r *http.Request) {
 	source, err := contractFS.ReadFile("openapi.yaml")
 	if err != nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, err)
 		return
 	}
 	var document any
 	if err := yaml.Unmarshal(source, &document); err != nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, err)
 		return
 	}
 	// The source contract also generates the dashboard client. Keep private
@@ -1031,8 +1061,7 @@ func serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(document)
+	writeJSON(w, r, http.StatusOK, document)
 }
 
 type registryContextKey struct{}

@@ -150,10 +150,10 @@ func TestDeleteOrgTombstonesSitesAndRevokesTenantAccess(t *testing.T) {
 	if _, ok := f.registry.Site(firstSite); ok {
 		t.Fatal("deleted organization site remained in registry")
 	}
-	if _, ok := keyService.Verify(ctx, plainKey); ok {
+	if _, ok, _ := keyService.Verify(ctx, plainKey); ok {
 		t.Fatal("deleted organization API key remained valid")
 	}
-	if _, ok := shareService.Principal(ctx, shareSlug, ""); ok {
+	if _, ok, _ := shareService.Principal(ctx, shareSlug, ""); ok {
 		t.Fatal("deleted organization share remained valid")
 	}
 	memberships, err := orgs.New(f.data).MembershipsFor(ctx, f.userID)

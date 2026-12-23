@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -92,10 +91,6 @@ func (e *Engine) queryClosedChunks(ctx context.Context, req Normalized, part Par
 	for _, dateRange := range ranges {
 		dateRange := dateRange
 		group.Go(func() error {
-			if err := globalQuerySlots.Acquire(groupCtx, 1); err != nil {
-				return err
-			}
-			defer globalQuerySlots.Release(1)
 			chunk := part
 			chunk.From, chunk.To = dateRange[0], dateRange[1]
 			querySQL, args, err := build(req, chunk)
@@ -225,7 +220,7 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 		case "time":
 			return "s.day", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from sessions_closed", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
@@ -324,7 +319,15 @@ func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
 		"coalesce(sum(c.revenue_micros),0)::int8",
 		"count(*) filter (where c.revenue_micros>0)::int8",
 	}
-	return aggregateSQL(dimensions, sums, "custom_closed c", where), builder.args, nil
+	from := "custom_closed c"
+	if containsDimension(req.Dimensions, "goal") {
+		join, err := goalRowsJoin(builder, req, "c")
+		if err != nil {
+			return "", nil, err
+		}
+		from, dimensions = from+join, []string{"g.goal_id"}
+	}
+	return aggregateSQL(dimensions, sums, from, where), builder.args, nil
 }
 
 func closedCustomResolver(builder *sqlBuilder, alias string) dimensionResolver {
@@ -372,7 +375,7 @@ func customResolver(alias string, builder *sqlBuilder) dimensionResolver {
 		case strings.HasPrefix(dimension, "prop:"):
 			key := strings.TrimPrefix(dimension, "prop:")
 			if key == "" {
-				return "", nil, errors.New("property dimension requires a key")
+				return "", nil, inputError("property dimension requires a key")
 			}
 			if builder == nil {
 				// Validation callers only need to know that the dimension exists.
@@ -424,7 +427,7 @@ func customResolver(alias string, builder *sqlBuilder) dimensionResolver {
 			}
 			return prefix + column, nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is unavailable from custom events", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 }
@@ -474,7 +477,7 @@ func filterConditions(builder *sqlBuilder, filters []api.Filter, resolver dimens
 		country := ""
 		if filter.Dimension == "region" || filter.Dimension == "city" {
 			if len(filter.Values) > 2 {
-				return nil, fmt.Errorf("filter %q accepts place or place and country values", filter.Dimension)
+				return nil, inputError(fmt.Sprintf("filter %q accepts place or place and country values", filter.Dimension))
 			}
 			if len(filter.Values) == 2 {
 				country = filter.Values[1]
@@ -547,7 +550,7 @@ func textMatch(builder *sqlBuilder, expression string, filter api.Filter) (strin
 		}
 		return "(" + strings.Join(matches, " or ") + ")", nil
 	default:
-		return "", fmt.Errorf("unsupported filter operator %q", filter.Operator)
+		return "", inputError(fmt.Sprintf("unsupported filter operator %q", filter.Operator))
 	}
 }
 
@@ -617,7 +620,7 @@ func closedSpecialConditions(builder *sqlBuilder, filters []api.Filter, part Par
 		case strings.HasPrefix(filter.Dimension, "prop:"):
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			match, err := textMatch(builder, "c.props ->> "+builder.arg(key), filter)
 			if err != nil {
@@ -694,7 +697,7 @@ func splitDateRange(from, to time.Time, maximum int) [][2]time.Time {
 func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []any, dimensions []string) ([]resultRow, error) {
 	var result []resultRow
 	dimensionCount := len(dimensions)
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, querySQL, args...)
 		if err != nil {
 			return err

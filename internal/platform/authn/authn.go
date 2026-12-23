@@ -2,6 +2,9 @@
 package authn
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,7 +33,7 @@ func New(a *auth.Auth, k *keys.Keys, s *shares.Shares, o *orgs.Orgs) *Authentica
 	return &Authenticator{auth: a, keys: k, shares: s, orgs: o}
 }
 
-func (a *Authenticator) Authenticate(r *http.Request) (api.Principal, bool) {
+func (a *Authenticator) Authenticate(r *http.Request) (api.Principal, bool, error) {
 	if slug, ok := shareSlug(r.URL.Path); ok {
 		return a.authenticateShare(r, slug)
 	}
@@ -40,43 +43,46 @@ func (a *Authenticator) Authenticate(r *http.Request) (api.Principal, bool) {
 	if pathWithin(r.URL.Path, "/api/private") {
 		return a.authenticateSession(r)
 	}
-	return api.Principal{}, false
+	return api.Principal{}, false, nil
 }
 
-func (a *Authenticator) authenticateKey(r *http.Request) (api.Principal, bool) {
+func (a *Authenticator) authenticateKey(r *http.Request) (api.Principal, bool, error) {
 	if a == nil || a.keys == nil {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
 	scheme, credential, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || credential == "" {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
-	principal, ok := a.keys.VerifyRequest(r, credential)
-	if !ok {
-		return api.Principal{}, false
+	principal, ok, err := a.keys.VerifyRequest(r, credential)
+	if err != nil || !ok {
+		return api.Principal{}, false, err
 	}
-	return apiPrincipal(principal, principal.Scopes), true
+	return apiPrincipal(principal, principal.Scopes), true, nil
 }
 
-func (a *Authenticator) authenticateSession(r *http.Request) (api.Principal, bool) {
+func (a *Authenticator) authenticateSession(r *http.Request) (api.Principal, bool, error) {
 	if a == nil || a.auth == nil || a.orgs == nil {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
 	cookie, err := r.Cookie(auth.CookieName)
 	if err != nil || cookie.Value == "" {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
-	session, ok := a.auth.SessionForRequest(r, cookie.Value)
-	if !ok {
-		return api.Principal{}, false
+	session, ok, err := a.auth.SessionForRequest(r, cookie.Value)
+	if err != nil || !ok {
+		return api.Principal{}, false, err
 	}
 	memberships, err := a.orgs.MembershipsFor(r.Context(), session.UserID)
 	if err != nil {
-		return api.Principal{}, false
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("load memberships of a signed-in user", "error", err)
+		}
+		return api.Principal{}, false, err
 	}
 	membership, ok := selectMembership(memberships, r.Header.Get(orgHeader))
 	if !ok {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
 	principal := authz.Principal{
 		UserID: session.UserID, OrgID: membership.OrgID, Role: membership.Role,
@@ -84,22 +90,22 @@ func (a *Authenticator) authenticateSession(r *http.Request) (api.Principal, boo
 	}
 	result := apiPrincipal(principal, authz.APIScopes(principal))
 	result.UserID, result.ImpersonatedBy = session.UserID, session.ImpersonatedBy
-	return result, true
+	return result, true, nil
 }
 
-func (a *Authenticator) authenticateShare(r *http.Request, slug string) (api.Principal, bool) {
+func (a *Authenticator) authenticateShare(r *http.Request, slug string) (api.Principal, bool, error) {
 	if a == nil || a.shares == nil {
-		return api.Principal{}, false
+		return api.Principal{}, false, nil
 	}
 	cookieValue := ""
 	if cookie, err := r.Cookie(ShareCookieName); err == nil {
 		cookieValue = cookie.Value
 	}
-	principal, ok := a.shares.Principal(r.Context(), slug, cookieValue)
-	if !ok {
-		return api.Principal{}, false
+	principal, ok, err := a.shares.Principal(r.Context(), slug, cookieValue)
+	if err != nil || !ok {
+		return api.Principal{}, false, err
 	}
-	return apiPrincipal(principal, []string{"stats:read"}), true
+	return apiPrincipal(principal, []string{"stats:read"}), true, nil
 }
 
 func selectMembership(memberships []orgs.Membership, requested string) (orgs.Membership, bool) {

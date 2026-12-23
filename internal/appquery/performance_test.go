@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/db"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/spanrollup"
 	"supermetry/internal/spans"
 	"supermetry/internal/testpg"
@@ -45,7 +46,7 @@ values(7,1,'perfsite0001','App','UTC',30,'app'),(9,2,'perfsite0002','Other App',
 	if err := db.EnsureAppEventPartitions(ctx, pool, time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	return &perfEnv{pool: pool, q: appquery.New(pool, func() time.Time { return perfNow }),
+	return &perfEnv{pool: pool, q: appquery.New(pool, func() time.Time { return perfNow }).WithLimit(querylimit.New(4, 0)),
 		scope: appquery.Scope{SiteID: 7, OrgID: 1, TZ: time.UTC, RetentionDays: 30}}
 }
 

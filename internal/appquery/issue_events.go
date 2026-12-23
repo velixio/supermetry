@@ -86,8 +86,13 @@ func (q *Querier) IssueEvents(ctx context.Context, scope Scope, id int64, in Iss
 		}
 		after = &c
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer done()
 	var found bool
-	if err := q.pool.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, id, scope.SiteID).Scan(&found); err != nil {
+	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, id, scope.SiteID).Scan(&found); err != nil {
 		return out, fmt.Errorf("read issue: %w", err)
 	}
 	if !found {
@@ -121,7 +126,7 @@ func (q *Querier) issueEvents(ctx context.Context, w window, id int64, limit int
 		position = ` and (ts, event_id) ` + op + ` ($9, $10)`
 		args = append(args, after.ts, after.id)
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select event_id, ts, release, platform, os_version, arch, device_class, runtime, exit_reason, signal, exit_code, frames, tags, sdk_name
 from app_events where `+eventWhere+` and issue_id = $7`+position+` order by `+order+` limit $8`, args...)
 	if err != nil {

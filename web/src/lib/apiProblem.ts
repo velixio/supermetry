@@ -1,5 +1,12 @@
+import { fmt } from '@/lib/format'
 import { dataErrors } from '@/messages/dataErrors'
-export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number }
+export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
+
+/** The one answer for a range that starts before the raw data still kept, in the user's language. */
+export function rawRangeDetail(body: unknown): string | undefined {
+  const from = body && typeof body === 'object' ? (body as ApiProblemBody).available_from : undefined
+  return from ? dataErrors.common.rawRange(fmt.date(from, 'UTC')) : undefined
+}
 
 export class ApiProblem extends Error {
   readonly status: number
@@ -10,6 +17,8 @@ export class ApiProblem extends Error {
   readonly detail?: string
   /** For a rejected search: the character offset of the problem. */
   readonly position?: number
+  /** For a range that starts before the raw data still kept: its first available date. */
+  readonly available_from?: string
 
   constructor(status: number, body: ApiProblemBody = {}, fallback?: string) {
     super(body.detail || body.title || fallback || dataErrors.common.requestFailed(status))
@@ -20,7 +29,18 @@ export class ApiProblem extends Error {
     this.title = body.title
     this.detail = body.detail
     this.position = typeof body.position === 'number' ? body.position : undefined
+    this.available_from = typeof body.available_from === 'string' ? body.available_from : undefined
   }
+}
+
+/** True for a query that reached the server's time limit, or that got no place because too many others were running. */
+export function isQueryTimeout(error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 503 && /\/query-timeout$/.test(error.type ?? '')
+}
+
+/** One automatic retry, but not for a query that already took as long as the server allows. */
+export function retryQuery(failures: number, error: unknown): boolean {
+  return failures < 1 && !isQueryTimeout(error)
 }
 
 export function apiProblem(response: Response, body?: unknown, fallback?: string): ApiProblem {
@@ -29,7 +49,11 @@ export function apiProblem(response: Response, body?: unknown, fallback?: string
     const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
     if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
   }
-  return new ApiProblem(response.status, value, fallback)
+  const rawRange = rawRangeDetail(value)
+  if (rawRange) return new ApiProblem(response.status, { ...value, detail: rawRange }, fallback)
+  const problem = new ApiProblem(response.status, value, fallback)
+  if (isQueryTimeout(problem)) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.queryTimeout }, fallback)
+  return problem
 }
 
 export async function readApiProblem(response: Response, fallback?: string): Promise<ApiProblem> {

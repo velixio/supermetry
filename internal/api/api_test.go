@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +23,7 @@ type queryStub struct{}
 
 func (queryStub) Query(_ context.Context, req api.QueryRequest) (api.QueryResponse, error) {
 	if req.DateRange != nil && req.DateRange.From.Time.After(req.DateRange.To.Time) {
-		return api.QueryResponse{}, errors.New("date_range.from must not be after date_range.to")
+		return api.QueryResponse{}, &api.QueryInputError{Detail: "date_range.from must not be after date_range.to"}
 	}
 	return api.QueryResponse{
 		Columns: []string{"page", "visitors"},
@@ -53,7 +52,7 @@ type normalizingQueryStub struct{ site sites.Site }
 
 func (s normalizingQueryStub) Query(_ context.Context, req api.QueryRequest) (api.QueryResponse, error) {
 	if _, problem := query.Normalize(req, s.site, time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)); problem != nil {
-		return api.QueryResponse{}, errors.New(*problem.Detail)
+		return api.QueryResponse{}, &api.QueryInputError{Detail: *problem.Detail}
 	}
 	return api.QueryResponse{}, nil
 }
@@ -74,22 +73,22 @@ type principalAuth struct {
 	principal api.Principal
 }
 
-func (a principalAuth) Authenticate(*http.Request) (api.Principal, bool) {
-	return a.principal, true
+func (a principalAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
+	return a.principal, true, nil
 }
 
 type rejectingAuth struct{ calls int }
 
-func (a *rejectingAuth) Authenticate(*http.Request) (api.Principal, bool) {
+func (a *rejectingAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
 	a.calls++
-	return api.Principal{}, false
+	return api.Principal{}, false, nil
 }
 
 type bearerAuth map[string]api.Principal
 
-func (a bearerAuth) Authenticate(r *http.Request) (api.Principal, bool) {
+func (a bearerAuth) Authenticate(r *http.Request) (api.Principal, bool, error) {
 	principal, ok := a[r.Header.Get("Authorization")]
-	return principal, ok
+	return principal, ok, nil
 }
 
 type perKeyLimiter struct {

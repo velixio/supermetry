@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func validSecretKey() string {
@@ -905,5 +907,46 @@ func validEnvForCSP() map[string]string {
 		"SUPERMETRY_DATABASE_URL": "postgres://x",
 		"SUPERMETRY_BASE_URL":     "https://a.example",
 		"SUPERMETRY_SECRET_KEY":   validSecretKey(),
+	}
+}
+
+func TestLoadDatabaseMaxConns(t *testing.T) {
+	const secret = "p%40ss%2Fw%3Ard"
+	for name, c := range map[string]struct {
+		url, conns string
+		want       int32 // 0: what the URL alone gives
+	}{
+		"unset":               {"postgres://u:" + secret + "@db/s?sslmode=disable", "", 0},
+		"unset, in the URL":   {"postgres://u:" + secret + "@db/s?pool_max_conns=7", "", 7},
+		"set":                 {"postgres://u:" + secret + "@db/s", "16", 16},
+		"wins over the URL":   {"postgres://u:" + secret + "@db/s?pool_max_conns=7&sslmode=disable", "2", 2},
+		"with separate parts": {"", "200", 200},
+	} {
+		values := baseEnv()
+		values["SUPERMETRY_DATABASE_URL"], values["SUPERMETRY_DATABASE_MAX_CONNS"] = c.url, c.conns
+		if c.url == "" {
+			values["SUPERMETRY_DATABASE_HOST"], values["SUPERMETRY_DATABASE_USER"], values["SUPERMETRY_DATABASE_PASSWORD"] = "db", "u", "p@ss/w:rd"
+		}
+		got, err := Load(env(values))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		pool, err := pgxpool.ParseConfig(got.DatabaseURL)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.want != 0 && pool.MaxConns != c.want || pool.ConnConfig.Host != "db" || pool.ConnConfig.Password != "p@ss/w:rd" {
+			t.Errorf("%s: %d connections to %s, want %d", name, pool.MaxConns, pool.ConnConfig.Host, c.want)
+		}
+		if c.conns == "" && got.DatabaseURL != c.url {
+			t.Errorf("%s: the URL changed", name)
+		}
+	}
+	for _, value := range []string{"1", "0", "-4", "201", "many", "4.5", " 8"} {
+		values := baseEnv()
+		values["SUPERMETRY_DATABASE_MAX_CONNS"] = value
+		if _, err := Load(env(values)); err == nil || !strings.Contains(err.Error(), "SUPERMETRY_DATABASE_MAX_CONNS must be a whole number from 2 to 200") {
+			t.Errorf("SUPERMETRY_DATABASE_MAX_CONNS=%q: %v", value, err)
+		}
 	}
 }

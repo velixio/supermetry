@@ -249,8 +249,13 @@ func (h *handler) revokeSession(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "authentication")
 		return
 	}
-	if err := h.deps.Auth.Revoke(r.Context(), principal.UserID, r.PathValue("session")); err != nil {
+	err := h.deps.Auth.Revoke(r.Context(), principal.UserID, r.PathValue("session"))
+	if errors.Is(err, platformauth.ErrInvalid) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "session is invalid")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -317,7 +322,7 @@ func (h *handler) confirmTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.deps.Auth.ConfirmTOTP(r.Context(), principal.UserID, request.Code); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "verification code is invalid")
+		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "verification code is invalid")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

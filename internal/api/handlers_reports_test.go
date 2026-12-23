@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,7 +32,7 @@ func (s reportsQueryStub) Journey(_ context.Context, request api.JourneyRequest)
 		return api.JourneyResponse{}, s.journeyErr
 	}
 	if request.Filters != nil && len(*request.Filters) > 0 && !(*request.Filters)[0].Operator.Valid() {
-		return api.JourneyResponse{}, errors.New(`invalid filter "country"`)
+		return api.JourneyResponse{}, &api.QueryInputError{Detail: `invalid filter "country"`}
 	}
 	return api.JourneyResponse{
 		Nodes: []api.JourneyNode{{Step: 1, Path: "/", Visitors: 3}},
@@ -84,7 +83,7 @@ func TestJourneyReport(t *testing.T) {
 	}
 
 	t.Run("raw retention error is a bad request", func(t *testing.T) {
-		response := reportRequest(t, reportsQueryStub{journeyErr: errors.New("journey date range must be within the raw retention window")}, "/api/public/v1/journeys/query", `{"site_id":1,"date_range":{"from":"2026-01-01","to":"2026-10-02"},"steps":3,"limit":5}`)
+		response := reportRequest(t, reportsQueryStub{journeyErr: &api.QueryInputError{Detail: "journey date range must be within the raw retention window"}}, "/api/public/v1/journeys/query", `{"site_id":1,"date_range":{"from":"2026-01-01","to":"2026-10-02"},"steps":3,"limit":5}`)
 		assertRecorderProblem(t, response, http.StatusBadRequest)
 	})
 

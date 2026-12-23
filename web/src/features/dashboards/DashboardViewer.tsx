@@ -25,7 +25,7 @@ export type DashboardViewerProps = {
   compare: Compare
   anonymous: boolean
   onFilter: (filter: Filter) => void
-  onShorten: (days: number) => void
+  onShorten: (from: string) => void
   onOpenStandard: () => void
 }
 

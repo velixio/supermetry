@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,7 +54,8 @@ func TestHeatmapRoutesAuthorizeSiteAndScope(t *testing.T) {
 		{name: "scope is required", path: "/api/public/v1/heatmaps/query", body: body, scopes: []string{"sites:write"}, want: http.StatusForbidden},
 		{name: "private requires csrf", path: "/api/private/heatmaps/query", body: body, scopes: []string{"stats:read"}, want: http.StatusForbidden},
 		{name: "private", path: "/api/private/heatmaps/query", body: body, scopes: []string{"stats:read"}, csrf: true, want: http.StatusOK},
-		{name: "validation error", path: "/api/public/v1/heatmaps/query", body: body, scopes: []string{"stats:read"}, want: http.StatusBadRequest, service: heatmapStub{err: errors.New("heatmap path is required")}},
+		{name: "filters are unknown", path: "/api/public/v1/heatmaps/query", body: strings.Replace(body, `"device"`, `"filters":[],"device"`, 1), scopes: []string{"stats:read"}, want: http.StatusBadRequest},
+		{name: "validation error", path: "/api/public/v1/heatmaps/query", body: body, scopes: []string{"stats:read"}, want: http.StatusBadRequest, service: heatmapStub{err: &api.QueryInputError{Detail: "heatmap path is required"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

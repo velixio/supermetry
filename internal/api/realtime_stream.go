@@ -197,8 +197,8 @@ func streamAccess(r *http.Request, principal Principal, siteIDs []int32) *Proble
 func streamStillAllowed(r *http.Request, auth Authenticator, opened Principal, siteIDs []int32) bool {
 	ctx, cancel := context.WithTimeout(r.Context(), streamAccessTimeout)
 	defer cancel()
-	principal, ok := auth.Authenticate(r.WithContext(ctx))
-	return ok && principal.UserID == opened.UserID && streamAccess(r, principal, siteIDs) == nil
+	principal, ok, err := auth.Authenticate(r.WithContext(ctx))
+	return err == nil && ok && principal.UserID == opened.UserID && streamAccess(r, principal, siteIDs) == nil
 }
 
 // streamOwner is the person a stream counts for: an admin who is signed in as

@@ -119,6 +119,22 @@ func TestNewDimensionsMatchForCustomEvents(t *testing.T) {
 	}
 }
 
+func TestEventsFilteredByEntryAndExitPageMatchAcrossTiers(t *testing.T) {
+	_, engine := setupTiny(t)
+	for _, tt := range []struct {
+		dimension, value string
+		rows             int
+	}{{"entry", "/", 1}, {"entry", "/docs", 0}, {"exit", "/pricing", 1}, {"exit", "/docs", 0}} {
+		request := queryRequestRange("2026-10-07", "2026-10-07", []string{"event"}, []api.Filter{filter(tt.dimension, api.Is, tt.value)})
+		request.Metrics = []api.Metric{api.Events}
+		closed := mustQuery(t, engine.WithForcedRoute(query.RouteClosed), request)
+		hot := mustQuery(t, engine.WithForcedRoute(query.RouteHot), request)
+		if len(closed.Rows) != tt.rows || !equivalent(hot, closed) {
+			t.Fatalf("%s=%s: hot=%+v closed=%+v, want %d rows", tt.dimension, tt.value, hot.Rows, closed.Rows, tt.rows)
+		}
+	}
+}
+
 func TestPropertyDimensionWithSpecialKeyMatchesAcrossTiers(t *testing.T) {
 	pool, engine := setupTiny(t)
 	key := "quote'\\unicode-雪--"
@@ -503,6 +519,7 @@ func TestHourlyTimeseriesUsesSiteTimezoneWithMinuteOffset(t *testing.T) {
 	engine := identifiedEngine(pool, dictionary, registry{site: sites.Site{
 		ID: 1, PublicID: "tiny", TZ: kolkata, Retention: db.Ret30,
 	}})
+	pinTinyClock(engine)
 	req := queryRequestRange("2026-10-06", "2026-10-06", []string{"hour"}, nil)
 	response := mustQuery(t, engine, req)
 	if len(response.Rows) != 3 {

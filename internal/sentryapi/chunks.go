@@ -83,11 +83,11 @@ func (h *Handler) chunkUpload(w http.ResponseWriter, r *http.Request, _ *call) {
 			return
 		}
 		if _, err := h.deps.Blobs.PutIfAbsent(r.Context(), chunkKey(sha), bytes.NewReader(data)); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, r, http.StatusOK, map[string]any{})
 }
 
 // chunkExists reports whether a chunk is stored.

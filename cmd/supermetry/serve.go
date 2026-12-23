@@ -87,6 +87,7 @@ import (
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/profiletombstone"
 	"supermetry/internal/query"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/rehydrate"
 	"supermetry/internal/replay"
@@ -114,6 +115,7 @@ const (
 	symbolicationDrainTimeout = 10 * time.Second
 	eraseShutdownTimeout      = 10 * time.Second
 	partitionLookahead        = 7 * 24 * time.Hour
+	lateEventDays             = 30 // the highest max_report_age_days of an app project
 )
 
 type clock interface {
@@ -179,7 +181,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	defer geo.Close()
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.OpenForServer(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -260,7 +262,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err := ensureLogPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup log partitions: %w", err)
 	}
-	if err := db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead)); err != nil {
+	if err := ensureEventPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
 	}
 	enricher := geo.enricher
@@ -291,6 +293,9 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)
 	engine.SetCache(query.NewCache(0))
+	readPlaces := querylimit.NewPlaces(pool.Config().MaxConns)
+	engine.SetLimiter(readPlaces.Website(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout))
+	appReads := readPlaces.App(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
 	engine.SetTrackingMode(cfg.Tracking.Mode)
 	engine.SetPathPolicy(cfg.TrackingPaths)
 	profileErasures := profileerasure.New(pool)
@@ -298,7 +303,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	appErasureWorker := profileerasure.NewAppWorker(pool, appErasures)
 	profileErasureWorker := profileerasure.NewWorker(pool, profileErasures, replayStore, settings.clock, engine.InvalidateSite)
 	rollupBackfill := closer.NewRollupBackfill(pool, query.CurrentRollupLayout(), pauseRollupBackfill, engine.InvalidateSite)
-	heatmaps := heatmap.New(pool, registry)
+	heatmaps := heatmap.New(engine, registry)
 	smtpBox, err := platformcrypto.NewSecretBox(cfg.SecretKey, mail.SMTPSecretInfo)
 	if err != nil {
 		return fmt.Errorf("initialize SMTP encryption: %w", err)
@@ -559,6 +564,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		Overview:           overviewService,
 		Admin:              adminService,
 		Mail:               sender,
+		AppReads:           appReads,
 	})
 	var publicAuthenticator api.Authenticator = apiAuthenticator
 	if compatibility != nil {
@@ -712,7 +718,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	router := api.NewRouter(api.Deps{
 		UI:     web.Handler(),
-		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine), AppIssues: appissues.New(pool, settings.clock.Now), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now}, Dictionary: dictionary,
+		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine).WithLimit(appReads), AppIssues: appissues.New(pool, settings.clock.Now).WithLimit(appReads), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now, Limit: appReads}, Dictionary: dictionary,
 		PublicAuth: publicAuthenticator, PrivateAuth: apiAuthenticator, Platform: platformHandler, Links: linkHandler, Pixels: pixelHandler, GitHubWebhook: &ghstars.Handler{Service: starService},
 		StripeWebhook: &stripe.WebhookHandler{Service: stripeService, Limiter: ingest.NewTokenBuckets(20, 100), TrustedProxies: cfg.TrustedProxies},
 		StripeAttribution: &stripe.AttributionHandler{
@@ -1308,9 +1314,15 @@ type compatibilityAuthenticator struct {
 	fallback api.Authenticator
 }
 
-func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool) {
+func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool, error) {
+	if request.Header.Get("Authorization") == "" {
+		return api.Principal{}, false, nil // no key to check, whichever way keys are checked
+	}
 	if err := a.mode.disableWhenUsersExist(request.Context()); err != nil {
-		return api.Principal{}, false
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("check for a first user", "error", err)
+		}
+		return api.Principal{}, false, err
 	}
 	if a.mode.active.Load() {
 		return a.fallback.Authenticate(request)
@@ -1369,7 +1381,7 @@ func scheduledJobs(
 			if err := ensureLogPartitions(ctx, pool, now); err != nil {
 				return err
 			}
-			return db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead))
+			return ensureEventPartitions(ctx, pool, now)
 		}},
 		{Name: "retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := retention.Run(ctx, pool, clk.Now())
@@ -1757,6 +1769,16 @@ func ensureSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		return err
 	}
 	return db.EnsureDailyPartitions(ctx, pool, "metric_points", from, to)
+}
+
+// ensureEventPartitions creates the event partitions of the days around now, and
+// those missed while the server was down or its machine was suspended.
+func ensureEventPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	from := now.AddDate(0, 0, -2)
+	if err := db.EnsurePartitions(ctx, pool, from, now.Add(partitionLookahead)); err != nil {
+		return err
+	}
+	return db.FillRawPartitionGap(ctx, pool, from, lateEventDays)
 }
 
 // ensureLogPartitions pre-creates the daily logs partitions from yesterday to

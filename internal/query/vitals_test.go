@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -96,6 +97,75 @@ func TestEngine_VitalsComputesP75RatingsAndBreakdown(t *testing.T) {
 	assertVitalMetric(t, "shared-filter lcp", shared.Overall.Lcp, 1375, 2, 1, 0, 0)
 }
 
+// Each filter that a query knows either works or is refused with a reason.
+func TestEngine_VitalsAnswersEveryFilter(t *testing.T) {
+	pool, engine := setupVitals(t, db.Ret30)
+	seedVitals(t, pool)
+	names := []string{"goal_id", "cohort", "revenue_currency", "prop:plan"}
+	for name := range validDimensions {
+		names = append(names, name)
+	}
+	refused := map[string]bool{"cohort": true, "goal_id": true, "hour": true, "hour_of_day": true, "prop": true, "revenue_currency": true, "weekday": true}
+	ask := func(filters ...api.Filter) error {
+		dimension := api.VitalsDimensionPage
+		_, err := engine.Vitals(context.Background(), api.VitalsRequest{
+			SiteId:    1,
+			DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay("2026-10-06")}, To: openapi_types.Date{Time: vitalsDay("2026-10-07")}},
+			Dimension: &dimension,
+			Filters:   &filters,
+		})
+		return err
+	}
+	for _, name := range names {
+		if !knownFilterDimension(name) {
+			t.Fatalf("%s is not a filter", name)
+		}
+		for _, operator := range []api.FilterOperator{api.Is, api.IsNot, api.Contains, api.StartsWith} {
+			filters := []api.Filter{{Dimension: name, Operator: operator, Values: []string{"1"}}}
+			if name == "region" || name == "city" {
+				filters = append(filters, api.Filter{Dimension: name, Operator: operator, Values: []string{"1", "US"}})
+			}
+			for _, filter := range filters {
+				var input *api.QueryInputError
+				if err := ask(filter); refused[name] != errors.As(err, &input) || !refused[name] && err != nil {
+					t.Errorf("%s %s %v: error = %v, want refused = %v", name, operator, filter.Values, err, refused[name])
+				}
+			}
+		}
+	}
+}
+
+func TestEngine_VitalsFiltersByScreenSize(t *testing.T) {
+	pool, engine := setupVitals(t, db.Ret30)
+	seedVitals(t, pool)
+	if _, err := pool.Exec(context.Background(), `update sessions set screen_bucket=case when session_id in (1,2) then 1 else 4 end`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		operator api.FilterOperator
+		value    string
+		p75      float64
+		samples  int64
+	}{
+		{api.Is, "mobile", 1750, 2},
+		{api.IsNot, "mobile", 4000, 3},
+		{api.Is, "desktop", 4000, 3},
+	} {
+		filters := []api.Filter{{Dimension: "screen_size", Operator: tt.operator, Values: []string{tt.value}}}
+		response, err := engine.Vitals(context.Background(), api.VitalsRequest{
+			SiteId:    1,
+			DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay("2026-10-06")}, To: openapi_types.Date{Time: vitalsDay("2026-10-07")}},
+			Filters:   &filters,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lcp := response.Overall.Lcp; lcp.P75 == nil || *lcp.P75 != tt.p75 || lcp.Samples != tt.samples {
+			t.Errorf("screen_size %s %s: lcp = %+v, want p75 %v of %d", tt.operator, tt.value, lcp, tt.p75, tt.samples)
+		}
+	}
+}
+
 func TestEngine_VitalsIncludesSparseDays(t *testing.T) {
 	pool, engine := setupVitals(t, db.Ret30)
 	seedVitals(t, pool)
@@ -155,20 +225,6 @@ func TestEngine_VitalsDecodesDiagnosticBreakdowns(t *testing.T) {
 	}
 }
 
-func TestEngine_VitalsRejectsRangesOutsideRawRetention(t *testing.T) {
-	_, engine := setupVitals(t, db.Ret7)
-	_, err := engine.Vitals(context.Background(), api.VitalsRequest{
-		SiteId: 1,
-		DateRange: api.DateRange{
-			From: openapi_types.Date{Time: vitalsDay("2026-09-01")},
-			To:   openapi_types.Date{Time: vitalsDay("2026-10-07")},
-		},
-	})
-	if err == nil || err.Error() != "Web Vitals are available only within the site's 7-day raw retention window" {
-		t.Fatalf("Vitals() error = %v", err)
-	}
-}
-
 func TestNormalizeVitalsRejectsInvalidRequests(t *testing.T) {
 	site := sites.Site{ID: 1, TZ: time.UTC, Retention: db.Ret30}
 	invalidDimension := api.VitalsDimension("source")
@@ -185,7 +241,7 @@ func TestNormalizeVitalsRejectsInvalidRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"))
+			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"), time.Time{})
 			if err == nil || err.Error() != tt.want {
 				t.Fatalf("normalizeVitals() error = %v, want %q", err, tt.want)
 			}
@@ -198,7 +254,7 @@ func TestNormalizeVitalsCapsForeverRetentionTrendRange(t *testing.T) {
 		From: openapi_types.Date{Time: vitalsDay("2025-10-07")},
 		To:   openapi_types.Date{Time: vitalsDay("2026-10-08")},
 	}}
-	_, err := normalizeVitals(request, sites.Site{ID: 1, TZ: time.UTC, Retention: db.RetForever}, vitalsDay("2026-10-08"))
+	_, err := normalizeVitals(request, sites.Site{ID: 1, TZ: time.UTC, Retention: db.RetForever}, vitalsDay("2026-10-08"), time.Time{})
 	if err == nil || err.Error() != "Web Vitals trends support at most 366 days per request" {
 		t.Fatalf("normalizeVitals() error = %v", err)
 	}
@@ -213,7 +269,8 @@ func TestNormalizeVitalsUsesSiteTimezoneAcrossDST(t *testing.T) {
 		From: openapi_types.Date{Time: vitalsDay("2026-10-31")},
 		To:   openapi_types.Date{Time: vitalsDay("2026-11-01")},
 	}}
-	normalized, err := normalizeVitals(request, sites.Site{ID: 1, TZ: location, Retention: db.Ret30}, time.Date(2026, 11, 2, 12, 0, 0, 0, location))
+	site, now := sites.Site{ID: 1, TZ: location, Retention: db.Ret30}, time.Date(2026, 11, 2, 12, 0, 0, 0, location)
+	normalized, err := normalizeVitals(request, site, now, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,12 +330,12 @@ values
 
 func TestBuildVitalsSQLPrunesHotPartitions(t *testing.T) {
 	req := normalizedVitals{
-		siteID:         1,
-		retentionClass: db.Ret30,
-		from:           vitalsDay("2026-10-06"),
-		to:             vitalsDay("2026-10-07"),
-		fromTimestamp:  time.Date(2026, 10, 5, 18, 30, 0, 0, time.UTC),
-		toTimestamp:    time.Date(2026, 10, 7, 18, 30, 0, 0, time.UTC),
+		siteID:           1,
+		retentionClasses: []int16{30},
+		from:             vitalsDay("2026-10-06"),
+		to:               vitalsDay("2026-10-07"),
+		fromTimestamp:    time.Date(2026, 10, 5, 18, 30, 0, 0, time.UTC),
+		toTimestamp:      time.Date(2026, 10, 7, 18, 30, 0, 0, time.UTC),
 	}
 	querySQL, args, err := buildVitalsSQL(req, nil)
 	if err != nil {
@@ -306,7 +363,7 @@ func TestBuildVitalsSQLUsesSetBasedFilteredEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			querySQL, _, err := buildVitalsSQL(normalizedVitals{
-				siteID: 1, retentionClass: db.Ret30,
+				siteID: 1, retentionClasses: []int16{30},
 				from: vitalsDay("2026-10-06"), to: vitalsDay("2026-10-07"),
 				fromTimestamp: vitalsDay("2026-10-06"), toTimestamp: vitalsDay("2026-10-08"),
 				filters: []api.Filter{tt.filter},
@@ -354,7 +411,8 @@ func TestEngine_VitalsFilteredQueriesMatchLegacyAcrossTiers(t *testing.T) {
 				SiteId: 1, DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay(tt.day)}, To: openapi_types.Date{Time: vitalsDay(tt.day)}},
 				Filters: &filters,
 			}
-			normalized, err := normalizeVitals(req, engine.registry.(vitalsRegistry).site, engine.now())
+			site := engine.registry.(vitalsRegistry).site
+			normalized, err := normalizeVitals(req, site, engine.now(), time.Time{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,12 +542,12 @@ func buildLegacyVitalsSQL(req normalizedVitals) (string, []any, error) {
 		}
 	}
 	siteArg := builder.arg(req.siteID)
-	retentionArg := builder.arg(req.retentionClass)
+	retentionArg := builder.arg(req.retentionClasses)
 	fromArg := builder.arg(dateParam(req.from))
 	toArg := builder.arg(dateParam(req.to))
 	fromTimestampArg := builder.arg(req.fromTimestamp)
 	toTimestampArg := builder.arg(req.toTimestamp)
-	where := "e.site_id=" + siteArg + " and e.retention_class=" + retentionArg +
+	where := "e.site_id=" + siteArg + " and e.retention_class=any(" + retentionArg + ")" +
 		" and e.ts>=" + fromTimestampArg + "::timestamptz and e.ts<" + toTimestampArg + "::timestamptz" +
 		" and e.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and e.kind=1 and e.name_id in (select id from dict where kind=" + fmt.Sprint(dict.EventName) + " and value='" + webVitalsEventName + "')" + andSQL(conditions)

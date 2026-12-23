@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,6 +15,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
+	"supermetry/internal/httpjson"
 	"supermetry/internal/realtime"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -86,7 +86,7 @@ func parseStatsDimensions(values []string) ([]string, *Problem) {
 
 func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint string, defaults []Metric, dimensions []string, interval string) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	request, dateRange, all, problem := h.statsQuery(r, defaults, dimensions)
@@ -114,7 +114,7 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 		response, err = h.query.Query(r.Context(), request)
 	}
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	if interval == "hour" {
@@ -122,7 +122,7 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 	} else if (interval == "week" || interval == "month") && needsExactBuckets(request.Metrics) {
 		response, err = exactBucketTimeseries(r, h.query, request, response, dateRange, interval)
 		if err != nil {
-			writeQueryError(w, err)
+			writeQueryError(w, r, err)
 			return
 		}
 	} else if interval != "" {
@@ -642,7 +642,7 @@ func realtimeHandler(store session.Store, minutes realtime.MinuteSource, now fun
 		if now != nil {
 			current = now()
 		}
-		writeJSON(w, http.StatusOK, realtimeResponse(r.Context(), store, minutes, dictionary, siteID, current))
+		writeJSON(w, r, http.StatusOK, realtimeResponse(r.Context(), store, minutes, dictionary, siteID, current))
 	}
 }
 
@@ -662,7 +662,7 @@ func realtimeSummaryHandler(store session.Store, now func() time.Time) http.Hand
 			current = now()
 		}
 		snapshot := realtime.RichSnapshot(store, siteID, current)
-		writeJSON(w, http.StatusOK, RealtimeSummary{
+		writeJSON(w, r, http.StatusOK, RealtimeSummary{
 			ActiveVisitors:  int64(snapshot.ActiveVisitors),
 			VisitorsLast30m: int64(snapshot.VisitorsLast30m),
 		})
@@ -776,10 +776,10 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 		if !instanceScope {
 			siteDrops, err := authorizedSiteDrops(r, dropReader, registry, now())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, DataHealthResponse{
+			writeJSON(w, r, http.StatusOK, DataHealthResponse{
 				RollupBackfill: RollupBackfillProgress{Status: "finished"},
 				SiteDrops:      siteDrops,
 			})
@@ -796,7 +796,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 		if progressProvider != nil {
 			running, done, total, err := progressProvider(r.Context())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
 			backfill.DaysDone, backfill.TotalDays = done, total
@@ -809,16 +809,16 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 			var err error
 			failedProfileErasures, err = failedErasuresProvider(r.Context())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
 		}
 		siteDrops, err := authorizedSiteDrops(r, dropReader, registry, now())
 		if err != nil {
-			writeProblem(w, internalProblem())
+			writeInternal(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, DataHealthResponse{
+		writeJSON(w, r, http.StatusOK, DataHealthResponse{
 			BotsFiltered:          bots,
 			CloseLagSeconds:       snapshot["close_lag_seconds"],
 			ClockSkewClamps:       int64(snapshot["ingest_clock_skew_total"]),
@@ -920,10 +920,11 @@ func siteIDParam(r *http.Request) (int32, *Problem) {
 	return int32(value), nil
 }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+// writeJSON answers with value, or with a logged 500 if it cannot be encoded.
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
+	if err := httpjson.Write(w, status, value); err != nil {
+		writeInternal(w, r, err)
+	}
 }
 
 // blankFutureBuckets sets the metrics of buckets that start after now, in the

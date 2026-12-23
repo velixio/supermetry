@@ -33,6 +33,8 @@ const (
 	defaultIngestRateGlobal = 10_000
 	defaultHTTPReadTimeout  = 30 * time.Second
 	defaultHTTPWriteTimeout = 60 * time.Second
+	minDatabaseConns        = 2
+	maxDatabaseConns        = 200
 	defaultSignup           = "invite"
 	defaultSMTPPort         = 587
 	defaultDataDir          = "./data"
@@ -327,6 +329,8 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("SUPERMETRY_DATABASE_URL is required (or SUPERMETRY_DATABASE_HOST, with the user and password as separate settings)"))
 	} else if err := validateURL(c.DatabaseURL, "SUPERMETRY_DATABASE_URL", nil); err != nil {
+		errs = append(errs, err)
+	} else if c.DatabaseURL, err = withMaxConns(c.DatabaseURL, getenv("SUPERMETRY_DATABASE_MAX_CONNS")); err != nil {
 		errs = append(errs, err)
 	}
 	if c.BaseURL == "" {
@@ -835,6 +839,29 @@ func databaseURL(getenv func(string) string) string {
 		RawQuery: "sslmode=" + first(getenv("SUPERMETRY_DATABASE_SSLMODE"), "disable"),
 	}
 	return database.String()
+}
+
+// withMaxConns sets the size of the connection pool in the database URL, also
+// when the URL has one already. An empty raw leaves the URL as it is.
+func withMaxConns(database, raw string) (string, error) {
+	if raw == "" {
+		return database, nil
+	}
+	conns, err := strconv.Atoi(raw)
+	if err != nil || conns < minDatabaseConns || conns > maxDatabaseConns {
+		return database, fmt.Errorf("SUPERMETRY_DATABASE_MAX_CONNS must be a whole number from %d to %d", minDatabaseConns, maxDatabaseConns)
+	}
+	parsed, err := url.Parse(database)
+	if err != nil {
+		return database, errors.New("SUPERMETRY_DATABASE_URL must be a valid URL")
+	}
+	options, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return database, errors.New("SUPERMETRY_DATABASE_URL has options that cannot be read")
+	}
+	options.Set("pool_max_conns", strconv.Itoa(conns))
+	parsed.RawQuery = options.Encode()
+	return parsed.String(), nil
 }
 
 var helloNamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)

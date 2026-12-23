@@ -1,8 +1,11 @@
 package query
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,11 +35,11 @@ func (e *Engine) resolveGoalFilters(req *Normalized) error {
 			continue
 		}
 		if e.goals == nil {
-			return errors.New(`invalid filter "goal_id"`)
+			return inputError(`invalid filter "goal_id"`)
 		}
 		id, err := strconv.ParseInt(filter.Values[0], 10, 64)
 		if err != nil || id <= 0 {
-			return errors.New(`invalid filter "goal_id"`)
+			return inputError(`invalid filter "goal_id"`)
 		}
 		var found platformgoals.Goal
 		for _, goal := range e.goals.Goals(req.SiteID) {
@@ -46,13 +49,13 @@ func (e *Engine) resolveGoalFilters(req *Normalized) error {
 			}
 		}
 		if found.ID == 0 {
-			return errors.New(`invalid filter "goal_id"`)
+			return inputError(`invalid filter "goal_id"`)
 		}
 		if hasRevenueMetric(req.Metrics) && found.Kind != "event" {
-			return errors.New(`invalid filter "goal_id": revenue metrics require an event goal`)
+			return inputError(`invalid filter "goal_id": revenue metrics require an event goal`)
 		}
 		if hasRevenueMetric(req.Metrics) && found.Currency != "" && found.Currency != req.RevenueCurrency {
-			return fmt.Errorf("invalid filter \"goal_id\": legacy goal currency %s does not match project currency %s", found.Currency, req.RevenueCurrency)
+			return inputError(fmt.Sprintf("invalid filter \"goal_id\": legacy goal currency %s does not match project currency %s", found.Currency, req.RevenueCurrency))
 		}
 		if req.GoalDefinitions == nil {
 			req.GoalDefinitions = make(map[int64]platformgoals.Goal)
@@ -222,11 +225,11 @@ func goalEventIDs(b *sqlBuilder, match, value string) (string, error) {
 func goalFilterCondition(builder *sqlBuilder, filter api.Filter, tier tierKind, definitions map[int64]platformgoals.Goal, parts ...Part) (string, error) {
 	id, err := strconv.ParseInt(filter.Values[0], 10, 64)
 	if err != nil {
-		return "", errors.New(`invalid filter "goal_id"`)
+		return "", inputError(`invalid filter "goal_id"`)
 	}
 	goal, ok := definitions[id]
 	if !ok {
-		return "", errors.New(`invalid filter "goal_id"`)
+		return "", inputError(`invalid filter "goal_id"`)
 	}
 	return goalCondition(builder, tier, goal, parts...)
 }
@@ -247,22 +250,72 @@ func customFilterConditions(builder *sqlBuilder, req Normalized, resolver dimens
 		id, err := strconv.ParseInt(filter.Values[0], 10, 64)
 		goal, ok := req.GoalDefinitions[id]
 		if err != nil || !ok || goal.SiteID != req.SiteID {
-			return nil, errors.New(`invalid filter "goal_id"`)
+			return nil, inputError(`invalid filter "goal_id"`)
 		}
 		if goal.Kind != "event" {
-			return nil, errors.New(`invalid filter "goal_id": custom event queries require an event goal`)
+			return nil, inputError(`invalid filter "goal_id": custom event queries require an event goal`)
 		}
-		ids, matchErr := goalEventIDs(builder, goal.Match, goal.Value)
+		condition, matchErr := goalRowCondition(builder, goal, alias)
 		if matchErr != nil {
 			return nil, matchErr
-		}
-		condition := alias + ".name_id in (" + ids + ")"
-		if goal.PropKey != "" {
-			condition += " and " + alias + ".props ->> " + builder.arg(goal.PropKey) + " = " + builder.arg(goal.PropValue)
 		}
 		conditions = append(conditions, condition)
 	}
 	return conditions, nil
+}
+
+// goalRowCondition matches the event rows that reach an event goal.
+func goalRowCondition(builder *sqlBuilder, goal platformgoals.Goal, alias string) (string, error) {
+	ids, err := goalEventIDs(builder, goal.Match, goal.Value)
+	if err != nil {
+		return "", err
+	}
+	condition := alias + ".name_id in (" + ids + ")"
+	if goal.PropKey != "" {
+		condition += " and " + alias + ".props ->> " + builder.arg(goal.PropKey) + " = " + builder.arg(goal.PropValue)
+	}
+	return condition, nil
+}
+
+// queryGoalRevenue returns one row for every saved goal with the amounts of the
+// events that reach it, as a goal_id filter selects them. An event can reach
+// several goals. Page and scroll goals, and goals in another currency than the
+// project's, have no amounts.
+func (e *Engine) queryGoalRevenue(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
+	var rows []resultRow
+	var err error
+	if part.Route == RouteHot {
+		querySQL, args, buildErr := buildCustomHotSQL(req, part)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		if rows, err = e.executeAggregate(ctx, querySQL, args, req.Dimensions); err != nil {
+			return nil, fmt.Errorf("query goal revenue: %w", err)
+		}
+	} else if rows, err = e.queryClosedChunks(ctx, req, part, buildCustomClosedSQL, "goal revenue"); err != nil {
+		return nil, err
+	}
+	for id := range req.GoalDefinitions {
+		rows = append(rows, resultRow{dimensions: []string{strconv.FormatInt(id, 10)}})
+	}
+	return rows, nil
+}
+
+// goalRowsJoin repeats each event row of alias for every goal it reaches.
+func goalRowsJoin(builder *sqlBuilder, req Normalized, alias string) (string, error) {
+	values := []string{"(null::text,false)"} // there may be no event goal
+	for _, id := range slices.Sorted(maps.Keys(req.GoalDefinitions)) {
+		goal := req.GoalDefinitions[id]
+		if goal.Kind != "event" || goal.Currency != "" && goal.Currency != req.RevenueCurrency {
+			continue
+		}
+		condition, err := goalRowCondition(builder, goal, alias)
+		if err != nil {
+			return "", err
+		}
+		values = append(values, "("+builder.arg(strconv.FormatInt(id, 10))+"::text,"+condition+")")
+	}
+	return " join lateral (values " + strings.Join(values, ",") + ") g(goal_id,matched) on g.matched", nil
 }
 
 func buildGoalBreakdownSQL(req Normalized, part Part, tier tierKind) (string, []any, error) {
@@ -371,7 +424,7 @@ func goalBreakdownFilterConditions(builder *sqlBuilder, req Normalized, tier tie
 		case "device":
 			return "s.device", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from goal sessions", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	conditions, err := filterConditions(builder, ordinary, resolver)

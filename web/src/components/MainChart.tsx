@@ -359,7 +359,7 @@ export function MainChart({
   const chartMetric: ChartMetric = metric === 'exit_rate' || metric === 'time_on_page'
     ? 'visitors'
     : metric
-  const resolvedInterval = resolveInterval(query.dateRange.from, query.dateRange.to, onIntervalChange ? interval : localInterval)
+  const wantedInterval = resolveInterval(query.dateRange.from, query.dateRange.to, onIntervalChange ? interval : localInterval)
   const chooseInterval = (next: ChartInterval) => {
     if (onIntervalChange) onIntervalChange(next)
     else setLocalInterval(next)
@@ -374,8 +374,15 @@ export function MainChart({
     ...currentQuery,
     dateRange: comparisonRange(query.dateRange, compare),
   }
-  const current = useTimeseries(currentQuery, resolvedInterval, true)
+  const wanted = useTimeseries(currentQuery, wantedInterval, true)
+  // Hours need raw data. A range older than that is drawn by day, with a note saying from when hours exist.
+  const hoursFrom = wantedInterval === 'hour' ? wanted.error?.available_from : undefined
+  const resolvedInterval: ChartInterval = hoursFrom ? 'day' : wantedInterval
+  const daily = useTimeseries(currentQuery, 'day', hoursFrom !== undefined)
+  const current = hoursFrom ? daily : wanted
   const previousYearResult = useTimeseries(comparisonQuery, resolvedInterval, compare === 'previous_year')
+  const comparisonFrom = current.data?.meta?.comparison_available_from ?? previousYearResult.error?.available_from
+  const comparing = compare !== 'off' && !comparisonFrom
   const comparisonRows = chronological(compare === 'previous_period'
     ? current.data?.comparison?.rows ?? []
     : previousYearResult.data?.rows ?? [])
@@ -386,7 +393,7 @@ export function MainChart({
     chronological(current.data?.rows ?? []).map((row, index) => ({
       time: timeValue(row),
       value: nullableNumeric(row, chartMetric),
-      ...(compare === 'off'
+      ...(!comparing
         ? {}
         : { comparison: numeric(comparisonRows[index] ?? {}, chartMetric) }),
     })),
@@ -418,7 +425,7 @@ export function MainChart({
     .replace('{total}', metricValue(chartMetric, total))
     .replace('{peak}', pointSummary(peak))
     .replace('{low}', pointSummary(low))
-  if (current.isError || (compare === 'previous_year' && previousYearResult.isError)) {
+  if (current.isError || (compare === 'previous_year' && previousYearResult.isError && !comparisonFrom)) {
     const failed = current.isError ? current : previousYearResult
     return <ErrorState detail={failed.error?.detail} onRetry={() => void failed.refetch()} />
   }
@@ -440,6 +447,8 @@ export function MainChart({
               {dashboardView.trackingStarted(fmt.date(trackingStarted, timezone))}
             </li>
           ) : null}
+          {hoursFrom ? <li>{dashboardView.hoursFrom(fmt.date(hoursFrom, timezone))}</li> : null}
+          {compare !== 'off' && comparisonFrom ? <li>{dashboardView.comparisonFrom(fmt.date(comparisonFrom, timezone))}</li> : null}
           {partialLast ? (
             <li className="flex items-center gap-1.5" data-testid="partial-note">
               <span aria-hidden="true" className="inline-block w-4 border-t-2 border-dashed border-chart-1" />
@@ -505,7 +514,7 @@ export function MainChart({
               <YAxis axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} width={44} />
               <Tooltip
                 cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={compare !== 'off'} />}
+                content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={comparing} />}
               />
               <Area
                 type="linear"
@@ -528,7 +537,7 @@ export function MainChart({
                   activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--card)' }}
                 />
               ) : null}
-              {compare === 'off' ? null : (
+              {!comparing ? null : (
                 <Line
                   type="linear"
                   dataKey="comparison"
@@ -550,7 +559,7 @@ export function MainChart({
           <tr>
             <th scope="col">{shellDashboard.chart.timeColumn}</th>
             <th scope="col">{metricLabel(chartMetric)}</th>
-            {compare === 'off' ? null : <th scope="col">{compare}</th>}
+            {!comparing ? null : <th scope="col">{compare}</th>}
           </tr>
         </thead>
         <tbody>
@@ -558,7 +567,7 @@ export function MainChart({
             <tr key={point.time}>
               <th scope="row">{timeBucketLabel(point.time, resolvedInterval, timezone)}</th>
               <td>{point.value === null ? '–' : metricValue(chartMetric, point.value)}</td>
-              {compare === 'off' ? null : (
+              {!comparing ? null : (
                 <td>{metricValue(chartMetric, point.comparison ?? 0)}</td>
               )}
             </tr>

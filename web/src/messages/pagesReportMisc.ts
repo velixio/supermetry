@@ -10,6 +10,7 @@ export const pagesReportMisc = {
     filterMenuLoading: 'Loading…',
     filterMenuEmpty: 'No saved cohorts',
     powerUsersLoading: 'Loading power users',
+    dataFrom: fmt('Activity is available from {date}. Earlier activity in this window is not counted.', (date: string) => ({ date })),
   },
   annotations: {
     lengthError: 'Annotation text must be between 1 and 200 characters.',

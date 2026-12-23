@@ -110,10 +110,13 @@ func scrubMCPData(raw json.RawMessage) json.RawMessage {
 }
 
 func mcpIssueError(err error) error {
+	if limit := queryLimitError(err); limit != nil {
+		return limit
+	}
 	if errors.Is(err, appissues.ErrNotFound) {
 		return invalidMCPParams{detail: "issue not found"}
 	}
-	return errors.New("app issue query failed")
+	return mcpInternalError("app issue query failed", err)
 }
 
 func mcpIssueTools() []MCPTool {

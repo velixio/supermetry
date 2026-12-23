@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appquery"
+	"supermetry/internal/querylimit"
 )
 
 var (
@@ -57,14 +58,23 @@ const (
 
 // Service writes issue workflow state.
 type Service struct {
-	pool *pgxpool.Pool
-	now  func() time.Time
-	q    *appquery.Querier
+	pool  *pgxpool.Pool
+	now   func() time.Time
+	q     *appquery.Querier
+	limit *querylimit.Limiter
 }
 
 // New returns a Service. now is the clock (time.Now in production).
 func New(pool *pgxpool.Pool, now func() time.Time) *Service {
 	return &Service{pool: pool, now: now, q: appquery.New(pool, now)}
+}
+
+// WithLimit returns a Service that bounds its reads of stored events (Impact,
+// Merged and Feedback) by l.
+func (s *Service) WithLimit(l *querylimit.Limiter) *Service {
+	c := *s
+	c.limit = l
+	return &c
 }
 
 // Actor is who made a change. UserID is an organisation user (0 with System

@@ -26,7 +26,7 @@ export function RegressionsCard({ org, site, siteId, timezone, search }: { org: 
         <CardTitle>{t.regressions.title} <InfoTip label={t.regressions.about}>{t.regressions.tip}</InfoTip></CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {names.length < 2 ? <p className="text-sm text-muted-foreground">{t.regressions.needTwo}</p> : (
+        {releases.isError ? <p role="alert" className="text-sm text-destructive">{releases.error.message}</p> : names.length < 2 ? <p className="text-sm text-muted-foreground">{t.regressions.needTwo}</p> : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Select value={base} onValueChange={(value) => setPicked({ ...picked, base: value })}>

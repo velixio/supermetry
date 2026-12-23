@@ -8,6 +8,11 @@ Revenue totals and averages always include an internal project-currency filter.
 Callers may keep sending the same explicit filter for compatibility. A different
 filter is rejected instead of combining or converting monetary values.
 
+Without a project currency, a query with `total_revenue` or `average_revenue` is
+answered with status 400, also when it asks for other metrics too. An amount
+without a currency means nothing, and 0 would look like no sales. The revenue
+report endpoint answers with an empty `currency` instead.
+
 ## Existing projects
 
 Migration 0030 classifies existing projects without changing event, closed-row,
