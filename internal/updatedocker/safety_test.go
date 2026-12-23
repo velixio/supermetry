@@ -110,7 +110,7 @@ func (h *host) ready() (string, error) {
 		h.probe.schema = 42
 		return "v1.2.0", nil
 	}
-	return "", updatedocker.ErrNoAnswer
+	return "", updatehelper.ErrNoAnswer
 }
 
 func (h *host) update(t *testing.T) error {

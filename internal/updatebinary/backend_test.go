@@ -11,10 +11,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -39,12 +41,13 @@ func TestBackendRunsVerifiedBinaryUpdate(t *testing.T) {
 		}
 	}
 
+	commands := slices.DeleteFunc(slices.Clone(fixture.runner.calls), func(call commandCall) bool { return call.args[0] == "show" })
 	wantCommands := []commandCall{
 		{executable: systemctlPath, args: []string{"stop", "supermetry.service"}},
 		{executable: systemctlPath, args: []string{"start", "supermetry.service"}},
 	}
-	if !reflect.DeepEqual(fixture.runner.calls, wantCommands) {
-		t.Fatalf("commands = %#v, want %#v", fixture.runner.calls, wantCommands)
+	if !reflect.DeepEqual(commands, wantCommands) {
+		t.Fatalf("commands = %#v, want %#v", commands, wantCommands)
 	}
 	if fixture.backup.request.Executable != "/opt/supermetry/versions/v1.1.0/supermetry" {
 		t.Fatalf("backup executable = %q", fixture.backup.request.Executable)
@@ -198,6 +201,92 @@ func TestRepairByHandWhileTheHelperWaits(t *testing.T) {
 	}
 }
 
+// Whole updates with production times: the job ends with the version that runs.
+func TestUpdateOfABinaryInstall(t *testing.T) {
+	t.Parallel()
+	const old, activated = "/opt/supermetry/versions/v1.1.0", "/opt/supermetry/versions/v1.2.0"
+	for _, tt := range []struct {
+		name     string
+		answers  time.Duration // the new version, after its start; 0 is never
+		crashes  bool
+		failing  bool  // systemd cannot start the new version
+		stopped  int64 // schema after the new version was stopped
+		outage   time.Duration
+		state    updatehelper.State
+		link     string // of the version that runs, or stays stopped with recovery_required
+		min, max time.Duration
+	}{
+		{name: "starts at once", answers: time.Second, state: updatehelper.StateComplete, link: activated, max: 2 * time.Second},
+		{name: "long migration", answers: 20 * time.Minute, state: updatehelper.StateComplete, link: activated, min: 20 * time.Minute, max: 21 * time.Minute},
+		{name: "never answers", stopped: 149, state: updatehelper.StateFailed, link: old, min: 30 * time.Minute, max: 31 * time.Minute},
+		{name: "ends by itself", crashes: true, stopped: 149, state: updatehelper.StateFailed, link: old, max: time.Minute},
+		{name: "cannot start", failing: true, stopped: 149, state: updatehelper.StateFailed, link: old, max: time.Minute},
+		{name: "finishes its migration while it is stopped", crashes: true, stopped: 150, state: updatehelper.StateRecoveryRequired, link: activated, max: time.Minute},
+		{name: "database away for a while", crashes: true, stopped: 149, outage: 5 * time.Minute, state: updatehelper.StateFailed, link: old, min: 5 * time.Minute, max: 7 * time.Minute},
+		{name: "database away", crashes: true, stopped: 149, outage: time.Hour, state: updatehelper.StateRecoveryRequired, link: activated, min: 30 * time.Minute, max: 32 * time.Minute},
+	} {
+		backend, fixture := newFixture(t, release.Schema{Version: 150})
+		begin := time.Unix(0, 0)
+		now, started, stopped := begin, begin, time.Time{}
+		backend.healthTimeout, backend.pollInterval = 30*time.Second, time.Second
+		backend.now = func() time.Time { return now }
+		backend.sleep = func(_ context.Context, d time.Duration) error {
+			now = now.Add(d)
+			if tt.crashes && fixture.runner.active && now.Sub(started) > 5*time.Second {
+				fixture.runner.restarts++
+			}
+			return nil
+		}
+		link := func() string {
+			target, err := fixture.fs.Readlink("/opt/supermetry/current")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return target
+		}
+		fixture.runner.on = func(operation string) error {
+			if operation == "stop" {
+				if link() == activated && stopped.IsZero() {
+					stopped = now
+				}
+				return nil
+			}
+			started, fixture.runner.restarts = now, 0
+			if tt.failing && link() == activated {
+				return errors.New("systemctl start exited with status 1")
+			}
+			return nil
+		}
+		fixture.probe.schemaOf = func() (int64, error) {
+			switch {
+			case stopped.IsZero():
+				return 149, nil
+			case now.Sub(stopped) < tt.outage:
+				return 0, errors.New("the database does not answer")
+			}
+			return tt.stopped, nil
+		}
+		fixture.probe.check = func() (HealthStatus, error) {
+			switch {
+			case !fixture.runner.active:
+			case link() == old:
+				return HealthStatus{Version: "v1.1.0", SchemaVersion: 149}, nil
+			case tt.answers > 0 && now.Sub(started) >= tt.answers:
+				return HealthStatus{Version: "v1.2.0", SchemaVersion: 150}, nil
+			}
+			return HealthStatus{}, updatehelper.ErrNoAnswer
+		}
+		engine := updatehelper.Engine{Store: updatehelper.NewFileStore(t.TempDir()), Backend: backend, Now: backend.now, Sleep: backend.sleep}
+		job, err := engine.Run(context.Background(), updatehelper.Job{ID: "12345683", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
+		if job.State != tt.state || link() != tt.link || fixture.runner.active != (tt.state != updatehelper.StateRecoveryRequired) {
+			t.Errorf("%s: job %s, link %s, running %t (%v)", tt.name, job.State, link(), fixture.runner.active, err)
+		}
+		if took := now.Sub(begin); took < tt.min || took > tt.max {
+			t.Errorf("%s: took %s", tt.name, took)
+		}
+	}
+}
+
 func TestBackendHealthRequiresExactTargetVersion(t *testing.T) {
 	t.Parallel()
 	backend, fixture := newFixture(t, release.Schema{Version: 150})
@@ -333,20 +422,27 @@ type commandCall struct {
 	args       []string
 }
 type fakeRunner struct {
-	calls  []commandCall
-	active bool // the service runs
+	calls    []commandCall
+	active   bool // the service runs
+	on       func(operation string) error
+	restarts int
 }
 
 func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ updatehelper.RunOptions) (updatehelper.RunResult, error) {
 	r.calls = append(r.calls, commandCall{executable: executable, args: append([]string(nil), args...)})
 	switch args[0] {
 	case "start", "stop":
+		if r.on != nil {
+			if err := r.on(args[0]); err != nil {
+				return updatehelper.RunResult{}, err
+			}
+		}
 		r.active = args[0] == "start"
 	case "show":
 		if r.active {
-			return updatehelper.RunResult{Stdout: []byte("active\n")}, nil
+			return updatehelper.RunResult{Stdout: fmt.Appendf(nil, "NRestarts=%d\nActiveState=active\n", r.restarts)}, nil
 		}
-		return updatehelper.RunResult{Stdout: []byte("inactive\n")}, nil
+		return updatehelper.RunResult{Stdout: []byte("ActiveState=inactive\n")}, nil
 	}
 	return updatehelper.RunResult{}, nil
 }
@@ -365,11 +461,21 @@ func (b *fakeBackup) CreateAndVerify(_ context.Context, request BackupRequest) (
 type fakeProbe struct {
 	schema    int64
 	schemaErr error
+	schemaOf  func() (int64, error)
+	check     func() (HealthStatus, error)
 	statuses  []HealthStatus
 }
 
-func (p *fakeProbe) CurrentSchema(context.Context) (int64, error) { return p.schema, p.schemaErr }
+func (p *fakeProbe) CurrentSchema(context.Context) (int64, error) {
+	if p.schemaOf != nil {
+		return p.schemaOf()
+	}
+	return p.schema, p.schemaErr
+}
 func (p *fakeProbe) Check(context.Context, string) (HealthStatus, error) {
+	if p.check != nil {
+		return p.check()
+	}
 	if len(p.statuses) == 0 {
 		return HealthStatus{}, errors.New("not ready")
 	}

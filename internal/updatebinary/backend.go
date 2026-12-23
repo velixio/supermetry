@@ -208,7 +208,10 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 	case updatehelper.StateActivating:
 		return b.activate(ctx, job)
 	case updatehelper.StateRestarting:
-		return b.service(ctx, "start")
+		if err := b.service(ctx, "start"); err != nil {
+			return b.rollback(ctx, job, err)
+		}
+		return nil
 	case updatehelper.StateHealthCheck:
 		return b.waitForJobVersion(ctx, job)
 	default:
@@ -232,8 +235,11 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		if link, err = b.currentTarget(); err != nil {
 			return false, "", unsafe(err)
 		}
-		running, err = b.running(ctx)
-		return running, link, err
+		status, err := b.serviceStatus(ctx)
+		if err == nil && status["ActiveState"] == "deactivating" {
+			err = errors.New("the service is still stopping")
+		}
+		return status["ActiveState"] != "inactive" && status["ActiveState"] != "failed", link, err
 	}
 	running, link, err := look()
 	if err == nil && !running {
@@ -269,20 +275,19 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	return nil
 }
 
-// running reports whether systemd runs the service or is about to.
-func (b *Backend) running(ctx context.Context) (bool, error) {
-	result, err := b.runner.Run(ctx, systemctlPath, []string{"show", "--property=ActiveState", "--value", b.descriptor.ServiceName}, updatehelper.RunOptions{})
-	if err != nil || result.ExitCode != 0 {
-		return false, errors.Join(errors.New("read the state of the service"), err)
+// serviceStatus reads the properties ActiveState and NRestarts, how often systemd
+// had to start the service again.
+func (b *Backend) serviceStatus(ctx context.Context) (map[string]string, error) {
+	result, err := b.runner.Run(ctx, systemctlPath, []string{"show", "--property=ActiveState,NRestarts", b.descriptor.ServiceName}, updatehelper.RunOptions{})
+	status := map[string]string{}
+	for line := range strings.Lines(string(result.Stdout)) {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		status[name] = value
 	}
-	switch strings.TrimSpace(string(result.Stdout)) {
-	case "inactive", "failed":
-		return false, nil
-	case "deactivating":
-		return false, errors.New("the service is still stopping")
-	default:
-		return true, nil
+	if err != nil || result.ExitCode != 0 || status["ActiveState"] == "" {
+		return nil, errors.Join(errors.New("read the state of the service"), err)
 	}
+	return status, nil
 }
 
 func (b *Backend) currentTarget() (string, error) {
@@ -540,8 +545,10 @@ func (b *Backend) service(ctx context.Context, operation string) error {
 }
 
 func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedSchema *int64) error {
+	latest := b.now().Add(max(b.healthTimeout, updatehelper.MaxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
+	first, firstErr := b.serviceStatus(ctx)
 	for {
 		status, err := b.probe.Check(ctx, b.descriptor.ReadinessURL)
 		if err == nil && status.Version == expected && (expectedSchema == nil || status.SchemaVersion == *expectedSchema) {
@@ -552,7 +559,19 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 		} else {
 			lastErr = fmt.Errorf("reported version %q schema %d", status.Version, status.SchemaVersion)
 		}
-		if !b.now().Before(deadline) {
+		if errors.Is(err, updatehelper.ErrNoAnswer) {
+			// A version that runs without an answer may be converting the database.
+			status, err := b.serviceStatus(ctx)
+			switch {
+			case err != nil:
+				lastErr = errors.Join(lastErr, err)
+			case firstErr != nil:
+				first, firstErr = status, nil
+			case status["ActiveState"] == "active" && status["NRestarts"] == first["NRestarts"]:
+				deadline = b.now().Add(b.healthTimeout)
+			}
+		}
+		if now := b.now(); !now.Before(deadline) || !now.Before(latest) {
 			return fmt.Errorf("readiness did not report exact version %s: %w", expected, lastErr)
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {
@@ -566,33 +585,26 @@ func (b *Backend) waitForJobVersion(ctx context.Context, job updatehelper.Job) e
 	if err != nil {
 		return err
 	}
-	expectedSchema := state.Manifest.Schema.Version
-	healthErr := b.waitForVersion(ctx, job.TargetVersion, &expectedSchema)
+	healthErr := b.waitForVersion(ctx, job.TargetVersion, &state.Manifest.Schema.Version)
 	if healthErr == nil {
 		return nil
 	}
-	liveSchema, err := b.probe.CurrentSchema(ctx)
-	if err != nil {
-		_ = b.service(ctx, "stop")
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read schema after failed activation: %w", err), healthErr)
+	return b.rollback(ctx, job, healthErr)
+}
+
+// rollback starts the previous version again, unless the new one changed the schema.
+func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, cause error) error {
+	if ctx.Err() != nil {
+		return cause // the helper is stopping
 	}
-	if liveSchema != state.CurrentSchema && !state.Manifest.Schema.RollbackCompatible {
-		_ = b.service(ctx, "stop")
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema advanced from %d to %d and release is not rollback compatible", state.CurrentSchema, liveSchema), healthErr)
-	}
+	// Stopped first, the new version cannot change the schema after it was read.
 	if err := b.service(ctx, "stop"); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("stop failed release: %w", err), healthErr)
+		return errors.Join(fmt.Errorf("stop failed release: %w", err), cause)
 	}
-	if err := b.switchCurrent(job, state.OldTarget); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restore previous version: %w", err), healthErr)
+	if err := b.Recover(ctx, updatehelper.RecoveryFailSafely, job); err != nil {
+		return errors.Join(err, cause)
 	}
-	if err := b.service(ctx, "start"); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous version: %w", err), healthErr)
-	}
-	if err := b.waitForVersion(ctx, state.CurrentVersion, &state.CurrentSchema); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("verify previous version: %w", err), healthErr)
-	}
-	return errors.Join(updatehelper.ErrRolledBack, healthErr)
+	return errors.Join(updatehelper.ErrRolledBack, cause)
 }
 
 func stableVersion(value string) bool {

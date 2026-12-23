@@ -423,7 +423,7 @@ func ready(ctx context.Context, client *http.Client, endpoint string) error {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: %w", updatedocker.ErrNoAnswer, err)
+		return fmt.Errorf("%w: %w", updatehelper.ErrNoAnswer, err)
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
