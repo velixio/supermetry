@@ -18,6 +18,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- The query API answers with status 400 and the reason when a query cannot work: revenue for a project without a revenue currency, `goal` together with another dimension, a cursor it does not know, or an hour filter for days that are completed. Before, these were a "500 Internal server error" without a reason. Revenue needs a currency also when other metrics are in the same query, because an empty amount would look like no sales.
+- Internal errors of the API always have a line in the server log with the cause, the route and the request ID (header `X-Request-ID`). Many had none: failed queries, query timeouts, panics, MCP tools, CSV exports that stop early, the Sentry API for releases and debug files, public star counts, short links and the updates page.
+- When the database cannot be reached, signing in, resetting a password and the first setup say that something went wrong on the server. Before, they said that the password, the link or the code was wrong. A failed database lookup also no longer ends your session.
+- Today's events can be filtered by entry and exit page. Before, an event breakdown with such a filter failed.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
