@@ -39,7 +39,7 @@ export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSe
         <SelectContent>{appPeriods().map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={search.release ?? ALL} onOpenChange={wantReleases} onValueChange={(value) => set({ release: value === ALL ? undefined : value })}>
-        <SelectTrigger className="max-w-[min(15rem,100%)]" aria-label={t.release} onFocus={wantReleases} onPointerEnter={wantReleases}><SelectValue /></SelectTrigger>
+        <SelectTrigger className="max-w-[min(15rem,calc(100vw-2rem))]" aria-label={t.release} onFocus={wantReleases} onPointerEnter={wantReleases}><SelectValue /></SelectTrigger>
         <SelectContent position="popper" collisionPadding={8} className="max-w-[min(32rem,calc(100vw-1rem))]"><SelectItem value={ALL}>{t.allReleases}</SelectItem>{releaseOptions.map((value) => <SelectItem key={value} value={value} className="wrap-anywhere">{value}</SelectItem>)}</SelectContent>
       </Select>
       {hidePlatform ? null : <Select value={search.platform ?? ALL} onValueChange={(value) => set({ platform: value === ALL ? undefined : value })}>

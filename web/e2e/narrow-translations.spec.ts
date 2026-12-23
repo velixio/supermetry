@@ -202,7 +202,7 @@ test('pages with long release names fit narrow and middle widths, and the full n
 
   for (const locale of ['en', 'de']) {
     await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
-    for (const path of [`${base}/issues?status=all`, issue, `${base}/releases/${b}`, `${base}/releases/${encodeURIComponent(short)}`]) {
+    for (const path of [`${base}/issues?status=all`, issue, `${base}/releases/${b}?release=${b}`, `${base}/releases/${encodeURIComponent(short)}`]) {
       await page.setViewportSize({ width: 320, height: 640 })
       await page.goto(path)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
