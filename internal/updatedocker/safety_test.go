@@ -636,3 +636,38 @@ func TestRepairByHandWhileTheHelperWaits(t *testing.T) {
 		}
 	}
 }
+
+func TestSeveralContainers(t *testing.T) {
+	t.Parallel()
+	for from, want := range map[updatehelper.State]struct {
+		state   updatehelper.State
+		running string
+	}{
+		updatehelper.StatePreflight:   {updatehelper.StateFailed, oldImage},
+		updatehelper.StateActivating:  {updatehelper.StateRecoveryRequired, newImage},
+		updatehelper.StateHealthCheck: {updatehelper.StateRecoveryRequired, newImage},
+	} {
+		h := newHost()
+		h.noAnswer = true
+		h.enter = func(entered updatehelper.State) {
+			if entered == from {
+				h.probe.containerErr = func() error { return updatedocker.ErrSeveralContainers }
+			}
+		}
+		h.want(t, h.update(t), want.state, "step_failed", want.running)
+		if took := h.now.Sub(time.Unix(0, 0)); took > time.Second {
+			t.Errorf("from %s: took %s", from, took)
+		}
+	}
+
+	h := newHost()
+	h.failFrom = updatehelper.StateActivating // leaves the state "stopping"
+	_ = h.update(t)
+	h.saveErr, h.failFrom, h.running = nil, "", ""
+	h.probe.containerErr = func() error { return updatedocker.ErrSeveralContainers }
+	begin, calls := h.now, len(h.commands())
+	h.job, _ = h.engine.Recover(context.Background(), "42")
+	if h.job.State != updatehelper.StateRecoveryRequired || h.now != begin || len(h.commands()) != calls {
+		t.Errorf("job %s after %s, commands %v", h.job.State, h.now.Sub(begin), h.commands()[calls:])
+	}
+}

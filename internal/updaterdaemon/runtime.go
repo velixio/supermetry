@@ -333,16 +333,32 @@ func (p *dockerProbe) ReadyVersion(ctx context.Context, readinessURL string) (st
 
 func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, error) {
 	result, err := p.runner.Run(ctx, "docker", composeCommand("ps", "--all", "--quiet", updatedocker.ComposeService), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
-	id := strings.TrimSpace(string(result.Stdout))
-	if err != nil || result.ExitCode != 0 || strings.ContainsAny(id, " \n") {
+	if err != nil || result.ExitCode != 0 {
 		return updatedocker.Container{}, errors.New("find the Supermetry container")
 	}
-	if id == "" {
+	ids := strings.Fields(string(result.Stdout))
+	if len(ids) == 0 {
 		return updatedocker.Container{}, nil
 	}
-	result, err = p.runner.Run(ctx, "docker", []string{"inspect", "--type", "container", "--format", "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}} {{.Config.Image}} {{.State.StartedAt}}", id}, updatehelper.RunOptions{})
-	fields := strings.Fields(string(result.Stdout))
-	if err != nil || result.ExitCode != 0 || len(fields) != 5 {
+	result, err = p.runner.Run(ctx, "docker", append([]string{"inspect", "--type", "container", "--format", `{{.State.Running}} {{.State.Restarting}} {{.RestartCount}} {{.Config.Image}} {{.State.StartedAt}} {{index .Config.Labels "com.docker.compose.oneoff"}}`}, ids...), updatehelper.RunOptions{})
+	if err != nil || result.ExitCode != 0 || len(result.Stdout) == 0 {
+		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
+	}
+	var fields []string
+	for line := range strings.Lines(string(result.Stdout)) {
+		found := strings.Fields(line)
+		switch {
+		case len(found) == 6 && found[5] == "True": // left by "docker compose run"
+		case fields != nil:
+			return updatedocker.Container{}, updatedocker.ErrSeveralContainers
+		default:
+			fields = found
+		}
+	}
+	if fields == nil {
+		return updatedocker.Container{}, nil
+	}
+	if len(fields) < 5 {
 		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
 	}
 	started, err := time.Parse(time.RFC3339Nano, fields[4])

@@ -43,6 +43,10 @@ const (
 // ErrNoAnswer means that nothing answers at the readiness address.
 var ErrNoAnswer = errors.New("no answer")
 
+// ErrSeveralContainers means that the updater cannot tell which container of the
+// service is the installed one.
+var ErrSeveralContainers = errors.New("the supermetry service has several containers; keep only one of those that \"docker compose ps --all supermetry\" lists")
+
 // Docker Compose reads these files next to docker-compose.yml or instead of it.
 // The updater reads only docker-compose.yml, so their settings would be lost.
 var otherComposeFiles = []string{
@@ -264,7 +268,10 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		if result.ExitCode != 0 {
 			return container, nil, "", unsafe(errors.New("Docker Compose does not accept the Compose file"))
 		}
-		if container, err = b.probe.Container(ctx); err != nil || container.Running {
+		if container, err = b.probe.Container(ctx); errors.Is(err, ErrSeveralContainers) {
+			return container, nil, "", unsafe(err)
+		}
+		if err != nil || container.Running {
 			return container, compose, "", err
 		}
 		image, err = managedImage(compose)
@@ -357,7 +364,8 @@ func (b *Backend) preflight(ctx context.Context, jobID string) error {
 	if _, err := b.probe.SchemaVersion(ctx); err != nil {
 		return updatehelper.WithCode("database_unavailable", err)
 	}
-	return nil
+	_, err = b.probe.Container(ctx)
+	return err
 }
 
 func (b *Backend) preserveCompose(jobID string) error {
@@ -441,8 +449,8 @@ func (b *Backend) activate(ctx context.Context, jobID string) error {
 func (b *Backend) verifyOrRollback(ctx context.Context, job updatehelper.Job) error {
 	targetSchema := b.manifest.Schema.Version
 	healthErr := b.waitForVersion(ctx, b.manifest.Version, &targetSchema)
-	if healthErr == nil {
-		return nil
+	if healthErr == nil || errors.Is(healthErr, updatehelper.ErrRecoveryRequired) {
+		return healthErr
 	}
 	return b.rollback(ctx, job, healthErr)
 }
@@ -484,7 +492,13 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 			lastErr = fmt.Errorf("running version %q does not match expected %q", version, expected)
 		}
 		if errors.Is(err, ErrNoAnswer) {
-			if container, containerErr := b.probe.Container(ctx); containerErr == nil && container.Running && !container.Restarted {
+			container, err := b.probe.Container(ctx)
+			switch {
+			case errors.Is(err, ErrSeveralContainers):
+				return errors.Join(updatehelper.ErrRecoveryRequired, err, lastErr)
+			case err != nil:
+				lastErr = errors.Join(lastErr, err)
+			case container.Running && !container.Restarted:
 				deadline = b.now().Add(b.healthTimeout)
 			}
 		}
