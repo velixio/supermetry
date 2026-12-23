@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -20,6 +19,7 @@ import (
 
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/sites"
 	"supermetry/internal/sourcemap"
 )
@@ -178,7 +178,7 @@ func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http
 			return
 		}
 		if err != nil {
-			serverError(w, err)
+			serverError(w, r, err)
 			return
 		}
 		if !slices.Contains(principal.Scopes, Scope) {
@@ -198,7 +198,7 @@ func (h *Handler) wrongOrg(w http.ResponseWriter, r *http.Request, p authz.Princ
 	var own string
 	if slices.Contains(p.Scopes, Scope) {
 		if err := h.deps.Pool.QueryRow(r.Context(), `select slug from orgs where id=$1 and deleted_at is null`, p.OrgID).Scan(&own); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			serverError(w, err)
+			serverError(w, r, err)
 			return
 		}
 	}
@@ -389,15 +389,13 @@ func writeDetail(w http.ResponseWriter, status int, detail string) {
 func notFound(w http.ResponseWriter) { writeDetail(w, http.StatusNotFound, "not found") }
 
 // serverError answers 500 and logs the cause, which the answer does not name.
-func serverError(w http.ResponseWriter, err error) {
-	logFailure(err)
+func serverError(w http.ResponseWriter, r *http.Request, err error) {
+	logFailure(w, r, err)
 	writeDetail(w, http.StatusInternalServerError, "internal error")
 }
 
-func logFailure(err error) {
-	if !errors.Is(err, context.Canceled) { // the client went away
-		slog.Error("sentry API request failed", "error", err)
-	}
+func logFailure(w http.ResponseWriter, r *http.Request, err error) {
+	reqlog.Failure(w, r, "sentry API request failed", err)
 }
 
 func unauthorized(w http.ResponseWriter) {

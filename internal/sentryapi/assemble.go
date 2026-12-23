@@ -61,7 +61,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	ctx := r.Context()
 	state, detail, bundleSites, found, err := h.bundleState(ctx, c.orgID, req.Checksum)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	if found {
@@ -76,7 +76,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	for _, chunk := range req.Chunks {
 		ok, err := h.chunkExists(r, chunk)
 		if err != nil {
-			serverError(w, err)
+			serverError(w, r, err)
 			return
 		}
 		if !ok && !contains(missing, chunk) {
@@ -100,7 +100,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		var bundleSites []int32
 		state, detail, bundleSites, _, err = h.bundleState(ctx, c.orgID, req.Checksum)
 		if err != nil {
-			serverError(w, err)
+			serverError(w, r, err)
 			return
 		}
 		if !c.canUseSites(bundleSites) {
@@ -111,7 +111,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	select {

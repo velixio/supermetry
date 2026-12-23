@@ -751,7 +751,7 @@ func recoverProblems(next http.Handler) http.Handler {
 			if cause == http.ErrAbortHandler {
 				panic(cause) // a deliberate abort; the server handles it without a log line
 			}
-			slog.Error("request handler panicked", "method", r.Method, "request_id", w.Header().Get("X-Request-ID"), "panic", cause, "stack", string(debug.Stack()))
+			slog.Error("request handler panicked", "method", r.Method, "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "panic", cause, "stack", string(debug.Stack()))
 			writeProblem(w, internalProblem())
 		}()
 		next.ServeHTTP(w, r)

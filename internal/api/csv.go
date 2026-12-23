@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/csvsafe"
+	"supermetry/internal/reqlog"
 )
 
 const (
@@ -40,7 +41,7 @@ func streamQueryCSV(w http.ResponseWriter, r *http.Request, service queryService
 				writeQueryError(w, r, err)
 			} else {
 				// The status is already sent, so only the log can tell that the file is incomplete.
-				logFailure(w, r, "CSV export stopped early", err)
+				reqlog.Failure(w, r, "CSV export stopped early", err)
 			}
 			return
 		}

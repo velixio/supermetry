@@ -2,10 +2,8 @@ package opencounters
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/pixels"
+	"supermetry/internal/reqlog"
 )
 
 type DayCount struct {
@@ -80,9 +79,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, key string) 
 	from, to := today.AddDate(0, 0, -29).Format(time.DateOnly), today.Format(time.DateOnly)
 	days, err := h.Stats(r.Context(), key, from, to)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) { // the client went away
-			slog.Error("load counter page", "error", err)
-		}
+		reqlog.Failure(w, r, "load counter page", err)
 		http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}

@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
-	"supermetry/internal/appquery/search"
 	"sync"
 	"time"
 
@@ -22,6 +20,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"supermetry/internal/api"
+	"supermetry/internal/appquery/search"
 	"supermetry/internal/config"
 	"supermetry/internal/exportschedule"
 	"supermetry/internal/ghstars"
@@ -45,6 +44,7 @@ import (
 	"supermetry/internal/privacy"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/replay"
+	"supermetry/internal/reqlog"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/updatehelper"
@@ -310,7 +310,7 @@ func New(deps Deps) http.Handler {
 	h.registerPrivate(mux)
 	h.registerAuth(mux)
 	h.registerPublic(mux)
-	return h.withPasswordLimits(withRouteHitRecorder(csrf(mux, deps.AdminAPIKey, deps.BaseURL)))
+	return h.withPasswordLimits(withRouteHitRecorder(csrf(keepRequest(mux), deps.AdminAPIKey, deps.BaseURL)))
 }
 
 func (h *handler) registerPrivate(mux *http.ServeMux) {
@@ -1051,10 +1051,33 @@ func serviceError(w http.ResponseWriter, err error) {
 // server log or an operator has no way to tell why a request failed. Errors go through here or
 // serviceError; TestInternalErrorsAreLogged finds a handler that writes the status itself.
 func internalError(w http.ResponseWriter, err error) {
-	if !errors.Is(err, context.Canceled) { // the client went away
-		slog.Error("private API request failed", "request_id", w.Header().Get("X-Request-ID"), "error", err)
-	}
+	reqlog.Failure(w, requestOf(w), "private API request failed", err)
 	writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+}
+
+// requestWriter carries the request to internalError and unavailable, which many
+// helpers call with only the response writer at hand.
+type requestWriter struct {
+	http.ResponseWriter
+	request *http.Request
+}
+
+// Unwrap lets http.ResponseController reach the writer of the server.
+func (w requestWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// keepRequest wraps the mux directly: the mux notes the route in the request it
+// is given, not in copies made before.
+func keepRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(requestWriter{w, r}, r)
+	})
+}
+
+func requestOf(w http.ResponseWriter) *http.Request {
+	if carrier, ok := w.(requestWriter); ok {
+		return carrier.request
+	}
+	return &http.Request{}
 }
 
 func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Principal) (int64, bool) {
@@ -1071,7 +1094,7 @@ func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Princ
 }
 
 func unavailable(w http.ResponseWriter, resource string) {
-	slog.Error("private API request failed: service is not configured", "request_id", w.Header().Get("X-Request-ID"), "service", resource)
+	reqlog.Failure(w, requestOf(w), "private API request failed", errors.New("the "+resource+" service is not configured"))
 	writeProblem(w, http.StatusInternalServerError, "Internal server error", fmt.Sprintf("%s service is unavailable", resource))
 }
 

@@ -596,13 +596,21 @@ func TestInternalErrorIsLoggedAndNotShown(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
+	ctx, cancel := context.WithCancel(context.Background())
+	request := httptest.NewRequest(http.MethodGet, "/api/0/organizations/acme/releases/?query=visitor", nil).WithContext(ctx)
+	request.Pattern = "GET /api/0/organizations/{org}/releases/"
 	response := httptest.NewRecorder()
-	serverError(response, errors.New("disk is full"))
+	response.Header().Set("X-Request-ID", "abc123")
+	serverError(response, request, errors.New("disk is full"))
+	if line := log.String(); !strings.Contains(line, `route="GET /api/0/organizations/{org}/releases/" request_id=abc123`) || strings.Contains(line, "visitor") {
+		t.Fatalf("log = %q, want the route and the request ID", line)
+	}
 	if response.Code != http.StatusInternalServerError || !strings.Contains(log.String(), "disk is full") || strings.Contains(response.Body.String(), "disk") {
 		t.Fatalf("status=%d body=%s log=%q", response.Code, response.Body, log.String())
 	}
 	log.Reset()
-	serverError(httptest.NewRecorder(), fmt.Errorf("query: %w", context.Canceled))
+	cancel()
+	serverError(httptest.NewRecorder(), request, fmt.Errorf("query: %w", context.Canceled))
 	if log.Len() != 0 {
 		t.Fatalf("a closed connection was logged: %q", log.String())
 	}

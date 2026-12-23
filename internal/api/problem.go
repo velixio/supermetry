@@ -1,11 +1,11 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
+
+	"supermetry/internal/reqlog"
 )
 
 func newProblem(status int, problemType, title, detail string) Problem {
@@ -47,17 +47,8 @@ func internalProblem() Problem {
 // cause goes to the server log; without it an operator cannot tell why a
 // request failed.
 func writeInternal(w http.ResponseWriter, r *http.Request, cause error) {
-	logFailure(w, r, "API request failed", cause)
+	reqlog.Failure(w, r, "API request failed", cause)
 	writeProblem(w, internalProblem())
-}
-
-// logFailure logs a failed request with its route pattern, never its path or
-// query, which can hold visitor data. A client that went away is not a failure.
-func logFailure(w http.ResponseWriter, r *http.Request, message string, cause error) {
-	if errors.Is(cause, context.Canceled) && r.Context().Err() != nil {
-		return
-	}
-	slog.Error(message, "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "error", cause)
 }
 
 func errNotConfigured(service string) error {

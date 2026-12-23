@@ -3,12 +3,13 @@ package ghstars
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/reqlog"
 )
 
 // Limiter decides whether a client may make another request.
@@ -62,9 +63,7 @@ func (h *PublicCount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stars, ok, err := h.Service.publicStars(r.Context(), repo)
 	switch {
 	case err != nil:
-		if !errors.Is(err, context.Canceled) { // the client went away
-			slog.Error("load public star count", "error", err)
-		}
+		reqlog.Failure(w, r, "load public star count", err)
 		header.Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusInternalServerError)
 		h.write(w, r, "{\"error\":\"unavailable\"}\n")
