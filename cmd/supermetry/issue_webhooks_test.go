@@ -27,6 +27,65 @@ func (m channelMap) DeliveryChannels(_ context.Context, ids []int64) ([]alerts.D
 	return out, nil
 }
 
+// One issue is one PagerDuty incident: it opens and closes with the issue, also
+// when a message is sent late.
+func TestIssueWebhooksOfPagerDuty(t *testing.T) {
+	type event struct {
+		Action string `json:"event_action"`
+		Key    string `json:"dedup_key"`
+		Links  []struct {
+			Href string `json:"href"`
+		} `json:"links"`
+		Payload struct {
+			Summary  string `json:"summary"`
+			Severity string `json:"severity"`
+		} `json:"payload"`
+	}
+	var got []event
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var e event
+		if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
+			t.Error(err)
+		}
+		got = append(got, e)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer sink.Close()
+	d := alerts.NewDispatcher(nil, alerts.NewWebhookClient(alerts.WebhookOptions{AllowPrivate: true}), nil)
+	d.SetPagerDuty(sink.URL, "")
+	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelPagerDuty, Enabled: true, RoutingKey: strings.Repeat("a", 32)}}, dispatcher: d}
+	const link = "https://stats.example.test/app/org/shop/issues/5"
+	for _, c := range []struct{ kind, status, level, action, severity string }{
+		{"created", "open", "error", "trigger", "error"},
+		{"created", "open", "fatal", "trigger", "critical"},
+		{"escalated", "open", "info", "trigger", "info"},
+		{"regressed", "regressed", "warning", "trigger", "warning"},
+		{"resolved", "resolved", "error", "resolve", ""},
+		{"created", "resolved", "error", "resolve", ""}, // sent again after the issue was resolved
+		{"resolved", "regressed", "error", "", ""},      // sent again after the issue came back
+	} {
+		got = nil
+		m := appissues.WebhookMessage{Type: c.kind, Subject: "Issue " + c.kind + ": E", Text: "Issue " + c.kind + " in Shop: E\n" + link,
+			Payload: appissues.WebhookPayload{Type: c.kind, Issue: appissues.WebhookIssue{ID: 5, Status: c.status, Level: c.level, URL: link}}}
+		if err := sender.Send(context.Background(), 1, m); err != nil {
+			t.Fatal(err)
+		}
+		if c.action == "" {
+			if len(got) != 0 {
+				t.Errorf("%+v: sent %+v", c, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Action != c.action || got[0].Key != "supermetry-issue-5" || got[0].Payload.Severity != c.severity {
+			t.Errorf("%+v: sent %+v", c, got)
+			continue
+		}
+		if c.action == "trigger" && (got[0].Payload.Summary != "Issue "+c.kind+" in Shop: E" || len(got[0].Links) != 1 || got[0].Links[0].Href != link) {
+			t.Errorf("%+v: sent %+v", c, got)
+		}
+	}
+}
+
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

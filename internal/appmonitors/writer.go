@@ -44,7 +44,7 @@ func (c countingRecorder) Record(ctx context.Context, ci CheckIn) error {
 	switch {
 	case errors.Is(err, ErrUnknownMonitor):
 		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInNoSchedule)
-	case isPermanent(err):
+	case isPermanent(err) && !errors.Is(err, ErrSettingsRefused): // that one is stored
 		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInInvalid)
 	}
 	return err
@@ -58,6 +58,8 @@ type Writer struct {
 	stats Stats
 	ch    chan *CheckIn // pointers, so an idle queue does not reserve room for every slot
 	retry time.Duration
+
+	logged time.Time // when refused settings were last logged; the loop only
 
 	closeMu sync.RWMutex
 	closed  bool
@@ -140,7 +142,7 @@ func (w *Writer) loop() {
 func (w *Writer) record(ctx context.Context, ci CheckIn) {
 	err := w.rec.Record(ctx, ci)
 	if isPermanent(err) {
-		w.permanent(err)
+		w.permanent(ci, err)
 		return
 	}
 	if err != nil {
@@ -153,7 +155,7 @@ func (w *Writer) record(ctx context.Context, ci CheckIn) {
 			timer.Stop()
 		}
 		if isPermanent(err) {
-			w.permanent(err)
+			w.permanent(ci, err)
 			return
 		}
 	}
@@ -165,16 +167,33 @@ func (w *Writer) record(ctx context.Context, ci CheckIn) {
 }
 
 func isPermanent(err error) bool {
-	return errors.Is(err, ErrUnknownMonitor) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrMonitorLimit)
+	return errors.Is(err, ErrUnknownMonitor) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrMonitorLimit) ||
+		errors.Is(err, ErrSettingsRefused)
 }
 
-func (w *Writer) permanent(err error) {
+func (w *Writer) permanent(ci CheckIn, err error) {
+	// The SDK gets no answer to its settings, so the log says what is wrong with
+	// them. Once a minute is enough: the same job repeats it.
+	settings := errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrSettingsRefused)
+	if now := time.Now(); settings && now.Sub(w.logged) >= time.Minute {
+		w.logged = now
+		slog.Warn("cron monitor settings refused", "site_id", ci.SiteID, "monitor", ci.Slug, "reason", shorten(err.Error()))
+	}
 	switch {
 	case errors.Is(err, ErrUnknownMonitor):
 		w.count("checkin_unknown_monitor")
 	case errors.Is(err, ErrMonitorLimit):
 		w.count("checkin_monitor_limit")
+	case errors.Is(err, ErrSettingsRefused):
+		w.count("checkin_settings_refused")
 	default:
 		w.count("checkin_invalid_config")
 	}
+}
+
+func shorten(s string) string {
+	if r := []rune(s); len(r) > 200 {
+		return string(r[:200]) + "…"
+	}
+	return s
 }
