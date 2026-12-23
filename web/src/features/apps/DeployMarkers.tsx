@@ -38,7 +38,7 @@ export function DeployList({ deploys, timezone }: { deploys: readonly AppDeployR
   return (
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label={appsCore.deploys.listLabel}>
       {deploys.map((deploy) => (
-        <li key={deploy.id}>
+        <li key={deploy.id} className="wrap-anywhere">
           <span aria-hidden className="me-1 inline-block h-3 w-0.5 bg-chart-5 align-middle" />
           <span className="font-medium text-foreground">{deploy.release}</span> {dayInZone(deploy.at, timezone)}
           {deploy.environment ? ` · ${deploy.environment}` : ''}
