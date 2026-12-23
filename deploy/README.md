@@ -404,6 +404,9 @@ and the updater replaces only that `image:` line. It makes a database backup fir
 - **The server restarts during an update:** if Supermetry was still running, the update
   ends and nothing is changed; start it again. If Supermetry was already stopped, the
   updater starts the previous version, or the new one if that was already in place.
+- **Docker or the database does not answer after the stop:** the updater tries for up to
+  30 minutes to start the previous version, and says in its log what it waits for. It
+  leaves alone what you install or start meanwhile.
 - The updater itself is replaced when you run the installer.
 
 The image has a digest instead of a version, so this shows the running version, from
