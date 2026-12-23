@@ -82,9 +82,8 @@ export function CommandPalette({
           const command = ran.current
           if (!command) return
           event.preventDefault()
-          // After a command ran, the caller owns focus (navigation moves it with the route, help opens
-          // its own dialog). Only a command that changes nothing focusable (theme) must put it back,
-          // or it would be stranded on the body.
+          // Help and about open their own dialog, and after navigation the app shell moves the focus to the title of
+          // the new page. Only a command that changes nothing focusable (theme) must put it back here.
           const previous = invoker.current?.isConnected && invoker.current !== document.body ? invoker.current : null
           if (command.kind === 'action' && command.action === 'theme') (previous ?? fallbackFocus?.())?.focus()
         }}

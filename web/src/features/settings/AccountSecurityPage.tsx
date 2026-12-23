@@ -70,7 +70,6 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
     const data = new FormData(event.currentTarget);
     mutation.mutate({ action, body: { current_password: String(data.get("current_password") ?? ""), code: secondFactorCode(event.currentTarget) } });
   };
-  // The buttons that open the dialog are outside of it, so it does not know where the focus belongs.
   const open = (next: ReauthAction) => { setNotice(""); setRecoveryCodes(null); setAction(next); };
   // Also forgets the error, so the next dialog does not open with it.
   const close = () => { setAction(null); setRecoveryCodes(null); mutation.reset(); };

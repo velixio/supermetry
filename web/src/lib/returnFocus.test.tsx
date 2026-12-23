@@ -8,9 +8,10 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { pageChanged } from '@/lib/returnFocus'
 import { useReauth } from '@/lib/useReauth'
 
-afterEach(() => { cleanup(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body) })
+afterEach(() => { cleanup(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body); fireEvent.pointerDown(document.body) })
 
 const button = (name: string) => screen.getByRole('button', { name })
 const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)))
@@ -107,6 +108,79 @@ it('follows to the title of the next page when the action leads there', async ()
   expect(document.body).toHaveFocus()
   fireEvent.click(button('Loaded'))
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Next' })).toHaveFocus())
+})
+
+function List({ fails = false }: { fails?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [state, setState] = useState<'there' | 'busy' | 'gone'>('there')
+  const remove = () => { setOpen(false); setState('busy'); setTimeout(() => setState(fails ? 'there' : 'gone'), 300) }
+  return (
+    <main>
+      <h1>Page</h1>
+      <input aria-label="Search" />
+      {state === 'gone' ? null : <button disabled={state === 'busy' && fails} onClick={() => setOpen(true)}>Delete</button>}
+      <AlertDialog open={open} onOpenChange={setOpen}><AlertDialogContent><AlertDialogTitle>Sure?</AlertDialogTitle><AlertDialogDescription>Text</AlertDialogDescription><button onClick={remove}>Yes</button></AlertDialogContent></AlertDialog>
+    </main>
+  )
+}
+const confirmDelete = async () => { press(button('Delete')); await screen.findByRole('alertdialog'); press(button('Yes')) }
+
+it('goes to the title when the row with the button goes only after the dialog has closed', async () => {
+  render(<List />)
+  await confirmDelete()
+  await waitFor(() => expect(button('Delete')).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Page' })).toHaveFocus())
+})
+
+it('leaves the focus alone when the person has moved it before the row goes', async () => {
+  render(<List />)
+  await confirmDelete()
+  await waitFor(() => expect(button('Delete')).toHaveFocus())
+  act(() => screen.getByLabelText('Search').focus())
+  await waitFor(() => expect(screen.queryByText('Delete')).toBeNull())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 250)))
+  expect(screen.getByLabelText('Search')).toHaveFocus()
+})
+
+it('stays off the title after a press elsewhere on the page', async () => {
+  render(<List />)
+  await confirmDelete()
+  await waitFor(() => expect(button('Delete')).toHaveFocus())
+  fireEvent.pointerDown(document.body)
+  await waitFor(() => expect(screen.queryByText('Delete')).toBeNull())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 250)))
+  expect(document.body).toHaveFocus()
+})
+
+it('gives the focus back to a button inside the dialog when its request has failed', async () => {
+  function Page() {
+    const [busy, setBusy] = useState(false)
+    return <Dialog open><DialogContent><DialogTitle>Box</DialogTitle><DialogDescription>Text</DialogDescription><button disabled={busy} onClick={() => { setBusy(true); setTimeout(() => setBusy(false), 200) }}>Send</button></DialogContent></Dialog>
+  }
+  render(<Page />)
+  press(button('Send'))
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+  await waitFor(() => expect(button('Send')).toHaveFocus())
+})
+
+it('goes to the title of a new page only if the focus is lost, and not on the first load', async () => {
+  const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, 250)))
+  const view = render(<main><h1>One</h1></main>)
+  fireEvent.keyDown(document.body, { key: 'a' })
+  pageChanged('/one')
+  await wait()
+  expect(document.body).toHaveFocus()
+  view.rerender(<main><h1>Two</h1><a href="#x">Link</a></main>)
+  act(() => screen.getByRole('link').focus())
+  pageChanged('/two')
+  await wait()
+  expect(screen.getByRole('link')).toHaveFocus()
+  view.rerender(<main><p>Loading</p></main>)
+  pageChanged('/three')
+  await wait()
+  expect(document.body).toHaveFocus()
+  view.rerender(<main><h1>Three</h1></main>)
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Three' })).toHaveFocus())
 })
 
 it('goes to the title without scrolling when the dialog is open from the start', async () => {

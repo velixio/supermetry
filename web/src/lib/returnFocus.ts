@@ -63,50 +63,144 @@ function takesFocus(element: Focusable): boolean {
   return document.activeElement === element
 }
 
-const pageTitle = () => ['main h1', 'h1', 'main :is(h2,h3)'].map((place) => document.querySelector<HTMLElement>(place)).find(Boolean)
+const title = () => document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('h1')
+const anyHeading = () => title() ?? document.querySelector<HTMLElement>('main :is(h2,h3)') ?? document.querySelector<HTMLElement>('main')
+const lost = () => !document.activeElement || document.activeElement === document.body
+
+/**
+ * A title that only repeats the breadcrumb is hidden, and another may be scrolled away. While it has the focus, its text
+ * and the ring show below the header, so that nothing on the page moves.
+ */
+function showFocusedTitle(heading: HTMLElement) {
+  const main = heading.closest('main')
+  if (!main || !heading.matches(':focus-visible')) return
+  const top = document.querySelector('header:not(main *)')?.getBoundingClientRect().bottom ?? 0
+  const inView = () => {
+    const box = heading.getBoundingClientRect()
+    return box.width > 1 && box.height > 1 && box.top >= top && box.bottom <= innerHeight
+  }
+  if (inView()) return
+  const area = main.getBoundingClientRect()
+  const label = document.createElement('div')
+  label.setAttribute('aria-hidden', 'true')
+  label.dataset.slot = 'focused-title'
+  label.className = 'pointer-events-none fixed z-30 flex px-3 md:px-4'
+  Object.assign(label.style, { top: `${Math.max(0, top) + 8}px`, left: `${area.left}px`, width: `${area.width}px` })
+  const text = document.createElement('span')
+  text.className = 'max-w-full rounded-md bg-background px-2 py-1 text-base font-semibold wrap-anywhere text-foreground shadow-md outline-2 outline-ring outline-solid'
+  text.textContent = heading.textContent
+  label.append(text)
+  document.body.append(label)
+  const update = () => { if (document.activeElement !== heading || inView()) remove() }
+  const watch = new MutationObserver(update)
+  const remove = () => {
+    label.remove()
+    watch.disconnect()
+    heading.removeEventListener('blur', remove)
+    removeEventListener('scroll', update, true)
+    removeEventListener('resize', remove)
+  }
+  heading.addEventListener('blur', remove)
+  addEventListener('scroll', update, true)
+  addEventListener('resize', remove)
+  watch.observe(document.body, { childList: true, subtree: true })
+}
+
+function placeOnTitle(heading = anyHeading()) {
+  if (!heading) return
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
+  if (heading.tagName !== 'MAIN') showFocusedTitle(heading)
+}
+
+/** The end of a request may remove the control that has the focus, or its page, a while after the dialog has closed. */
+const KEEP_MS = 10_000
+/** How long a page may load without a title before its first heading has to do. */
+const TITLE_MS = 1_500
+let stopKeeping = () => {}
+
+/**
+ * For a while the focus is not left on the page body: it goes back to the points, or to the title of the page that is
+ * there by then. It never moves a focus that is somewhere else, and a press with the mouse or a finger ends it.
+ */
+export function keepFocus(points: Focusable[] = []) {
+  stopKeeping()
+  const end = Date.now() + KEEP_MS
+  let since = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const later = () => { timer ??= setTimeout(check, 100) }
+  const check = () => {
+    timer = undefined
+    const over = Date.now() >= end
+    if (!lost() || document.querySelector(`:is(${layer})[data-state=open]`)) {
+      since = 0
+      return over ? stop() : undefined
+    }
+    since ||= Date.now()
+    // Disabled while its request runs.
+    const waiting = points.some((point) => point.isConnected && point.matches(':disabled'))
+    if (!points.some(takesFocus)) {
+      const heading = title() ?? (over || Date.now() - since >= TITLE_MS ? anyHeading() : null)
+      if (heading && (!waiting || over)) placeOnTitle(heading)
+    }
+    if (over) stop()
+    else if (lost()) later()
+  }
+  const watch = new MutationObserver(later)
+  const last = setTimeout(() => check(), KEEP_MS)
+  const stop = () => {
+    watch.disconnect()
+    clearTimeout(timer)
+    clearTimeout(last)
+    document.removeEventListener('pointerdown', stop, true)
+  }
+  stopKeeping = stop
+  document.addEventListener('pointerdown', stop, true)
+  watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] })
+  later()
+}
 
 /**
  * Moves the focus to the title of the page, or its first heading, for a control that is gone after its action. The page
  * does not scroll: the reader stays at the row they worked on, and the next Tab brings its control into view anyway.
  */
 export function focusPageTitle(): void {
-  const title = pageTitle() ?? document.querySelector<HTMLElement>('main')
-  if (!title) return
-  title.tabIndex = -1
-  title.focus({ preventScroll: true })
-  // The same action often leads to another page, which takes this title away a moment later.
-  const area = title.closest('main')
-  const watch = new MutationObserver(() => {
-    if (title.isConnected) return
-    if (!area?.isConnected) return stop()
-    const lost = !document.activeElement || document.activeElement === document.body
-    if (lost && !pageTitle()) return
-    stop()
-    if (lost) focusPageTitle()
-  })
-  const timer = setTimeout(() => stop(), 5_000)
-  const stop = () => { watch.disconnect(); clearTimeout(timer) }
-  watch.observe(document.body, { childList: true, subtree: true })
+  placeOnTitle()
+  keepFocus()
+}
+
+let page: string | undefined
+let interacted = false
+if (typeof document !== 'undefined') {
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { interacted = true }, true)
+}
+
+/** After a change of page: the new title gets the focus if the control used is gone with the old page. Not on the first load. */
+export function pageChanged(path: string): void {
+  const first = page === undefined
+  if (page === path) return
+  page = path
+  if (!first && interacted) keepFocus()
 }
 
 function returnFocus(points: Focusable[], again = false): void {
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
-  if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return
+  if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return keepFocus()
   // The end of a request closes the dialog and enables the button again, not always in this order.
   if (!again && points[0]?.matches(':disabled')) {
     setTimeout(() => returnFocus(points, true), 50)
     return
   }
-  if (points.some(takesFocus)) return
-  focusPageTitle()
+  if (!points.some(takesFocus)) placeOnTitle()
+  keepFocus(points)
 }
 
 type Memory = { content: RefObject<HTMLDivElement | null>; points: RefObject<Focusable[]> }
 
 /**
  * For the content of a dialog: the focus returns to the control used before it opened. If that is gone or disabled, it
- * goes to the dialog below that is still open, then to the title of the page. A caller's `onCloseAutoFocus` comes
+ * goes to the dialog below that is still open, then to the title of the page, also if it goes only later. A caller's `onCloseAutoFocus` comes
  * first, and with `preventDefault` it decides alone.
  */
 export function useReturnFocus(onCloseAutoFocus?: (event: Event) => void) {
@@ -123,12 +217,38 @@ export function useReturnFocus(onCloseAutoFocus?: (event: Event) => void) {
   }
 }
 
+/**
+ * A button that is disabled while its request runs loses the focus. The dialog holds it meanwhile, so that Escape and Tab
+ * work, and gives it back when the request has failed.
+ */
+function keepFocusInside(content: HTMLElement) {
+  let button: Focusable | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const check = () => {
+    timer = undefined
+    const active = document.activeElement
+    if (content.getAttribute('data-state') === 'closed') return
+    if (button && !button.matches(':disabled')) {
+      if (button.isConnected && (lost() || active === content)) button.focus()
+      button = null
+    } else if (!button && (lost() || active?.matches(':disabled')) && lastUsed?.matches(':disabled') && content.contains(lastUsed)) {
+      button = lastUsed
+      content.focus({ preventScroll: true })
+    }
+  }
+  const watch = new MutationObserver(() => { timer ??= setTimeout(check, 30) })
+  watch.observe(content, { subtree: true, attributes: true, attributeFilter: ['disabled'] })
+  return () => { watch.disconnect(); clearTimeout(timer) }
+}
+
 /** Goes inside the content: it is mounted as the dialog opens, and reads the focus before a field with autoFocus takes it. */
 export function RememberFocus({ content, points }: Memory) {
   const [found] = useState(currentPoints)
   useEffect(() => {
     points.current = found
-    if (content.current) origins.set(content.current, found)
+    if (!content.current) return
+    origins.set(content.current, found)
+    return keepFocusInside(content.current)
   }, [content, points, found])
   return null
 }
