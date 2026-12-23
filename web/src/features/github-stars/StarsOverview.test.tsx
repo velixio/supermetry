@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -102,7 +102,7 @@ describe('StarsOverview', () => {
     expect(screen.getByRole('dialog', { name: 'Add repository' })).toBeVisible()
   })
 
-  it('adds a repository and shows the one-time secret on the overview', () => {
+  it('adds a repository and shows the one-time secret on the overview', async () => {
     ready([repo()])
     api.useStarsSummary.mockReturnValue(summary(1, 0))
     api.useStarsSeries.mockReturnValue(series(1, 1))
@@ -117,8 +117,14 @@ describe('StarsOverview', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add repository' }))
     const panel = screen.getByRole('region', { name: 'Webhook for velixio/docs' })
     expect(within(panel).getByText('topsecret')).toBeVisible()
+    await waitFor(() => expect(within(panel).getByRole('heading', { name: 'Webhook for velixio/docs' })).toHaveFocus())
+    // A second dialog that is cancelled returns to its button, not to the secret.
+    fireEvent.click(screen.getByRole('button', { name: 'Add repository' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add repository' })).toHaveFocus())
     fireEvent.click(within(panel).getByRole('button', { name: 'I have saved the secret' }))
     expect(screen.queryByText('topsecret')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
   it('reports a list failure with a retry', () => {

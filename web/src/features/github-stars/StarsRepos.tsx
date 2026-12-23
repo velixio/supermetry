@@ -13,6 +13,7 @@ import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { focusPageTitle } from '@/lib/returnFocus'
 import {
   useAddStarsRepo, useDeleteStarsRepo, useRotateStarsSecret, useSyncStarsRepo, useUpdateStarsRepo,
   type StarsRepo, type StarsRepoSecret,
@@ -53,7 +54,7 @@ function SecretField({ label, value }: { label: string; value: string }) {
 export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: () => void }) {
   return (
     <section aria-labelledby="stars-reveal" className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
-      <h2 id="stars-reveal" className="text-base font-semibold">{t.revealTitle(reveal.repo)}</h2>
+      <h2 id="stars-reveal" tabIndex={-1} className="text-base font-semibold outline-none">{t.revealTitle(reveal.repo)}</h2>
       <p role="alert" className="text-sm">{t.revealWarn}</p>
       <SecretField label={t.webhookUrl} value={reveal.webhook_url} />
       <SecretField label={t.webhookSecret} value={reveal.webhook_secret} />
@@ -63,12 +64,12 @@ export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: 
           {[t.setup1, t.setup2, t.setup3, t.setup4, t.setup5].map((step) => <li key={step}>{step}</li>)}
         </ol>
       </div>
-      <Button type="button" className="max-sm:min-h-11 self-start" onClick={onDismiss}>{t.revealDismiss}</Button>
+      <Button type="button" className="max-sm:min-h-11 self-start" onClick={() => { onDismiss(); focusPageTitle() }}>{t.revealDismiss}</Button>
     </section>
   )
 }
 
-export function AddRepoDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (reveal: Reveal, id: number) => void }) {
+export function AddRepoDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (reveal: Reveal, id: number) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const add = useAddStarsRepo()
   const [repo, setRepo] = useState('')
   const [token, setToken] = useState('')
@@ -87,7 +88,7 @@ export function AddRepoDialog({ open, onOpenChange, onCreated }: { open: boolean
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <form className="flex flex-col gap-3" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{t.addRepo}</DialogTitle>

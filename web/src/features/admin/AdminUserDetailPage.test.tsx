@@ -56,3 +56,27 @@ it.each([
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await waitFor(() => expect(screen.getByRole('button', { name: focused })).toHaveFocus())
 })
+
+it('returns the focus after the sessions were revoked', async () => {
+  privateRequest.mockReset().mockResolvedValue({})
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} /></QueryClientProvider>)
+  const opener = screen.getByRole('button', { name: 'Revoke sessions' })
+  fireEvent.click(opener)
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  await waitFor(() => expect(opener).toHaveFocus())
+})
+
+it('keeps the link shown before when a second password reset is cancelled', async () => {
+  privateRequest.mockReset().mockResolvedValue({ sent: false, reset_url: 'https://supermetry.example/reset/abc' })
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} /></QueryClientProvider>)
+  const opener = screen.getByRole('button', { name: 'Send password reset' })
+  fireEvent.click(opener)
+  fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'pw' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Copy' })).toHaveFocus())
+  fireEvent.click(opener)
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(opener).toHaveFocus())
+  expect(screen.getByText('https://supermetry.example/reset/abc')).toBeVisible()
+})
