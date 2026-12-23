@@ -42,7 +42,7 @@ describe('IssueEvents', () => {
     copyText.mockResolvedValue(works)
     serve(newest.slice(0, 1))
     show()
-    fireEvent.click(await screen.findByRole('button', { name: /linux/ }))
+    // The newest event is open from the start.
     fireEvent.click(await screen.findByRole('button', { name: 'Copy frames' }))
     expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
     expect(copyText).toHaveBeenCalledExactlyOnceWith('frame of 0')
