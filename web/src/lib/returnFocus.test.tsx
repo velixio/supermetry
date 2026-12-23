@@ -82,6 +82,14 @@ it('goes to the title when the button is disabled', async () => {
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Page' })).toHaveFocus())
 })
 
+it('goes to the first heading of a page without a title', async () => {
+  render(<Example gone />)
+  screen.getByText('Page').outerHTML = '<h3>Part</h3>'
+  press(button('Open'))
+  escape()
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Part' })).toHaveFocus())
+})
+
 it('goes to the title without scrolling when the dialog is open from the start', async () => {
   render(<Example start />)
   const focus = vi.spyOn(screen.getByText('Page'), 'focus')

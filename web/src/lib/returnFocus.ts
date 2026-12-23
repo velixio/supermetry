@@ -63,9 +63,9 @@ function takesFocus(element: Focusable): boolean {
   return document.activeElement === element
 }
 
-/** Moves the focus to the title of the page, for a control that is gone after its action. */
+/** Moves the focus to the title of the page, or its first heading, for a control that is gone after its action. */
 export function focusPageTitle(options?: FocusOptions): void {
-  const title = document.querySelector<HTMLElement>('main h1, h1')
+  const title = ['main h1', 'h1', 'main :is(h2,h3)', 'main'].map((place) => document.querySelector<HTMLElement>(place)).find(Boolean)
   if (!title) return
   title.tabIndex = -1
   title.focus(options)

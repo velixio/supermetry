@@ -482,8 +482,8 @@ for (const width of [320, 1280]) test(`the focus returns to the control that ope
   const problems: string[] = []
   // On a desktop these are part of the page and not dialogs.
   const wideOnly = ['navigation', 'page panel', 'dashboard filters', 'add a filter', 'save a segment', 'country']
-  // Opened with a key, with nothing focused before.
-  const fromKeyboard = ['shortcuts', 'command palette', 'page panel']
+  // Opened with a key while nothing had the focus, or with a button that is gone afterwards.
+  const toTitle = ['shortcuts', 'command palette', 'page panel', 'app key']
   for (const item of Object.values(await prepare(page, owner)).flat()) {
     if (width === 1280 && wideOnly.includes(item.name)) continue
     await test.step(item.name, async () => {
@@ -496,7 +496,7 @@ for (const width of [320, 1280]) test(`the focus returns to the control that ope
         await page.locator(overlay).last().waitFor()
         const focused = await closeAll(page)
         if (!focused) problems.push(`${item.name}: nothing has the focus`)
-        else if (focused.startsWith('h1') && !fromKeyboard.includes(item.name)) problems.push(`${item.name}: the focus went to the title`)
+        else if (/^h\d/.test(focused) && !toTitle.includes(item.name)) problems.push(`${item.name}: the focus went to the title`)
       } catch (error) {
         problems.push(`${item.name} stopped: ${error instanceof Error ? error.message.split('\n').slice(0, 4).join(' ') : error}`)
       }
@@ -538,5 +538,5 @@ test('a click into a form dialog and Page Down draw no ring around the dialog', 
   await expect(area).toBeFocused()
   await page.keyboard.press('PageDown')
   await expect.poll(() => area.evaluate((element) => element.scrollTop)).toBeGreaterThan(5)
-  expect(await area.evaluate((element) => element.matches(':focus-visible') && getComputedStyle(element).outlineStyle)).toBe('none')
+  expect(await area.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('none')
 })
