@@ -115,6 +115,19 @@ func (t *boundedTx) arm(ctx context.Context) error {
 	return nil
 }
 
+// Begin starts a savepoint. Its transaction keeps its own note of the limit in
+// force, because going back to the savepoint also undoes a limit set after it.
+func (t *boundedTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	if err := t.arm(ctx); err != nil {
+		return nil, err
+	}
+	inner, err := t.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &boundedTx{Tx: inner, timeout: t.timeout, scope: t.scope, set: t.set}, nil
+}
+
 func (t *boundedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
 	if err := t.arm(ctx); err != nil {
 		return nil, err
