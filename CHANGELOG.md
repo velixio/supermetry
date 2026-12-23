@@ -27,6 +27,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: reports no longer become slower after a few calls on projects with many events. PostgreSQL then used one query plan for all projects, periods and filters.
 - App Monitoring: the compatibility report loads faster on projects with many events.
 - App Monitoring: the list of merged issues on an issue page loads fast for issues with hundreds of merges and many events.
+- Setting up two-factor authentication works with every email address. Before, the page showed an error instead of the QR code when the address was longer than 16 characters. QR codes for short links also hold longer addresses now.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
@@ -42,6 +43,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Explanations behind the "i" buttons stay open for keyboard users. Before, moving to a button outside the view with the Tab key scrolled the page, and the scrolling closed the explanation at once. The same applies to other tooltips, such as those of the collapsed sidebar and of the API key list. On a touch screen, the first tap on an "i" button opens its explanation and the next one closes it. Before, the first tap showed nothing.
 - In the mobile menu the first press of Escape closes the menu. Before, it only closed an invisible tooltip when the focus was on an entry.
 - App Monitoring: the empty **Logs** page no longer tells everyone to set `enableLogs: true`, which version 11 of the Sentry JavaScript SDK removed. It names the logger call and the older JavaScript and Python versions that still need an option.
+- `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
 
 ## v0.1.38 (2026-12-22)
 
