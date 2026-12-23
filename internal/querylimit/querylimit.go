@@ -58,8 +58,18 @@ func IsTimeout(err error) bool {
 
 // SetTimeout limits each later statement of tx to timeout.
 func SetTimeout(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
+	return set(ctx, tx, timeout, "")
+}
+
+// customPlans makes PostgreSQL plan each statement for its own values. By
+// default it changes to one plan for all values after a statement has run five
+// times on a connection. That plan does not know the site, the period or which
+// filters are empty, and is much slower for the App Monitoring reads.
+const customPlans = "; set local plan_cache_mode = force_custom_plan"
+
+func set(ctx context.Context, tx pgx.Tx, timeout time.Duration, more string) error {
 	ms := max(timeout.Milliseconds(), 1) // 0 would mean no limit
-	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"); err != nil {
+	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"+more); err != nil {
 		return fmt.Errorf("set query statement timeout: %w", err)
 	}
 	return nil
@@ -228,7 +238,7 @@ func (r *read) arm(ctx context.Context) error {
 	if r.set != 0 && r.set-left <= r.slack {
 		return nil
 	}
-	if err := SetTimeout(ctx, r.tx, left); err != nil {
+	if err := set(ctx, r.tx, left, customPlans); err != nil {
 		return err
 	}
 	r.set = left
