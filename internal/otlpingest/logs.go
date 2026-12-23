@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
 	obsattrs "supermetry/internal/otlpingest/attrs"
@@ -439,7 +440,7 @@ func (f *logsFront) count(name string, n int) {
 // and the daily quota from memory.
 func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.Site, key sites.DSNKey, ct string, now time.Time) {
 	f := h.logs
-	body, done, ok := h.receive(w, r, routeLogs, ct, key.PublicKey, func(what string) { f.count("log_"+what, 1) })
+	body, done, ok := h.receive(w, r, routeLogs, site, now, ct, key.PublicKey, func(what string) { f.count("log_"+what, 1) })
 	if !ok {
 		return
 	}
@@ -470,6 +471,7 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 	}
 	if CountLogRecords(req) > obslogs.MaxRequestRecords {
 		h.dedup.release(digest)
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		fail(w, http.StatusRequestEntityTooLarge, "too many log records in one request")
 		return
 	}
@@ -509,6 +511,7 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 				f.quota.Release(site.ID, obsquota.ClassLogs, taken)
 			}
 			w.Header().Set("Retry-After", "5")
+			h.intake.Drop(site, now, dropstats.AppRequestBusy)
 			fail(w, http.StatusServiceUnavailable, "ingest queue full")
 			return
 		}

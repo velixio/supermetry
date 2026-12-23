@@ -22,6 +22,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"supermetry/internal/appingest"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/intakeshare"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsmetrics"
@@ -279,6 +281,8 @@ func TestCollectorIsNotRefused(t *testing.T) {
 func TestSlowBodyIsRetryable(t *testing.T) {
 	const grace = 300 * time.Millisecond
 	r, srv := sharingServer(t, readTimeout, func(h *Handler) { h.bodyGrace = grace })
+	recorder := dropstats.New(dropPool(t), dropstats.Options{MaxSites: 10})
+	r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
 	want := 0
 	for _, size := range []int{2000, 200 << 10, MaxCompressedBytes} {
 		want++
@@ -303,6 +307,7 @@ func TestSlowBodyIsRetryable(t *testing.T) {
 		}
 	}
 	released(t, r.h)
+	wantDrops(t, recorder, map[dropstats.Reason]uint64{dropstats.AppRequestBusy: uint64(3 * want)})
 }
 
 // refusals sends body total times, at once at a time, and returns how many were

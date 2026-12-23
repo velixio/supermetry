@@ -13,10 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/appingest"
 	"supermetry/internal/db"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/intakeshare"
+	"supermetry/internal/obslogs"
+	"supermetry/internal/obsmetrics"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
 	"supermetry/internal/testpg"
@@ -439,15 +443,7 @@ func TestDigestSetBounds(t *testing.T) {
 }
 
 func TestRefusedRequestsReachDropStats(t *testing.T) {
-	pool, _ := testpg.New(t)
-	if err := db.Migrate(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `insert into orgs(name,slug) values('Org','org');
-insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
-values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
-		t.Fatal(err)
-	}
+	pool := dropPool(t)
 	r := newRig(t, 0)
 	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
 	r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
@@ -480,5 +476,94 @@ values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
 	}
 	if got := rows[0].Today; got[dropstats.AppKeyRefused] != 2 || got[dropstats.AppOriginRefused] != 1 {
 		t.Errorf("key refused %d, origin refused %d; want 2 and 1", got[dropstats.AppKeyRefused], got[dropstats.AppOriginRefused])
+	}
+}
+
+// dropPool is a database that holds project 42.
+func dropPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, _ := testpg.New(t)
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+// wantDrops flushes the recorder and compares the counts of project 42.
+func wantDrops(t *testing.T, recorder *dropstats.Recorder, want map[dropstats.Reason]uint64) {
+	t.Helper()
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := recorder.Read(t.Context(), []dropstats.SiteDay{{SiteID: 42, Today: testNow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reason := range dropstats.Reasons() {
+		if got := rows[0].Today[reason]; uint64(got) != want[reason] {
+			t.Errorf("%s = %d, want %d", reason, got, want[reason])
+		}
+	}
+}
+
+// Requests refused with 503 or 413 count once for the project, whatever they
+// carry; unknown projects never do.
+func TestBusyAndTooLargeRequestsReachDropStats(t *testing.T) {
+	pool := dropPool(t)
+	busy := map[dropstats.Reason]uint64{dropstats.AppRequestBusy: 1}
+	large := map[dropstats.Reason]uint64{dropstats.AppRequestTooLarge: 1}
+	slots := func(h *Handler) {
+		h.reading, h.maxWait = intakeshare.New(1), time.Millisecond
+		h.reading.Take(intakeshare.Client{}, 1)
+	}
+	type fixture struct {
+		h       *Handler
+		spans   *sink
+		metrics *metricSink
+		logs    *logSink
+	}
+	traces, points, records := marshalRequest(goHTTP()), javaAgent(3), marshalLogs(t, nRecords(3, "x"))
+	for _, c := range []struct {
+		name    string
+		path    string
+		body    []byte
+		prepare func(*fixture)
+		code    int
+		want    map[dropstats.Reason]uint64
+	}{
+		{"traces slots", path42, traces, func(f *fixture) { slots(f.h) }, 503, busy},
+		{"metrics slots", pathMetrics42, points, func(f *fixture) { slots(f.h) }, 503, busy},
+		{"logs slots", pathLogs42, records, func(f *fixture) { slots(f.h) }, 503, busy},
+		{"span queue", path42, traces, func(f *fixture) { f.spans.full = true }, 503, busy},
+		{"metric queue", pathMetrics42, points, func(f *fixture) { f.metrics.full = true }, 503, busy},
+		{"log queue", pathLogs42, records, func(f *fixture) { f.logs.full = true }, 503, busy},
+		{"body too large", path42, make([]byte, MaxCompressedBytes+1), nil, 413, large},
+		{"too many points", pathMetrics42, javaAgent(obsmetrics.MaxRequestPoints + 1), nil, 413, large},
+		{"too many records", pathLogs42, marshalLogs(t, nRecords(obslogs.MaxRequestRecords+1, "x")), nil, 413, large},
+		{"unknown project", "/api/999/otlp/v1/traces", traces, func(f *fixture) { slots(f.h) }, 401, nil},
+		{"accepted", path42, traces, nil, 200, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := pool.Exec(t.Context(), `delete from site_drop_daily`); err != nil {
+				t.Fatal(err)
+			}
+			r := newRig(t, 0)
+			f := &fixture{h: r.h, spans: r.sink, metrics: &metricSink{}, logs: &logSink{}}
+			r.h.WithMetrics(f.metrics, nil, r.stats).WithLogs(f.logs, nil, r.stats)
+			recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
+			r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
+			if c.prepare != nil {
+				c.prepare(f)
+			}
+			if w := r.post(c.path, c.body, nil); w.Code != c.code {
+				t.Fatalf("status %d, want %d: %s", w.Code, c.code, w.Body)
+			}
+			wantDrops(t, recorder, c.want)
+		})
 	}
 }

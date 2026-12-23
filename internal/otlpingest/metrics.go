@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"supermetry/internal/dropstats"
 	"supermetry/internal/obsmetrics"
 	"supermetry/internal/obsquota"
 	"supermetry/internal/sites"
@@ -292,7 +293,7 @@ func (h *Handler) respondMetrics(w http.ResponseWriter, ct string, rejected int,
 // serveMetrics handles an authenticated, content-type-checked metrics export.
 func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site sites.Site, key sites.DSNKey, ct string, now time.Time) {
 	m := h.metrics
-	body, done, ok := h.receive(w, r, routeMetrics, ct, key.PublicKey, func(what string) {
+	body, done, ok := h.receive(w, r, routeMetrics, site, now, ct, key.PublicKey, func(what string) {
 		if m.stats != nil {
 			m.stats.Add("metric_"+what, 1)
 		}
@@ -333,6 +334,7 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 	}
 	if obsmetrics.CountPoints(req.ResourceMetrics) > obsmetrics.MaxRequestPoints {
 		h.dedup.release(digest)
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		fail(w, http.StatusRequestEntityTooLarge, "too many data points in one request")
 		return
 	}
@@ -366,6 +368,7 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 				m.quota.Release(site.ID, obsquota.ClassMetrics, taken)
 			}
 			w.Header().Set("Retry-After", "5")
+			h.intake.Drop(site, now, dropstats.AppRequestBusy)
 			fail(w, http.StatusServiceUnavailable, "ingest queue full")
 			return
 		}

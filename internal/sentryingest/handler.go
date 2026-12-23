@@ -349,7 +349,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// envelope can carry its key in the body instead.
 	p := collectAuth(r, EnvelopeHeader{})
 	mayFollow := len(p.keys) == 0 && rt.kind == "envelope"
-	if _, _, err := authenticate(p, rt.siteID, h.sites, now); err != nil && !(mayFollow && errors.Is(err, ErrAuthMissing)) {
+	// site stays empty, and is not counted, until a key has proven the project.
+	site, _, err := authenticate(p, rt.siteID, h.sites, now)
+	if err != nil && !(mayFollow && errors.Is(err, ErrAuthMissing)) {
 		h.authFailure(w, rt.siteID, now, err)
 		return
 	}
@@ -362,6 +364,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case slots <- struct{}{}:
 	default:
 		h.stats.Add("inflight_full", 1)
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		hdr.Set("Retry-After", "5")
 		h.fail(w, http.StatusServiceUnavailable, "too many requests in flight")
 		return
@@ -380,7 +383,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	lease := h.bodyMem.lease()
 	defer lease.close()
 	var body []byte
-	var err error
 	if len(p.keys) > 0 {
 		body, err = decodeBodyCaps(r, MaxEnvelopeBytes, MaxEnvelopeBytes, lease)
 	} else {
@@ -388,17 +390,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var prefix []byte
 		var whole bool
 		if header, prefix, whole, err = h.readHeader(r, lease); err != nil {
-			h.bodyFailure(w, err)
+			h.bodyFailure(w, site, now, err)
 			return
 		}
-		if _, _, err := Authenticate(r, header, rt.siteID, h.sites, now); err != nil {
+		if site, _, err = Authenticate(r, header, rt.siteID, h.sites, now); err != nil {
 			h.authFailure(w, rt.siteID, now, err)
 			return
 		}
 		body, err = readRest(r, prefix, whole, lease)
 	}
 	if err != nil {
-		h.bodyFailure(w, err)
+		h.bodyFailure(w, site, now, err)
 		return
 	}
 
@@ -406,7 +408,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch rt.kind {
 	case "envelope":
 		if env, err = parseEnvelopeBytes(body, Limits{MaxItems: MaxItems}); err != nil {
-			h.bodyFailure(w, err)
+			h.bodyFailure(w, site, now, err)
 			return
 		}
 	case "store":
@@ -432,7 +434,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.detachParts(env.Items, lease); err != nil {
-		h.bodyFailure(w, err)
+		h.bodyFailure(w, site, now, err)
 		return
 	}
 
@@ -473,6 +475,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out := h.process(site, key, env, cspEvents, req, now)
 	switch {
 	case out.accepted == 0 && out.queueFull > 0:
+		h.countBusy(site, now, out)
 		hdr.Set("Retry-After", "5")
 		h.fail(w, http.StatusServiceUnavailable, "ingest queue full")
 	case out.accepted == 0 && out.rateLimited > 0:
@@ -566,6 +569,7 @@ func (h *Handler) detachParts(items []Item, lease *bodyLease) error {
 
 type outcome struct {
 	accepted, rateLimited, queueFull int
+	dropped                          int // items of queueFull that the intake has counted as drops
 	spanLimited                      int // items over the span budget (also counted in rateLimited when nothing fit)
 	logLimited                       int // log items over the daily quota
 	eventID                          string
@@ -578,6 +582,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 		switch {
 		case res.QueueFull:
 			out.queueFull++
+			out.dropped++
 		case res.Reason == appingest.ReasonRateLimited:
 			out.rateLimited++
 		case res.Reason == "":
@@ -856,14 +861,26 @@ func (h *Handler) authFailure(w http.ResponseWriter, siteID int32, now time.Time
 	}
 }
 
-func (h *Handler) bodyFailure(w http.ResponseWriter, err error) {
+// countBusy counts a request refused for a full queue, unless the drops of its
+// events are counted already.
+func (h *Handler) countBusy(site sites.Site, now time.Time, out outcome) {
+	if out.dropped == 0 {
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
+	}
+}
+
+// bodyFailure answers a request whose body could not be used. site is empty
+// while the project is not proven; such a request is not counted.
+func (h *Handler) bodyFailure(w http.ResponseWriter, site sites.Site, now time.Time, err error) {
 	if errors.Is(err, errBodyBudget) {
 		h.stats.Add("body_budget_full", 1)
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		w.Header().Set("Retry-After", "5")
 		h.fail(w, http.StatusServiceUnavailable, "too many request bytes in flight")
 		return
 	}
 	if errors.Is(err, ErrTooLarge) {
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		h.fail(w, http.StatusRequestEntityTooLarge, "envelope too large")
 		return
 	}
