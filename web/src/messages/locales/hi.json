@@ -451,6 +451,8 @@
   "main.admin.offlineWarningDescription": "रीस्टार्ट के दौरान डैशबोर्ड और ट्रैकिंग अनुरोध विफल होते हैं; तब हिट खो सकते हैं। यह पेज खुद दोबारा कनेक्ट हो जाता है।",
   "main.admin.updateOfflineTitle": "Supermetry ऑफ़लाइन है",
   "main.admin.updateOfflineDescription": "कुछ सेकंड में वापस आ जाएगा। यह पेज खुद दोबारा कनेक्ट हो जाता है।",
+  "main.admin.updateOfflineLonger": "नए वर्शन को पहले डेटाबेस बदलना पड़ सकता है, जिसमें कई मिनट लग सकते हैं। उसे रीस्टार्ट न करें। यह पेज खुद दोबारा कनेक्ट हो जाता है।",
+  "main.admin.updateWaiting": "अपडेट सफल नहीं हुआ। अपडेटर Docker और डेटाबेस का इंतज़ार कर रहा है और हर 30 सेकंड में Supermetry को फिर से शुरू करने की कोशिश करता है। यह पेज अपने आप फिर से जुड़ जाएगा।",
   "main.admin.updateReconnecting": "दोबारा कनेक्ट हो रहा है…",
   "main.admin.updateStepsLabel": "अपडेट के चरण",
   "main.admin.updateEta": "लगभग {seconds} सेकंड बाकी (अनुमान)",

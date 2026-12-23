@@ -752,7 +752,7 @@ export function SupermetrySidebar({
               <ChevronsUpDownIcon aria-hidden="true" className="ms-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-64 max-w-80">
+          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-[min(16rem,var(--radix-dropdown-menu-content-available-width))] max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]">
             <DropdownMenuLabel className={switcherLabelClass}>{en.navigation.projects}</DropdownMenuLabel>
             <DropdownMenuGroup className="max-h-72 overflow-y-auto">
               {membership.sites.map((item) => {

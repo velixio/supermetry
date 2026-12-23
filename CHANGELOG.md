@@ -27,6 +27,17 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. An organization can have one download at a time, running or waiting; another one is answered with `429` at once. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
 - A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded. If the storage does not do it, the server log says so.
 - Settings, Exports shows a scheduled export as overdue when it was due more than an hour ago and is not finished.
+- Updates of a Docker install from the dashboard:
+  - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. After 60 seconds without a new step, the update page says what can take long.
+  - Before anything stops, the updater checks that it can read the database, that the `supermetry` service has only one container (those left by `docker compose run` do not count), and that no other Compose file, such as `docker-compose.override.yml`, is in use, also not through `COMPOSE_FILE` in `.env`. Otherwise it changes nothing.
+  - A change to `docker-compose.yml` during an update stays in the file.
+  - When the new version does not start and has not changed the database, the updater starts the previous version again.
+  - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
+  - An update that was interrupted before it stopped anything, for example by a restart of the server, ends as failed and changes nothing. Before, it went on by itself when the update helper started again. This also applies to a binary install.
+  - When Docker or the database does not answer after the stop, the helper tries for up to 30 minutes to start the previous version again, and then asks for a manual recovery. It leaves alone what you install or start meanwhile. When the helper itself starts again after the new version was put in place, the update asks for a manual recovery at once. Its log says what it waits for: `journalctl -u supermetry-updater`.
+  - The update helper gets these changes when you run the installer again.
+- ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
+- A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded.
 
 ### Fixed
 
@@ -57,7 +68,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Heatmaps: the scroll map for today and other days that are not summarized yet loads faster when a visit has many page views.
 - Today's events can be filtered by entry and exit page. Before, an event breakdown with such a filter failed.
 - Setting up two-factor authentication works with every email address. Before, the page showed an error instead of the QR code when the address was longer than 16 characters. QR codes for short links also hold longer addresses now.
-- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped. The dialog with new codes scrolls when it is higher than the screen.
+- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped.
+- Every dialog and side panel scrolls when it is higher than the screen, for example on a small phone, on a phone held sideways or with large text. The title, the close button and the last button can always be reached, also with the keyboard, long buttons take a second line instead of being cut off, and a new step of a dialog starts at the top.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.

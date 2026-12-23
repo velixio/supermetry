@@ -141,8 +141,9 @@ export function DashboardPanels({ main, inspector, returnFocusRef }: DashboardPa
         <Sheet open={inspector !== undefined} onOpenChange={(open) => { if (!open) inspector?.onClose() }}>
           <SheetContent
             className={mobile
-              ? 'gap-0 overflow-y-auto p-0 data-[side=bottom]:h-[85dvh]'
-              : 'gap-0 overflow-y-auto p-0 data-[side=right]:w-[min(24rem,100vw)]'}
+              ? 'data-[side=bottom]:h-[85dvh]'
+              : 'data-[side=right]:w-[min(24rem,100vw)]'}
+            bodyClassName="gap-0"
             showCloseButton={false}
             side={mobile ? 'bottom' : 'right'}
             onCloseAutoFocus={(event) => {

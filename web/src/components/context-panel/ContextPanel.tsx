@@ -182,7 +182,8 @@ export function ContextPanel({ membership }: { membership?: Membership }) {
   return (
     <Sheet onOpenChange={(next) => { if (!next) close() }} open>
       <SheetContent
-        className="w-[280px] gap-0 overflow-y-auto p-0 sm:max-w-[280px]"
+        bodyClassName="gap-0"
+        className="w-[280px] sm:max-w-[280px]"
         id={panelId}
         onCloseAutoFocus={(event) => {
           event.preventDefault()

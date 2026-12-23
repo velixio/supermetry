@@ -194,7 +194,7 @@ function RunHistory({ orgId, schedule, onClose }: { orgId: number; schedule: Exp
             <ul className="flex flex-col gap-3">
               {runs.data.runs.map((item) => (
                 <li key={item.id} className="flex flex-col gap-1 text-sm">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>{fmt.date(item.started_at, 'UTC')}</span>
                     <StatusChip variant={variant[item.status]}>{t.status[item.status]}</StatusChip>
                   </div>

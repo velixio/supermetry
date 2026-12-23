@@ -451,6 +451,8 @@
   "main.admin.offlineWarningDescription": "重启期间，仪表板和跟踪请求会失败，此时的访问数据可能丢失。此页面会自动重新连接。",
   "main.admin.updateOfflineTitle": "Supermetry 已离线",
   "main.admin.updateOfflineDescription": "几秒钟后恢复。此页面会自动重新连接。",
+  "main.admin.updateOfflineLonger": "新版本可能需要先转换数据库，这可能需要几分钟。请不要重启它。此页面会自动重新连接。",
+  "main.admin.updateWaiting": "更新未成功。更新程序正在等待 Docker 和数据库，并每 30 秒尝试重新启动 Supermetry。此页面会自动重新连接。",
   "main.admin.updateReconnecting": "正在重新连接…",
   "main.admin.updateStepsLabel": "更新步骤",
   "main.admin.updateEta": "预计还需约 {seconds} 秒",
