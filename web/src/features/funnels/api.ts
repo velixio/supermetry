@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
+import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 
 import type { FunnelCountBy, FunnelResult, FunnelStep, FunnelWindow, SavedFunnel } from './types'
 import { dataErrors } from '@/messages/dataErrors'
@@ -39,14 +40,14 @@ export const funnelKeys = {
 }
 
 export function useFunnels(siteId: number) {
-  return useQuery<SavedFunnel[], Problem>({
+  return useQuery<SavedFunnel[], ApiProblem>({
     queryKey: funnelKeys.all(siteId),
     queryFn: async () => {
-      const { data, error } = await funnelApi.GET(
+      const { data, error, response } = await funnelApi.GET(
         '/api/private/sites/{site_id}/funnels',
         { params: { path: { site_id: siteId } } },
       )
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       return data ?? []
     },
   })
@@ -54,13 +55,13 @@ export function useFunnels(siteId: number) {
 
 export function useCreateFunnel(siteId: number) {
   const client = useQueryClient()
-  return useMutation<SavedFunnel, Problem, { name: string; steps: FunnelStep[] }>({
+  return useMutation<SavedFunnel, ApiProblem, { name: string; steps: FunnelStep[] }>({
     mutationFn: async (body) => {
-      const { data, error } = await funnelApi.POST(
+      const { data, error, response } = await funnelApi.POST(
         '/api/private/sites/{site_id}/funnels',
         { params: { path: { site_id: siteId } }, body },
       )
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.funnels.empty)
       return data
     },
@@ -73,13 +74,13 @@ export function useCreateFunnel(siteId: number) {
 
 export function useUpdateFunnel(siteId: number) {
   const client = useQueryClient()
-  return useMutation<SavedFunnel, Problem, { id: number; name: string; steps: FunnelStep[] }>({
+  return useMutation<SavedFunnel, ApiProblem, { id: number; name: string; steps: FunnelStep[] }>({
     mutationFn: async ({ id, name, steps }) => {
-      const { data, error } = await funnelApi.PATCH('/api/private/funnels/{funnel_id}', {
+      const { data, error, response } = await funnelApi.PATCH('/api/private/funnels/{funnel_id}', {
         params: { path: { funnel_id: id } },
         body: { name, steps },
       })
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.funnels.empty)
       return data
     },
@@ -97,14 +98,14 @@ export function useFunnelResult(
   countBy: FunnelCountBy,
   window: FunnelWindow,
 ) {
-  return useQuery<FunnelResult, Problem>({
+  return useQuery<FunnelResult, ApiProblem>({
     queryKey: funnelKeys.result(siteId, steps, dateRange.from, dateRange.to, countBy, window),
     enabled: steps.length >= 2 && steps.every((step) => step.value.trim() !== ''),
     queryFn: async () => {
-      const { data, error } = await funnelApi.POST('/api/private/funnels/query', {
+      const { data, error, response } = await funnelApi.POST('/api/private/funnels/query', {
         body: { site_id: siteId, date_range: dateRange, steps, count_by: countBy, window },
       })
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.funnels.emptyResult)
       return data
     },

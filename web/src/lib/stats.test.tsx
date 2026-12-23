@@ -238,8 +238,8 @@ describe('authorization failures', () => {
 
   it.each([401, 403])('preserves %s without retries or live polling', async (status) => {
     const problem = { type: 'about:blank', title: 'Restricted', status }
-    post.mockResolvedValue({ error: problem })
-    get.mockResolvedValue({ error: problem })
+    post.mockResolvedValue({ error: problem, response: { status: problem.status } })
+    get.mockResolvedValue({ error: problem, response: { status: problem.status } })
     const { client, wrapper } = setup()
     client.setDefaultOptions({ queries: { retry: 1, retryDelay: 10 } })
     const { result, unmount } = renderHook(() => ({
@@ -247,8 +247,8 @@ describe('authorization failures', () => {
       realtime: useRealtime(7),
     }), { wrapper })
     await vi.waitFor(() => {
-      expect(result.current.stats.error).toBe(problem)
-      expect(result.current.realtime.error).toBe(problem)
+      expect(result.current.stats.error).toMatchObject(problem)
+      expect(result.current.realtime.error).toMatchObject(problem)
     })
     await act(async () => { await vi.advanceTimersByTimeAsync(90_000) })
     expect(post).toHaveBeenCalledTimes(1)
@@ -261,12 +261,12 @@ describe('authorization failures', () => {
 
   it('honors a query-specific disabled retry for transient failures', async () => {
     const failure = { type: 'about:blank', title: 'Unavailable', status: 503 }
-    post.mockResolvedValue({ error: failure })
+    post.mockResolvedValue({ error: failure, response: { status: failure.status } })
     const { client, wrapper } = setup()
     client.setDefaultOptions({ queries: { retry: 3, retryDelay: 10 } })
     client.setQueryDefaults(['stats'], { retry: false })
     const { result, unmount } = renderHook(() => useStats(closedQuery), { wrapper })
-    await vi.waitFor(() => expect(result.current.error).toBe(failure))
+    await vi.waitFor(() => expect(result.current.error).toMatchObject(failure))
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(post).toHaveBeenCalledTimes(1)
     unmount()
@@ -275,7 +275,7 @@ describe('authorization failures', () => {
 
   it('keeps configured transient retries and successful polling', async () => {
     const failure = { type: 'about:blank', title: 'Unavailable', status: 503 }
-    get.mockResolvedValueOnce({ error: failure }).mockResolvedValue({ data: { active_visitors: 3, top_pages: [] } })
+    get.mockResolvedValueOnce({ error: failure, response: { status: failure.status } }).mockResolvedValue({ data: { active_visitors: 3, top_pages: [] } })
     const { client, wrapper } = setup()
     client.setDefaultOptions({ queries: { retry: 1, retryDelay: 10 } })
     const { result, unmount } = renderHook(() => useRealtime(7), { wrapper })
@@ -292,8 +292,8 @@ describe('tracking mode cache isolation', () => {
   it('does not reuse identified stats or realtime when mode becomes anonymous', async () => {
     const identified = { columns: ['visitors'], rows: [], totals: { visitors: 99 }, meta: { sources_used: ['daily'], cached: false } }
     const restricted = { type: 'about:blank', title: 'Restricted', status: 403 }
-    post.mockReset().mockResolvedValueOnce({ data: identified }).mockResolvedValue({ error: restricted })
-    get.mockReset().mockResolvedValueOnce({ data: { active_visitors: 99, top_pages: [] } }).mockResolvedValue({ error: restricted })
+    post.mockReset().mockResolvedValueOnce({ data: identified }).mockResolvedValue({ error: restricted, response: { status: restricted.status } })
+    get.mockReset().mockResolvedValueOnce({ data: { active_visitors: 99, top_pages: [] } }).mockResolvedValue({ error: restricted, response: { status: restricted.status } })
     const { client, wrapper } = setup()
     const { result, rerender, unmount } = renderHook(({ mode }: { mode: StatsQuery['trackingMode'] }) => ({
       stats: useStats({ ...closedQuery, trackingMode: mode }),
@@ -304,8 +304,8 @@ describe('tracking mode cache isolation', () => {
     rerender({ mode: 'anonymous' })
     expect(result.current.stats.data).toBeUndefined()
     expect(result.current.realtime.data).toBeUndefined()
-    await vi.waitFor(() => expect(result.current.stats.error).toBe(restricted))
-    await vi.waitFor(() => expect(result.current.realtime.error).toBe(restricted))
+    await vi.waitFor(() => expect(result.current.stats.error).toMatchObject(restricted))
+    await vi.waitFor(() => expect(result.current.realtime.error).toMatchObject(restricted))
     expect(post.mock.calls[0][0]).toBe(post.mock.calls[1][0])
     expect(post.mock.calls[0][1].body).toEqual(post.mock.calls[1][1].body)
     expect(post.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
