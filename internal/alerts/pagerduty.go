@@ -17,8 +17,21 @@ import (
 	"time"
 )
 
-// PagerDutyEnqueueURL is the Events API v2 endpoint.
-const PagerDutyEnqueueURL = "https://events.pagerduty.com/v2/enqueue"
+// Service regions of PagerDuty. An account belongs to one of them.
+const (
+	PagerDutyUS = "us"
+	PagerDutyEU = "eu"
+)
+
+// pagerDutyEndpoints has the Events API v2 endpoint of each region. The list is
+// fixed: a channel names a region, never an address.
+var pagerDutyEndpoints = map[string]string{
+	PagerDutyUS: "https://events.pagerduty.com/v2/enqueue",
+	PagerDutyEU: "https://events.eu.pagerduty.com/v2/enqueue",
+}
+
+// ValidPagerDutyRegion reports whether region is one that PagerDuty has.
+func ValidPagerDutyRegion(region string) bool { return pagerDutyEndpoints[region] != "" }
 
 const pagerDutySummaryMax = 1024
 
@@ -35,7 +48,8 @@ type permanentError struct{ err error }
 func (e permanentError) Error() string { return e.err.Error() }
 func (e permanentError) Unwrap() error { return e.err }
 
-func isPermanentDelivery(err error) bool {
+// IsPermanentDelivery reports whether sending the same message again cannot help.
+func IsPermanentDelivery(err error) bool {
 	var permanent permanentError
 	return errors.As(err, &permanent)
 }
@@ -157,16 +171,19 @@ func (d *Dispatcher) DeliverPagerDuty(ctx context.Context, channel DeliveryChann
 	if err != nil {
 		return errors.New("encode PagerDuty event")
 	}
-	return d.sendPagerDuty(ctx, body)
+	return d.sendPagerDuty(ctx, channel.Region, body)
 }
 
-func (d *Dispatcher) sendPagerDuty(ctx context.Context, body []byte) error {
+func (d *Dispatcher) sendPagerDuty(ctx context.Context, region string, body []byte) error {
 	if d.webhooks == nil {
 		return errors.New("PagerDuty delivery is unavailable")
 	}
 	endpoint := d.pagerDutyURL
 	if endpoint == "" {
-		endpoint = PagerDutyEnqueueURL
+		if region == "" {
+			region = PagerDutyUS // channels from before there was a choice
+		}
+		endpoint = pagerDutyEndpoints[region]
 	}
 	return d.webhooks.SendPagerDuty(ctx, endpoint, body)
 }

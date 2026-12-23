@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/querylimit"
 )
 
@@ -139,7 +140,7 @@ type Result struct {
 
 var githubIssueURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[0-9]{1,10}$`)
 
-const maxReleaseLen = 64
+const maxReleaseLen = apprelease.MaxLength
 
 func (c Change) validate(now time.Time) error {
 	n := 0

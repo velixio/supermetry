@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,6 +84,74 @@ func TestIssueWebhooksOfPagerDuty(t *testing.T) {
 		if c.action == "trigger" && (got[0].Payload.Summary != "Issue "+c.kind+" in Shop: E" || len(got[0].Links) != 1 || got[0].Links[0].Href != link) {
 			t.Errorf("%+v: sent %+v", c, got)
 		}
+	}
+}
+
+// PagerDuty's documentation says to send again after 429, 5xx and network errors, and
+// not after 400.
+func TestIssueWebhooksThatPagerDutyRefuses(t *testing.T) {
+	m := appissues.WebhookMessage{Type: "created", Text: "Issue created", Payload: appissues.WebhookPayload{Issue: appissues.WebhookIssue{ID: 5, Status: "open"}}}
+	for status, final := range map[int]bool{http.StatusBadRequest: true, http.StatusForbidden: true, http.StatusTooManyRequests: false, http.StatusInternalServerError: false, http.StatusServiceUnavailable: false, 0: false} {
+		sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if status == 0 {
+				panic(http.ErrAbortHandler) // the connection breaks
+			}
+			w.WriteHeader(status)
+		}))
+		d := alerts.NewDispatcher(nil, alerts.NewWebhookClient(alerts.WebhookOptions{AllowPrivate: true}), nil)
+		d.SetPagerDuty(sink.URL, "")
+		sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelPagerDuty, Enabled: true, RoutingKey: strings.Repeat("a", 32)}}, dispatcher: d}
+		err := sender.Send(context.Background(), 1, m)
+		sink.Close()
+		if err == nil || errors.Is(err, appissues.ErrRefused) != final || strings.Contains(err.Error(), strings.Repeat("a", 32)) {
+			t.Errorf("status %d: %v, want final %t", status, err, final)
+		}
+	}
+}
+
+// A server that dies after sending and before it saves that sends the event again
+// after the start. The key is the same, so PagerDuty keeps it one incident.
+func TestIssueWebhookSentTwiceIsOneIncident(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,slug,timezone,retention_class,kind) overriding system value values(7,1,'appsite00001','Shop','shop','UTC',30,'app');
+insert into app_issues(id,site_id,fingerprint,kind,title,first_seen,last_seen,event_count) overriding system value values(5,7,'a','crash','E',now(),now(),1);
+insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) values(7,5,'created','{1}',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var e struct {
+			Action string `json:"event_action"`
+			Key    string `json:"dedup_key"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
+			t.Error(err)
+		}
+		got = append(got, e.Action+" "+e.Key)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer sink.Close()
+	d := alerts.NewDispatcher(nil, alerts.NewWebhookClient(alerts.WebhookOptions{AllowPrivate: true}), nil)
+	d.SetPagerDuty(sink.URL, "")
+	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelPagerDuty, Enabled: true, RoutingKey: strings.Repeat("a", 32)}}, dispatcher: d}
+	now := time.Now()
+	for range 2 {
+		now = now.Add(time.Hour)
+		if err := appissues.New(pool, func() time.Time { return now }).DeliverWebhooks(ctx, sender, ""); err != nil {
+			t.Fatal(err)
+		}
+		// What the row looked like before the result was saved.
+		if _, err := pool.Exec(ctx, `update app_issue_webhook_outbox set channel_ids='{1}', attempts=0, done_at=null, next_at=$1`, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || got[0] != "trigger supermetry-issue-5" || got[1] != got[0] {
+		t.Fatalf("sent %q", got)
 	}
 }
 

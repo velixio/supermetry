@@ -10,6 +10,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sentryingest"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
@@ -22,14 +23,14 @@ const (
 	// maxExceptionsPerRequest bounds the error events one request can create.
 	maxExceptionsPerRequest = 100
 
-	maxAttrValue     = 200
-	maxDescription   = 1000
-	maxName          = 200
-	maxInput         = 4 * maxDescription // of a text that is cut again once it is converted
-	maxSpanDuration  = 7 * 24 * time.Hour
-	maxFutureSkew    = time.Hour
-	maxSegmentWalk   = 64
-	maxEnvReleaseLen = 64
+	maxAttrValue    = 200
+	maxDescription  = 1000
+	maxName         = 200
+	maxInput        = 4 * maxDescription // of a text that is cut again once it is converted
+	maxSpanDuration = 7 * 24 * time.Hour
+	maxFutureSkew   = time.Hour
+	maxSegmentWalk  = 64
+	maxEnvironment  = 64
 )
 
 type spanKey [24]byte
@@ -101,8 +102,8 @@ type resourceInfo struct {
 
 func readResource(a attrs) resourceInfo {
 	r := resourceInfo{
-		release:     clip(a.str("service.version"), maxEnvReleaseLen),
-		environment: clip(a.str("deployment.environment.name", "deployment.environment"), maxEnvReleaseLen),
+		release:     clip(a.str("service.version"), apprelease.MaxLength),
+		environment: clip(a.str("deployment.environment.name", "deployment.environment"), maxEnvironment),
 	}
 	lang := strings.ToLower(clip(a.str("telemetry.sdk.language"), maxInput))
 	r.webjs = lang == "webjs"

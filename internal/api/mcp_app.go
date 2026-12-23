@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/appquery/search"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -31,7 +32,7 @@ type appHealthReader interface {
 var _ appHealthReader = (*appquery.Querier)(nil)
 
 const (
-	mcpAppMaxRelease     = 64
+	mcpAppMaxRelease     = apprelease.MaxLength
 	mcpAppMaxEnvironment = 32
 	mcpAppMaxPlatform    = 32
 	mcpAppMaxKind        = 32

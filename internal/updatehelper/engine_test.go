@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 )
 
 type memoryJobStore struct {
@@ -95,8 +97,8 @@ func TestEngineClassifiesFailureByActivationBoundary(t *testing.T) {
 		{name: "download fails safely", failAt: StateDownload, want: StateFailed},
 		{name: "backup fails before the service is stopped", failAt: StateBackup, want: StateFailed},
 		{name: "stop restarts old deployment", failAt: StateStopping, want: StateFailed, wantRecovery: true},
-		{name: "activation needs recovery", failAt: StateActivating, want: StateRecoveryRequired},
-		{name: "health needs recovery", failAt: StateHealthCheck, want: StateRecoveryRequired},
+		{name: "activation puts the old deployment back", failAt: StateActivating, want: StateFailed, wantRecovery: true},
+		{name: "health puts the old deployment back", failAt: StateHealthCheck, want: StateFailed, wantRecovery: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -123,7 +125,9 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 		state State
 		want  State
 	}{
-		{state: StateDownload, want: StateComplete},
+		{state: StateRequested, want: StateFailed},
+		{state: StateDownload, want: StateFailed},
+		{state: StateBackup, want: StateFailed},
 		{state: StateStopping, want: StateFailed},
 		{state: StateActivating, want: StateRecoveryRequired},
 	}
@@ -136,10 +140,11 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 			if got.State != tt.want {
 				t.Fatalf("state = %q, want %q", got.State, tt.want)
 			}
-			if RecoveryFor(tt.state) == RecoveryResume && tt.state != StateRequested {
-				if len(backend.calls) == 0 || backend.calls[0] != tt.state {
-					t.Fatalf("first recovered step = %v, want %q", backend.calls, tt.state)
-				}
+			if len(backend.calls) != 0 {
+				t.Fatalf("the update went on by itself: %v", backend.calls)
+			}
+			if tt.state != StateStopping && len(backend.recoveryCalls) != 0 {
+				t.Fatalf("recovery calls = %v, want none", backend.recoveryCalls)
 			}
 			if RecoveryFor(tt.state) == RecoveryFailSafely {
 				if len(backend.recoveryCalls) != 1 || backend.recoveryCalls[0] != RecoveryFailSafely {
@@ -150,16 +155,34 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 	}
 }
 
-func TestEngineLeavesInterruptedStateRetriableWhenFailSafeRecoveryFails(t *testing.T) {
+func TestEngineRepeatsARecoveryUntilItWorks(t *testing.T) {
 	t.Parallel()
-	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateBackup}}
-	engine := Engine{Store: store, Backend: &fakeBackend{failRecovery: true}}
-	got, err := engine.Recover(context.Background(), store.job.ID)
-	if err == nil {
-		t.Fatal("Recover succeeded")
+	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateStopping}}
+	backend := &fakeBackend{failRecovery: true}
+	waited, works := time.Duration(0), 29*time.Minute
+	engine := Engine{Store: store, Backend: backend, Now: func() time.Time { return time.Unix(0, 0).Add(waited) }, Sleep: func(_ context.Context, d time.Duration) error {
+		if store.job.State != StateStopping || store.job.ErrorCode != "recovery_waiting" {
+			t.Fatalf("waiting job = %+v", store.job)
+		}
+		waited += d
+		backend.failRecovery = waited < works
+		return nil
+	}}
+	if got, _ := engine.Recover(context.Background(), "42"); got.State != StateFailed || store.job != got || waited != works {
+		t.Fatalf("job = %+v after %s", got, waited)
 	}
-	if got.State != StateBackup || store.job.State != StateBackup {
-		t.Fatalf("state = %q, persisted = %q, want retriable backup", got.State, store.job.State)
+
+	store.job.State, backend.failRecovery, waited, works = StateStopping, true, 0, time.Hour
+	if got, err := engine.Recover(context.Background(), "42"); got.State != StateRecoveryRequired || store.job != got || waited != 30*time.Minute || !strings.Contains(err.Error(), "injected recovery failure") {
+		t.Fatalf("job = %+v after %s: %v", got, waited, err)
+	}
+
+	// Only the end of the helper leaves the job open, for the next one.
+	store.job.State, backend.failRecovery = StateStopping, true
+	ctx, stop := context.WithCancel(context.Background())
+	engine.Sleep = func(ctx context.Context, _ time.Duration) error { stop(); return ctx.Err() }
+	if got, _ := engine.Recover(ctx, "42"); got.State != StateStopping || store.job.State != StateStopping {
+		t.Fatalf("job = %+v", got)
 	}
 }
 

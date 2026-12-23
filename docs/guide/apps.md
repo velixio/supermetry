@@ -136,7 +136,8 @@ allowed-hosts check, and a custom User-Agent is not required.
 | `ts` | integer, ms | Time the event happened. Optional (defaults to receive time). More than 5 minutes ahead is clamped to receive time. |
 | `level` | enum | `fatal`, `error`, `warning`. Defaults to `fatal` for a crash and `error` otherwise. |
 | `handled` | boolean | |
-| `release`, `build` | string, up to 64 | App version and commit or build number. |
+| `release` | string, up to 200 bytes | App version. Must be the same as the release that you upload source maps for. The SDKs of Supermetry cut it at 64, so keep it shorter there. |
+| `build` | string, up to 64 | Commit or build number. |
 | `environment` | string, up to 32 | Stored as `(other)` when the project lists environments and this isn't one. |
 | `platform` | enum | `windows`, `macos`, `linux`, `ios`, `android`, `web`, `other`. |
 | `arch` | enum | `x64`, `arm64`, `x86`, `arm`, `other`. |
@@ -418,7 +419,7 @@ Settings, History lists every delivery and its status (pending, succeeded, faile
 
 ### PagerDuty
 
-Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. [Issue webhooks](#issue-webhooks) and star alerts can use the channel too. Each star alert, also the test alert, is an incident that you close in PagerDuty yourself. The key is stored encrypted and is never shown again.
+Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Choose the **service region** there: European Union if the web address of your PagerDuty account ends in `.eu.pagerduty.com`, United States otherwise. Supermetry sends to `events.pagerduty.com` or `events.eu.pagerduty.com`; a firewall must let it through. Channels from before there was a choice use the United States. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. [Issue webhooks](#issue-webhooks) and star alerts can use the channel too. Each star alert, also the test alert, is an incident that you close in PagerDuty yourself. The key is stored encrypted and is never shown again.
 
 ### Cron monitors
 
@@ -520,7 +521,7 @@ Under the project's settings, **Issue webhooks** sends issue events to notificat
   `actor.kind` is `user` or `system`. A member's name is included only when it is a plain display name; an address-like name is left out. The body never contains end-user identifiers, hashes or email addresses.
 - **Slack, Discord, email and Telegram channels** receive one line of text.
 - **PagerDuty channels** get one incident per issue. Every event opens it or adds to it, `assigned` and `github_linked` too, so pick only the ones that should page someone. Also pick `resolved` to close the incident when the issue is resolved. It stays open when the issue is archived, merged or deleted.
-- **Delivery** happens after the change is saved, from an outbox: a failing receiver is retried with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts. A deleted or disabled channel is skipped.
+- **Delivery** happens after the change is saved, from an outbox. Each channel is on its own: a failing one is tried again with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts, and the others do not get the message again. This also holds after a restart; only if the server dies right after sending can that one channel get the message twice, which stays one incident at PagerDuty. PagerDuty is tried again after status 429 or 5xx and after network errors; an event that it refuses, for example with status 400, is not sent again. A deleted or disabled channel is skipped.
 
 Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webhooks` with `{"channel_ids": [...], "kinds": [...]}`. Channels must belong to the project's organisation.
 
@@ -685,7 +686,7 @@ A report over a limit is answered with 503 and the type `https://supermetry.com/
 
 ## Exporting your data
 
-Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
+Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. An organization can have one download at a time, running or waiting; another one is answered with `429` at once. That can last up to an hour if the running download is slow; the audit log shows who started it. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.
 

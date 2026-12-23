@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,11 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 		if !ok {
 			return nil
 		}
-		return s.dispatcher.DeliverPagerDuty(ctx, list[0], event)
+		err := s.dispatcher.DeliverPagerDuty(ctx, list[0], event)
+		if alerts.IsPermanentDelivery(err) {
+			return fmt.Errorf("%w: %w", appissues.ErrRefused, err)
+		}
+		return err
 	}
 	return s.dispatcher.DeliverEvent(ctx, list[0], "issue_"+m.Type, m.Subject, m.Text, m.Payload)
 }
