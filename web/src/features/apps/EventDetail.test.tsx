@@ -1,11 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a> }))
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
+
+import { ApiProblem } from '@/lib/apiProblem'
 
 import { EventBodyView, EventDetail } from './EventDetail'
 import { renderWithQuery } from './testing'
@@ -104,6 +106,14 @@ describe('EventDetail', () => {
     expect(await screen.findByText('checkout failed')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View trace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View logs' })).not.toBeInTheDocument()
+  })
+
+  it('does not call an event missing when loading it took too long', async () => {
+    privateRequest.mockRejectedValueOnce(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })).mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', body })
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="abc123" />)
+    expect((await screen.findByRole('alert')).querySelector('p')?.textContent).toBe('This took too long')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('checkout failed')).toBeInTheDocument()
   })
 
   it('explains an event whose body has aged out', async () => {
