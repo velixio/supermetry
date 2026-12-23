@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -99,7 +100,14 @@ func (c *Client) FetchManifest(ctx context.Context, version string) (manifest, s
 	if !semver.IsValid(version) || semver.Canonical(version) != version || semver.Prerelease(version) != "" {
 		return nil, nil, errors.New("release version must be a canonical stable semantic version")
 	}
-	base := officialReleaseBaseURL + url.PathEscape(version) + "/release-manifest.json"
+	return c.FetchManifestFrom(ctx, officialReleaseBaseURL+url.PathEscape(version))
+}
+
+// FetchManifestFrom reads the manifest and its signature from a directory that
+// holds the files of one release, such as a mirror. The caller has to check the
+// signature and the version.
+func (c *Client) FetchManifestFrom(ctx context.Context, directory string) (manifest, signature []byte, resultErr error) {
+	base := strings.TrimSuffix(directory, "/") + "/release-manifest.json"
 	manifest, err := c.fetch(ctx, base, MaxManifestBytes)
 	if err != nil {
 		return nil, nil, fmt.Errorf("fetch release manifest: %w", err)
@@ -122,21 +130,21 @@ func (c *Client) fetch(ctx context.Context, endpoint string, limit int64) (resul
 	request.Header.Set("User-Agent", "supermetry-updater")
 	response, err := download.Do(c.http, request, logRetry)
 	if err != nil {
-		return nil, fmt.Errorf("request official GitHub release: %w", err)
+		return nil, fmt.Errorf("request release: %w", err)
 	}
 	defer func() {
 		resultErr = errors.Join(resultErr, response.Body.Close())
 	}()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
-		return nil, fmt.Errorf("official GitHub release returned HTTP %d", response.StatusCode)
+		return nil, fmt.Errorf("release server returned HTTP %d", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("read official GitHub release: %w", err)
+		return nil, fmt.Errorf("read release: %w", err)
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("official GitHub release response is too large (limit %s)", byteCount(limit))
+		return nil, fmt.Errorf("release response is too large (limit %s)", byteCount(limit))
 	}
 	return data, nil
 }

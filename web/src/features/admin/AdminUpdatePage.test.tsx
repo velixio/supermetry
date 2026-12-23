@@ -192,6 +192,30 @@ describe('AdminUpdatePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Do not start another update')
   })
 
+  it.each([
+    ['docker', 'image_not_pinned', true, 'does not name the signed image', true],
+    ['docker', 'step_failed', true, 'Previous version still active', true],
+    ['docker', 'compose_override', true, 'Another Compose file', true],
+    ['docker', 'several_containers', true, 'Keep only the installed one', false],
+    ['docker', 'compose_changed', true, 'was changed during the update', false],
+    ['docker', 'database_unavailable', true, 'could not read the database', false],
+    ['docker', 'interrupted', true, 'You can start it again', false],
+    ['binary', 'interrupted_before_activation', true, 'You can start it again', false],
+    ['docker', 'image_not_pinned', false, 'does not name the signed image', false],
+    ['binary', 'step_failed', true, 'Previous version still active', false],
+  ])('says why a %s update failed with %s (newer version: %s)', (mode, code, newer, reason, command) => {
+    available({
+      update_available: newer,
+      job: {
+        id: 6, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: mode, error_code: code,
+        status: 'failed', created_at: '2026-10-14T09:01:00Z', updated_at: '2026-10-14T09:02:00Z', finished_at: '2026-10-14T09:02:00Z',
+      },
+    })
+    render(<AdminUpdatePage />)
+    expect(screen.getByRole('alert')).toHaveTextContent(reason)
+    expect(screen.queryAllByText(/install\.sh \| sudo sh -s -- --mode docker$/)).toHaveLength(command ? 1 : 0)
+  })
+
   it('explains when this deployment cannot be updated from the UI', () => {
     available({ update_supported: false, deployment_mode: undefined })
     render(<AdminUpdatePage />)

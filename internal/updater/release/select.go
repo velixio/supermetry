@@ -28,6 +28,11 @@ func SelectContainer(manifest Manifest, currentVersion, goos, goarch string) (Co
 	if err := validateSelection(manifest, currentVersion); err != nil {
 		return ContainerSelection{}, err
 	}
+	return ContainerFor(manifest, goos, goarch)
+}
+
+// ContainerFor returns the image of a verified manifest for one platform.
+func ContainerFor(manifest Manifest, goos, goarch string) (ContainerSelection, error) {
 	if manifest.Container == nil {
 		return ContainerSelection{}, errors.New("release has no container image")
 	}

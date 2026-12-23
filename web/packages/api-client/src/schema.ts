@@ -4968,6 +4968,11 @@ export interface components {
             next_expected_at: string | null;
             /** Format: date-time */
             last_checkin_at: string | null;
+            /**
+             * @description What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+             * @enum {string|null}
+             */
+            refused_settings: "timezone" | "schedule" | null;
         };
         AppMonitorList: {
             monitors: components["schemas"]["AppMonitor"][];

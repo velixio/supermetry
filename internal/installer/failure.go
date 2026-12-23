@@ -71,9 +71,9 @@ func (sys System) previousBinary(version string) (previous string, guessed bool)
 
 // previousImage is the image that ran before version. When the Compose file
 // already names version, as on a retry, it is a guess: another downloaded one.
-func previousImage(ctx context.Context, compose []byte, version string, sys System) (previous string, guessed bool) {
-	wanted := dockerImage(version)
-	if installed := composeImage(compose); installed != "" && installed != wanted {
+// wanted is the image of version.
+func previousImage(ctx context.Context, compose []byte, version, wanted string, sys System) (previous string, guessed bool) {
+	if installed := composeImage(compose); installed != "" && installed != wanted && installed != dockerImage(version) {
 		return installed, false
 	}
 	repository := strings.TrimSuffix(dockerImage(""), ":")
@@ -94,7 +94,7 @@ func previousImage(ctx context.Context, compose []byte, version string, sys Syst
 	for _, image := range images {
 		tag, digest := image[0], image[1]
 		switch {
-		case tag == version || (digest == current && digest != "<none>"):
+		case tag == version || (digest == current && digest != "<none>") || repository+"@"+digest == wanted:
 		case tag != "<none>":
 			return repository + ":" + tag, true
 		case digest != "<none>":
