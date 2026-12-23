@@ -48,6 +48,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When the new version does not start, the updater starts the previous version again if the database was not changed. Before, Supermetry stayed stopped.
   - The updater stops the new version before it reads the state of the database. So the previous version never starts on a database that the new version has just converted.
   - When the database does not answer after a failed start, the updater tries for up to 30 minutes before it asks for a manual recovery. Before, one failed attempt was enough.
+  - The updater looks at the program that runs, not only at the installed version. When you start the previous version again during an update, it keeps running, and such an update no longer ends as complete.
+  - The [deployment guide](deploy/README.md#binary-install-when-an-update-stops-after-changing-the-database) has the steps for a manual recovery.
+  - The update helper gets these changes when you run the installer again.
 
 ### Fixed
 
