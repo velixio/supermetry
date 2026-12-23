@@ -371,7 +371,7 @@ func goalBreakdownFilterConditions(builder *sqlBuilder, req Normalized, tier tie
 		case "device":
 			return "s.device", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from goal sessions", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	conditions, err := filterConditions(builder, ordinary, resolver)

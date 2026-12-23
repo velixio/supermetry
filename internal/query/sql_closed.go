@@ -225,7 +225,7 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 		case "time":
 			return "s.day", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from sessions_closed", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
@@ -424,7 +424,7 @@ func customResolver(alias string, builder *sqlBuilder) dimensionResolver {
 			}
 			return prefix + column, nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is unavailable from custom events", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 }

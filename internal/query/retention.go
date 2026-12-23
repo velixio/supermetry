@@ -44,7 +44,7 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 		return api.RetentionResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
 	}
 	if !req.Interval.Valid() {
-		return api.RetentionResponse{}, fmt.Errorf("interval must be day, week, or month")
+		return api.RetentionResponse{}, inputError("interval must be day, week, or month")
 	}
 	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, e.reportNow()); err != nil {
 		return api.RetentionResponse{}, err
@@ -64,7 +64,7 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 		response.RetentionMode = api.InstallReturn
 	} else if req.Identity != nil && *req.Identity == api.ProfileRetentionIdentity {
 		if !site.ProfilesEnabled {
-			return api.RetentionResponse{}, errors.New("profiles are disabled for this site")
+			return api.RetentionResponse{}, inputError("profiles are disabled for this site")
 		}
 		response.IdentityWindow = api.ProfileIdentityWindow
 		response.RetentionMode = api.ClassicProfileReturn

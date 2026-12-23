@@ -134,10 +134,10 @@ func (e *Engine) resolveFunnelStep(ctx context.Context, step api.FunnelStep) (fu
 		return funnelMatcher{}, fmt.Errorf("unsupported type %q", step.Type)
 	}
 	if (step.PropKey == nil) != (step.PropValue == nil) {
-		return funnelMatcher{}, errors.New("prop_key and prop_value must be provided together")
+		return funnelMatcher{}, inputError("prop_key and prop_value must be provided together")
 	}
 	if step.PropKey != nil && step.Type != api.Event {
-		return funnelMatcher{}, errors.New("property conditions require an event step")
+		return funnelMatcher{}, inputError("property conditions require an event step")
 	}
 	builder := &sqlBuilder{}
 	condition, err := dictionaryMatchPredicate(builder, string(step.Match), step.Value)

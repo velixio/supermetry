@@ -143,7 +143,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		case "hour_of_day":
 			return "extract(hour from s.start at time zone " + builder.arg(req.SQLZone()) + ")::int", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from hot sessions", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)

@@ -37,7 +37,10 @@ func streamQueryCSV(w http.ResponseWriter, r *http.Request, service queryService
 		response, err := service.Query(r.Context(), request)
 		if err != nil {
 			if written == 0 {
-				writeQueryError(w, err)
+				writeQueryError(w, r, err)
+			} else {
+				// The status is already sent, so only the log can tell that the file is incomplete.
+				logFailure(w, r, "CSV export stopped early", err)
 			}
 			return
 		}

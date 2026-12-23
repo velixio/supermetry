@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -246,10 +247,20 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 	}
 	payload, err := json.Marshal(result)
 	if err != nil {
+		_ = mcpInternalError("encode result", err)
 		writeMCPError(w, request.ID, -32603, "Internal error", nil)
 		return
 	}
 	writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}})
+}
+
+// mcpInternalError logs the cause of a failed tool call. The client only gets
+// the short text.
+func mcpInternalError(message string, cause error) error {
+	if !errors.Is(cause, context.Canceled) {
+		slog.Error("MCP tool call failed", "reason", message, "error", cause)
+	}
+	return errors.New(message)
 }
 
 func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, arguments json.RawMessage) (any, error) {
@@ -442,10 +453,10 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
-		if isClientQueryError(err.Error()) {
+		if isClientQueryError(err) {
 			return nil, invalidMCPParams{detail: err.Error()}
 		}
-		return nil, errors.New("query failed")
+		return nil, mcpInternalError("query failed", err)
 	}
 	if h.deps.TrackingMode != privacy.Identified {
 		return SanitizeAnonymousResponseWithPolicy(response, request, h.deps.TrackingPaths)
@@ -497,10 +508,10 @@ func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFu
 	}
 	response, err := h.deps.Query.Funnel(ctx, FunnelRequest{SiteId: input.Site, DateRange: DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}, Steps: selected.Steps})
 	if err != nil {
-		if isClientQueryError(err.Error()) {
+		if isClientQueryError(err) {
 			return nil, invalidMCPParams{detail: err.Error()}
 		}
-		return nil, errors.New("funnel query failed")
+		return nil, mcpInternalError("funnel query failed", err)
 	}
 	return response, nil
 }

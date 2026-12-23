@@ -130,14 +130,12 @@ func mcpProductError(err error) error {
 		return err
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		return mcpAppError(err)
-	case isClientQueryErr(err):
+	case isClientQueryError(err):
 		return invalidMCPParams{detail: err.Error()}
 	default:
-		return errors.New("product query failed")
+		return mcpInternalError("product query failed", err)
 	}
 }
-
-func isClientQueryErr(err error) bool { return err != nil && isClientQueryError(err.Error()) }
 
 func mcpDateRange(f appquery.Filter) DateRange {
 	return DateRange{From: openapi_types.Date{Time: f.From}, To: openapi_types.Date{Time: f.To}}

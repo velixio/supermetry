@@ -323,7 +323,7 @@ type cohortFilterPayload struct {
 // resolved cohort filter.
 func cohortMembership(b *sqlBuilder, filter api.Filter, column string) (string, error) {
 	if len(filter.Values) != 1 || filter.Operator != api.Is {
-		return "", errors.New(`cohort filter needs operator "is" with one cohort id`)
+		return "", inputError(`cohort filter needs operator "is" with one cohort id`)
 	}
 	var payload cohortFilterPayload
 	if err := json.Unmarshal([]byte(filter.Values[0]), &payload); err != nil || payload.AsOf.IsZero() {

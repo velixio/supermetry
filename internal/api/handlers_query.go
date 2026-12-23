@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ type handlers struct {
 
 func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request QueryRequest
@@ -55,7 +56,7 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Query(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	from, to := queryRangeLabels(r, request, h.currentTime())
@@ -64,7 +65,7 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request FunnelRequest
@@ -77,7 +78,7 @@ func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Funnel(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -147,28 +148,40 @@ func (h *handlers) currentTime() time.Time {
 	return time.Now()
 }
 
-func writeQueryError(w http.ResponseWriter, err error) {
+func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
-		writeCohortError(w, err)
+		writeCohortError(w, r, err)
 		return
 	}
 	if errors.Is(err, ErrAnonymousHistory) {
 		writeProblem(w, forbidden(ErrAnonymousHistory.Error()))
 		return
 	}
-	detail := err.Error()
-	if isClientQueryError(detail) {
-		writeProblem(w, badRequest(detail))
+	if isClientQueryError(err) {
+		writeProblem(w, badRequest(err.Error()))
 		return
 	}
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(detail), "statement timeout") {
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "statement timeout") {
+		slog.Warn("query timed out", "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "error", err)
 		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", "the query exceeded its execution time limit"))
 		return
 	}
-	writeProblem(w, internalProblem())
+	writeInternal(w, r, err)
 }
 
-func isClientQueryError(detail string) bool {
+// QueryInputError is a query the caller can correct. Return it for every such
+// case: a plain error is answered with 500, unless its text happens to start
+// with one of the older prefixes in isClientQueryError.
+type QueryInputError struct{ Detail string }
+
+func (e *QueryInputError) Error() string { return e.Detail }
+
+func isClientQueryError(err error) bool {
+	var input *QueryInputError
+	if errors.As(err, &input) {
+		return true
+	}
+	detail := err.Error()
 	prefixes := []string{
 		"Traffic breakdowns ", "Web Vitals ", "a funnel requires", "at least one metric", "at most ", "date range ",
 		"date_range.", "date_range or period", "filter ", "funnel date range",

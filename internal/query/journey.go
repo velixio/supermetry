@@ -101,7 +101,7 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 
 func validateJourneyRequest(req api.JourneyRequest, site sites.Site, now time.Time) error {
 	if req.Steps < 2 || req.Steps > 5 {
-		return errors.New("steps must be between 2 and 5")
+		return inputError("steps must be between 2 and 5")
 	}
 	if req.Limit < 1 || req.Limit > 10 {
 		return errors.New("limit must be between 1 and 10")
