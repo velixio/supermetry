@@ -33,15 +33,14 @@ const (
 
 	// The new version gets defaultHealthTimeout to become ready, from its start
 	// or from the last moment it was still starting. It does not answer while it
-	// migrates the database, which may take long. maxHealthTimeout ends the wait.
+	// migrates the database, which may take long. updatehelper.MaxHealthTimeout ends the wait.
 	defaultHealthTimeout = 30 * time.Second
-	maxHealthTimeout     = 30 * time.Minute
 
 	maxStopTime = 2 * time.Minute
-)
 
-// ErrNoAnswer means that nothing answers at the readiness address.
-var ErrNoAnswer = errors.New("no answer")
+	// rollbackLooks is how often a rollback asks Docker for the container.
+	rollbackLooks = 10
+)
 
 // ErrSeveralContainers means that the updater cannot tell which container of the
 // service is the installed one.
@@ -547,6 +546,13 @@ func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, healthErr 
 		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
 	}
 	container, err := b.ownContainer(ctx, oldImage)
+	// Giving up here would leave a version running that does not work.
+	for tries := 1; err != nil && !errors.Is(err, updatehelper.ErrRecoveryRequired) && tries < rollbackLooks; tries++ {
+		if err := b.sleep(ctx, b.pollInterval); err != nil {
+			return errors.Join(err, healthErr)
+		}
+		container, err = b.ownContainer(ctx, oldImage)
+	}
 	if err != nil {
 		return errors.Join(err, healthErr)
 	}
@@ -566,7 +572,7 @@ func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, healthErr 
 }
 
 func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedSchema *int64) error {
-	latest := b.now().Add(max(b.healthTimeout, maxHealthTimeout))
+	latest := b.now().Add(max(b.healthTimeout, updatehelper.MaxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
 	// With the host, a version may start before the database and end a few times.
@@ -589,7 +595,7 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 		} else {
 			lastErr = fmt.Errorf("running version %q does not match expected %q", version, expected)
 		}
-		if errors.Is(err, ErrNoAnswer) {
+		if errors.Is(err, updatehelper.ErrNoAnswer) {
 			container, err := b.probe.Container(ctx)
 			switch {
 			case errors.Is(err, ErrSeveralContainers):
