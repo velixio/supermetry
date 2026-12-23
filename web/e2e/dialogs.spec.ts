@@ -462,7 +462,9 @@ async function closeAll(page: Page): Promise<string> {
       wait()
     }))
     await page.keyboard.press('Escape')
-    await expect.poll(() => page.locator(overlay).count(), { timeout: 2_000 }).toBeLessThan(open).catch(() => undefined)
+    const closed = await expect.poll(() => page.locator(overlay).count(), { timeout: 1_000 }).toBeLessThan(open).then(() => true, () => false)
+    // A key that is shown only once: Escape does not close it.
+    if (!closed) await page.locator(overlay).last().getByRole('button', { name: 'Close' }).last().click()
   }
   await expect(page.locator(overlay)).toHaveCount(0)
   const focused = () => page.evaluate(() => {
@@ -488,10 +490,11 @@ for (const width of [320, 1280]) test(`the focus returns to the control that ope
       try {
         await page.goto(item.path)
         await page.locator('main').getByRole('heading').first().waitFor()
-        await item.open(page)
+        if (item.name === 'session') await page.getByRole('button', { name: /^View session/ }).filter({ visible: true }).first().click()
+        else if (item.name === 'repository settings') await button(page.locator('main'), 'Settings').click()
+        else await item.open(page)
         await page.locator(overlay).last().waitFor()
         const focused = await closeAll(page)
-        console.log(width, item.name, '->', focused)
         if (!focused) problems.push(`${item.name}: nothing has the focus`)
         else if (focused.startsWith('h1') && !fromKeyboard.includes(item.name)) problems.push(`${item.name}: the focus went to the title`)
       } catch (error) {

@@ -5,24 +5,28 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
  * dialog, so a dialog needs no code of its own unless the focus must go somewhere new.
  */
 
+/** Also a country on the map. */
+type Focusable = HTMLElement | SVGElement
+const isFocusable = (value: unknown): value is Focusable => value instanceof HTMLElement || value instanceof SVGElement
+
 const control = 'a[href],button,input,select,textarea,summary,[tabindex],[role^=menuitem]'
 const layer = '[role=dialog],[role=alertdialog],[role=menu],[role=listbox]'
 
 /** For each open layer, the places to return to from it, best first. */
-const origins = new WeakMap<Element, HTMLElement[]>()
+const origins = new WeakMap<Element, Focusable[]>()
 /**
  * The control used last. The browser's active element is not enough: Safari does not focus a clicked button, and a
  * button that is disabled while its request runs loses the focus before the dialog opens.
  */
-let lastUsed: HTMLElement | null = null
+let lastUsed: Focusable | null = null
 
 /** The element, then the layer it is in, then the places to return to from that layer. */
-function returnPoints(element: HTMLElement): HTMLElement[] {
+function returnPoints(element: Focusable): Focusable[] {
   const around = element.closest<HTMLElement>(layer)
   return around ? [element, around, ...(origins.get(around) ?? [])] : [element]
 }
 
-function used(element: HTMLElement | null) {
+function used(element: Focusable | null) {
   lastUsed = element
   const around = element?.closest(layer)
   if (!around?.id || origins.has(around)) return
@@ -35,24 +39,24 @@ if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (event) => {
     const element = event.target
     // A box that takes the focus because the control inside it lost it says nothing new.
-    if (element instanceof HTMLElement && !(lastUsed && element.contains(lastUsed))) used(element)
+    if (isFocusable(element) && !(lastUsed && element.contains(lastUsed))) used(element)
   }, true)
   document.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return
-    const element = event.target.closest<HTMLElement>(control)
+    const element = event.target.closest<Focusable>(control)
     // Enter in a field also clicks the form's button; the reader is still in the field.
     if (element instanceof HTMLButtonElement && element.form && document.activeElement instanceof HTMLInputElement && document.activeElement.form === element.form) return
     used(element)
   }, true)
 }
 
-function currentPoints(): HTMLElement[] {
+function currentPoints(): Focusable[] {
   const active = document.activeElement
-  const element = lastUsed ?? (active instanceof HTMLElement && active !== document.body ? active : null)
+  const element = lastUsed ?? (isFocusable(active) && active !== document.body ? active : null)
   return element ? returnPoints(element) : []
 }
 
-function takesFocus(element: HTMLElement): boolean {
+function takesFocus(element: Focusable): boolean {
   if (element.closest(layer)?.getAttribute('data-state') === 'closed') return false
   // The page stands where the reader left it.
   element.focus({ preventScroll: true })
@@ -67,7 +71,7 @@ export function focusPageTitle(options?: FocusOptions): void {
   title.focus(options)
 }
 
-function returnFocus(points: HTMLElement[], again = false): void {
+function returnFocus(points: Focusable[], again = false): void {
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
   if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return
@@ -81,7 +85,7 @@ function returnFocus(points: HTMLElement[], again = false): void {
   focusPageTitle({ preventScroll: points.length === 0 })
 }
 
-type Memory = { content: RefObject<HTMLDivElement | null>; points: RefObject<HTMLElement[]> }
+type Memory = { content: RefObject<HTMLDivElement | null>; points: RefObject<Focusable[]> }
 
 /**
  * For the content of a dialog: the focus returns to the control used before it opened. If that is gone or disabled, it
@@ -90,7 +94,7 @@ type Memory = { content: RefObject<HTMLDivElement | null>; points: RefObject<HTM
  */
 export function useReturnFocus(onCloseAutoFocus?: (event: Event) => void) {
   const content = useRef<HTMLDivElement>(null)
-  const points = useRef<HTMLElement[]>([])
+  const points = useRef<Focusable[]>([])
   return {
     memory: { content, points } satisfies Memory,
     onCloseAutoFocus: (event: Event) => {
