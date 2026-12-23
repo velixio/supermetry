@@ -8,20 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
-	"supermetry/internal/appquery/search"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/singleflight"
 
 	"supermetry/internal/api"
+	"supermetry/internal/appquery/search"
 	"supermetry/internal/config"
 	"supermetry/internal/exportschedule"
 	"supermetry/internal/ghstars"
@@ -46,6 +46,7 @@ import (
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/replay"
+	"supermetry/internal/reqlog"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/updatehelper"
@@ -317,7 +318,7 @@ func New(deps Deps) http.Handler {
 	h.registerPrivate(mux)
 	h.registerAuth(mux)
 	h.registerPublic(mux)
-	return h.withPasswordLimits(withRouteHitRecorder(csrf(mux, deps.AdminAPIKey, deps.BaseURL)))
+	return h.withPasswordLimits(withRouteHitRecorder(csrf(keepRequest(mux), deps.AdminAPIKey, deps.BaseURL)))
 }
 
 func (h *handler) registerPrivate(mux *http.ServeMux) {
@@ -1047,10 +1048,11 @@ func writeQueryLimitProblem(w http.ResponseWriter, err error) bool {
 
 // appServiceError is serviceError for the App Monitoring routes. The dashboard
 // ends a request when its user leaves the page or changes a filter: then there
-// is nobody to answer and nothing to log. Any other error of such a request is
+// is nobody to answer and nothing to log. pgx ends such a read by closing its
+// connection, and sometimes reports only that. Any other error of such a request is
 // still logged, and so is a cancellation while the client waits.
 func appServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+	if r.Context().Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, pgconn.ErrConnClosed)) {
 		return
 	}
 	serviceError(w, err)
@@ -1078,11 +1080,41 @@ func serviceError(w http.ResponseWriter, err error) {
 		errors.Is(err, reports.ErrInvalidCadence), errors.Is(err, platformauth.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 	default:
-		// The response stays generic on purpose, so the cause must reach the server log or an
-		// operator has no way to tell why a request failed.
-		slog.Error("private API request failed", "error", err)
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+		internalError(w, err)
 	}
+}
+
+// internalError answers 500. The response stays generic on purpose, so the cause must reach the
+// server log or an operator has no way to tell why a request failed. Errors go through here or
+// serviceError; TestInternalErrorsAreLogged finds a handler that writes the status itself.
+func internalError(w http.ResponseWriter, err error) {
+	reqlog.Failure(w, requestOf(w), "private API request failed", err)
+	writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+}
+
+// requestWriter carries the request to internalError and unavailable, which many
+// helpers call with only the response writer at hand.
+type requestWriter struct {
+	http.ResponseWriter
+	request *http.Request
+}
+
+// Unwrap lets http.ResponseController reach the writer of the server.
+func (w requestWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// keepRequest wraps the mux directly: the mux notes the route in the request it
+// is given, not in copies made before.
+func keepRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(requestWriter{w, r}, r)
+	})
+}
+
+func requestOf(w http.ResponseWriter) *http.Request {
+	if carrier, ok := w.(requestWriter); ok {
+		return carrier.request
+	}
+	return &http.Request{}
 }
 
 func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Principal) (int64, bool) {
@@ -1099,6 +1131,7 @@ func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Princ
 }
 
 func unavailable(w http.ResponseWriter, resource string) {
+	reqlog.Failure(w, requestOf(w), "private API request failed", errors.New("the "+resource+" service is not configured"))
 	writeProblem(w, http.StatusInternalServerError, "Internal server error", fmt.Sprintf("%s service is unavailable", resource))
 }
 

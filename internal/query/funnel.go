@@ -29,29 +29,29 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.FunnelResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.FunnelResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	if len(req.Steps) < 2 {
-		return api.FunnelResponse{}, errors.New("a funnel requires at least two steps")
+		return api.FunnelResponse{}, inputError("a funnel requires at least two steps")
 	}
 	from, to := civilDate(req.DateRange.From.Time), civilDate(req.DateRange.To.Time)
 	if from.IsZero() || to.IsZero() || from.After(to) {
-		return api.FunnelResponse{}, errors.New("invalid funnel date range")
+		return api.FunnelResponse{}, inputError("invalid funnel date range")
 	}
 	if daysInclusive(from, to) > maxRangeDays {
-		return api.FunnelResponse{}, errors.New("funnel date range must not exceed 366 days")
+		return api.FunnelResponse{}, inputError("funnel date range must not exceed 366 days")
 	}
 	countBy := api.FunnelCountBySessions
 	if req.CountBy != nil {
 		if !req.CountBy.Valid() {
-			return api.FunnelResponse{}, fmt.Errorf("invalid funnel count_by %q", *req.CountBy)
+			return api.FunnelResponse{}, inputError(fmt.Sprintf("invalid funnel count_by %q", *req.CountBy))
 		}
 		countBy = *req.CountBy
 	}
 	window := api.FunnelWindowSession
 	if req.Window != nil {
 		if !req.Window.Valid() {
-			return api.FunnelResponse{}, fmt.Errorf("invalid funnel window %q", *req.Window)
+			return api.FunnelResponse{}, inputError(fmt.Sprintf("invalid funnel window %q", *req.Window))
 		}
 		window = *req.Window
 	}
@@ -63,7 +63,11 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 	for i, step := range req.Steps {
 		matcher, matcherErr := e.resolveFunnelStep(ctx, step)
 		if matcherErr != nil {
-			return api.FunnelResponse{}, fmt.Errorf("funnel step %d: %w", i+1, matcherErr)
+			var input *api.QueryInputError
+			if errors.As(matcherErr, &input) {
+				return api.FunnelResponse{}, inputError(fmt.Sprintf("funnel step %d: %s", i+1, input.Detail))
+			}
+			return api.FunnelResponse{}, fmt.Errorf("resolve funnel step %d: %w", i+1, matcherErr)
 		}
 		matchers[i] = matcher
 	}
@@ -127,13 +131,16 @@ func (e *Engine) resolveFunnelStep(ctx context.Context, step api.FunnelStep) (fu
 	case api.Event:
 		kind = dict.EventName
 	default:
-		return funnelMatcher{}, fmt.Errorf("unsupported type %q", step.Type)
+		return funnelMatcher{}, inputError(fmt.Sprintf("unsupported type %q", step.Type))
+	}
+	if !step.Match.Valid() {
+		return funnelMatcher{}, inputError(fmt.Sprintf("unknown match %q", step.Match))
 	}
 	if (step.PropKey == nil) != (step.PropValue == nil) {
-		return funnelMatcher{}, errors.New("prop_key and prop_value must be provided together")
+		return funnelMatcher{}, inputError("prop_key and prop_value must be provided together")
 	}
 	if step.PropKey != nil && step.Type != api.Event {
-		return funnelMatcher{}, errors.New("property conditions require an event step")
+		return funnelMatcher{}, inputError("property conditions require an event step")
 	}
 	builder := &sqlBuilder{}
 	condition, err := dictionaryMatchPredicate(builder, string(step.Match), step.Value)

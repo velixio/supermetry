@@ -25,6 +25,16 @@ func pgSleep(ctx context.Context, l *Limiter, pool *pgxpool.Pool, seconds string
 	})
 }
 
+func TestRequestKeepsItsRoute(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /a/{id}", func(http.ResponseWriter, *http.Request) {})
+	r := httptest.NewRequest(http.MethodGet, "/a/1", nil)
+	PerRequest(mux, time.Minute).ServeHTTP(httptest.NewRecorder(), r)
+	if r.Pattern != "GET /a/{id}" {
+		t.Errorf("pattern = %q", r.Pattern)
+	}
+}
+
 func TestReadsOfOneRequestShareTheWait(t *testing.T) {
 	pool := smallPool(t, 2) // 1 place
 	places := NewPlaces(2)

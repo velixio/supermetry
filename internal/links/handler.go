@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/clientip"
 	"supermetry/internal/enrich"
 	"supermetry/internal/ingest"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/sites"
 )
 
@@ -111,7 +112,7 @@ func plain(w http.ResponseWriter, status int, text string) {
 	_, _ = w.Write([]byte(text + "\n"))
 }
 
-func (h *Handler) resolve(ctx context.Context, slug, key string) (*cacheEntry, int) {
+func (h *Handler) resolve(w http.ResponseWriter, r *http.Request, slug, key string) (*cacheEntry, int) {
 	now := h.now()
 	h.mu.Lock()
 	entry := h.cache[slug]
@@ -122,7 +123,7 @@ func (h *Handler) resolve(ctx context.Context, slug, key string) (*cacheEntry, i
 	if h.MissLimiter != nil && !h.MissLimiter.Allow(key) {
 		return nil, http.StatusTooManyRequests
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	lookupCtx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
 	link, err := h.Lookup(lookupCtx, slug)
 	fresh := &cacheEntry{}
@@ -130,6 +131,7 @@ func (h *Handler) resolve(ctx context.Context, slug, key string) (*cacheEntry, i
 	case errors.Is(err, ErrNotFound):
 		fresh.until = now.Add(negativeTTL)
 	case err != nil:
+		reqlog.Failure(w, r, "look up short link", err)
 		return nil, http.StatusServiceUnavailable
 	default:
 		fresh.link, fresh.found = link, true
@@ -160,7 +162,7 @@ func (h *Handler) ServeRedirect(w http.ResponseWriter, r *http.Request) {
 		plain(w, http.StatusTooManyRequests, "Too many requests")
 		return
 	}
-	entry, status := h.resolve(r.Context(), slug, "m:"+key)
+	entry, status := h.resolve(w, r, slug, "m:"+key)
 	switch status {
 	case http.StatusTooManyRequests:
 		w.Header().Set("Retry-After", "5")

@@ -183,7 +183,7 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 		on conflict (org_id, version) do update set version = app_releases.version
 		returning (xmax = 0)`, c.orgID, body.Version, siteIDs, url, ref, relStatus, body.DateReleased, body.DateStarted).Scan(&inserted)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !inserted {
@@ -191,7 +191,7 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	}
 	rel, err := h.loadRelease(r.Context(), c.orgID, body.Version)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !inserted && !c.canUseSites(rel.siteIDs) {
@@ -201,22 +201,22 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	if !inserted && !h.canUseRelease(c, rel) {
 		// Another project of the key already has this version: add this one.
 		if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set site_ids = array_append(site_ids, $2) where id=$1 and site_ids <> '{}' and not $2 = any(site_ids)`, rel.id, c.site); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 		if rel, err = h.loadRelease(r.Context(), c.orgID, body.Version); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}
 	if !inserted && body.Status != nil && *body.Status != rel.status {
 		// sentry-cli archive and restore re-POST the release with a status.
 		if _, err := h.deps.Pool.Exec(r.Context(), `update app_releases set status=$3 where org_id=$1 and version=$2`, c.orgID, body.Version, *body.Status); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 		if rel, err = h.loadRelease(r.Context(), c.orgID, body.Version); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}
@@ -230,7 +230,7 @@ func (h *Handler) getRelease(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !h.canUseRelease(c, rel) {
@@ -272,7 +272,7 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !h.canUseRelease(c, rel) {
@@ -300,12 +300,12 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if body.Commits != nil || body.Refs != nil {
 		if err := replaceReleaseCommits(r.Context(), h.deps.Pool, c.orgID, rel.id, commits, body.Commits != nil, refs, body.Refs != nil); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}
@@ -376,7 +376,7 @@ func (h *Handler) createDeploy(w http.ResponseWriter, r *http.Request, c *call) 
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !c.canUseDeploys(rel) {
@@ -396,7 +396,7 @@ func (h *Handler) createDeploy(w http.ResponseWriter, r *http.Request, c *call) 
 	err = h.deps.Pool.QueryRow(r.Context(), `insert into app_deploys(release_id, org_id, site_ids, environment, name, url, date_started, date_finished) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, date_created`,
 		rel.id, c.orgID, siteIDs, body.Environment, body.Name, body.URL, body.DateStarted, body.DateFinished).Scan(&id, &created)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, deployJSON(id, body.Environment, body.Name, body.URL, body.DateStarted, body.DateFinished, &created))
@@ -409,7 +409,7 @@ func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	if !c.canUseDeploys(rel) {
@@ -425,7 +425,7 @@ from app_deploys d join app_releases r on r.id=d.release_id
 where d.release_id=$1 and ($2::int[] is null or case when cardinality(d.site_ids)>0 then d.site_ids else r.site_ids end && $2::int[])
 order by d.id desc limit 100`, rel.id, restrict)
 	if err != nil {
-		serverError(w)
+		serverError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -436,10 +436,14 @@ order by d.id desc limit 100`, rel.id, restrict)
 		var started, finished *time.Time
 		var created time.Time
 		if err := rows.Scan(&id, &env, &name, &url, &started, &finished, &created); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 		out = append(out, deployJSON(id, env, name, url, started, finished, &created))
+	}
+	if rows.Err() != nil {
+		serverError(w, r, rows.Err())
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

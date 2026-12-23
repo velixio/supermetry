@@ -8,10 +8,12 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
 	"path"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -756,9 +758,15 @@ func requestID(next http.Handler) http.Handler {
 func recoverProblems(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if recover() != nil {
-				writeProblem(w, internalProblem())
+			cause := recover()
+			if cause == nil {
+				return
 			}
+			if cause == http.ErrAbortHandler {
+				panic(cause) // a deliberate abort; the server handles it without a log line
+			}
+			slog.Error("request handler panicked", "method", r.Method, "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "panic", cause, "stack", string(debug.Stack()))
+			writeProblem(w, internalProblem())
 		}()
 		next.ServeHTTP(w, r)
 	})
@@ -1023,15 +1031,15 @@ func siteAllowed(r *http.Request, principal Principal, siteID int32) bool {
 	return found && principal.allowsSite(site)
 }
 
-func serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
+func serveOpenAPI(w http.ResponseWriter, r *http.Request) {
 	source, err := contractFS.ReadFile("openapi.yaml")
 	if err != nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, err)
 		return
 	}
 	var document any
 	if err := yaml.Unmarshal(source, &document); err != nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, err)
 		return
 	}
 	// The source contract also generates the dashboard client. Keep private

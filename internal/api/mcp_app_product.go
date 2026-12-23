@@ -19,7 +19,7 @@ import (
 // appProductReader is the part of appquery.Querier the MCP product tools use.
 type appProductReader interface {
 	ActiveUsers(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, error)
-	Engagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.Engagement, error)
+	ActiveUsersAndEngagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, appquery.Engagement, error)
 }
 
 var _ appProductReader = (*appquery.Querier)(nil)
@@ -133,14 +133,13 @@ func mcpProductError(err error) error {
 		return err
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		return mcpAppError(err)
-	case isClientQueryErr(err):
-		return invalidMCPParams{detail: err.Error()}
 	default:
-		return errors.New("product query failed")
+		if detail, ok := queryInputDetail(err); ok {
+			return invalidMCPParams{detail: detail}
+		}
+		return mcpInternalError("product query failed", err)
 	}
 }
-
-func isClientQueryErr(err error) bool { return err != nil && isClientQueryError(err.Error()) }
 
 func mcpDateRange(f appquery.Filter) DateRange {
 	return DateRange{From: openapi_types.Date{Time: f.From}, To: openapi_types.Date{Time: f.To}}
@@ -319,11 +318,7 @@ func (h *mcpHandler) productBreakdown(ctx context.Context, in mcpProductInput, f
 }
 
 func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpProductInput) (any, error) {
-	active, err := h.deps.AppProduct.ActiveUsers(ctx, scope, f)
-	if err != nil {
-		return nil, err
-	}
-	engagement, err := h.deps.AppProduct.Engagement(ctx, scope, f)
+	active, engagement, err := h.deps.AppProduct.ActiveUsersAndEngagement(ctx, scope, f)
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -175,6 +176,9 @@ func (h *cssHandler) ServeHTTP(response http.ResponseWriter, request *http.Reque
 	}
 	stored, err := h.store.PutIfAbsent(request.Context(), key, bytes.NewReader(compressed))
 	if err != nil {
+		if request.Context().Err() == nil { // else the client went away
+			slog.Error("store replay CSS", "site_id", siteID, "error", err)
+		}
 		http.Error(response, "store CSS", http.StatusServiceUnavailable)
 		return
 	}

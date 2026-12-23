@@ -30,7 +30,7 @@ func TestBusyReportsAnswer503(t *testing.T) {
 	_, _, busy := limit.Begin(context.Background(), pool)
 	timeout := fmt.Errorf("query sessions: %w", context.DeadlineExceeded)
 	for name, c := range map[string]struct {
-		write  func(http.ResponseWriter, error)
+		write  func(http.ResponseWriter, *http.Request, error)
 		err    error
 		status int
 		detail string
@@ -40,11 +40,11 @@ func TestBusyReportsAnswer503(t *testing.T) {
 		"cohort":           {writeCohortError, busy, 503, "too many other queries are running"},
 		"revenue":          {writeRevenueError, busy, 503, "too many other queries are running"},
 		"time limit":       {writeQueryError, timeout, 503, "the query exceeded its execution time limit"},
-		"client's mistake": {writeQueryError, errors.New("limit must be positive"), 400, "limit must be positive"},
+		"client's mistake": {writeQueryError, &QueryInputError{Detail: "limit must be positive"}, 400, "limit must be positive"},
 		"other":            {writeRevenueError, errors.New("broken"), 500, ""},
 	} {
 		w := httptest.NewRecorder()
-		c.write(w, c.err)
+		c.write(w, httptest.NewRequest(http.MethodGet, "/", nil), c.err)
 		var p Problem
 		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
 			t.Fatal(err)

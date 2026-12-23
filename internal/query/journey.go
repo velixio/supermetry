@@ -47,7 +47,7 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.JourneyResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.JourneyResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	if err := validateJourneyRequest(req, site, e.reportNow()); err != nil {
 		return api.JourneyResponse{}, err
@@ -97,13 +97,13 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 
 func validateJourneyRequest(req api.JourneyRequest, site sites.Site, now time.Time) error {
 	if req.Steps < 2 || req.Steps > 5 {
-		return errors.New("steps must be between 2 and 5")
+		return inputError("steps must be between 2 and 5")
 	}
 	if req.Limit < 1 || req.Limit > 10 {
-		return errors.New("limit must be between 1 and 10")
+		return inputError("limit must be between 1 and 10")
 	}
 	if req.StartPath != nil && req.EndPath != nil {
-		return errors.New("provide start_path or end_path, not both")
+		return inputError("provide start_path or end_path, not both")
 	}
 	return validateReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site)
 }
@@ -508,7 +508,7 @@ func reportSessionResolver(alias string) dimensionResolver {
 		case "time":
 			return prefix + "local_day", nil, nil
 		default:
-			return "", nil, fmt.Errorf("filter dimension %q is not available for this report", dimension)
+			return "", nil, inputError(fmt.Sprintf("filter dimension %q is not available for this report", dimension))
 		}
 	}
 }
@@ -565,7 +565,7 @@ func validateRawReportRange(siteID int32, dateRange api.DateRange, filters []api
 		today := civilDate(now.In(location))
 		earliest := today.AddDate(0, 0, -int(site.Retention)+1)
 		if from.Before(earliest) {
-			return errors.New("date range must be within the raw retention window")
+			return inputError("date range must be within the raw retention window")
 		}
 	}
 	return nil
@@ -574,20 +574,20 @@ func validateRawReportRange(siteID int32, dateRange api.DateRange, filters []api
 func validateReportRange(siteID int32, dateRange api.DateRange, filters []api.Filter, site sites.Site) error {
 	from, to := civilDate(dateRange.From.Time), civilDate(dateRange.To.Time)
 	if siteID != site.ID {
-		return errors.New("site_id does not match the requested site")
+		return inputError("site_id does not match the requested site")
 	}
 	if from.IsZero() || to.IsZero() || from.After(to) {
-		return errors.New("invalid date range")
+		return inputError("invalid date range")
 	}
 	if daysInclusive(from, to) > maxRangeDays {
-		return errors.New("date range must not exceed 366 days")
+		return inputError("date range must not exceed 366 days")
 	}
 	if len(filters) > maxFilters {
-		return errors.New("at most 10 filters are allowed")
+		return inputError("at most 10 filters are allowed")
 	}
 	for _, filter := range filters {
 		if !knownDimension(filter.Dimension) || !filter.Operator.Valid() || len(filter.Values) == 0 {
-			return fmt.Errorf("invalid filter %q", filter.Dimension)
+			return inputError(fmt.Sprintf("invalid filter %q", filter.Dimension))
 		}
 	}
 	return nil

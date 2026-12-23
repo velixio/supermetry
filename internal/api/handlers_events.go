@@ -64,7 +64,7 @@ func (h exploreHandlers) events(w http.ResponseWriter, r *http.Request) {
 		Filters: filters, Cursor: cursor, Limit: limit,
 	})
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	if !requestHasScope(r, "replay:read") {
@@ -89,7 +89,7 @@ func (h exploreHandlers) properties(w http.ResponseWriter, r *http.Request) {
 		SiteID: siteID, From: from, To: to, Event: event,
 	})
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -113,7 +113,7 @@ func (h exploreHandlers) propertyValues(w http.ResponseWriter, r *http.Request) 
 		SiteID: siteID, Key: key, From: from, To: to, Event: event,
 	})
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -142,7 +142,7 @@ func (h exploreHandlers) suggestions(w http.ResponseWriter, r *http.Request) {
 		SiteID: siteID, Dimension: dimension, Query: query, From: from, To: to,
 	})
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)

@@ -46,6 +46,7 @@ func TestMCPAppToolsNeedAPlace(t *testing.T) {
 		"get_trace_logs":           `{"site":4,"trace_id":"5b8efff798038103d269b633813fc60c"}`,
 		"get_transaction":          `{"site":4,"period":"7d","name":"x"}`,
 		"get_active_users":         `{"site":4,"period":"7d"}`,
+		"get_product_overview":     `{"site":4,"period":"7d"}`,
 	} {
 		body := callMCPApp(handler, tool, arguments).Body.String()
 		if !strings.Contains(body, "too many other queries are running") || !strings.Contains(body, `"isError":true`) {

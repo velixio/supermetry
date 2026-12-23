@@ -317,7 +317,7 @@ func (h *handler) confirmTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.deps.Auth.ConfirmTOTP(r.Context(), principal.UserID, request.Code); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "verification code is invalid")
+		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "verification code is invalid")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

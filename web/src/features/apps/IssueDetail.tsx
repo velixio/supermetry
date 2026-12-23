@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import { Link } from '@tanstack/react-router'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
@@ -52,6 +54,11 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
   org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
+  // While other filters load, or when the server refuses them, the issue stays on the page as it was last loaded:
+  // taking it away would also throw away a comment that is being written.
+  const [loadedSearch, setLoadedSearch] = useState(search)
+  if (issue.data && loadedSearch !== search) setLoadedSearch(search)
+  const lastLoaded = useAppIssue(siteId, issueId, loadedSearch, timezone, { enabled: false })
   const setStatus = useSetIssueStatus(siteId, issueId)
   const archive = useUpdateIssue(siteId, issueId)
   // At the same place in every state, so that the filters keep the focus while the page loads.
@@ -61,9 +68,18 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       <AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />
     </div>
   )
-  if (issue.isPending) return <PageContainer><PageHeader title={t.detail.title} />{nav}<p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
-  if (issue.isError) return <PageContainer><PageHeader title={t.detail.title} />{nav}<ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} /></PageContainer>
-  const data = issue.data
+  const data = issue.data ?? lastLoaded.data
+  if (!data) {
+    return (
+      <PageContainer>
+        <PageHeader title={t.detail.title} />
+        {nav}
+        {issue.isError
+          ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
+          : <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p>}
+      </PageContainer>
+    )
+  }
   const closed = data.status === 'resolved' || data.status === 'ignored'
   const archived = data.status === 'archived'
   const act = (status: 'open' | 'resolved' | 'ignored', resolved_in_release?: string) => setStatus.mutate(resolved_in_release ? { status, resolved_in_release } : { status })
@@ -107,27 +123,33 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}
       <IssueWorkflow siteId={siteId} issue={data} canEdit={canEdit} />
-      <Card>
-        <CardHeader><CardTitle>{t.detail.eventsPerDay} <InfoTip label={t.detail.aboutEventsPerDay}>{t.detail.eventsPerDayTip}</InfoTip></CardTitle></CardHeader>
-        <CardContent>
-          {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.detail.noEvents}</p> : (
-            <div className="h-56" role="img" aria-label={t.detail.chartLabel}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart accessibilityLayer data={data.series}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
-                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
-                  <Tooltip />
-                  <Area dataKey="events" name={t.detail.eventsSeries} fill="var(--chart-1)" stroke="var(--chart-1)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {breakdowns.map(([title, rows]) => <BarList key={title} title={title} rows={rows} />)}
-      </div>
+      {issue.isError
+        ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
+        : !issue.data ? <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p> : (
+          <>
+          <Card>
+            <CardHeader><CardTitle>{t.detail.eventsPerDay} <InfoTip label={t.detail.aboutEventsPerDay}>{t.detail.eventsPerDayTip}</InfoTip></CardTitle></CardHeader>
+            <CardContent>
+              {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.detail.noEvents}</p> : (
+                <div className="h-56" role="img" aria-label={t.detail.chartLabel}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart accessibilityLayer data={data.series}>
+                      <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                      <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
+                      <Tooltip />
+                      <Area dataKey="events" name={t.detail.eventsSeries} fill="var(--chart-1)" stroke="var(--chart-1)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {breakdowns.map(([title, rows]) => <BarList key={title} title={title} rows={rows} />)}
+          </div>
+          </>
+        )}
       {data.introduced_in ? (
         <p className="text-sm" data-testid="introduced-in">
           {t.detail.introduced.beforeRelease}<span className="font-medium">{data.introduced_in.release}</span>{t.detail.introduced.afterRelease}

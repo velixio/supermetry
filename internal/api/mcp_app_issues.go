@@ -116,7 +116,7 @@ func mcpIssueError(err error) error {
 	if errors.Is(err, appissues.ErrNotFound) {
 		return invalidMCPParams{detail: "issue not found"}
 	}
-	return errors.New("app issue query failed")
+	return mcpInternalError("app issue query failed", err)
 }
 
 func mcpIssueTools() []MCPTool {

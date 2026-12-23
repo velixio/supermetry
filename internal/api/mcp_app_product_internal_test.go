@@ -17,8 +17,9 @@ func (productReaderStub) ActiveUsers(context.Context, appquery.Scope, appquery.F
 	return appquery.ActiveUsers{Series: []appquery.ActivePoint{{DAU: 2, WAU: 3, MAU: 4}}, Distinct: 4}, nil
 }
 
-func (productReaderStub) Engagement(context.Context, appquery.Scope, appquery.Filter) (appquery.Engagement, error) {
-	return appquery.Engagement{Sessions: 5}, nil
+func (s productReaderStub) ActiveUsersAndEngagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, appquery.Engagement, error) {
+	active, err := s.ActiveUsers(ctx, scope, f)
+	return active, appquery.Engagement{Sessions: 5}, err
 }
 
 func mcpProductHandler(mode privacy.Mode) (*mcpQueryStub, func(tool, arguments string) *httptest.ResponseRecorder) {

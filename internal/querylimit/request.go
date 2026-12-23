@@ -72,7 +72,9 @@ func PerRequest(next http.Handler, writeTimeout time.Duration) http.Handler {
 		if writeTimeout > 0 {
 			req.end = time.Now().Add(max(writeTimeout-answerTime, writeTimeout/2))
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, req)))
+		inner := r.WithContext(context.WithValue(r.Context(), scopeKey{}, req))
+		defer func() { r.Pattern = inner.Pattern }() // as without the copy
+		next.ServeHTTP(w, inner)
 	})
 }
 

@@ -2,6 +2,7 @@ package platformhttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -60,7 +61,7 @@ func (h *handler) createDemo(w http.ResponseWriter, r *http.Request) {
 	}
 	site, found := h.deps.Sites.Site(created.ID)
 	if !found {
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the demo site could not be loaded")
+		internalError(w, fmt.Errorf("demo site %d is not in the site registry", created.ID))
 		return
 	}
 	writeJSON(w, http.StatusAccepted, h.responseSite(r, site))

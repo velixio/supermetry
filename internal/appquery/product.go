@@ -207,6 +207,35 @@ func (q *Querier) AdoptionTotals(ctx context.Context, scope Scope, f Filter, by 
 	return q.productAdoption(ctx, scope, f, by, true)
 }
 
+// AdoptionReport returns Adoption and AdoptionTotals as one read, so that they
+// wait for one place and share one time limit.
+func (q *Querier) AdoptionReport(ctx context.Context, scope Scope, f Filter, by string) (series, totals []AdoptionRow, err error) {
+	if err := q.checkAdoption(scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer done()
+	if series, err = q.Adoption(ctx, scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	if totals, err = q.AdoptionTotals(ctx, scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	return series, totals, nil
+}
+
+// checkAdoption refuses a wrong request before it waits for a place.
+func (q *Querier) checkAdoption(scope Scope, f Filter, by string) error {
+	if _, ok := adoptionColumns[by]; !ok {
+		return invalid("by must be one of release, platform, country, os, device")
+	}
+	_, err := q.window(scope, f)
+	return err
+}
+
 func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by string, total bool) ([]AdoptionRow, error) {
 	expr, ok := adoptionColumns[by]
 	if !ok {
@@ -256,6 +285,24 @@ order by 1 nulls first, 3 desc, 2`, args...)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ActiveUsersAndEngagement returns both as one read, so that they wait for one
+// place and share one time limit.
+func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f Filter) (active ActiveUsers, engagement Engagement, err error) {
+	if _, err := q.window(scope, f); err != nil {
+		return active, engagement, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return active, engagement, err
+	}
+	defer done()
+	if active, err = q.ActiveUsers(ctx, scope, f); err != nil {
+		return active, engagement, err
+	}
+	engagement, err = q.Engagement(ctx, scope, f)
+	return active, engagement, err
 }
 
 // Engagement summarises the product sessions that started in the range.

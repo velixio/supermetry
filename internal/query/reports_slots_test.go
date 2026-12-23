@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oapi-codegen/runtime/types"
 	"golang.org/x/sync/errgroup"
@@ -193,5 +196,43 @@ func TestReportsFinishOnSmallPools(t *testing.T) {
 		cancel()
 		close(stop)
 		t.Logf("pool of %d: at most %d connections in use", conns, <-most)
+	}
+}
+
+// Three people open a page of 15 reports at the same time, on the smallest
+// default pool and with the default limits: nobody may be refused.
+func TestThreePagesAtOnceAreNotRefused(t *testing.T) {
+	pool, engine := slotEngine(t, 4)
+	engine.SetCache(NewCache(0))
+	engine.SetLimiter(querylimit.NewPlaces(4).Website(10 * time.Second).Within(time.Minute))
+	reports := slotReports(engine)
+	if len(reports) < 15 {
+		t.Fatalf("%d reports, want a page of 15", len(reports))
+	}
+	var group errgroup.Group
+	for range 3 {
+		for name, call := range reports {
+			group.Go(func() error {
+				var err error
+				querylimit.PerRequest(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					// Every read of the page takes a moment, as on a site with many events.
+					err = engine.Read(r.Context(), func(tx pgx.Tx) error {
+						_, err := tx.Exec(r.Context(), "select pg_sleep(0.1)")
+						return err
+					})
+					err = errors.Join(err, call(r.Context()))
+				}), time.Minute).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+				if err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				return nil
+			})
+		}
+	}
+	if err := group.Wait(); err != nil {
+		t.Error(err)
+	}
+	if n := pool.Stat().AcquiredConns(); n != 0 {
+		t.Errorf("%d connections still in use", n)
 	}
 }

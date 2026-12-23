@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"supermetry/internal/querylimit"
+	"supermetry/internal/reqlog"
 )
 
 const maxQueryBodyBytes = 1 << 20
@@ -32,7 +36,7 @@ type handlers struct {
 
 func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request QueryRequest
@@ -57,7 +61,7 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Query(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	from, to := queryRangeLabels(r, request, h.currentTime())
@@ -66,7 +70,7 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request FunnelRequest
@@ -79,7 +83,7 @@ func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.query.Funnel(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -149,56 +153,60 @@ func (h *handlers) currentTime() time.Time {
 	return time.Now()
 }
 
-// writeBusyProblem answers a read that found no place in time. It reports
-// false, and writes nothing, for any other error.
-func writeBusyProblem(w http.ResponseWriter, err error) bool {
-	if !querylimit.IsBusy(err) {
+// writeQueryLimit answers a read that found no place in time or reached its time
+// limit. It reports false, and writes nothing, for any other error.
+func writeQueryLimit(w http.ResponseWriter, r *http.Request, err error) bool {
+	detail, message := "the query exceeded its execution time limit", "query timed out"
+	switch {
+	case querylimit.IsBusy(err):
+		detail, message = querylimit.Detail(err), "query found no place in time"
+	case !querylimit.IsTimeout(err):
 		return false
 	}
-	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", querylimit.Detail(err)))
+	slog.Warn(message, append(reqlog.Attrs(w, r), "error", err)...)
+	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", detail))
 	return true
 }
 
-func writeQueryError(w http.ResponseWriter, err error) {
+func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
-		writeCohortError(w, err)
+		writeCohortError(w, r, err)
 		return
 	}
-	if writeBusyProblem(w, err) {
+	if writeQueryLimit(w, r, err) {
 		return
 	}
 	if errors.Is(err, ErrAnonymousHistory) {
 		writeProblem(w, forbidden(ErrAnonymousHistory.Error()))
 		return
 	}
-	detail := err.Error()
-	if isClientQueryError(detail) {
+	if detail, ok := queryInputDetail(err); ok {
 		writeProblem(w, badRequest(detail))
 		return
 	}
-	if querylimit.IsTimeout(err) || strings.Contains(strings.ToLower(detail), "statement timeout") {
-		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", "the query exceeded its execution time limit"))
-		return
-	}
-	writeProblem(w, internalProblem())
+	writeInternal(w, r, err)
 }
 
-func isClientQueryError(detail string) bool {
-	prefixes := []string{
-		"Traffic breakdowns ", "Web Vitals ", "a funnel requires", "at least one metric", "at most ", "date range ",
-		"date_range.", "date_range or period", "filter ", "funnel date range",
-		"funnel step ", "invalid cursor", "invalid funnel", "invalid timezone",
-		"limit ", "order_by ", "provide either", "site_id ", "site timezone",
-		"unknown comparison", "unknown dimension", "unknown filter", "unknown heatmap", "unknown metric",
-		"unknown order", "unknown period", "visitors over a range", "unknown site", "unsupported type",
-		"heatmap ", "invalid filter", "journey ", "retention ", "range must be within the raw retention window",
-		"property filter requires", "property key ", "property suggestion requires", "suggestion query ", "name must ",
-		"date range must ", "from ", "session timeline ",
+// WriteQueryError answers a failed query of an engine: 400 with the reason if the
+// caller can correct it, 503 for a timeout, else a logged 500.
+func WriteQueryError(w http.ResponseWriter, r *http.Request, err error) { writeQueryError(w, r, err) }
+
+// QueryInputError is a query the caller can correct. Return it for every such
+// case: any other error is answered with 500.
+type QueryInputError struct{ Detail string }
+
+func (e *QueryInputError) Error() string { return e.Detail }
+
+// queryInputDetail returns what the caller has to correct, or false if the error
+// is not the caller's. It never returns the text of an error of the database.
+func queryInputDetail(err error) (string, bool) {
+	var input *QueryInputError
+	if errors.As(err, &input) {
+		return input.Detail, true
 	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(detail, prefix) {
-			return true
-		}
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == "22021" { // character_not_in_repertoire: a NUL byte or broken UTF-8
+		return "a value contains a character that is not allowed", true
 	}
-	return false
+	return "", false
 }

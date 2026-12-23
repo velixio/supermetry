@@ -11,7 +11,7 @@ type heatmapService interface {
 
 func (h *handlers) heatmapRequest(w http.ResponseWriter, r *http.Request) {
 	if h.heatmaps == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("heatmap"))
 		return
 	}
 	var request HeatmapRequest
@@ -24,7 +24,7 @@ func (h *handlers) heatmapRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.heatmaps.Query(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
