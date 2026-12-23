@@ -20,16 +20,21 @@ import (
 	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/shares"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
 
 type recordingShareQuery struct {
 	requests []api.QueryRequest
+	err      error
 }
 
 func (q *recordingShareQuery) Query(_ context.Context, request api.QueryRequest) (api.QueryResponse, error) {
 	q.requests = append(q.requests, request)
+	if q.err != nil {
+		return api.QueryResponse{}, q.err
+	}
 	return api.QueryResponse{Columns: []string{}, Rows: []map[string]any{}, Totals: map[string]float64{"visitors": 7}, Meta: api.QueryMeta{SourcesUsed: []string{}}}, nil
 }
 
@@ -156,7 +161,8 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 	}
 	queries := &recordingShareQuery{}
 	handler := platformhttp.New(platformhttp.Deps{
-		Shares: service, Store: data, Query: queries, Now: func() time.Time { return time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC) },
+		Authenticator: keyAuthenticator{OrgID: orgID, KeyID: 1, Role: authz.RoleKey, Scopes: []string{"stats:read"}},
+		Shares:        service, Store: data, Query: queries, Now: func() time.Time { return time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC) },
 		Sites: siteRegistry{siteID: {ID: siteID, OrgID: orgID, PublicID: "configshare1", TZ: time.UTC}},
 	})
 
@@ -211,6 +217,43 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 			t.Fatalf("visitor override body=%s status=%d queries=%d response=%s", body, visible.Code, len(queries.requests), visible.Body.String())
 		}
 	}
+
+	places := querylimit.New(1, 10*time.Millisecond)
+	_, done, err := places.Begin(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	_, _, busy := places.Begin(ctx, pool)
+	for _, c := range []struct {
+		err    error
+		status int
+		text   string
+	}{
+		{busy, http.StatusServiceUnavailable, "too many other queries"},
+		{fmt.Errorf("read: %w", context.DeadlineExceeded), http.StatusServiceUnavailable, "execution time limit"},
+		{&api.QueryInputError{Detail: "limit must be positive"}, http.StatusBadRequest, "limit must be positive"},
+	} {
+		queries.err = c.err
+		for route, request := range map[string]*http.Request{
+			"share summary": httptest.NewRequest(http.MethodGet, "/api/private/share/"+slug+"/stats/summary", nil),
+			"share query":   httptest.NewRequest(http.MethodPost, "/api/private/share/"+slug+"/query", strings.NewReader(`{"section":"pages"}`)),
+			"summary":       httptest.NewRequest(http.MethodGet, "/api/public/v1/stats/summary?period=7d&site_id="+stringID(siteID), nil),
+		} {
+			got := httptest.NewRecorder()
+			handler.ServeHTTP(got, request)
+			if got.Code != c.status || !strings.Contains(got.Body.String(), c.text) ||
+				(c.status == http.StatusServiceUnavailable) != strings.Contains(got.Body.String(), "problems/query-timeout") {
+				t.Errorf("%s after %v = %d %s", route, c.err, got.Code, got.Body)
+			}
+		}
+	}
+}
+
+type keyAuthenticator authz.Principal
+
+func (a keyAuthenticator) Authenticate(*http.Request) (authz.Principal, bool) {
+	return authz.Principal(a), true
 }
 
 func stringID(value int32) string { return stringID64(int64(value)) }

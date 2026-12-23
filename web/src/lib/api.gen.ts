@@ -11640,6 +11640,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     querySharedDashboardSection: {
@@ -11670,6 +11671,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listReplays: {
@@ -12157,7 +12159,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     vitalsQuery: {
@@ -12188,6 +12190,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     query: {
@@ -12225,7 +12228,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsSummary: {
@@ -12257,7 +12260,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsTimeseries: {
@@ -12293,7 +12296,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsBreakdown: {
@@ -12330,7 +12333,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     funnelQuery: {
@@ -12364,6 +12367,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     journeyQuery: {
@@ -12396,6 +12400,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     retentionQuery: {
@@ -12428,6 +12433,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     realtime: {
@@ -12812,6 +12818,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getSession: {
@@ -12844,6 +12851,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getProfile: {
@@ -13486,7 +13494,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listProperties: {
@@ -13518,7 +13526,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listPropertyValues: {
@@ -13551,7 +13559,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listSuggestions: {
@@ -13584,7 +13592,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppSettings: {
@@ -16433,6 +16441,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["QueryLimit"];
         };
     };
     listRevenueCustomers: {
@@ -16464,6 +16473,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listCohorts: {
@@ -16558,7 +16568,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     deleteCohort: {
@@ -16942,7 +16952,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAlertSilences: {

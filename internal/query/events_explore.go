@@ -66,7 +66,7 @@ func (e *Engine) Events(ctx context.Context, req api.EventExploreRequest) (api.E
 	}
 	response := api.EventExploreList{Data: make([]api.EventExploreItem, 0, normalized.limit)}
 	keys := make([]eventCursor, 0, normalized.limit+1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		countSQL, countArgs, countErr := buildEventsExploreCountSQL(normalized)
 		if countErr != nil {
 			return countErr
@@ -134,7 +134,7 @@ from events e ` + joins + ` cross join lateral jsonb_object_keys(e.props) proper
 where ` + where + ` and e.props is not null
 group by property.key order by count(*) desc,property.key limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyKeyCount, 0)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr
@@ -174,7 +174,7 @@ from events e ` + joins + `
 where ` + where + ` and e.props ? ` + keyArg + `
 group by 1 order by count(*) desc,value limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyValueCount, 0)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr
@@ -220,7 +220,7 @@ group by value
 order by (position(` + queryArg + ` in lower(` + valueSQL + `))=1) desc,count(*) desc,value
 limit ` + builder.arg(suggestionCap)
 	result := make([]api.Suggestion, 0, suggestionCap)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
 		if queryErr != nil {
 			return queryErr

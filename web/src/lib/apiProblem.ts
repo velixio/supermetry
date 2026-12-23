@@ -17,6 +17,8 @@ export class ApiProblem extends Error {
   readonly detail?: string
   /** For a rejected search: the character offset of the problem. */
   readonly position?: number
+  /** For a range that starts before the raw data still kept: its first available date. */
+  readonly available_from?: string
 
   constructor(status: number, body: ApiProblemBody = {}, fallback?: string) {
     super(body.detail || body.title || fallback || dataErrors.common.requestFailed(status))
@@ -27,6 +29,7 @@ export class ApiProblem extends Error {
     this.title = body.title
     this.detail = body.detail
     this.position = typeof body.position === 'number' ? body.position : undefined
+    this.available_from = typeof body.available_from === 'string' ? body.available_from : undefined
   }
 }
 
@@ -46,6 +49,8 @@ export function apiProblem(response: Response, body?: unknown, fallback?: string
     const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
     if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
   }
+  const rawRange = rawRangeDetail(value)
+  if (rawRange) return new ApiProblem(response.status, { ...value, detail: rawRange }, fallback)
   const problem = new ApiProblem(response.status, value, fallback)
   if (isQueryTimeout(problem)) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.queryTimeout }, fallback)
   return problem

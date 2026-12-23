@@ -91,10 +91,6 @@ func (e *Engine) queryClosedChunks(ctx context.Context, req Normalized, part Par
 	for _, dateRange := range ranges {
 		dateRange := dateRange
 		group.Go(func() error {
-			if err := globalQuerySlots.Acquire(groupCtx, 1); err != nil {
-				return err
-			}
-			defer globalQuerySlots.Release(1)
 			chunk := part
 			chunk.From, chunk.To = dateRange[0], dateRange[1]
 			querySQL, args, err := build(req, chunk)
@@ -701,7 +697,7 @@ func splitDateRange(from, to time.Time, maximum int) [][2]time.Time {
 func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []any, dimensions []string) ([]resultRow, error) {
 	var result []resultRow
 	dimensionCount := len(dimensions)
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, querySQL, args...)
 		if err != nil {
 			return err

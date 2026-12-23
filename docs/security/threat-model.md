@@ -285,7 +285,7 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 | Abuse / residual risk | Severity | Next step |
 |---|---|---|
 | A leaked key with `stats:read` reads all data for its sites until revoked; with `data:export` or `profiles:read`, more | Medium | Encourage site-limited, expiring keys in the UI; show last-used time (stored, `internal/platform/keys/keys.go:46,297`) |
-| Expensive queries: a burst of 30 requests per API key, each with a statement timeout (`SUPERMETRY_QUERY_TIMEOUT`, 10 s by default). At once, website reports take at most 16 connections, and App Monitoring reports at most half of the pool, with at most half of that for one user or key (`internal/querylimit`). Requests with a session, such as `/api/private/query`, have no rate limit, and website reports have no share per user | Medium | Keep a part of the pool free of website reports too |
+| Expensive queries: a burst of 30 requests per API key, each with a statement timeout (`SUPERMETRY_QUERY_TIMEOUT`, 10 s by default). Website and App Monitoring reports together take at most half of the connections, and one user or key at most half of the places of App Monitoring (`internal/querylimit`). Requests with a session, such as `/api/private/query`, have no rate limit, and website reports have no share per user | Medium | Give website reports a share per user too |
 | Leaked `SUPERMETRY_ADMIN_API_KEY` is instance-wide, has no revocation path, and can now manage organizations, users and impersonation | High if set | Leave it unset in production; scope it, or drop it after setup |
 | Rate limiter is per process; `RateLimit-*` headers are approximate | Low | Document it |
 

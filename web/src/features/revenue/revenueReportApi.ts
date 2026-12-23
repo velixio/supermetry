@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
-import { rawRangeDetail } from '@/lib/apiProblem'
-import { dataErrors } from '@/messages/dataErrors'
+import { readApiProblem } from '@/lib/apiProblem'
 
 export type RevenueReportData = components['schemas']['RevenueReport']
 export type RevenueReportRow = components['schemas']['RevenueReportRow']
@@ -13,18 +12,6 @@ export type RevenueAttribution = 'event' | 'first_click' | 'last_click'
 export const breakdownKeys: readonly RevenueBreakdownKey[] = ['country', 'region', 'source', 'campaign', 'page', 'product']
 export const attributionKeys: readonly RevenueAttribution[] = ['event', 'first_click', 'last_click']
 export const lookbackDefault = 30
-
-export class RevenueRequestError extends Error {
-  status: number
-  /** Set when the range starts before the raw data kept. */
-  rawRange: boolean
-  constructor(status: number, message: string, rawRange = false) {
-    super(message)
-    this.name = 'RevenueRequestError'
-    this.status = status
-    this.rawRange = rawRange
-  }
-}
 
 export type RevenueReportParams = {
   from: string
@@ -63,18 +50,7 @@ async function revenueFetch(path: string, orgId: number, accept: string): Promis
     headers: { Accept: accept, 'X-Supermetry-Org': String(orgId) },
     credentials: 'same-origin',
   })
-  if (!response.ok) {
-    let detail = ''
-    let rawRange: string | undefined
-    try {
-      const problem = (await response.json()) as { detail?: string }
-      rawRange = rawRangeDetail(problem)
-      detail = rawRange ?? problem.detail ?? ''
-    } catch {
-      // The body is not a problem document.
-    }
-    throw new RevenueRequestError(response.status, detail || dataErrors.common.requestFailed(response.status), rawRange !== undefined)
-  }
+  if (!response.ok) throw await readApiProblem(response)
   return response
 }
 

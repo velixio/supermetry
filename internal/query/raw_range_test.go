@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
@@ -14,6 +15,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
@@ -311,14 +313,65 @@ func TestRawStartFollowsVisitsAcrossMidnight(t *testing.T) {
 	}
 }
 
+// holdPlace takes one of the engine's places until release is called.
+func holdPlace(t *testing.T, engine *Engine) (release func()) {
+	t.Helper()
+	held, free, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- engine.read(context.Background(), func(pgx.Tx) error {
+			close(held)
+			<-free
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case err := <-done:
+		t.Fatalf("hold a place: %v", err)
+	}
+	return func() {
+		close(free)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// With a single place, the check may neither keep it from its own report nor
+// lose it, whatever the answer is.
+func TestRawReportsWorkWithOnePlace(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-09-25", last: "2026-10-31", now: at("2026-10-31 12:00")})
+	engine.SetLimiter(querylimit.NewPlaces(2).Website(0).Within(time.Second)) // waits for a second
+
+	release := holdPlace(t, engine)
+	for name, report := range rawReports(engine) {
+		if err := report("2026-09-29", "2026-10-31"); !querylimit.IsBusy(err) {
+			t.Errorf("%s without a free place: %v, want the busy answer", name, err)
+		}
+	}
+	release()
+
+	for name, report := range rawReports(engine) {
+		engine.InvalidateSite(1) // each report checks for itself
+		var refused *api.RawRangeError
+		if err := report("2026-09-29", "2026-10-31"); !errors.As(err, &refused) || refused.AvailableFrom.Format(time.DateOnly) != "2026-09-30" {
+			t.Errorf("%s from the day before: %v, want 2026-09-30 as the first date", name, err)
+		}
+		engine.InvalidateSite(1)
+		if err := report("2026-09-30", "2026-10-31"); err != nil {
+			t.Errorf("%s from the first complete day: %v", name, err)
+		}
+	}
+	holdPlace(t, engine)()
+}
+
 // Simultaneous first requests share one lookup, and one that gives up does not
 // end it for the others.
 func TestRawCoverageIsLoadedOnce(t *testing.T) {
 	engine := setupRawSite(t, rawSite{first: "2026-09-25", last: "2026-10-31", now: at("2026-10-31 12:00")})
 	site, _ := engine.registry.Site(1)
-	if err := globalQuerySlots.Acquire(context.Background(), 16); err != nil {
-		t.Fatal(err)
-	}
+	engine.SetLimiter(querylimit.NewPlaces(2).Website(0))
+	release := holdPlace(t, engine)
 	impatient, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	results := make(chan error, 8)
@@ -340,7 +393,7 @@ func TestRawCoverageIsLoadedOnce(t *testing.T) {
 		t.Errorf("impatient request: %v, want its deadline", err)
 	}
 	waiting := engine.pool.Stat().AcquireCount()
-	globalQuerySlots.Release(16)
+	release()
 	for range 7 {
 		if err := <-results; err != nil {
 			t.Error(err)

@@ -13,11 +13,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-	"golang.org/x/sync/semaphore"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -48,7 +48,6 @@ var (
 		"browser_version": true, "os_version": true,
 		"screen_size": true, "language": true, "hostname": true, "time": true,
 	}
-	globalQuerySlots = semaphore.NewWeighted(16)
 )
 
 // Plan splits an inclusive range at closedThrough and chooses the cheapest
@@ -161,6 +160,7 @@ type Engine struct {
 	forcedRoute  *Route
 	now          func() time.Time
 	rawMemo      *rawCoverageMemo
+	limit        *querylimit.Limiter
 }
 
 // NewEngine constructs a query engine.
@@ -169,7 +169,11 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	if len(definitions) > 0 {
 		lookup = definitions[0]
 	}
-	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawMemo: newRawCoverageMemo()}
+	engine := &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawMemo: newRawCoverageMemo()}
+	if pool != nil {
+		engine.limit = querylimit.NewPlaces(pool.Config().MaxConns).Website(0)
+	}
+	return engine
 }
 
 // SetTrackingMode configures the restart-boundary policy before serving requests.
@@ -296,34 +300,24 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 		return e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 	}
 
-	result := e.cache.resultSF.DoChan(fmt.Sprintf("%x", cacheKey), func() (any, error) {
+	completed, err := e.cache.results.Do(ctx, e.limit, fmt.Sprintf("%x", cacheKey), queryTimeout, func(ctx context.Context) (any, error) {
 		if response, ok := e.cache.Get(cacheKey); ok {
 			return cachedQueryResult{response: response, cached: true}, nil
 		}
-		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
-		defer cancel()
-		response, queryErr := e.executeNormalized(sharedCtx, req, site, normalized, now, metadata, parts)
+		response, queryErr := e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {
 			return cachedQueryResult{}, queryErr
 		}
 		e.cache.Put(cacheKey, response)
 		return cachedQueryResult{response: response}, nil
 	})
-	select {
-	case <-ctx.Done():
-		return api.QueryResponse{}, ctx.Err()
-	case completed := <-result:
-		if err := ctx.Err(); err != nil {
-			return api.QueryResponse{}, err
-		}
-		if completed.Err != nil {
-			return api.QueryResponse{}, completed.Err
-		}
-		cached := completed.Val.(cachedQueryResult)
-		response := cloneResponse(cached.response)
-		response.Meta.Cached = cached.cached
-		return response, nil
+	if err != nil {
+		return api.QueryResponse{}, err
 	}
+	cached := completed.(cachedQueryResult)
+	response := cloneResponse(cached.response)
+	response.Meta.Cached = cached.cached
+	return response, nil
 }
 
 type cachedQueryResult struct {

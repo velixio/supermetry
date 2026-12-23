@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/sync/singleflight"
 
 	"supermetry/internal/api"
 	"supermetry/internal/db"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -53,7 +53,7 @@ func (e *Engine) requireRawRange(ctx context.Context, site sites.Site, from time
 // keep the class they were written with, so after the site's retention changes
 // the days before the change stay under the old class. Only classes in use are
 // listed: naming all five would make a year-long report open five times as many
-// partitions. It may take a query slot, so call it before acquiring one.
+// partitions. It may read the database, so do not call it inside another read.
 func (e *Engine) rawClasses(ctx context.Context, site sites.Site) ([]int16, error) {
 	coverage, err := e.rawCoverage(ctx, site)
 	if err != nil {
@@ -94,7 +94,7 @@ type rawCoverageMemo struct {
 	sites      map[int32]rawCoverageEntry
 	generation map[int32]uint64
 	partitions *rawPartitions
-	flight     singleflight.Group
+	flights    querylimit.Flights
 }
 
 func newRawCoverageMemo() *rawCoverageMemo {
@@ -109,7 +109,6 @@ func (m *rawCoverageMemo) invalidate(siteID int32) {
 	m.generation[siteID]++
 	delete(m.sites, siteID)
 	m.mu.Unlock()
-	m.flight.Forget(strconv.Itoa(int(siteID)))
 }
 
 // rawCoverage returns the cached coverage of the site, or looks it up once for
@@ -119,16 +118,20 @@ func (e *Engine) rawCoverage(ctx context.Context, site sites.Site) (rawCoverage,
 	if memo == nil {
 		memo = newRawCoverageMemo()
 	}
-	partitions, err := await(ctx, &memo.flight, "partitions", func(ctx context.Context) (*rawPartitions, error) {
+	partitions, err := await(ctx, e, &memo.flights, "partitions", func(ctx context.Context) (*rawPartitions, error) {
 		return e.currentRawPartitions(ctx, memo)
 	})
 	if err != nil {
 		return rawCoverage{}, fmt.Errorf("find raw partitions: %w", err)
 	}
-	coverage, err := await(ctx, &memo.flight, strconv.Itoa(int(site.ID)), func(ctx context.Context) (rawCoverage, error) {
+	memo.mu.Lock()
+	generation := memo.generation[site.ID]
+	memo.mu.Unlock()
+	// With the generation in the key, nobody joins a load from before a change.
+	key := fmt.Sprintf("%d/%d", site.ID, generation)
+	coverage, err := await(ctx, e, &memo.flights, key, func(ctx context.Context) (rawCoverage, error) {
 		memo.mu.Lock()
 		entry, ok := memo.sites[site.ID]
-		generation := memo.generation[site.ID]
 		memo.mu.Unlock()
 		if ok && entry.partitions == partitions.fingerprint && time.Now().Before(entry.expiresAt) {
 			return entry.value, nil
@@ -151,23 +154,15 @@ func (e *Engine) rawCoverage(ctx context.Context, site sites.Site) (rawCoverage,
 }
 
 // await runs load once for all callers with the same key. A caller that gives
-// up does not end the work the others wait for.
-func await[T any](ctx context.Context, flight *singleflight.Group, key string, load func(context.Context) (T, error)) (T, error) {
-	result := flight.DoChan(key, func() (any, error) {
-		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
-		defer cancel()
-		return load(shared)
-	})
-	var zero T
-	select {
-	case <-ctx.Done():
-		return zero, ctx.Err()
-	case done := <-result:
-		if done.Err != nil {
-			return zero, done.Err
-		}
-		return done.Val.(T), nil
+// up does not end the work the others wait for. Each read of load takes a place
+// and gives it back, and the wait for it counts for every caller's own request.
+func await[T any](ctx context.Context, e *Engine, flights *querylimit.Flights, key string, load func(context.Context) (T, error)) (T, error) {
+	value, err := flights.Do(ctx, e.limit, key, queryTimeout, func(ctx context.Context) (any, error) { return load(ctx) })
+	if err != nil {
+		var zero T
+		return zero, err
 	}
+	return value.(T), nil
 }
 
 // rawPartitions lists the UTC days whose raw partitions exist, for the
@@ -196,6 +191,14 @@ func (p *rawPartitions) classes(day time.Time) (classes []int16, all bool) {
 	return classes, all
 }
 
+// readPartitions takes no place, unlike the reads of a report: it is a short
+// look into the catalogue that all reports share (see await). Its wait
+// for a connection still counts for the callers.
+func (e *Engine) readPartitions(ctx context.Context, fn func(pgx.Tx) error) error {
+	var none *querylimit.Limiter
+	return none.Run(ctx, e.pool, queryTimeout, fn)
+}
+
 func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo) (*rawPartitions, error) {
 	memo.mu.Lock()
 	current := memo.partitions
@@ -203,10 +206,6 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 	if current != nil && time.Now().Before(current.expiresAt) {
 		return current, nil
 	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return nil, err
-	}
-	defer globalQuerySlots.Release(1)
 	var parents []string
 	for _, class := range db.RetentionClasses() {
 		if class != db.RetForever {
@@ -215,7 +214,7 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 	}
 	loaded := &rawPartitions{days: make(map[time.Time]map[int16]int), expiresAt: time.Now().Add(rawPartitionsTTL)}
 	hash := fnv.New64a()
-	if err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	if err := e.readPartitions(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select c.relname::text, c.oid from pg_inherits i join pg_class c on c.oid=i.inhrelid
 			where i.inhparent in (select to_regclass(name) from unnest($1::text[]) name) and not i.inhdetachpending order by 1`, parents)
 		if err != nil {
@@ -257,10 +256,6 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 const rawSampleDays = 31
 
 func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partitions *rawPartitions) (rawCoverage, error) {
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return rawCoverage{}, err
-	}
-	defer globalQuerySlots.Release(1)
 	metadata, err := e.closeMemo.closeMetadata(ctx, e, site.ID)
 	if err != nil {
 		return rawCoverage{}, err
@@ -269,7 +264,7 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 	for _, class := range db.RetentionClasses() {
 		// One transaction each, so that the partitions of only one class are locked.
 		used := false
-		if err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+		if err := e.read(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, site.ID, int16(class)).Scan(&used)
 		}); err != nil {
 			return rawCoverage{}, err
@@ -366,7 +361,7 @@ where c.site_id=$1 and c.day between $5::date-1 and $5::date+1 and c.started_at 
 func (e *Engine) lastLostActivity(ctx context.Context, siteID int32, days []time.Time, partitions *rawPartitions) (time.Time, error) {
 	last, first := days[0], days[len(days)-1]
 	incomplete := make(map[time.Time]bool)
-	if err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	if err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, rawSamplesSQL, siteID, days, dateParam(first), dateParam(last), first, last.AddDate(0, 0, 1))
 		if err != nil {
 			return err
@@ -390,7 +385,7 @@ func (e *Engine) lastLostActivity(ctx context.Context, siteID int32, days []time
 		}
 		classes, _ := partitions.classes(day)
 		var lost *time.Time
-		if err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+		if err := e.read(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, lostActivitySQL, siteID, day, day.AddDate(0, 0, 1), classes, dateParam(day)).Scan(&lost)
 		}); err != nil {
 			return time.Time{}, err
