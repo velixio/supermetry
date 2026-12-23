@@ -105,7 +105,7 @@ function LinkForm({ link, error, pending, onClose, onSave }: Omit<Props, 'link'>
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <form className="flex flex-col gap-5" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{link ? t.editTitle : t.createTitle}</DialogTitle>

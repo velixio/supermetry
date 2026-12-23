@@ -103,7 +103,7 @@ export function AccountSidebar({ me }: { me: Me }) {
               <span className="truncate group-data-[collapsible=icon]:hidden">{ui.sidebar.chooseOrganization}</span>
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-56">
+          <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
             <OrganizationMenuGroup me={me} onSelect={closeMobile} />
           </DropdownMenuContent>
         </DropdownMenu>

@@ -83,7 +83,7 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
 
   return (
     <>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{mode === 'create' ? t.createTitle : t.editTitle}</DialogTitle>
           <DialogDescription>{uiSettings.exports.description}</DialogDescription>
@@ -141,12 +141,12 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
           </FieldGroup>
           {error ? <FieldError>{error}</FieldError> : null}
           <div role="status" aria-live="polite" className={test?.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{test?.message ?? ''}</div>
-          <DialogFooter className="sm:justify-between">
+          <DialogFooter className="sm:items-start sm:justify-between">
             <div className="flex flex-col gap-1">
               <Button type="button" variant="outline" disabled={mode === 'create'} onClick={() => void testConnection()}>{t.test}</Button>
               {mode === 'create' ? <span className="text-xs text-muted-foreground">{t.testNeedsSave}</span> : null}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button>
               <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? t.saving : t.save}</Button>
             </div>

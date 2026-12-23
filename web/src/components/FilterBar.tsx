@@ -163,7 +163,7 @@ export function FilterBar({
             <ChevronDownIcon data-icon="inline-end" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-56">
+        <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
           <DropdownMenuLabel>{ui.segments.saved}</DropdownMenuLabel>
           <DropdownMenuGroup>
             {segments.data?.map((segment) => (

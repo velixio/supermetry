@@ -174,7 +174,7 @@ export function CountryDetails(props: CountryDetailsProps) {
         }}
       >
         <SheetContent
-          className="max-h-[88dvh] overflow-y-auto bg-popover pb-0 data-open:animate-none data-closed:animate-none"
+          className="max-h-[88dvh] bg-popover pb-0 data-open:animate-none data-closed:animate-none"
           side="bottom"
         >
           <SheetHeader>
