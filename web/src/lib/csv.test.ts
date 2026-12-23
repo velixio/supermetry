@@ -1,3 +1,4 @@
+import createClient from 'openapi-fetch'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
@@ -23,6 +24,21 @@ describe('CSV coverage labels', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
     post.mockResolvedValue({ error, response: new Response(null, { status: 403 }) })
     await expect(downloadStatsCSV(query)).rejects.toMatchObject(error)
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it('reports a download that breaks off and saves no file', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const createObjectURL = vi.fn(() => 'blob:test')
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode('page,visitors\n/public,1\n')) },
+      pull(controller) { controller.error(new TypeError('network error')) },
+    })
+    const client = createClient({ baseUrl: 'https://analytics.example', fetch: async () => new Response(body, { headers: { 'Content-Type': 'text/csv' } }) })
+    post.mockImplementation(client.POST)
+    await expect(downloadStatsCSV(query)).rejects.toThrow('network error')
+    expect(createObjectURL).not.toHaveBeenCalled()
     expect(click).not.toHaveBeenCalled()
   })
 })

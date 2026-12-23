@@ -2,11 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { AuthScreen } from '@/features/auth/AuthScreen'
-import { createAuthConfigApi, type AuthConfig } from '@/features/auth/api'
 import { copyText } from '@/lib/clipboard'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 import { uiFlows } from '@/messages/uiFlows'
+
+import { AuthScreen } from './AuthScreen'
+import { createAuthConfigApi } from './api'
+import { needsSetupHelp } from './setupStatus'
 
 // Until the first account exists, every start of the server prints a new <base URL>/setup?token=... line to its
 // output (SetupURL in internal/platform/auth/setup.go). The unit is deploy/supermetry.service and the Compose service
@@ -16,14 +18,6 @@ export const setupLinkCommands = [
   { name: 'systemd', command: "sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1" },
   { name: 'Docker Compose', command: "sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
 ]
-
-/** True when a self-hoster still has to open the setup link; an operator does that for a managed instance. */
-export const needsSetupHelp = (config: AuthConfig) => config.setup_required === true && config.managed !== true
-
-/** Asks the server; a failed request is not a reason to claim that there is no account. */
-export async function fetchNeedsSetupHelp(): Promise<boolean> {
-  try { return needsSetupHelp(await createAuthConfigApi()()) } catch { return false }
-}
 
 function CommandBlock({ name, command, hint }: { name: string; command: string; hint?: string }) {
   const id = useId()

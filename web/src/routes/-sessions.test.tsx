@@ -10,8 +10,15 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: { GET: get },
 }))
 
+// The sidebar has its own tests. Drawn with every page here, it takes a third of the time of a test.
+vi.mock('@/components/Sidebar', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/Sidebar')>()),
+  SupermetrySidebar: () => null,
+}))
+
 import { routeTree } from '@/routeTree.gen'
 import { parseSearch, stringifySearch } from '@/router'
+import { settle } from '@/test/settle'
 import { parseSessionsSearch } from './app.$org.$site.sessions'
 
 const me = {
@@ -24,7 +31,7 @@ const me = {
   }],
 }
 
-function renderPath(path: string) {
+async function renderPath(path: string) {
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -33,6 +40,7 @@ function renderPath(path: string) {
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
+  await settle({ router, client: queryClient })
   return router
 }
 
@@ -70,7 +78,7 @@ describe('sessions route', () => {
   afterEach(cleanup)
 
   it('loads sessions for a viewer using URL dates and filters', async () => {
-    renderPath('/app/acme/example/sessions?period=custom&from=2026-10-01&to=2026-10-08&f=country%3Ais%3AIN')
+    await renderPath('/app/acme/example/sessions?period=custom&from=2026-10-01&to=2026-10-08&f=country%3Ais%3AIN')
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeVisible()
     await waitFor(() => expect(get).toHaveBeenCalledWith(
       '/api/private/sites/{site_id}/sessions',
@@ -82,7 +90,7 @@ describe('sessions route', () => {
   })
 
   it('ignores unknown parameters and accepts legacy shared no-ops', async () => {
-    const router = renderPath('/app/acme/example/sessions?period=7d&compare=previous_period&metric=pageviews&include_imported=false&live=true&unknown=value')
+    const router = await renderPath('/app/acme/example/sessions?period=7d&compare=previous_period&metric=pageviews&include_imported=false&live=true&unknown=value')
 
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeVisible()
     const validatedSearch = parseSessionsSearch(router.state.location.search)
@@ -96,7 +104,7 @@ describe('sessions route', () => {
       data: path === '/api/private/me' ? me : { data: [session], next_cursor: 'cursor-2', total: 2, total_capped: false },
       response: new Response(null, { status: 200 }),
     }))
-    const router = renderPath('/app/acme/example/sessions')
+    const router = await renderPath('/app/acme/example/sessions')
 
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }))
     await waitFor(() => expect(router.state.location.search).toMatchObject({ page: '2', cursors: ['cursor-2'] }))
@@ -121,7 +129,7 @@ describe('sessions route', () => {
       data: path === '/api/private/me' ? me : { data: [session], next_cursor: null, total: 2, total_capped: false },
       response: new Response(null, { status: 200 }),
     }))
-    const router = renderPath('/app/acme/example/sessions?page=2&cursors=cursor-2')
+    const router = await renderPath('/app/acme/example/sessions?page=2&cursors=cursor-2')
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Has replay' }))
 
@@ -134,7 +142,7 @@ describe('sessions route', () => {
       data: path === '/api/private/me' ? me : { data: [{ ...session, has_replay: true }], next_cursor: null, total: 2, total_capped: false },
       response: new Response(null, { status: 200 }),
     }))
-    const router = renderPath('/app/acme/example/sessions?page=2&cursors=cursor-2')
+    const router = await renderPath('/app/acme/example/sessions?page=2&cursors=cursor-2')
 
     const table = await screen.findByRole('table', { name: 'Sessions' })
     fireEvent.click(within(table).getByRole('button', { name: 'Play replay' }))

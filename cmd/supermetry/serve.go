@@ -444,6 +444,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	orgBundle.Refresh = refreshRegistry
 	overviewService := sitesvc.NewOverview(platformStore, sessions)
 	overviewService.SetClock(settings.clock.Now)
+	overviewService.SetReader(engine)
 	linkRecorder := links.NewRecorder(pool, links.RecorderOptions{FlushEvery: settings.every(5 * time.Second)})
 	linkRecorder.Views = links.NewSiteViews()
 	if err := linkRecorder.Views.Reload(ctx, pool); err != nil {
@@ -565,6 +566,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		Admin:              adminService,
 		Mail:               sender,
 		AppReads:           appReads,
+		WebReads:           engine,
 	})
 	var publicAuthenticator api.Authenticator = apiAuthenticator
 	if compatibility != nil {

@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { parseAdminSearch } from '@/features/admin/AdminCommon'
+import { parseAdminSearch } from '@/features/admin/adminSearch'
 import { AdminUsersPage } from '@/features/admin/AdminUsersPage'
 import { useMe } from './app.$org'
 

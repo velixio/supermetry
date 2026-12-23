@@ -41,11 +41,12 @@ func streamQueryCSV(w http.ResponseWriter, r *http.Request, service queryService
 		if err != nil {
 			if written == 0 {
 				writeQueryError(w, r, err)
-			} else {
-				// The status is already sent, so only the log can tell that the file is incomplete.
-				reqlog.Failure(w, r, "CSV export stopped early", err)
+				return
 			}
-			return
+			reqlog.Failure(w, r, "CSV export stopped early", err)
+			// The status is already sent. A response that ends without its last
+			// chunk tells the client that the file is incomplete.
+			panic(http.ErrAbortHandler)
 		}
 		if header {
 			writeCSVHeaders(w, response, filename)

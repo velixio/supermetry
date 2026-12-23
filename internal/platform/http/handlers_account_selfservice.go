@@ -3,7 +3,6 @@ package platformhttp
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/reqlog"
 )
 
 func (h *handler) updateMe(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +174,7 @@ func (h *handler) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimSpace(r.URL.Query().Get("token"))
 		if err := h.deps.Auth.ConfirmEmailChange(r.Context(), principal.UserID, token); err != nil {
 			if !errors.Is(err, platformauth.ErrInvalid) {
-				slog.Error("confirm email change", "error", err)
+				reqlog.Failure(w, r, "confirm email change", err)
 			}
 			http.Redirect(w, r, "/account/profile?email_changed=0", http.StatusSeeOther)
 			return

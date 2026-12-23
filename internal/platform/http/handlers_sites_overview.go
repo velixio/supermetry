@@ -54,7 +54,7 @@ func (h *handler) sitesOverview(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 			return
 		}
-		serviceError(w, err)
+		reportError(w, err)
 		return
 	}
 	for index := range items {

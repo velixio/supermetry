@@ -107,11 +107,18 @@ export function quietestWeekday(cells: TrafficCell[]): { weekday: number; value:
   return { weekday: cells[quietestIndex * 24]?.weekday ?? quietestIndex, value: totals[quietestIndex] }
 }
 
+const hourLabels = new Map<string | undefined, string[]>()
+
+/** The grid asks for these for each of its 168 cells, so a locale's 24 labels are formatted once. */
 export function hourLabel(hour: number, locale?: string): string {
-  const probe = new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone: 'UTC' })
-  const options = probe.resolvedOptions()
-  return new Intl.DateTimeFormat(locale, options.hour12
-    ? { hour: 'numeric', timeZone: 'UTC' }
-    : { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }
-  ).format(new Date(Date.UTC(2020, 0, 1, hour)))
+  let labels = hourLabels.get(locale)
+  if (!labels) {
+    const probe = new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone: 'UTC' })
+    const format = new Intl.DateTimeFormat(locale, probe.resolvedOptions().hour12
+      ? { hour: 'numeric', timeZone: 'UTC' }
+      : { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+    labels = Array.from({ length: 24 }, (_, index) => format.format(new Date(Date.UTC(2020, 0, 1, index))))
+    hourLabels.set(locale, labels)
+  }
+  return labels[hour]
 }

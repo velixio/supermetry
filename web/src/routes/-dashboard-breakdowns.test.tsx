@@ -11,8 +11,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   api: { GET: get, POST: post },
 }))
 
+// The sidebar has its own tests. Drawn with every page here, it takes a third of the time of a test.
+vi.mock('@/components/Sidebar', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/Sidebar')>()),
+  SupermetrySidebar: () => null,
+}))
+
 import { routeTree } from '@/routeTree.gen'
 import { parseSearch, stringifySearch } from '@/router'
+import { settle } from '@/test/settle'
+// The dashboard loads the map when it is shown. Loaded here, it does not count against the first test.
+import '@/components/WorldMap'
 
 const me = {
   user: { id: 1, name: 'Owner', email: 'owner@example.com' },
@@ -99,33 +108,21 @@ describe('dashboard breakdown route', () => {
 
   afterEach(cleanup)
 
-  function renderDashboard() {
-    const history = createMemoryHistory({
-      initialEntries: [
-        '/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30',
-      ],
-    })
-    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
-    return router
-  }
-
-  function renderAt(...urls: string[]) {
+  /** Renders the app and waits until the page has its data. */
+  async function renderAt(...urls: string[]) {
     const history = createMemoryHistory({ initialEntries: urls, initialIndex: urls.length - 1 })
     const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+    settled = () => settle({ router, client })
+    await settled()
     return router
   }
+  let settled = async () => {}
+  const renderDashboard = () => renderAt('/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30')
 
   it('keeps dates and filters at the start of the one sticky row, view options and export at its end, and compare on the chart', async () => {
-    renderDashboard()
+    await renderDashboard()
     const row = await screen.findByRole('group', { name: 'Filters' })
     expect(row).toHaveClass('sticky', 'top-12', 'z-10', 'bg-background')
     const date = within(row).getByRole('button', { name: /date range/i })
@@ -159,7 +156,7 @@ describe('dashboard breakdown route', () => {
     }
     vi.stubGlobal('ResizeObserver', HeightObserver)
     try {
-      renderDashboard()
+      await renderDashboard()
       const row = await screen.findByRole('group', { name: 'Filters' })
       await waitFor(() => expect((row.parentElement as HTMLElement).style.getPropertyValue('--dashboard-filter-h')).toBe('120px'))
     } finally {
@@ -169,9 +166,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('renders Where and Weekly rhythm with dashboard state and lazily filters from country details', async () => {
-    const history = createMemoryHistory({ initialEntries: ['/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30&metric=pageviews&compare=previous_year&include_imported=false'] })
-    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    const router = await renderAt('/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30&metric=pageviews&compare=previous_year&include_imported=false')
 
     expect(await screen.findByRole('region', { name: 'Where' })).toBeVisible()
     expect(screen.getByRole('region', { name: 'Weekly rhythm' })).toBeVisible()
@@ -209,7 +204,7 @@ describe('dashboard breakdown route', () => {
 
   it('uses only safe anonymous breakdowns and labels the verified page subset', async () => {
     get.mockResolvedValue({ data: { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: false, restrictions: ['instance_anonymous'] } }] }] }, response: new Response(null, { status: 200 }) })
-    renderDashboard()
+    await renderDashboard()
     await screen.findByRole('region', { name: 'Verified pages' })
     await waitFor(() => expect(post.mock.calls.some(([, options]) => options.body.dimensions?.[0] === 'country')).toBe(true))
     const queries = post.mock.calls.filter(([path]) => path === '/api/private/query').map(([, options]) => options.body)
@@ -230,9 +225,7 @@ describe('dashboard breakdown route', () => {
 
   it('blocks saved unsupported anonymous filters before fetching dashboard data', async () => {
     get.mockResolvedValue({ data: { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: false, restrictions: [] } }] }] }, response: new Response(null, { status: 200 }) })
-    const history = createMemoryHistory({ initialEntries: ['/app/acme/example?f=source%3Ais%3Aprivate'] })
-    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    const router = await renderAt('/app/acme/example?f=source%3Ais%3Aprivate')
     expect(await screen.findByText(/These filters are unavailable in anonymous mode/)).toBeVisible()
     expect(post.mock.calls.filter(([path]) => path === '/api/private/query')).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Clear unavailable filters' }))
@@ -241,14 +234,14 @@ describe('dashboard breakdown route', () => {
 
   it('does not request analytics while the instance policy is unavailable', async () => {
     get.mockResolvedValue({ data: { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], tracking_policy: undefined }] }] }, response: new Response(null, { status: 200 }) })
-    renderDashboard()
+    await renderDashboard()
     expect(await screen.findByText('Tracking policy is unavailable')).toBeVisible()
     expect(post.mock.calls.filter(([path]) => path === '/api/private/query')).toHaveLength(0)
   })
 
   it('keeps canonical filters usable and pauses the separate verified page subset', async () => {
     get.mockResolvedValue({ data: { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: false, restrictions: [] } }] }] }, response: new Response(null, { status: 200 }) })
-    renderDashboard()
+    await renderDashboard()
     await screen.findByRole('region', { name: 'Verified pages' })
     fireEvent.click(await screen.findByRole('button', { description: 'Filter by country India' }))
     expect(await screen.findByText(/Verified page analytics require no filters/)).toBeVisible()
@@ -261,7 +254,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('shows country, region, and city tabs without a referrer tab', async () => {
-    renderDashboard()
+    await renderDashboard()
 
     const locations = await screen.findByRole('region', { name: 'Location' })
     expect(
@@ -282,7 +275,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('shows the new device tabs and hides Hostname for a single-host site', async () => {
-    renderDashboard()
+    await renderDashboard()
 
     const devices = await screen.findByRole('region', { name: 'Environment' })
     expect(within(devices).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
@@ -310,14 +303,14 @@ describe('dashboard breakdown route', () => {
       response: new Response(null, { status: 200 }),
     })
 
-    renderDashboard()
+    await renderDashboard()
 
     const locations = await screen.findByRole('region', { name: 'Location' })
     expect(within(locations).getByRole('tab', { name: 'Hostname' })).toBeVisible()
   })
 
   it('shows a Channels tab in Sources and filters by channel', async () => {
-    const router = renderDashboard()
+    const router = await renderDashboard()
     const sources = await screen.findByRole('region', { name: 'Sources' })
     expect(within(sources).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Source',
@@ -347,7 +340,7 @@ describe('dashboard breakdown route', () => {
   ])(
     'clicking a %s row adds its filter to router search',
     async (tab, dimension, label, encoded) => {
-      const router = renderDashboard()
+      const router = await renderDashboard()
       const locations = await screen.findByRole('region', { name: 'Location' })
 
       fireEvent.click(within(locations).getByRole('tab', { name: tab }))
@@ -362,19 +355,17 @@ describe('dashboard breakdown route', () => {
   )
 
   it('clicking a country row adds the is filter to router search', async () => {
-    const router = renderDashboard()
+    const router = await renderDashboard()
 
-    // The first dashboard load can take over a second on a busy CI runner.
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /visitors/i })).toHaveTextContent('5'),
-    { timeout: 5_000 })
+    expect(within(screen.getByRole('group', { name: 'Key metrics' })).getByRole('button', { name: /visitors/i })).toHaveTextContent('5')
     expect(screen.getByRole('combobox', { name: 'Compare' })).toBeVisible()
     expect(screen.getByRole('table', { name: /visitors over time/i })).toBeVisible()
 
     fireEvent.keyDown(document, { key: 'm' })
     await waitFor(() => expect(router.state.location.search.period).toBe('30d'))
 
-    fireEvent.click(await screen.findByRole('button', { description: 'Filter by country India' }))
+    await settled()
+    fireEvent.click(within(screen.getByRole('region', { name: 'Location' })).getByRole('button', { description: 'Filter by country India' }))
 
     await waitFor(() =>
       expect(router.state.location.search.f).toEqual(['country:is:IN']),
@@ -382,12 +373,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('shows the full country name in an active country filter chip', async () => {
-    const history = createMemoryHistory({
-      initialEntries: ['/app/acme/example?period=30d&f=country%3Ais%3AIN'],
-    })
-    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
+    const router = await renderAt('/app/acme/example?period=30d&f=country%3Ais%3AIN')
 
     const chip = await screen.findByRole('button', { name: /country.*India/i })
     expect(chip).toHaveTextContent('country is India')
@@ -398,20 +384,7 @@ describe('dashboard breakdown route', () => {
   // Exports one CSV per dashboard tab, so it needs more than the 5 s default
   // when the full suite runs in parallel.
   it('exports every dashboard CSV with the current range and filters', { timeout: 20_000 }, async () => {
-    const history = createMemoryHistory({
-      initialEntries: [
-        '/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30&f=country%3Ais%3AIN',
-      ],
-    })
-    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const router = await renderAt('/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30&f=country%3Ais%3AIN')
 
     await screen.findByRole('region', { name: 'Pages' })
     post.mockClear()
@@ -432,12 +405,10 @@ describe('dashboard breakdown route', () => {
       ['Events', 'event', 'events'],
     ] as const
 
+    const trigger = screen.getByRole('button', { name: 'Export CSV' })
     for (const [label, dimension, metric] of exports) {
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Export CSV' }), {
-        button: 0,
-        ctrlKey: false,
-      })
-      fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: label }))
 
       await waitFor(() =>
         expect(post).toHaveBeenCalledWith('/api/private/query', {
@@ -463,11 +434,11 @@ describe('dashboard breakdown route', () => {
   })
 
   it('validates the inspect selection in the dashboard search and drops an unknown one', async () => {
-    const leafSearch = (router: ReturnType<typeof renderAt>) => router.state.matches.at(-1)?.search as Record<string, unknown> | undefined
-    const valid = renderAt('/app/acme/example?period=7d&inspect=country%3AIN')
+    const leafSearch = (router: Awaited<ReturnType<typeof renderAt>>) => router.state.matches.at(-1)?.search as Record<string, unknown> | undefined
+    const valid = await renderAt('/app/acme/example?period=7d&inspect=country%3AIN')
     await waitFor(() => expect(leafSearch(valid)).toMatchObject({ period: '7d', inspect: 'country:IN' }))
     cleanup()
-    const invalid = renderAt('/app/acme/example?period=7d&inspect=nope%3A1')
+    const invalid = await renderAt('/app/acme/example?period=7d&inspect=nope%3A1')
     await waitFor(() => expect(leafSearch(invalid)).toMatchObject({ period: '7d' }))
     expect(leafSearch(invalid)?.inspect).toBeUndefined()
   })
@@ -476,7 +447,7 @@ describe('dashboard breakdown route', () => {
   const anonymousMe = { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: false, restrictions: [] } }] }] }
 
   it('restores the inspector from the URL without touching filters and closes it with Esc', async () => {
-    const router = renderAt(`${range}&inspect=country%3AIN`)
+    const router = await renderAt(`${range}&inspect=country%3AIN`)
     const inspector = await screen.findByRole('dialog', { name: 'India' })
     expect(inspector).toHaveAccessibleDescription('Country')
     expect(await within(inspector).findByRole('region', { name: 'Metrics for this value' })).toBeVisible()
@@ -496,7 +467,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('pushes when the inspector opens so Back closes it, and replaces when it closes so Back never reopens it', async () => {
-    const router = renderAt(range)
+    const router = await renderAt(range)
     await screen.findByRole('group', { name: 'Filters' })
     const start = router.history.length
 
@@ -516,7 +487,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('closes the inspector on Back from the opened state', async () => {
-    const router = renderAt(range)
+    const router = await renderAt(range)
     await screen.findByRole('group', { name: 'Filters' })
     await router.navigate({ to: '/app/$org/$site', params: { org: 'acme', site: 'example' }, search: { ...router.state.location.search, inspect: 'country:IN' } as never })
     await screen.findByRole('dialog', { name: 'India' })
@@ -526,26 +497,26 @@ describe('dashboard breakdown route', () => {
   })
 
   it('ignores the inspect param on a saved dashboard', async () => {
-    renderAt(`${range}&dash=5&inspect=country%3AIN`)
-    await waitFor(() => expect(get).toHaveBeenCalled())
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await renderAt(`${range}&dash=5&inspect=country%3AIN`)
+    expect(get).toHaveBeenCalled()
     expect(screen.queryByRole('dialog', { name: 'India' })).toBeNull()
     expect(post.mock.calls.some(([, options]) => (options.body.filters ?? []).some((filter: { dimension: string }) => filter.dimension === 'country'))).toBe(false)
   })
 
   it('ignores the inspect param in edit mode', async () => {
-    const router = renderAt(range)
-    fireEvent.pointerDown(await screen.findByRole('button', { name: /Switch dashboard/ }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'New dashboard' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Start editing' }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Start editing' })).toBeNull())
+    const router = await renderAt(range)
+    fireEvent.pointerDown(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: /Switch dashboard/ }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'New dashboard' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start editing' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     await router.navigate({ to: '/app/$org/$site', params: { org: 'acme', site: 'example' }, search: { ...router.state.location.search, inspect: 'country:IN' } as never })
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await settled()
     expect(screen.queryByRole('dialog', { name: 'India' })).toBeNull()
   })
 
   it('adds the inspected value as a filter and keeps the inspector open', async () => {
-    const router = renderAt(`${range}&inspect=country%3AIN`)
+    const router = await renderAt(`${range}&inspect=country%3AIN`)
     const inspector = await screen.findByRole('dialog', { name: 'India' })
     fireEvent.click(await within(inspector).findByRole('button', { name: 'Add as filter' }))
     await waitFor(() => expect(router.state.location.search.f).toEqual(['country:is:IN']))
@@ -555,60 +526,72 @@ describe('dashboard breakdown route', () => {
 
   it('opens only privacy-safe selections on an anonymous site', async () => {
     get.mockResolvedValue({ data: anonymousMe, response: new Response(null, { status: 200 }) })
-    renderAt(`${range}&inspect=page%3A%252F`)
+    await renderAt(`${range}&inspect=page%3A%252F`)
     await screen.findByRole('region', { name: 'Verified pages' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(post.mock.calls.some(([, options]) => (options.body.filters ?? []).some((filter: { dimension: string }) => filter.dimension === 'page'))).toBe(false)
     cleanup()
 
     get.mockClear()
-    renderAt(`${range}&inspect=country%3AIN`)
+    await renderAt(`${range}&inspect=country%3AIN`)
     expect(await screen.findByRole('dialog', { name: 'India' })).toBeVisible()
     const scoped = () => get.mock.calls.filter(([path, options]) => path === '/api/private/stats/breakdown' && ((options?.params?.query?.filter ?? []) as string[]).includes('country:is:IN'))
     await waitFor(() => expect(scoped().length).toBeGreaterThanOrEqual(2))
     expect(new Set(scoped().flatMap(([, options]) => options.params.query.dimension as string[]))).toEqual(new Set(['channel', 'device']))
   })
 
-  it('opens the inspector from real Inspect controls without filtering, toggles, switches, and returns focus', async () => {
-    const router = renderAt(range)
+  /** The Inspect controls of two rows in different cards. */
+  function inspectControls() {
+    const control = (card: string, value: string) =>
+      within(screen.getByRole('region', { name: card })).getByRole('button', { name: `Inspect ${value}` })
+    return { india: control('Location', 'India'), direct: control('Sources', 'Direct') }
+  }
+
+  it('opens the inspector from an Inspect control without filtering, and the same control closes it', async () => {
+    const router = await renderAt(range)
     const start = router.history.length
-    const location = await screen.findByRole('region', { name: 'Location' })
-    const inspect = await within(location).findByRole('button', { name: 'Inspect India' })
-    expect(inspect).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(inspect)
+    const { india } = inspectControls()
+    expect(india).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(india)
     await waitFor(() => expect(router.state.location.search.inspect).toBe('country:IN'))
     expect(router.state.location.search.f ?? []).toEqual([])
     expect(router.history.length).toBe(start + 1)
     expect(await screen.findByRole('dialog', { name: 'India' })).toBeVisible()
-    expect(within(location).getByRole('button', { name: 'Inspect India', hidden: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(india).toHaveAttribute('aria-pressed', 'true')
+    expect(india).toBeInTheDocument()
 
     // Same row again closes by replace: no extra history entry.
-    fireEvent.click(within(location).getByRole('button', { name: 'Inspect India', hidden: true }))
+    fireEvent.click(india)
     await waitFor(() => expect(router.state.location.search.inspect).toBeUndefined())
     expect(router.history.length).toBe(start + 1)
-    await waitFor(() => expect(inspect).toHaveFocus())
+    await waitFor(() => expect(india).toHaveFocus())
+  })
 
-    // Another row replaces the content.
-    fireEvent.click(inspect)
+  it('switches the inspector to another row and returns focus to the row that opened it last', async () => {
+    const router = await renderAt(range)
+    const { india, direct } = inspectControls()
+    fireEvent.click(india)
     await screen.findByRole('dialog', { name: 'India' })
-    const other = (await screen.findAllByRole('button', { name: /^Inspect /, hidden: true })).find((button) => button.getAttribute('aria-label') !== 'Inspect India')
-    expect(other).toBeDefined()
-    fireEvent.click(other as HTMLElement)
+    fireEvent.click(direct)
     await waitFor(() => expect(router.state.location.search.inspect).not.toBe('country:IN'))
     expect(router.state.location.search.inspect).toBeTruthy()
-    const otherName = (other as HTMLElement).getAttribute('aria-label')?.replace(/^Inspect /, '') as string
-    expect(await screen.findByRole('dialog', { name: otherName })).toBeVisible()
+    const inspector = await screen.findByRole('dialog', { name: 'Direct' })
+    expect(inspector).toBeVisible()
     expect(screen.queryByRole('dialog', { name: 'India' })).toBeNull()
 
-    // Esc returns focus to the row that opened the inspector last, not the first one.
-    fireEvent.keyDown(screen.getByRole('dialog', { name: otherName }), { key: 'Escape' })
+    fireEvent.keyDown(inspector, { key: 'Escape' })
     await waitFor(() => expect(router.state.location.search.inspect).toBeUndefined())
-    await waitFor(() => expect(screen.getAllByRole('button', { name: `Inspect ${otherName}` })[0]).toHaveFocus())
-    expect(inspect).not.toHaveFocus()
-    fireEvent.click(inspect)
+    await waitFor(() => expect(direct).toHaveFocus())
+    expect(india).not.toHaveFocus()
+  })
+
+  it('goes back through the inspected rows one by one', async () => {
+    const router = await renderAt(range)
+    const { india, direct } = inspectControls()
+    fireEvent.click(india)
     await screen.findByRole('dialog', { name: 'India' })
-    fireEvent.click(screen.getAllByRole('button', { name: `Inspect ${otherName}`, hidden: true })[0])
-    await screen.findByRole('dialog', { name: otherName })
+    fireEvent.click(direct)
+    await screen.findByRole('dialog', { name: 'Direct' })
 
     router.history.back()
     await waitFor(() => expect(router.state.location.search.inspect).toBe('country:IN'))
@@ -616,10 +599,10 @@ describe('dashboard breakdown route', () => {
     await waitFor(() => expect(router.state.location.search.inspect).toBeUndefined())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(router.state.location.search.f ?? []).toEqual([])
-  }, 10_000)
+  })
 
   it('returns focus to the Inspect button when the inspector closes with Esc', async () => {
-    const router = renderAt(range)
+    const router = await renderAt(range)
     const location = await screen.findByRole('region', { name: 'Location' })
     const inspect = await within(location).findByRole('button', { name: 'Inspect India' })
     fireEvent.click(inspect)
@@ -630,7 +613,7 @@ describe('dashboard breakdown route', () => {
   })
 
   it('keeps the row filter control working beside Inspect', async () => {
-    const router = renderAt(range)
+    const router = await renderAt(range)
     const location = await screen.findByRole('region', { name: 'Location' })
     fireEvent.click(await within(location).findByRole('button', { description: 'Filter by country India' }))
     await waitFor(() => expect(router.state.location.search.f).toEqual(['country:is:IN']))
@@ -639,7 +622,7 @@ describe('dashboard breakdown route', () => {
 
   it('offers Inspect on an anonymous site only for allowed dimensions', async () => {
     get.mockResolvedValue({ data: anonymousMe, response: new Response(null, { status: 200 }) })
-    renderAt(range)
+    await renderAt(range)
     await screen.findByRole('region', { name: 'Verified pages' })
     expect(await screen.findByRole('button', { name: 'Inspect India' })).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Inspect \// })).toBeNull()
@@ -657,19 +640,22 @@ describe('dashboard breakdown route', () => {
     expect(screen.getByRole('button', { name: 'Inspect India' })).toBeVisible()
   })
 
-  it('opens the inspector from a Where country and from a Weekly rhythm cell', async () => {
-    const router = renderAt(range)
-    const where = await screen.findByRole('region', { name: 'Where' })
-    fireEvent.click(await within(where).findByRole('button', { name: 'Inspect India' }, { timeout: 5_000 }))
+  it('opens the inspector from a Where country', async () => {
+    const router = await renderAt(range)
+    const where = screen.getByRole('region', { name: 'Where' })
+    fireEvent.click(await within(where).findByRole('button', { name: 'Inspect India' }))
     await waitFor(() => expect(router.state.location.search.inspect).toBe('country:IN'))
     fireEvent.keyDown(await screen.findByRole('dialog', { name: 'India' }), { key: 'Escape' })
     await waitFor(() => expect(router.state.location.search.inspect).toBeUndefined())
+  })
 
+  it('opens the inspector from a Weekly rhythm cell', async () => {
+    const router = await renderAt(range)
     fireEvent.click(screen.getByRole('gridcell', { name: 'Monday 1 PM: 89 visitors' }))
     await waitFor(() => expect(router.state.location.search.inspect).toBe('weekday_hour:1,13'))
     const cell = await screen.findByRole('dialog', { name: 'Monday 1 PM' })
     expect(await within(cell).findByText('89')).toBeVisible()
     expect(within(cell).queryByRole('button', { name: 'Add as filter' })).toBeNull()
     expect(router.state.location.search.f ?? []).toEqual([])
-  }, 15_000)
+  })
 })

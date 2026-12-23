@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"supermetry/internal/querylimit"
 )
 
 // loadHighlightFigures fills the extra facts the status line needs, with one
 // grouped query per fact for all projects on the page (never per project). The
 // top source reads closed days only, because the open day has no rollup.
-func (s *Overview) loadHighlightFigures(ctx context.Context, sites []OverviewSite, values map[int32]overviewFigures, now time.Time, period OverviewPeriod) error {
+func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []OverviewSite, values map[int32]overviewFigures, now time.Time, period OverviewPeriod) error {
 	days := 1
 	switch period {
 	case Overview7Days:
@@ -47,7 +49,7 @@ func (s *Overview) loadHighlightFigures(ctx context.Context, sites []OverviewSit
 		sourceTo[index] = today[index].AddDate(0, 0, -1)
 		sourceFrom[index] = today[index].AddDate(0, 0, -days)
 	}
-	rows, err := s.store.Pool.Query(ctx, topSourceSQL, ids, sourceFrom, sourceTo)
+	rows, err := db.Query(ctx, topSourceSQL, ids, sourceFrom, sourceTo)
 	if err != nil {
 		return fmt.Errorf("query top sources: %w", err)
 	}
@@ -74,7 +76,7 @@ func (s *Overview) loadHighlightFigures(ctx context.Context, sites []OverviewSit
 	for _, id := range appIDs {
 		startAt = append(startAt, values[id].points[0].Start)
 	}
-	issueRows, err := s.store.Pool.Query(ctx, newIssuesSQL, appIDs, startAt, now)
+	issueRows, err := db.Query(ctx, newIssuesSQL, appIDs, startAt, now)
 	if err != nil {
 		return fmt.Errorf("query new issues: %w", err)
 	}
@@ -101,7 +103,7 @@ func (s *Overview) loadHighlightFigures(ctx context.Context, sites []OverviewSit
 		index := position[id]
 		appCur, appPrev, appToday = append(appCur, curFrom[index]), append(appPrev, prevFrom[index]), append(appToday, today[index])
 	}
-	crashRows, err := s.store.Pool.Query(ctx, crashFreeSQL, appIDs, appCur, appPrev, appToday)
+	crashRows, err := db.Query(ctx, crashFreeSQL, appIDs, appCur, appPrev, appToday)
 	if err != nil {
 		return fmt.Errorf("query crash-free users: %w", err)
 	}

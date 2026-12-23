@@ -101,23 +101,6 @@ export const pagesSettingsSite = {
     filterPlaceholder: 'Filter actions',
     columns: { when: 'When', action: 'Action', target: 'Target' },
   },
-  accountProfile: {
-    title: 'Profile',
-    name: 'Name',
-    email: 'Email',
-    readOnly: 'Read-only on this server version.',
-  },
-  accountSecurity: {
-    title: 'Account security',
-    authenticator: 'Authenticator app',
-    qrNote: 'QR code is generated in this browser.',
-    recoveryCodes: 'Recovery codes — shown once',
-    code: 'Authentication code',
-    confirm: 'Confirm',
-    setUp: 'Set up authenticator',
-    password: 'Password',
-    passwordUnavailable: 'Not available on this server version.',
-  },
 }
 
 registerCatalogue('pagesSettingsSite', pagesSettingsSite)

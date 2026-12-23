@@ -240,6 +240,10 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	if !ok {
 		return api.QueryResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
+	// Before Normalize, whose advice for revenue does not help in this mode.
+	if e.trackingMode != privacy.Identified && hasRevenueMetric(req.Metrics) && !allDimensions(copyValues(req.Dimensions), anonymousRevenueDimensions) {
+		return api.QueryResponse{}, inputError("in anonymous tracking mode, total_revenue and average_revenue can be grouped only by time and channel")
+	}
 	now := time.Now()
 	if e.now != nil {
 		now = e.now()
@@ -254,9 +258,6 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	normalized, problem := Normalize(req, site, now)
 	if problem != nil {
 		return api.QueryResponse{}, inputError(problemDetail(problem))
-	}
-	if e.trackingMode != privacy.Identified && hasRevenueMetric(normalized.Metrics) && !allDimensions(normalized.Dimensions, anonymousRevenueDimensions) {
-		return api.QueryResponse{}, inputError("in anonymous tracking mode, total_revenue and average_revenue can be grouped only by time and channel")
 	}
 	if err := guardAppVisitors(normalized, site); err != nil {
 		return api.QueryResponse{}, err

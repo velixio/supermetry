@@ -44,7 +44,7 @@ func TestDocumentedSetupLinkCommands(t *testing.T) {
 		}
 		return string(text)
 	}
-	commands := regexp.MustCompile(`command: "([^"]+)"`).FindAllStringSubmatch(read("../../web/src/routes/-SetupHelp.tsx"), -1)
+	commands := regexp.MustCompile(`command: "([^"]+)"`).FindAllStringSubmatch(read("../../web/src/features/auth/SetupHelp.tsx"), -1)
 	if len(commands) != 2 {
 		t.Fatalf("found %d commands on the sign-in page, want systemd and Docker Compose", len(commands))
 	}
