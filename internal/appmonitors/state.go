@@ -194,6 +194,9 @@ type Config struct {
 	MaxRuntimeMinutes int
 	FailureThreshold  int
 	RecoveryThreshold int
+	// Refused says why the schedule of the payload cannot be read at all. A new
+	// monitor is not created then; an existing one keeps its settings.
+	Refused string
 }
 
 // NormalizeUUID returns the canonical lowercase form of a UUID given with or

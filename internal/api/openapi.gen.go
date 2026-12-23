@@ -793,6 +793,27 @@ func (e AppIssueWebhooksKinds) Valid() bool {
 	}
 }
 
+// Defines values for AppMonitorRefusedSettings.
+const (
+	AppMonitorRefusedSettingsLessThannil AppMonitorRefusedSettings = "<nil>"
+	AppMonitorRefusedSettingsSchedule    AppMonitorRefusedSettings = "schedule"
+	AppMonitorRefusedSettingsTimezone    AppMonitorRefusedSettings = "timezone"
+)
+
+// Valid indicates whether the value is a known member of the AppMonitorRefusedSettings enum.
+func (e AppMonitorRefusedSettings) Valid() bool {
+	switch e {
+	case AppMonitorRefusedSettingsLessThannil:
+		return true
+	case AppMonitorRefusedSettingsSchedule:
+		return true
+	case AppMonitorRefusedSettingsTimezone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppMonitorScheduleType.
 const (
 	Crontab  AppMonitorScheduleType = "crontab"
@@ -4106,6 +4127,9 @@ type AppMonitor struct {
 	NextExpectedAt       time.Time `json:"next_expected_at"`
 	RecoveryThreshold    int       `json:"recovery_threshold"`
 
+	// RefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Null when they were fine; a change of the monitor also clears it. The time zone is named if both are wrong.
+	RefusedSettings *AppMonitorRefusedSettings `json:"refused_settings"`
+
 	// Schedule A 5-field cron expression, or "N unit" for an interval (unit: minute, hour, day, week, month, year).
 	Schedule     string                 `json:"schedule"`
 	ScheduleType AppMonitorScheduleType `json:"schedule_type"`
@@ -4113,6 +4137,9 @@ type AppMonitor struct {
 	Status       AppMonitorStatus       `json:"status"`
 	Timezone     string                 `json:"timezone"`
 }
+
+// AppMonitorRefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Null when they were fine; a change of the monitor also clears it. The time zone is named if both are wrong.
+type AppMonitorRefusedSettings string
 
 // AppMonitorScheduleType defines model for AppMonitor.ScheduleType.
 type AppMonitorScheduleType string

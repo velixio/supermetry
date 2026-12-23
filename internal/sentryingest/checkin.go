@@ -83,11 +83,7 @@ func ParseCheckIn(payload []byte) (appmonitors.CheckIn, error) {
 		ci.DurationMS = &ms
 	}
 	if p.MonitorConfig != nil {
-		cfg, err := parseMonitorConfig(*p.MonitorConfig)
-		if err != nil {
-			return appmonitors.CheckIn{}, err
-		}
-		ci.Config = cfg
+		ci.Config = parseMonitorConfig(*p.MonitorConfig)
 	}
 	return ci, nil
 }
@@ -111,24 +107,26 @@ func truncate(s string, n int) string {
 	return strings.ToValidUTF8(s[:n], "")
 }
 
-func parseMonitorConfig(p monitorPayload) (*appmonitors.Config, error) {
+func parseMonitorConfig(p monitorPayload) *appmonitors.Config {
 	cfg := &appmonitors.Config{TZ: p.Timezone}
 	if p.Schedule != nil {
 		switch p.Schedule.Type {
 		case appmonitors.ScheduleCrontab:
 			var expr string
 			if err := json.Unmarshal(p.Schedule.Value, &expr); err != nil {
-				return nil, errors.New("monitor_config crontab value must be a string")
+				cfg.Refused = "the value of a crontab must be a string"
+				break
 			}
 			cfg.ScheduleType, cfg.Schedule = appmonitors.ScheduleCrontab, expr
 		case appmonitors.ScheduleInterval:
 			var n float64
 			if err := json.Unmarshal(p.Schedule.Value, &n); err != nil || n < 1 || n != math.Trunc(n) || n > 10_000 {
-				return nil, errors.New("monitor_config interval value must be a whole number")
+				cfg.Refused = "the value of an interval must be a whole number from 1 to 10000"
+				break
 			}
 			cfg.ScheduleType, cfg.Schedule = appmonitors.ScheduleInterval, appmonitors.IntervalValue(int(n), p.Schedule.Unit)
 		default:
-			return nil, fmt.Errorf("monitor_config has an unknown schedule type %q", p.Schedule.Type)
+			cfg.Refused = fmt.Sprintf("unknown schedule type %q", truncate(p.Schedule.Type, 64))
 		}
 	}
 	if p.CheckInMargin != nil {
@@ -143,7 +141,7 @@ func parseMonitorConfig(p monitorPayload) (*appmonitors.Config, error) {
 	if p.RecoveryThreshold != nil {
 		cfg.RecoveryThreshold = *p.RecoveryThreshold
 	}
-	return cfg, nil
+	return cfg
 }
 
 // wholeMinutes rounds a positive minutes value up to a whole minute.

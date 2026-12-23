@@ -3,6 +3,7 @@ package appmonitors
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,9 @@ func TestUnknownSlugWithoutConfigIsRejected(t *testing.T) {
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{MarginMinutes: 5}); !errors.Is(err, ErrUnknownMonitor) {
 		t.Fatalf("config without a schedule: err = %v, want ErrUnknownMonitor", err)
 	}
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{Refused: "unknown schedule type"}); !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "unknown schedule type") {
+		t.Fatalf("unreadable schedule: err = %v, want ErrInvalidConfig", err)
+	}
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{ScheduleType: "interval", Schedule: "nope"}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("err = %v, want ErrInvalidConfig", err)
 	}
@@ -173,10 +177,15 @@ func TestRefusedSettingsKeepTheCheckIn(t *testing.T) {
 		cfg    Config
 		margin int
 		reason string
+		stored string
 	}{
-		"zone of the server": {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Local", MarginMinutes: 9}, 9, "depends on the server"},
-		"unknown zone":       {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Mars/Base", MarginMinutes: 9}, 5, "Mars/Base"},
-		"schedule":           {Config{ScheduleType: ScheduleCrontab, Schedule: "every day", MarginMinutes: 9}, 5, ""},
+		"zone of the server":                   {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Local", MarginMinutes: 9}, 9, "depends on the server", "timezone"},
+		"unknown zone":                         {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Mars/Base", MarginMinutes: 9}, 5, "Mars/Base", "timezone"},
+		"schedule":                             {Config{ScheduleType: ScheduleCrontab, Schedule: "every day", MarginMinutes: 9}, 5, "", "schedule"},
+		"unreadable schedule":                  {Config{Refused: "unknown schedule type", TZ: "Europe/Paris", MarginMinutes: 9}, 5, "unknown schedule type", "schedule"},
+		"unknown zone and schedule":            {Config{ScheduleType: ScheduleCrontab, Schedule: "every day", TZ: "Mars/Base"}, 5, "", "timezone"},
+		"zone of the server and schedule":      {Config{ScheduleType: ScheduleCrontab, Schedule: "every day", TZ: "Local"}, 5, "", "timezone"},
+		"unknown zone and unreadable schedule": {Config{Refused: "unknown schedule type", TZ: "Mars/Base"}, 5, "", "timezone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -187,17 +196,97 @@ func TestRefusedSettingsKeepTheCheckIn(t *testing.T) {
 			if err := f.checkin(t, "2026-11-20T10:01:00Z", id2, StatusError, &c.cfg); !errors.Is(err, ErrSettingsRefused) || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("error %v", err)
 			}
-			var status, schedule, tz string
+			var status, schedule, tz, refused string
 			var margin, stored int
-			if err := f.pool.QueryRow(context.Background(), `select status, schedule, tz, checkin_margin_minutes,
-  (select count(*) from app_checkins) from app_monitors`).Scan(&status, &schedule, &tz, &margin, &stored); err != nil {
+			if err := f.pool.QueryRow(context.Background(), `select status, schedule, tz, checkin_margin_minutes, coalesce(refused_settings, ''),
+  (select count(*) from app_checkins) from app_monitors`).Scan(&status, &schedule, &tz, &margin, &refused, &stored); err != nil {
 				t.Fatal(err)
 			}
-			if status != StatusError || schedule != cron || tz != "Europe/Vienna" || margin != c.margin || stored != 2 {
-				t.Errorf("status %s, schedule %s in %s, margin %d, %d check-ins", status, schedule, tz, margin, stored)
+			if status != StatusError || schedule != cron || tz != "Europe/Vienna" || margin != c.margin || refused != c.stored || stored != 2 {
+				t.Errorf("status %s, schedule %s in %s, margin %d, refused %q, %d check-ins", status, schedule, tz, margin, refused, stored)
 			}
 		})
 	}
+}
+
+func TestRefusedSettingsAreShownUntilRepaired(t *testing.T) {
+	f := newFixture(t)
+	good := &Config{ScheduleType: ScheduleCrontab, Schedule: "0 2 * * *", TZ: "Europe/Vienna"}
+	bad := &Config{ScheduleType: ScheduleCrontab, Schedule: "every day", TZ: "Europe/Vienna"}
+	n := 0
+	send := func(cfg *Config, want string) Monitor {
+		t.Helper()
+		n++
+		at := ts("2026-11-20T10:00:00Z").Add(time.Duration(n) * time.Minute).Format(time.RFC3339)
+		if err := f.checkin(t, at, NewUUID(), StatusOK, cfg); err != nil && !errors.Is(err, ErrSettingsRefused) {
+			t.Fatal(err)
+		}
+		return f.wantRefused(t, fmt.Sprintf("check-in %d", n), want)
+	}
+	send(good, "")
+	send(bad, "schedule")
+	send(nil, "schedule") // says nothing about its settings
+	send(good, "")
+	m := send(bad, "schedule")
+	if m.NextExpectedAt == nil {
+		t.Fatal("no next slot")
+	}
+	f.sweep(t, m.NextExpectedAt.Add(time.Hour).Format(time.RFC3339))
+	f.wantRefused(t, "after a missed run", "schedule")
+	margin := 7
+	updated, err := f.store.Update(context.Background(), 7, m.ID, Patch{MarginMinutes: &margin})
+	if err != nil || updated.RefusedSettings != nil {
+		t.Fatalf("update: %+v, %v", updated, err)
+	}
+	f.wantRefused(t, "after a change in the dashboard", "")
+}
+
+func (f *fixture) wantRefused(t *testing.T, step, want string) Monitor {
+	t.Helper()
+	list, err := f.store.ListMonitors(context.Background(), 7)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%s: %+v, %v", step, list, err)
+	}
+	got := ""
+	if list[0].RefusedSettings != nil {
+		got = *list[0].RefusedSettings
+	}
+	if got != want {
+		t.Fatalf("%s: refused %q, want %q", step, got, want)
+	}
+	return list[0]
+}
+
+// A stored time zone can be missing after a move to another server.
+func TestStoredZoneThatIsNoLongerKnown(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	cfg := func(tz string) *Config {
+		return &Config{ScheduleType: ScheduleCrontab, Schedule: "0 2 * * *", TZ: tz}
+	}
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, cfg("Europe/Vienna")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_monitors set tz = 'Mars/Base'`); err != nil {
+		t.Fatal(err)
+	}
+	before := f.wantRefused(t, "before", "")
+	for id, c := range map[string]*Config{id2: nil, id3: cfg("Mars/Base")} {
+		if err := f.checkin(t, "2026-11-20T10:01:00Z", id, StatusError, c); !errors.Is(err, ErrSettingsRefused) || !strings.Contains(err.Error(), "Mars/Base") {
+			t.Errorf("error %v", err)
+		}
+	}
+	var stored int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_checkins`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.wantRefused(t, "unknown zone", "timezone"); stored != 3 || m.Status != StatusError || !m.NextExpectedAt.Equal(*before.NextExpectedAt) {
+		t.Errorf("%d check-ins, %+v", stored, m)
+	}
+	if err := f.checkin(t, "2026-11-20T10:02:00Z", NewUUID(), StatusOK, cfg("Europe/Vienna")); err != nil {
+		t.Errorf("a known zone does not repair the monitor: %v", err)
+	}
+	f.wantRefused(t, "repaired", "")
 }
 
 // Interval 2 hours after an ok at 10:00Z expects 12:00Z; margin 5 gives no
