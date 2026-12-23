@@ -452,6 +452,7 @@
   "main.admin.updateOfflineTitle": "Supermetry не в сети",
   "main.admin.updateOfflineDescription": "Вернётся через несколько секунд. Эта страница переподключится сама.",
   "main.admin.updateOfflineLonger": "Новой версии, возможно, сначала нужно преобразовать базу данных, это может занять несколько минут. Не перезапускайте её. Эта страница переподключится сама.",
+  "main.admin.updateWaiting": "Обновление не удалось. Программа обновления ждёт Docker и базу данных и каждые 30 секунд пытается снова запустить Supermetry. Страница подключится сама.",
   "main.admin.updateReconnecting": "Переподключение…",
   "main.admin.updateStepsLabel": "Шаги обновления",
   "main.admin.updateEta": "Осталось около {seconds} с (оценка)",

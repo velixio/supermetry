@@ -131,7 +131,7 @@ func NewBackendFactory(_ context.Context, config ProductionConfig) (BackendFacto
 		return func(jobContext context.Context, _ updatehelper.Job) (updatehelper.Backend, error) {
 			currentSchema, err := probe.CurrentSchema(jobContext)
 			if err != nil {
-				return nil, err
+				return nil, errors.Join(ErrDatabaseUnavailable, err)
 			}
 			versionResult, err := config.Runner.Run(jobContext, probe.executable, []string{"version"}, updatehelper.RunOptions{})
 			if err != nil || versionResult.ExitCode != 0 || parseVersion(versionResult.Stdout) == "" {

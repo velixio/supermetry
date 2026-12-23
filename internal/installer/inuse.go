@@ -294,7 +294,7 @@ func stopDuringUpdate(sys System) error {
 		return fmt.Errorf("%w. Nothing was changed", err)
 	}
 	if target != "" {
-		return fmt.Errorf("a dashboard update to %s has not finished. Nothing was changed. Wait for it, then run the installer again. If it is stuck, resume it with: sudo systemctl start supermetry-updater.service", target)
+		return fmt.Errorf("a dashboard update to %s has not finished. Nothing was changed. Wait for it, then run the installer again. The update helper says what it waits for: sudo journalctl -u supermetry-updater.service", target)
 	}
 	return nil
 }

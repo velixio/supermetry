@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 type memoryJobStore struct {
@@ -153,16 +154,29 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 	}
 }
 
-func TestEngineLeavesInterruptedStateRetriableWhenFailSafeRecoveryFails(t *testing.T) {
+func TestEngineRepeatsARecoveryUntilItWorks(t *testing.T) {
 	t.Parallel()
 	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateStopping}}
-	engine := Engine{Store: store, Backend: &fakeBackend{failRecovery: true}}
-	got, err := engine.Recover(context.Background(), store.job.ID)
-	if err == nil {
-		t.Fatal("Recover succeeded")
+	backend := &fakeBackend{failRecovery: true}
+	waited := time.Duration(0)
+	engine := Engine{Store: store, Backend: backend, Sleep: func(_ context.Context, d time.Duration) error {
+		if store.job.State != StateStopping || store.job.ErrorCode != "recovery_waiting" {
+			t.Fatalf("waiting job = %+v", store.job)
+		}
+		waited += d
+		backend.failRecovery = waited < time.Hour
+		return nil
+	}}
+	if got, _ := engine.Recover(context.Background(), "42"); got.State != StateFailed || store.job != got || waited != time.Hour {
+		t.Fatalf("job = %+v after %s", got, waited)
 	}
-	if got.State != StateStopping || store.job.State != StateStopping {
-		t.Fatalf("state = %q, persisted = %q, want retriable stopping", got.State, store.job.State)
+
+	// Only the end of the helper leaves the job open, for the next one.
+	store.job.State, backend.failRecovery = StateStopping, true
+	ctx, stop := context.WithCancel(context.Background())
+	engine.Sleep = func(ctx context.Context, _ time.Duration) error { stop(); return ctx.Err() }
+	if got, _ := engine.Recover(ctx, "42"); got.State != StateStopping || store.job.State != StateStopping {
+		t.Fatalf("job = %+v", got)
 	}
 }
 

@@ -105,6 +105,7 @@ const (
 	RecoveryNone            RecoveryAction = "none"
 	RecoveryEnd             RecoveryAction = "end"
 	RecoveryFailSafely      RecoveryAction = "fail_safely"
+	RecoveryRollBack        RecoveryAction = "roll_back"
 	RecoveryRequireOperator RecoveryAction = "require_operator"
 )
 

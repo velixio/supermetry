@@ -27,6 +27,7 @@ type host struct {
 	started   time.Time
 	saveErr   error
 	ctx       context.Context
+	enter     func(updatehelper.State)
 	failFrom  updatehelper.State // saves fail from this state on
 	store     *updatehelper.FileStore
 	engine    updatehelper.Engine
@@ -112,7 +113,7 @@ func (h *host) update(t *testing.T) error {
 	}
 	h.store = updatehelper.NewFileStore(t.TempDir())
 	h.store.InjectFault = func(updatehelper.PersistPoint) error { return h.saveErr }
-	h.engine = updatehelper.Engine{Store: h, Backend: backend, Now: func() time.Time { return h.now }}
+	h.engine = updatehelper.Engine{Store: h, Backend: backend, Now: func() time.Time { return h.now }, Sleep: config.Sleep}
 	h.job = updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
 	if err := h.Save(h.job); err != nil {
 		t.Fatal(err)
@@ -126,6 +127,9 @@ func (h *host) Load(id string) (updatehelper.Job, error) { return h.store.Load(i
 func (h *host) Save(job updatehelper.Job) error {
 	if h.failFrom != "" && job.State == h.failFrom {
 		h.saveErr = errors.New("no space left on device")
+	}
+	if h.enter != nil && job.ErrorCode == "" {
+		h.enter(job.State)
 	}
 	return h.store.Save(job)
 }
@@ -498,5 +502,126 @@ func TestInterruptedUpdateGoesOn(t *testing.T) {
 		h.job, err = h.engine.Recover(h.ctx, "42")
 		t.Log(tt.name)
 		h.want(t, err, tt.state, tt.code, tt.running)
+	}
+}
+
+// Whatever the state and the trouble: something runs in the end, or an operator
+// is asked, or the recovery is still being tried.
+func TestNoUpdateEndsStoppedAndForgotten(t *testing.T) {
+	t.Parallel()
+	const outage = 5 * time.Minute
+	states := []updatehelper.State{
+		updatehelper.StateRequested, updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateBackup,
+		updatehelper.StateStopping, updatehelper.StateActivating, updatehelper.StateRestarting, updatehelper.StateHealthCheck,
+	}
+	troubles := map[string]func(h *host){
+		"database away": func(h *host) {
+			from, read := h.now, h.probe.schemaOf
+			h.probe.schemaOf = func() (int64, error) {
+				if h.now.Sub(from) < outage {
+					return 0, errors.New("database away")
+				}
+				return read()
+			}
+		},
+		"Docker away": func(h *host) {
+			from, run, container := h.now, h.runner.on, h.probe.containerOf
+			away := func() error {
+				if h.now.Sub(from) < outage {
+					return errors.New("Docker away")
+				}
+				return nil
+			}
+			h.runner.on = func(args []string) error { return errors.Join(away(), ignoreWhen(away() != nil, run, args)) }
+			h.probe.containerErr = away
+			h.probe.containerOf = container
+		},
+		"other schema": func(h *host) { h.probe.schemaOf = func() (int64, error) { return 43, nil } },
+		"other image": func(h *host) {
+			h.container = "example.test/other"
+			if h.running != "" {
+				h.running = h.container
+			}
+		},
+		"none": func(*host) {},
+	}
+	for index, state := range states {
+		for name, trouble := range troubles {
+			// The helper dies in this state; the next one meets the trouble.
+			h := newHost()
+			h.migrating = time.Second
+			h.failFrom = append(states, updatehelper.StateComplete)[index+1]
+			_ = h.update(t)
+			if index >= 5 { // from the stop on, nothing runs when the helper dies
+				h.running = ""
+			}
+			h.saveErr, h.failFrom = nil, ""
+			trouble(h)
+			begin := h.now
+			h.job, _ = h.engine.Recover(context.Background(), "42")
+			want := updatehelper.StateFailed
+			if index > 5 {
+				want = updatehelper.StateComplete // the new version starts
+			}
+			if index >= 5 && strings.HasPrefix(name, "other") {
+				want = updatehelper.StateRecoveryRequired
+			}
+			if want == updatehelper.StateComplete && h.running != newImage || h.job.State != want || (want == updatehelper.StateFailed && h.running == "") {
+				t.Errorf("next helper at %s, %s: job %s %q, running %q", state, name, h.job.State, h.job.ErrorCode, h.running)
+			}
+			if index >= 5 && strings.HasSuffix(name, "away") && h.now.Sub(begin) < outage {
+				t.Errorf("next helper at %s, %s: ended after %s", state, name, h.now.Sub(begin))
+			}
+
+			// The same helper meets the trouble in this state, and the step fails.
+			if index == 0 {
+				continue
+			}
+			h = newHost()
+			if index >= 7 {
+				h.crashes = true
+			}
+			h.enter = func(entered updatehelper.State) {
+				if entered == state {
+					trouble(h)
+					h.fs.onWrite = func(path string, _ []byte) error {
+						if path == updatedocker.ComposeFilePath && entered == updatehelper.StateActivating {
+							return errors.New("no space left on device")
+						}
+						return nil
+					}
+				}
+			}
+			err := h.update(t)
+			if !h.job.State.Terminal() || h.running == "" && h.job.State != updatehelper.StateRecoveryRequired {
+				t.Errorf("live at %s, %s: job %s %q, running %q (%v)", state, name, h.job.State, h.job.ErrorCode, h.running, err)
+			}
+			if index >= 6 && h.job.State == updatehelper.StateFailed && h.running != oldImage {
+				t.Errorf("live at %s, %s: failed, but running %q", state, name, h.running)
+			}
+			if index >= 6 && strings.HasSuffix(name, "away") && h.job.State != updatehelper.StateFailed {
+				t.Errorf("live at %s, %s: job %s, although it could go back later (%v)", state, name, h.job.State, err)
+			}
+			if name == "other schema" && index >= 6 && h.job.State != updatehelper.StateRecoveryRequired {
+				t.Errorf("live at %s, %s: job %s, running %q", state, name, h.job.State, h.running)
+			}
+		}
+	}
+}
+
+func ignoreWhen(skip bool, run func([]string) error, args []string) error {
+	if skip {
+		return nil
+	}
+	return run(args)
+}
+
+func TestEditDuringTheBackupIsReportedAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.backup.on = func() { h.fs.files[updatedocker.ComposeFilePath] = []byte(addComment(h.compose())) }
+	h.want(t, h.update(t), updatehelper.StateFailed, "compose_changed", oldImage)
+	if took := h.now.Sub(time.Unix(0, 0)); took != 0 || slices.Contains(h.commands(), "stop") {
+		t.Fatalf("took %s, commands %v", took, h.commands())
 	}
 }

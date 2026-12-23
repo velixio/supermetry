@@ -71,6 +71,16 @@ func TestManagedDockerInstallsTheSignedImage(t *testing.T) {
 	}
 }
 
+func TestDockerHelperStartsAfterDocker(t *testing.T) {
+	host := newFakeHost()
+	if err := managedInstall(t, host, signedFor(t)); err != nil {
+		t.Fatal(err)
+	}
+	if unit := string(host.files["/etc/systemd/system/supermetry-updater.service"]); !strings.Contains(unit, "Wants=docker.service\nAfter=network-online.target docker.service") {
+		t.Fatalf("unit:\n%s", unit)
+	}
+}
+
 func TestUnverifiedImageStopsBeforeAnyChange(t *testing.T) {
 	host := newFakeHost()
 	compose := RenderCompose(managedValues("0.1.38", ""))

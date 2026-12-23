@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -185,11 +186,15 @@ func installDockerUpdater(ctx context.Context, runner Runner, writeFile func(str
 }
 
 func writeUpdaterFiles(writeFile func(string, []byte, os.FileMode) error, binary, descriptor []byte) error {
+	service := updaterServiceUnit
+	if bytes.Contains(descriptor, []byte(`"mode": "docker"`)) {
+		service = bytes.Replace(service, []byte("\nAfter="), []byte("\nWants=docker.service\nAfter="), 1)
+	}
 	files := []plannedFile{
 		{Path: "/opt/supermetry/updater/supermetry", Data: binary, Mode: 0o755},
 		{Path: deploymentDescriptorPath, Data: descriptor, Mode: 0o644},
 		{Path: "/etc/systemd/system/supermetry-updater.socket", Data: updaterSocketUnit, Mode: 0o644},
-		{Path: "/etc/systemd/system/supermetry-updater.service", Data: updaterServiceUnit, Mode: 0o644},
+		{Path: "/etc/systemd/system/supermetry-updater.service", Data: service, Mode: 0o644},
 	}
 	return writePlannedFiles(files, writeFile)
 }

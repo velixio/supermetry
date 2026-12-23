@@ -380,6 +380,7 @@ type fakeProbe struct {
 	schemaOf     func() (int64, error)
 	readyOf      func() (string, error)
 	containerOf  func() updatedocker.Container
+	containerErr func() error
 }
 
 type readyResult struct {
@@ -404,6 +405,9 @@ func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) 
 	return p.version, nil
 }
 func (p *fakeProbe) Container(context.Context) (updatedocker.Container, error) {
+	if p.containerErr != nil && p.containerErr() != nil {
+		return updatedocker.Container{}, p.containerErr()
+	}
 	if p.containerOf == nil {
 		return updatedocker.Container{Image: "ghcr.io/velixio/supermetry@" + oldDigest}, nil
 	}
