@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 import {
-  type ChannelInput, type ChannelKind, type NotificationChannel,
+  type ChannelInput, type ChannelKind, type NotificationChannel, type PagerDutyRegion,
   useChannels, useDeleteChannel, useSaveChannel, useTestChannel,
 } from './notificationApi'
 import { NotificationTemplates } from './NotificationTemplates'
@@ -99,7 +99,7 @@ function ChannelDialog({ channel, error, pending, onClose, onSave }: {
       config: channel.kind === 'telegram'
         ? { bot_token: '', chat_id: channel.config.chat_id ?? '' }
         : channel.kind === 'pagerduty'
-          ? { routing_key: '' }
+          ? { routing_key: '', region: channel.config.region ?? 'us' }
           : { recipients: channel.config.recipients ?? [] },
     } : blank)
   }, [channel])
@@ -123,7 +123,7 @@ function ChannelDialog({ channel, error, pending, onClose, onSave }: {
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="channel-kind">{t.channels.type}</FieldLabel>
-              <select id="channel-kind" disabled={Boolean(channel)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={input.kind} onChange={(event) => setInput({ kind: event.target.value as ChannelKind, name: input.name, enabled: input.enabled, config: {} })}>
+              <select id="channel-kind" disabled={Boolean(channel)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={input.kind} onChange={(event) => setInput({ kind: event.target.value as ChannelKind, name: input.name, enabled: input.enabled, config: event.target.value === 'pagerduty' ? { region: 'us' } : {} })}>
                 {(["email", "webhook", "slack", "discord", "telegram", "pagerduty"] as const).map((kind) => <option key={kind} value={kind}>{t.common.channelKind[kind]}</option>)}
               </select>
             </Field>
@@ -167,11 +167,20 @@ function ChannelDialog({ channel, error, pending, onClose, onSave }: {
               </>
             ) : null}
             {isPagerDuty ? (
-              <Field>
-                <FieldLabel htmlFor="channel-routing-key">{t.channels.routingKey}</FieldLabel>
-                <Input id="channel-routing-key" autoComplete="new-password" required={!channel?.config.configured} type="password" value={input.config.routing_key ?? ''} onChange={(event) => setInput((value) => ({ ...value, config: { ...value.config, routing_key: event.target.value } }))} />
-                <FieldDescription>{channel?.config.configured ? t.channels.routingKeyKeep : t.channels.routingKeyNew}</FieldDescription>
-              </Field>
+              <>
+                <Field>
+                  <FieldLabel htmlFor="channel-routing-key">{t.channels.routingKey}</FieldLabel>
+                  <Input id="channel-routing-key" autoComplete="new-password" required={!channel?.config.configured} type="password" value={input.config.routing_key ?? ''} onChange={(event) => setInput((value) => ({ ...value, config: { ...value.config, routing_key: event.target.value } }))} />
+                  <FieldDescription>{channel?.config.configured ? t.channels.routingKeyKeep : t.channels.routingKeyNew}</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="channel-region">{t.channels.region}</FieldLabel>
+                  <select id="channel-region" aria-describedby="channel-region-note" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={input.config.region ?? 'us'} onChange={(event) => setInput((value) => ({ ...value, config: { ...value.config, region: event.target.value as PagerDutyRegion } }))}>
+                    {(['us', 'eu'] as const).map((region) => <option key={region} value={region}>{t.channels.regions[region]}</option>)}
+                  </select>
+                  <FieldDescription id="channel-region-note">{t.channels.regionNote}</FieldDescription>
+                </Field>
+              </>
             ) : null}
             <Field orientation="horizontal">
               <input id="channel-enabled" checked={input.enabled} type="checkbox" onChange={(event) => setInput((value) => ({ ...value, enabled: event.target.checked }))} />
