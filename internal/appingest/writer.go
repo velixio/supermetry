@@ -510,6 +510,9 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queue
 			continue
 		}
 		resolved = append(resolved, g)
+		if g.resolvedIn == nil {
+			continue // its releases do not matter, and reading them takes long
+		}
 		s := bySite[g.siteID]
 		if s == nil {
 			s = &site{releases: map[string]struct{}{}}
@@ -518,9 +521,7 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queue
 		for r := range g.releases {
 			s.releases[r] = struct{}{}
 		}
-		if g.resolvedIn != nil {
-			s.releases[*g.resolvedIn] = struct{}{}
-		}
+		s.releases[*g.resolvedIn] = struct{}{}
 	}
 	if len(resolved) == 0 {
 		return nil

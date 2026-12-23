@@ -2,8 +2,13 @@ package appingest
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appissues"
 )
@@ -110,4 +115,57 @@ func TestTheLastResolutionDecides(t *testing.T) {
 	resolveIssue(t, w, id, testNow.Add(-6*time.Hour), nil)
 	status("resolved", late(-7*time.Hour, "e")) // after the first resolution, before the second
 	status("regressed", at(-5*time.Hour, "f"))
+}
+
+type releaseReads struct{ n atomic.Int32 }
+
+func (r *releaseReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, "min(ts) from app_events") {
+		r.n.Add(1)
+	}
+	return ctx
+}
+
+func (*releaseReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// When each release was first seen takes a read of all its events. Late events can
+// come with every batch, so it is only read for an issue that needs it.
+func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
+	fix := "2.0.0"
+	for name, c := range map[string]struct {
+		release *string
+		want    int32
+	}{
+		"resolved without a release": {nil, 0},
+		"resolved in a release":      {&fix, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _, w := writerFixture(t)
+			ctx := context.Background()
+			if err := w.flush(ctx, []Queued{queued("first", "fp", "1.0.0", testNow.Add(-2*time.Hour), 1)}); err != nil {
+				t.Fatal(err)
+			}
+			resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow.Add(-time.Hour), c.release)
+			reads := &releaseReads{}
+			config := pool.Config()
+			config.ConnConfig.Tracer = reads
+			traced, err := pgxpool.NewWithConfig(ctx, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer traced.Close()
+			w.pool = traced
+			late := queued("late", "fp", "1.0.0", testNow.Add(-90*time.Minute), 1)
+			late.ReceivedAt = testNow
+			if err := w.flush(ctx, []Queued{late}); err != nil {
+				t.Fatal(err)
+			}
+			if got := readIssue(t, pool, "fp").Status; got != "resolved" {
+				t.Errorf("status %q, want resolved", got)
+			}
+			if got := reads.n.Load(); got != c.want {
+				t.Errorf("the releases were read %d times, want %d", got, c.want)
+			}
+		})
+	}
 }
