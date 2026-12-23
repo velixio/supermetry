@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "The account response was invalid.",
   "dataErrors.common.authUnavailable": "Authentication configuration is unavailable",
   "dataErrors.common.secondFactorLocked": "Too many wrong codes. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+  "dataErrors.common.queryTimeout": "This took too long to load. Choose a shorter period or add a filter, or try again in a moment.",
   "dataErrors.common.requestFailed": "Request failed ({status})",
   "dataErrors.replay.empty": "The replay response was empty.",
   "dataErrors.replay.invalidEvent": "Invalid replay event on line {line}",

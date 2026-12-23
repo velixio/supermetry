@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "La respuesta de la cuenta no era válida.",
   "dataErrors.common.authUnavailable": "La configuración de autenticación no está disponible",
   "dataErrors.common.secondFactorLocked": "Demasiados códigos incorrectos. Vuelve a intentarlo en {minutes, plural, one {# minuto} many {# de minutos} other {# minutos}}.",
+  "dataErrors.common.queryTimeout": "La carga ha tardado demasiado. Elige un periodo más corto o añade un filtro, o inténtalo de nuevo en un momento.",
   "dataErrors.common.requestFailed": "La solicitud falló ({status})",
   "dataErrors.replay.empty": "La respuesta de la repetición estaba vacía.",
   "dataErrors.replay.invalidEvent": "Evento de repetición no válido en la línea {line}",

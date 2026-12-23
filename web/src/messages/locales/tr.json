@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "Hesap yanıtı geçersizdi.",
   "dataErrors.common.authUnavailable": "Kimlik doğrulama yapılandırması kullanılamıyor",
   "dataErrors.common.secondFactorLocked": "Çok fazla yanlış kod girildi. {minutes, plural, one {# dakika} other {# dakika}} sonra tekrar deneyin.",
+  "dataErrors.common.queryTimeout": "Yükleme çok uzun sürdü. Daha kısa bir dönem seçin veya bir filtre ekleyin ya da biraz sonra tekrar deneyin.",
   "dataErrors.common.requestFailed": "İstek başarısız oldu ({status})",
   "dataErrors.replay.empty": "Oturum tekrarı yanıtı boştu.",
   "dataErrors.replay.invalidEvent": "{line}. satırda geçersiz oturum tekrarı olayı",

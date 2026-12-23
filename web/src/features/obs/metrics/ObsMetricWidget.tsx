@@ -35,7 +35,7 @@ export function ObsMetricWidget({ title, siteId, timezone, dateRange, query, cha
       </header>
       <div className="p-4">
         {!full ? <p className="text-sm text-muted-foreground">{t.widgetMissing}</p>
-          : result.isError ? <ErrorState onRetry={() => void result.refetch()} />
+          : result.isError ? <ErrorState detail={result.error.message} onRetry={() => void result.refetch()} />
           : !result.data ? <Skeleton aria-busy="true" aria-label={t.loading} className="h-40 w-full" role="status" />
           : result.data.series.every((series) => series.points.length === 0) ? <p className="text-sm text-muted-foreground">{t.noData}</p>
           : <MetricChart chart={chart} className="aspect-auto h-48 w-full" interval={full.interval} name={full.name} series={result.data.series} timezone={timezone} />}

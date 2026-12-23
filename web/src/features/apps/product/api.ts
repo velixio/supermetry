@@ -18,17 +18,17 @@ const base = (siteId: number) => `/api/private/sites/${siteId}/app/product`
 
 export function useActiveUsers(siteId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-product', 'active-users', siteId, query], queryFn: () => privateRequest<AppActiveUsersData>('GET', `${base(siteId)}/active-users?${query}`) })
+  return useQuery({ queryKey: ['app-product', 'active-users', siteId, query], queryFn: ({ signal }) => privateRequest<AppActiveUsersData>('GET', `${base(siteId)}/active-users?${query}`, { signal }) })
 }
 
 export function useAdoption(siteId: number, search: AppSearch, timezone: string, by: AdoptionDimension) {
   const query = appQuery(search, timezone, { by }).toString()
-  return useQuery({ queryKey: ['app-product', 'adoption', siteId, query], queryFn: () => privateRequest<AppAdoptionData>('GET', `${base(siteId)}/adoption?${query}`) })
+  return useQuery({ queryKey: ['app-product', 'adoption', siteId, query], queryFn: ({ signal }) => privateRequest<AppAdoptionData>('GET', `${base(siteId)}/adoption?${query}`, { signal }) })
 }
 
 export function useEngagement(siteId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-product', 'engagement', siteId, query], queryFn: () => privateRequest<AppEngagementData>('GET', `${base(siteId)}/engagement?${query}`) })
+  return useQuery({ queryKey: ['app-product', 'engagement', siteId, query], queryFn: ({ signal }) => privateRequest<AppEngagementData>('GET', `${base(siteId)}/engagement?${query}`, { signal }) })
 }
 
 export function useFeatureSets(siteId: number) {
@@ -37,7 +37,7 @@ export function useFeatureSets(siteId: number) {
 
 export function useFeatureAdoption(siteId: number, id: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-product', 'feature-adoption', siteId, id, query], queryFn: () => privateRequest<AppFeatureAdoptionData>('GET', `${base(siteId)}/features/${id}/adoption?${query}`) })
+  return useQuery({ queryKey: ['app-product', 'feature-adoption', siteId, id, query], queryFn: ({ signal }) => privateRequest<AppFeatureAdoptionData>('GET', `${base(siteId)}/features/${id}/adoption?${query}`, { signal }) })
 }
 
 export function useCreateFeatureSet(siteId: number) {

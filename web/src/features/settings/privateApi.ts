@@ -13,7 +13,7 @@ type LooseClient = Record<
 export async function privateRequest<T>(
   method: Method,
   path: string,
-  options: { orgId?: number; body?: unknown } = {},
+  options: { orgId?: number; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const client = api as unknown as LooseClient;
   const headers = options.orgId
@@ -22,6 +22,7 @@ export async function privateRequest<T>(
   const result = await client[method](path, {
     body: options.body,
     params: headers ? { header: headers } : undefined,
+    signal: options.signal,
   });
   if (!result.response.ok) {
     throw apiProblem(result.response, result.error);

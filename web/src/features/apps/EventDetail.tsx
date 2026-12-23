@@ -16,7 +16,7 @@ import { crumbTime, frameLabel, readBody, show, type BodyException, type BodyFra
 export type AppEventBody = components['schemas']['AppEventBody']
 
 export function useAppEvent(siteId: number, eventId: string, options: { retry?: boolean } = {}) {
-  return useQuery({ ...options, queryKey: ['app-event', siteId, eventId], queryFn: () => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`) })
+  return useQuery({ ...options, queryKey: ['app-event', siteId, eventId], queryFn: ({ signal }) => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`, { signal }) })
 }
 
 /** The lines around a frame, numbered when the frame's own line is known. */

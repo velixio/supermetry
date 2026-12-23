@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "账户响应无效。",
   "dataErrors.common.authUnavailable": "身份验证配置不可用",
   "dataErrors.common.secondFactorLocked": "错误的验证码次数过多。请在 {minutes, plural, other {# 分钟}}后重试。",
+  "dataErrors.common.queryTimeout": "加载时间过长。请选择更短的时间段或添加筛选条件，或稍后重试。",
   "dataErrors.common.requestFailed": "请求失败（{status}）",
   "dataErrors.replay.empty": "回放响应为空。",
   "dataErrors.replay.invalidEvent": "第 {line} 行的回放事件无效",

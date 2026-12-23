@@ -56,7 +56,7 @@ describe('TraceView', () => {
     privateRequest.mockResolvedValue(trace3())
     renderWithQuery(<TraceView org="acme" site="desk" siteId={7} traceId={'a'.repeat(32)} />)
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeInTheDocument()
-    expect(privateRequest).toHaveBeenCalledWith('GET', `/api/private/sites/7/app/traces/${'a'.repeat(32)}`)
+    expect(privateRequest).toHaveBeenCalledWith('GET', `/api/private/sites/7/app/traces/${'a'.repeat(32)}`, { signal: expect.any(AbortSignal) })
     expect(screen.getByText(/3 spans/)).toBeInTheDocument()
   })
 

@@ -51,6 +51,24 @@ describe('AppOverview', () => {
     expect(await screen.findByRole('list', { name: 'Deploys' })).toHaveTextContent('1.2.0 2026-11-14 · production')
   })
 
+  it('says so when a part of the page could not be loaded', async () => {
+    mock(overview())
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => path.includes('/platforms') ? Promise.reject(new Error('This took too long')) : answer(method, path))
+    renderWithQuery(<AppOverview {...props} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
+    expect(screen.getByText('1,200')).toBeInTheDocument()
+  })
+
+  it('stops its queries when the page is left', async () => {
+    mock(overview())
+    const { unmount } = renderWithQuery(<AppOverview {...props} />)
+    const signals = privateRequest.mock.calls.map((call) => (call[2] as { signal: AbortSignal }).signal)
+    expect(signals.length).toBeGreaterThanOrEqual(5)
+    unmount()
+    expect(signals.every((signal) => signal.aborted)).toBe(true)
+  })
+
   it('breaks health and symbolication down per platform', async () => {
     mock(overview())
     renderWithQuery(<AppOverview {...props} />)

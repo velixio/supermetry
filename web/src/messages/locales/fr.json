@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "La réponse du compte n’était pas valide.",
   "dataErrors.common.authUnavailable": "La configuration de l’authentification n’est pas disponible",
   "dataErrors.common.secondFactorLocked": "Trop de codes incorrects. Réessayez dans {minutes, plural, one {# minute} many {# de minutes} other {# minutes}}.",
+  "dataErrors.common.queryTimeout": "Le chargement a pris trop de temps. Choisissez une période plus courte ou ajoutez un filtre, ou réessayez dans un instant.",
   "dataErrors.common.requestFailed": "Échec de la requête ({status})",
   "dataErrors.replay.empty": "La réponse du replay était vide.",
   "dataErrors.replay.invalidEvent": "Événement de replay non valide à la ligne {line}",

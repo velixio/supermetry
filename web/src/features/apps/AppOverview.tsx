@@ -47,10 +47,13 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   if (data.events === 0 && !(data.sessions > 0) && !hasAppFilters(search)) return <AppEmptyState org={org} site={site} />
   const sessions = data.crash_free_sessions
   const deployRows = deploys.data?.deploys ?? []
+  // These reads only add tiles, markers and a card; without this line a failed one would look like missing data.
+  const partError = (active.error ?? deploys.error ?? platforms.error)?.message
   const markers = deployMarkers(deployRows, timezone, data.series.map((point) => point.day))
   return (
     <PageContainer>
       <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+      {partError ? <p role="alert" className="text-sm text-destructive">{partError}</p> : null}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-8" aria-label={t.keyFigures}>
         <Tile label={t.crashFreeUsers}>{formatRate(data.crash_free_users)}</Tile>
         <Tile label={t.crashFreeSessions}>

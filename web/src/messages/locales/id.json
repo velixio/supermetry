@@ -2137,6 +2137,7 @@
   "dataErrors.common.invalidAccount": "Respons akun tidak valid.",
   "dataErrors.common.authUnavailable": "Konfigurasi autentikasi tidak tersedia",
   "dataErrors.common.secondFactorLocked": "Terlalu banyak kode yang salah. Coba lagi dalam {minutes, plural, other {# menit}}.",
+  "dataErrors.common.queryTimeout": "Pemuatan memakan waktu terlalu lama. Pilih periode yang lebih pendek atau tambahkan filter, atau coba lagi sebentar lagi.",
   "dataErrors.common.requestFailed": "Permintaan gagal ({status})",
   "dataErrors.replay.empty": "Respons replay kosong.",
   "dataErrors.replay.invalidEvent": "Peristiwa replay tidak valid pada baris {line}",
