@@ -317,12 +317,17 @@ type fakeRunner struct {
 	calls []command
 	err   error
 	on    func(args []string) error
+	exit  func(args []string) int
 }
 
 func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ updatehelper.RunOptions) (updatehelper.RunResult, error) {
 	r.calls = append(r.calls, command{executable: executable, args: append([]string(nil), args...)})
 	if r.on != nil {
-		return updatehelper.RunResult{}, r.on(args)
+		result := updatehelper.RunResult{}
+		if r.exit != nil {
+			result.ExitCode = r.exit(args)
+		}
+		return result, r.on(args)
 	}
 	return updatehelper.RunResult{}, r.err
 }
