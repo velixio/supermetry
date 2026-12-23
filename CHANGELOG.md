@@ -47,8 +47,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When the new version does not start, the updater starts the previous version again if the database was not changed. Before, Supermetry stayed stopped.
   - The updater stops the new version before it reads the state of the database. So the previous version never starts on a database that the new version has just converted.
   - When the database does not answer after a failed start, the updater tries for up to 30 minutes before it asks for a manual recovery. Before, one failed attempt was enough.
-- ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
-- A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded.
 
 ### Fixed
 
