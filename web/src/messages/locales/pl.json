@@ -4713,6 +4713,8 @@
   "uiAlerts.monitors.never": "nigdy",
   "uiAlerts.monitors.lastCheckin": "Ostatnie zgłoszenie {last} · następne oczekiwane {next}",
   "uiAlerts.monitors.notScheduled": "niezaplanowane",
+  "uiAlerts.monitors.refused.timezone": "Zgłoszenie przesłało strefę czasową, której nie można użyć. Monitor zachowuje poprzednią strefę czasową.",
+  "uiAlerts.monitors.refused.schedule": "Zgłoszenie przesłało harmonogram, którego nie można użyć. Monitor zachowuje poprzedni harmonogram.",
   "uiAlerts.monitors.enable": "Włącz",
   "uiAlerts.monitors.disable": "Wyłącz",
   "uiAlerts.accountNotifications.title": "Powiadomienia",

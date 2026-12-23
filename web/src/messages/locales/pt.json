@@ -4713,6 +4713,8 @@
   "uiAlerts.monitors.never": "nunca",
   "uiAlerts.monitors.lastCheckin": "Último check-in {last} · próximo esperado {next}",
   "uiAlerts.monitors.notScheduled": "não agendado",
+  "uiAlerts.monitors.refused.timezone": "Um check-in enviou um fuso horário que não pode ser usado. O monitor mantém o fuso horário anterior.",
+  "uiAlerts.monitors.refused.schedule": "Um check-in enviou um agendamento que não pode ser usado. O monitor mantém o agendamento anterior.",
   "uiAlerts.monitors.enable": "Ativar",
   "uiAlerts.monitors.disable": "Desativar",
   "uiAlerts.accountNotifications.title": "Notificações",

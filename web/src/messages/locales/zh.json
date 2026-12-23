@@ -4713,6 +4713,8 @@
   "uiAlerts.monitors.never": "从不",
   "uiAlerts.monitors.lastCheckin": "上次签到 {last} · 预计下次 {next}",
   "uiAlerts.monitors.notScheduled": "未排期",
+  "uiAlerts.monitors.refused.timezone": "某次签到发送了无法使用的时区。监控项保留原来的时区。",
+  "uiAlerts.monitors.refused.schedule": "某次签到发送了无法使用的计划。监控项保留原来的计划。",
   "uiAlerts.monitors.enable": "启用",
   "uiAlerts.monitors.disable": "停用",
   "uiAlerts.accountNotifications.title": "通知",

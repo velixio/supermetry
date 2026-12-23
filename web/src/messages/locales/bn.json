@@ -4713,6 +4713,8 @@
   "uiAlerts.monitors.never": "কখনও না",
   "uiAlerts.monitors.lastCheckin": "সর্বশেষ চেক-ইন {last} · পরবর্তী প্রত্যাশিত {next}",
   "uiAlerts.monitors.notScheduled": "নির্ধারিত নয়",
+  "uiAlerts.monitors.refused.timezone": "একটি চেক-ইন এমন টাইম জোন পাঠিয়েছে যা ব্যবহার করা যায় না। মনিটরটি তার পুরোনো টাইম জোন রাখছে।",
+  "uiAlerts.monitors.refused.schedule": "একটি চেক-ইন এমন সময়সূচি পাঠিয়েছে যা ব্যবহার করা যায় না। মনিটরটি তার পুরোনো সময়সূচি রাখছে।",
   "uiAlerts.monitors.enable": "চালু করুন",
   "uiAlerts.monitors.disable": "বন্ধ করুন",
   "uiAlerts.accountNotifications.title": "বিজ্ঞপ্তি",
