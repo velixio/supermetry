@@ -498,6 +498,15 @@ else
 fi
 ```
 
+If the last line says that the database has only a part of the backup, remove the cause.
+Then delete the new database, create it again and repeat the restore. The changed
+database stays aside as `supermetry_failed`:
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+  -c 'DROP DATABASE supermetry' -c 'CREATE DATABASE supermetry'
+```
+
 Only if you see `Restore completed`, start Supermetry:
 
 ```sh
@@ -560,8 +569,21 @@ read.
 **Restore deletes the current data.** Everything recorded after the backup was made is
 lost, and this cannot be undone. Back up the current database under another file name
 first. Restore accepts archives from the same or an older version of Supermetry, not
-from a newer one. Restore only into a database used by nothing else, with Supermetry
-stopped.
+from a newer one, and does not replace a database that a newer version has used. Stop
+Supermetry first, on every server that uses the database.
+
+Restore replaces all of Supermetry's tables at once, at the end. If anything fails
+before, or you press Ctrl+C, the database stays as it was. Until the end, the old and
+the new data need disk space at the same time.
+
+An empty database may get the backup in steps instead, if PostgreSQL cannot keep enough
+locks for all of it. Restore says so at the start. If it then stops before the end, the
+new database has only a part of the backup: delete it, create it again and repeat the
+restore. Supermetry does not start with such a database.
+
+Only Supermetry's own tables are replaced. Other schemas, tables and views in the same
+database stay as they are, and restore names what the backup has of them; see
+[below](#other-data-in-the-same-database).
 
 On a new server, first put the old `SUPERMETRY_SECRET_KEY` in the settings file.
 
@@ -588,8 +610,9 @@ docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
 must be percent-encoded; the `password` line does that. If you set
 `SUPERMETRY_DATABASE_URL` for your own PostgreSQL, that address is used instead.
 
-Start Supermetry only if you see `Restore completed`. If the restore failed, the
-database may be incomplete: keep Supermetry stopped, fix the cause and restore again.
+Start Supermetry if you see `Restore completed`. Otherwise read the last lines. If they
+say `Nothing was changed`, fix the cause and restore again, or start Supermetry with the
+old data.
 
 ```sh
 sudo systemctl start supermetry        # binary install
@@ -598,6 +621,85 @@ sudo systemctl start supermetry        # binary install
 ```sh
 docker compose up -d supermetry        # Docker
 ```
+
+### When PostgreSQL cannot keep enough locks
+
+PostgreSQL locks every table, index and constraint that a restore replaces. Its default
+setting is not enough to replace a database that is in use, even a new one. Restore then
+stops before it changes anything and names two ways.
+
+**Restore into a new database.** This works with the default setting, and the old
+database stays until you delete it. The commands are for a database and a role named `supermetry`;
+change them if yours have other names. Stop Supermetry as above. Then set the old
+database aside as `supermetry_before` and create an empty one.
+
+Binary install, with PostgreSQL on the same server:
+
+```sh
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+  -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+  -c 'CREATE DATABASE supermetry OWNER supermetry'
+```
+
+Docker:
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+  -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+  -c 'CREATE DATABASE supermetry'
+```
+
+If it says `is being accessed by other users`, something is still connected, and nothing
+was changed. Now run the restore command from above again and start Supermetry. Rights of
+other roles on the database itself, and other data in it, stay with the old database.
+
+When everything works, delete the old database:
+
+```sh
+sudo -u postgres psql -d postgres -c 'DROP DATABASE supermetry_before'        # binary install
+```
+
+```sh
+docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_before'        # Docker
+```
+
+To go back to it instead, stop Supermetry, rename `supermetry` to another name and
+`supermetry_before` to `supermetry` in the same way, and start Supermetry.
+
+**Or raise the setting.** Restore prints the value; put it in place of `NUMBER`. This
+needs a superuser and a restart of PostgreSQL. Managed databases have a page for
+`max_locks_per_transaction` instead.
+
+Binary install:
+
+```sh
+sudo -u postgres psql -c 'ALTER SYSTEM SET max_locks_per_transaction = NUMBER'
+sudo systemctl restart postgresql
+```
+
+Docker:
+
+```sh
+docker compose exec -T postgres psql -U supermetry -d postgres \
+  -c 'ALTER SYSTEM SET max_locks_per_transaction = NUMBER'
+docker compose restart postgres
+```
+
+The higher setting costs little memory: about 25 MB for a value of 512, which is enough for
+about 90 days of data, if the other settings of PostgreSQL are at their defaults.
+
+### Other data in the same database
+
+A backup contains the whole database, but restore puts back only Supermetry's part. For
+another schema, take the dump out of the archive and use `pg_restore` with the address of
+your database. If the schema exists already, remove or rename it first:
+
+```sh
+tar -xzOf backup-DATE.tar.gz database.dump > database.dump
+pg_restore --exit-on-error --single-transaction --no-owner --schema NAME --dbname "$DATABASE_URL" database.dump
+```
+
+`pg_restore --schema` does not create the schema itself; run `CREATE SCHEMA NAME` before.
 
 ## Reverse proxy
 
