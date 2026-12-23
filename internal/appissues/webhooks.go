@@ -32,6 +32,7 @@ const (
 	webhookLease       = 2 * time.Minute
 	webhookBackoff     = 30 * time.Second
 	webhookKeepDone    = 7 * 24 * time.Hour
+	webhookSaveTimeout = 5 * time.Second
 )
 
 // WebhookSettings is a project's issue webhook setting: existing notification
@@ -182,10 +183,14 @@ type WebhookMessage struct {
 }
 
 // WebhookSender delivers a message to one notification channel. The adapter
-// signs webhook channels like alert webhooks.
+// signs webhook channels like alert webhooks. An error that wraps ErrRefused is
+// final for this message and channel; after any other the channel is tried again.
 type WebhookSender interface {
 	Send(ctx context.Context, channelID int64, m WebhookMessage) error
 }
+
+// ErrRefused marks a message that the receiver will not accept later either.
+var ErrRefused = errors.New("message refused")
 
 type outboxRow struct {
 	id, siteID, issueID int64
@@ -195,57 +200,27 @@ type outboxRow struct {
 	attempts            int
 }
 
-// DeliverWebhooks sends the due outbox rows once. Failures back off
-// exponentially (30 s, 1 min, 2 min, ...) and a row is dropped after six
-// attempts; a row is done only when every channel accepted it. baseURL
-// prefixes the issue link in payloads.
+// DeliverWebhooks sends the due outbox rows once. The channels of a row are
+// independent: one that has the message, or refused it for good, leaves the row at
+// once, so a failure of another one and a restart do not repeat it. Only a server
+// that dies between sending and that change repeats one channel. The channels that
+// are left are tried again with growing delays (30 s, 1 min, 2 min, ...) and dropped
+// after six attempts. baseURL prefixes the issue link in payloads.
 func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, baseURL string) error {
 	now := s.now()
-	rows, err := s.pool.Query(ctx, `update app_issue_webhook_outbox set next_at = $2
-where id in (select id from app_issue_webhook_outbox where done_at is null and next_at <= $1 order by next_at, id limit $3 for update skip locked)
-returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts`, now, now.Add(webhookLease), webhookBatch)
-	if err != nil {
-		return fmt.Errorf("claim webhooks: %w", err)
-	}
-	var due []outboxRow
-	for rows.Next() {
-		var r outboxRow
-		if err := rows.Scan(&r.id, &r.siteID, &r.issueID, &r.kind, &r.actor, &r.channels, &r.attempts); err != nil {
-			rows.Close()
-			return err
-		}
-		due = append(due, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	var errs []error
-	for _, r := range due {
-		msg, ok, err := s.webhookMessage(ctx, r, baseURL)
-		if err == nil && ok {
-			for _, ch := range r.channels {
-				if serr := sender.Send(ctx, ch, msg); serr != nil {
-					err = errors.Join(err, fmt.Errorf("channel %d: %w", ch, serr))
-				}
-			}
-		}
-		switch {
-		case err == nil:
-			_, err = s.pool.Exec(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1 where id = $1`, r.id, now)
-		case r.attempts+1 >= webhookMaxAttempts:
-			slog.Warn("issue webhook dropped", "outbox_id", r.id, "kind", r.kind, "error", err)
-			_, err = s.pool.Exec(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1 where id = $1`, r.id, now)
-		default:
-			delay := webhookBackoff << r.attempts
-			_, uerr := s.pool.Exec(ctx, `update app_issue_webhook_outbox set attempts = attempts + 1, next_at = $2 where id = $1`, r.id, now.Add(delay))
-			if uerr != nil {
-				err = errors.Join(err, uerr)
-			} else {
-				err = nil
-			}
-		}
+	for range webhookBatch {
+		// One row at a time, so that slow receivers of one do not use up the lease
+		// of the others.
+		r, ok, err := s.claimWebhook(ctx, now)
 		if err != nil {
+			errs = append(errs, err)
+			break
+		}
+		if !ok {
+			break
+		}
+		if err := s.deliverWebhook(ctx, sender, baseURL, r); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -253,6 +228,63 @@ returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts`, no
 		errs = append(errs, fmt.Errorf("purge webhook outbox: %w", err))
 	}
 	return errors.Join(errs...)
+}
+
+// claimWebhook takes the next row that was due at the time due.
+func (s *Service) claimWebhook(ctx context.Context, due time.Time) (r outboxRow, ok bool, err error) {
+	err = s.pool.QueryRow(ctx, `update app_issue_webhook_outbox set next_at = $2
+where id = (select id from app_issue_webhook_outbox where done_at is null and next_at <= $1 order by next_at, id limit 1 for update skip locked)
+returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts`, due, s.now().Add(webhookLease)).
+		Scan(&r.id, &r.siteID, &r.issueID, &r.kind, &r.actor, &r.channels, &r.attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, false, nil
+	}
+	if err != nil {
+		return r, false, fmt.Errorf("claim webhook: %w", err)
+	}
+	return r, true, nil
+}
+
+// deliverWebhook sends one row to the channels that are left in it.
+func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, baseURL string, r outboxRow) error {
+	msg, ok, failed := s.webhookMessage(ctx, r, baseURL)
+	if failed == nil && ok {
+		for _, ch := range r.channels {
+			err := sender.Send(ctx, ch, msg)
+			if err != nil && ctx.Err() != nil {
+				return ctx.Err() // the server stops: the rest is due again after the lease
+			}
+			if err != nil && !errors.Is(err, ErrRefused) {
+				failed = errors.Join(failed, fmt.Errorf("channel %d: %w", ch, err))
+				continue
+			}
+			if err != nil {
+				slog.Warn("issue webhook refused", "outbox_id", r.id, "kind", r.kind, "channel_id", ch, "error", err)
+			}
+			if err := s.saveWebhook(ctx, `update app_issue_webhook_outbox set channel_ids = array_remove(channel_ids, $2), next_at = $3 where id = $1`,
+				r.id, ch, s.now().Add(webhookLease)); err != nil {
+				return err
+			}
+		}
+	}
+	now := s.now()
+	if failed != nil && r.attempts+1 < webhookMaxAttempts {
+		return s.saveWebhook(ctx, `update app_issue_webhook_outbox set attempts = attempts + 1, next_at = $2 where id = $1`, r.id, now.Add(webhookBackoff<<r.attempts))
+	}
+	if failed != nil {
+		slog.Warn("issue webhook dropped", "outbox_id", r.id, "kind", r.kind, "error", failed)
+	}
+	return s.saveWebhook(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1 where id = $1`, r.id, now)
+}
+
+// saveWebhook records what was sent, also when the server is just being stopped.
+func (s *Service) saveWebhook(ctx context.Context, query string, args ...any) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookSaveTimeout)
+	defer cancel()
+	if _, err := s.pool.Exec(ctx, query, args...); err != nil {
+		return fmt.Errorf("save webhook delivery: %w", err)
+	}
+	return nil
 }
 
 // webhookMessage builds the payload from the issue as it is now. ok is false
@@ -290,7 +322,7 @@ where i.id = $1`, r.issueID, r.actor).Scan(&p.Issue.Title, &p.Issue.Culprit, &p.
 	}
 	title := strings.Join(strings.Fields(p.Issue.Title), " ")
 	if len(title) > 200 {
-		title = title[:200]
+		title = strings.ToValidUTF8(title[:200], "") // the cut can be inside a character
 	}
 	text := fmt.Sprintf("Issue %s in %s: %s\n%s", r.kind, siteName, title, p.Issue.URL)
 	return WebhookMessage{Type: r.kind, Subject: fmt.Sprintf("Issue %s: %s", r.kind, title), Text: text, Payload: p}, true, nil

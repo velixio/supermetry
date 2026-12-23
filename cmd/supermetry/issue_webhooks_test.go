@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,28 @@ func TestIssueWebhooksOfPagerDuty(t *testing.T) {
 		}
 		if c.action == "trigger" && (got[0].Payload.Summary != "Issue "+c.kind+" in Shop: E" || len(got[0].Links) != 1 || got[0].Links[0].Href != link) {
 			t.Errorf("%+v: sent %+v", c, got)
+		}
+	}
+}
+
+// PagerDuty's documentation says to send again after 429, 5xx and network errors, and
+// not after 400.
+func TestIssueWebhooksThatPagerDutyRefuses(t *testing.T) {
+	m := appissues.WebhookMessage{Type: "created", Text: "Issue created", Payload: appissues.WebhookPayload{Issue: appissues.WebhookIssue{ID: 5, Status: "open"}}}
+	for status, final := range map[int]bool{http.StatusBadRequest: true, http.StatusForbidden: true, http.StatusTooManyRequests: false, http.StatusInternalServerError: false, http.StatusServiceUnavailable: false, 0: false} {
+		sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if status == 0 {
+				panic(http.ErrAbortHandler) // the connection breaks
+			}
+			w.WriteHeader(status)
+		}))
+		d := alerts.NewDispatcher(nil, alerts.NewWebhookClient(alerts.WebhookOptions{AllowPrivate: true}), nil)
+		d.SetPagerDuty(sink.URL, "")
+		sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelPagerDuty, Enabled: true, RoutingKey: strings.Repeat("a", 32)}}, dispatcher: d}
+		err := sender.Send(context.Background(), 1, m)
+		sink.Close()
+		if err == nil || errors.Is(err, appissues.ErrRefused) != final || strings.Contains(err.Error(), strings.Repeat("a", 32)) {
+			t.Errorf("status %d: %v, want final %t", status, err, final)
 		}
 	}
 }
