@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 
 	"supermetry/internal/privacy"
 	"supermetry/internal/realtime"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
@@ -241,27 +241,33 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 			writeMCPAuthorizationError(w, request.ID, authorization.scope)
 			return
 		}
+		var internal mcpInternal
+		if errors.As(err, &internal) {
+			reqlog.Failure(w, r, "MCP tool call failed", internal.cause, "tool", params.Name, "reason", internal.message)
+		}
 		payload, _ := json.Marshal(map[string]string{"error": err.Error()})
 		writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}, IsError: true})
 		return
 	}
 	payload, err := json.Marshal(result)
 	if err != nil {
-		_ = mcpInternalError("encode result", err)
+		reqlog.Failure(w, r, "MCP tool call failed", err, "tool", params.Name, "reason", "encode result")
 		writeMCPError(w, request.ID, -32603, "Internal error", nil)
 		return
 	}
 	writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}})
 }
 
-// mcpInternalError logs the cause of a failed tool call. The client only gets
-// the short text.
-func mcpInternalError(message string, cause error) error {
-	if !errors.Is(cause, context.Canceled) {
-		slog.Error("MCP tool call failed", "reason", message, "error", cause)
-	}
-	return errors.New(message)
+// mcpInternal is a tool call that failed inside the server. The client only gets
+// the message; callTool logs the cause.
+type mcpInternal struct {
+	message string
+	cause   error
 }
+
+func (e mcpInternal) Error() string { return e.message }
+
+func mcpInternalError(message string, cause error) error { return mcpInternal{message, cause} }
 
 func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, arguments json.RawMessage) (any, error) {
 	if mcpIssueToolNames[name] && h.deps.AppIssues != nil {
@@ -453,8 +459,8 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
-		if isClientQueryError(err) {
-			return nil, invalidMCPParams{detail: err.Error()}
+		if detail, ok := queryInputDetail(err); ok {
+			return nil, invalidMCPParams{detail: detail}
 		}
 		return nil, mcpInternalError("query failed", err)
 	}
@@ -508,8 +514,8 @@ func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFu
 	}
 	response, err := h.deps.Query.Funnel(ctx, FunnelRequest{SiteId: input.Site, DateRange: DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}, Steps: selected.Steps})
 	if err != nil {
-		if isClientQueryError(err) {
-			return nil, invalidMCPParams{detail: err.Error()}
+		if detail, ok := queryInputDetail(err); ok {
+			return nil, invalidMCPParams{detail: detail}
 		}
 		return nil, mcpInternalError("funnel query failed", err)
 	}

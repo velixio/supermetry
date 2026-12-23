@@ -41,7 +41,7 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.RetentionResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.RetentionResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	if !req.Interval.Valid() {
 		return api.RetentionResponse{}, inputError("interval must be day, week, or month")

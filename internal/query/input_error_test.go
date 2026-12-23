@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
@@ -82,5 +85,32 @@ func TestEveryFilterAnswersOrIsAnInputError(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Only the step itself can be the caller's mistake, not what goes wrong while it
+// is looked up.
+func TestFunnelStepErrors(t *testing.T) {
+	pool, engine := setupTiny(t)
+	ctx := context.Background()
+	funnel := func(match api.FunnelStepMatch, value string) error {
+		_, err := engine.Funnel(ctx, api.FunnelRequest{SiteId: 1,
+			DateRange: api.DateRange{From: openapi_types.Date{Time: time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)}, To: openapi_types.Date{Time: time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)}},
+			Steps:     []api.FunnelStep{{Type: api.Page, Match: match, Value: value}, {Type: api.Page, Match: "exact", Value: "/"}}})
+		return err
+	}
+	var input *api.QueryInputError
+	if err := funnel("sounds_like", "/"); !errors.As(err, &input) || input.Detail != `funnel step 1: unknown match "sounds_like"` {
+		t.Errorf("unknown match: %v", err)
+	}
+	var refused *pgconn.PgError
+	if err := funnel("exact", "/\x00"); !errors.As(err, &refused) || refused.Code != "22021" {
+		t.Errorf("NUL byte: %v, want SQLSTATE 22021, which the API answers with 400", err)
+	}
+	if _, err := pool.Exec(ctx, `alter table dict rename column value to gone`); err != nil {
+		t.Fatal(err)
+	}
+	if err := funnel("exact", "/"); err == nil || errors.As(err, &input) {
+		t.Errorf("broken table: %v, want an error that is not the caller's", err)
 	}
 }

@@ -355,7 +355,7 @@ func (e *Engine) resolveCohortFilters(ctx context.Context, siteID int32, filters
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return nil, fmt.Errorf("unknown site %d", siteID)
+		return nil, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if e.trackingMode != privacy.Identified || !site.ProfilesEnabled {
 		return nil, ErrCohortsUnavailable
@@ -412,7 +412,7 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.CohortEvaluation{}, fmt.Errorf("unknown site %d", siteID)
+		return api.CohortEvaluation{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if e.trackingMode != privacy.Identified || !site.ProfilesEnabled {
 		return api.CohortEvaluation{}, ErrCohortsUnavailable
@@ -510,7 +510,7 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.PowerUsers{}, fmt.Errorf("unknown site %d", siteID)
+		return api.PowerUsers{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if e.trackingMode != privacy.Identified || !site.ProfilesEnabled {
 		return api.PowerUsers{}, ErrCohortsUnavailable

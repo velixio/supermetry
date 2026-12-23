@@ -68,7 +68,7 @@ func writeRevenueError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrMixedRevenueCurrency):
 		writeProblem(w, newProblem(http.StatusConflict, "https://supermetry.com/problems/currency-conflict", "Currency conflict", err.Error()))
 	default:
-		writeInternal(w, r, err)
+		writeQueryError(w, r, err)
 	}
 }
 

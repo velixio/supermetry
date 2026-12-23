@@ -130,9 +130,10 @@ func mcpProductError(err error) error {
 		return err
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		return mcpAppError(err)
-	case isClientQueryError(err):
-		return invalidMCPParams{detail: err.Error()}
 	default:
+		if detail, ok := queryInputDetail(err); ok {
+			return invalidMCPParams{detail: detail}
+		}
 		return mcpInternalError("product query failed", err)
 	}
 }

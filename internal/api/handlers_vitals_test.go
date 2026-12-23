@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -80,7 +79,7 @@ func TestVitalsRoutesAuthorizeSiteAndMapRetentionErrors(t *testing.T) {
 	t.Run("retention error is an explanatory problem", func(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/api/public/v1/vitals/query", strings.NewReader(body))
 		response := httptest.NewRecorder()
-		newRouter(vitalsQueryStub{err: errors.New("Web Vitals are available only within the site's 30-day raw retention window")}).ServeHTTP(response, request)
+		newRouter(vitalsQueryStub{err: &api.QueryInputError{Detail: "Web Vitals are available only within the site's 30-day raw retention window"}}).ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 		}

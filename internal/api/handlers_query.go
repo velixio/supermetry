@@ -9,6 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"supermetry/internal/reqlog"
 )
 
 const maxQueryBodyBytes = 1 << 20
@@ -157,46 +161,38 @@ func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, forbidden(ErrAnonymousHistory.Error()))
 		return
 	}
-	if isClientQueryError(err) {
-		writeProblem(w, badRequest(err.Error()))
+	if detail, ok := queryInputDetail(err); ok {
+		writeProblem(w, badRequest(detail))
 		return
 	}
 	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "statement timeout") {
-		slog.Warn("query timed out", "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "error", err)
+		slog.Warn("query timed out", append(reqlog.Attrs(w, r), "error", err)...)
 		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", "the query exceeded its execution time limit"))
 		return
 	}
 	writeInternal(w, r, err)
 }
 
+// WriteQueryError answers a failed query of an engine: 400 with the reason if the
+// caller can correct it, 503 for a timeout, else a logged 500.
+func WriteQueryError(w http.ResponseWriter, r *http.Request, err error) { writeQueryError(w, r, err) }
+
 // QueryInputError is a query the caller can correct. Return it for every such
-// case: a plain error is answered with 500, unless its text happens to start
-// with one of the older prefixes in isClientQueryError.
+// case: any other error is answered with 500.
 type QueryInputError struct{ Detail string }
 
 func (e *QueryInputError) Error() string { return e.Detail }
 
-func isClientQueryError(err error) bool {
+// queryInputDetail returns what the caller has to correct, or false if the error
+// is not the caller's. It never returns the text of an error of the database.
+func queryInputDetail(err error) (string, bool) {
 	var input *QueryInputError
 	if errors.As(err, &input) {
-		return true
+		return input.Detail, true
 	}
-	detail := err.Error()
-	prefixes := []string{
-		"Traffic breakdowns ", "Web Vitals ", "a funnel requires", "at least one metric", "at most ", "date range ",
-		"date_range.", "date_range or period", "filter ", "funnel date range",
-		"funnel step ", "invalid cursor", "invalid funnel", "invalid timezone",
-		"limit ", "order_by ", "provide either", "site_id ", "site timezone",
-		"unknown comparison", "unknown dimension", "unknown filter", "unknown heatmap", "unknown metric",
-		"unknown order", "unknown period", "visitors over a range", "unknown site", "unsupported type",
-		"heatmap ", "invalid filter", "journey ", "retention ", "range must be within the raw retention window",
-		"property filter requires", "property key ", "property suggestion requires", "suggestion query ", "name must ",
-		"date range must ", "from ", "session timeline ",
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == "22021" { // character_not_in_repertoire: a NUL byte or broken UTF-8
+		return "a value contains a character that is not allowed", true
 	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(detail, prefix) {
-			return true
-		}
-	}
-	return false
+	return "", false
 }

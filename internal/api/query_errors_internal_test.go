@@ -12,6 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"supermetry/internal/privacy"
+	"supermetry/internal/sites"
 )
 
 // captureLog collects the server log. Callers must not run in parallel.
@@ -92,6 +98,77 @@ func TestQueryErrorsAreAnsweredOrLogged(t *testing.T) {
 	}
 }
 
+func (q *failingQueries) Funnel(context.Context, FunnelRequest) (FunnelResponse, error) {
+	return FunnelResponse{}, q.err
+}
+
+func (q *failingQueries) Journey(context.Context, JourneyRequest) (JourneyResponse, error) {
+	return JourneyResponse{}, q.err
+}
+
+func (q *failingQueries) Retention(context.Context, RetentionRequest) (RetentionResponse, error) {
+	return RetentionResponse{}, q.err
+}
+
+func (q *failingQueries) Vitals(context.Context, VitalsRequest) (VitalsResponse, error) {
+	return VitalsResponse{}, q.err
+}
+
+type failingHeatmaps struct{ err error }
+
+func (q failingHeatmaps) Query(context.Context, HeatmapRequest) (HeatmapResponse, error) {
+	return HeatmapResponse{}, q.err
+}
+
+// The start of an error text says nothing about whose mistake it is.
+func TestReportErrorsAreNotRecognizedByTheirText(t *testing.T) {
+	const period = `"site_id":1,"date_range":{"from":"2026-10-01","to":"2026-10-07"}`
+	refused := &pgconn.PgError{Code: "22021", Message: "invalid byte sequence for encoding"}
+	for route, body := range map[string]string{
+		"/funnels/query":   `{` + period + `,"steps":[{"type":"page","match":"exact","value":"/"},{"type":"page","match":"exact","value":"/a"}]}`,
+		"/journeys/query":  `{` + period + `,"steps":3,"limit":5}`,
+		"/retention/query": `{` + period + `,"interval":"week"}`,
+		"/vitals/query":    `{` + period + `}`,
+		"/heatmaps/query":  `{` + period + `,"path":"/","device":"desktop"}`,
+	} {
+		for _, tt := range []struct {
+			err    error
+			status int
+			body   string
+		}{
+			{errors.New("funnel step 1: ERROR: column does not exist"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("retention failed to connect"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("journey failed to connect"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("heatmap failed to connect"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("filter failed to connect"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("from db.internal: failed to connect"), http.StatusInternalServerError, "could not be completed"},
+			{errors.New("limit of connections reached"), http.StatusInternalServerError, "could not be completed"},
+			{fmt.Errorf("resolve funnel step 1: %w", context.DeadlineExceeded), http.StatusServiceUnavailable, "execution time limit"},
+			{fmt.Errorf("query: %w", refused), http.StatusBadRequest, `"a value contains a character that is not allowed"`},
+		} {
+			log := captureLog(t)
+			queries := &failingQueries{err: tt.err}
+			h := &handlers{query: queries, heatmaps: failingHeatmaps{tt.err}}
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /funnels/query", h.funnelRequest)
+			mux.HandleFunc("POST /journeys/query", h.journeyRequest)
+			mux.HandleFunc("POST /retention/query", h.retentionRequest)
+			mux.HandleFunc("POST /vitals/query", h.vitalsRequest)
+			mux.HandleFunc("POST /heatmaps/query", h.heatmapRequest)
+			request := httptest.NewRequest(http.MethodPost, route, strings.NewReader(body))
+			request = request.WithContext(context.WithValue(request.Context(), principalContextKey{}, Principal{AllSites: true, Scopes: []string{"stats:read"}}))
+			response := httptest.NewRecorder()
+			requestID(mux).ServeHTTP(response, request)
+			if response.Code != tt.status || !strings.Contains(response.Body.String(), tt.body) {
+				t.Errorf("%s, %v: status=%d body=%s", route, tt.err, response.Code, response.Body)
+			}
+			if logged := strings.Contains(log.String(), `route="POST `+route+`"`); logged != (tt.status != http.StatusBadRequest) {
+				t.Errorf("%s, %v: log %q", route, tt.err, log)
+			}
+		}
+	}
+}
+
 func TestClosedConnectionIsNotLoggedAsAFailure(t *testing.T) {
 	log := captureLog(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,9 +190,10 @@ func TestIncompleteCSVExportIsLogged(t *testing.T) {
 func TestPanicIsLogged(t *testing.T) {
 	log := captureLog(t)
 	response := httptest.NewRecorder()
-	recoverProblems(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("broken invariant") })).
-		ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
-	if response.Code != http.StatusInternalServerError || !strings.Contains(log.String(), "broken invariant") || !strings.Contains(log.String(), "TestPanicIsLogged") {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /broken/{id}", func(http.ResponseWriter, *http.Request) { panic("broken invariant") })
+	recoverProblems(mux).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/broken/7", nil))
+	if response.Code != http.StatusInternalServerError || !strings.Contains(log.String(), `route="GET /broken/{id}"`) || !strings.Contains(log.String(), "broken invariant") || !strings.Contains(log.String(), "TestPanicIsLogged") {
 		t.Fatalf("status=%d log=%q", response.Code, log)
 	}
 
@@ -130,9 +208,37 @@ func TestPanicIsLogged(t *testing.T) {
 }
 
 func TestMCPToolFailureIsLogged(t *testing.T) {
-	log := captureLog(t)
-	if err := mcpInternalError("query failed", errors.New("connection reset")); err.Error() != "query failed" || !strings.Contains(log.String(), "connection reset") {
-		t.Fatalf("error=%v log=%q", err, log)
+	for _, tt := range []struct {
+		err       error
+		body, log string
+	}{
+		{errors.New("filter: connection reset"), "query failed", "connection reset"},
+		{&QueryInputError{Detail: "at most 10 filters are allowed"}, "at most 10 filters are allowed", ""},
+	} {
+		log := captureLog(t)
+		mux := http.NewServeMux()
+		mux.Handle("POST /mcp", NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: &failingQueries{err: tt.err}}))
+		request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_summary","arguments":{"site":1,"period":"7d"}}}`))
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("Content-Type", "application/json")
+		ctx := context.WithValue(request.Context(), principalContextKey{}, Principal{AllSites: true, Scopes: []string{"stats:read"}})
+		ctx = context.WithValue(ctx, registryContextKey{}, sites.Registry(mcpRegistry{1: {ID: 1, TZ: time.UTC}}))
+		response := httptest.NewRecorder()
+		requestID(mux).ServeHTTP(response, request.WithContext(ctx))
+		if !strings.Contains(response.Body.String(), tt.body) || strings.Contains(response.Body.String(), "connection reset") {
+			t.Errorf("%v: body=%s", tt.err, response.Body)
+		}
+		if tt.log == "" {
+			if log.Len() != 0 {
+				t.Errorf("logged %s", log)
+			}
+			continue
+		}
+		for _, want := range []string{tt.log, `route="POST /mcp"`, "request_id=" + response.Header().Get("X-Request-ID"), "tool=get_summary"} {
+			if !strings.Contains(log.String(), want) {
+				t.Errorf("log %q does not contain %q", log, want)
+			}
+		}
 	}
 }
 

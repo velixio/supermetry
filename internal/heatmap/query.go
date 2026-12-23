@@ -41,7 +41,7 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 	}
 	site, ok := s.registry.Site(req.SiteId)
 	if !ok {
-		return response, fmt.Errorf("unknown site %d", req.SiteId)
+		return response, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	normalized, err := normalize(req, site)
 	if err != nil {
@@ -83,24 +83,26 @@ type normalizedRequest struct {
 	device         int16
 }
 
+func inputError(detail string) error { return &api.QueryInputError{Detail: detail} }
+
 func normalize(req api.HeatmapRequest, site sites.Site) (normalizedRequest, error) {
 	if req.DateRange.From.Time.IsZero() || req.DateRange.To.Time.IsZero() {
-		return normalizedRequest{}, errors.New("heatmap date_range.from and date_range.to are required")
+		return normalizedRequest{}, inputError("heatmap date_range.from and date_range.to are required")
 	}
 	from := civilDate(req.DateRange.From.Time)
 	to := civilDate(req.DateRange.To.Time)
 	if from.After(to) {
-		return normalizedRequest{}, errors.New("heatmap date_range.from must not be after date_range.to")
+		return normalizedRequest{}, inputError("heatmap date_range.from must not be after date_range.to")
 	}
 	if req.Path == "" {
-		return normalizedRequest{}, errors.New("heatmap path is required")
+		return normalizedRequest{}, inputError("heatmap path is required")
 	}
 	if len(req.Path) > 2048 {
-		return normalizedRequest{}, errors.New("heatmap path must not exceed 2048 bytes")
+		return normalizedRequest{}, inputError("heatmap path must not exceed 2048 bytes")
 	}
 	device, ok := deviceCode(req.Device)
 	if !ok {
-		return normalizedRequest{}, fmt.Errorf("unknown heatmap device %q", req.Device)
+		return normalizedRequest{}, inputError(fmt.Sprintf("unknown heatmap device %q", req.Device))
 	}
 	location := site.TZ
 	if location == nil {

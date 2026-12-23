@@ -228,7 +228,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.QueryResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.QueryResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	now := time.Now()
 	if e.now != nil {
@@ -490,12 +490,12 @@ func validateTrafficRange(req Normalized, site sites.Site, now time.Time) error 
 	}
 	today := civilDate(now.In(location))
 	if req.To.After(today) {
-		return errors.New("date_range.to must not be after today in the site's timezone")
+		return inputError("date_range.to must not be after today in the site's timezone")
 	}
 	if site.Retention != 0 {
 		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
 		if req.From.Before(oldest) {
-			return fmt.Errorf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention)
+			return inputError(fmt.Sprintf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention))
 		}
 	}
 	return nil
@@ -857,7 +857,7 @@ func guardAppVisitors(req Normalized, site sites.Site) error {
 	}
 	for _, metric := range req.Metrics {
 		if metric == api.Visitors {
-			return errors.New("visitors over a range is not unique for apps; use /app/product/active-users")
+			return inputError("visitors over a range is not unique for apps; use /app/product/active-users")
 		}
 	}
 	return nil
