@@ -619,6 +619,9 @@ func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part) (
 }
 
 func (e *Engine) queryPart(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
+	if hasRevenueMetric(req.Metrics) && containsDimension(req.Dimensions, "goal") {
+		return e.queryGoalRevenue(ctx, req, part)
+	}
 	switch part.Route {
 	case RouteRollup:
 		return e.queryRollup(ctx, req, part)

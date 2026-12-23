@@ -174,8 +174,8 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 		if !foundCurrency {
 			filters = append(filters, api.Filter{Dimension: "revenue_currency", Operator: api.Is, Values: []string{revenueCurrency}})
 		}
-		if containsDimension(dimensions, "goal") {
-			return Normalized{}, badQuery("total_revenue and average_revenue are not available by goal; request them for one goal with a goal_id filter")
+		if containsDimension(dimensions, "goal") && !onlyRevenueMetrics(req.Metrics) {
+			return Normalized{}, badQuery("total_revenue and average_revenue by goal cannot be combined with other metrics; request them alone")
 		}
 		if dimension := revenueOnlyDimension(dimensions, filters); dimension != "" && !onlyRevenueMetrics(req.Metrics) {
 			return Normalized{}, badQuery(fmt.Sprintf("total_revenue and average_revenue by %q cannot be combined with other metrics; request them alone, or add an event or goal filter", dimension))

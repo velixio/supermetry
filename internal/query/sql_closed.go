@@ -323,7 +323,15 @@ func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
 		"coalesce(sum(c.revenue_micros),0)::int8",
 		"count(*) filter (where c.revenue_micros>0)::int8",
 	}
-	return aggregateSQL(dimensions, sums, "custom_closed c", where), builder.args, nil
+	from := "custom_closed c"
+	if containsDimension(req.Dimensions, "goal") {
+		join, err := goalRowsJoin(builder, req, "c")
+		if err != nil {
+			return "", nil, err
+		}
+		from, dimensions = from+join, []string{"g.goal_id"}
+	}
+	return aggregateSQL(dimensions, sums, from, where), builder.args, nil
 }
 
 func closedCustomResolver(builder *sqlBuilder, alias string) dimensionResolver {
@@ -446,7 +454,11 @@ func dimensionExpressions(dimensions []string, resolver dimensionResolver) ([]st
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, dimensionText(column, kind, dimension))
+		text := dimensionText(column, kind, dimension)
+		if strings.HasPrefix(dimension, "prop:") {
+			text = "coalesce(" + text + ",'')" // events without the property
+		}
+		result = append(result, text)
 	}
 	return result, nil
 }

@@ -74,6 +74,44 @@ func TestRevenueGoalQueriesAcrossStorageTiers(t *testing.T) {
 	}
 }
 
+// Revenue by goal shows for each goal what its goal_id filter shows.
+func TestRevenueByGoal(t *testing.T) {
+	engine := setupRevenueGoalFixture(t)
+	source := []api.Filter{filter("page", api.Is, "/checkout")}
+	for _, tt := range []struct {
+		from, to string
+		filters  []api.Filter
+		want     map[string][2]float64 // total and average
+		total    float64
+	}{
+		{"2026-10-07", "2026-10-07", nil, map[string][2]float64{"1": {10, 5}, "2": {110, 110.0 / 3}}, 130},
+		{"2026-10-08", "2026-10-08", nil, map[string][2]float64{"1": {10, 5}, "2": {110, 110.0 / 3}}, 130},
+		{"2026-10-06", "2026-10-08", source, map[string][2]float64{"1": {30, 5}, "2": {330, 110.0 / 3}}, 390},
+		{"2026-10-01", "2026-10-02", nil, nil, 0},
+	} {
+		request := queryRequestRange(tt.from, tt.to, []string{"goal"}, tt.filters)
+		request.Metrics = []api.Metric{api.TotalRevenue, api.AverageRevenue}
+		response := mustQuery(t, engine, request)
+		if len(response.Rows) != 6 && tt.want != nil { // the goals of this project, also those without amounts
+			t.Errorf("%s to %s: rows %v, want 6 goals", tt.from, tt.to, response.Rows)
+		}
+		for _, row := range response.Rows {
+			want := tt.want[row["goal"].(string)]
+			if row["total_revenue"] != want[0] || row["average_revenue"] != want[1] {
+				t.Errorf("%s to %s: %v, want %v", tt.from, tt.to, row, want)
+			}
+		}
+		if response.Totals["total_revenue"] != tt.total {
+			t.Errorf("%s to %s: total %v, want %v", tt.from, tt.to, response.Totals, tt.total)
+		}
+	}
+	request := queryRequestRange("2026-10-07", "2026-10-07", []string{"goal"}, nil)
+	request.Metrics = []api.Metric{api.Conversions, api.TotalRevenue}
+	if _, err := engine.Query(context.Background(), request); err == nil || !strings.Contains(err.Error(), "request them alone") {
+		t.Errorf("with conversions: %v", err)
+	}
+}
+
 func TestRevenueGoalRejectsUnavailableAndUnsupportedGoals(t *testing.T) {
 	engine := setupRevenueGoalFixture(t)
 	for _, tt := range []struct {

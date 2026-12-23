@@ -81,11 +81,11 @@ func TestRevenueByEveryDimension(t *testing.T) {
 	partly := []string{"utm_campaign", "utm_content", "utm_medium", "utm_source", "utm_term"}
 	want := map[string]map[string]float64{
 		"page": {"/pricing": 10}, "country": {"US": 10}, "device": {"mobile": 10}, "region": {"California": 10}, "browser": {"Chrome": 10},
-		"prop:plan": {"pro": 10}, "utm_source": {"newsletter": 7.5}, "time": {"2026-10-06": 2.5, "2026-10-07": 7.5},
+		"prop:plan": {"pro": 10}, "prop:missing": {"": 10}, "utm_source": {"newsletter": 7.5}, "time": {"2026-10-06": 2.5, "2026-10-07": 7.5},
 	}
-	for _, dimension := range strings.Fields(everyDimension) {
+	for _, dimension := range append(strings.Fields(everyDimension), "prop:missing") {
 		if dimension == "goal" || dimension == "prop" {
-			continue // not available by goal; prop needs a key
+			continue // see TestRevenueByGoal; prop needs a key
 		}
 		t.Run(dimension, func(t *testing.T) {
 			routes := map[string]query.Route{"completed": query.RouteClosed, "open": query.RouteHot}

@@ -4829,7 +4829,7 @@ type DashboardWidgetConfig struct {
 	FunnelId  *int64  `json:"funnel_id,omitempty"`
 	Limit     *int    `json:"limit,omitempty"`
 
-	// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension except goal; for the revenue of one goal, use a goal_id filter. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter. Other combinations are answered with status 400.
+	// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400.
 	Metric  *Metric   `json:"metric,omitempty"`
 	Metrics *[]Metric `json:"metrics,omitempty"`
 
@@ -5666,7 +5666,7 @@ type ManagedTrackingPixelPatch struct {
 	Name string `json:"name"`
 }
 
-// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension except goal; for the revenue of one goal, use a goal_id filter. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter. Other combinations are answered with status 400.
+// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400.
 type Metric string
 
 // NotificationChannelKind defines model for NotificationChannelKind.

@@ -356,7 +356,6 @@ func TestNormalizeValidatesRevenueMetricsAndCurrencyFilter(t *testing.T) {
 				r.Metrics = revenueMetrics
 				return r
 			}(),
-			wantBad: true, // a goal row counts sessions and has no amount
 		},
 		{
 			name: "all revenue summary",
