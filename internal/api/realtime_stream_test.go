@@ -240,10 +240,17 @@ func TestRealtimeStreamDeliversFramesForSeveralSites(t *testing.T) {
 			t.Errorf("%s=%q, want %q", name, got, want)
 		}
 	}
+	rig.view(1, 7)
 	rig.advance(time.Second)
-	first, second := stream.want("snapshot"), stream.want("snapshot")
-	if first.data["site_id"] != 1.0 || second.data["site_id"] != 2.0 {
-		t.Fatalf("snapshots for %v and %v", first.data["site_id"], second.data["site_id"])
+	// One for each site. The hub publishes the sites of a tick in any order, and
+	// the stream may read between two of them.
+	active := map[any]any{}
+	for range 2 {
+		snapshot := stream.want("snapshot")
+		active[snapshot.data["site_id"]] = snapshot.data["active_visitors"]
+	}
+	if len(active) != 2 || active[1.0] != 1.0 || active[2.0] != 0.0 {
+		t.Fatalf("active visitors by site: %v, want 1 for site 1 and 0 for site 2", active)
 	}
 	rig.view(2, 9)
 	rig.advance(time.Second)
