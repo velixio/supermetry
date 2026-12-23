@@ -274,6 +274,8 @@ func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
 		"a pre-release after builds with a commit":      {[]event{seen("app@1.2.3-3f2a9c1", 5*day)}, "app@1.2.3-3f2a9c1", "", seen("app@1.2.3-rc.1", -day), "regressed"},
 		"the release after its pre-release":             {[]event{seen("app@1.2.3-rc.1", 5*day)}, "app@1.2.3-rc.1", "", seen("app@1.2.3", -day), "regressed"},
 		"a later pre-release":                           {[]event{seen("1.2.3-rc2", 5*day)}, "1.2.3-rc2", "", seen("1.2.3-rc10", -day), "regressed"},
+		"a commit of digits after a word":               {[]event{seen("1.2.3-next-1234567", 5*day)}, "1.2.3-next-1234567", "", seen("1.2.3-next-3f2a9c1", -day), "regressed"},
+		"a commit of digits after a word, a package":    {[]event{seen("app@1.2.3-dev.7654321", 5*day)}, "app@1.2.3-dev.7654321", "", seen("app@1.2.3-dev.b81e004", -day), "regressed"},
 		"another build of a plain version":              {[]event{seen("1.2.3+5", 5*day)}, "1.2.3+5", "", seen("1.2.3+6", -day), "resolved"},
 		"the newest release itself":                     {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", seen("app@1.9.0", -day), "resolved"},
 	} {

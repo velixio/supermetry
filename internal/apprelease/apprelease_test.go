@@ -324,6 +324,11 @@ func TestSuffixes(t *testing.T) {
 		{"1.2.3-rc.2", "1.2.3-rc.1-5-g3f2a9c1", 1},
 		{"1.2.3-rc.1-5-g3f2a9c1", "1.2.3-rc.1", 1},
 		{"1.2.3-canary.7-3f2a9c1", "1.2.3-canary.7-b81e004", byTime},
+		{"1.2.3-next-1234567", "1.2.3-next-3f2a9c1", byTime}, // a commit of digits only
+		{"1.2.3-dev.7654321", "1.2.3-dev.b81e004", byTime},
+		{"1.2.3-dev.20261223", "1.2.3-dev.20261222", byTime},
+		{"1.2.3-dev.999999", "1.2.3-dev.99999", 1},
+		{"1.2.3-dev.20261223", "1.2.3", -1},
 	} {
 		for _, prefix := range []string{"", "app@"} {
 			a, b := prefix+c.a, prefix+c.b
@@ -377,7 +382,7 @@ func TestVersionsHaveNoCycles(t *testing.T) {
 	pick := func(list ...string) string { return list[rand.IntN(len(list))] }
 	name := func(prefix string) string {
 		n := prefix + pick("1.2", "1.2.3", "1.2.3", "1.2.3.0", "1.2.3.4", "1.2.4") +
-			pick("", "", "-rc", "-rc1", "-rc.1", "-RC.1", "-rc.2", "-rc.1-5-g3f2a9c1", "-beta.2", "-beta-2", "-canary.7.3f2a9c1", "-dev", "-3f2a9c1", "-b81e004", "-1234567",
+			pick("", "", "-rc", "-rc1", "-rc.1", "-RC.1", "-rc.2", "-rc.1-5-g3f2a9c1", "-beta.2", "-beta-2", "-canary.7.3f2a9c1", "-dev", "-dev.7654321", "-dev.b81e004", "-dev.20261223", "-dev.5.1234567", "-dev-999999", "-3f2a9c1", "-b81e004", "-1234567",
 				"-5-g3f2a9c1", "-10-gb81e004", "-7", "-hotfix", "-"+strings.Repeat("c", 58)+pick("a", "b"), "-rc.99999999999999999999") + pick("", "", "+1", "+2")
 		if prefix == "" {
 			n = pick("", "v") + n

@@ -95,8 +95,12 @@ type version struct {
 // preWords are the names of pre-releases.
 var preWords = []string{"alpha", "beta", "canary", "dev", "next", "pre", "preview", "rc", "snapshot"}
 
+// shortHash is how long git makes a short commit hash at least.
+const shortHash = 7
+
 // preRelease reads a word of preWords and the numbers after it: rc, rc1, rc.1,
-// preview.3.24172. What follows them, such as a commit, does not count.
+// preview.3.24172. What follows them, such as a commit, does not count. A number with
+// as many digits as a short commit hash can be one, so it does not count either.
 func preRelease(pre string) (word string, nums []uint64) {
 	pre = strings.ToLower(pre)
 	end := strings.IndexFunc(pre, func(r rune) bool { return r < 'a' || r > 'z' })
@@ -109,7 +113,7 @@ func preRelease(pre string) (word string, nums []uint64) {
 	}
 	for _, id := range strings.FieldsFunc(pre[end:], func(r rune) bool { return r == '.' || r == '-' }) {
 		n, err := strconv.ParseUint(id, 10, 64)
-		if err != nil {
+		if err != nil || len(id) >= shortHash {
 			break
 		}
 		nums = append(nums, n)
