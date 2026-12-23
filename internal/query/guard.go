@@ -268,32 +268,32 @@ func pageMetricSupportsDimensions(metric api.Metric, dimensions []string) bool {
 // filters accepted by Normalize.
 func ValidateFilters(filters []api.Filter) error {
 	if len(filters) > maxFilters {
-		return errors.New("at most 10 filters are allowed")
+		return inputError("at most 10 filters are allowed")
 	}
 	likeClauses := 0
 	for _, filter := range filters {
 		if !knownFilterDimension(filter.Dimension) {
-			return fmt.Errorf("unknown filter dimension %q", filter.Dimension)
+			return inputError(fmt.Sprintf("unknown filter dimension %q", filter.Dimension))
 		}
 		if !filter.Operator.Valid() {
-			return fmt.Errorf("unknown filter operator %q", filter.Operator)
+			return inputError(fmt.Sprintf("unknown filter operator %q", filter.Operator))
 		}
 		if len(filter.Values) == 0 {
-			return fmt.Errorf("filter %q must contain at least one value", filter.Dimension)
+			return inputError(fmt.Sprintf("filter %q must contain at least one value", filter.Dimension))
 		}
 		if len(filter.Values) > maxFilterValues {
-			return fmt.Errorf("filter %q must not contain more than %d values", filter.Dimension, maxFilterValues)
+			return inputError(fmt.Sprintf("filter %q must not contain more than %d values", filter.Dimension, maxFilterValues))
 		}
 		if filter.Operator == api.Contains || filter.Operator == api.StartsWith {
 			likeClauses += len(filter.Values)
 			if likeClauses > maxLikeClauses {
-				return fmt.Errorf("filters must not produce more than %d LIKE clauses", maxLikeClauses)
+				return inputError(fmt.Sprintf("filters must not produce more than %d LIKE clauses", maxLikeClauses))
 			}
 		}
 		// Region and city accept the legacy place-only value as well as the
 		// country-scoped [place, country_code] representation.
 		if (filter.Dimension == "region" || filter.Dimension == "city") && len(filter.Values) > 2 {
-			return fmt.Errorf("filter %q accepts place or place and country values", filter.Dimension)
+			return inputError(fmt.Sprintf("filter %q accepts place or place and country values", filter.Dimension))
 		}
 	}
 	return nil

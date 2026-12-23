@@ -2,7 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+
+	"supermetry/internal/reqlog"
 )
 
 func newProblem(status int, problemType, title, detail string) Problem {
@@ -38,6 +41,18 @@ func rateLimited() Problem {
 
 func internalProblem() Problem {
 	return newProblem(http.StatusInternalServerError, "https://supermetry.com/problems/internal", "Internal server error", "the request could not be completed")
+}
+
+// writeInternal answers 500. The response stays generic on purpose, so the
+// cause goes to the server log; without it an operator cannot tell why a
+// request failed.
+func writeInternal(w http.ResponseWriter, r *http.Request, cause error) {
+	reqlog.Failure(w, r, "API request failed", cause)
+	writeProblem(w, internalProblem())
+}
+
+func errNotConfigured(service string) error {
+	return errors.New("the " + service + " service is not configured")
 }
 
 func notFound(detail string) Problem {

@@ -10,6 +10,7 @@ import (
 	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/updateclient"
 	"supermetry/internal/updatehelper"
@@ -151,6 +152,7 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		helperStatus, statusErr := h.deps.UpdateStarter.Status(r.Context(), strconv.FormatInt(job.ID, 10))
 		if statusErr != nil {
+			reqlog.Failure(w, r, "ask the updater for the status of an update", statusErr, "job_id", job.ID)
 			writeProblem(w, http.StatusServiceUnavailable, "Updater unavailable", "the host updater helper could not confirm the request")
 			return
 		}
@@ -179,6 +181,7 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, updateclient.ErrUnavailable) {
 			_ = h.deps.Admin.FailUndispatchedUpdate(r.Context(), principal.UserID, job.ID, "helper_unavailable")
 		}
+		reqlog.Failure(w, r, "start an update", err, "job_id", job.ID)
 		writeProblem(w, http.StatusServiceUnavailable, "Updater unavailable", "the host updater helper could not accept the request")
 		return
 	}

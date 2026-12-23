@@ -12,7 +12,7 @@ type vitalsService interface {
 func (h *handlers) vitalsRequest(w http.ResponseWriter, r *http.Request) {
 	service, ok := h.query.(vitalsService)
 	if !ok {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	var request VitalsRequest
@@ -25,7 +25,7 @@ func (h *handlers) vitalsRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := service.Vitals(r.Context(), request)
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)

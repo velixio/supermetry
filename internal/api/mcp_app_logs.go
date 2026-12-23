@@ -146,7 +146,7 @@ func mcpLogError(err error) error {
 	if errors.As(err, &parse) || errors.Is(err, obslogs.ErrInvalid) {
 		return invalidMCPParams{detail: err.Error()}
 	}
-	return errors.New("log query failed")
+	return mcpInternalError("log query failed", err)
 }
 
 func mcpLogTools() []MCPTool {

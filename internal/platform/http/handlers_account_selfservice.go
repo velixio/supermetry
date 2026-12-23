@@ -3,6 +3,7 @@ package platformhttp
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -168,6 +169,9 @@ func (h *handler) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
 		}
 		token := strings.TrimSpace(r.URL.Query().Get("token"))
 		if err := h.deps.Auth.ConfirmEmailChange(r.Context(), principal.UserID, token); err != nil {
+			if !errors.Is(err, platformauth.ErrInvalid) {
+				slog.Error("confirm email change", "error", err)
+			}
 			http.Redirect(w, r, "/account/profile?email_changed=0", http.StatusSeeOther)
 			return
 		}
@@ -185,7 +189,7 @@ func (h *handler) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.deps.Auth.ConfirmEmailChange(r.Context(), principal.UserID, strings.TrimSpace(request.Token)); err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "the email confirmation token is invalid or expired")
+		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "the email confirmation token is invalid or expired")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
