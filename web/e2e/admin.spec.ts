@@ -56,7 +56,6 @@ test('instance admin console lists users, organizations and sites and manages se
     await page.getByLabel('Grace period in days').fill('7')
     await page.getByRole('button', { name: 'Save policy' }).click()
     await expect(page.getByText('Saved.').first()).toBeVisible()
-    await expect(page.getByRole('list').filter({ hasText: 'policy' }).first()).toBeVisible()
     await noHorizontalOverflow(page)
     await page.screenshot({ path: `${screenshotDir}/security-1440-light.png`, fullPage: true })
     await setTheme(page, 'dark')
@@ -75,4 +74,8 @@ test('instance admin console lists users, organizations and sites and manages se
     await page.getByRole('button', { name: 'Save policy' }).click()
     await expect(page.getByText('Saved.').first()).toBeVisible()
   }
+
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Recent administration activity' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'instance.two_factor_policy.updated' }).first()).toBeVisible()
 })

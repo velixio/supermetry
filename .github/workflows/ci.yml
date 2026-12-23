@@ -327,11 +327,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          # Group b also needs Firefox and WebKit.
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.group }}
 
       - name: Install browser
         working-directory: web
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps chromium ${{ matrix.group == 'b' && 'firefox webkit' || '' }}
 
       - name: End-to-end authentication and authorization
         if: matrix.group == 'a'
@@ -353,6 +354,13 @@ jobs:
         env:
           SUPERMETRY_E2E_PORT: "18090"
         run: bunx playwright test e2e/a11y-audit.spec.ts e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/info-tip.spec.ts e2e/navigation.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
+
+      - name: End-to-end instance administration and copying
+        if: matrix.group == 'b'
+        working-directory: web
+        env:
+          SUPERMETRY_E2E_PORT: "18090"
+        run: bunx playwright test e2e/admin.spec.ts e2e/clipboard.spec.ts --reporter=list --workers=1
 
       # These tests skip themselves on the identified server of the other steps, so count them here.
       - name: End-to-end anonymous tracking mode
