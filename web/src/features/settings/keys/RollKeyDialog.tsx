@@ -17,15 +17,15 @@ import { relativeTime } from './keyStatus'
 type Grace = '0' | '1' | '24' | '168'
 type Rolled = { id: number; key: string; expires_at: string | null; old_key_expires_at?: string | null }
 
-export function RollKeyDialog({ orgId, apiKey, onClose, onCloseAutoFocus }: { orgId: number; apiKey: { id: number; name: string } | null; onClose: () => void; onCloseAutoFocus?: (event: Event) => void }) {
+export function RollKeyDialog({ orgId, apiKey, onClose }: { orgId: number; apiKey: { id: number; name: string } | null; onClose: () => void }) {
   return (
     <Dialog open={apiKey !== null} onOpenChange={(open) => { if (!open) onClose() }}>
-      {apiKey ? <RollBody orgId={orgId} apiKey={apiKey} onClose={onClose} onCloseAutoFocus={onCloseAutoFocus} /> : null}
+      {apiKey ? <RollBody orgId={orgId} apiKey={apiKey} onClose={onClose} /> : null}
     </Dialog>
   )
 }
 
-function RollBody({ orgId, apiKey, onClose, onCloseAutoFocus }: { orgId: number; apiKey: { id: number; name: string }; onClose: () => void; onCloseAutoFocus?: (event: Event) => void }) {
+function RollBody({ orgId, apiKey, onClose }: { orgId: number; apiKey: { id: number; name: string }; onClose: () => void }) {
   const t = uiSettings.roll
   const queryClient = useQueryClient()
   const { withReauth, reauthDialog } = useReauth()
@@ -55,7 +55,6 @@ function RollBody({ orgId, apiKey, onClose, onCloseAutoFocus }: { orgId: number;
     <>
       <DialogContent
         step={rolled ? 'key' : 'form'}
-        onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={(event) => { if (rolled) event.preventDefault() }}
         onEscapeKeyDown={(event) => { if (rolled) event.preventDefault() }}
         showCloseButton={!rolled}

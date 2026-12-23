@@ -1,5 +1,5 @@
 import { pagesSettings } from '@/messages/pagesSettings'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRoundIcon, MoreHorizontalIcon } from 'lucide-react'
 
@@ -14,7 +14,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { fmt } from '@/lib/format'
 import { activeLocale } from '@/lib/i18n/intl'
-import { returnFocus } from '@/lib/returnFocus'
 import { useReauth } from '@/lib/useReauth'
 import { uiSettings } from '@/messages/uiSettings'
 
@@ -90,7 +89,6 @@ function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPur
   const [createOpen, setCreateOpen] = useState(createRequested)
   const [details, setDetails] = useState<ApiKeyItem | null>(null)
   const [rolling, setRolling] = useState<ApiKeyItem | null>(null)
-  const rolled = useRef(0)
   const [revoking, setRevoking] = useState<ApiKeyItem | null>(null)
   const [revokeError, setRevokeError] = useState('')
   const queryKey = ['api-keys', orgId]
@@ -151,13 +149,13 @@ function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPur
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button type="button" variant="ghost" size="icon" id={`api-key-menu-${apiKey.id}`} aria-label={t.rowMenu(apiKey.name)}>
+                          <Button type="button" variant="ghost" size="icon" aria-label={t.rowMenu(apiKey.name)}>
                             <MoreHorizontalIcon aria-hidden="true" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onSelect={() => setDetails(apiKey)}>{t.details}</DropdownMenuItem>
-                          <DropdownMenuItem disabled={status === 'revoked'} onSelect={() => { rolled.current = apiKey.id; setRolling(apiKey) }}>{t.roll}</DropdownMenuItem>
+                          <DropdownMenuItem disabled={status === 'revoked'} onSelect={() => setRolling(apiKey)}>{t.roll}</DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem variant="destructive" disabled={status === 'revoked'} onSelect={() => { setRevokeError(''); setRevoking(apiKey) }}>{t.revoke}</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -180,7 +178,7 @@ function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPur
         initialPurpose={initialPurpose}
       />
       <KeyDetailsSheet apiKey={details} sites={sites} onClose={() => setDetails(null)} />
-      <RollKeyDialog orgId={orgId} apiKey={rolling} onClose={() => setRolling(null)} onCloseAutoFocus={(event) => returnFocus(event, document.getElementById(`api-key-menu-${rolled.current}`))} />
+      <RollKeyDialog orgId={orgId} apiKey={rolling} onClose={() => setRolling(null)} />
       <ConfirmDangerDialog
         trigger={<span hidden />}
         open={revoking !== null}
