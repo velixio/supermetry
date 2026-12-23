@@ -21,6 +21,7 @@ type scriptedSMTP struct {
 	delay  time.Duration // before each answer
 	tls    *tls.Config
 	queued atomic.Int32
+	sent   chan struct{} // closed by the test when Send has returned
 	closed chan struct{} // the client has closed the connection
 }
 
@@ -89,7 +90,7 @@ func (s *scriptedSMTP) serve(raw net.Conn) {
 			write("354 go")
 			if s.stopAt == "body" {
 				// Takes nothing more, so that the buffers of the connection fill up.
-				time.Sleep(time.Second)
+				<-s.sent
 				silent()
 				return
 			}
@@ -145,7 +146,7 @@ func TestStuckMailServerEndsTheDelivery(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			server := &scriptedSMTP{stopAt: test.stopAt}
+			server := &scriptedSMTP{stopAt: test.stopAt, sent: make(chan struct{})}
 			cfg := config.SMTP{}
 			if test.tls {
 				server.tls = &tls.Config{Certificates: []tls.Certificate{cert}}
@@ -156,6 +157,7 @@ func TestStuckMailServerEndsTheDelivery(t *testing.T) {
 			sender.limits = sendLimits{step: 300 * time.Millisecond, total: time.Minute, quit: time.Second}
 			started := time.Now()
 			err := sender.Send(context.Background(), Message{To: "a@example.com", Subject: "S", Text: test.text + "x"})
+			close(server.sent)
 			if got := ErrorStep(err); got != test.step {
 				t.Fatalf("step = %q (%v), want %q", got, err, test.step)
 			}
@@ -184,13 +186,13 @@ func TestSilentTLSServerEndsTheDelivery(t *testing.T) {
 func TestAnswerAfterTheEmailHasTheWholeLimit(t *testing.T) {
 	server := &scriptedSMTP{stopAt: "end"}
 	sender := testSender(config.SMTP{Port: server.start(t)}, nil)
-	sender.limits = sendLimits{step: 200 * time.Millisecond, total: 1500 * time.Millisecond}
+	sender.limits = sendLimits{step: time.Second, total: 3 * time.Second}
 	started := time.Now()
 	err := sender.Send(context.Background(), Message{To: "a@example.com", Text: "x"})
 	if ErrorStep(err) != "finish SMTP message" {
 		t.Fatalf("error = %v", err)
 	}
-	if took := time.Since(started); took < 1400*time.Millisecond || took > 5*time.Second {
+	if took := time.Since(started); took < 2900*time.Millisecond || took > 10*time.Second {
 		t.Fatalf("ended after %s", took)
 	}
 	server.waitClosed(t)
