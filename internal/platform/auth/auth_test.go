@@ -252,7 +252,7 @@ func TestLoginTruncatesDeviceLabelAtUTF8Boundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, ok := env.a.Session(ctx, cookie)
+	session, ok, _ := env.a.Session(ctx, cookie)
 	if !ok {
 		t.Fatal("session missing")
 	}
@@ -270,11 +270,11 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.Advance(13 * 24 * time.Hour)
-	if _, ok := env.a.Session(ctx, cookie); !ok {
+	if _, ok, _ := env.a.Session(ctx, cookie); !ok {
 		t.Fatal("within idle window")
 	}
 	clock.Advance(15 * 24 * time.Hour)
-	if _, ok := env.a.Session(ctx, cookie); ok {
+	if _, ok, _ := env.a.Session(ctx, cookie); ok {
 		t.Fatal("idle expiry not applied")
 	}
 
@@ -286,7 +286,7 @@ func TestSessionIdleAndAbsoluteExpiry(t *testing.T) {
 		clock.Advance(10 * 24 * time.Hour)
 		env.a.Session(ctx, cookie)
 	}
-	if _, ok := env.a.Session(ctx, cookie); ok {
+	if _, ok, _ := env.a.Session(ctx, cookie); ok {
 		t.Fatal("absolute 90d expiry not applied")
 	}
 }
@@ -321,7 +321,7 @@ func TestSessionListRevokeAndLogout(t *testing.T) {
 	if err := env.a.Logout(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := env.a.Session(ctx, first); ok {
+	if _, ok, _ := env.a.Session(ctx, first); ok {
 		t.Fatal("revoked session remains active")
 	}
 	remaining, err := env.a.Sessions(ctx, uid)
@@ -442,7 +442,7 @@ func TestResetTokenExpiresAndRevokesSessions(t *testing.T) {
 	if err := env.a.FinishReset(ctx, tokenFrom(t, link), "new-password-1"); !errors.Is(err, auth.ErrInvalid) {
 		t.Fatalf("expired reset accepted: %v", err)
 	}
-	if _, ok := env.a.Session(ctx, cookie); !ok {
+	if _, ok, _ := env.a.Session(ctx, cookie); !ok {
 		t.Fatal("failed reset revoked session")
 	}
 
@@ -453,7 +453,7 @@ func TestResetTokenExpiresAndRevokesSessions(t *testing.T) {
 	if err := env.a.FinishReset(ctx, tokenFrom(t, link), "new-password-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := env.a.Session(ctx, cookie); ok {
+	if _, ok, _ := env.a.Session(ctx, cookie); ok {
 		t.Fatal("password reset did not revoke sessions")
 	}
 }
@@ -662,10 +662,10 @@ func TestFinishResetSignInIssuesSessionAndEndsOldOnes(t *testing.T) {
 	if session == "" {
 		t.Fatal("no session issued for a user without a second factor")
 	}
-	if s, ok := env.a.Session(ctx, session); !ok || s.UserID != uid {
+	if s, ok, _ := env.a.Session(ctx, session); !ok || s.UserID != uid {
 		t.Fatalf("new session = %+v, ok %v", s, ok)
 	}
-	if _, ok := env.a.Session(ctx, oldSession); ok {
+	if _, ok, _ := env.a.Session(ctx, oldSession); ok {
 		t.Fatal("a session from before the reset survived")
 	}
 	if _, err := env.a.Login(ctx, "u@example.test", "new-password-1", "", "x"); err != nil {

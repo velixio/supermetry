@@ -1375,9 +1375,15 @@ type compatibilityAuthenticator struct {
 	fallback api.Authenticator
 }
 
-func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool) {
+func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool, error) {
+	if request.Header.Get("Authorization") == "" {
+		return api.Principal{}, false, nil // no key to check, whichever way keys are checked
+	}
 	if err := a.mode.disableWhenUsersExist(request.Context()); err != nil {
-		return api.Principal{}, false
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("check for a first user", "error", err)
+		}
+		return api.Principal{}, false, err
 	}
 	if a.mode.active.Load() {
 		return a.fallback.Authenticate(request)

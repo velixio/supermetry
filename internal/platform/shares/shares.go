@@ -239,10 +239,13 @@ func (s *Shares) Open(ctx context.Context, slug, password string) (cookieValue s
 	return signCookie(slug, now.Add(shareSessionLifetime), key), nil
 }
 
-func (s *Shares) Principal(ctx context.Context, slug, cookieValue string) (authz.Principal, bool) {
+func (s *Shares) Principal(ctx context.Context, slug, cookieValue string) (authz.Principal, bool, error) {
 	principal, err := s.Resolve(ctx, slug, cookieValue)
 	logLookupFailure(err)
-	return principal, err == nil
+	if errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrPasswordRequired) {
+		return authz.Principal{}, false, nil
+	}
+	return principal, err == nil, err
 }
 
 func (s *Shares) Resolve(ctx context.Context, slug, cookieValue string) (authz.Principal, error) {

@@ -29,10 +29,10 @@ func NewAuthenticator(a *platformauth.Auth, k *keys.Keys, s *shares.Shares, o *o
 	return &ServiceAuthenticator{auth: a, keys: k, shares: s, orgs: o}
 }
 
-func (a *ServiceAuthenticator) Authenticate(r *http.Request) (authz.Principal, bool) {
+func (a *ServiceAuthenticator) Authenticate(r *http.Request) (authz.Principal, bool, error) {
 	if slug, ok := pathSegment(r.URL.Path, "/api/private/share/"); ok {
 		if a == nil || a.shares == nil {
-			return authz.Principal{}, false
+			return authz.Principal{}, false, nil
 		}
 		cookieValue := ""
 		if cookie, err := r.Cookie("supermetry_share"); err == nil {
@@ -42,47 +42,47 @@ func (a *ServiceAuthenticator) Authenticate(r *http.Request) (authz.Principal, b
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/public/v1/") {
 		if a == nil || a.keys == nil {
-			return authz.Principal{}, false
+			return authz.Principal{}, false, nil
 		}
 		scheme, credential, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 		if !ok || !strings.EqualFold(scheme, "Bearer") || credential == "" {
-			return authz.Principal{}, false
+			return authz.Principal{}, false, nil
 		}
 		return a.keys.VerifyRequest(r, credential)
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/private/") || a == nil || a.auth == nil || a.orgs == nil {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	cookie, err := r.Cookie(platformauth.CookieName)
 	if err != nil || cookie.Value == "" {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
-	session, ok := a.auth.SessionForRequest(r, cookie.Value)
-	if !ok {
-		return authz.Principal{}, false
+	session, ok, err := a.auth.SessionForRequest(r, cookie.Value)
+	if err != nil || !ok {
+		return authz.Principal{}, false, err
 	}
 	// Account operations authenticate the person, not a selected tenant. Never
 	// attach organization grants to this principal, even with a stale header.
 	if accountRequest(r) {
-		return authz.Principal{UserID: session.UserID, SiteIDs: []int32{}, ImpersonatedBy: session.ImpersonatedBy}, true
+		return authz.Principal{UserID: session.UserID, SiteIDs: []int32{}, ImpersonatedBy: session.ImpersonatedBy}, true, nil
 	}
 	memberships, err := a.orgs.MembershipsFor(r.Context(), session.UserID)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) { // the client went away
 			slog.Error("load memberships of a signed-in user", "error", err)
 		}
-		return authz.Principal{}, false
+		return authz.Principal{}, false, err
 	}
 	membership, ok := selectMembership(memberships, r.Header.Get("X-Supermetry-Org"))
 	if !ok {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	return authz.Principal{
 		UserID: session.UserID, OrgID: membership.OrgID, Role: authz.Role(membership.Role),
 		SiteIDs:      copySiteIDs(membership.SiteIDs),
 		Capabilities: append([]string{}, membership.Capabilities...), BillingAdmin: membership.BillingAdmin,
 		ImpersonatedBy: session.ImpersonatedBy,
-	}, true
+	}, true, nil
 }
 
 func selectMembership(memberships []orgs.Membership, requested string) (orgs.Membership, bool) {
