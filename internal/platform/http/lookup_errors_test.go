@@ -154,7 +154,7 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 		checkServerError(t, name, request(), log, "shared_links", password, slug, unlocked)
 	}
 	log := captureLog(t)
-	if _, ok := service.Principal(ctx, slug, unlocked); ok || strings.Count(log.String(), "look up shared dashboard") != 1 {
+	if _, ok, _ := service.Principal(ctx, slug, unlocked); ok || strings.Count(log.String(), "look up shared dashboard") != 1 {
 		t.Errorf("principal while links cannot be read: ok=%v log=%q", ok, log)
 	}
 	log.Reset()

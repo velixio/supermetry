@@ -764,7 +764,11 @@ func authenticate(auth Authenticator, registry sites.Registry, next http.Handler
 			writeProblem(w, unauthorized())
 			return
 		}
-		principal, ok := auth.Authenticate(r)
+		principal, ok, err := auth.Authenticate(r)
+		if err != nil {
+			writeCheckFailed(w)
+			return
+		}
 		if !ok {
 			writeProblem(w, unauthorized())
 			return
@@ -907,12 +911,16 @@ func authenticateRateLimited(auth Authenticator, registry sites.Registry, keyedL
 				return
 			}
 		}
-		principal, authenticated := Principal{}, false
+		principal, authenticated, checkErr := Principal{}, false, error(nil)
 		if auth != nil {
-			principal, authenticated = auth.Authenticate(r)
+			principal, authenticated, checkErr = auth.Authenticate(r)
 		}
-		if !authenticated {
+		if checkErr != nil || !authenticated {
 			if !allowAnonymousAPIRequest(w, r, anonymousLimiter, trustedProxies) {
+				return
+			}
+			if checkErr != nil {
+				writeCheckFailed(w)
 				return
 			}
 			if mcp {

@@ -108,7 +108,12 @@ func (h *handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	// It authenticates directly rather than through handler.principal, so it
 	// applies the impersonation guard itself, before anything else.
 	if h.deps.Authenticator != nil {
-		if principal, ok := h.deps.Authenticator.Authenticate(r); ok && principal.ImpersonatedBy != 0 {
+		principal, ok, err := h.deps.Authenticator.Authenticate(r)
+		if err != nil {
+			checkFailed(w)
+			return
+		}
+		if ok && principal.ImpersonatedBy != 0 {
 			impersonationForbidden(w)
 			return
 		}
@@ -126,7 +131,12 @@ func (h *handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	userID := int64(0)
 	if h.deps.Authenticator != nil {
-		if principal, ok := h.deps.Authenticator.Authenticate(r); ok && principal.UserID != 0 {
+		principal, ok, err := h.deps.Authenticator.Authenticate(r)
+		if err != nil {
+			checkFailed(w)
+			return
+		}
+		if ok && principal.UserID != 0 {
 			userID = principal.UserID
 		}
 	}

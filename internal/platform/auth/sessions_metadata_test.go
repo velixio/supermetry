@@ -32,7 +32,7 @@ func TestSessionMetadataAndPassiveActivity(t *testing.T) {
 		if path == "/api/private/query" {
 			r.Method = "POST"
 		}
-		if _, ok := env.a.SessionForRequest(r, token); !ok {
+		if _, ok, _ := env.a.SessionForRequest(r, token); !ok {
 			t.Fatal("passive request rejected")
 		}
 	}
@@ -40,7 +40,7 @@ func TestSessionMetadataAndPassiveActivity(t *testing.T) {
 	if err != nil || !stored.LastSeenAt.Equal(got.LastSeenAt) {
 		t.Fatalf("poll changed last active: %+v %v", stored, err)
 	}
-	if _, ok := env.a.SessionForRequest(httptest.NewRequest("PATCH", "/api/private/me", nil), token); !ok {
+	if _, ok, _ := env.a.SessionForRequest(httptest.NewRequest("PATCH", "/api/private/me", nil), token); !ok {
 		t.Fatal("active request rejected")
 	}
 	stored, _ = env.store.SessionByHash(ctx, platformcrypto.HashToken(token))
@@ -54,7 +54,7 @@ func TestSessionMetadataAndPassiveActivity(t *testing.T) {
 		t.Fatal("activity not throttled")
 	}
 	env.clock.Advance(14 * 24 * time.Hour)
-	if _, ok := env.a.SessionForRequest(httptest.NewRequest("GET", "/api/private/me/sessions", nil), token); ok {
+	if _, ok, _ := env.a.SessionForRequest(httptest.NewRequest("GET", "/api/private/me/sessions", nil), token); ok {
 		t.Fatal("passive activity revived expired session")
 	}
 }

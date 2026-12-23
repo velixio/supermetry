@@ -28,9 +28,12 @@ type Principal struct {
 	ImpersonatedBy int64
 }
 
-// Authenticator resolves an HTTP request to its authenticated principal.
+// Authenticator resolves an HTTP request to its authenticated principal, or
+// false for a missing, unknown or expired credential. An error means that the
+// credential could not be checked: nobody is signed in then either, but the
+// answer is 503 and not 401.
 type Authenticator interface {
-	Authenticate(r *http.Request) (Principal, bool)
+	Authenticate(r *http.Request) (Principal, bool, error)
 }
 
 type staticKey string
@@ -41,17 +44,17 @@ func StaticKey(key string) Authenticator {
 	return staticKey(key)
 }
 
-func (key staticKey) Authenticate(r *http.Request) (Principal, bool) {
+func (key staticKey) Authenticate(r *http.Request) (Principal, bool, error) {
 	scheme, credential, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || scheme != "Bearer" || credential == "" || string(key) == "" {
-		return Principal{}, false
+		return Principal{}, false, nil
 	}
 	want := sha256.Sum256([]byte(key))
 	got := sha256.Sum256([]byte(credential))
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		return Principal{}, false
+		return Principal{}, false, nil
 	}
-	return Principal{AllSites: true, Scopes: []string{"*"}, CredentialID: "static:" + fmt.Sprintf("%x", want)}, true
+	return Principal{AllSites: true, Scopes: []string{"*"}, CredentialID: "static:" + fmt.Sprintf("%x", want)}, true, nil
 }
 
 func (p Principal) hasScope(scope string) bool {

@@ -29,7 +29,7 @@ func TestShareLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, ok := service.Principal(ctx, slug, "")
+	shared, ok, _ := service.Principal(ctx, slug, "")
 	if !ok {
 		t.Fatal("passwordless share was refused")
 	}
@@ -50,7 +50,7 @@ func TestShareLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.Principal(ctx, protectedSlug, ""); ok {
+	if _, ok, _ := service.Principal(ctx, protectedSlug, ""); ok {
 		t.Fatal("protected share accepted without cookie")
 	}
 	if _, err := service.Open(ctx, protectedSlug, ""); !errors.Is(err, ErrPasswordRequired) {
@@ -66,7 +66,7 @@ func TestShareLifecycle(t *testing.T) {
 	if cookie == "" || strings.Contains(cookie, "correct horse battery staple") {
 		t.Fatalf("unsafe share cookie %q", cookie)
 	}
-	shared, ok = service.Principal(ctx, protectedSlug, cookie)
+	shared, ok, _ = service.Principal(ctx, protectedSlug, cookie)
 	if !ok || shared.ShareID != protected.ID || shared.Role != authz.RoleShare || len(shared.SiteIDs) != 1 || shared.SiteIDs[0] != siteID {
 		t.Fatalf("protected principal = (%+v, %t)", shared, ok)
 	}
@@ -76,14 +76,14 @@ func TestShareLifecycle(t *testing.T) {
 	if err := service.Revoke(ctx, viewer, protected.ID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("viewer revoke error = %v, want ErrForbidden", err)
 	}
-	if _, ok := service.Principal(ctx, protectedSlug, cookie); !ok {
+	if _, ok, _ := service.Principal(ctx, protectedSlug, cookie); !ok {
 		t.Fatal("forbidden revoke changed the share")
 	}
 
 	if err := service.Revoke(ctx, principal, protected.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.Principal(ctx, protectedSlug, cookie); ok {
+	if _, ok, _ := service.Principal(ctx, protectedSlug, cookie); ok {
 		t.Fatal("revoked share accepted a valid cookie")
 	}
 	if _, err := service.Open(ctx, protectedSlug, "correct horse battery staple"); !errors.Is(err, ErrInvalid) {
@@ -125,7 +125,7 @@ func TestShareExpiryLifecycle(t *testing.T) {
 	if info.ExpiresAt == nil || !info.ExpiresAt.Equal(wantExpiry) {
 		t.Fatalf("created expiry = %v, want %v", info.ExpiresAt, wantExpiry)
 	}
-	if _, ok := service.Principal(ctx, slug, ""); !ok {
+	if _, ok, _ := service.Principal(ctx, slug, ""); !ok {
 		t.Fatal("unexpired share was refused")
 	}
 
@@ -138,10 +138,10 @@ func TestShareExpiryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = wantExpiry
-	if _, ok := service.Principal(ctx, slug, ""); ok {
+	if _, ok, _ := service.Principal(ctx, slug, ""); ok {
 		t.Fatal("expired passwordless share was accepted")
 	}
-	if _, ok := service.Principal(ctx, protectedSlug, cookie); ok {
+	if _, ok, _ := service.Principal(ctx, protectedSlug, cookie); ok {
 		t.Fatal("expired protected share accepted its unlock cookie")
 	}
 	if _, err := service.Open(ctx, protectedSlug, "correct horse battery staple"); !errors.Is(err, ErrInvalid) {
@@ -155,14 +155,14 @@ func TestShareExpiryLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.Principal(ctx, protectedSlug, revivedCookie); !ok {
+	if _, ok, _ := service.Principal(ctx, protectedSlug, revivedCookie); !ok {
 		t.Fatal("extended share was not revived")
 	}
 	if err := service.ChangeExpiry(ctx, principal, info.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(366 * 24 * time.Hour)
-	if _, ok := service.Principal(ctx, slug, ""); !ok {
+	if _, ok, _ := service.Principal(ctx, slug, ""); !ok {
 		t.Fatal("never-expiring share stopped working")
 	}
 
@@ -405,7 +405,7 @@ func TestUnlockCookieUsesServerSecretNotPasswordHash(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update shared_links set password_hash=$2 where id=$1`, info.ID, rehashed); err != nil {
 		t.Fatal(err)
 	}
-	if shared, ok := service.Principal(ctx, slug, cookie); !ok || shared.ShareID != info.ID {
+	if shared, ok, _ := service.Principal(ctx, slug, cookie); !ok || shared.ShareID != info.ID {
 		t.Fatal("password rehash invalidated server-signed unlock cookie")
 	}
 }

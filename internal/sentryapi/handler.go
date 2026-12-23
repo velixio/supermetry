@@ -42,9 +42,10 @@ const (
 	maxJSONBody     = 1 << 20
 )
 
-// KeyVerifier resolves a plain API key into its principal.
+// KeyVerifier resolves a plain API key into its principal. An error means that
+// the key could not be checked.
 type KeyVerifier interface {
-	Verify(ctx context.Context, plain string) (authz.Principal, bool)
+	Verify(ctx context.Context, plain string) (authz.Principal, bool, error)
 }
 
 // Deps wires the handler to the platform.
@@ -155,7 +156,12 @@ type call struct {
 }
 
 func (h *Handler) root(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authenticate(r); !ok {
+	_, ok, err := h.authenticate(r)
+	if err != nil {
+		checkFailed(w)
+		return
+	}
+	if !ok {
 		unauthorized(w)
 		return
 	}
@@ -166,14 +172,18 @@ func (h *Handler) root(w http.ResponseWriter, r *http.Request) {
 // behind a 404, then requires the releases:write scope.
 func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := h.authenticate(r)
+		principal, ok, err := h.authenticate(r)
+		if err != nil {
+			checkFailed(w)
+			return
+		}
 		if !ok {
 			unauthorized(w)
 			return
 		}
 		slug := r.PathValue("org")
 		var c call
-		err := h.deps.Pool.QueryRow(r.Context(), `select id, slug, name from orgs where slug=$1 and deleted_at is null`, slug).Scan(&c.orgID, &c.orgSlug, &c.orgName)
+		err = h.deps.Pool.QueryRow(r.Context(), `select id, slug, name from orgs where slug=$1 and deleted_at is null`, slug).Scan(&c.orgID, &c.orgSlug, &c.orgName)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && c.orgID != principal.OrgID {
 			h.wrongOrg(w, r, principal)
 			return
@@ -233,14 +243,14 @@ func ParseToken(credential string) string {
 
 const keyPrefixLen = 8
 
-func (h *Handler) authenticate(r *http.Request) (authz.Principal, bool) {
+func (h *Handler) authenticate(r *http.Request) (authz.Principal, bool, error) {
 	scheme, credential, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || credential == "" || h.deps.Keys == nil {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	key := ParseToken(strings.TrimSpace(credential))
 	if key == "" {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	return h.deps.Keys.Verify(r.Context(), key)
 }
@@ -398,6 +408,13 @@ func serverError(w http.ResponseWriter, r *http.Request, err error) {
 
 func logFailure(w http.ResponseWriter, r *http.Request, err error) {
 	reqlog.Failure(w, r, "sentry API request failed", err)
+}
+
+// checkFailed answers a request whose key could not be checked. The cause is in
+// the log already.
+func checkFailed(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeDetail(w, http.StatusServiceUnavailable, "the token could not be checked, retry later")
 }
 
 func unauthorized(w http.ResponseWriter) {

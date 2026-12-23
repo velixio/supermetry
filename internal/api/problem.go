@@ -31,6 +31,13 @@ func unauthorized() Problem {
 	return newProblem(http.StatusUnauthorized, "https://supermetry.com/problems/unauthorized", "Unauthorized", "valid authentication is required")
 }
 
+// writeCheckFailed answers a request whose credential could not be checked. The
+// authenticator has logged the cause.
+func writeCheckFailed(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/sign-in-check-failed", "Service unavailable", "the sign-in or key could not be checked; try again"))
+}
+
 func forbidden(detail string) Problem {
 	return newProblem(http.StatusForbidden, "https://supermetry.com/problems/forbidden", "Forbidden", detail)
 }

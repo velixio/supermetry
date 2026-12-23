@@ -35,7 +35,7 @@ func TestUploadKeyFitsSentryTokenSecret(t *testing.T) {
 			t.Fatalf("non-canonical final character: %q %v", again, err)
 		}
 	}
-	verified, ok := keys.Verify(ctx, plain)
+	verified, ok, _ := keys.Verify(ctx, plain)
 	if !ok || len(verified.Scopes) != 1 || verified.Scopes[0] != "releases:write" {
 		t.Fatalf("verify = (%+v, %t)", verified, ok)
 	}
@@ -56,7 +56,7 @@ func TestKeyLifecycle(t *testing.T) {
 	if !regexp.MustCompile(`^smkapi_[a-z2-7]{8}[A-Za-z0-9]{38}$`).MatchString(plain) {
 		t.Fatalf("format %q", plain)
 	}
-	verified, ok := keys.Verify(ctx, plain)
+	verified, ok, _ := keys.Verify(ctx, plain)
 	if !ok || verified.Role != authz.RoleKey || verified.OrgID != principal.OrgID || len(verified.Scopes) != 1 || verified.Scopes[0] != "stats:read" {
 		t.Fatalf("verify = (%+v, %t)", verified, ok)
 	}
@@ -70,7 +70,7 @@ func TestKeyLifecycle(t *testing.T) {
 	if err := keys.Revoke(ctx, principal, info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keys.Verify(ctx, plain); ok {
+	if _, ok, _ := keys.Verify(ctx, plain); ok {
 		t.Fatal("revoked key accepted")
 	}
 
@@ -79,7 +79,7 @@ func TestKeyLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keys.Verify(ctx, expired); ok {
+	if _, ok, _ := keys.Verify(ctx, expired); ok {
 		t.Fatal("expired key accepted")
 	}
 	keys.Close()
@@ -127,7 +127,7 @@ func TestCreateDelegatedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller, ok := keys.Verify(ctx, callerPlain)
+	caller, ok, _ := keys.Verify(ctx, callerPlain)
 	if !ok {
 		t.Fatal("caller key did not verify")
 	}
@@ -164,7 +164,7 @@ func TestCreateRejectsDelegationEscalation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller, ok := keys.Verify(ctx, callerPlain)
+	caller, ok, _ := keys.Verify(ctx, callerPlain)
 	if !ok {
 		t.Fatal("caller key did not verify")
 	}
