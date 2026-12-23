@@ -76,7 +76,7 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 	}
 	// Sub-day and weekday/hour grid buckets read retained raw sessions because
 	// the closed tier stores civil days only.
-	if containsAny(req.Dimensions, "hour", "weekday", "hour_of_day") {
+	if containsAny(req.Dimensions, rawOnlyDimensions...) {
 		return []Part{{Route: RouteHot, From: from, To: req.To}}
 	}
 	parts := make([]Part, 0, 3)
@@ -156,6 +156,7 @@ type Engine struct {
 	closeMemo    *Cache
 	forcedRoute  *Route
 	now          func() time.Time
+	rawClassMemo *rawClassesMemo
 }
 
 // NewEngine constructs a query engine.
@@ -164,7 +165,7 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	if len(definitions) > 0 {
 		lookup = definitions[0]
 	}
-	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now}
+	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawClassMemo: &rawClassesMemo{entries: make(map[int32]rawClassesEntry)}}
 }
 
 // SetTrackingMode configures the restart-boundary policy before serving requests.
@@ -265,7 +266,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 }
 
 func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata) (api.QueryResponse, error) {
-	if err := validateTrafficRange(normalized, site, now); err != nil {
+	if err := validateTrafficRange(normalized, site, now, metadata); err != nil {
 		return api.QueryResponse{}, err
 	}
 	closedThrough := metadata.closedThrough(normalized.From, normalized.To)
@@ -467,6 +468,13 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 			}
 		}
 		comparisonResponse, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+		var refused *api.RawRangeError
+		if errors.As(comparisonErr, &refused) {
+			// The requested range itself is complete: answer it, and say why
+			// there is nothing to compare it with.
+			response.Meta.ComparisonAvailableFrom = &openapi_types.Date{Time: refused.AvailableFrom}
+			return response, nil
+		}
 		if comparisonErr != nil {
 			return api.QueryResponse{}, comparisonErr
 		}
@@ -480,25 +488,21 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	return response, nil
 }
 
-func validateTrafficRange(req Normalized, site sites.Site, now time.Time) error {
-	if !containsAny(req.Dimensions, "weekday", "hour_of_day") {
+// rawOnlyDimensions need the time of day, which only raw rows have.
+var rawOnlyDimensions = []string{"hour", "weekday", "hour_of_day"}
+
+func validateTrafficRange(req Normalized, site sites.Site, now time.Time, metadata closeMetadata) error {
+	if !containsAny(req.Dimensions, rawOnlyDimensions...) {
 		return nil
 	}
 	location := site.TZ
 	if location == nil {
 		location = time.UTC
 	}
-	today := civilDate(now.In(location))
-	if req.To.After(today) {
+	if containsAny(req.Dimensions, "weekday", "hour_of_day") && req.To.After(civilDate(now.In(location))) {
 		return errors.New("date_range.to must not be after today in the site's timezone")
 	}
-	if site.Retention != 0 {
-		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
-		if req.From.Before(oldest) {
-			return fmt.Errorf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention)
-		}
-	}
-	return nil
+	return checkRawStart(metadata.dataStart(req.From), rawBoundary(site, now), site)
 }
 
 func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {

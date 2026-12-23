@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
+import { rawRangeDetail } from '@/lib/apiProblem'
 import { dataErrors } from '@/messages/dataErrors'
 
 export type RevenueReportData = components['schemas']['RevenueReport']
@@ -15,10 +16,13 @@ export const lookbackDefault = 30
 
 export class RevenueRequestError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Set when the range starts before the raw data kept. */
+  rawRange: boolean
+  constructor(status: number, message: string, rawRange = false) {
     super(message)
     this.name = 'RevenueRequestError'
     this.status = status
+    this.rawRange = rawRange
   }
 }
 
@@ -61,13 +65,15 @@ async function revenueFetch(path: string, orgId: number, accept: string): Promis
   })
   if (!response.ok) {
     let detail = ''
+    let rawRange: string | undefined
     try {
       const problem = (await response.json()) as { detail?: string }
-      detail = problem.detail ?? ''
+      rawRange = rawRangeDetail(problem)
+      detail = rawRange ?? problem.detail ?? ''
     } catch {
       // The body is not a problem document.
     }
-    throw new RevenueRequestError(response.status, detail || dataErrors.common.requestFailed(response.status))
+    throw new RevenueRequestError(response.status, detail || dataErrors.common.requestFailed(response.status), rawRange !== undefined)
   }
   return response
 }

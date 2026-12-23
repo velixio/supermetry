@@ -9,10 +9,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	analyticsquery "supermetry/internal/query"
+	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 )
 
@@ -25,11 +27,12 @@ const (
 type Service struct {
 	pool     *pgxpool.Pool
 	registry sites.Registry
+	now      func() time.Time
 }
 
 // New constructs a heatmap query service.
 func New(pool *pgxpool.Pool, registry sites.Registry) *Service {
-	return &Service{pool: pool, registry: registry}
+	return &Service{pool: pool, registry: registry, now: time.Now}
 }
 
 // Query returns click cells and the share of sampled pageviews reaching each
@@ -64,7 +67,7 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 		if err := queryScroll(ctx, tx, normalized, pathID, &response); err != nil {
 			return err
 		}
-		return nil
+		return markMissingClicks(ctx, tx, normalized, s.now(), &response)
 	})
 	if err != nil {
 		return emptyResponse(), err
@@ -147,6 +150,27 @@ limit $6`, req.siteID, req.from, req.to, pathID, req.device, maxCells)
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate heatmap cells: %w", err)
 	}
+	return nil
+}
+
+// markMissingClicks reports the first day with clicks when the range starts
+// before it. Clicks expire on their own schedule while scroll depth is kept
+// with the closed sessions, so the map is answered instead of refused.
+func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, now time.Time, response *api.HeatmapResponse) error {
+	available := civilDate(now.UTC()).AddDate(0, 0, -retention.HeatmapDays)
+	if !req.from.Before(available) {
+		return nil
+	}
+	var createdAt time.Time
+	var timezone string
+	err := tx.QueryRow(ctx, `select created_at, timezone from sites where id=$1`, req.siteID).Scan(&createdAt, &timezone)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("query heatmap site start: %w", err)
+	}
+	if err == nil && !sites.StartDay(createdAt, timezone).Before(available) {
+		return nil
+	}
+	response.ClicksAvailableFrom = &openapi_types.Date{Time: available}
 	return nil
 }
 

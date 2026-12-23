@@ -62,6 +62,10 @@ func optionalInt(w http.ResponseWriter, r *http.Request, name string) (int, bool
 }
 
 func writeRevenueError(w http.ResponseWriter, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrRevenueInput):
 		writeProblem(w, badRequest(err.Error()))

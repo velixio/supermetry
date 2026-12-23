@@ -6,6 +6,7 @@ export const pagesReportRevenue = {
   description: fmt('All amounts use the project’s permanent {currency} currency.', (currency: string) => ({ currency })),
   loading: 'Loading revenue report…',
   partial: 'Partial: legacy events are excluded.',
+  visitsFrom: fmt('Visits are available from {date}. Orders that came from an earlier visit may be credited to a later visit or to direct.', (date: string) => ({ date })),
   comparison: {
     noChange: 'No change vs previous period',
     isNew: 'New vs previous period',

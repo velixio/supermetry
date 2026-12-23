@@ -153,14 +153,17 @@ where s.site_id=$1 and s.retention_class=$2 and s.session_id=$3
 order by s.start desc limit 1`, siteID, site.Retention, sessionID)
 		item, scanErr := scanSessionSummary(row, &start, &last, &localDay)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
-			var closed bool
-			if err := tx.QueryRow(ctx, `select exists(select 1 from sessions_closed where site_id=$1 and session_id=$2)`, siteID, sessionID).Scan(&closed); err != nil {
+			var closedDay *time.Time
+			if err := tx.QueryRow(ctx, `select max(day) from sessions_closed where site_id=$1 and session_id=$2`, siteID, sessionID).Scan(&closedDay); err != nil {
 				return err
 			}
-			if closed {
-				return api.ErrSessionRawExpired
+			if closedDay == nil {
+				return api.ErrSessionNotFound
 			}
-			return api.ErrSessionNotFound
+			if boundary := rawBoundary(site, e.reportNow()); closedDay.Before(boundary) {
+				return &api.RawRangeError{AvailableFrom: boundary, RetentionDays: int(site.Retention), Cause: api.ErrSessionRawExpired}
+			}
+			return api.ErrSessionRawExpired
 		}
 		if scanErr != nil {
 			return scanErr

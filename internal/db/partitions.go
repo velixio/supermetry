@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -95,6 +96,9 @@ const (
 )
 
 var retentionClasses = []RetentionClass{Ret7, Ret30, Ret90, Ret365, RetForever}
+
+// RetentionClasses returns every retention class.
+func RetentionClasses() []RetentionClass { return slices.Clone(retentionClasses) }
 
 var monthlyDayTables = []string{
 	"heatmap_cells",

@@ -46,11 +46,20 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 	if !req.Interval.Valid() {
 		return api.RetentionResponse{}, fmt.Errorf("interval must be day, week, or month")
 	}
-	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, e.reportNow()); err != nil {
+	now := e.reportNow()
+	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time, now)
+	if err != nil {
+		return api.RetentionResponse{}, err
+	}
+	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, boundary); err != nil {
+		return api.RetentionResponse{}, err
+	}
+	classes, err := e.rawClasses(ctx, site, now)
+	if err != nil {
 		return api.RetentionResponse{}, err
 	}
 	isApp := site.Kind == sites.KindApp
-	querySQL, args, err := buildRetentionSQLFor(req, site.Retention, postgresLocation(ctx, e.pool, site.TZ), isApp)
+	querySQL, args, err := buildRetentionSQLFor(req, classes, postgresLocation(ctx, e.pool, site.TZ), isApp)
 	if err != nil {
 		return api.RetentionResponse{}, err
 	}
@@ -106,12 +115,12 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 }
 
 func buildRetentionSQL(req api.RetentionRequest, retention db.RetentionClass, location *time.Location) (string, []any, error) {
-	return buildRetentionSQLFor(req, retention, location, false)
+	return buildRetentionSQLFor(req, []int16{int16(retention)}, location, false)
 }
 
 // buildRetentionSQLFor builds the retention query. With app set, days are
 // linked by the stable install visitor id instead of a daily identity.
-func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass, location *time.Location, app bool) (string, []any, error) {
+func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *time.Location, app bool) (string, []any, error) {
 	builder := &sqlBuilder{}
 	filters := filtersFrom(req.Filters)
 	pageFilters, remaining := splitPageFilters(filters)
@@ -140,11 +149,11 @@ func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass,
 	}
 	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
-	siteArg, retentionArg := builder.arg(req.SiteId), builder.arg(retention)
+	siteArg, retentionArg := builder.arg(req.SiteId), builder.arg(classes)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 	conditions = constrainReportEventTimes(conditions, startArg, endArg)
-	where := "s.site_id=" + siteArg + " and s.retention_class=" + retentionArg +
+	where := "s.site_id=" + siteArg + " and s.retention_class=any(" + retentionArg + ")" +
 		" and s.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and s.start >= " + startArg + " and s.start < " + endArg + andSQL(conditions)
 	bucket := "local_day"

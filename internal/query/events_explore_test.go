@@ -154,7 +154,7 @@ func TestNormalizeEventsExploreRejectsInvalidInput(t *testing.T) {
 	allowed, err := normalizeEventExplore(api.EventExploreRequest{
 		SiteID: 1, From: exploreDay("2026-10-07"), To: exploreDay("2026-10-07"), Limit: 10,
 		Filters: []api.Filter{{Dimension: "utm_content", Operator: api.Is, Values: []string{"hero"}}},
-	}, site, exploreDay("2026-10-08"))
+	}, site, rawBoundary(site, exploreDay("2026-10-08")))
 	if err != nil || len(allowed.filters) != 1 {
 		t.Fatalf("utm_content filter rejected: normalized=%+v err=%v", allowed, err)
 	}
@@ -171,7 +171,7 @@ func TestNormalizeEventsExploreRejectsInvalidInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizeEventExplore(tt.req, site, exploreDay("2026-10-08"))
+			_, err := normalizeEventExplore(tt.req, site, rawBoundary(site, exploreDay("2026-10-08")))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("normalizeEventExplore() error = %v, want containing %q", err, tt.want)
 			}
@@ -181,7 +181,7 @@ func TestNormalizeEventsExploreRejectsInvalidInput(t *testing.T) {
 
 func TestBuildEventsExploreSQLPrunesPartitionsAndCapsRows(t *testing.T) {
 	req := normalizedEventExplore{
-		siteID: 1, retention: db.Ret30, from: exploreDay("2026-10-06"), to: exploreDay("2026-10-07"),
+		siteID: 1, retention: []int16{30}, from: exploreDay("2026-10-06"), to: exploreDay("2026-10-07"),
 		start: time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC), end: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), limit: 20,
 	}
 	querySQL, args, err := buildEventsExploreSQL(req)

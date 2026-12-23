@@ -164,7 +164,7 @@ func TestEngine_VitalsRejectsRangesOutsideRawRetention(t *testing.T) {
 			To:   openapi_types.Date{Time: vitalsDay("2026-10-07")},
 		},
 	})
-	if err == nil || err.Error() != "Web Vitals are available only within the site's 7-day raw retention window" {
+	if err == nil || err.Error() != "date range must start on 2026-10-02 or later: this report reads raw data, which is available only within the site's 7-day raw retention window" {
 		t.Fatalf("Vitals() error = %v", err)
 	}
 }
@@ -185,7 +185,7 @@ func TestNormalizeVitalsRejectsInvalidRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"))
+			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"), rawBoundary(site, vitalsDay("2026-10-08")))
 			if err == nil || err.Error() != tt.want {
 				t.Fatalf("normalizeVitals() error = %v, want %q", err, tt.want)
 			}
@@ -198,7 +198,7 @@ func TestNormalizeVitalsCapsForeverRetentionTrendRange(t *testing.T) {
 		From: openapi_types.Date{Time: vitalsDay("2025-10-07")},
 		To:   openapi_types.Date{Time: vitalsDay("2026-10-08")},
 	}}
-	_, err := normalizeVitals(request, sites.Site{ID: 1, TZ: time.UTC, Retention: db.RetForever}, vitalsDay("2026-10-08"))
+	_, err := normalizeVitals(request, sites.Site{ID: 1, TZ: time.UTC, Retention: db.RetForever}, vitalsDay("2026-10-08"), time.Time{})
 	if err == nil || err.Error() != "Web Vitals trends support at most 366 days per request" {
 		t.Fatalf("normalizeVitals() error = %v", err)
 	}
@@ -213,7 +213,8 @@ func TestNormalizeVitalsUsesSiteTimezoneAcrossDST(t *testing.T) {
 		From: openapi_types.Date{Time: vitalsDay("2026-10-31")},
 		To:   openapi_types.Date{Time: vitalsDay("2026-11-01")},
 	}}
-	normalized, err := normalizeVitals(request, sites.Site{ID: 1, TZ: location, Retention: db.Ret30}, time.Date(2026, 11, 2, 12, 0, 0, 0, location))
+	site, now := sites.Site{ID: 1, TZ: location, Retention: db.Ret30}, time.Date(2026, 11, 2, 12, 0, 0, 0, location)
+	normalized, err := normalizeVitals(request, site, now, rawBoundary(site, now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,12 +274,12 @@ values
 
 func TestBuildVitalsSQLPrunesHotPartitions(t *testing.T) {
 	req := normalizedVitals{
-		siteID:         1,
-		retentionClass: db.Ret30,
-		from:           vitalsDay("2026-10-06"),
-		to:             vitalsDay("2026-10-07"),
-		fromTimestamp:  time.Date(2026, 10, 5, 18, 30, 0, 0, time.UTC),
-		toTimestamp:    time.Date(2026, 10, 7, 18, 30, 0, 0, time.UTC),
+		siteID:           1,
+		retentionClasses: []int16{30},
+		from:             vitalsDay("2026-10-06"),
+		to:               vitalsDay("2026-10-07"),
+		fromTimestamp:    time.Date(2026, 10, 5, 18, 30, 0, 0, time.UTC),
+		toTimestamp:      time.Date(2026, 10, 7, 18, 30, 0, 0, time.UTC),
 	}
 	querySQL, args, err := buildVitalsSQL(req, nil)
 	if err != nil {
@@ -306,7 +307,7 @@ func TestBuildVitalsSQLUsesSetBasedFilteredEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			querySQL, _, err := buildVitalsSQL(normalizedVitals{
-				siteID: 1, retentionClass: db.Ret30,
+				siteID: 1, retentionClasses: []int16{30},
 				from: vitalsDay("2026-10-06"), to: vitalsDay("2026-10-07"),
 				fromTimestamp: vitalsDay("2026-10-06"), toTimestamp: vitalsDay("2026-10-08"),
 				filters: []api.Filter{tt.filter},
@@ -354,7 +355,8 @@ func TestEngine_VitalsFilteredQueriesMatchLegacyAcrossTiers(t *testing.T) {
 				SiteId: 1, DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay(tt.day)}, To: openapi_types.Date{Time: vitalsDay(tt.day)}},
 				Filters: &filters,
 			}
-			normalized, err := normalizeVitals(req, engine.registry.(vitalsRegistry).site, engine.now())
+			site := engine.registry.(vitalsRegistry).site
+			normalized, err := normalizeVitals(req, site, engine.now(), rawBoundary(site, engine.now()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,12 +486,12 @@ func buildLegacyVitalsSQL(req normalizedVitals) (string, []any, error) {
 		}
 	}
 	siteArg := builder.arg(req.siteID)
-	retentionArg := builder.arg(req.retentionClass)
+	retentionArg := builder.arg(req.retentionClasses)
 	fromArg := builder.arg(dateParam(req.from))
 	toArg := builder.arg(dateParam(req.to))
 	fromTimestampArg := builder.arg(req.fromTimestamp)
 	toTimestampArg := builder.arg(req.toTimestamp)
-	where := "e.site_id=" + siteArg + " and e.retention_class=" + retentionArg +
+	where := "e.site_id=" + siteArg + " and e.retention_class=any(" + retentionArg + ")" +
 		" and e.ts>=" + fromTimestampArg + "::timestamptz and e.ts<" + toTimestampArg + "::timestamptz" +
 		" and e.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and e.kind=1 and e.name_id in (select id from dict where kind=" + fmt.Sprint(dict.EventName) + " and value='" + webVitalsEventName + "')" + andSQL(conditions)

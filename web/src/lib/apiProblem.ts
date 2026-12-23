@@ -1,5 +1,12 @@
+import { fmt } from '@/lib/format'
 import { dataErrors } from '@/messages/dataErrors'
-export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number }
+export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
+
+/** The one answer for a range that starts before the raw data still kept, in the user's language. */
+export function rawRangeDetail(body: unknown): string | undefined {
+  const from = body && typeof body === 'object' ? (body as ApiProblemBody).available_from : undefined
+  return from ? dataErrors.common.rawRange(fmt.date(from, 'UTC')) : undefined
+}
 
 export class ApiProblem extends Error {
   readonly status: number

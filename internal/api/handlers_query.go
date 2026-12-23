@@ -148,6 +148,10 @@ func (h *handlers) currentTime() time.Time {
 }
 
 func writeQueryError(w http.ResponseWriter, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
 		writeCohortError(w, err)
 		return

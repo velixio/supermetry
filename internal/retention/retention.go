@@ -14,6 +14,9 @@ import (
 	"supermetry/internal/db"
 )
 
+// HeatmapDays is how long heatmap clicks are kept, whatever the site's retention.
+const HeatmapDays = 90
+
 var eraseTables = []string{
 	"site_bot_rule_daily",
 	"site_drop_daily",
@@ -114,7 +117,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 		return nil, fmt.Errorf("list heatmap retention partitions: %w", err)
 	}
 	utcNow := now.UTC()
-	heatmapCutoff := time.Date(utcNow.Year(), utcNow.Month(), utcNow.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -90)
+	heatmapCutoff := time.Date(utcNow.Year(), utcNow.Month(), utcNow.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -HeatmapDays)
 	for _, partition := range heatmapPartitions {
 		if !partition.To.After(heatmapCutoff) {
 			expired = append(expired, partition)

@@ -7,7 +7,7 @@ import type { TrafficMetric } from './trafficGrid'
 export function WeeklyRhythmCard({ query, metric, onShorten, inspect }: {
   query: StatsQuery
   metric: TrafficMetric
-  onShorten(days: number): void
+  onShorten(from: string): void
   inspect?: InspectControl
 }) {
   const traffic = useBreakdown({ ...query, metrics: [metric], dimensions: ['weekday', 'hour_of_day'], limit: 168 })

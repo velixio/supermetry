@@ -139,7 +139,7 @@ func TestTrafficDimensionsEnforceRawRetentionWindow(t *testing.T) {
 		t.Fatalf("30-day range inside retention returned %v", err)
 	}
 	_, err := engine.Query(context.Background(), trafficRequest(7, "2026-09-30", "2026-10-29", nil))
-	const want = "Traffic breakdowns are available only within the site's 30-day raw retention window"
+	const want = "date range must start on 2026-10-01 or later: this report reads raw data, which is available only within the site's 30-day raw retention window"
 	if err == nil || err.Error() != want {
 		t.Fatalf("error=%v, want %q", err, want)
 	}
