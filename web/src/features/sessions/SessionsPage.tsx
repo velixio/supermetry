@@ -272,7 +272,7 @@ export function SessionsPage({
       ) : null}
 
       <Sheet open={Boolean(selectedSessionId)} onOpenChange={(open) => !open && onSelect(undefined)}>
-        <SheetContent className="overflow-y-auto sm:max-w-lg">
+        <SheetContent className="sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{t.timelineTitle}</SheetTitle>
             <SheetDescription>{t.timelineDescription}</SheetDescription>

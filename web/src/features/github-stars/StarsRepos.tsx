@@ -183,7 +183,7 @@ function RemoveDialog({ repo, open, onOpenChange, onRemoved }: { repo: StarsRepo
   const run = (deleteData: boolean) => remove.mutate({ id: repo.id, deleteData }, { onSuccess: () => { close(false); if (deleteData) onRemoved?.() } })
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!remove.isPending) close(next) }}>
-      <DialogContent>
+      <DialogContent step={confirmData ? 'confirm' : 'choose'}>
         {confirmData ? (
           <>
             <DialogHeader>
