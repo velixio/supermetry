@@ -85,6 +85,13 @@ func TestRunDryRunRejectsInvalidDockerImageSource(t *testing.T) {
 	}
 }
 
+func TestRunDryRunRejectsInvalidVersionForLocalBuild(t *testing.T) {
+	err := Run(context.Background(), Options{Mode: "docker", BaseURL: "https://analytics.example.com", Image: "build", Version: `0.1.38.tar.gz#"x`, DryRun: true, Yes: true}, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), System{GOOS: "linux"})
+	if err == nil || !strings.Contains(err.Error(), "invalid version") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestRunDryRunDockerReportsImageSources(t *testing.T) {
 
 	for _, tt := range []struct {

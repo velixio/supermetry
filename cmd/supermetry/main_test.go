@@ -39,6 +39,10 @@ func TestInstallHelpDocumentsFlagsAndExamples(t *testing.T) {
 			t.Errorf("help missing %q:\n%s", want, output.String())
 		}
 	}
+	// The examples are copied, so they must not name a real server.
+	if strings.Contains(output.String(), "supermetry.com") {
+		t.Errorf("the examples use our own domain:\n%s", output.String())
+	}
 }
 
 func TestStartupEnvFile(t *testing.T) {

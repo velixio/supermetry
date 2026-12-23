@@ -88,6 +88,47 @@ jobs:
       - name: Test tracker size budgets
         run: go test -count=1 ./internal/tracker -run 'TestMinified(Tracker|FullTracker)GzipSize$'
 
+  install-scripts:
+    name: Install scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install BusyBox
+        run: command -v busybox || { sudo apt-get update && sudo apt-get install --yes --no-install-recommends busybox; }
+
+      # The script skips a download tool that this machine does not have.
+      - name: Test install.sh with curl, GNU Wget and BusyBox
+        shell: bash
+        run: |
+          scripts/test-install-sh.sh | tee "$RUNNER_TEMP/install-sh.log"
+          ! grep -q missing "$RUNNER_TEMP/install-sh.log"
+
+  install-scripts-windows:
+    name: Install script (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Test install.ps1 with Windows PowerShell 5.1
+        shell: powershell
+        run: ./scripts/test-install-ps1.ps1
+
+      - name: Test install.ps1 with PowerShell 7
+        shell: pwsh
+        run: ./scripts/test-install-ps1.ps1
+
   go-test:
     name: Go tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -339,6 +380,8 @@ jobs:
     needs:
       - sdk
       - lint
+      - install-scripts
+      - install-scripts-windows
       - go-test
       - go-perf
       - web-unit

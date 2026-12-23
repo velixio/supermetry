@@ -167,9 +167,9 @@ Flags:
   --apply PATH                apply a prepared privileged plan (internal)
 
 Examples:
-  supermetry install --mode binary --base-url https://analytics.supermetry.com
-  supermetry install --mode docker --base-url https://analytics.supermetry.com --dir /opt/supermetry --yes
-  supermetry install --dry-run --mode docker --base-url https://analytics.supermetry.com`)
+  supermetry install --mode binary --base-url https://analytics.example.com
+  supermetry install --mode docker --base-url https://analytics.example.com --dir /opt/supermetry --yes
+  supermetry install --dry-run --mode docker --base-url https://analytics.example.com`)
 	}
 	var opts installer.Options
 	opts.DotEnv = envFileName()
@@ -184,7 +184,7 @@ Examples:
 	flags.StringVar(&opts.DB.SSLMode, "db-sslmode", "", "PostgreSQL SSL mode")
 	flags.StringVar(&opts.Listen, "listen", "", "listen address (default 127.0.0.1:8787)")
 	flags.StringVar(&opts.Proxy, "proxy", "", "reverse proxy: nginx, caddy or none (default none)")
-	flags.StringVar(&opts.Image, "image", "", "Docker image source: download or build (default download)")
+	flags.StringVar(&opts.Image, "image", "", "Docker image source: download, or build from the source of --version; build with version latest uses unreleased code (default download)")
 	flags.StringVar(&opts.Dir, "dir", "", "installation directory")
 	flags.BoolVar(&opts.Yes, "yes", false, "run without interactive confirmation")
 	flags.BoolVar(&opts.ReplaceCompose, "replace-compose", false, "replace a docker-compose.yml that was changed by hand")
