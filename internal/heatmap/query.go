@@ -165,7 +165,12 @@ with closed_samples as (
   where site_id=$1 and retention_class=$2
     and ts >= $3 and ts < $4 and local_day between $5 and $6 and kind=0
     and local_day not in (select day from day_close where site_id=$1 and status='done')
+), hot_matches as (
+  select session_id,ts from hot_pageviews where path_id=$7 and device=$8
 ), hot_visits as (
+  -- Only visits with the page count, but with all their pageviews: a report can
+  -- belong to another page. One before the first match cannot belong to a match.
+  --
   -- A scroll report belongs to the last pageview of the visit up to its time.
   -- Going through the visit in order of time finds it in one pass; a join would
   -- compare each report with every pageview. Of pageviews at the very same time,
@@ -177,11 +182,13 @@ with closed_samples as (
   from (
     select session_id,ts,0::smallint as kind,path_id,device,0::smallint as scroll_pct
     from hot_pageviews
+    where session_id in (select session_id from hot_matches)
     union all
     select session_id,ts,kind,0,0::smallint,scroll_pct
     from events
     where site_id=$1 and retention_class=$2 and kind=2
-      and ts >= (select min(ts) from hot_pageviews)
+      and ts >= (select min(ts) from hot_matches)
+      and session_id in (select session_id from hot_matches)
   ) rows
   window visit as (partition by session_id order by ts,kind,path_id rows unbounded preceding)
 ), hot_samples as (

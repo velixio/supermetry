@@ -123,3 +123,98 @@ analyze events`); err != nil {
 		t.Errorf("requests with and without pageviews: %v, want many of each", sampled)
 	}
 }
+
+// The scroll depth of a report counts for the page that was open last in the same
+// visit of the same project.
+func TestScrollReportsCountForThePageOfTheirVisit(t *testing.T) {
+	const page, other = 5, 6
+	type row struct {
+		site, visit int
+		at          string
+		path        int // of a pageview, 0 for a report
+		scroll      int
+	}
+	for name, tc := range map[string]struct {
+		rows []row
+		want []int // the depths that are counted for page
+	}{
+		"a visit without the page": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:01", 0, 30}, {1, 2, "10:00", other, 0}, {1, 2, "10:01", 0, 90}},
+			want: []int{30},
+		},
+		"only visits without the page": {
+			rows: []row{{1, 2, "10:00", other, 0}, {1, 2, "10:01", 0, 90}},
+		},
+		"another project has the same visit number": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:01", 0, 30}, {2, 1, "10:00", page, 0}, {2, 1, "10:00:30", other, 0}, {2, 1, "10:01", 0, 90}},
+			want: []int{30},
+		},
+		"another page before and after": {
+			rows: []row{{1, 1, "09:58", other, 0}, {1, 1, "09:59", 0, 100}, {1, 1, "10:00", page, 0}, {1, 1, "10:01", 0, 30}, {1, 1, "10:02", other, 0}, {1, 1, "10:03", 0, 90}},
+			want: []int{30},
+		},
+		"a report at the time of its pageview": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:00", 0, 40}},
+			want: []int{40},
+		},
+		"another page at the same time": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:00", other, 0}, {1, 1, "10:01", 0, 90}},
+			want: []int{0},
+		},
+		"the page again": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:01", 0, 30}, {1, 1, "10:02", other, 0}, {1, 1, "10:03", 0, 90}, {1, 1, "10:04", page, 0}, {1, 1, "10:05", 0, 60}},
+			want: []int{30, 60},
+		},
+		"over midnight": {
+			rows: []row{{1, 1, "23:59", page, 0}, {1, 1, "24:01", 0, 70}, {1, 2, "23:59", other, 0}, {1, 2, "24:01", page, 0}, {1, 2, "24:02", 0, 20}},
+			want: []int{70, 20},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			ctx := context.Background()
+			if err := db.Migrate(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+			if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 2)); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range tc.rows {
+				kind := 0
+				if r.path == 0 {
+					kind = 2
+				}
+				if _, err := pool.Exec(ctx, `
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,scroll_pct)
+select $1,30,(ts at time zone 'UTC')::date,ts,$2,$2,$4,$5,$6 from (select '2026-10-01Z'::timestamptz+$3::text::interval as ts) at`,
+					r.site, r.visit, r.at, kind, r.path, r.scroll); err != nil {
+					t.Fatal(err)
+				}
+			}
+			req := normalizedRequest{siteID: 1, retentionClass: 30, from: day, to: day.AddDate(0, 0, 1), fromTimestamp: day, toTimestamp: day.AddDate(0, 0, 2)}
+			for statement, query := range map[string]string{"scrollSQL": scrollSQL, "joinedScrollSQL": joinedScrollSQL} {
+				var got api.HeatmapResponse
+				if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+					return scanScroll(ctx, tx, query, req, page, &got)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if got.Totals.PageviewsSampled != int64(len(tc.want)) {
+					t.Errorf("%s: %d pageviews, want %d", statement, got.Totals.PageviewsSampled, len(tc.want))
+				}
+				for _, band := range got.ScrollBands {
+					var want float64
+					for _, depth := range tc.want {
+						if depth >= int(band.Band) {
+							want += 1 / float64(len(tc.want))
+						}
+					}
+					if band.Share != want {
+						t.Errorf("%s: band %d has %v, want %v", statement, band.Band, band.Share, want)
+					}
+				}
+			}
+		})
+	}
+}
