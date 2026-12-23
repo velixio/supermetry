@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -10,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
+import { AppFilters } from './AppFilters'
 import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
@@ -46,14 +48,21 @@ function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['bre
   )
 }
 
-export function IssueDetail({ org, site, siteId, issueId, timezone, search, canEdit }: {
-  org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; canEdit: boolean
+export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit }: {
+  org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
   const setStatus = useSetIssueStatus(siteId, issueId)
   const archive = useUpdateIssue(siteId, issueId)
-  if (issue.isPending) return <PageContainer><PageHeader title={t.detail.title} /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
-  if (issue.isError) return <PageContainer><PageHeader title={t.detail.title} /><p role="alert" className="text-sm text-destructive">{issue.error.message}</p></PageContainer>
+  // At the same place in every state, so that the filters keep the focus while the page loads.
+  const nav = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Link className="text-sm font-medium underline" to="/app/$org/$site/issues" params={{ org, site }}>{t.detail.allIssues}</Link>
+      <AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />
+    </div>
+  )
+  if (issue.isPending) return <PageContainer><PageHeader title={t.detail.title} />{nav}<p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
+  if (issue.isError) return <PageContainer><PageHeader title={t.detail.title} />{nav}<ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} /></PageContainer>
   const data = issue.data
   const closed = data.status === 'resolved' || data.status === 'ignored'
   const archived = data.status === 'archived'
@@ -94,7 +103,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, canE
           </div>
         ) : undefined}
       />
-      <Link className="text-sm font-medium underline" to="/app/$org/$site/issues" params={{ org, site }}>{t.detail.allIssues}</Link>
+      {nav}
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}
       <IssueWorkflow siteId={siteId} issue={data} canEdit={canEdit} />

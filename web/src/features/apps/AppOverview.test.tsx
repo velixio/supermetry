@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -8,6 +8,8 @@ vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to)}>{children}</a>,
 }))
+
+import { ApiProblem } from '@/lib/apiProblem'
 
 import { AppOverview } from './AppOverview'
 import { issueRow, renderWithQuery } from './testing'
@@ -49,6 +51,20 @@ describe('AppOverview', () => {
     mock(overview())
     renderWithQuery(<AppOverview {...props} />)
     expect(await screen.findByRole('list', { name: 'Deploys' })).toHaveTextContent('1.2.0 2026-11-14 · production')
+  })
+
+  it('keeps the filters and offers another try when the server refuses the overview', async () => {
+    mock(overview())
+    const answer = privateRequest.getMockImplementation()!
+    let refuse = true
+    privateRequest.mockImplementation((method: string, path: string) => refuse && path.includes('/overview') ? Promise.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })) : answer(method, path))
+    renderWithQuery(<AppOverview {...props} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
+    refuse = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('1,200')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
   })
 
   it('says so when a part of the page could not be loaded', async () => {

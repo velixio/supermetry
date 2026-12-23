@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -39,8 +40,9 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const active = useActiveUsers(siteId, search, timezone)
   const deploys = useAppDeploys(siteId, search, timezone)
   const top = useAppIssues(siteId, search, timezone, { status: 'open', limit: 10 })
-  if (overview.isPending) return <PageContainer><PageHeader title={t.title} /><p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
-  if (overview.isError) return <PageContainer><PageHeader title={t.title} /><p role="alert" className="text-sm text-destructive">{overview.error.message}</p></PageContainer>
+  const header = <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
+  if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data
   // A healthy app can send sessions (release health) and no error events at all: that is
   // a 100% crash-free app, not an app that was never set up.
@@ -52,7 +54,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const markers = deployMarkers(deployRows, timezone, data.series.map((point) => point.day))
   return (
     <PageContainer>
-      <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+      {header}
       {partError ? <p role="alert" className="text-sm text-destructive">{partError}</p> : null}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-8" aria-label={t.keyFigures}>
         <Tile label={t.crashFreeUsers}>{formatRate(data.crash_free_users)}</Tile>
