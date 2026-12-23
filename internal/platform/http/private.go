@@ -1045,6 +1045,17 @@ func writeQueryLimitProblem(w http.ResponseWriter, err error) bool {
 	return true
 }
 
+// appServiceError is serviceError for the App Monitoring routes. The dashboard
+// ends a request when its user leaves the page or changes a filter: then there
+// is nobody to answer and nothing to log. Any other error of such a request is
+// still logged, and so is a cancellation while the client waits.
+func appServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+		return
+	}
+	serviceError(w, err)
+}
+
 func serviceError(w http.ResponseWriter, err error) {
 	switch {
 	case writePasswordBusyProblem(w, err):

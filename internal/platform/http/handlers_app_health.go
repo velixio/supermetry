@@ -95,7 +95,7 @@ func appFilter(w http.ResponseWriter, r *http.Request, site coresites.Site, now 
 }
 
 // appQueryError maps appquery errors onto problem responses.
-func appQueryError(w http.ResponseWriter, err error) {
+func appQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case writeQueryLimitProblem(w, err):
 	case errors.Is(err, appquery.ErrNotFound):
@@ -103,7 +103,7 @@ func appQueryError(w http.ResponseWriter, err error) {
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), appquery.ErrInvalid.Error()+": "))
 	default:
-		serviceError(w, err)
+		appServiceError(w, r, err)
 	}
 }
 
@@ -118,7 +118,7 @@ func (h *handler) getAppOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Overview(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -148,7 +148,7 @@ func (h *handler) listAppIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Issues(r.Context(), appScope(site), in)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -170,7 +170,7 @@ func (h *handler) getAppIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Issue(r.Context(), appScope(site), id, f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -209,7 +209,7 @@ func (h *handler) listAppIssueEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().IssueEvents(r.Context(), appScope(site), id, in)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -227,7 +227,7 @@ func (h *handler) getAppEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Event(r.Context(), appScope(site), id)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -254,7 +254,7 @@ func (h *handler) getAppEventAttachment(w http.ResponseWriter, r *http.Request) 
 			writeProblem(w, http.StatusNotFound, "Not found", "attachment not found")
 			return
 		}
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	contentType, disposition := "application/octet-stream", "attachment"
@@ -302,7 +302,7 @@ func (h *handler) getAppCompatibility(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Compatibility(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows})
@@ -319,7 +319,7 @@ func (h *handler) getAppReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Releases(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"releases": rows})

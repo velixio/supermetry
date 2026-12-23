@@ -84,7 +84,7 @@ func (h *handler) listAppDSNKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.deps.Store.ListDSNKeys(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	keys := make([]dsnKeyItem, 0, len(rows))
@@ -147,7 +147,7 @@ func (h *handler) createAppDSNKey(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "site.dsn_key_created", "site", int64(site.ID), map[string]any{"prefix": row.PublicKey[:8]})
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	h.refreshSites(site.ID, "dsn key creation")
@@ -173,7 +173,7 @@ func (h *handler) revokeAppDSNKey(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "site.dsn_key_revoked", "site", int64(site.ID), map[string]any{"prefix": prefix})
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if !found {
@@ -237,7 +237,7 @@ func (h *handler) updateAppDSNKey(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "site.dsn_key_updated", "site", int64(site.ID), audited)
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if !found {

@@ -142,7 +142,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if ids, err = h.appQuerier().MatchIssues(r.Context(), appScope(site), iq, maxBulkIssues); err != nil {
-			appQueryError(w, err)
+			appQueryError(w, r, err)
 			return
 		}
 		if len(ids) > maxBulkIssues {
@@ -164,7 +164,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"site_id": site.ID, "updated": len(res.Updated), "skipped": len(res.Skipped), "fields": res.Fields})
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -176,12 +176,12 @@ type appViewBody struct {
 	Shared bool   `json:"shared"`
 }
 
-func viewError(w http.ResponseWriter, err error) {
+func viewError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, appissues.ErrViewExists) {
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 		return
 	}
-	appIssueError(w, err)
+	appIssueError(w, r, err)
 }
 
 func (h *handler) listAppViews(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +191,7 @@ func (h *handler) listAppViews(w http.ResponseWriter, r *http.Request) {
 	}
 	views, err := h.appIssues().Views(r.Context(), site.ID, principal.UserID)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"views": views})
@@ -208,7 +208,7 @@ func (h *handler) createAppView(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.appIssues().CreateView(r.Context(), site.ID, appIssueActor(principal), in.Name, in.Query, in.Shared)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
@@ -230,7 +230,7 @@ func (h *handler) updateAppView(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.appIssues().UpdateView(r.Context(), site.ID, id, appIssueActor(principal), in)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -247,7 +247,7 @@ func (h *handler) deleteAppView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.appIssues().DeleteView(r.Context(), site.ID, id, appIssueActor(principal)); err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -1,9 +1,11 @@
 package platformhttp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,5 +168,98 @@ func TestSlowAppReadsOfOneProjectLeavePlacesForAnother(t *testing.T) {
 	var left int
 	if err := f.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&left); err != nil || left != 0 {
 		t.Errorf("%d reads still run (%v)", left, err)
+	}
+}
+
+// Leaving a page ends its requests. That is not an error of the server.
+func TestAbortedAppReadsAreNotLogged(t *testing.T) {
+	f := newAppHealthFixture(t)
+	reads := querylimit.New(1, time.Minute) // one place
+	h := f.limited(reads)
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	ctx := context.Background()
+	site := fmt.Sprintf("/api/private/sites/%d", f.siteID)
+	metric := `{"name":"m","agg":"avg","from":"2026-10-12T00:00:00Z","to":"2026-10-12T12:00:00Z","interval":"1h"}`
+	abort := func(method, path, body string, reached func() bool) *httptest.ResponseRecorder {
+		t.Helper()
+		requestCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		request := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(requestCtx)
+		request.Header.Set("X-Test-Actor", "viewer")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-CSRF-Token", "token")
+		request.AddCookie(&http.Cookie{Name: "supermetry_csrf", Value: "token"})
+		response := httptest.NewRecorder()
+		finished := make(chan struct{})
+		go func() { h.handler.ServeHTTP(response, request); close(finished) }()
+		for deadline := time.Now().Add(5 * time.Second); !reached(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s does not run", path)
+			}
+		}
+		cancel()
+		<-finished
+		return response
+	}
+
+	// While the read waits for a place.
+	_, done, err := reads.Begin(ctx, f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon := func() func() bool {
+		start := time.Now()
+		return func() bool { return time.Since(start) > 50*time.Millisecond }
+	}
+	for _, c := range [][3]string{
+		{"GET", "/app/overview"}, {"GET", "/app/issues"}, {"GET", fmt.Sprintf("/app/issues/%d/feedback", f.crashIssue)}, {"GET", "/app/releases/1.0.0"},
+		{"GET", "/app/product/active-users"}, {"GET", "/obs/logs"}, {"GET", "/obs/metrics"}, {"POST", "/obs/metrics/query", metric},
+	} {
+		if res := abort(c[0], site+c[1], c[2], soon()); res.Body.Len() != 0 {
+			t.Errorf("%s = %d %s, want no answer", c[1], res.Code, res.Body)
+		}
+	}
+	done()
+
+	// While its statement runs, and in a read without a place.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `lock table app_events, app_saved_views in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	blocked := func() bool {
+		var n int
+		if err := f.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n > 0
+	}
+	for _, path := range []string{"/app/overview", "/app/views"} {
+		if res := abort("GET", site+path, "", blocked); res.Body.Len() != 0 {
+			t.Errorf("%s = %d %s, want no answer", path, res.Code, res.Body)
+		}
+		for blocked() { // until PostgreSQL has stopped the statement
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if log.Len() != 0 {
+		t.Errorf("log of aborted requests:\n%s", log.String())
+	}
+
+	// A real error is still logged and answered.
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `alter table app_issues rename to app_issues_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if res := h.request(t, "viewer", "GET", site+"/app/overview", ""); res.Code != http.StatusInternalServerError || !strings.Contains(log.String(), "private API request failed") {
+		t.Errorf("real error = %d, log %q", res.Code, log.String())
 	}
 }
