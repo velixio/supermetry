@@ -252,8 +252,8 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 
 type keyAuthenticator authz.Principal
 
-func (a keyAuthenticator) Authenticate(*http.Request) (authz.Principal, bool) {
-	return authz.Principal(a), true
+func (a keyAuthenticator) Authenticate(*http.Request) (authz.Principal, bool, error) {
+	return authz.Principal(a), true, nil
 }
 
 func stringID(value int32) string { return stringID64(int64(value)) }
