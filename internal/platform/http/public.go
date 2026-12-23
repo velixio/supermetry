@@ -89,6 +89,9 @@ func (h *handler) shareStats(w http.ResponseWriter, r *http.Request) {
 		}
 		queried, err := h.deps.Query.Query(r.Context(), request)
 		if err != nil {
+			if writeQueryLimitProblem(w, err) {
+				return
+			}
 			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 			return
 		}
@@ -126,6 +129,9 @@ func (h *handler) shareQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.deps.Query.Query(r.Context(), request)
 	if err != nil {
+		if writeQueryLimitProblem(w, err) {
+			return
+		}
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 		return
 	}
@@ -279,6 +285,9 @@ func (h *handler) statsResponse(w http.ResponseWriter, r *http.Request, siteID i
 		},
 	})
 	if err != nil {
+		if writeQueryLimitProblem(w, err) {
+			return
+		}
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 		return
 	}
