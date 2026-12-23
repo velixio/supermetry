@@ -44,7 +44,7 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.VitalsResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.VitalsResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	now := time.Now()
 	if e.now != nil {
@@ -139,18 +139,18 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 
 func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (normalizedVitals, error) {
 	if req.SiteId != site.ID {
-		return normalizedVitals{}, errors.New("site_id does not match the requested site")
+		return normalizedVitals{}, inputError("site_id does not match the requested site")
 	}
 	if req.DateRange.From.Time.IsZero() || req.DateRange.To.Time.IsZero() {
-		return normalizedVitals{}, errors.New("date_range.from and date_range.to are required")
+		return normalizedVitals{}, inputError("date_range.from and date_range.to are required")
 	}
 	from := civilDate(req.DateRange.From.Time)
 	to := civilDate(req.DateRange.To.Time)
 	if from.After(to) {
-		return normalizedVitals{}, errors.New("date_range.from must not be after date_range.to")
+		return normalizedVitals{}, inputError("date_range.from must not be after date_range.to")
 	}
 	if req.Dimension != nil && !req.Dimension.Valid() {
-		return normalizedVitals{}, fmt.Errorf("unknown dimension %q", *req.Dimension)
+		return normalizedVitals{}, inputError(fmt.Sprintf("unknown dimension %q", *req.Dimension))
 	}
 	filters := copyValues(req.Filters)
 	if err := ValidateFilters(filters); err != nil {
@@ -158,7 +158,7 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (nor
 	}
 	for _, filter := range filters {
 		if filter.Dimension == "revenue_currency" {
-			return normalizedVitals{}, fmt.Errorf("filter dimension %q is not meaningful for Web Vitals", filter.Dimension)
+			return normalizedVitals{}, inputError(fmt.Sprintf("filter dimension %q is not meaningful for Web Vitals", filter.Dimension))
 		}
 		if _, _, err := vitalsDimensionResolver("e", nil)(filter.Dimension); err != nil {
 			return normalizedVitals{}, err
@@ -171,17 +171,17 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (nor
 	localNow := now.In(location)
 	today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 	if to.After(today) {
-		return normalizedVitals{}, errors.New("date_range.to must not be after today in the site's timezone")
+		return normalizedVitals{}, inputError("date_range.to must not be after today in the site's timezone")
 	}
 	if site.Retention > 0 {
 		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
 		if from.Before(oldest) {
-			return normalizedVitals{}, fmt.Errorf("Web Vitals are available only within the site's %d-day raw retention window", site.Retention)
+			return normalizedVitals{}, inputError(fmt.Sprintf("Web Vitals are available only within the site's %d-day raw retention window", site.Retention))
 		}
 	}
 	days := int(to.Sub(from)/(24*time.Hour)) + 1
 	if days > maxVitalsTimeseriesDays {
-		return normalizedVitals{}, fmt.Errorf("Web Vitals trends support at most %d days per request", maxVitalsTimeseriesDays)
+		return normalizedVitals{}, inputError(fmt.Sprintf("Web Vitals trends support at most %d days per request", maxVitalsTimeseriesDays))
 	}
 	fromTimestamp := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	toTimestamp := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
@@ -382,7 +382,7 @@ func vitalsSessionDimensionResolver(alias string) dimensionResolver {
 		case "exit":
 			return alias + ".exit_path", dictionaryKind(dict.Path), nil
 		default:
-			return "", nil, fmt.Errorf("filter dimension %q is not available from Web Vitals sessions", dimension)
+			return "", nil, inputError(fmt.Sprintf("filter dimension %q is not available from Web Vitals sessions", dimension))
 		}
 	}
 }

@@ -553,7 +553,7 @@ func (h *handler) siteSnippet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.deps.Snippet == nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "snippet is not configured")
+		unavailable(w, "snippet")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{

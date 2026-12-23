@@ -83,7 +83,7 @@ func (h *Handler) chunkUpload(w http.ResponseWriter, r *http.Request, _ *call) {
 			return
 		}
 		if _, err := h.deps.Blobs.PutIfAbsent(r.Context(), chunkKey(sha), bytes.NewReader(data)); err != nil {
-			serverError(w)
+			serverError(w, r, err)
 			return
 		}
 	}

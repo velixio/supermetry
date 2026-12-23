@@ -440,7 +440,7 @@ func mcpAppError(err error) error {
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		return invalidMCPParams{detail: strings.TrimPrefix(err.Error(), appquery.ErrInvalid.Error()+": ")}
 	default:
-		return errors.New("app health query failed")
+		return mcpInternalError("app health query failed", err)
 	}
 }
 

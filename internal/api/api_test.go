@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +23,7 @@ type queryStub struct{}
 
 func (queryStub) Query(_ context.Context, req api.QueryRequest) (api.QueryResponse, error) {
 	if req.DateRange != nil && req.DateRange.From.Time.After(req.DateRange.To.Time) {
-		return api.QueryResponse{}, errors.New("date_range.from must not be after date_range.to")
+		return api.QueryResponse{}, &api.QueryInputError{Detail: "date_range.from must not be after date_range.to"}
 	}
 	return api.QueryResponse{
 		Columns: []string{"page", "visitors"},
@@ -53,7 +52,7 @@ type normalizingQueryStub struct{ site sites.Site }
 
 func (s normalizingQueryStub) Query(_ context.Context, req api.QueryRequest) (api.QueryResponse, error) {
 	if _, problem := query.Normalize(req, s.site, time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)); problem != nil {
-		return api.QueryResponse{}, errors.New(*problem.Detail)
+		return api.QueryResponse{}, &api.QueryInputError{Detail: *problem.Detail}
 	}
 	return api.QueryResponse{}, nil
 }

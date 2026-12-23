@@ -228,7 +228,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	}
 	site, ok := e.registry.Site(req.SiteId)
 	if !ok {
-		return api.QueryResponse{}, fmt.Errorf("unknown site %d", req.SiteId)
+		return api.QueryResponse{}, inputError(fmt.Sprintf("unknown site %d", req.SiteId))
 	}
 	now := time.Now()
 	if e.now != nil {
@@ -243,7 +243,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	}
 	normalized, problem := Normalize(req, site, now)
 	if problem != nil {
-		return api.QueryResponse{}, errors.New(problemDetail(problem))
+		return api.QueryResponse{}, inputError(problemDetail(problem))
 	}
 	if err := guardAppVisitors(normalized, site); err != nil {
 		return api.QueryResponse{}, err
@@ -456,7 +456,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
 		if problem != nil {
-			return api.QueryResponse{}, errors.New(problemDetail(problem))
+			return api.QueryResponse{}, inputError(problemDetail(problem))
 		}
 		if err := e.resolveGoalFilters(&comparisonNormalized); err != nil {
 			return api.QueryResponse{}, err
@@ -490,12 +490,12 @@ func validateTrafficRange(req Normalized, site sites.Site, now time.Time) error 
 	}
 	today := civilDate(now.In(location))
 	if req.To.After(today) {
-		return errors.New("date_range.to must not be after today in the site's timezone")
+		return inputError("date_range.to must not be after today in the site's timezone")
 	}
 	if site.Retention != 0 {
 		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
 		if req.From.Before(oldest) {
-			return fmt.Errorf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention)
+			return inputError(fmt.Sprintf("Traffic breakdowns are available only within the site's %d-day raw retention window", site.Retention))
 		}
 	}
 	return nil
@@ -716,11 +716,11 @@ func cursorOffset(cursor *string) (int, error) {
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(*cursor)
 	if err != nil {
-		return 0, errors.New("invalid query cursor")
+		return 0, inputError("invalid query cursor")
 	}
 	offset, err := strconv.Atoi(string(decoded))
 	if err != nil || offset < 0 {
-		return 0, errors.New("invalid query cursor")
+		return 0, inputError("invalid query cursor")
 	}
 	return offset, nil
 }
@@ -802,6 +802,15 @@ func hasRevenueMetric(metrics []api.Metric) bool {
 	return false
 }
 
+// inputError is an error the caller can fix by changing the request.
+func inputError(detail string) error { return &api.QueryInputError{Detail: detail} }
+
+// dimensionUnavailable rejects a dimension or filter that the stored rows of the
+// requested days cannot answer, such as an hour filter for completed days.
+func dimensionUnavailable(dimension string) error {
+	return inputError(fmt.Sprintf("dimension %q is not available for this combination of metrics, filters and dates", dimension))
+}
+
 func problemDetail(problem *api.Problem) string {
 	if problem.Detail != nil {
 		return *problem.Detail
@@ -848,7 +857,7 @@ func guardAppVisitors(req Normalized, site sites.Site) error {
 	}
 	for _, metric := range req.Metrics {
 		if metric == api.Visitors {
-			return errors.New("visitors over a range is not unique for apps; use /app/product/active-users")
+			return inputError("visitors over a range is not unique for apps; use /app/product/active-users")
 		}
 	}
 	return nil
