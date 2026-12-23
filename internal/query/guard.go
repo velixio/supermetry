@@ -174,8 +174,11 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 		if !foundCurrency {
 			filters = append(filters, api.Filter{Dimension: "revenue_currency", Operator: api.Is, Values: []string{revenueCurrency}})
 		}
-		if !hasRevenueScope(dimensions, filters) {
-			return Normalized{}, badQuery("revenue metrics require an event or goal scope, or a revenue report dimension")
+		if containsDimension(dimensions, "goal") {
+			return Normalized{}, badQuery("total_revenue and average_revenue are not available by goal; request them for one goal with a goal_id filter")
+		}
+		if dimension := revenueOnlyDimension(dimensions, filters); dimension != "" && !onlyRevenueMetrics(req.Metrics) {
+			return Normalized{}, badQuery(fmt.Sprintf("total_revenue and average_revenue by %q cannot be combined with other metrics; request them alone, or add an event or goal filter", dimension))
 		}
 	} else if filterHasDimension(filters, "revenue_currency") {
 		return Normalized{}, badQuery("revenue_currency requires a revenue metric")
@@ -401,17 +404,27 @@ func validCurrency(value string) bool {
 	return true
 }
 
-func hasRevenueScope(dimensions []string, filters []api.Filter) bool {
-	if containsAny(dimensions, "event", "goal") || filterHasDimension(filters, "event") || filterHasDimension(filters, "goal") || filterHasDimension(filters, "goal_id") {
-		return true
-	}
-	if len(dimensions) == 0 {
-		return true
+// revenueOnlyDimension returns the first dimension for which revenue metrics have
+// to be requested alone. A query with a revenue metric reads only events with an
+// amount, so its visitors or pageviews are not those of the whole project. With
+// an event or goal scope that is what the caller asked for.
+func revenueOnlyDimension(dimensions []string, filters []api.Filter) string {
+	if containsDimension(dimensions, "event") || filterHasDimension(filters, "event") || filterHasDimension(filters, "goal") || filterHasDimension(filters, "goal_id") {
+		return ""
 	}
 	for _, dimension := range dimensions {
 		switch dimension {
 		case "time", "source", "channel", "utm_campaign":
 		default:
+			return dimension
+		}
+	}
+	return ""
+}
+
+func onlyRevenueMetrics(metrics []api.Metric) bool {
+	for _, metric := range metrics {
+		if !isRevenueMetric(metric) {
 			return false
 		}
 	}

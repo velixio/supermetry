@@ -356,6 +356,7 @@ func TestNormalizeValidatesRevenueMetricsAndCurrencyFilter(t *testing.T) {
 				r.Metrics = revenueMetrics
 				return r
 			}(),
+			wantBad: true, // a goal row counts sessions and has no amount
 		},
 		{
 			name: "all revenue summary",
@@ -382,13 +383,29 @@ func TestNormalizeValidatesRevenueMetricsAndCurrencyFilter(t *testing.T) {
 			}(),
 		},
 		{
-			name: "unrelated unscoped breakdown remains rejected",
+			name: "all revenue by country",
 			req: func() api.QueryRequest {
 				r := withDimensions(requestPeriod(api.N7d), "country")
 				r.Metrics = revenueMetrics
 				return r
 			}(),
+		},
+		{
+			name: "all revenue by country with another metric",
+			req: func() api.QueryRequest {
+				r := withDimensions(requestPeriod(api.N7d), "country")
+				r.Metrics = []api.Metric{api.Pageviews, api.TotalRevenue}
+				return r
+			}(),
 			wantBad: true,
+		},
+		{
+			name: "revenue of one event by country with another metric",
+			req: func() api.QueryRequest {
+				r := withDimensions(requestPeriod(api.N7d), "country")
+				r.Metrics = []api.Metric{api.Visitors, api.TotalRevenue}
+				return withFilters(r, api.Filter{Dimension: "event", Operator: api.Is, Values: []string{"purchase"}})
+			}(),
 		},
 		{
 			name: "currency is filter only",
