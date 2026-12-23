@@ -29,7 +29,7 @@ func (h *handlers) journeyRequest(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func validateJourneyRequest(request JourneyRequest) *Problem {
@@ -88,7 +88,7 @@ func (h *handlers) retentionRequest(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func validateRetentionRequest(request RetentionRequest) *Problem {

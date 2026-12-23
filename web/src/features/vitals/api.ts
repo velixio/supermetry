@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
+import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 import type { Filter } from '@/lib/search'
 import { dataErrors } from '@/messages/dataErrors'
 
@@ -18,9 +19,7 @@ export type VitalsQuery = {
   dimension: VitalsDimension
 }
 
-type Problem = { title?: string; detail?: string; status?: number }
-
-export function useVitals(query: VitalsQuery): UseQueryResult<VitalsResponse, Problem> {
+export function useVitals(query: VitalsQuery): UseQueryResult<VitalsResponse, ApiProblem> {
   const body = {
     site_id: query.siteId,
     date_range: { ...query.dateRange },
@@ -31,15 +30,15 @@ export function useVitals(query: VitalsQuery): UseQueryResult<VitalsResponse, Pr
     })),
     dimension: query.dimension,
   } satisfies components['schemas']['VitalsRequest']
-  return useQuery<VitalsResponse, Problem>({
+  return useQuery<VitalsResponse, ApiProblem>({
     queryKey: ['vitals', query.siteId, body],
     queryFn: async ({ signal }) => {
-      const result = await api.POST('/api/private/vitals/query', { body, signal })
-      if (result.error) throw result.error
-      if (!result.data || typeof result.data === 'string') {
-        throw { title: dataErrors.common.emptyApiResponse } satisfies Problem
+      const { data, error, response } = await api.POST('/api/private/vitals/query', { body, signal })
+      if (error) throw apiProblem(response, error)
+      if (!data || typeof data === 'string') {
+        throw apiProblem(response, undefined, dataErrors.common.emptyApiResponse)
       }
-      return result.data
+      return data
     },
     staleTime: 300_000,
   })

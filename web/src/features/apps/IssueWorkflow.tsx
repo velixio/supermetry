@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
-import { safeGitHubUrl } from './format'
+import { formatMinute, safeGitHubUrl } from './format'
 import { useAppAssignees, useUpdateIssue, type AppIssueDetailData } from './api'
 
 const selectClass = 'h-9 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
@@ -56,7 +56,7 @@ export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issu
         ) : null}
         {issue.snooze_until || issue.snooze_events || issue.snooze_users ? (
           <span className="text-muted-foreground">
-            {t.workflow.snoozed(issue.snooze_until ? issue.snooze_until.slice(0, 16).replace('T', ' ') : null, issue.snooze_events || null, issue.snooze_users || null)}
+            {t.workflow.snoozed(issue.snooze_until ? formatMinute(issue.snooze_until) : null, issue.snooze_events || null, issue.snooze_users || null)}
           </span>
         ) : null}
         {safeGitHubUrl(issue.github_url) ? <a className="font-medium underline" href={safeGitHubUrl(issue.github_url)!} target="_blank" rel="noreferrer noopener">{t.workflow.githubIssue}</a> : null}

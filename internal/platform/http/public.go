@@ -157,7 +157,7 @@ func (h *handler) resolveShareRequest(w http.ResponseWriter, r *http.Request) (a
 			return authz.Principal{}, shares.ShareInfo{}, coresites.Site{}, false
 		}
 		if err != nil {
-			serviceError(w, err)
+			shareCheckFailed(w, err)
 			return authz.Principal{}, shares.ShareInfo{}, coresites.Site{}, false
 		}
 		principal = authz.Principal{OrgID: info.OrgID, ShareID: info.ID, Role: authz.RoleShare, SiteIDs: []int32{info.SiteID}}

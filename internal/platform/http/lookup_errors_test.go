@@ -23,8 +23,13 @@ import (
 // that has the cause but nothing the caller typed.
 func checkServerError(t *testing.T, name string, response *httptest.ResponseRecorder, log fmt.Stringer, cause string, private ...string) {
 	t.Helper()
+	checkFailure(t, name, response, http.StatusInternalServerError, "the request could not be completed", log, cause, private...)
+}
+
+func checkFailure(t *testing.T, name string, response *httptest.ResponseRecorder, status int, text string, log fmt.Stringer, cause string, private ...string) {
+	t.Helper()
 	line := log.String()
-	if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "the request could not be completed") || len(response.Result().Cookies()) != 0 {
+	if response.Code != status || !strings.Contains(response.Body.String(), text) || strings.Contains(response.Body.String(), cause) || len(response.Result().Cookies()) != 0 {
 		t.Errorf("%s: status=%d cookies=%v body=%s", name, response.Code, response.Result().Cookies(), response.Body)
 	}
 	if strings.Count(line, "\n") != 1 || !strings.Contains(line, cause) || !strings.Contains(line, "route=") {
@@ -62,8 +67,16 @@ func TestAccountChecksWithoutDatabaseAreServerErrors(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		return response
 	}
+	sessions, err := setup.auth.Sessions(ctx, userID)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %v, %v", sessions, err)
+	}
 	data.Pool.Close()
+	if response := send(http.MethodDelete, "/api/private/me/sessions/unknown", ""); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "session is invalid") {
+		t.Errorf("malformed session ID: status=%d body=%s", response.Code, response.Body)
+	}
 	for _, tt := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/private/me/sessions/" + sessions[0].ID, ""},
 		{http.MethodPatch, "/api/private/me/totp", `{"code":"123456"}`},
 		{http.MethodDelete, "/api/private/me/totp", `{"current_password":"pw-123456789","code":"123456"}`},
 		{http.MethodPost, "/api/private/auth/reauth", `{"password":"pw-123456789"}`},
@@ -83,7 +96,7 @@ func TestAccountChecksWithoutDatabaseAreServerErrors(t *testing.T) {
 	}
 }
 
-func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
+func TestSharesThatCannotBeCheckedAreUnavailable(t *testing.T) {
 	_, data, ctx := newSetupTestHandler(t)
 	var userID, orgID int64
 	var siteID int32
@@ -113,8 +126,10 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 		Sites:  siteRegistry{siteID: coresites.Site{ID: siteID, OrgID: orgID, PublicID: "sharesite001", TZ: time.UTC}},
 		Shares: service, Query: routeQuery{},
 	})
+	client := "192.0.2.1:1"
 	send := func(method, path, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.RemoteAddr = client
 		request.Header.Set("Content-Type", "application/json")
 		request.AddCookie(&http.Cookie{Name: "supermetry_share", Value: unlocked})
 		response := httptest.NewRecorder()
@@ -143,10 +158,14 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 		},
 	} {
 		log := captureLog(t)
-		checkServerError(t, name, request(), log, "shared_links", password, slug, unlocked)
+		response := request()
+		checkFailure(t, name, response, http.StatusServiceUnavailable, "could not be checked", log, "shared_links", password, slug, unlocked)
+		if response.Header().Get("Retry-After") != "5" {
+			t.Errorf("%s: Retry-After %q", name, response.Header().Get("Retry-After"))
+		}
 	}
 	log := captureLog(t)
-	if _, ok := service.Principal(ctx, slug, unlocked); ok || strings.Count(log.String(), "look up shared dashboard") != 1 {
+	if _, ok, _ := service.Principal(ctx, slug, unlocked); ok || strings.Count(log.String(), "look up shared dashboard") != 1 {
 		t.Errorf("principal while links cannot be read: ok=%v log=%q", ok, log)
 	}
 	log.Reset()
@@ -162,6 +181,28 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 	if response := send(http.MethodGet, "/api/private/share/shr_unknown/stats/summary", ""); response.Code != http.StatusNotFound {
 		t.Errorf("data of an unknown link: status=%d", response.Code)
 	}
+	client = "192.0.2.2:1" // attempts are limited by address
+	if response := send(http.MethodPost, "/api/private/share/"+slug+"/open", `{"password":"wrong"}`); response.Code != http.StatusUnauthorized {
+		t.Errorf("wrong password: status=%d", response.Code)
+	}
+	expire := func(at string) {
+		t.Helper()
+		if _, err := data.Pool.Exec(ctx, `update shared_links set expires_at=`+at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire(`now()-interval '1 hour'`)
+	if response := open(slug); response.Code != http.StatusUnauthorized {
+		t.Errorf("open an expired link: status=%d", response.Code)
+	}
+	if response := send(http.MethodGet, "/api/private/share/"+slug+"/stats/summary", ""); response.Code != http.StatusNotFound {
+		t.Errorf("summary of an expired link: status=%d", response.Code)
+	}
+	if response := send(http.MethodPost, "/api/private/share/"+slug+"/query", `{"section":"chart"}`); response.Code != http.StatusNotFound {
+		t.Errorf("query of an expired link: status=%d", response.Code)
+	}
+	expire("null")
+	client = "192.0.2.1:1"
 	if response := open(slug); response.Code != http.StatusNoContent || len(response.Result().Cookies()) != 1 {
 		t.Errorf("open after the outage: status=%d", response.Code)
 	}
@@ -175,7 +216,7 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 		if response.Code == http.StatusTooManyRequests {
 			break
 		}
-		if response.Code != http.StatusInternalServerError || i == 20 {
+		if response.Code != http.StatusServiceUnavailable || i == 20 {
 			t.Fatalf("attempt %d during an outage: status=%d", i+1, response.Code)
 		}
 	}

@@ -26,6 +26,7 @@ import (
 	"supermetry/internal/exportschedule"
 	"supermetry/internal/ghstars"
 	"supermetry/internal/ghtrending"
+	"supermetry/internal/httpjson"
 	"supermetry/internal/imports"
 	"supermetry/internal/links"
 	"supermetry/internal/orgbundle"
@@ -55,9 +56,10 @@ import (
 const maxBodyBytes = 1 << 20
 
 // Authenticator resolves a request to the complete platform principal used by
-// authz.Can and by transactional audit writes.
+// authz.Can and by transactional audit writes. It is false for a missing,
+// unknown or expired credential, and an error when that could not be checked.
 type Authenticator interface {
-	Authenticate(*http.Request) (authz.Principal, bool)
+	Authenticate(*http.Request) (authz.Principal, bool, error)
 }
 
 // MutationService contains the write operations exposed by this task. The
@@ -759,7 +761,11 @@ func (h *handler) principal(w http.ResponseWriter, r *http.Request, allowedRoles
 		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "valid authentication is required")
 		return authz.Principal{}, false
 	}
-	principal, ok := h.deps.Authenticator.Authenticate(r)
+	principal, ok, err := h.deps.Authenticator.Authenticate(r)
+	if err != nil {
+		checkFailed(w)
+		return authz.Principal{}, false
+	}
 	if !ok {
 		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "valid authentication is required")
 		return authz.Principal{}, false
@@ -773,6 +779,13 @@ func (h *handler) principal(w http.ResponseWriter, r *http.Request, allowedRoles
 	}
 	writeProblem(w, http.StatusForbidden, "Forbidden", "the credential cannot use this route")
 	return authz.Principal{}, false
+}
+
+// checkFailed answers a request whose credential could not be checked. The
+// authenticator has logged the cause.
+func checkFailed(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the sign-in, key or shared link could not be checked; try again")
 }
 
 func impersonationForbidden(w http.ResponseWriter) {
@@ -1023,10 +1036,11 @@ func writeProblem(w http.ResponseWriter, status int, title, detail string) {
 	})
 }
 
+// writeJSON answers with value, or with a logged 500 if it cannot be encoded.
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	if err := httpjson.Write(w, status, value); err != nil {
+		internalError(w, err)
+	}
 }
 
 // writeQueryLimitProblem answers a read that reached its time limit, or that

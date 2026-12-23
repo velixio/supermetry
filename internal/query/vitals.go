@@ -56,7 +56,7 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	}
 
 	response := api.VitalsResponse{Breakdown: []api.VitalsBreakdown{}, Timeseries: []api.VitalsTrendPoint{}}
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		overallSQL, args, err := buildVitalsSQL(normalized, nil)
 		if err != nil {
 			return err
@@ -381,6 +381,8 @@ func vitalsSessionDimensionResolver(alias string) dimensionResolver {
 			return alias + ".entry_path", dictionaryKind(dict.Path), nil
 		case "exit":
 			return alias + ".exit_path", dictionaryKind(dict.Path), nil
+		case "screen_size":
+			return alias + ".screen_bucket", nil, nil
 		default:
 			return "", nil, inputError(fmt.Sprintf("filter dimension %q is not available from Web Vitals sessions", dimension))
 		}
@@ -390,7 +392,7 @@ func vitalsSessionDimensionResolver(alias string) dimensionResolver {
 func splitVitalsFilters(filters []api.Filter) (direct, session, special []api.Filter) {
 	for _, filter := range filters {
 		switch {
-		case filter.Dimension == "entry" || filter.Dimension == "exit":
+		case filter.Dimension == "entry" || filter.Dimension == "exit" || filter.Dimension == "screen_size":
 			session = append(session, filter)
 		case filter.Dimension == "event" || filter.Dimension == "goal" || strings.HasPrefix(filter.Dimension, "prop:"):
 			special = append(special, filter)

@@ -83,11 +83,7 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 		group.Go(func() error {
 			querySQL, args := buildFunnelSQLFor(req.SiteId, dateRange[0], dateRange[1], closedThrough, matchers, countBy, window, site.Kind == sites.KindApp)
 			local := make([]int64, len(matchers))
-			if acquireErr := globalQuerySlots.Acquire(groupCtx, 1); acquireErr != nil {
-				return acquireErr
-			}
-			defer globalQuerySlots.Release(1)
-			queryErr := WithStatementTimeout(groupCtx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+			queryErr := e.read(groupCtx, func(tx pgx.Tx) error {
 				destinations := make([]any, len(local))
 				for i := range local {
 					destinations[i] = &local[i]
@@ -152,7 +148,7 @@ func (e *Engine) resolveFunnelStep(ctx context.Context, step api.FunnelStep) (fu
 		return funnelMatcher{}, err
 	}
 	var ids []int32
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, "select id from dict where kind="+builder.arg(kind)+" and "+condition, builder.args...)
 		if queryErr != nil {
 			return queryErr

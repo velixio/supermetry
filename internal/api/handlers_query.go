@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"supermetry/internal/querylimit"
 	"supermetry/internal/reqlog"
 )
 
@@ -85,7 +86,7 @@ func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) *Problem {
@@ -109,7 +110,7 @@ func writeQueryResponse(w http.ResponseWriter, r *http.Request, response QueryRe
 		writeCSV(w, response, filename)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func acceptsCSV(r *http.Request) bool {
@@ -152,9 +153,27 @@ func (h *handlers) currentTime() time.Time {
 	return time.Now()
 }
 
+// writeQueryLimit answers a read that found no place in time or reached its time
+// limit. It reports false, and writes nothing, for any other error.
+func writeQueryLimit(w http.ResponseWriter, r *http.Request, err error) bool {
+	detail, message := "the query exceeded its execution time limit", "query timed out"
+	switch {
+	case querylimit.IsBusy(err):
+		detail, message = querylimit.Detail(err), "query found no place in time"
+	case !querylimit.IsTimeout(err):
+		return false
+	}
+	slog.Warn(message, append(reqlog.Attrs(w, r), "error", err)...)
+	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", detail))
+	return true
+}
+
 func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
 		writeCohortError(w, r, err)
+		return
+	}
+	if writeQueryLimit(w, r, err) {
 		return
 	}
 	if errors.Is(err, ErrAnonymousHistory) {
@@ -163,11 +182,6 @@ func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if detail, ok := queryInputDetail(err); ok {
 		writeProblem(w, badRequest(detail))
-		return
-	}
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "statement timeout") {
-		slog.Warn("query timed out", append(reqlog.Attrs(w, r), "error", err)...)
-		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", "the query exceeded its execution time limit"))
 		return
 	}
 	writeInternal(w, r, err)

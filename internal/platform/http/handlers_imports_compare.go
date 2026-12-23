@@ -77,6 +77,9 @@ func (h *handler) compareImports(w http.ResponseWriter, r *http.Request) {
 	}
 	native, err := h.nativeDailyTotals(r.Context(), site.ID, from, to)
 	if err != nil {
+		if writeQueryLimitProblem(w, err) {
+			return
+		}
 		serviceError(w, err)
 		return
 	}

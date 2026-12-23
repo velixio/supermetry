@@ -108,7 +108,7 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 		next = strconv.FormatInt(rels[len(rels)-1].id, 10)
 	}
 	w.Header().Set("Link", releaseLink(r, "previous", false, "")+", "+releaseLink(r, "next", more, next))
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // releaseLink formats one Sentry-style pagination Link entry.

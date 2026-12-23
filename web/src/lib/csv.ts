@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { apiProblem } from '@/lib/apiProblem'
 import type { StatsQuery } from '@/lib/stats'
 
 export function queryBody(query: StatsQuery) {
@@ -30,14 +31,14 @@ export async function downloadStatsCSV(query: StatsQuery): Promise<void> {
     params: { query: { format: 'csv', limit: 'all' } },
     parseAs: 'text',
   })
-  if (error) throw error
+  if (error) throw apiProblem(response, error)
   if (typeof data !== 'string' || typeof URL.createObjectURL !== 'function') return
 
   const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  const filename = response?.headers.get('Content-Disposition')?.match(/filename="([A-Za-z0-9._-]+)"/)?.[1]
-  const verified = response?.headers.get('X-Supermetry-Privacy-Scope') === 'verified-only'
+  const filename = response.headers.get('Content-Disposition')?.match(/filename="([A-Za-z0-9._-]+)"/)?.[1]
+  const verified = response.headers.get('X-Supermetry-Privacy-Scope') === 'verified-only'
   link.download = filename ?? `${query.dimensions?.[0] ?? 'analytics'}${verified ? '-verified-only' : ''}.csv`
   link.click()
   URL.revokeObjectURL(url)

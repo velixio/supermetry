@@ -12,6 +12,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/heatmap"
+	"supermetry/internal/query"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -43,6 +44,24 @@ func TestService_QueryAggregatesCellsAndScrollBands(t *testing.T) {
 	for i, band := range response.ScrollBands {
 		if band.Band != int32((i+1)*10) || math.Abs(band.Share-wants[i]) > 1e-9 {
 			t.Errorf("band %d = %+v, want share %v", i, band, wants[i])
+		}
+	}
+}
+
+// A heatmap is about one page and one device; it takes no other filter.
+func TestService_QueryAnswersForEveryDevice(t *testing.T) {
+	pool, service := setup(t)
+	seed(t, pool)
+	for device, want := range map[api.HeatmapDevice]api.HeatmapTotals{
+		api.HeatmapDeviceDesktop: {Clicks: 9, PageviewsSampled: 4},
+		api.HeatmapDeviceMobile:  {Clicks: 100},
+		api.HeatmapDeviceTablet:  {},
+	} {
+		req := request()
+		req.Device = device
+		response, err := service.Query(context.Background(), req)
+		if err != nil || response.Totals != want {
+			t.Errorf("%s: totals = %+v, %v; want %+v", device, response.Totals, err, want)
 		}
 	}
 }
@@ -105,7 +124,8 @@ func setup(t *testing.T) (*pgxpool.Pool, *heatmap.Service) {
 		t.Fatal(err)
 	}
 	site := sites.Site{ID: 1, PublicID: "heatmaps", TZ: time.UTC, Retention: db.Ret30}
-	return pool, heatmap.New(pool, registry{site: site})
+	reg := registry{site: site}
+	return pool, heatmap.New(query.NewEngine(pool, nil, reg), reg)
 }
 
 func seed(t *testing.T, pool *pgxpool.Pool) {

@@ -22,7 +22,7 @@ describe('CSV coverage labels', () => {
     const error = { status: 403, detail: 'Policy restricted' }
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
     post.mockResolvedValue({ error, response: new Response(null, { status: 403 }) })
-    await expect(downloadStatsCSV(query)).rejects.toEqual(error)
+    await expect(downloadStatsCSV(query)).rejects.toMatchObject(error)
     expect(click).not.toHaveBeenCalled()
   })
 })

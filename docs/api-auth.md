@@ -82,6 +82,7 @@ Errors use RFC 9457 `application/problem+json`.
 | 403 | The key is valid but lacks the scope this endpoint needs |
 | 404 | The site, or object, doesn't exist **or** the key may not see it |
 | 429 | Rate limit reached; wait for the time in `Retry-After` |
+| 503 | The server could not check the key, for example because the database does not answer. The key may be fine; try again after the time in `Retry-After` |
 
 ## Rate limits
 

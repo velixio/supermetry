@@ -157,7 +157,11 @@ func (h *handler) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "authentication")
 		return
 	}
-	principal, authenticated := h.deps.Authenticator.Authenticate(r)
+	principal, authenticated, err := h.deps.Authenticator.Authenticate(r)
+	if err != nil {
+		checkFailed(w)
+		return
+	}
 	if authenticated && principal.ImpersonatedBy != 0 {
 		impersonationForbidden(w)
 		return

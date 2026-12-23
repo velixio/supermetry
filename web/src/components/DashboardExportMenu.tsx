@@ -1,3 +1,4 @@
+import { ApiProblem } from '@/lib/apiProblem'
 import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
 import { useCapability } from '@/lib/authorization'
 import { useState } from 'react'
@@ -55,11 +56,7 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
         ...(anonymous && option.dimension === 'page' ? { includeImported: false } : {}),
       })
     } catch (problem) {
-      toast.error(
-        typeof problem === 'object' && problem && 'detail' in problem
-          ? String(problem.detail)
-          : t.failed,
-      )
+      toast.error(problem instanceof ApiProblem ? problem.message : t.failed)
     } finally {
       setExporting(false)
     }

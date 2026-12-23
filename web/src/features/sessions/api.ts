@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
+import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 import type { Filter } from '@/lib/search'
 
 import type { SessionDetail, SessionsResponse } from './types'
 import { dataErrors } from '@/messages/dataErrors'
 
-type Problem = components['schemas']['Problem']
 
 export const sessionKeys = {
   all: (siteId: number) => ['sessions', siteId] as const,
@@ -24,10 +24,10 @@ export function useSessions(
   cursor?: string,
   hasReplay = false,
 ) {
-  return useQuery<SessionsResponse, Problem>({
+  return useQuery<SessionsResponse, ApiProblem>({
     queryKey: sessionKeys.list(siteId, dateRange, filters, cursor, hasReplay),
     queryFn: async ({ signal }) => {
-      const { data, error } = await api.GET('/api/private/sites/{site_id}/sessions', {
+      const { data, error, response } = await api.GET('/api/private/sites/{site_id}/sessions', {
         params: {
           path: { site_id: siteId },
           query: {
@@ -41,7 +41,7 @@ export function useSessions(
         },
         signal,
       })
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.sessions.emptyList)
       return data
     },
@@ -49,18 +49,18 @@ export function useSessions(
 }
 
 export function useSession(siteId: number, sessionId?: string) {
-  return useQuery<SessionDetail, Problem>({
+  return useQuery<SessionDetail, ApiProblem>({
     queryKey: sessionKeys.detail(siteId, sessionId),
     enabled: Boolean(sessionId),
     queryFn: async ({ signal }) => {
-      const { data, error } = await api.GET('/api/private/sessions/{session_id}', {
+      const { data, error, response } = await api.GET('/api/private/sessions/{session_id}', {
         params: {
           path: { session_id: sessionId! },
           query: { site_id: siteId },
         },
         signal,
       })
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.sessions.empty)
       return data
     },

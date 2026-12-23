@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useAppAssignees, useIssueActivity, type AppIssueActivity } from './api'
+import { formatMinute } from './format'
 
 type Data = Record<string, unknown>
 
@@ -18,7 +19,7 @@ export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => s
     case 'assigned': return m.assigned(nameOf(d.assignee))
     case 'unassigned': return m.unassigned
     case 'priority': return m.priority(text(d.from), text(d.to))
-    case 'snoozed': return m.snoozed(d.until ? text(d.until).slice(0, 16).replace('T', ' ') : null, d.events ? text(d.events) : null, d.users ? text(d.users) : null)
+    case 'snoozed': return m.snoozed(d.until ? formatMinute(text(d.until)) : null, d.events ? text(d.events) : null, d.users ? text(d.users) : null)
     case 'archived': return d.archived === false ? m.unarchived : m.archived
     case 'escalated': return m.escalated
     case 'commented': return m.commented

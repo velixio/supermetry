@@ -46,6 +46,16 @@ describe('api client', () => {
     expect(nav).toHaveBeenCalledWith(expect.stringContaining('/login?next='))
   })
 
+  it('stays on the page when the server cannot check the session', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"status":503}', { status: 503, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '5' } }))
+    const nav = vi.fn()
+    const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: nav })
+    expect((await api.GET('/api/private/me', {})).response.status).toBe(503)
+    expect((await api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })).response.status).toBe(503)
+    expect(nav).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   describe('a 401 to a form', () => {
     const unauthorized = () => new Response('{"status":401}', { status: 401, headers: { 'Content-Type': 'application/problem+json' } })
     const send = async (session: () => Promise<Response>) => {

@@ -251,14 +251,14 @@ func containsSite(values []int32, want int32) bool {
 }
 
 // Verify authenticates a key without recording where it was used from.
-func (k *Keys) Verify(ctx context.Context, plain string) (authz.Principal, bool) {
+func (k *Keys) Verify(ctx context.Context, plain string) (authz.Principal, bool, error) {
 	return k.verify(ctx, plain, store.APIKeyUse{})
 }
 
 // VerifyRequest authenticates a key and queues its last use with the country
 // (from the local GeoIP database) and client family of the request. The IP
 // address and User-Agent are read and discarded.
-func (k *Keys) VerifyRequest(r *http.Request, plain string) (authz.Principal, bool) {
+func (k *Keys) VerifyRequest(r *http.Request, plain string) (authz.Principal, bool, error) {
 	use := store.APIKeyUse{Client: ClientFamily(r.UserAgent())}
 	if k.country != nil {
 		use.Country = k.country(r)
@@ -266,17 +266,17 @@ func (k *Keys) VerifyRequest(r *http.Request, plain string) (authz.Principal, bo
 	return k.verify(r.Context(), plain, use)
 }
 
-func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (authz.Principal, bool) {
+func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (authz.Principal, bool, error) {
 	prefix, ok := parseKeyPrefix(plain)
 	if !ok {
-		return authz.Principal{}, false
+		return authz.Principal{}, false, nil
 	}
 	candidates, err := store.APIKeysByPrefix(ctx, k.store, prefix)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) { // the client went away
 			slog.Error("check API key", "error", err)
 		}
-		return authz.Principal{}, false
+		return authz.Principal{}, false, fmt.Errorf("check API key: %w", err)
 	}
 	hash := sha256.Sum256([]byte(plain))
 	now := time.Now()
@@ -287,10 +287,10 @@ func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (a
 		// Do not let historical, unrecognized persisted scopes become wildcard
 		// authority through the analytics principal adapter.
 		if !authz.ValidScopes(candidate.Scopes) {
-			return authz.Principal{}, false
+			return authz.Principal{}, false, nil
 		}
 		if candidate.RevokedAt != nil || candidate.ExpiresAt != nil && !candidate.ExpiresAt.After(now) {
-			return authz.Principal{}, false
+			return authz.Principal{}, false, nil
 		}
 		use.ID = candidate.ID
 		select {
@@ -300,9 +300,9 @@ func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (a
 		return authz.Principal{
 			OrgID: candidate.OrgID, KeyID: candidate.ID, Role: authz.RoleKey,
 			SiteIDs: cloneSites(candidate.SiteIDs), Scopes: cloneStrings(candidate.Scopes),
-		}, true
+		}, true, nil
 	}
-	return authz.Principal{}, false
+	return authz.Principal{}, false, nil
 }
 
 func (k *Keys) Revoke(ctx context.Context, principal authz.Principal, id int64) error {

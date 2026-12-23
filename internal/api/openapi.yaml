@@ -9,6 +9,9 @@ info:
     text/csv, format=csv, or limit=all) additionally requires data:export.
     Sensitive exports also require their corresponding read scopes. Existing
     stats-only keys and shared dashboards receive no sensitive or export grants.
+    When the server cannot check a session, key or shared link, for example because the
+    database does not answer, every route that needs one answers 503 with
+    Retry-After. A 401 means that the session or key is missing or not valid.
 servers:
   - url: /
 security:
@@ -1477,6 +1480,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/share/{slug}/query:
     parameters:
       - { name: slug, in: path, required: true, schema: { type: string, minLength: 1 } }
@@ -1493,6 +1497,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}/replays:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1892,7 +1897,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/vitals/query:
     post:
       operationId: vitalsQuery
@@ -1924,6 +1929,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/query:
     post:
       operationId: query
@@ -1966,7 +1972,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/summary:
     get:
       operationId: statsSummary
@@ -1995,7 +2001,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/timeseries:
     get:
       operationId: statsTimeseries
@@ -2038,7 +2044,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/breakdown:
     get:
       operationId: statsBreakdown
@@ -2092,7 +2098,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/funnels/query:
     post:
       operationId: funnelQuery
@@ -2130,6 +2136,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/journeys/query:
     post:
       operationId: journeyQuery
@@ -2168,6 +2175,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/retention/query:
     post:
       operationId: retentionQuery
@@ -2207,6 +2215,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/realtime:
     get:
       operationId: realtime
@@ -2530,6 +2539,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sessions/{session_id}:
     parameters:
       - name: session_id
@@ -2560,6 +2570,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/profiles/{profile_id}:
     parameters:
       - name: profile_id
@@ -3025,7 +3036,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3058,7 +3069,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties/{property_key}/values:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3095,7 +3106,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/suggestions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3132,7 +3143,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app-settings:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4735,6 +4746,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: Orders use more than one currency., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/revenue/customers:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4756,6 +4768,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/cohorts:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4813,7 +4826,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/cohorts/{cohort}:
     parameters:
       - { name: cohort, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -5019,7 +5032,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/alert-silences:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -8670,7 +8683,13 @@ components:
           $ref: '#/components/schemas/HeatmapTotals'
     Metric:
       type: string
-      description: exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+      description: >-
+        exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+        total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal,
+        they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with
+        an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source,
+        channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400.
+        In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
       enum:
         - visitors
         - visits

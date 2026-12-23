@@ -303,6 +303,13 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 	if customQueryNeedsSession(req) {
 		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id"
 	}
+	if containsDimension(req.Dimensions, "goal") {
+		join, err := goalRowsJoin(builder, req, "e")
+		if err != nil {
+			return "", nil, err
+		}
+		from, dimensions = from+join, []string{"g.goal_id"}
+	}
 	return aggregateSQL(dimensions, sums, from, where), builder.args, nil
 }
 

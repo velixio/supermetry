@@ -172,7 +172,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	defer geo.Close()
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.OpenForServer(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -284,7 +284,9 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)
 	engine.SetCache(query.NewCache(0))
-	appReads := querylimit.New(pool.Config().MaxConns, cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
+	readPlaces := querylimit.NewPlaces(pool.Config().MaxConns)
+	engine.SetLimiter(readPlaces.Website(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout))
+	appReads := readPlaces.App(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
 	engine.SetTrackingMode(cfg.Tracking.Mode)
 	engine.SetPathPolicy(cfg.TrackingPaths)
 	profileErasures := profileerasure.New(pool)
@@ -292,7 +294,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	appErasureWorker := profileerasure.NewAppWorker(pool, appErasures)
 	profileErasureWorker := profileerasure.NewWorker(pool, profileErasures, replayStore, settings.clock, engine.InvalidateSite)
 	rollupBackfill := closer.NewRollupBackfill(pool, query.CurrentRollupLayout(), pauseRollupBackfill, engine.InvalidateSite)
-	heatmaps := heatmap.New(pool, registry)
+	heatmaps := heatmap.New(engine, registry)
 	smtpBox, err := platformcrypto.NewSecretBox(cfg.SecretKey, mail.SMTPSecretInfo)
 	if err != nil {
 		return fmt.Errorf("initialize SMTP encryption: %w", err)
@@ -1373,9 +1375,15 @@ type compatibilityAuthenticator struct {
 	fallback api.Authenticator
 }
 
-func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool) {
+func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool, error) {
+	if request.Header.Get("Authorization") == "" {
+		return api.Principal{}, false, nil // no key to check, whichever way keys are checked
+	}
 	if err := a.mode.disableWhenUsersExist(request.Context()); err != nil {
-		return api.Principal{}, false
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("check for a first user", "error", err)
+		}
+		return api.Principal{}, false, err
 	}
 	if a.mode.active.Load() {
 		return a.fallback.Authenticate(request)
