@@ -64,7 +64,7 @@ type Dispatcher struct {
 	webhooks *WebhookClient
 	telegram TelegramSender
 	// pagerDutyURL and baseURL are set by SetPagerDuty; the zero values mean
-	// the public Events API endpoint and no absolute links.
+	// the public Events API endpoint of the channel's region and no absolute links.
 	pagerDutyURL string
 	baseURL      string
 }
@@ -120,7 +120,7 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if err != nil {
 			return errors.New("encode PagerDuty event")
 		}
-		return d.sendPagerDuty(ctx, body)
+		return d.sendPagerDuty(ctx, channel.Region, body)
 	default:
 		return fmt.Errorf("unknown channel kind %q", channel.Kind)
 	}

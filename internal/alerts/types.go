@@ -19,6 +19,7 @@ const (
 type ChannelConfig struct {
 	Recipients []string `json:"recipients,omitempty"`
 	ChatID     string   `json:"chat_id,omitempty"`
+	Region     string   `json:"region,omitempty"` // of PagerDuty channels
 	Configured bool     `json:"configured"`
 }
 
@@ -43,7 +44,10 @@ type ChannelInput struct {
 	// RoutingKey is the PagerDuty integration key. Write-only: it is never
 	// returned, logged or put in delivery history.
 	RoutingKey string `json:"routing_key,omitempty"`
-	Enabled    *bool  `json:"enabled,omitempty"`
+	// Region is the PagerDuty service region. Empty is US for a new channel and
+	// keeps the region of an existing one.
+	Region  string `json:"region,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 }
 
 type AlertKind string
@@ -93,6 +97,7 @@ type DeliveryChannel struct {
 	BotToken   string
 	ChatID     string
 	RoutingKey string
+	Region     string
 	Template   TemplateInput
 }
 

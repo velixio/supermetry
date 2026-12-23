@@ -249,6 +249,10 @@ func TestPagerDutyChannelInputRules(t *testing.T) {
 		{"create without key", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"pagerduty","name":"On call","config":{}}`, http.StatusBadRequest},
 		{"create with short key", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"pagerduty","name":"On call","config":{"routing_key":"abc"}}`, http.StatusBadRequest},
 		{"create with url", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"pagerduty","name":"On call","config":{"routing_key":"` + key + `","url":"https://x.test"}}`, http.StatusBadRequest},
+		{"create in the EU", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"pagerduty","name":"On call","config":{"routing_key":"` + key + `","region":"eu"}}`, http.StatusCreated},
+		{"create with an address as region", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"pagerduty","name":"On call","config":{"routing_key":"` + key + `","region":"https://x.test"}}`, http.StatusBadRequest},
+		{"region of an email channel", http.MethodPost, "/api/private/orgs/1/channels", `{"kind":"email","name":"Mail","config":{"recipients":["a@example.test"],"region":"eu"}}`, http.StatusBadRequest},
+		{"edit the region", http.MethodPatch, "/api/private/orgs/1/channels/7", `{"kind":"pagerduty","name":"On call","config":{"region":"us"}}`, http.StatusOK},
 		{"edit keeps the key", http.MethodPatch, "/api/private/orgs/1/channels/7", `{"kind":"pagerduty","name":"On call","config":{}}`, http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

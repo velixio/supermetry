@@ -10,7 +10,7 @@ export const allowedWords = new Set([
   'English', 'German', 'Spanish', 'French', 'Bengali', 'Hindi', 'Portuguese', 'Italian', 'Dutch', 'Japanese', 'Chinese', 'Korean', 'Russian',
   'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
-  'United', 'States', 'Kingdom', 'Europe', 'Asia', 'Africa', 'America', 'Oceania', 'Antarctica', 'India', 'Germany', 'France', 'China', 'Japan', 'Brazil',
+  'United', 'States', 'Kingdom', 'European', 'Union', 'Europe', 'Asia', 'Africa', 'America', 'Oceania', 'Antarctica', 'India', 'Germany', 'France', 'China', 'Japan', 'Brazil',
   'Vitals', 'Markdown', 'Analytics', 'Checkout', 'Organization', 'MIT', 'Apache', 'AGPL', 'Pro', 'Cloud', 'Core', 'Enterprise', 'Free',
 ])
 
