@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
+import { apiProblem } from '@/lib/apiProblem'
 import { useCapability } from '@/lib/authorization'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
 import { countryLabel } from '@/lib/country'
@@ -74,8 +75,8 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     if (!nextCursor) return
     setLoadingMore(true)
     try {
-      const { data, error } = await api.POST('/api/private/query', { body: queryBody({ ...reportQuery, cursor: nextCursor }) })
-      if (error || !data || typeof data === 'string') throw error ?? new Error('empty response')
+      const { data, error, response } = await api.POST('/api/private/query', { body: queryBody({ ...reportQuery, cursor: nextCursor }) })
+      if (error || !data || typeof data === 'string') throw apiProblem(response, error, 'empty response')
       setExtra((previous) => [...previous, ...((data.rows ?? []) as Row[])])
       setCursor(data.next_cursor ?? null)
     } catch {

@@ -153,7 +153,7 @@ func TestAuthenticator_Authenticate(t *testing.T) {
 				request.AddCookie(cookie)
 			}
 
-			got, ok := env.authenticator.Authenticate(request)
+			got, ok, _ := env.authenticator.Authenticate(request)
 			if ok != tt.wantOK || !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("Authenticate() = (%+v, %t), want (%+v, %t)", got, ok, tt.want, tt.wantOK)
 			}
@@ -185,7 +185,7 @@ func TestAuthenticator_SessionWithoutOrgRejectsMultipleMemberships(t *testing.T)
 
 	request := httptest.NewRequest(http.MethodGet, "/api/private/stats/summary", nil)
 	request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: env.session})
-	if got, ok := env.authenticator.Authenticate(request); ok {
+	if got, ok, _ := env.authenticator.Authenticate(request); ok {
 		t.Fatalf("Authenticate() = (%+v, true), want no principal for ambiguous membership", got)
 	}
 }

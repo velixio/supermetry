@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -96,6 +97,9 @@ const (
 
 var retentionClasses = []RetentionClass{Ret7, Ret30, Ret90, Ret365, RetForever}
 
+// RetentionClasses returns every retention class.
+func RetentionClasses() []RetentionClass { return slices.Clone(retentionClasses) }
+
 var monthlyDayTables = []string{
 	"heatmap_cells",
 	"replay_sessions",
@@ -134,10 +138,8 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 			}
 		}
 	}
-	for _, table := range monthlyDayTables {
-		if err := ensureMonthlyDayPartitions(ctx, tx, table, from, to); err != nil {
-			return err
-		}
+	if err := EnsureClosedPartitions(ctx, pool, from, to); err != nil {
+		return err
 	}
 	// Migration tests build partitions on schemas older than app_events.
 	var hasAppEvents bool
@@ -169,6 +171,58 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 	}
 	if err := ensureDailyIfTable(ctx, tx, "logs", from, to); err != nil {
 		return err
+	}
+	return nil
+}
+
+// EnsureClosedPartitions creates the monthly partitions of the closed tier
+// covering [from, to). Rebuilding a closed day needs only these: creating the
+// hot-tier partitions of a day past its retention would leave empty tables for
+// the retention job to drop again.
+func EnsureClosedPartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Time) error {
+	if !from.Before(to) {
+		return nil
+	}
+	tx := stepwise{pool: pool}
+	for _, table := range monthlyDayTables {
+		if err := ensureMonthlyDayPartitions(ctx, tx, table, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FillRawPartitionGap creates the events and sessions partitions that were never
+// made because the server stood still for longer than the lookahead. Late events
+// can still belong to those days. It fills each class from its newest partition
+// before to on, at most days back and at most the class's own retention before
+// to. A day at that edge can have expired already; the retention job drops it
+// again. A new database has no gap.
+func FillRawPartitionGap(ctx context.Context, pool *pgxpool.Pool, to time.Time, days int) error {
+	to = utcDay(to)
+	for _, table := range []string{"events", "sessions"} {
+		partitions, err := ListPartitions(ctx, pool, table)
+		if err != nil {
+			return err
+		}
+		newest := make(map[RetentionClass]time.Time)
+		for _, partition := range partitions {
+			if partition.From.Before(to) && partition.To.After(newest[partition.Class]) {
+				newest[partition.Class] = partition.To
+			}
+		}
+		for class, from := range newest {
+			back := days
+			if class != RetForever {
+				back = min(back, int(class))
+			}
+			if oldest := to.AddDate(0, 0, -back); from.Before(oldest) {
+				from = oldest
+			}
+			if err := ensureTablePartitions(ctx, stepwise{pool: pool}, table, class, from, to); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

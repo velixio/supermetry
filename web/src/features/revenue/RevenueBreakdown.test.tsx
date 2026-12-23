@@ -69,6 +69,20 @@ describe('RevenueBreakdown', () => {
     expect(await screen.findByText('cust-42')).toBeVisible()
   })
 
+  it('says from when data is available instead of showing part of an old range', async () => {
+    fetchMock.mockImplementation(() => reply(400, { detail: 'date range must start on 2026-03-05 or later', available_from: '2026-03-05' }))
+    mount()
+    expect(await screen.findByText('Data for this view is available from Mar 5, 2026. Older raw data is no longer kept.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+  })
+
+  it('notes that clicks credited visits only from the day they are kept', async () => {
+    fetchMock.mockImplementation(() => reply(200, { ...report, visits_available_from: '2026-03-05' }))
+    mount()
+    expect(await screen.findByText(/^Visits are available from Mar 5, 2026\./)).toBeVisible()
+  })
+
   it('handles forbidden customers gracefully', async () => {
     fetchMock.mockImplementation((url: string) => url.includes('/customers') ? reply(403, { detail: 'forbidden' }) : reply(200, identified))
     mount()

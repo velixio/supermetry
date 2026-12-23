@@ -33,17 +33,17 @@ func TestLoginAndSessionRefreshEnforceAccountStateAndTwoFactorPolicy(t *testing.
 		t.Fatal(err)
 	}
 	normal := httptest.NewRequest(http.MethodGet, "/api/private/sites", nil)
-	if _, ok := service.SessionForRequest(normal, token); ok {
+	if _, ok, _ := service.SessionForRequest(normal, token); ok {
 		t.Fatal("unenrolled policy user received a normal session")
 	}
 	enrollment := httptest.NewRequest(http.MethodPost, "/api/private/me/totp", nil)
-	if _, ok := service.SessionForRequest(enrollment, token); !ok {
+	if _, ok, _ := service.SessionForRequest(enrollment, token); !ok {
 		t.Fatal("unenrolled policy user could not reach the enrollment recovery path")
 	}
 	if err := adminService.SetExemption(ctx, actorID, memberID, "temporary recovery", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.SessionForRequest(normal, token); !ok {
+	if _, ok, _ := service.SessionForRequest(normal, token); !ok {
 		t.Fatal("exempt user remained blocked on session refresh")
 	}
 
@@ -51,7 +51,7 @@ func TestLoginAndSessionRefreshEnforceAccountStateAndTwoFactorPolicy(t *testing.
 	if err := adminService.UpdateUser(ctx, actorID, memberID, admin.UserPatch{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.SessionForRequest(enrollment, token); ok {
+	if _, ok, _ := service.SessionForRequest(enrollment, token); ok {
 		t.Fatal("disabled user retained a session")
 	}
 	if _, err := service.Login(ctx, "member@example.test", "pw-123456789", "", "browser"); !errors.Is(err, auth.ErrInvalid) {

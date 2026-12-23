@@ -265,6 +265,31 @@ func TestReadsLeaveConnectionsForTheIntake(t *testing.T) {
 	}
 }
 
+// After five runs on a connection PostgreSQL would use one plan for all values.
+func TestReadsKeepPlansForTheirValues(t *testing.T) {
+	pool := smallPool(t, 1)
+	limit := New(1, time.Minute)
+	for i := range 8 {
+		db, done := begin(t, limit, pool, "a")
+		var n int
+		if err := db.QueryRow(context.Background(), "select count(*) from pg_class where oid = $1", i).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		done()
+	}
+	var generic, custom int
+	if err := pool.QueryRow(context.Background(), `select sum(generic_plans), sum(custom_plans) from pg_prepared_statements where statement like '%pg_class where oid%' and statement not like '%pg_prepared%'`).Scan(&generic, &custom); err != nil {
+		t.Fatal(err)
+	}
+	if generic != 0 || custom != 8 {
+		t.Errorf("%d generic and %d custom plans, want 0 and 8", generic, custom)
+	}
+	var mode string
+	if err := pool.QueryRow(context.Background(), "show plan_cache_mode").Scan(&mode); err != nil || mode != "auto" {
+		t.Errorf("plan_cache_mode after the reads = %q, %v", mode, err)
+	}
+}
+
 func TestWaitFitsIntoTheResponse(t *testing.T) {
 	for _, c := range []struct{ limit, response, want time.Duration }{
 		{10 * time.Second, time.Minute, 30 * time.Second}, // the defaults

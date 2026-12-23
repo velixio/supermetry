@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"supermetry/internal/api"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -38,7 +39,7 @@ type Cache struct {
 	metadataMu sync.RWMutex
 	metadata   map[int32]closeMetadataEntry
 	metadataSF singleflight.Group
-	resultSF   singleflight.Group
+	results    querylimit.Flights
 	generation map[int32]uint64
 }
 
@@ -159,7 +160,10 @@ func (c *Cache) closeMetadata(ctx context.Context, engine *Engine, siteID int32)
 		if ok && now.Before(entry.expiresAt) {
 			return entry.value, nil
 		}
-		loaded, loadErr := engine.loadCloseMetadata(ctx, siteID)
+		// The others who wait for it get it also when this client leaves.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
+		defer cancel()
+		loaded, loadErr := engine.loadCloseMetadata(loadCtx, siteID)
 		if loadErr != nil {
 			return closeMetadata{}, loadErr
 		}

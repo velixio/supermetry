@@ -73,6 +73,20 @@ func TestMCPProductToolsInAnonymousMode(t *testing.T) {
 	}
 }
 
+// A range that starts before the raw data still kept is the caller's to correct.
+func TestMCPProductToolsNameTheFirstAvailableDate(t *testing.T) {
+	refused := &RawRangeError{AvailableFrom: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)}
+	handler := NewMCPHandler(MCPDeps{
+		TrackingMode: privacy.Identified, AppProduct: productReaderStub{}, Query: &failingQueries{err: refused}, Sessions: mcpSessionStub{},
+		Now: func() time.Time { return time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC) },
+	})
+	for tool, extra := range map[string]string{"get_retention": ``, "get_user_journey": `,"from_screen":"/a"`} {
+		if body := callMCPApp(handler, tool, `{"site":4,"period":"7d"`+extra+`}`).Body.String(); !strings.Contains(body, "date range must start on 2026-10-05 or later") {
+			t.Errorf("%s = %s", tool, body)
+		}
+	}
+}
+
 func TestMCPProductToolsRejectWebSiteAndForeignSite(t *testing.T) {
 	_, call := mcpProductHandler(privacy.Identified)
 	if body := call("get_active_users", `{"site":1,"period":"7d"}`).Body.String(); !strings.Contains(body, "not an app") {

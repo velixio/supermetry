@@ -89,11 +89,12 @@ describe('TrafficGrid', () => {
     expect(screen.getByText('No traffic in this range')).toBeVisible()
   })
 
-  it('turns retention errors into the longest allowed range action', () => {
+  it('offers the first day with raw data when the range starts before it', () => {
     const onShorten = vi.fn()
-    render(<TrafficGrid error={{ detail: "Traffic breakdowns are available only within the site's 90-day raw retention window" }} metric="visitors" rows={[]} timezone="UTC" onShorten={onShorten} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Use last 90 days' }))
-    expect(onShorten).toHaveBeenCalledWith(90)
+    render(<TrafficGrid error={{ detail: 'Data for this view is available from Oct 1, 2026.', available_from: '2026-10-01' }} metric="visitors" rows={[]} timezone="UTC" locale="en-US" onShorten={onShorten} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Data for this view is available from Oct 1, 2026.')
+    fireEvent.click(screen.getByRole('button', { name: 'Show from Oct 1, 2026' }))
+    expect(onShorten).toHaveBeenCalledWith('2026-10-01')
   })
 
   it('shows a retry action for an ordinary error', () => {

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"supermetry/internal/api"
 	"supermetry/internal/config"
 	"supermetry/internal/ingest"
@@ -78,6 +80,16 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/csv") ||
 			!strings.HasPrefix(body, "source,orders,revenue,average_order_value,unique_customers,repeat_customers,repeat_rate\n") || strings.Contains(body, "\n=HYPERLINK") {
 			t.Fatalf("status=%d type=%q body=%q", response.Code, response.Header().Get("Content-Type"), body)
+		}
+		const header = "X-Supermetry-Visits-Available-From"
+		if got := response.Header().Values(header); len(got) != 0 {
+			t.Errorf("%s = %q without missing visits", header, got)
+		}
+		partial := *stub
+		partial.report.VisitsAvailableFrom = &openapi_types.Date{Time: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)}
+		marked := revenueRequest(t, &partial, exporter, revenueQuery, "Accept", "text/csv")
+		if got := marked.Header().Get(header); got != "2026-09-30" || marked.Body.String() != body {
+			t.Errorf("%s = %q, body = %q; want 2026-09-30 and the same rows", header, got, marked.Body.String())
 		}
 	})
 

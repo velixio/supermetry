@@ -174,8 +174,11 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 		if !foundCurrency {
 			filters = append(filters, api.Filter{Dimension: "revenue_currency", Operator: api.Is, Values: []string{revenueCurrency}})
 		}
-		if !hasRevenueScope(dimensions, filters) {
-			return Normalized{}, badQuery("revenue metrics require an event or goal scope, or a revenue report dimension")
+		if containsDimension(dimensions, "goal") && !onlyRevenueMetrics(req.Metrics) {
+			return Normalized{}, badQuery("total_revenue and average_revenue by goal cannot be combined with other metrics; request them alone")
+		}
+		if dimension := revenueOnlyDimension(dimensions, filters); dimension != "" && !onlyRevenueMetrics(req.Metrics) {
+			return Normalized{}, badQuery(fmt.Sprintf("total_revenue and average_revenue by %q cannot be combined with other metrics; request them alone, or add an event or goal filter", dimension))
 		}
 	} else if filterHasDimension(filters, "revenue_currency") {
 		return Normalized{}, badQuery("revenue_currency requires a revenue metric")
@@ -401,17 +404,27 @@ func validCurrency(value string) bool {
 	return true
 }
 
-func hasRevenueScope(dimensions []string, filters []api.Filter) bool {
-	if containsAny(dimensions, "event", "goal") || filterHasDimension(filters, "event") || filterHasDimension(filters, "goal") || filterHasDimension(filters, "goal_id") {
-		return true
-	}
-	if len(dimensions) == 0 {
-		return true
+// revenueOnlyDimension returns the first dimension for which revenue metrics have
+// to be requested alone. A query with a revenue metric reads only events with an
+// amount, so its visitors or pageviews are not those of the whole project. With
+// an event or goal scope that is what the caller asked for.
+func revenueOnlyDimension(dimensions []string, filters []api.Filter) string {
+	if containsDimension(dimensions, "event") || filterHasDimension(filters, "event") || filterHasDimension(filters, "goal") || filterHasDimension(filters, "goal_id") {
+		return ""
 	}
 	for _, dimension := range dimensions {
 		switch dimension {
 		case "time", "source", "channel", "utm_campaign":
 		default:
+			return dimension
+		}
+	}
+	return ""
+}
+
+func onlyRevenueMetrics(metrics []api.Metric) bool {
+	for _, metric := range metrics {
+		if !isRevenueMetric(metric) {
 			return false
 		}
 	}
@@ -474,8 +487,28 @@ func (e *Engine) SetQueryTimeout(timeout time.Duration) {
 	}
 }
 
+// SetLimiter makes the engine share places with other reads. Without it, the
+// engine has places of its own. Call it before serving requests.
+func (e *Engine) SetLimiter(limit *querylimit.Limiter) { e.limit = limit }
+
+// read runs one database read of a report, with a place and the time limit. A
+// report may start several, but not one inside another.
+func (e *Engine) read(ctx context.Context, fn func(pgx.Tx) error) error {
+	return e.limit.Run(ctx, e.pool, queryTimeout, fn)
+}
+
+// readUnlimited is read without a time limit, for the revenue reports, which
+// never had one. Their place counts like any other.
+func (e *Engine) readUnlimited(ctx context.Context, fn func(pgx.Tx) error) error {
+	return e.limit.Run(ctx, e.pool, 0, fn)
+}
+
+// Read is read for reports outside this package.
+func (e *Engine) Read(ctx context.Context, fn func(pgx.Tx) error) error { return e.read(ctx, fn) }
+
 // WithStatementTimeout runs fn in a transaction with a transaction-local
-// PostgreSQL statement timeout. Any error rolls the transaction back.
+// PostgreSQL statement timeout. Any error rolls the transaction back. It takes
+// no place: use it only for small reads.
 func WithStatementTimeout(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, fn func(pgx.Tx) error) error {
 	if timeout <= 0 {
 		return errors.New("query timeout must be positive")
@@ -491,10 +524,15 @@ func WithStatementTimeout(ctx context.Context, pool *pgxpool.Pool, timeout time.
 // QueryProblem maps a PostgreSQL or context query timeout to the public 503
 // problem. Other errors are left for the API's general error handling.
 func QueryProblem(err error) *api.Problem {
-	if !querylimit.IsTimeout(err) {
+	var detail string
+	switch {
+	case querylimit.IsBusy(err):
+		detail = querylimit.Detail(err)
+	case querylimit.IsTimeout(err):
+		detail = "the query exceeded its execution time limit"
+	default:
 		return nil
 	}
-	detail := "the query exceeded its execution time limit"
 	return &api.Problem{
 		Type:   "https://supermetry.com/problems/query-timeout",
 		Title:  "Query timed out",

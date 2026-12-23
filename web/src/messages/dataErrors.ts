@@ -9,6 +9,7 @@ export const dataErrors = {
     invalidAccount: 'The account response was invalid.',
     authUnavailable: 'Authentication configuration is unavailable',
     secondFactorLocked: fmt('Too many wrong codes. Try again in {minutes, plural, one {# minute} other {# minutes}}.', (minutes: number) => ({ minutes })),
+    rawRange: fmt('Data for this view is available from {date}. Older raw data is no longer kept.', (date: string) => ({ date })),
     queryTimeout: 'This took too long to load. Choose a shorter period or add a filter, or try again in a moment.',
     requestFailed: fmt('Request failed ({status})', (status: number) => ({ status })),
   },

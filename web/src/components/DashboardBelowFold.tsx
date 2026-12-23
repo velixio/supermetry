@@ -23,7 +23,7 @@ export function DashboardBelowFold({
   inspect?: InspectControl
   metric: DashboardMetric
   onFilter: (filter: Filter) => void
-  onShorten: (days: number) => void
+  onShorten: (from: string) => void
   query: StatsQuery
 }) {
   const renderBreakdownCard = (card: BreakdownCardDefinition) => {

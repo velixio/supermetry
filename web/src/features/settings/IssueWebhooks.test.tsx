@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
-import { renderWithQuery } from '@/features/apps/testing'
+import { renderSettled } from '@/features/apps/testing'
 
 import { IssueWebhooks } from './IssueWebhooks'
 
@@ -26,7 +26,7 @@ describe('IssueWebhooks', () => {
 
   it('loads the setting and saves the chosen channels and events', async () => {
     mock()
-    renderWithQuery(<IssueWebhooks orgId={1} siteId={7} canEdit />)
+    await renderSettled(<IssueWebhooks orgId={1} siteId={7} canEdit />)
     const hook = await screen.findByRole('checkbox', { name: /Ops hook/ })
     await waitFor(() => expect(hook).toBeChecked())
     expect(screen.getByRole('checkbox', { name: 'New issue' })).toBeChecked()
@@ -40,7 +40,7 @@ describe('IssueWebhooks', () => {
 
   it('is read-only for viewers', async () => {
     mock()
-    renderWithQuery(<IssueWebhooks orgId={1} siteId={7} canEdit={false} />)
+    await renderSettled(<IssueWebhooks orgId={1} siteId={7} canEdit={false} />)
     expect(await screen.findByRole('checkbox', { name: /Ops hook/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save webhooks' })).not.toBeInTheDocument()
   })

@@ -33,7 +33,7 @@ export type WidgetContext = {
   compare: Compare
   anonymous: boolean
   onFilter: (filter: Filter) => void
-  onShorten: (days: number) => void
+  onShorten: (from: string) => void
 }
 
 /** Default title of each widget kind, read at call time so it follows the active language. */

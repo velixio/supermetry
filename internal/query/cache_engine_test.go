@@ -247,7 +247,7 @@ func TestEngineDoesNotCacheToday(t *testing.T) {
 
 func TestEngineDoesNotCacheHotTierForClosedDates(t *testing.T) {
 	_, engine := setupTinyDims(t)
-	engine.SetCache(query.NewCache(16))
+	pinTinyClock(engine).SetCache(query.NewCache(16))
 	req := queryRequestRange("2026-10-06", "2026-10-07", []string{"hour"}, nil)
 	if first, second := mustQuery(t, engine, req), mustQuery(t, engine, req); first.Meta.Cached || second.Meta.Cached {
 		t.Fatal("hot-tier response for closed dates was cached")

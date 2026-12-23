@@ -432,8 +432,8 @@ func TestRealtimeStreamShutdownDoesNotWaitForStalledClient(t *testing.T) {
 // changingAuth returns whatever principal the test holds at the moment.
 type changingAuth struct{ principal atomic.Pointer[api.Principal] }
 
-func (a *changingAuth) Authenticate(*http.Request) (api.Principal, bool) {
-	return *a.principal.Load(), true
+func (a *changingAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
+	return *a.principal.Load(), true, nil
 }
 
 func TestRealtimeStreamNeedsTheStatsScope(t *testing.T) {

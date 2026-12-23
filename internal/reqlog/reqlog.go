@@ -6,13 +6,16 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Failure logs the cause of a failed request with its route pattern and request
 // ID. It leaves out the path and the query, which can hold visitor data. A
-// client that went away is not a failure.
+// client that went away is not a failure: pgx then ends the read by closing its
+// connection, and sometimes reports only that.
 func Failure(w http.ResponseWriter, r *http.Request, message string, cause error, attrs ...any) {
-	if errors.Is(cause, context.Canceled) && r.Context().Err() != nil {
+	if r.Context().Err() != nil && (errors.Is(cause, context.Canceled) || errors.Is(cause, pgconn.ErrConnClosed)) {
 		return
 	}
 	slog.Error(message, append(Attrs(w, r), append(attrs, "error", cause)...)...)

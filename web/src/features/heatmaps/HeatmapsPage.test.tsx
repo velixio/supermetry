@@ -99,6 +99,15 @@ describe('HeatmapsPage', () => {
     )
   })
 
+  it('says from when clicks are available if the range starts earlier', () => {
+    renderPage()
+    expect(screen.queryByText(/^Clicks are available from/)).not.toBeInTheDocument()
+    cleanup()
+    useHeatmapReport.mockReturnValue({ data: { ...report, clicks_available_from: '2026-09-23' }, isPending: false, isLoading: false, isError: false })
+    renderPage()
+    expect(screen.getByText(/^Clicks are available from Sep 23, 2026\./)).toBeVisible()
+  })
+
   it('switches device widths and draws click cells on a canvas', () => {
     const { props } = renderPage({ device: 'desktop' })
 

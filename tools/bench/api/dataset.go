@@ -284,7 +284,7 @@ func newBenchmarkEnv(ctx context.Context, pool *pgxpool.Pool, userID, orgID int6
 	})
 	router := api.NewRouter(api.Deps{
 		Config: config.Config{EventPath: "/api/public/v1/events", TrackerPath: "/js/script.js", Tracking: config.TrackingMode{Mode: privacy.Identified}},
-		Query:  engine, SessionExplore: engine, Heatmaps: heatmap.New(pool, registry),
+		Query:  engine, SessionExplore: engine, Heatmaps: heatmap.New(engine, registry),
 		PublicAuth: analyticsAuthenticator, PrivateAuth: analyticsAuthenticator, Sites: registry,
 		Platform: platform, Sessions: live, MinuteSource: minutes.NewStore(pool), Dictionary: dictionary,
 		Now: func() time.Time { return now }, RateLimitNow: time.Now,

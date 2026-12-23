@@ -4589,7 +4589,9 @@ type CohortEvaluateRequest struct {
 
 // CohortEvaluation defines model for CohortEvaluation.
 type CohortEvaluation struct {
-	Sample []CohortMember `json:"sample"`
+	// DataAvailableFrom Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Sample            []CohortMember      `json:"sample"`
 
 	// SampleWithheld True when a sample was requested but the caller lacks profiles:read.
 	SampleWithheld bool      `json:"sample_withheld"`
@@ -4829,7 +4831,7 @@ type DashboardWidgetConfig struct {
 	FunnelId  *int64  `json:"funnel_id,omitempty"`
 	Limit     *int    `json:"limit,omitempty"`
 
-	// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+	// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400. In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
 	Metric  *Metric   `json:"metric,omitempty"`
 	Metrics *[]Metric `json:"metrics,omitempty"`
 
@@ -5473,9 +5475,12 @@ type HeatmapRequest struct {
 
 // HeatmapResponse defines model for HeatmapResponse.
 type HeatmapResponse struct {
-	Cells       []HeatmapCell `json:"cells"`
-	ScrollBands []ScrollBand  `json:"scroll_bands"`
-	Totals      HeatmapTotals `json:"totals"`
+	Cells []HeatmapCell `json:"cells"`
+
+	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+	ClicksAvailableFrom *openapi_types.Date `json:"clicks_available_from,omitempty"`
+	ScrollBands         []ScrollBand        `json:"scroll_bands"`
+	Totals              HeatmapTotals       `json:"totals"`
 }
 
 // HeatmapTotals defines model for HeatmapTotals.
@@ -5666,7 +5671,7 @@ type ManagedTrackingPixelPatch struct {
 	Name string `json:"name"`
 }
 
-// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+// Metric exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400. In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
 type Metric string
 
 // NotificationChannelKind defines model for NotificationChannelKind.
@@ -5921,9 +5926,11 @@ type PowerUsers struct {
 
 // Problem defines model for Problem.
 type Problem struct {
-	Detail   *string            `json:"detail,omitempty"`
-	Errors   *[]ValidationError `json:"errors,omitempty"`
-	Instance *string            `json:"instance,omitempty"`
+	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
+	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
+	Detail        *string             `json:"detail,omitempty"`
+	Errors        *[]ValidationError  `json:"errors,omitempty"`
+	Instance      *string             `json:"instance,omitempty"`
 
 	// Position For a rejected search, the character offset of the problem.
 	Position *int   `json:"position,omitempty"`
@@ -6014,11 +6021,14 @@ type QueryEventAttributionCoverage string
 
 // QueryMeta defines model for QueryMeta.
 type QueryMeta struct {
-	Cached           bool                   `json:"cached"`
-	EventAttribution *QueryEventAttribution `json:"event_attribution,omitempty"`
-	ImportedIncluded bool                   `json:"imported_included"`
-	Privacy          *QueryPrivacy          `json:"privacy,omitempty"`
-	SourcesUsed      []string               `json:"sources_used"`
+	Cached bool `json:"cached"`
+
+	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+	ComparisonAvailableFrom *openapi_types.Date    `json:"comparison_available_from,omitempty"`
+	EventAttribution        *QueryEventAttribution `json:"event_attribution,omitempty"`
+	ImportedIncluded        bool                   `json:"imported_included"`
+	Privacy                 *QueryPrivacy          `json:"privacy,omitempty"`
+	SourcesUsed             []string               `json:"sources_used"`
 }
 
 // QueryPrivacy defines model for QueryPrivacy.
@@ -6043,7 +6053,7 @@ type QueryRequest struct {
 	Cursor    *string              `json:"cursor,omitempty"`
 	DateRange *DateRange           `json:"date_range,omitempty"`
 
-	// Dimensions Dimensions to group by. weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
+	// Dimensions Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
 	Dimensions      *[]string  `json:"dimensions,omitempty"`
 	Filters         *[]Filter  `json:"filters,omitempty"`
 	IncludeImported *bool      `json:"include_imported,omitempty"`
@@ -6448,6 +6458,9 @@ type RevenueReport struct {
 
 	// Visitors Daily visitors in the period (ids are re-salted daily).
 	Visitors int64 `json:"visitors"`
+
+	// VisitsAvailableFrom Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+	VisitsAvailableFrom *openapi_types.Date `json:"visits_available_from,omitempty"`
 }
 
 // RevenueReportRow defines model for RevenueReportRow.

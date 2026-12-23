@@ -5,6 +5,7 @@ import { expireSession } from './session-lifecycle'
 import { withoutUserSearch } from './userSearch'
 
 import type { paths } from './api.gen'
+import { rawRangeDetail } from './apiProblem'
 
 type PrivatePaths = {
   [Path in keyof paths as Path extends `/api/public/v1${infer Rest}`
@@ -182,7 +183,10 @@ export function createApi(options: ApiOptions = {}) {
       if (response.status === 401 && onUnauthorized && (request.method === 'GET' || await ended())) {
         onUnauthorized(loginURL())
       }
-      return response
+      if (response.status !== 400) return response
+      const body: unknown = await response.clone().json().catch(() => undefined)
+      const detail = rawRangeDetail(body)
+      return detail ? Response.json({ ...body as object, detail }, { status: 400 }) : response
     },
   }
   client.use(middleware)

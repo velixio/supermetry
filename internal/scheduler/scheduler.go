@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/db"
 )
 
 const (
@@ -61,7 +63,7 @@ func New(pool *pgxpool.Pool, clk Clock, jobs ...Job) *Scheduler {
 // Run starts one goroutine per job and blocks until ctx is cancelled.
 // Advisory locks use a private coordination pool: retaining application-pool
 // connections while callbacks acquire from that same pool can exhaust it.
-// At most min(number of jobs, application MaxConns) extra connections are used.
+// At most min(number of jobs, db.SecondPoolConns) extra connections are used.
 // PostgreSQL must have capacity for both pools. Callbacks must honor cancellation.
 func (s *Scheduler) Run(ctx context.Context) error {
 	if len(s.jobs) == 0 || ctx.Err() != nil {
@@ -69,7 +71,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		return nil
 	}
 	config := s.pool.Config()
-	config.MaxConns = min(config.MaxConns, int32(len(s.jobs)))
+	config.MaxConns = min(db.SecondPoolConns(config), int32(len(s.jobs)))
 	config.MinConns, config.MinIdleConns = 0, 0
 	if config.ConnConfig.RuntimeParams == nil {
 		config.ConnConfig.RuntimeParams = make(map[string]string)

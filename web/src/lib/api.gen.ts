@@ -5290,6 +5290,11 @@ export interface components {
              * @description Daily visitors in the period (ids are re-salted daily).
              */
             visitors: number;
+            /**
+             * Format: date
+             * @description Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+             */
+            visits_available_from?: string;
             /** Format: double */
             revenue_per_visitor: number;
             /** Format: int64 */
@@ -7639,9 +7644,14 @@ export interface components {
             cells: components["schemas"]["HeatmapCell"][];
             scroll_bands: components["schemas"]["ScrollBand"][];
             totals: components["schemas"]["HeatmapTotals"];
+            /**
+             * Format: date
+             * @description Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+             */
+            clicks_available_from?: string;
         };
         /**
-         * @description exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+         * @description exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400. In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
          * @enum {string}
          */
         Metric: "visitors" | "visits" | "pageviews" | "views_per_visit" | "bounce_rate" | "visit_duration" | "engagement_time" | "exit_rate" | "time_on_page" | "scroll_depth" | "events" | "conversions" | "conversion_rate" | "total_revenue" | "average_revenue";
@@ -7736,6 +7746,11 @@ export interface components {
             sample: components["schemas"]["CohortMember"][];
             /** @description True when a sample was requested but the caller lacks profiles:read. */
             sample_withheld: boolean;
+            /**
+             * Format: date
+             * @description Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
+             */
+            data_available_from?: string;
         };
         /**
          * @description Per-kind options; fields a kind does not use are rejected. `kpi_strip`: `metrics` (1 to 6). `time_series`: `metric` (required).
@@ -7872,7 +7887,7 @@ export interface components {
             /** @default true */
             include_imported: boolean;
             metrics: components["schemas"]["Metric"][];
-            /** @description Dimensions to group by. weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown. */
+            /** @description Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown. */
             dimensions?: string[];
             filters?: components["schemas"]["Filter"][];
             order_by?: components["schemas"]["OrderBy"][];
@@ -7897,6 +7912,11 @@ export interface components {
             sources_used: string[];
             cached: boolean;
             imported_included: boolean;
+            /**
+             * Format: date
+             * @description Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+             */
+            comparison_available_from?: string;
         };
         QueryEventAttribution: {
             /** @enum {string} */
@@ -8717,6 +8737,11 @@ export interface components {
             detail?: string;
             /** @description For a rejected search, the character offset of the problem. */
             position?: number;
+            /**
+             * Format: date
+             * @description For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
+             */
+            available_from?: string;
             /** Format: uri-reference */
             instance?: string;
             errors?: components["schemas"]["ValidationError"][];
@@ -11615,6 +11640,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     querySharedDashboardSection: {
@@ -11645,6 +11671,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listReplays: {
@@ -12132,7 +12159,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     vitalsQuery: {
@@ -12163,6 +12190,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     query: {
@@ -12200,7 +12228,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsSummary: {
@@ -12232,7 +12260,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsTimeseries: {
@@ -12268,7 +12296,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     statsBreakdown: {
@@ -12305,7 +12333,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     funnelQuery: {
@@ -12339,6 +12367,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     journeyQuery: {
@@ -12371,6 +12400,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     retentionQuery: {
@@ -12403,6 +12433,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     realtime: {
@@ -12787,6 +12818,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getSession: {
@@ -12819,6 +12851,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getProfile: {
@@ -13461,7 +13494,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listProperties: {
@@ -13493,7 +13526,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listPropertyValues: {
@@ -13526,7 +13559,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listSuggestions: {
@@ -13559,7 +13592,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppSettings: {
@@ -16408,6 +16441,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["QueryLimit"];
         };
     };
     listRevenueCustomers: {
@@ -16439,6 +16473,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listCohorts: {
@@ -16533,7 +16568,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     deleteCohort: {
@@ -16917,7 +16952,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAlertSilences: {
