@@ -121,6 +121,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Alerts and issue webhooks by email: one wrong address no longer keeps the recipients after it from the message, a long list on a slow mail server is finished in several runs, and who already has the message does not get it again when it is tried again, also with **Retry delivery**. The notification history says how many recipients failed, without their addresses. When an alert fires for several issues at once, the history shows each of them; before, it showed only one.
 - When the settings of one notification channel cannot be read, for example after `SUPERMETRY_SECRET_KEY` was changed, the other channels of an alert get it all the same, and the notification history names the broken one, also for issue webhooks.
 - The notification history shows since when the failures of a channel for issue webhooks are counted, and keeps them until the last one is older than the retention.
+- App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
 
 ## v0.1.38 (2026-12-22)
 

@@ -11,6 +11,7 @@ import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
 import { formatMs, formatRate } from '../format'
+import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
 import { useTransaction, type SpanGroupData } from './api'
 
@@ -107,7 +108,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
                   <TableRow key={`${sample.trace_id}|${sample.start}`}>
                     <TableCell className="font-mono text-xs"><Link className="underline" to="/app/$org/$site/traces/$trace" params={{ org, site, trace: sample.trace_id }}>{sample.trace_id.slice(0, 12)}…</Link></TableCell>
                     <TableCell>{sample.start.slice(0, 19).replace('T', ' ')}</TableCell>
-                    <TableCell>{sample.release || t.common.notAvailable}</TableCell>
+                    <TableCell>{sample.release ? <ReleaseName name={sample.release} /> : t.common.notAvailable}</TableCell>
                     <TableCell className="text-end tabular-nums">{formatMs(sample.duration_ms)}</TableCell>
                   </TableRow>
                 ))}

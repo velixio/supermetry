@@ -48,7 +48,7 @@ export function IssueActivity({ siteId, issueId }: { siteId: number; issueId: nu
           {rows.map((a) => (
             <li key={a.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
               <time dateTime={a.at} className="tabular-nums text-xs text-muted-foreground">{a.at.slice(0, 16).replace('T', ' ')}</time>
-              <span><strong className="font-medium">{a.actor_name || t.activity.system}</strong> {describeActivity(a, nameOf)}</span>
+              <span className="wrap-anywhere"><strong className="font-medium">{a.actor_name || t.activity.system}</strong> {describeActivity(a, nameOf)}</span>
             </li>
           ))}
         </ol>
