@@ -1,0 +1,179 @@
+package platformhttp_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	platformauth "supermetry/internal/platform/auth"
+	"supermetry/internal/platform/authz"
+	platformhttp "supermetry/internal/platform/http"
+	"supermetry/internal/platform/shares"
+	"supermetry/internal/platform/users"
+	coresites "supermetry/internal/sites"
+)
+
+// checkServerError expects the generic 500 without a cookie, and one log line
+// that has the cause but nothing the caller typed.
+func checkServerError(t *testing.T, name string, response *httptest.ResponseRecorder, log fmt.Stringer, cause string, private ...string) {
+	t.Helper()
+	line := log.String()
+	if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "the request could not be completed") || len(response.Result().Cookies()) != 0 {
+		t.Errorf("%s: status=%d cookies=%v body=%s", name, response.Code, response.Result().Cookies(), response.Body)
+	}
+	if strings.Count(line, "\n") != 1 || !strings.Contains(line, cause) || !strings.Contains(line, "route=") {
+		t.Errorf("%s: log %q", name, line)
+	}
+	for _, value := range private {
+		if strings.Contains(line, value) || strings.Contains(response.Body.String(), value) {
+			t.Errorf("%s: %q is in the log %q or the answer %s", name, value, line, response.Body)
+		}
+	}
+}
+
+func TestAccountChecksWithoutDatabaseAreServerErrors(t *testing.T) {
+	setup, data, ctx := newSetupTestHandler(t)
+	userID, err := users.New(data).Create(ctx, "owner@example.test", "Owner", "pw-123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := setup.auth.Login(ctx, "owner@example.test", "pw-123456789", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := platformhttp.New(platformhttp.Deps{
+		Auth:          setup.auth,
+		Authenticator: actorAuthenticator{"owner": {UserID: userID, OrgID: 1, Role: authz.RoleOwner}},
+	})
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("X-Test-Actor", "owner")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-CSRF-Token", "token")
+		request.AddCookie(&http.Cookie{Name: "supermetry_csrf", Value: "token"})
+		request.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: token})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	data.Pool.Close()
+	for _, tt := range []struct{ method, path, body string }{
+		{http.MethodPatch, "/api/private/me/totp", `{"code":"123456"}`},
+		{http.MethodDelete, "/api/private/me/totp", `{"current_password":"pw-123456789","code":"123456"}`},
+		{http.MethodPost, "/api/private/auth/reauth", `{"password":"pw-123456789"}`},
+		{http.MethodPost, "/api/private/orgs/1/api-keys", `{"name":"key"}`},
+	} {
+		log := captureLog(t)
+		checkServerError(t, tt.method+" "+tt.path, send(tt.method, tt.path, tt.body), log, "closed pool", "pw-123456789", "123456", "owner@example.test", token)
+	}
+	for i := 0; ; i++ {
+		response := send(http.MethodPost, "/api/private/auth/reauth", `{"password":"pw-123456789"}`)
+		if response.Code == http.StatusTooManyRequests {
+			break
+		}
+		if i == 20 {
+			t.Fatalf("attempts are not limited while the database is away: status=%d", response.Code)
+		}
+	}
+}
+
+func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
+	_, data, ctx := newSetupTestHandler(t)
+	var userID, orgID int64
+	var siteID int32
+	if err := data.Pool.QueryRow(ctx, `insert into users(email,name,password_hash) values ('owner@example.test','Owner','hash') returning id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Pool.QueryRow(ctx, `insert into orgs(name,slug) values ('Shares','shares') returning id`).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Pool.Exec(ctx, `insert into memberships(org_id,user_id,role) values ($1,$2,'owner')`, orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,timezone,retention_class) values ($1,'sharesite001','Share site','UTC',30) returning id`, orgID).Scan(&siteID); err != nil {
+		t.Fatal(err)
+	}
+	service := shares.New(data, []byte("0123456789abcdef0123456789abcdef"))
+	const password = "correct horse battery staple"
+	slug, _, err := service.Create(ctx, authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}, siteID, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlocked, err := service.Open(ctx, slug, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := platformhttp.New(platformhttp.Deps{
+		Sites:  siteRegistry{siteID: coresites.Site{ID: siteID, OrgID: orgID, PublicID: "sharesite001", TZ: time.UTC}},
+		Shares: service, Query: routeQuery{},
+	})
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.AddCookie(&http.Cookie{Name: "supermetry_share", Value: unlocked})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	open := func(slug string) *httptest.ResponseRecorder {
+		return send(http.MethodPost, "/api/private/share/"+slug+"/open", `{"password":"`+password+`"}`)
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := data.Pool.Exec(ctx, `alter table `+from+` rename to `+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rename("shared_links", "gone")
+	for name, request := range map[string]func() *httptest.ResponseRecorder{
+		"open":              func() *httptest.ResponseRecorder { return open(slug) },
+		"open unknown link": func() *httptest.ResponseRecorder { return open("shr_unknown") },
+		"summary": func() *httptest.ResponseRecorder {
+			return send(http.MethodGet, "/api/private/share/"+slug+"/stats/summary", "")
+		},
+		"query": func() *httptest.ResponseRecorder {
+			return send(http.MethodPost, "/api/private/share/"+slug+"/query", `{"section":"chart"}`)
+		},
+	} {
+		log := captureLog(t)
+		checkServerError(t, name, request(), log, "shared_links", password, slug, unlocked)
+	}
+	log := captureLog(t)
+	if _, ok := service.Principal(ctx, slug, unlocked); ok || strings.Count(log.String(), "look up shared dashboard") != 1 {
+		t.Errorf("principal while links cannot be read: ok=%v log=%q", ok, log)
+	}
+	log.Reset()
+	if policy, _ := service.EmbedPolicy(ctx, slug); policy != "'none'" || strings.Count(log.String(), "look up shared dashboard") != 1 {
+		t.Errorf("embed policy while links cannot be read: %q log=%q", policy, log)
+	}
+
+	rename("gone", "shared_links")
+	log.Reset()
+	if response := open("shr_unknown"); response.Code != http.StatusUnauthorized {
+		t.Errorf("unknown link: status=%d", response.Code)
+	}
+	if response := send(http.MethodGet, "/api/private/share/shr_unknown/stats/summary", ""); response.Code != http.StatusNotFound {
+		t.Errorf("data of an unknown link: status=%d", response.Code)
+	}
+	if response := open(slug); response.Code != http.StatusNoContent || len(response.Result().Cookies()) != 1 {
+		t.Errorf("open after the outage: status=%d", response.Code)
+	}
+	if log.Len() != 0 {
+		t.Errorf("logged %s", log)
+	}
+
+	rename("shared_links", "gone")
+	for i := 0; ; i++ {
+		response := open(slug)
+		if response.Code == http.StatusTooManyRequests {
+			break
+		}
+		if response.Code != http.StatusInternalServerError || i == 20 {
+			t.Fatalf("attempt %d during an outage: status=%d", i+1, response.Code)
+		}
+	}
+}

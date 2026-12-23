@@ -55,10 +55,10 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error
 	if !allowed {
 		return ErrRateLimited
 	}
-	user, err := a.store.UserByID(ctx, userID)
+	user, err := a.accountUser(ctx, userID)
 	if err != nil {
 		a.enrollmentLimits.abandon(attempt)
-		return ErrInvalid
+		return err
 	}
 	step, valid, err := a.validTOTPStep(user.TOTPPendingSecretEnc, code, now)
 	if err != nil || !valid {
@@ -138,9 +138,9 @@ func (a *Auth) VerifySensitiveAction(ctx context.Context, userID int64, password
 	if !a.allowAccountCheck(ctx, userID) {
 		return ErrRateLimited
 	}
-	user, err := a.store.UserByID(ctx, userID)
+	user, err := a.accountUser(ctx, userID)
 	if err != nil {
-		return ErrInvalid
+		return err
 	}
 	if err := checkAccountPassword(ctx, user, password); err != nil {
 		return err
