@@ -144,6 +144,9 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="revenue-`+report.Breakdown+`.csv"`)
+	if report.VisitsAvailableFrom != nil {
+		w.Header().Set("X-Supermetry-Visits-Available-From", report.VisitsAvailableFrom.Format(time.DateOnly))
+	}
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{report.Breakdown, "orders", "revenue", "average_order_value", "unique_customers", "repeat_customers", "repeat_rate"})
 	for _, row := range report.Rows {
