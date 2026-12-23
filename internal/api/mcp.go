@@ -479,6 +479,9 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
+		if limitErr := queryLimitError(err); limitErr != nil {
+			return nil, limitErr
+		}
 		if detail, ok := queryInputDetail(err); ok {
 			return nil, invalidMCPParams{detail: detail}
 		}
@@ -534,6 +537,9 @@ func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFu
 	}
 	response, err := h.deps.Query.Funnel(ctx, FunnelRequest{SiteId: input.Site, DateRange: DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}, Steps: selected.Steps})
 	if err != nil {
+		if limitErr := queryLimitError(err); limitErr != nil {
+			return nil, limitErr
+		}
 		if detail, ok := queryInputDetail(err); ok {
 			return nil, invalidMCPParams{detail: detail}
 		}

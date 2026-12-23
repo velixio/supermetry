@@ -35,6 +35,15 @@ describe('AppFilters', () => {
     expect(privateRequest.mock.calls[1][1]).not.toBe(privateRequest.mock.calls[0][1])
   })
 
+  it('asks again when the release list was refused', async () => {
+    privateRequest.mockRejectedValueOnce(new Error('busy'))
+    setup({ period: '30d' })
+    const menu = screen.getByRole('combobox', { name: 'Release' })
+    fireEvent.focus(menu)
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledTimes(1))
+    await waitFor(() => { fireEvent.pointerEnter(menu); expect(privateRequest).toHaveBeenCalledTimes(2) })
+  })
+
   it('shows the environment of the address when it changes', () => {
     const show = setup({ period: '30d', environment: 'production' })
     const field = screen.getByRole('textbox')

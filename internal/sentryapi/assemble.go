@@ -69,7 +69,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 			notFound(w)
 			return
 		}
-		writeJSON(w, http.StatusOK, assembleResponse{State: state, MissingChunks: []string{}, Detail: detail})
+		writeJSON(w, r, http.StatusOK, assembleResponse{State: state, MissingChunks: []string{}, Detail: detail})
 		return
 	}
 	missing := []string{}
@@ -84,7 +84,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		}
 	}
 	if len(missing) > 0 {
-		writeJSON(w, http.StatusOK, assembleResponse{State: "not_found", MissingChunks: missing})
+		writeJSON(w, r, http.StatusOK, assembleResponse{State: "not_found", MissingChunks: missing})
 		return
 	}
 	if siteIDs == nil {
@@ -107,7 +107,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 			notFound(w)
 			return
 		}
-		writeJSON(w, http.StatusOK, assembleResponse{State: state, MissingChunks: []string{}, Detail: detail})
+		writeJSON(w, r, http.StatusOK, assembleResponse{State: state, MissingChunks: []string{}, Detail: detail})
 		return
 	}
 	if err != nil {
@@ -116,7 +116,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	}
 	select {
 	case h.queue <- id:
-		writeJSON(w, http.StatusOK, assembleResponse{State: "created", MissingChunks: []string{}})
+		writeJSON(w, r, http.StatusOK, assembleResponse{State: "created", MissingChunks: []string{}})
 	default:
 		_, _ = h.deps.Pool.Exec(ctx, `delete from app_artifact_bundles where id=$1`, id)
 		w.Header().Set("Retry-After", "30")

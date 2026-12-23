@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -109,6 +109,29 @@ describe('IssueDetail', () => {
     expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBe(field)
     expect(field).toHaveValue('Half a thought')
   })
+  it('shows every change of the issue at once, also while the filters are refused', async () => {
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => path.includes('/issues/11?') && path.includes('platform=linux') ? Promise.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })) : answer(method, path))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const page = (platform?: string) => <QueryClientProvider client={client}><IssueDetail {...props} search={{ period: '30d', platform }} canEdit /></QueryClientProvider>
+    const { rerender } = render(page())
+    await screen.findByRole('option', { name: 'Grace' })
+    rerender(page('linux'))
+    await screen.findByText('This took too long')
+
+    fireEvent.change(screen.getByLabelText('Assignee'), { target: { value: '4' } })
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).toHaveValue('4'))
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).toBeEnabled())
+    expect(screen.getByLabelText('Assignee')).toHaveValue('4')
+    fireEvent.change(screen.getByLabelText('Snooze'), { target: { value: 'e100' } })
+    expect(await screen.findByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive until escalating' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Unarchive' }))
+    expect(await screen.findByRole('button', { name: 'Resolve' })).toBeInTheDocument()
+    expect(screen.getByText('This took too long')).toBeInTheDocument()
+  })
   it('shows the introducing release and suspect commits, and nothing when empty', async () => {
     mockApi(() => Promise.resolve({}))
     const base = detail()
@@ -204,6 +227,75 @@ describe('IssueDetail', () => {
     expect(await screen.findByRole('button', { name: 'Resolve' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('500 Internal Server Error')
+  })
+
+  it('takes the second click of a double click for the same click, and moves the focus along', async () => {
+    mockApi(() => new Promise(() => undefined))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    const archive = await screen.findByRole('button', { name: 'Archive until escalating' })
+    // The time of the click itself, not of this test, which may be slow.
+    const clickAt = (button: HTMLElement, time: number, count: number) => {
+      const event = createEvent.click(button, { detail: count })
+      Object.defineProperty(event, 'timeStamp', { value: time })
+      fireEvent(button, event)
+    }
+    archive.focus()
+    clickAt(archive, 1_000, 1)
+    const unarchive = await screen.findByRole('button', { name: 'Unarchive' })
+    await waitFor(() => expect(unarchive).toHaveFocus())
+    clickAt(unarchive, 1_600, 2)
+    // A touch screen counts every tap as the first.
+    clickAt(unarchive, 1_300, 1)
+    // A held Enter key repeats; the browser makes no click of a repetition that is prevented.
+    expect(fireEvent.keyDown(unarchive, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(unarchive, { key: 'Enter' })).toBe(true)
+    const patches = () => privateRequest.mock.calls.filter(([method]) => method === 'PATCH').map(([, , options]) => options.body)
+    expect(patches()).toEqual([{ archive: true }])
+    fireEvent.click(unarchive) // by keyboard: no detail
+    await waitFor(() => expect(patches()).toEqual([{ archive: true }, { archive: false }]))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus())
+  })
+
+  it('gives the focus back when a change by keyboard fails', async () => {
+    let fail: (error: Error) => void = () => undefined
+    mockApi(() => new Promise((_resolve, reject) => { fail = reject }))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    const ignore = await screen.findByRole('button', { name: 'Ignore' })
+    ignore.focus()
+    fireEvent.click(ignore)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reopen' })).toHaveFocus())
+    fail(new Error('busy'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus())
+  })
+
+  it('a failed change takes back its own fields only', async () => {
+    const fail: Record<string, (error: Error) => void> = {}
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    let loaded = false
+    privateRequest.mockImplementation((method: string, path: string, options?: { body: object }) => {
+      if (method === 'PATCH') return new Promise((_resolve, reject) => { fail[Object.keys(options!.body)[0]] = reject })
+      // Only the first load is answered, so the page shows what the changes themselves left behind.
+      if (path.includes('/issues/11?')) { if (loaded) return new Promise(() => undefined); loaded = true }
+      return answer(method, path)
+    })
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    await screen.findByRole('option', { name: 'Grace' })
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'high' } })
+    await waitFor(() => expect(fail.priority).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
+    await screen.findByRole('button', { name: 'Reopen' })
+    fail.priority(new Error('busy'))
+    await waitFor(() => expect(screen.getByLabelText('Priority')).toHaveValue('medium'))
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+  })
+
+  it('shows the end of a snooze in UTC, whatever offset the server sends', async () => {
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => path.includes('/issues/11?') ? Promise.resolve({ ...detail('ignored'), snooze_until: '2026-11-15T10:30:00+02:00' }) : answer(method, path))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText(/^Snoozed until 2026-11-15 08:30/)).toBeInTheDocument()
   })
 
   it('resolves in the next release and ignores', async () => {

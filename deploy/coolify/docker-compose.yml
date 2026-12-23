@@ -21,6 +21,10 @@ services:
       - SUPERMETRY_DATABASE_USER=${SERVICE_USER_POSTGRES}
       - SUPERMETRY_DATABASE_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
       - SUPERMETRY_DATABASE_NAME=${POSTGRES_DB:-supermetry}
+      # Empty: two connections for each CPU, at least 8, at most 32 (with more than 32 CPUs,
+      # one for each), fewer when PostgreSQL allows only a few. Scheduled jobs open a second
+      # pool of at most the same size.
+      - SUPERMETRY_DATABASE_MAX_CONNS=${SUPERMETRY_DATABASE_MAX_CONNS:-}
       - SUPERMETRY_SIGNUP=${SUPERMETRY_SIGNUP:-invite}
       - SUPERMETRY_TRUSTED_PROXIES=${SUPERMETRY_TRUSTED_PROXIES:-}
     volumes:

@@ -103,7 +103,7 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 		writeRevenueCSV(w, report)
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	writeJSON(w, r, http.StatusOK, report)
 }
 
 func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +134,7 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 	if customers == nil {
 		customers = []RevenueCustomer{}
 	}
-	writeJSON(w, http.StatusOK, RevenueCustomersResponse{Data: customers})
+	writeJSON(w, r, http.StatusOK, RevenueCustomersResponse{Data: customers})
 }
 
 func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {

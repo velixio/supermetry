@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"supermetry/internal/appquery/search"
+	"supermetry/internal/approllup"
 	"supermetry/internal/querylimit"
 )
 
@@ -422,6 +423,33 @@ type CompatRow struct {
 
 const maxCompatRows = 200
 
+// compatCounts computes what healthBy does for each combination, without the
+// session counts, which the report does not show and which take most of the time.
+func (q *Querier) compatCounts(ctx context.Context, w window) ([]healthRow, error) {
+	crash := approllup.CrashPredicate("")
+	rows, err := q.db.Query(ctx, `
+select platform, os_version, arch, device_class,
+  coalesce(sum(occurrences) filter (where kind <> 'session'), 0),
+  coalesce(sum(occurrences) filter (where `+crash+`), 0),
+  count(distinct install_hash),
+  count(distinct install_hash) filter (where `+crash+`)
+from app_events where `+eventWhere+`
+group by platform, os_version, arch, device_class`, w.evArgs()...)
+	if err != nil {
+		return nil, fmt.Errorf("read compatibility: %w", err)
+	}
+	defer rows.Close()
+	var out []healthRow
+	for rows.Next() {
+		r := healthRow{keys: make([]string, 4)}
+		if err := rows.Scan(&r.keys[0], &r.keys[1], &r.keys[2], &r.keys[3], &r.Events, &r.Crashes, &r.Installs, &r.CrashedInstalls); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // Compatibility returns the combinations seen in the range, most crashes
 // first, each with its three biggest issues.
 func (q *Querier) Compatibility(ctx context.Context, scope Scope, f Filter) ([]CompatRow, error) {
@@ -434,7 +462,7 @@ func (q *Querier) Compatibility(ctx context.Context, scope Scope, f Filter) ([]C
 		return nil, err
 	}
 	defer done()
-	groups, err := q.healthBy(ctx, w, "", "platform", "os_version", "arch", "device_class")
+	groups, err := q.compatCounts(ctx, w)
 	if err != nil {
 		return nil, err
 	}

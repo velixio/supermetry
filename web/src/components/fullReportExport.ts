@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { apiProblem } from '@/lib/apiProblem'
 import { queryBody } from '@/lib/csv'
 import type { StatsQuery } from '@/lib/stats'
 
@@ -21,10 +22,10 @@ export async function fetchAllRows(query: StatsQuery): Promise<Record<string, un
   const rows: Record<string, unknown>[] = []
   let cursor: string | undefined
   for (let page = 0; page < maxPages; page += 1) {
-    const { data, error } = await api.POST('/api/private/query', {
+    const { data, error, response } = await api.POST('/api/private/query', {
       body: queryBody({ ...query, limit: pageSize, cursor }),
     })
-    if (error) throw error
+    if (error) throw apiProblem(response, error)
     if (!data || typeof data === 'string') throw new Error('empty response')
     rows.push(...((data.rows ?? []) as Record<string, unknown>[]))
     cursor = data.next_cursor ?? undefined

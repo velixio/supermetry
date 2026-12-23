@@ -12,6 +12,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/heatmap"
+	"supermetry/internal/query"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -123,7 +124,8 @@ func setup(t *testing.T) (*pgxpool.Pool, *heatmap.Service) {
 		t.Fatal(err)
 	}
 	site := sites.Site{ID: 1, PublicID: "heatmaps", TZ: time.UTC, Retention: db.Ret30}
-	return pool, heatmap.New(pool, registry{site: site})
+	reg := registry{site: site}
+	return pool, heatmap.New(query.NewEngine(pool, nil, reg), reg)
 }
 
 func seed(t *testing.T, pool *pgxpool.Pool) {
