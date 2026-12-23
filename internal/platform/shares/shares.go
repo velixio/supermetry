@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -357,6 +358,9 @@ func (s *Shares) lookup(ctx context.Context, slug string) (store.SharedLink, err
 	}
 	link, err := store.SharedLinkBySlugHash(ctx, s.store, platformcrypto.HashToken(slug))
 	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, context.Canceled) {
+			slog.Error("look up shared dashboard", "error", err)
+		}
 		return store.SharedLink{}, ErrInvalid
 	}
 	return link, nil

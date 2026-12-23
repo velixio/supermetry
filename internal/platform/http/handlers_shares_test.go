@@ -185,6 +185,13 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 		t.Fatalf("locked query = %+v", got)
 	}
 
+	checkQueryErrors(t, "POST /api/private/share/{slug}/query", func(query failingQuery) http.Handler {
+		return platformhttp.New(platformhttp.Deps{Shares: service, Store: data, Query: query,
+			Sites: siteRegistry{siteID: {ID: siteID, OrgID: orgID, PublicID: "configshare1", TZ: time.UTC}}})
+	}, func() *http.Request {
+		return httptest.NewRequest(http.MethodPost, "/api/private/share/"+slug+"/query", strings.NewReader(`{"section":"pages"}`))
+	})
+
 	hidden := httptest.NewRecorder()
 	handler.ServeHTTP(hidden, httptest.NewRequest(http.MethodPost, "/api/private/share/"+slug+"/query", strings.NewReader(`{"section":"sources"}`)))
 	if hidden.Code != http.StatusForbidden || len(queries.requests) != 1 {

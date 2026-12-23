@@ -44,17 +44,17 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.SessionList{}, fmt.Errorf("unknown site %d", siteID)
+		return api.SessionList{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	from, to := civilDate(params.From.Time), civilDate(params.To.Time)
 	if from.IsZero() || to.IsZero() {
-		return api.SessionList{}, errors.New("from and to are required")
+		return api.SessionList{}, inputError("from and to are required")
 	}
 	if from.After(to) {
-		return api.SessionList{}, errors.New("from must not be after to")
+		return api.SessionList{}, inputError("from must not be after to")
 	}
 	if daysInclusive(from, to) > maxRangeDays {
-		return api.SessionList{}, fmt.Errorf("date range must not exceed %d days", maxRangeDays)
+		return api.SessionList{}, inputError(fmt.Sprintf("date range must not exceed %d days", maxRangeDays))
 	}
 	if err := ValidateFilters(filters); err != nil {
 		return api.SessionList{}, err
@@ -68,13 +68,13 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 		limit = int(*params.Limit)
 	}
 	if limit < 1 || limit > maxSessionLimit {
-		return api.SessionList{}, fmt.Errorf("limit must be between 1 and %d", maxSessionLimit)
+		return api.SessionList{}, inputError(fmt.Sprintf("limit must be between 1 and %d", maxSessionLimit))
 	}
 	var cursor *sessionCursor
 	if params.Cursor != nil {
 		parsed, err := decodeSessionCursor(string(*params.Cursor))
 		if err != nil {
-			return api.SessionList{}, errors.New("invalid cursor")
+			return api.SessionList{}, inputError("invalid cursor")
 		}
 		cursor = &parsed
 	}
@@ -134,7 +134,7 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.SessionDetail{}, fmt.Errorf("unknown site %d", siteID)
+		return api.SessionDetail{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if sessionID <= 0 {
 		return api.SessionDetail{}, api.ErrSessionNotFound
@@ -430,7 +430,7 @@ func decodeSessionCursor(value string) (sessionCursor, error) {
 	}
 	startedText, idText, ok := strings.Cut(string(raw), ":")
 	if !ok {
-		return sessionCursor{}, errors.New("invalid cursor")
+		return sessionCursor{}, inputError("invalid cursor")
 	}
 	started, err := strconv.ParseInt(startedText, 10, 64)
 	if err != nil {
@@ -438,7 +438,7 @@ func decodeSessionCursor(value string) (sessionCursor, error) {
 	}
 	id, err := strconv.ParseInt(idText, 10, 64)
 	if err != nil || id <= 0 {
-		return sessionCursor{}, errors.New("invalid cursor")
+		return sessionCursor{}, inputError("invalid cursor")
 	}
 	return sessionCursor{startedAt: time.Unix(0, started).UTC(), id: id}, nil
 }

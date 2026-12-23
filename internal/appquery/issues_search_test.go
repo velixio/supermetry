@@ -9,6 +9,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/appquery/search"
+	"supermetry/internal/querylimit"
 )
 
 // The fixture's issues (see appfixture): I1 regressed crash, fatal, releases
@@ -30,7 +31,9 @@ func TestIssueSearchKeys(t *testing.T) {
 	if _, err := e.f.Pool.Exec(ctx, `update app_issues set priority = 'high' where id = $1`, ids["I3"]); err != nil {
 		t.Fatal(err)
 	}
-	lookup := func(email string) (int64, bool) { return user, email == "ann@example.test" }
+	lookup := func(_ context.Context, _ querylimit.DB, email string) (int64, bool) {
+		return user, email == "ann@example.test"
+	}
 	run := func(in string) []string {
 		t.Helper()
 		q, err := search.Parse(in)

@@ -89,7 +89,7 @@ func (h *handler) shareStats(w http.ResponseWriter, r *http.Request) {
 		}
 		queried, err := h.deps.Query.Query(r.Context(), request)
 		if err != nil {
-			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+			api.WriteQueryError(w, r, err)
 			return
 		}
 		response = queried
@@ -121,12 +121,12 @@ func (h *handler) shareQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := shareQueryRequest(info.Config, site.ID, site.TZ, h.deps.Now(), input.Section)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+		serviceError(w, err)
 		return
 	}
 	response, err := h.deps.Query.Query(r.Context(), request)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+		api.WriteQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -279,7 +279,7 @@ func (h *handler) statsResponse(w http.ResponseWriter, r *http.Request, siteID i
 		},
 	})
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+		api.WriteQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)

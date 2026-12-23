@@ -295,15 +295,35 @@ type MergedSource struct {
 	LastSeen time.Time `json:"last_seen"`
 }
 
+// mergedSQL reads the target's events exactly once: an issue can have hundreds
+// of merges and a large share of the project's events. Without "materialized",
+// the planner repeats the count for every merged issue when it expects only one,
+// as it does right after a large merge.
+const mergedSQL = `
+with merged as materialized (
+  select id, fingerprint, title, kind, last_seen from app_issues
+  where site_id = $1 and merged_into = $2 order by last_seen desc, id desc limit 500
+), counts as materialized (
+  select fingerprint, sum(occurrences) as events from app_events
+  where site_id = $1 and issue_id = $2 and kind <> 'session'
+  group by fingerprint
+)
+select m.id, encode(sha256(convert_to(m.fingerprint, 'UTF8')), 'hex'), m.title, m.kind, m.last_seen, coalesce(c.events, 0)::bigint
+from merged m left join counts c on c.fingerprint = m.fingerprint
+order by m.last_seen desc, m.id desc`
+
 // Merged lists the issues merged into the target, newest first. Events counts
 // the target's stored events with that fingerprint.
 func (s *Service) Merged(ctx context.Context, siteID int32, targetID int64) ([]MergedSource, error) {
-	if err := s.issueExists(ctx, siteID, targetID); err != nil {
+	db, done, err := s.limit.Begin(ctx, s.pool)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `select i.id, encode(sha256(convert_to(i.fingerprint, 'UTF8')), 'hex'), i.title, i.kind, i.last_seen,
-  coalesce((select sum(e.occurrences) from app_events e where e.site_id = $1 and e.issue_id = $2 and e.fingerprint = i.fingerprint and e.kind <> 'session'), 0)::bigint
-from app_issues i where i.site_id = $1 and i.merged_into = $2 order by i.last_seen desc, i.id desc limit 500`, siteID, targetID)
+	defer done()
+	if err := issueExists(ctx, db, siteID, targetID); err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(ctx, mergedSQL, siteID, targetID)
 	if err != nil {
 		return nil, fmt.Errorf("list merged issues: %w", err)
 	}

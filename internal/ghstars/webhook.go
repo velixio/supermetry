@@ -53,7 +53,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, err := h.Service.open(repo.secretEnc)
 	if err != nil {
-		slog.Error("decrypt github webhook secret", "repo_id", repo.ID)
+		slog.Error("decrypt github webhook secret", "repo_id", repo.ID, "error", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
 	}

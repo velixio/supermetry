@@ -1,6 +1,9 @@
 package platformhttp
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,6 +68,9 @@ func (a *ServiceAuthenticator) Authenticate(r *http.Request) (authz.Principal, b
 	}
 	memberships, err := a.orgs.MembershipsFor(r.Context(), session.UserID)
 	if err != nil {
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("load memberships of a signed-in user", "error", err)
+		}
 		return authz.Principal{}, false
 	}
 	membership, ok := selectMembership(memberships, r.Header.Get("X-Supermetry-Org"))

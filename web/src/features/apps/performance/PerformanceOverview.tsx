@@ -94,6 +94,7 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
           <CardContent><TransactionsTable org={org} site={site} rows={data.most_failing} search={search} label={t.overview.mostFailing} /></CardContent>
         </Card>
       ) : null}
+      {network.isError ? <p role="alert" className="text-sm text-destructive">{network.error.message}</p> : null}
       {network.data && network.data.failures.length > 0 ? (
         <Card>
           <CardHeader><CardTitle>{t.overview.networkFailures} <InfoTip label={t.overview.aboutNetworkFailures}>{t.overview.networkFailuresTip}</InfoTip></CardTitle></CardHeader>

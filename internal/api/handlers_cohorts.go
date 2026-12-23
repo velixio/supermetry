@@ -22,7 +22,7 @@ type cohortService interface {
 	PowerUsers(ctx context.Context, siteID int32, from, to time.Time, metric string, minimum, limit int) (PowerUsers, error)
 }
 
-func writeCohortError(w http.ResponseWriter, err error) {
+func writeCohortError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrCohortsUnavailable):
 		writeProblem(w, forbidden(ErrCohortsUnavailable.Error()))
@@ -31,7 +31,7 @@ func writeCohortError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrCohortInput):
 		writeProblem(w, badRequest(err.Error()))
 	default:
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 	}
 }
 
@@ -46,7 +46,7 @@ func (h *handlers) evaluateCohort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.cohorts == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("cohort"))
 		return
 	}
 	var request CohortEvaluateRequest
@@ -64,7 +64,7 @@ func (h *handlers) evaluateCohort(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.cohorts.EvaluateCohort(r.Context(), siteID, cohortID, request.Definition, sample, requestHasScope(r, "profiles:read"))
 	if err != nil {
-		writeCohortError(w, err)
+		writeCohortError(w, r, err)
 		return
 	}
 	if result.Sample == nil {
@@ -79,7 +79,7 @@ func (h *handlers) listPowerUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.cohorts == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("cohort"))
 		return
 	}
 	minimum, ok := optionalInt(w, r, "min")
@@ -92,7 +92,7 @@ func (h *handlers) listPowerUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.cohorts.PowerUsers(r.Context(), siteID, from, to, r.URL.Query().Get("metric"), minimum, limit)
 	if err != nil {
-		writeCohortError(w, err)
+		writeCohortError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

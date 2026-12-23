@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/querylimit"
 )
 
 // lockClass namespaces the per-site advisory lock that serialises recomputes
@@ -142,9 +144,9 @@ where site_id = $1 and local_hour = any($2::timestamp[]) and status = 'done'`, s
 // OpenHours returns the local hours in [from, to) (hour steps) that are not
 // rolled up (no state or dirty): queries read those from raw spans and the
 // others from span_hourly.
-func OpenHours(ctx context.Context, pool *pgxpool.Pool, siteID int32, from, to time.Time) ([]time.Time, error) {
+func OpenHours(ctx context.Context, db querylimit.DB, siteID int32, from, to time.Time) ([]time.Time, error) {
 	from, to = Wall(from), Wall(to)
-	rows, err := pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 select local_hour from span_hour_state
 where site_id = $1 and status = 'done' and local_hour >= $2 and local_hour < $3`, siteID, from, to)
 	if err != nil {

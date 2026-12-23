@@ -21,9 +21,9 @@ function FeatureRow({ siteId, feature, search, timezone, canEdit }: { siteId: nu
         <p className="truncate text-xs text-muted-foreground">{feature.event_names.join(', ')}</p>
       </div>
       <div className="flex items-center gap-3">
-        <span className="text-sm tabular-nums" aria-label={t.features.adoptionOf(feature.name)}>
+        {adoption.isError ? <p role="alert" className="text-sm text-destructive">{adoption.error.message}</p> : <span className="text-sm tabular-nums" aria-label={t.features.adoptionOf(feature.name)}>
           {adoption.data ? t.features.adoption(formatShare(adoption.data.share), adoption.data.users, adoption.data.active_users) : '…'}
-        </span>
+        </span>}
         {canEdit ? <Button type="button" size="sm" variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(feature.id)}>{t.features.delete(feature.name)}</Button> : null}
       </div>
     </li>

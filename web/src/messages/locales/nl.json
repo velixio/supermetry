@@ -2136,6 +2136,7 @@
   "dataErrors.common.invalidAccount": "Het accountantwoord was ongeldig.",
   "dataErrors.common.authUnavailable": "De authenticatieconfiguratie is niet beschikbaar",
   "dataErrors.common.secondFactorLocked": "Te veel onjuiste codes. Probeer het over {minutes, plural, one {# minuut} other {# minuten}} opnieuw.",
+  "dataErrors.common.queryTimeout": "Het laden duurde te lang. Kies een kortere periode of voeg een filter toe, of probeer het zo meteen opnieuw.",
   "dataErrors.common.requestFailed": "Verzoek mislukt ({status})",
   "dataErrors.replay.empty": "Het opnameantwoord was leeg.",
   "dataErrors.replay.invalidEvent": "Ongeldige opnamegebeurtenis op regel {line}",

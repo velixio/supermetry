@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 // MaxRangeDays is the longest from-to span a read accepts.
@@ -64,6 +65,8 @@ type Filter struct {
 // Querier runs the reads.
 type Querier struct {
 	pool   *pgxpool.Pool
+	db     querylimit.DB // the pool, or the read begun by begin
+	limit  *querylimit.Limiter
 	now    func() time.Time
 	vitals VitalsFunc // optional: Web Vitals of the linked web site
 }
@@ -73,7 +76,32 @@ func New(pool *pgxpool.Pool, now func() time.Time) *Querier {
 	if now == nil {
 		now = time.Now
 	}
-	return &Querier{pool: pool, now: now}
+	return &Querier{pool: pool, db: pool, now: now}
+}
+
+// WithLimit returns a Querier whose reads are bounded by l. Reads that people
+// ask for need it, or they can take every connection from the intake.
+func (q *Querier) WithLimit(l *querylimit.Limiter) *Querier {
+	c := *q
+	c.limit = l
+	return &c
+}
+
+// begin starts a read under the limit and returns the Querier to read with
+// until done is called. A read that is part of another one shares its place.
+// The statements share one connection, so the rows of one must be closed
+// before the next.
+func (q *Querier) begin(ctx context.Context) (*Querier, func(), error) {
+	if q.limit == nil {
+		return q, func() {}, nil
+	}
+	db, done, err := q.limit.Begin(ctx, q.pool)
+	if err != nil {
+		return nil, nil, err
+	}
+	c := *q
+	c.db, c.limit = db, nil
+	return &c, done, nil
 }
 
 // window is a resolved Filter: the UTC interval to read from raw events, with
@@ -183,7 +211,7 @@ select ` + selectKeys + `
   ` + approllup.SessionsExpr("e.") + `,
   ` + approllup.CrashedSessionsExpr("e.") + `
 from ev e left join pings p on p.session_hash = e.session_hash ` + groupBy
-	rows, err := q.pool.Query(ctx, query, w.evArgs()...)
+	rows, err := q.db.Query(ctx, query, w.evArgs()...)
 	if err != nil {
 		return nil, fmt.Errorf("read app health: %w", err)
 	}
@@ -240,6 +268,11 @@ func (q *Querier) Overview(ctx context.Context, scope Scope, f Filter) (Overview
 	if err != nil {
 		return Overview{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	defer done()
 	out := Overview{Series: []SeriesPoint{}}
 	totals, err := q.healthBy(ctx, w, "")
 	if err != nil {
@@ -264,7 +297,7 @@ func (q *Querier) Overview(ctx context.Context, scope Scope, f Filter) (Overview
 		return out, err
 	}
 	out.HandledErrors, out.UnhandledErrors = handled[""][0], handled[""][1]
-	if err := q.pool.QueryRow(ctx, `
+	if err := q.db.QueryRow(ctx, `
 select count(*) filter (where first_seen >= $2 and first_seen < $3 and ($4 = '' or first_release = $4)),
        count(*) filter (where status = 'regressed' and last_seen >= $2 and last_seen < $3 and ($4 = '' or last_release = $4))
 from app_issues where site_id = $1 and merged_into is null and (last_seen >= $2 or first_seen >= $2)`,
@@ -285,7 +318,7 @@ from app_issues where site_id = $1 and merged_into is null and (last_seen >= $2 
 // platform (it counts once per group). Period totals do not have this problem:
 // they are computed from raw events.
 func (q *Querier) seriesFromRollups(ctx context.Context, w window) ([]SeriesPoint, error) {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select day, sum(events), sum(crashes), sum(installs), sum(crashed_installs), sum(sessions), sum(crashed_sessions)
 from app_release_daily
 where site_id = $1 and day >= $2 and day <= $3 and day >= $4 and ($5 = '' or release = $5) and ($6 = '' or platform = $6)
@@ -326,7 +359,11 @@ group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f
 // the environment filter, which the rollups do not carry. Day boundaries come
 // from Go, so no database time zone data is needed.
 func (q *Querier) seriesFromEvents(ctx context.Context, w window) ([]SeriesPoint, error) {
-	rows, err := q.pool.Query(ctx, `
+	daily, err := q.sessionSeries(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.db.Query(ctx, `
 select width_bucket(ts, $7::timestamptz[]) as bucket,
   coalesce(sum(occurrences) filter (where kind <> 'session'), 0),
   coalesce(sum(occurrences) filter (where `+approllup.CrashPredicate("")+`), 0),
@@ -338,10 +375,6 @@ group by bucket`, append(w.evArgs(), w.dayStarts)...)
 		return nil, fmt.Errorf("read event series: %w", err)
 	}
 	defer rows.Close()
-	daily, err := q.sessionSeries(ctx, w)
-	if err != nil {
-		return nil, err
-	}
 	series := make([]SeriesPoint, len(w.days))
 	for i, day := range w.days {
 		series[i].Day = day
@@ -367,7 +400,7 @@ group by bucket`, append(w.evArgs(), w.dayStarts)...)
 // app_session_daily, honouring all three filters. Days without a row are
 // absent.
 func (q *Querier) sessionSeries(ctx context.Context, w window) (map[string][2]int64, error) {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select day, sum(sessions), sum(crashed) from app_session_daily
 where site_id = $1 and day >= $2 and day <= $3 and day >= $4 and ($5 = '' or release = $5) and ($6 = '' or environment = $6) and ($7 = '' or platform = $7)
 group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f.Environment, w.f.Platform)

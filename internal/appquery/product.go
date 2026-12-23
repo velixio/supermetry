@@ -115,6 +115,11 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
 	if err != nil {
 		return ActiveUsers{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return ActiveUsers{}, err
+	}
+	defer done()
 	prefix, args := q.activeSource(w, 29)
 	out := ActiveUsers{Series: make([]ActivePoint, 0, len(w.days)), NewInstalls: make([]DayCount, 0, len(w.days))}
 
@@ -128,7 +133,7 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
   select d, sum(x) as x from (select s as d, 1 as x from %[1]s_ranges union all select e, -1 from %[1]s_ranges) t group by d
 )`, name, size)
 	}
-	rows, err := q.pool.Query(ctx, prefix+`, `+windowed("w", 7)+`, `+windowed("m", 30)+`, dau as (
+	rows, err := q.db.Query(ctx, prefix+`, `+windowed("w", 7)+`, `+windowed("m", 30)+`, dau as (
   select day, count(*) as n from active where day >= $9 and day <= $6 group by day
 )
 select g.day::date,
@@ -155,7 +160,7 @@ order by 1`, append(args, w.fromDay)...)
 	}
 	rows.Close()
 
-	if err := q.pool.QueryRow(ctx, prefix+` select count(distinct visitor_id) from active where day >= $9 and day <= $6`,
+	if err := q.db.QueryRow(ctx, prefix+` select count(distinct visitor_id) from active where day >= $9 and day <= $6`,
 		append(args, w.fromDay)...).Scan(&out.Distinct); err != nil {
 		return ActiveUsers{}, fmt.Errorf("read distinct installs: %w", err)
 	}
@@ -166,7 +171,7 @@ order by 1`, append(args, w.fromDay)...)
 		}
 	}
 
-	newRows, err := q.pool.Query(ctx, prefix+`
+	newRows, err := q.db.Query(ctx, prefix+`
 select g.day::date, coalesce(n.c, 0) from (select $9::date + i as day from generate_series(0, $6::date - $9::date) i) g
 left join (
   select a.day, count(*) as c from active a
@@ -202,6 +207,35 @@ func (q *Querier) AdoptionTotals(ctx context.Context, scope Scope, f Filter, by 
 	return q.productAdoption(ctx, scope, f, by, true)
 }
 
+// AdoptionReport returns Adoption and AdoptionTotals as one read, so that they
+// wait for one place and share one time limit.
+func (q *Querier) AdoptionReport(ctx context.Context, scope Scope, f Filter, by string) (series, totals []AdoptionRow, err error) {
+	if err := q.checkAdoption(scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer done()
+	if series, err = q.Adoption(ctx, scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	if totals, err = q.AdoptionTotals(ctx, scope, f, by); err != nil {
+		return nil, nil, err
+	}
+	return series, totals, nil
+}
+
+// checkAdoption refuses a wrong request before it waits for a place.
+func (q *Querier) checkAdoption(scope Scope, f Filter, by string) error {
+	if _, ok := adoptionColumns[by]; !ok {
+		return invalid("by must be one of release, platform, country, os, device")
+	}
+	_, err := q.window(scope, f)
+	return err
+}
+
 func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by string, total bool) ([]AdoptionRow, error) {
 	expr, ok := adoptionColumns[by]
 	if !ok {
@@ -211,6 +245,11 @@ func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	prefix, args := q.activeSource(w, 0)
 	args = append(args, int16(dict.OS))
 	dayExpr, group, denom := "a.day", "a.day, 2", "(select count(*) from active t where t.day = a.day)"
@@ -218,7 +257,7 @@ func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by
 		dayExpr, group = "null::date", "2"
 		denom = "(select count(distinct t.visitor_id) from active t)"
 	}
-	rows, err := q.pool.Query(ctx, prefix+`
+	rows, err := q.db.Query(ctx, prefix+`
 select `+dayExpr+` as day, `+expr+` as value, count(distinct a.visitor_id) as installs,
        count(distinct a.visitor_id)::float8 / nullif(`+denom+`, 0)
 from active a left join dict o on o.kind = $9 and o.id = a.os_id
@@ -248,6 +287,24 @@ order by 1 nulls first, 3 desc, 2`, args...)
 	return out, rows.Err()
 }
 
+// ActiveUsersAndEngagement returns both as one read, so that they wait for one
+// place and share one time limit.
+func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f Filter) (active ActiveUsers, engagement Engagement, err error) {
+	if _, err := q.window(scope, f); err != nil {
+		return active, engagement, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return active, engagement, err
+	}
+	defer done()
+	if active, err = q.ActiveUsers(ctx, scope, f); err != nil {
+		return active, engagement, err
+	}
+	engagement, err = q.Engagement(ctx, scope, f)
+	return active, engagement, err
+}
+
 // Engagement summarises the product sessions that started in the range.
 // Sessions come from the web sessions table, so the open day is included. The
 // platform filter applies; the release filter does not (sessions carry no
@@ -257,9 +314,14 @@ func (q *Querier) Engagement(ctx context.Context, scope Scope, f Filter) (Engage
 	if err != nil {
 		return Engagement{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return Engagement{}, err
+	}
+	defer done()
 	var out Engagement
 	var perUser, mean, median, screens *float64
-	err = q.pool.QueryRow(ctx, `
+	err = q.db.QueryRow(ctx, `
 select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        avg(extract(epoch from s.last - s.start)),
        percentile_cont(0.5) within group (order by extract(epoch from s.last - s.start)),

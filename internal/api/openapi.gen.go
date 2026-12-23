@@ -7114,6 +7114,9 @@ type HealthCheck = HealthResponse
 // NotFound defines model for NotFound.
 type NotFound = Problem
 
+// QueryLimit defines model for QueryLimit.
+type QueryLimit = Problem
+
 // QueryResult defines model for QueryResult.
 type QueryResult = QueryResponse
 

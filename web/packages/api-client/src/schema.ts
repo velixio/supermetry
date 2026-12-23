@@ -8808,6 +8808,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The query reached the server's time limit (type `https://supermetry.com/problems/query-timeout`), or too many other queries were running. The detail says which. Choose a shorter period or add a filter, or try again in a moment. */
+        QueryLimit: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The service is not ready. */
         ServiceUnavailable: {
             headers: {
@@ -12686,6 +12695,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listProfiles: {
@@ -13241,6 +13251,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     queryObsMetricsPublic: {
@@ -13272,6 +13283,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listSegments: {
@@ -13889,6 +13901,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     searchObsLogs: {
@@ -13929,6 +13942,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getObsIngestHealth: {
@@ -13985,6 +13999,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppIssues: {
@@ -14043,6 +14058,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     bulkUpdateAppIssues: {
@@ -14080,6 +14096,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppSavedViews: {
@@ -14231,6 +14248,7 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listObsMetrics: {
@@ -14255,6 +14273,7 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     queryObsMetrics: {
@@ -14284,6 +14303,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppRules: {
@@ -14506,6 +14526,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     updateAppIssue: {
@@ -14573,6 +14594,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppIssueComments: {
@@ -14775,6 +14797,7 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     unmergeAppIssue: {
@@ -14839,6 +14862,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppActiveUsers: {
@@ -14872,6 +14896,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppAdoption: {
@@ -14906,6 +14931,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppEngagement: {
@@ -14939,6 +14965,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppFeatureSets: {
@@ -15062,6 +15089,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getPublicAppActiveUsers: {
@@ -15095,6 +15123,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getPublicAppAdoption: {
@@ -15129,6 +15158,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getPublicAppEngagement: {
@@ -15162,6 +15192,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getPublicAppFeatureSets: {
@@ -15223,6 +15254,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppFeedback: {
@@ -15255,6 +15287,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppIssueWebhooks: {
@@ -15371,6 +15404,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppReleases: {
@@ -15404,6 +15438,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     compareAppReleases: {
@@ -15438,6 +15473,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppRelease: {
@@ -15471,6 +15507,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppDeploys: {
@@ -15503,6 +15540,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppPerformance: {
@@ -15536,6 +15574,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppTransactions: {
@@ -15571,6 +15610,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppTransaction: {
@@ -15605,6 +15645,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppTrace: {
@@ -15631,6 +15672,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppRegressions: {
@@ -15665,6 +15707,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppNetworkFailures: {
@@ -15698,6 +15741,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     getAppPlatforms: {
@@ -15731,6 +15775,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppDebugFiles: {
