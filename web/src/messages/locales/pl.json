@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "Widok kart",
   "pagesSiteSites.overview.tableView": "Widok tabeli",
   "pagesSiteSites.overview.loading": "Ładowanie projektów",
+  "pagesSiteSites.overview.refreshFailed": "Nie udało się odświeżyć projektów. Widzisz ostatnio wczytane liczby.",
   "pagesSiteSites.overview.emptyTitle": "Brak projektów",
   "pagesSiteSites.overview.emptyDescription": "Dodaj projekt, aby zacząć zbierać dane analityczne.",
   "pagesSiteSites.overview.addFirstProject": "Dodaj swój pierwszy projekt",

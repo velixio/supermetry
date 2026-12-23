@@ -31,8 +31,9 @@ const site: OverviewSite = {
   tracking_snippet: '<script data-site="docs-public"></script>',
 }
 
-function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview>> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+
+function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview>> = {}, client = newClient()) {
   return renderWithRouter(
     <QueryClientProvider client={client}>
       <SitesOverview
@@ -142,6 +143,25 @@ describe('sites overview', () => {
     privateRequest.mockResolvedValue({ data: [site] })
     renderOverview({ query: 'missing' })
     expect(await screen.findByText('No projects match these filters.')).toBeVisible()
+  })
+
+  it('keeps the loaded projects when a refresh fails and offers a retry', async () => {
+    const client = newClient()
+    privateRequest.mockResolvedValue({ data: [site] })
+    renderOverview({}, client)
+    expect(await screen.findByTestId('site-overview-card')).toBeVisible()
+
+    privateRequest.mockRejectedValue(new Error('Choose a shorter period or add a filter.'))
+    await client.invalidateQueries({ queryKey: ['sites', 'overview'] })
+    const note = 'The projects could not be refreshed. You see the last loaded numbers.'
+    expect(await screen.findByText(note)).toBeVisible()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+    expect(screen.queryByText(/shorter period/)).toBeNull()
+
+    privateRequest.mockResolvedValue({ data: [{ ...site, name: 'Refreshed' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Refreshed')).toBeVisible()
+    expect(screen.queryByText(note)).toBeNull()
   })
 
   it('switches view through the remembered-preference callback and handles 100 sites', async () => {

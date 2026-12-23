@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "Kartenansicht",
   "pagesSiteSites.overview.tableView": "Tabellenansicht",
   "pagesSiteSites.overview.loading": "Projekte werden geladen",
+  "pagesSiteSites.overview.refreshFailed": "Die Projekte konnten nicht aktualisiert werden. Sie sehen die zuletzt geladenen Zahlen.",
   "pagesSiteSites.overview.emptyTitle": "Noch keine Projekte",
   "pagesSiteSites.overview.emptyDescription": "Fügen Sie ein Projekt hinzu, um Analysedaten zu erfassen.",
   "pagesSiteSites.overview.addFirstProject": "Erstes Projekt hinzufügen",

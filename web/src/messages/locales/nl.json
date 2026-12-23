@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "Kaartweergave",
   "pagesSiteSites.overview.tableView": "Tabelweergave",
   "pagesSiteSites.overview.loading": "Projecten laden",
+  "pagesSiteSites.overview.refreshFailed": "De projecten konden niet worden vernieuwd. Je ziet de laatst geladen cijfers.",
   "pagesSiteSites.overview.emptyTitle": "Nog geen projecten",
   "pagesSiteSites.overview.emptyDescription": "Voeg een project toe om analysegegevens te verzamelen.",
   "pagesSiteSites.overview.addFirstProject": "Je eerste project toevoegen",

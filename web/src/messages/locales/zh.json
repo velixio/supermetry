@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "卡片视图",
   "pagesSiteSites.overview.tableView": "表格视图",
   "pagesSiteSites.overview.loading": "正在加载项目",
+  "pagesSiteSites.overview.refreshFailed": "无法刷新项目。当前显示的是上次加载的数据。",
   "pagesSiteSites.overview.emptyTitle": "暂无项目",
   "pagesSiteSites.overview.emptyDescription": "添加项目即可开始收集分析数据。",
   "pagesSiteSites.overview.addFirstProject": "添加你的第一个项目",

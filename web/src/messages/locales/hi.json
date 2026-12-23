@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "कार्ड व्यू",
   "pagesSiteSites.overview.tableView": "टेबल व्यू",
   "pagesSiteSites.overview.loading": "प्रोजेक्ट लोड हो रहे हैं",
+  "pagesSiteSites.overview.refreshFailed": "प्रोजेक्ट रीफ़्रेश नहीं हो सके। आप आखिरी बार लोड हुए आँकड़े देख रहे हैं।",
   "pagesSiteSites.overview.emptyTitle": "अभी तक कोई प्रोजेक्ट नहीं",
   "pagesSiteSites.overview.emptyDescription": "एनालिटिक्स इकट्ठा करना शुरू करने के लिए प्रोजेक्ट जोड़ें।",
   "pagesSiteSites.overview.addFirstProject": "अपना पहला प्रोजेक्ट जोड़ें",

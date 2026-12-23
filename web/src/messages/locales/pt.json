@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "Exibição em cartões",
   "pagesSiteSites.overview.tableView": "Exibição em tabela",
   "pagesSiteSites.overview.loading": "Carregando projetos",
+  "pagesSiteSites.overview.refreshFailed": "Não foi possível atualizar os projetos. Você está vendo os últimos números carregados.",
   "pagesSiteSites.overview.emptyTitle": "Nenhum projeto ainda",
   "pagesSiteSites.overview.emptyDescription": "Adicione um projeto para começar a coletar análises.",
   "pagesSiteSites.overview.addFirstProject": "Adicione seu primeiro projeto",

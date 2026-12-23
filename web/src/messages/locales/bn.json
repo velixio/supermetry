@@ -3874,6 +3874,7 @@
   "pagesSiteSites.overview.cardView": "কার্ড ভিউ",
   "pagesSiteSites.overview.tableView": "টেবিল ভিউ",
   "pagesSiteSites.overview.loading": "প্রকল্প লোড হচ্ছে",
+  "pagesSiteSites.overview.refreshFailed": "প্রকল্পগুলো হালনাগাদ করা যায়নি। আপনি শেষবার লোড হওয়া সংখ্যাগুলো দেখছেন।",
   "pagesSiteSites.overview.emptyTitle": "এখনও কোনো প্রকল্প নেই",
   "pagesSiteSites.overview.emptyDescription": "অ্যানালিটিক্স সংগ্রহ শুরু করতে একটি প্রকল্প যোগ করুন।",
   "pagesSiteSites.overview.addFirstProject": "আপনার প্রথম প্রকল্প যোগ করুন",

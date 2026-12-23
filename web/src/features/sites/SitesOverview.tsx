@@ -26,6 +26,7 @@ import { copyText } from '@/lib/clipboard'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
+import { shell } from '@/messages/shell'
 
 import { deleteSite, listSitesOverview, type OverviewPeriod, type OverviewSite } from './api'
 import { InstallStatusView } from './InstallStatus'
@@ -214,8 +215,9 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
         <Select value={sort} onValueChange={(value) => onSortChange(value as SitesOverviewSort)}><SelectTrigger aria-label={t.sortLabel}><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="visitors">{t.sort.visitors}</SelectItem><SelectItem value="change">{t.sort.change}</SelectItem><SelectItem value="name">{t.sort.name}</SelectItem><SelectItem value="created">{t.sort.created}</SelectItem><SelectItem value="last_event">{t.sort.lastEvent}</SelectItem></SelectGroup></SelectContent></Select>
         <ToggleGroup aria-label={t.viewLabel} type="single" value={view} onValueChange={(value) => { if (value) viewPreference.mutate(value as SitesOverviewView) }}><ToggleGroupItem value="cards" aria-label={t.cardView}><LayoutGridIcon /></ToggleGroupItem><ToggleGroupItem value="table" aria-label={t.tableView}><ListIcon /></ToggleGroupItem></ToggleGroup>
       </div>
+      {overview.isError && overview.data ? <div className="flex flex-wrap items-center gap-3" role="status"><p className="text-sm text-muted-foreground">{t.refreshFailed}</p><Button type="button" size="sm" variant="outline" onClick={() => void overview.refetch()}>{shell.errorState.retry}</Button></div> : null}
       {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
-        : overview.isError ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
+        : overview.isError && !overview.data ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
           : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.emptyTitle}</EmptyTitle><EmptyDescription>{t.emptyDescription}</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>{t.addFirstProject}</Link></Button> : null}</Empty>
             : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => { onSearchChange(''); onOrgChange('') }}>{t.clearFilters}</Button></Empty>
               : view === 'cards' ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>
