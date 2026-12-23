@@ -108,6 +108,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
 - A check-in with a time zone or a schedule that cannot be used no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. Settings, Cron monitors says so at the monitor until a check-in sends a usable time zone or schedule or somebody changes the monitor. A margin, a maximum runtime or a threshold of the wrong type is ignored. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. A check-in also counts when the server no longer knows the time zone that is stored for its monitor.
 - A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
+- A mail server that accepts the connection but does not answer no longer holds up alerts, reports and other emails. Sending ends after 30 seconds without an answer, or 2 minutes for one email, and is tried again as usual. Password resets, invitations, changes of the email address and test notifications end after 45 seconds with an error. An email that the server has accepted counts as sent, also when the connection breaks right after it; before, it could be sent twice.
 
 ## v0.1.38 (2026-12-22)
 

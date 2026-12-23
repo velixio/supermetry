@@ -19,6 +19,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
+	platformmail "supermetry/internal/platform/mail"
 	"supermetry/internal/platform/store"
 )
 
@@ -186,13 +187,15 @@ func (s *Service) TestChannel(ctx context.Context, principal authz.Principal, id
 			Name: "Supermetry test notification", TriggerType: TriggerMetric, Status: ruleStatusFiring, Key: "test-" + strconv.FormatInt(now.Unix(), 10),
 		}}
 	}
-	err = s.deliverer.Deliver(ctx, channel, test)
+	sendCtx, cancel := context.WithTimeout(ctx, platformmail.RequestTimeout)
+	defer cancel()
+	err = s.deliverer.Deliver(sendCtx, channel, test)
 	if err == nil && channel.Kind == ChannelPagerDuty {
 		resolve := test
 		rule := *test.Rule
 		rule.Status = ruleStatusResolve
 		resolve.Rule = &rule
-		_ = s.deliverer.Deliver(ctx, channel, resolve)
+		_ = s.deliverer.Deliver(sendCtx, channel, resolve)
 	}
 	if err != nil {
 		_ = s.store.Tx(ctx, func(tx pgx.Tx) error {

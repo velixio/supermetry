@@ -119,7 +119,7 @@ func (m *Manager) send(ctx context.Context, message Message) error {
 	if err != nil {
 		return fmt.Errorf("load SMTP settings: %w", err)
 	}
-	sender := &smtpSender{config: cfg, rootCAs: m.rootCAs}
+	sender := newSMTPSender(cfg, m.rootCAs)
 	return sender.Send(ctx, message)
 }
 
