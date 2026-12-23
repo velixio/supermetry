@@ -362,4 +362,10 @@ func TestSecondFactorWithUnreadableSecret(t *testing.T) {
 	if err := login("sixth", "pw-123456789", code); !errors.As(err, &locked) {
 		t.Errorf("sixth attempt: %v", err)
 	}
+	if err := env.a.Shutdown(ctx); err != nil { // Waits for audit writes.
+		t.Fatal(err)
+	}
+	if got := auditCount(t, env.store, "auth.login_failed"); got != 6 {
+		t.Errorf("failed sign-ins in the audit log = %d, want 6", got)
+	}
 }

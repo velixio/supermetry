@@ -187,6 +187,9 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 			return "", ErrTOTPRequired
 		}
 		valid, err := a.validSecondFactor(ctx, user, totpCode, now)
+		if errors.Is(err, ErrTOTPSecretUnreadable) { // a wrong recovery code ends here too
+			a.auditLoginFailure(user.ID, auditClientKey(ctx))
+		}
 		if err != nil {
 			return "", err
 		}
