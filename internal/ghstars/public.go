@@ -3,6 +3,7 @@ package ghstars
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,6 +62,9 @@ func (h *PublicCount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stars, ok, err := h.Service.publicStars(r.Context(), repo)
 	switch {
 	case err != nil:
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("load public star count", "error", err)
+		}
 		header.Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusInternalServerError)
 		h.write(w, r, "{\"error\":\"unavailable\"}\n")

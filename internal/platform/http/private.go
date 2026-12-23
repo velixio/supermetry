@@ -1043,11 +1043,18 @@ func serviceError(w http.ResponseWriter, err error) {
 		errors.Is(err, reports.ErrInvalidCadence), errors.Is(err, platformauth.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 	default:
-		// The response stays generic on purpose, so the cause must reach the server log or an
-		// operator has no way to tell why a request failed.
-		slog.Error("private API request failed", "error", err)
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+		internalError(w, err)
 	}
+}
+
+// internalError answers 500. The response stays generic on purpose, so the cause must reach the
+// server log or an operator has no way to tell why a request failed. Errors go through here or
+// serviceError; TestInternalErrorsAreLogged finds a handler that writes the status itself.
+func internalError(w http.ResponseWriter, err error) {
+	if !errors.Is(err, context.Canceled) { // the client went away
+		slog.Error("private API request failed", "request_id", w.Header().Get("X-Request-ID"), "error", err)
+	}
+	writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
 }
 
 func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Principal) (int64, bool) {
@@ -1064,6 +1071,7 @@ func orgIDFromPath(w http.ResponseWriter, r *http.Request, principal authz.Princ
 }
 
 func unavailable(w http.ResponseWriter, resource string) {
+	slog.Error("private API request failed: service is not configured", "request_id", w.Header().Get("X-Request-ID"), "service", resource)
 	writeProblem(w, http.StatusInternalServerError, "Internal server error", fmt.Sprintf("%s service is unavailable", resource))
 }
 

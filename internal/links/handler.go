@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -130,6 +131,9 @@ func (h *Handler) resolve(ctx context.Context, slug, key string) (*cacheEntry, i
 	case errors.Is(err, ErrNotFound):
 		fresh.until = now.Add(negativeTTL)
 	case err != nil:
+		if ctx.Err() == nil { // else the client went away
+			slog.Error("look up short link", "error", err)
+		}
 		return nil, http.StatusServiceUnavailable
 	default:
 		fresh.link, fresh.found = link, true

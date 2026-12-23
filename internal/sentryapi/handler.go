@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -177,7 +178,7 @@ func (h *Handler) org(next func(http.ResponseWriter, *http.Request, *call)) http
 			return
 		}
 		if err != nil {
-			serverError(w)
+			serverError(w, err)
 			return
 		}
 		if !slices.Contains(principal.Scopes, Scope) {
@@ -197,7 +198,7 @@ func (h *Handler) wrongOrg(w http.ResponseWriter, r *http.Request, p authz.Princ
 	var own string
 	if slices.Contains(p.Scopes, Scope) {
 		if err := h.deps.Pool.QueryRow(r.Context(), `select slug from orgs where id=$1 and deleted_at is null`, p.OrgID).Scan(&own); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			serverError(w)
+			serverError(w, err)
 			return
 		}
 	}
@@ -386,9 +387,19 @@ func writeDetail(w http.ResponseWriter, status int, detail string) {
 }
 
 func notFound(w http.ResponseWriter) { writeDetail(w, http.StatusNotFound, "not found") }
-func serverError(w http.ResponseWriter) {
+
+// serverError answers 500 and logs the cause, which the answer does not name.
+func serverError(w http.ResponseWriter, err error) {
+	logFailure(err)
 	writeDetail(w, http.StatusInternalServerError, "internal error")
 }
+
+func logFailure(err error) {
+	if !errors.Is(err, context.Canceled) { // the client went away
+		slog.Error("sentry API request failed", "error", err)
+	}
+}
+
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="supermetry"`)
 	writeDetail(w, http.StatusUnauthorized, "Invalid token")

@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -585,5 +588,22 @@ func TestAssembleHidesBundlesOfOtherSites(t *testing.T) {
 	}
 	if s, _ := e.json(t, "POST", "/api/0/organizations/acme/artifactbundle/assemble/", restricted, map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}}); s != 404 {
 		t.Fatalf("restricted key vs another site's bundle = %d, want 404", s)
+	}
+}
+
+func TestInternalErrorIsLoggedAndNotShown(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	response := httptest.NewRecorder()
+	serverError(response, errors.New("disk is full"))
+	if response.Code != http.StatusInternalServerError || !strings.Contains(log.String(), "disk is full") || strings.Contains(response.Body.String(), "disk") {
+		t.Fatalf("status=%d body=%s log=%q", response.Code, response.Body, log.String())
+	}
+	log.Reset()
+	serverError(httptest.NewRecorder(), fmt.Errorf("query: %w", context.Canceled))
+	if log.Len() != 0 {
+		t.Fatalf("a closed connection was logged: %q", log.String())
 	}
 }

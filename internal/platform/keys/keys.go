@@ -9,6 +9,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -272,6 +273,9 @@ func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (a
 	}
 	candidates, err := store.APIKeysByPrefix(ctx, k.store, prefix)
 	if err != nil {
+		if !errors.Is(err, context.Canceled) { // the client went away
+			slog.Error("check API key", "error", err)
+		}
 		return authz.Principal{}, false
 	}
 	hash := sha256.Sum256([]byte(plain))

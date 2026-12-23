@@ -78,7 +78,7 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 		order by id desc limit $6`,
 		c.orgID, cursor, q.Get("query"), project, restrict, perPage+1)
 	if err != nil {
-		serverError(w)
+		serverError(w, err)
 		return
 	}
 	defer rows.Close()
@@ -86,13 +86,13 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 	for rows.Next() {
 		var rel releaseRow
 		if err := rel.scan(rows); err != nil {
-			serverError(w)
+			serverError(w, err)
 			return
 		}
 		rels = append(rels, rel)
 	}
 	if rows.Err() != nil {
-		serverError(w)
+		serverError(w, rows.Err())
 		return
 	}
 	more := len(rels) > perPage
@@ -136,7 +136,7 @@ func (h *Handler) deleteRelease(w http.ResponseWriter, r *http.Request, c *call)
 		return
 	}
 	if err != nil {
-		serverError(w)
+		serverError(w, err)
 		return
 	}
 	if !h.canUseRelease(c, rel) {
@@ -144,7 +144,7 @@ func (h *Handler) deleteRelease(w http.ResponseWriter, r *http.Request, c *call)
 		return
 	}
 	if _, err := h.deps.Pool.Exec(r.Context(), `delete from app_releases where id=$1 and org_id=$2`, rel.id, c.orgID); err != nil {
-		serverError(w)
+		serverError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
