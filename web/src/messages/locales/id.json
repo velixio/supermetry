@@ -5218,6 +5218,8 @@
   "uiSettings.exports.status.running": "Berjalan",
   "uiSettings.exports.status.never": "Belum berjalan",
   "uiSettings.exports.status.paused": "Dijeda",
+  "uiSettings.exports.status.overdue": "Terlambat",
+  "uiSettings.exports.overdueSince": "Jadwal: {when}. Belum selesai.",
   "uiSettings.exports.nextRun": "Proses berikutnya {when}",
   "uiSettings.exports.allSites": "Semua proyek",
   "uiSettings.exports.runNow": "Jalankan sekarang",

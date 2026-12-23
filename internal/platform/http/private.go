@@ -285,6 +285,8 @@ type handler struct {
 	overviewLimits  map[int64]overviewRateWindow
 	adminLimitMu    sync.Mutex
 	adminLimits     map[int64]adminRateWindow
+	downloadMu      sync.Mutex
+	downloads       map[int64]struct{} // organizations with a running or waiting export download
 	systemMu        sync.Mutex
 	systemFlight    singleflight.Group
 	systemCache     adminSystemResponse
@@ -326,6 +328,7 @@ func New(deps Deps) http.Handler {
 		iconDiscoveries: make(chan struct{}, 4),
 		iconRefetched:   make(map[int32]time.Time),
 		overviewLimits:  make(map[int64]overviewRateWindow),
+		downloads:       make(map[int64]struct{}),
 		adminLimits:     make(map[int64]adminRateWindow),
 		passwordLimits:  platformcrypto.NewClientLimits(deps.Now),
 	}

@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"testing"
@@ -57,6 +60,34 @@ func TestPutAbortsOnReaderError(t *testing.T) {
 	}
 	if f.Aborted != 1 {
 		t.Fatalf("aborted uploads = %d, want 1", f.Aborted)
+	}
+}
+
+func TestPutLogsAFailedAbort(t *testing.T) {
+	for _, stopped := range []bool{true, false} {
+		t.Run(fmt.Sprintf("stopped=%t", stopped), func(t *testing.T) {
+			f := newFakeS3(t)
+			f.FailAbort = true
+			c, _ := NewS3(testDest(f), S3Options{AllowPrivate: true, TLSConfig: f.tlsConfig(), PartSize: 5 << 20})
+			var log bytes.Buffer
+			c.log = slog.New(slog.NewTextHandler(&log, nil))
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			if stopped {
+				f.HangPart = 2
+				go func() { <-f.Hanging; stop() }()
+			}
+			r := &failingReader{data: bytes.Repeat([]byte("z"), 6<<20), err: errors.New("export failed")}
+			if stopped {
+				r.err = io.EOF
+			}
+			if _, err := c.Put(ctx, "key.zip", r); err == nil {
+				t.Fatal("want error")
+			}
+			if strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "could not abort an export upload") || !strings.Contains(log.String(), "key=key.zip") || strings.Contains(log.String(), testDest(f).Secret) {
+				t.Fatalf("log %q", log.String())
+			}
+		})
 	}
 }
 
