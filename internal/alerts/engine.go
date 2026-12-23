@@ -12,6 +12,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/platform/goals"
 	queryengine "supermetry/internal/query"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -40,7 +41,7 @@ func NewEngineSource(query Queryer, definitions GoalLookup) *EngineSource {
 }
 
 func (s *EngineSource) Visitors(ctx context.Context, site sites.Site, from, to time.Time) (float64, error) {
-	response, err := s.query.Query(ctx, metricRequest(site, from, to, api.Visitors, nil))
+	response, err := s.query.Query(querylimit.Background(ctx), metricRequest(site, from, to, api.Visitors, nil))
 	if err != nil {
 		return 0, err
 	}
@@ -62,7 +63,7 @@ func (s *EngineSource) Conversions(ctx context.Context, site sites.Site, goalID 
 		return 0, fmt.Errorf("goal %d is unavailable for site %d", goalID, site.ID)
 	}
 	filters := []api.Filter{{Dimension: "goal_id", Operator: api.Is, Values: []string{strconv.FormatInt(goalID, 10)}}}
-	response, err := s.query.Query(ctx, metricRequest(site, from, to, api.Conversions, &filters))
+	response, err := s.query.Query(querylimit.Background(ctx), metricRequest(site, from, to, api.Conversions, &filters))
 	if err != nil {
 		return 0, err
 	}

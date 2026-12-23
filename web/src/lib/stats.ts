@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryKey, type UseQueryOpt
 
 import { api } from './api'
 import type { components } from './api.gen'
+import { apiProblem, retryQuery, type ApiProblem } from './apiProblem'
 import { serializeFilters } from './search'
 import { activeLocale } from '@/lib/i18n/intl'
 import { dataErrors } from '@/messages/dataErrors'
@@ -105,15 +106,11 @@ function includesToday(query: StatsQuery): boolean {
   return query.dateRange.from <= today && today <= query.dateRange.to
 }
 
-function missingResponse(status: number): Problem {
-  return {
-    type: 'about:blank',
-    title: dataErrors.common.emptyApiResponse,
-    status,
-  }
+function missingResponse(response: Response): ApiProblem {
+  return apiProblem(response, { type: 'about:blank', title: dataErrors.common.emptyApiResponse })
 }
 
-function terminalAuthorizationError(error: Problem | null): boolean {
+function terminalAuthorizationError(error: ApiProblem | null): boolean {
   return error?.status === 401 || error?.status === 403
 }
 
@@ -121,8 +118,8 @@ function useStatsRetry(queryKey: QueryKey) {
   const client = useQueryClient()
   const retry = (client.getQueryDefaults(queryKey).retry
     ?? client.getDefaultOptions().queries?.retry
-    ?? 3) as NonNullable<UseQueryOptions<unknown, Problem>['retry']>
-  return (failureCount: number, error: Problem) => {
+    ?? 3) as NonNullable<UseQueryOptions<unknown, ApiProblem>['retry']>
+  return (failureCount: number, error: ApiProblem) => {
     if (terminalAuthorizationError(error)) return false
     if (typeof retry === 'function') return retry(failureCount, error)
     return retry === true || (typeof retry === 'number' && failureCount < retry)
@@ -131,12 +128,12 @@ function useStatsRetry(queryKey: QueryKey) {
 
 export function useStats(
   query: StatsQuery,
-): UseQueryResult<QueryResponse, Problem> {
+): UseQueryResult<QueryResponse, ApiProblem> {
   const body = normalizedBody(query)
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, body, ...(query.trackingMode ? [query.trackingMode] : [])]
   const retry = useStatsRetry(queryKey)
-  return useQuery<QueryResponse, Problem>({
+  return useQuery<QueryResponse, ApiProblem>({
     queryKey,
     retry,
     queryFn: async ({ signal }) => {
@@ -144,9 +141,9 @@ export function useStats(
         body,
         signal,
       })
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       if (!data || typeof data === 'string') {
-        throw missingResponse(response.status)
+        throw missingResponse(response)
       }
       return data
     },
@@ -161,10 +158,10 @@ export function useTimeseries(
   query: StatsQuery,
   interval: TimeseriesInterval,
   enabled = true,
-): UseQueryResult<QueryResponse, Problem> {
+): UseQueryResult<QueryResponse, ApiProblem> {
   const options = timeseriesQueryOptions(query, interval)
   const retry = useStatsRetry(options.queryKey)
-  return useQuery<QueryResponse, Problem>({ ...options, enabled, retry })
+  return useQuery<QueryResponse, ApiProblem>({ ...options, enabled, retry })
 }
 
 export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesInterval) {
@@ -182,16 +179,16 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
   }
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, 'timeseries', params, ...(query.trackingMode ? [query.trackingMode] : [])]
-  return queryOptions<QueryResponse, Problem>({
+  return queryOptions<QueryResponse, ApiProblem>({
     queryKey,
-    retry: (failureCount, error) => !terminalAuthorizationError(error) && failureCount < 1,
+    retry: (failureCount, error) => !terminalAuthorizationError(error) && retryQuery(failureCount, error),
     queryFn: async ({ signal }) => {
       const { data, error, response } = await timeseriesApi.GET(
         '/api/private/stats/timeseries',
         { params: { query: params }, signal },
       )
-      if (error) throw error
-      if (!data || typeof data === 'string') throw missingResponse(response.status)
+      if (error) throw apiProblem(response, error)
+      if (!data || typeof data === 'string') throw missingResponse(response)
       return data
     },
     staleTime: current ? 30_000 : 300_000,
@@ -201,7 +198,7 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
   })
 }
 
-export function useBreakdown(query: StatsQuery, enabled = true): UseQueryResult<QueryResponse, Problem> {
+export function useBreakdown(query: StatsQuery, enabled = true): UseQueryResult<QueryResponse, ApiProblem> {
   const params = {
     site_id: query.siteId,
     period: 'custom' as const,
@@ -219,14 +216,14 @@ export function useBreakdown(query: StatsQuery, enabled = true): UseQueryResult<
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, 'breakdown', params, ...(query.trackingMode ? [query.trackingMode] : [])]
   const retry = useStatsRetry(queryKey)
-  return useQuery<QueryResponse, Problem>({
+  return useQuery<QueryResponse, ApiProblem>({
     queryKey,
     enabled,
     retry,
     queryFn: async ({ signal }) => {
       const { data, error, response } = await breakdownApi.GET('/api/private/stats/breakdown', { params: { query: params }, signal })
-      if (error) throw error
-      if (!data || typeof data === 'string') throw missingResponse(response.status)
+      if (error) throw apiProblem(response, error)
+      if (!data || typeof data === 'string') throw missingResponse(response)
       return data
     },
     staleTime: current ? 30_000 : 300_000,
@@ -236,18 +233,18 @@ export function useBreakdown(query: StatsQuery, enabled = true): UseQueryResult<
 export function useRealtime(
   siteId: number,
   trackingMode?: StatsQuery['trackingMode'],
-): UseQueryResult<Realtime, Problem> {
+): UseQueryResult<Realtime, ApiProblem> {
   const queryKey = ['realtime', siteId, ...(trackingMode ? [trackingMode] : [])]
   const retry = useStatsRetry(queryKey)
-  return useQuery<Realtime, Problem>({
+  return useQuery<Realtime, ApiProblem>({
     queryKey,
     retry,
     queryFn: async () => {
-      const { data, error } = await api.GET(
+      const { data, error, response } = await api.GET(
         '/api/private/realtime',
         { params: { query: { site_id: siteId } } },
       )
-      if (error) throw error
+      if (error) throw apiProblem(response, error)
       return data
     },
     staleTime: 30_000,

@@ -69,11 +69,7 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 		response.IdentityWindow = api.ProfileIdentityWindow
 		response.RetentionMode = api.ClassicProfileReturn
 	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.RetentionResponse{}, fmt.Errorf("query retention: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, args...)
 		if queryErr != nil {
 			return queryErr
