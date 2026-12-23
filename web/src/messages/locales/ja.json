@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "docker-compose.override.yml など、別の Compose ファイルが使われています。ここからの更新は docker-compose.yml だけを使います。",
   "main.admin.updateFailedChanged": "更新中に docker-compose.yml が変更されました。ファイルを確認してから、もう一度お試しください。",
   "main.admin.updateFailedDatabase": "アップデーターがデータベースを読み取れませんでした。docker-compose.yml の postgres サービスを確認してください。",
+  "main.admin.updateFailedInterrupted": "サーバーの再起動などにより、更新が中断されました。もう一度開始できます。",
   "main.admin.updateWithInstaller": "サーバー上で更新するには、次のコマンドを実行します：",
   "main.admin.recoveryRequired": "手動での復旧が必要です",
   "main.admin.recoveryRequiredDescription": "別のアップデートを開始しないでください。ホストの復旧手順に従い、まずデータベースのバックアップを確認してください。",

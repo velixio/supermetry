@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "Używany jest inny plik Compose, na przykład docker-compose.override.yml. Aktualizacje stąd używają tylko docker-compose.yml.",
   "main.admin.updateFailedChanged": "Plik docker-compose.yml zmienił się podczas aktualizacji. Sprawdź go i spróbuj ponownie.",
   "main.admin.updateFailedDatabase": "Aktualizator nie mógł odczytać bazy danych. Sprawdź usługę postgres w docker-compose.yml.",
+  "main.admin.updateFailedInterrupted": "Aktualizacja została przerwana, na przykład przez ponowne uruchomienie serwera. Możesz uruchomić ją ponownie.",
   "main.admin.updateWithInstaller": "Aby zaktualizować na serwerze, uruchom to polecenie:",
   "main.admin.recoveryRequired": "Wymagane odzyskiwanie ręczne",
   "main.admin.recoveryRequiredDescription": "Nie rozpoczynaj kolejnej aktualizacji. Postępuj zgodnie z instrukcją odzyskiwania hosta i najpierw zweryfikuj kopię zapasową bazy danych.",

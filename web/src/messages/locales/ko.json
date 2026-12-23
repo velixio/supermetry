@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "docker-compose.override.yml 같은 다른 Compose 파일을 사용 중입니다. 여기서 하는 업데이트는 docker-compose.yml만 사용합니다.",
   "main.admin.updateFailedChanged": "업데이트 중에 docker-compose.yml이 변경되었습니다. 파일을 확인한 후 다시 시도하세요.",
   "main.admin.updateFailedDatabase": "업데이터가 데이터베이스를 읽을 수 없었습니다. docker-compose.yml의 postgres 서비스를 확인하세요.",
+  "main.admin.updateFailedInterrupted": "서버 재시작 등으로 업데이트가 중단되었습니다. 다시 시작할 수 있습니다.",
   "main.admin.updateWithInstaller": "서버에서 업데이트하려면 다음 명령을 실행하세요:",
   "main.admin.recoveryRequired": "수동 복구가 필요합니다",
   "main.admin.recoveryRequiredDescription": "다른 업데이트를 시작하지 마세요. 먼저 호스트 복구 지침을 따르고 데이터베이스 백업을 확인하세요.",

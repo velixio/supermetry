@@ -41,8 +41,12 @@ function failureReason(code: string | undefined) {
   if (code === 'compose_override') return en.admin.updateFailedOverride
   if (code === 'compose_changed') return en.admin.updateFailedChanged
   if (code === 'database_unavailable') return en.admin.updateFailedDatabase
+  if (code?.startsWith('interrupted')) return en.admin.updateFailedInterrupted
   return ''
 }
+
+// The installer does not help with these.
+const withoutInstaller = ['compose_changed', 'database_unavailable', 'interrupted', 'interrupted_before_activation', 'interrupted_during_activation']
 
 function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpdateJob; reconnecting: boolean; updateAvailable: boolean }) {
   const active = !terminalStates.has(job.status)
@@ -56,8 +60,7 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
     )
   }
   if (job.status === 'failed') {
-    // The installer does not help with these two.
-    const installer = updateAvailable && job.deployment_mode === 'docker' && job.error_code !== 'compose_changed' && job.error_code !== 'database_unavailable'
+    const installer = updateAvailable && job.deployment_mode === 'docker' && !withoutInstaller.includes(job.error_code ?? '')
     return (
       <Alert variant="destructive">
         <CircleAlertIcon aria-hidden="true" />

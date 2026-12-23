@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "docker-compose.override.yml gibi başka bir Compose dosyası kullanılıyor. Buradan yapılan güncellemeler yalnızca docker-compose.yml dosyasını kullanır.",
   "main.admin.updateFailedChanged": "docker-compose.yml güncelleme sırasında değişti. Dosyayı kontrol edip tekrar deneyin.",
   "main.admin.updateFailedDatabase": "Güncelleyici veritabanını okuyamadı. docker-compose.yml içindeki postgres servisini kontrol edin.",
+  "main.admin.updateFailedInterrupted": "Güncelleme yarıda kesildi, örneğin sunucu yeniden başlatıldığı için. Yeniden başlatabilirsiniz.",
   "main.admin.updateWithInstaller": "Sunucuda güncellemek için şu komutu çalıştırın:",
   "main.admin.recoveryRequired": "Elle kurtarma gerekli",
   "main.admin.recoveryRequiredDescription": "Başka bir güncelleme başlatmayın. Önce ana makine kurtarma yönergelerini izleyin ve veritabanı yedeğini doğrulayın.",

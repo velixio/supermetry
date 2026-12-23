@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"supermetry/internal/updatedocker"
 	"supermetry/internal/updatehelper"
@@ -75,21 +76,24 @@ func (o dockerOutput) Run(_ context.Context, _ string, args []string, _ updatehe
 	return updatehelper.RunResult{Stdout: []byte(o[args[0]])}, nil
 }
 
-func TestStartingContainer(t *testing.T) {
+func TestContainer(t *testing.T) {
+	started := time.Date(2026, 12, 23, 10, 0, 0, 5, time.UTC)
 	for _, tt := range []struct {
 		id, state string
-		want      bool
+		want      updatedocker.Container
+		ok        bool
 	}{
-		{"abc\n", "true false 0\n", true},
-		{"abc\n", "true false 1\n", false}, // Docker has restarted it
-		{"abc\n", "true true 0\n", false},
-		{"abc\n", "false false 0\n", false},
-		{"", "true false 0\n", false},
-		{"abc\ndef\n", "true false 0\n", false},
+		{"abc\n", "true false 0 image@sha256:1 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image@sha256:1", Running: true, Started: started}, true},
+		{"abc\n", "true false 1 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
+		{"abc\n", "true true 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
+		{"abc\n", "false false 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Started: started}, true},
+		{"", "", updatedocker.Container{}, true},
+		{"abc\ndef\n", "", updatedocker.Container{}, false},
+		{"abc\n", "", updatedocker.Container{}, false},
 	} {
 		probe := &dockerProbe{runner: dockerOutput{"compose": tt.id, "inspect": tt.state}}
-		if got, _ := probe.Starting(context.Background()); got != tt.want {
-			t.Errorf("container %q, state %q: starting %t, want %t", tt.id, tt.state, got, tt.want)
+		if got, err := probe.Container(context.Background()); got != tt.want || (err == nil) != tt.ok {
+			t.Errorf("container %q, state %q: %+v, %v", tt.id, tt.state, got, err)
 		}
 	}
 }

@@ -539,6 +539,7 @@ export const en = {
     updateFailedOverride: 'Another Compose file, such as docker-compose.override.yml, is in use. Updates from here use only docker-compose.yml.',
     updateFailedChanged: 'docker-compose.yml was changed during the update. Check the file, then try again.',
     updateFailedDatabase: 'The updater could not read the database. Check the postgres service in docker-compose.yml.',
+    updateFailedInterrupted: 'The update was interrupted, for example by a restart of the server. You can start it again.',
     updateWithInstaller: 'To update on the server instead, run this command:',
     recoveryRequired: 'Manual recovery is required',
     recoveryRequiredDescription: 'Do not start another update. Follow the host recovery instructions and verify the database backup first.',

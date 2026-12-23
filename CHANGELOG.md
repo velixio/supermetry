@@ -34,7 +34,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - A change to `docker-compose.yml` during an update stays in the file.
   - When the new version does not start and has not changed the database, the updater starts the previous version again.
   - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
-  - When the server restarts during an update, or the helper stops, the helper goes on afterwards: with the previous version before activation, with the new one after it. Before, Supermetry could stay stopped.
+  - An update that was interrupted before it stopped anything, for example by a restart of the server, ends as failed and changes nothing. Before, it went on by itself when the update helper started again. This also applies to a binary install.
+  - When the server restarts after the update has stopped Supermetry, the helper starts it again: the previous version, or the new one if it was already in place. If another version was installed meanwhile, the helper changes nothing. Before, Supermetry could stay stopped.
   - The update helper gets these changes when you run the installer again.
 
 ### Fixed

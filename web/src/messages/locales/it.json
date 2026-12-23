@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "È in uso un altro file Compose, come docker-compose.override.yml. Gli aggiornamenti da qui usano solo docker-compose.yml.",
   "main.admin.updateFailedChanged": "docker-compose.yml è stato modificato durante l’aggiornamento. Controlla il file, poi riprova.",
   "main.admin.updateFailedDatabase": "Il programma di aggiornamento non è riuscito a leggere il database. Controlla il servizio postgres in docker-compose.yml.",
+  "main.admin.updateFailedInterrupted": "L’aggiornamento è stato interrotto, per esempio da un riavvio del server. Puoi avviarlo di nuovo.",
   "main.admin.updateWithInstaller": "Per aggiornare sul server, esegui questo comando:",
   "main.admin.recoveryRequired": "È necessario un ripristino manuale",
   "main.admin.recoveryRequiredDescription": "Non avviare un altro aggiornamento. Segui le istruzioni di ripristino dell'host e verifica prima il backup del database.",

@@ -401,9 +401,9 @@ and the updater replaces only that `image:` line. It makes a database backup fir
 - **The new version has already changed the database:** the previous version cannot use
   it safely. The updater leaves Supermetry stopped and keeps the backup. See the next
   section.
-- **The server restarts during an update:** the updater goes on by itself afterwards. It
-  starts the previous version if it had not put the new one in place yet, and otherwise
-  the new one.
+- **The server restarts during an update:** if Supermetry was still running, the update
+  ends and nothing is changed; start it again. If Supermetry was already stopped, the
+  updater starts the previous version, or the new one if that was already in place.
 - The updater itself is replaced when you run the installer.
 
 The image has a digest instead of a version, so this shows the running version, from

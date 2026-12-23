@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "File Compose lain, seperti docker-compose.override.yml, sedang dipakai. Pembaruan dari sini hanya memakai docker-compose.yml.",
   "main.admin.updateFailedChanged": "docker-compose.yml berubah selama pembaruan. Periksa file itu, lalu coba lagi.",
   "main.admin.updateFailedDatabase": "Pembaru tidak dapat membaca database. Periksa layanan postgres di docker-compose.yml.",
+  "main.admin.updateFailedInterrupted": "Pembaruan terhenti, misalnya karena server dimulai ulang. Anda dapat memulainya lagi.",
   "main.admin.updateWithInstaller": "Untuk memperbarui di server, jalankan perintah ini:",
   "main.admin.recoveryRequired": "Pemulihan manual diperlukan",
   "main.admin.recoveryRequiredDescription": "Jangan mulai pembaruan lain. Ikuti petunjuk pemulihan host dan verifikasi cadangan database terlebih dahulu.",

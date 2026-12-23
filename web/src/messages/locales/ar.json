@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "يُستخدم ملف Compose آخر، مثل docker-compose.override.yml. التحديثات من هنا تستخدم docker-compose.yml فقط.",
   "main.admin.updateFailedChanged": "تغيّر docker-compose.yml أثناء التحديث. تحقق من الملف ثم أعد المحاولة.",
   "main.admin.updateFailedDatabase": "تعذّر على أداة التحديث قراءة قاعدة البيانات. تحقق من خدمة postgres في docker-compose.yml.",
+  "main.admin.updateFailedInterrupted": "توقّف التحديث قبل أن يكتمل، مثلًا بسبب إعادة تشغيل الخادم. يمكنك بدء التحديث مرة أخرى.",
   "main.admin.updateWithInstaller": "للتحديث على الخادم بدلًا من ذلك، شغّل هذا الأمر:",
   "main.admin.recoveryRequired": "الاسترداد اليدوي مطلوب",
   "main.admin.recoveryRequiredDescription": "لا تبدأ تحديثًا آخر. اتبع تعليمات الاسترداد الخاصة بالمضيف وتحقق من النسخة الاحتياطية لقاعدة البيانات أولًا.",

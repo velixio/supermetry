@@ -492,6 +492,7 @@
   "main.admin.updateFailedOverride": "docker-compose.override.yml-এর মতো অন্য একটি Compose ফাইল ব্যবহার হচ্ছে। এখান থেকে আপডেট শুধু docker-compose.yml ব্যবহার করে।",
   "main.admin.updateFailedChanged": "আপডেটের সময় docker-compose.yml বদলেছে। ফাইলটি দেখে আবার চেষ্টা করুন।",
   "main.admin.updateFailedDatabase": "আপডেটার ডাটাবেস পড়তে পারেনি। docker-compose.yml-এ postgres সার্ভিসটি দেখুন।",
+  "main.admin.updateFailedInterrupted": "আপডেট শেষ হওয়ার আগেই থেমে গেছে, যেমন সার্ভার রিস্টার্ট হওয়ায়। আপনি আবার আপডেট শুরু করতে পারেন।",
   "main.admin.updateWithInstaller": "এর বদলে সার্ভারে আপডেট করতে এই কমান্ড চালান:",
   "main.admin.recoveryRequired": "নিজে পুনরুদ্ধার করা প্রয়োজন",
   "main.admin.recoveryRequiredDescription": "আরেকটি আপডেট শুরু করবেন না। হোস্টের পুনরুদ্ধার নির্দেশ মানুন এবং আগে ডাটাবেস ব্যাকআপ যাচাই করুন।",

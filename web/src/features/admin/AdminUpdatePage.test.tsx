@@ -198,6 +198,8 @@ describe('AdminUpdatePage', () => {
     ['docker', 'compose_override', true, 'Another Compose file', true],
     ['docker', 'compose_changed', true, 'was changed during the update', false],
     ['docker', 'database_unavailable', true, 'could not read the database', false],
+    ['docker', 'interrupted', true, 'You can start it again', false],
+    ['binary', 'interrupted_before_activation', true, 'You can start it again', false],
     ['docker', 'image_not_pinned', false, 'does not name the signed image', false],
     ['binary', 'step_failed', true, 'Previous version still active', false],
   ])('says why a %s update failed with %s (newer version: %s)', (mode, code, newer, reason, command) => {

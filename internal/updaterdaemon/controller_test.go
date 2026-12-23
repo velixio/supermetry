@@ -6,6 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,31 +84,78 @@ func TestControllerEnforcesOneActiveJobAndReturnsStatus(t *testing.T) {
 	controller.Wait()
 }
 
-func TestControllerRecoversPersistedJobAfterRestart(t *testing.T) {
+// Only a person starts an update. One that had not stopped anything ends.
+func TestControllerEndsAnInterruptedJobAfterRestart(t *testing.T) {
+	t.Parallel()
+	for _, state := range []updatehelper.State{updatehelper.StateRequested, updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateBackup} {
+		dir, staging, backups := t.TempDir(), t.TempDir(), t.TempDir()
+		store := updatehelper.NewFileStore(dir)
+		if err := store.Save(updatehelper.Job{ID: "7", TargetVersion: "v2.0.0", State: state}); err != nil {
+			t.Fatal(err)
+		}
+		kept := []string{
+			filepath.Join(dir, "7.receipt.json"), filepath.Join(dir, "70.release-manifest.json"),
+			filepath.Join(backups, "update-7.tar.gz"), filepath.Join(staging, "70", "artifact"),
+		}
+		removed := []string{filepath.Join(dir, "7.release-manifest.json"), filepath.Join(dir, "7.compose.previous.sha256"), filepath.Join(staging, "7", "artifact")}
+		if state == updatehelper.StateBackup {
+			removed = append(removed, filepath.Join(backups, ".supermetry-database-1.dump"), filepath.Join(backups, ".update-7.tar.gz.partial-1"))
+		}
+		for _, path := range append(slices.Clone(kept), removed...) {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		controller := NewController(Config{
+			JobsDir: dir, StagingDir: staging, BackupDir: backups,
+			BackendFactory: func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
+				t.Errorf("%s: a backend was prepared", state)
+				return nil, errors.New("not wanted")
+			},
+		})
+		if err := controller.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		controller.Wait()
+		if got, err := store.Load("7"); err != nil || got.State != updatehelper.StateFailed || got.ErrorCode != "interrupted" {
+			t.Fatalf("%s: job = %+v, %v", state, got, err)
+		}
+		for _, path := range kept {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("%s: %v", state, err)
+			}
+		}
+		for _, path := range removed {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s: %s is left (%v)", state, path, err)
+			}
+		}
+	}
+}
+
+func TestControllerSavesAnEndLater(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	store := updatehelper.NewFileStore(dir)
-	job := updatehelper.Job{ID: "7", TargetVersion: "v2.0.0", State: updatehelper.StateRequested}
-	if err := store.Save(job); err != nil {
+	controller := NewController(Config{JobsDir: dir, BackendFactory: failingFactory("no space left on device"), SaveInterval: time.Millisecond})
+	saves := 0
+	controller.store.InjectFault = func(updatehelper.PersistPoint) error {
+		if saves++; saves < 5 {
+			return errors.New("no space left on device")
+		}
+		return nil
+	}
+	if err := updatehelper.NewFileStore(dir).Save(updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateStopping}); err != nil {
 		t.Fatal(err)
 	}
-	backend := &recordingBackend{}
-	controller := NewController(Config{
-		JobsDir: dir,
-		BackendFactory: func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
-			return backend, nil
-		},
-	})
-	if err := controller.Recover(context.Background()); err != nil {
+	controller.factory = func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
+		return nil, errors.New("not ready")
+	}
+	if err := controller.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	controller.Wait()
-	got, err := store.Load("7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.State != updatehelper.StateComplete {
-		t.Fatalf("state = %q", got.State)
+	if saved, err := updatehelper.NewFileStore(dir).Load("42"); err != nil || saved.State != updatehelper.StateRecoveryRequired || controller.unsaved != nil {
+		t.Fatalf("saved = %+v, %v", saved, err)
 	}
 }
 
@@ -157,7 +207,7 @@ func TestControllerLogsWhyAnUpdateFailed(t *testing.T) {
 		dir := t.TempDir()
 		controller := NewController(Config{JobsDir: dir, BackendFactory: test.factory})
 		if test.recover {
-			job := updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateRequested}
+			job := updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateStopping}
 			if err := updatehelper.NewFileStore(dir).Save(job); err != nil {
 				t.Fatal(err)
 			}
@@ -251,15 +301,19 @@ func TestControllerReportsAnEndItCouldNotSave(t *testing.T) {
 		}
 		return nil
 	}
-	job := updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateRequested}
-	if err := updatehelper.NewFileStore(dir).Save(job); err != nil {
-		t.Fatal(err)
+	full = false
+	controller.factory = func(context.Context, updatehelper.Job) (updatehelper.Backend, error) {
+		full = true
+		return failingBackend{errors.New("no space left on device")}, nil
 	}
-	if err := controller.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	controller.Wait()
+	ctx, stop := context.WithCancel(t.Context())
+	controller.Handle(ctx, startRequest("42", "v1.2.3", 1))
 	status := updatehelper.Request{Version: updatehelper.ProtocolVersion, Operation: updatehelper.OperationStatus, JobID: "42"}
+	for deadline := time.Now().Add(10 * time.Second); controller.Handle(ctx, status).State != updatehelper.StateFailed && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	stop() // ends the attempts to save it
+	controller.Wait()
 	if got := controller.Handle(t.Context(), status); got.State != updatehelper.StateFailed || got.ErrorCode != "step_failed" {
 		t.Fatalf("status = %+v", got)
 	}
@@ -267,6 +321,7 @@ func TestControllerReportsAnEndItCouldNotSave(t *testing.T) {
 		t.Fatalf("start on a full disk = %+v", got)
 	}
 	full = false
+	controller.factory = failingFactory("done")
 	if got := controller.Handle(t.Context(), startRequest("43", "v1.2.4", 2)); got.ErrorCode != "" {
 		t.Fatalf("start with space again = %+v", got)
 	}

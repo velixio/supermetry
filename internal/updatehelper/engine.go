@@ -44,17 +44,19 @@ type Runner interface {
 	Run(ctx context.Context, executable string, args []string, options RunOptions) (RunResult, error)
 }
 
-// Backend implements one fixed deployment mode. Each call must be idempotent
-// for states that RecoveryFor classifies as resumable.
+// Backend implements one fixed deployment mode. Recover must be safe to repeat
+// and must leave alone what someone else installed since the interruption.
 type Backend interface {
 	RunStep(ctx context.Context, step State, job Job) error
 	Recover(ctx context.Context, action RecoveryAction, job Job) error
 }
 
-// ActivationResumer is a backend that can repeat every step from activation on,
-// and decides itself whether the previous deployment may start again.
+// ActivationResumer is a backend that can repeat every step from activation on.
 type ActivationResumer interface {
-	ResumesActivation() bool
+	// CheckResume returns nil if the job may go on, ErrRolledBack if the previous
+	// deployment already runs again, and another error if an operator has to look.
+	// It changes nothing.
+	CheckResume(ctx context.Context, job Job) error
 }
 
 type Engine struct {
@@ -149,39 +151,47 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	action := RecoveryFor(job.State)
-	if resumer, ok := e.Backend.(ActivationResumer); ok && action == RecoveryRequireOperator && resumer.ResumesActivation() {
-		action = RecoveryResume
-	}
-	switch action {
-	case RecoveryResume:
-		if e.Backend == nil {
-			return job, errors.New("update backend is not configured")
+	var cause error
+	switch RecoveryFor(job.State) {
+	case RecoveryEnd:
+		if err := job.Advance(StateFailed); err != nil {
+			return job, err
 		}
-		if job.State == StateRequested {
-			return e.Run(ctx, job)
-		}
-		// A persisted non-terminal state records that its operation was about
-		// to start. Resumable operations are idempotent and must be rerun;
-		// advancing first would silently skip interrupted work.
-		if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
-			return e.failStep(ctx, job, job.State, err)
-		}
-		return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+		job.ErrorCode = "interrupted"
 	case RecoveryFailSafely:
 		if e.Backend == nil {
 			return job, errors.New("update backend is not configured")
 		}
-		if err := e.Backend.Recover(ctx, RecoveryFailSafely, job); err != nil {
+		err := e.Backend.Recover(ctx, RecoveryFailSafely, job)
+		switch {
+		case errors.Is(err, ErrRecoveryRequired):
+			job.State = StateRecoveryRequired
+		case err != nil:
 			return job, fmt.Errorf("recover old deployment: %w", err)
-		}
-		if err := job.Advance(StateFailed); err != nil {
-			return job, err
+		default:
+			if err := job.Advance(StateFailed); err != nil {
+				return job, err
+			}
 		}
 		job.ErrorCode = "interrupted_before_activation"
 	case RecoveryRequireOperator:
-		if err := job.Advance(StateRecoveryRequired); err != nil {
-			return job, err
+		if resumer, ok := e.Backend.(ActivationResumer); ok {
+			err := resumer.CheckResume(ctx, job)
+			if err == nil {
+				// The saved state was about to start or had not finished.
+				if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
+					return e.failStep(ctx, job, job.State, err)
+				}
+				return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+			}
+			if ctx.Err() != nil {
+				return job, err
+			}
+			cause = err
+		}
+		job.State = StateRecoveryRequired
+		if errors.Is(cause, ErrRolledBack) {
+			job.State = StateFailed
 		}
 		job.ErrorCode = "interrupted_during_activation"
 	case RecoveryNone:
@@ -193,7 +203,7 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	if err := e.Store.Save(job); err != nil {
 		return job, err
 	}
-	return job, errors.New(job.ErrorCode)
+	return job, errors.Join(errors.New(job.ErrorCode), cause)
 }
 
 func (e Engine) stamp(job *Job) {
