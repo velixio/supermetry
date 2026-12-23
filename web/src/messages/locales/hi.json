@@ -5218,6 +5218,8 @@
   "uiSettings.exports.status.running": "चल रहा है",
   "uiSettings.exports.status.never": "अभी चला नहीं",
   "uiSettings.exports.status.paused": "रुका हुआ",
+  "uiSettings.exports.status.overdue": "समय बीत गया",
+  "uiSettings.exports.overdueSince": "निर्धारित समय: {when}। अभी पूरा नहीं हुआ।",
   "uiSettings.exports.nextRun": "अगला रन {when}",
   "uiSettings.exports.allSites": "सभी प्रोजेक्ट",
   "uiSettings.exports.runNow": "अभी चलाएँ",

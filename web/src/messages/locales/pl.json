@@ -5218,6 +5218,8 @@
   "uiSettings.exports.status.running": "W toku",
   "uiSettings.exports.status.never": "Jeszcze nie uruchomiono",
   "uiSettings.exports.status.paused": "Wstrzymano",
+  "uiSettings.exports.status.overdue": "Opóźniony",
+  "uiSettings.exports.overdueSince": "Termin: {when}. Jeszcze nie ukończono.",
   "uiSettings.exports.nextRun": "Następne uruchomienie {when}",
   "uiSettings.exports.allSites": "Wszystkie projekty",
   "uiSettings.exports.runNow": "Uruchom teraz",
