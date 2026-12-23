@@ -104,18 +104,30 @@ function releaseEnvelopes(n: number, release: string): string[] {
   ]
 }
 
-test('pages with long release names fit a 320 px window, and the full name can be read', async ({ page, owner }) => {
+/** What lies over something else in the header and the search bar, and a title squeezed to a column. */
+const squeezed = (page: Page) => page.evaluate(() => {
+  const problems: string[] = []
+  const name = (element: Element) => `${element.tagName} ${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30)}`
+  for (const root of document.querySelectorAll('main header, main div:has(> form[role=search])')) {
+    const parts = [...root.querySelectorAll('h1,button,input,select,label > span,a')].filter((element) => element.getClientRects().length > 0 && !element.closest('.sr-only'))
+    parts.forEach((one, index) => parts.slice(index + 1).forEach((other) => {
+      if (one.contains(other) || other.contains(one)) return
+      const [a, b] = [one.getBoundingClientRect(), other.getBoundingClientRect()]
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) problems.push(`${name(one)} over ${name(other)}`)
+    }))
+  }
+  const title = document.querySelector('main h1:not(.sr-only)')
+  if (title) {
+    const { width, height } = title.getBoundingClientRect()
+    if (height > 30 && width < 250) problems.push(`title ${Math.round(width)} px wide and ${Math.round(height)} px high`)
+  }
+  return problems
+})
+
+test('pages with long release names fit narrow and middle widths, and the full name can be read', async ({ page, owner }) => {
   test.setTimeout(120_000)
-  const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'0123456789'.repeat(4)}`.slice(0, 63) + end)
-  // The server may store shorter names than it will later; the pages get the longest one from the test.
-  const longest = names.map((name) => name.slice(0, -1) + 'c0ffee12'.repeat(17) + name.at(-1))
-  let length = 64
-  await page.route('**/api/private/sites/*/app/**', async (route) => {
-    if (length === 64) return route.fallback()
-    const swap = (text: string, from: string[], to: string[]) => from.reduce((result, name, index) => result.replaceAll(name, to[index]!), text)
-    const response = await route.fetch({ url: swap(route.request().url(), longest.map(encodeURIComponent), names.map(encodeURIComponent)) })
-    await route.fulfill({ response, body: swap(await response.text(), names, longest) })
-  })
+  const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'c0ffee12'.repeat(21)}`.slice(0, 199) + end)
+  const short = 'shop@2.14.0'
 
   await owner.login(page, `/app/${owner.orgSlug}/sites`)
   const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Long names', kind: 'app', timezone: 'UTC', retention_days: 365 } })
@@ -123,7 +135,7 @@ test('pages with long release names fit a 320 px window, and the full name can b
   const app = await created.json() as { id: number; slug: string }
   const key = await page.request.post(`/api/private/sites/${app.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })
   const { public_key: publicKey } = await key.json() as { public_key: string }
-  for (const body of names.flatMap((name, index) => releaseEnvelopes(index + 1, name))) {
+  for (const body of [...names, short].flatMap((name, index) => releaseEnvelopes(index + 1, name))) {
     const intake = await page.request.post(`/api/${app.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: body })
     expect(intake.ok(), await intake.text()).toBe(true)
   }
@@ -142,37 +154,67 @@ test('pages with long release names fit a 320 px window, and the full name can b
   const resolved = await page.request.patch(`/api/private/sites/${app.id}/app/issues/${issue.split('/').at(-1)}`, { headers: owner.apiHeaders, data: { status: 'resolved', resolved_in_release: names[1] } })
   expect(resolved.ok(), await resolved.text()).toBe(true)
 
-  for (const shown of [names, longest]) {
-    length = shown[0]!.length
-    const b = encodeURIComponent(shown[1]!)
-    const pages: [string, () => Promise<void>][] = [
-      [base, () => expect(page.getByRole('table', { name: 'Platforms' })).toBeVisible()],
-      [`${base}/releases`, () => expect(page.getByRole('link', { name: shown[1]! })).toBeVisible()],
-      [`${base}/releases/${b}`, () => expect(page.getByRole('heading', { level: 1, name: shown[1]! })).toBeAttached()],
-      [`${base}/releases/compare?a=${encodeURIComponent(names[0]!)}&b=${encodeURIComponent(names[1]!)}`, () => expect(page.getByRole('link', { name: shown[1]! })).toBeVisible()],
-      [`${base}/issues?status=all`, () => expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible()],
-      [`${base}/issues?status=all&release=${b}`, () => expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible()],
-      [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
-      [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toContainText(shown[1]!)],
-      [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
-    ]
-    const problems: Record<string, string[]> = {}
-    for (const [path, ready] of pages) {
-      await page.goto(path)
-      await ready()
-      const found = await tooWide(page)
-      if (found.length) problems[path.replace(base, '')] = found
-    }
-    expect(problems, `${length} characters`).toEqual({})
-
-    // By keyboard, the cut name in the table opens to the full one.
-    const cut = page.getByRole('table', { name: 'Slowest samples' }).getByRole('button', { name: shown[1]! })
-    expect((await cut.boundingBox())!.width).toBeLessThan(200)
-    await cut.press('Enter')
-    const full = page.getByRole('dialog', { name: 'Release' })
-    await expect(full).toHaveText(shown[1]!)
-    expect(await full.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= window.innerWidth)).toBe(true)
-    await page.keyboard.press('Escape')
-    await expect(cut).toBeFocused()
+  const b = encodeURIComponent(names[1]!)
+  const issues = () => expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible()
+  const pages: [string, () => Promise<void>][] = [
+    [base, () => expect(page.getByRole('table', { name: 'Platforms' })).toBeVisible()],
+    [`${base}/releases`, () => expect(page.getByRole('link', { name: names[1]! })).toBeVisible()],
+    [`${base}/releases/${b}`, () => expect(page.getByRole('heading', { level: 1, name: names[1]! })).toBeAttached()],
+    [`${base}/releases/compare?a=${encodeURIComponent(names[0]!)}&b=${b}`, () => expect(page.getByRole('link', { name: names[1]! })).toBeVisible()],
+    [`${base}/issues?status=all`, issues],
+    [`${base}/issues?status=all&release=${b}`, issues],
+    [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
+    [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toBeVisible()],
+    [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
+  ]
+  const problems: Record<string, string[]> = {}
+  const note = (place: string, found: string[]) => { if (found.length) problems[place.replace(base, '')] = found }
+  for (const [path, ready] of pages) {
+    await page.goto(path)
+    await ready()
+    note(path, await tooWide(page))
   }
+
+  // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
+  const table = page.getByRole('table', { name: 'Slowest samples' })
+  const cut = table.getByRole('button', { name: names[1]! })
+  expect((await cut.boundingBox())!.width).toBeLessThan(200)
+  await cut.press('Enter')
+  const full = page.getByRole('dialog', { name: 'Release' })
+  await expect(full).toHaveText(names[1]!)
+  expect(await full.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= window.innerWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(cut).toBeFocused()
+  await expect(table.getByText(short)).toBeVisible()
+  await expect(table.getByRole('button', { name: short })).toHaveCount(0)
+
+  // With a long name selected, the last entry of each list of releases can be reached.
+  for (const [path, list] of [[`${base}/issues?status=all&release=${b}`, 'Release'], [`${base}/performance`, 'Target release']] as const) {
+    await page.goto(path)
+    await page.getByRole('combobox', { name: list, exact: true }).click()
+    const options = page.getByRole('option')
+    await expect.poll(() => options.count()).toBeGreaterThan(2)
+    await page.keyboard.press('End')
+    await expect(options.last()).toBeFocused()
+    await expect.poll(() => options.last().evaluate((element) => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight })).toBe(true)
+    await page.keyboard.press('Escape')
+  }
+
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const path of [`${base}/issues?status=all`, issue, `${base}/releases/${b}`, `${base}/releases/${encodeURIComponent(short)}`]) {
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.goto(path)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.locator('main h1')).toBeAttached()
+      await expect(page.locator('main [data-slot=card], main table').first()).toBeVisible()
+      for (const width of [320, 667, 768, 1024]) {
+        await page.setViewportSize({ width, height: 640 })
+        // The header bar takes the actions over from some width on, one render later.
+        await page.waitForTimeout(100)
+        note(`${path}, ${locale}, ${width} px`, [...await tooWide(page), ...await squeezed(page)])
+      }
+    }
+  }
+  expect(problems).toEqual({})
 })

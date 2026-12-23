@@ -30,13 +30,13 @@ export function RegressionsCard({ org, site, siteId, timezone, search }: { org: 
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Select value={base} onValueChange={(value) => setPicked({ ...picked, base: value })}>
-                <SelectTrigger className="max-w-full sm:max-w-80" aria-label={t.regressions.baseRelease}><SelectValue /></SelectTrigger>
-                <SelectContent className="max-w-[min(32rem,calc(100vw-1rem))]">{names.map((name) => <SelectItem key={name} value={name} className="wrap-anywhere">{name}</SelectItem>)}</SelectContent>
+                <SelectTrigger className="max-w-full sm:max-w-[min(20rem,100%)]" aria-label={t.regressions.baseRelease}><SelectValue /></SelectTrigger>
+                <SelectContent position="popper" collisionPadding={8} className="max-w-[min(32rem,calc(100vw-1rem))]">{names.map((name) => <SelectItem key={name} value={name} className="wrap-anywhere">{name}</SelectItem>)}</SelectContent>
               </Select>
               <span aria-hidden>{t.regressions.to}</span>
               <Select value={target} onValueChange={(value) => setPicked({ ...picked, target: value })}>
-                <SelectTrigger className="max-w-full sm:max-w-80" aria-label={t.regressions.targetRelease}><SelectValue /></SelectTrigger>
-                <SelectContent className="max-w-[min(32rem,calc(100vw-1rem))]">{names.map((name) => <SelectItem key={name} value={name} className="wrap-anywhere">{name}</SelectItem>)}</SelectContent>
+                <SelectTrigger className="max-w-full sm:max-w-[min(20rem,100%)]" aria-label={t.regressions.targetRelease}><SelectValue /></SelectTrigger>
+                <SelectContent position="popper" collisionPadding={8} className="max-w-[min(32rem,calc(100vw-1rem))]">{names.map((name) => <SelectItem key={name} value={name} className="wrap-anywhere">{name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             {regressions.isError ? <p role="alert" className="text-sm text-destructive">{regressions.error.message}</p> : null}

@@ -12,6 +12,7 @@ import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 import { AppFilters } from './AppFilters'
 import { useAppReleases } from './api'
 import { formatDay, formatRate } from './format'
+import { CutName } from './ReleaseName'
 import type { AppSearch } from './search'
 
 export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }: {
@@ -48,7 +49,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
             {releases.data.releases.map((item) => (
               <TableRow key={item.release}>
                 <TableCell><Checkbox aria-label={t.table.compareRelease(item.release)} checked={picked.includes(item.release)} onCheckedChange={(on) => toggle(item.release, on === true)} /></TableCell>
-                <TableCell className="max-w-60 truncate font-medium" title={item.release}><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}>{item.release}</Link></TableCell>
+                <TableCell className="font-medium" title={item.release}><Link aria-label={item.release} dir="ltr" className="inline-flex max-w-60 align-middle underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}><CutName name={item.release} /></Link></TableCell>
                 <TableCell>{formatDay(item.first_seen)}</TableCell>
                 <TableCell>{formatDay(item.last_seen)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.adoption)}</TableCell>
