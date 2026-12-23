@@ -121,7 +121,7 @@ func (h *host) ready() (string, error) {
 		h.probe.schema = 42
 		return "v1.2.0", nil
 	}
-	return "", updatedocker.ErrNoAnswer
+	return "", updatehelper.ErrNoAnswer
 }
 
 func (h *host) update(t *testing.T) error {
@@ -768,7 +768,7 @@ func TestRepairByHandAtAnyMomentAfterARestart(t *testing.T) {
 		state   updatehelper.State
 		running string
 	}{
-		{"another version", updatehelper.StateActivating, install(newerImage, 43), updatehelper.StateRecoveryRequired, newerImage},
+		{"another version", updatehelper.StateActivating, install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
 		{"another version", updatehelper.StateRestarting, install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
 		{"another version", updatehelper.StateHealthCheck, install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
 		// The Compose file already names the new version.
@@ -844,5 +844,59 @@ func TestInterruptedRollbackKeepsThePreviousVersion(t *testing.T) {
 	h.job, _ = h.engine.Recover(context.Background(), "42")
 	if got := h.commands()[calls:]; h.job.State != updatehelper.StateFailed || h.running != oldImage || !slices.Equal(got, []string{"up"}) {
 		t.Errorf("job %s, running %q, commands %v", h.job.State, h.running, got)
+	}
+}
+
+// The new version answers, but not as ready, and Docker does not answer at once
+// when the rollback asks for the container.
+func TestRollbackAsksDockerAgain(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.probe.readyOf = func() (string, error) {
+		if h.running == newImage {
+			return "", errors.New("status 503")
+		}
+		return h.ready()
+	}
+	failures, asked := 3, false
+	h.probe.containerErr = func() error {
+		asked = h.running == newImage && h.now.After(h.started)
+		if asked && failures > 0 {
+			return errors.New("Docker does not answer")
+		}
+		return nil
+	}
+	h.tick = func() {
+		if asked {
+			failures--
+		}
+	}
+	_ = h.update(t)
+	if h.job.State != updatehelper.StateFailed || h.running != oldImage || failures > 0 {
+		t.Errorf("job %s, running %q, %d failures left", h.job.State, h.running, failures)
+	}
+}
+
+// Someone saves the Compose file after the last look and before the updater
+// writes it.
+func TestComposeFileChangedDirectlyBeforeTheRollbackWrites(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.failUp = newImage
+	containerOf, schemaRead, saved, calls := h.probe.containerOf, false, "", 0
+	h.probe.schemaOf = func() (int64, error) {
+		schemaRead = h.container == newImage && h.running == ""
+		return h.probe.schema, nil
+	}
+	h.probe.containerOf = func() updatedocker.Container {
+		if schemaRead && saved == "" {
+			saved, calls = h.compose()+"# mine\n", len(h.commands())
+			h.fs.files[updatedocker.ComposeFilePath] = []byte(saved)
+		}
+		return containerOf()
+	}
+	_ = h.update(t)
+	if h.job.State != updatehelper.StateRecoveryRequired || saved == "" || h.compose() != saved || len(h.commands()) != calls {
+		t.Errorf("job %s, saved %t, kept %t, commands %v", h.job.State, saved != "", h.compose() == saved, h.commands()[calls:])
 	}
 }
