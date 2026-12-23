@@ -52,6 +52,8 @@ func (w *Writer) Run(ctx context.Context) error {
 				continue
 			}
 		case <-ticker.C:
+		case <-w.waiting.due():
+			batch = w.fill(batch) // new events go first
 		case <-ctx.Done():
 			w.in.close()
 			if !stopping { // try at once, there is little time left
@@ -167,8 +169,9 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 
 // maxRefused is how many refused writes one project may cause in a pass while its
 // refused events are searched for. Each costs several round trips, and the events
-// of all projects wait for the search.
-const maxRefused = 64
+// of all projects wait for the search. It is enough to find one bad event among
+// a full batch at once.
+const maxRefused = 16
 
 // refusedPart is a part of one project's events that the database refused.
 type refusedPart struct {
@@ -219,10 +222,9 @@ type pass struct {
 // once. It returns the events to try again; those with an unclear error are put
 // among the waiting ones instead.
 //
-// The search ends for a project after maxRefused refused writes. Parts with a
-// clear data error are then given up as a whole, so good events between more bad
-// ones than that are lost with them. Only a clear data error costs good events;
-// parts with an unclear error wait and are searched further later.
+// The search pauses for a project after maxRefused refused writes. What is not
+// searched yet waits and is searched further in the next passes, between which
+// the new events of all projects are written.
 func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued) ([]Queued, error) {
 	parts := [][]Queued{batch}                                 // to write next, the last one first
 	refused := refusedParts{bySite: map[int32][]refusedPart{}} // to be halved when parts is empty
@@ -243,10 +245,6 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 				next := refused.next()
 				if p.refusals[next.events[0].SiteID] < maxRefused {
 					parts = halves(next.events)
-					continue
-				}
-				if blame(next.err) == faultEvent {
-					p.bad, p.badErr = append(p.bad, next.events...), next.err
 					continue
 				}
 				unsureErr = next.err

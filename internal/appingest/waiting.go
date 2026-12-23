@@ -13,8 +13,13 @@ import (
 // database took other events. Until then the database may be at fault itself.
 const longestWait = 5 * time.Minute
 
+// smallestStep is the least number of waiting events tried at once. Finding the
+// bad ones among them seldom takes more refused writes than maxRefused.
+const smallestStep = 8
+
 // waiting holds the events the database refused with an unclear error, which can
-// be the fault of the event or of the database. They are beside the batch, so new
+// be the fault of the event or of the database, and refused parts that are not
+// searched to the end yet (see maxRefused). They are beside the batch, so new
 // events are always written, and one of those may settle whose fault it is. They
 // keep their places in the queue, so there is a bound: a quarter of the queue for
 // one project and half of it for all.
@@ -23,6 +28,7 @@ type waiting struct {
 	count  int
 	next   time.Time // when they are tried again
 	pause  time.Duration
+	step   int // how many are tried at once
 	logged time.Time
 }
 
@@ -39,10 +45,10 @@ func (w *Writer) wait(unsearched, tried []Queued, err error) {
 	w.waiting.count += len(tried)
 	size := int(w.in.size)
 	over := w.waiting.shorten(size/4, size/2)
-	w.giveUp(over, "app events dropped, too many wait after an unclear database error", err)
+	w.giveUp(over, "app events dropped, too many wait after the database refused them", err)
 	if now := time.Now(); w.waiting.count > 0 && now.Sub(w.waiting.logged) >= retryLogEvery {
 		w.waiting.logged = now
-		slog.Warn("app events refused by the database are kept and tried again, the error does not say whether they are the cause",
+		slog.Warn("app events refused by the database are kept and tried again, it is not known yet which of them are the cause",
 			"events", w.waiting.count, "projects", len(w.waiting.bySite), "error", describe(err))
 	}
 }
@@ -61,11 +67,20 @@ func (w *Writer) retryWaiting(ctx context.Context) {
 	if w.waiting.pause == 0 {
 		w.waiting.pause = firstPause
 	}
-	before := w.waiting.count
-	left, _ := w.store(ctx, w.attemptLimit, w.waiting.take(w.batchSize))
+	// A search that has to stop early begins again with large parts, so only as
+	// many are tried as one pass can search. When none is left of them, more follow.
+	before, step := w.waiting.count, max(w.waiting.step, smallestStep)
+	batch := w.waiting.take(step)
+	left, _ := w.store(ctx, w.attemptLimit, batch)
 	w.waiting.putFront(left)
-	if w.waiting.count < before { // some were stored or given up
-		w.waiting.pause = firstPause
+	if w.waiting.count == before-len(batch) {
+		w.waiting.step = min(step*2, w.batchSize)
+	} else {
+		w.waiting.step = max(step/4, smallestStep)
+	}
+	if w.waiting.count < before { // some were stored or given up: go on after the new events
+		w.waiting.next, w.waiting.pause = time.Now(), firstPause
+		return
 	}
 	w.waiting.next = time.Now().Add(w.waiting.pause)
 	w.waiting.pause = min(w.waiting.pause*2, longestPause)
@@ -90,6 +105,14 @@ func (w *Writer) giveUp(events []Queued, message string, err error) {
 	slog.Error(message, "events", len(events), "projects", len(byProject(events)), "error", describe(err))
 	w.in.lose(events, dropstats.AppInvalid)
 	w.in.settle(len(events))
+}
+
+// due returns a channel that is ready when the waiting events are tried again.
+func (l *waiting) due() <-chan time.Time {
+	if l.count == 0 {
+		return nil
+	}
+	return time.After(time.Until(l.next))
 }
 
 func (l *waiting) putFront(events []Queued) {
