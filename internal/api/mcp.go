@@ -17,6 +17,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/reqlog"
 	"supermetry/internal/session"
@@ -229,7 +230,7 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 	if len(params.Arguments) == 0 {
 		params.Arguments = json.RawMessage(`{}`)
 	}
-	result, err := h.runTool(r.Context(), r, params.Name, params.Arguments)
+	result, err := h.runTool(querylimit.WithCaller(r.Context(), queryCaller(r)), r, params.Name, params.Arguments)
 	if err != nil {
 		var invalid invalidMCPParams
 		if errors.As(err, &invalid) {
@@ -256,6 +257,25 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 		return
 	}
 	writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}})
+}
+
+// queryCaller names the credential of r for the query limit, as the platform
+// routes do.
+func queryCaller(r *http.Request) string {
+	principal, _ := r.Context().Value(principalContextKey{}).(Principal)
+	if principal.UserID != 0 {
+		return "user:" + strconv.FormatInt(principal.UserID, 10)
+	}
+	return principal.CredentialID // "key:" and the key id
+}
+
+// queryLimitError is the tool error for a read that the query limit refused, or
+// nil for any other error.
+func queryLimitError(err error) error {
+	if detail := querylimit.Detail(err); detail != "" {
+		return errors.New(detail)
+	}
+	return nil
 }
 
 // mcpInternal is a tool call that failed inside the server. The client only gets

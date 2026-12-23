@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/api"
 	platformgoals "supermetry/internal/platform/goals"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -480,10 +480,9 @@ func WithStatementTimeout(ctx context.Context, pool *pgxpool.Pool, timeout time.
 	if timeout <= 0 {
 		return errors.New("query timeout must be positive")
 	}
-	timeoutMS := max(timeout.Milliseconds(), 1)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(timeoutMS, 10)+"ms'"); err != nil {
-			return fmt.Errorf("set query statement timeout: %w", err)
+		if err := querylimit.SetTimeout(ctx, tx, timeout); err != nil {
+			return err
 		}
 		return fn(tx)
 	})
@@ -492,7 +491,7 @@ func WithStatementTimeout(ctx context.Context, pool *pgxpool.Pool, timeout time.
 // QueryProblem maps a PostgreSQL or context query timeout to the public 503
 // problem. Other errors are left for the API's general error handling.
 func QueryProblem(err error) *api.Problem {
-	if !isQueryTimeout(err) {
+	if !querylimit.IsTimeout(err) {
 		return nil
 	}
 	detail := "the query exceeded its execution time limit"
@@ -502,14 +501,6 @@ func QueryProblem(err error) *api.Problem {
 		Status: 503,
 		Detail: &detail,
 	}
-}
-
-func isQueryTimeout(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var pgError *pgconn.PgError
-	return errors.As(err, &pgError) && pgError.Code == "57014"
 }
 
 // SQLZone returns the time zone name to hand to PostgreSQL.

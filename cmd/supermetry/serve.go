@@ -87,6 +87,7 @@ import (
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/profiletombstone"
 	"supermetry/internal/query"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/rehydrate"
 	"supermetry/internal/replay"
@@ -283,6 +284,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)
 	engine.SetCache(query.NewCache(0))
+	appReads := querylimit.New(pool.Config().MaxConns, cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
 	engine.SetTrackingMode(cfg.Tracking.Mode)
 	engine.SetPathPolicy(cfg.TrackingPaths)
 	profileErasures := profileerasure.New(pool)
@@ -549,6 +551,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		Overview:           overviewService,
 		Admin:              adminService,
 		Mail:               sender,
+		AppReads:           appReads,
 	})
 	var publicAuthenticator api.Authenticator = apiAuthenticator
 	if compatibility != nil {
@@ -701,7 +704,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	router := api.NewRouter(api.Deps{
 		UI:     web.Handler(),
-		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine), AppIssues: appissues.New(pool, settings.clock.Now), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now}, Dictionary: dictionary,
+		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine).WithLimit(appReads), AppIssues: appissues.New(pool, settings.clock.Now).WithLimit(appReads), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now, Limit: appReads}, Dictionary: dictionary,
 		PublicAuth: publicAuthenticator, PrivateAuth: apiAuthenticator, Platform: platformHandler, Links: linkHandler, Pixels: pixelHandler, GitHubWebhook: &ghstars.Handler{Service: starService},
 		StripeWebhook: &stripe.WebhookHandler{Service: stripeService, Limiter: ingest.NewTokenBuckets(20, 100), TrustedProxies: cfg.TrustedProxies},
 		StripeAttribution: &stripe.AttributionHandler{

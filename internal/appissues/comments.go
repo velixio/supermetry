@@ -77,7 +77,7 @@ func (s *Service) Comment(ctx context.Context, siteID int32, issueID int64, acto
 
 // Comments lists the issue's comments, oldest first, without deleted ones.
 func (s *Service) Comments(ctx context.Context, siteID int32, issueID int64) ([]Comment, error) {
-	if err := s.issueExists(ctx, siteID, issueID); err != nil {
+	if err := issueExists(ctx, s.pool, siteID, issueID); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, commentSelect+` where c.issue_id = $1 and c.site_id = $2 and c.deleted_at is null order by c.created_at, c.id limit 500`, issueID, siteID)

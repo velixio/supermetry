@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
@@ -60,15 +62,15 @@ func (h *handler) parseSearch(w http.ResponseWriter, principal authz.Principal, 
 // memberLookup resolves assigned:<email> to an organisation member with
 // access to the project. Viewers get no lookup: they cannot otherwise see
 // member emails, and a search must not reveal them.
-func (h *handler) memberLookup(r *http.Request, principal authz.Principal, site coresites.Site) func(string) (int64, bool) {
+func (h *handler) memberLookup(principal authz.Principal, site coresites.Site) func(context.Context, querylimit.DB, string) (int64, bool) {
 	switch principal.Role {
 	case authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor:
 	default:
 		return nil
 	}
-	return func(email string) (int64, bool) {
+	return func(ctx context.Context, db querylimit.DB, email string) (int64, bool) {
 		var id int64
-		err := h.deps.Store.Pool.QueryRow(r.Context(), `select u.id from users u join memberships m on m.user_id = u.id
+		err := db.QueryRow(ctx, `select u.id from users u join memberships m on m.user_id = u.id
 where m.org_id = $1 and lower(u.email) = $2 and (m.site_ids is null or $3 = any(m.site_ids))`, site.OrgID, strings.ToLower(email), site.ID).Scan(&id)
 		return id, err == nil
 	}
@@ -92,7 +94,7 @@ func (h *handler) appIssueQuery(w http.ResponseWriter, r *http.Request, principa
 		return in, false
 	}
 	in.Me = principal.UserID
-	in.LookupMember = h.memberLookup(r, principal, site)
+	in.LookupMember = h.memberLookup(principal, site)
 	return in, true
 }
 
@@ -140,7 +142,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if ids, err = h.appQuerier().MatchIssues(r.Context(), appScope(site), iq, maxBulkIssues); err != nil {
-			appQueryError(w, err)
+			appQueryError(w, r, err)
 			return
 		}
 		if len(ids) > maxBulkIssues {
@@ -162,7 +164,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"site_id": site.ID, "updated": len(res.Updated), "skipped": len(res.Skipped), "fields": res.Fields})
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -174,12 +176,12 @@ type appViewBody struct {
 	Shared bool   `json:"shared"`
 }
 
-func viewError(w http.ResponseWriter, err error) {
+func viewError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, appissues.ErrViewExists) {
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 		return
 	}
-	appIssueError(w, err)
+	appIssueError(w, r, err)
 }
 
 func (h *handler) listAppViews(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +191,7 @@ func (h *handler) listAppViews(w http.ResponseWriter, r *http.Request) {
 	}
 	views, err := h.appIssues().Views(r.Context(), site.ID, principal.UserID)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"views": views})
@@ -206,7 +208,7 @@ func (h *handler) createAppView(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.appIssues().CreateView(r.Context(), site.ID, appIssueActor(principal), in.Name, in.Query, in.Shared)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
@@ -228,7 +230,7 @@ func (h *handler) updateAppView(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.appIssues().UpdateView(r.Context(), site.ID, id, appIssueActor(principal), in)
 	if err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -245,7 +247,7 @@ func (h *handler) deleteAppView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.appIssues().DeleteView(r.Context(), site.ID, id, appIssueActor(principal)); err != nil {
-		viewError(w, err)
+		viewError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

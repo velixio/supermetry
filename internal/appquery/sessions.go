@@ -44,7 +44,7 @@ func (q *Querier) sessionStatsBy(ctx context.Context, w window, perRelease bool)
 	if perRelease {
 		rel, relWhere = "release", " and release <> ''"
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select `+rel+`, day, sum(sessions), sum(errored), sum(crashed), sum(abnormal)
 from app_session_daily
 where site_id = $1 and day >= $2 and day <= $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+relWhere+`
@@ -103,7 +103,7 @@ func (q *Querier) fillV1Days(ctx context.Context, w window, perRelease bool, out
 	if perRelease {
 		rel, relWhere = "release", " and release <> ''"
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with ev as (
   select kind, level, occurrences, session_hash, exit_reason, `+rel+` as rel, width_bucket(ts, $7::timestamptz[]) as bucket
   from app_events where `+eventWhere+relWhere+`
@@ -141,7 +141,7 @@ func (q *Querier) sessionUsers(ctx context.Context, w window, perRelease bool, o
 	if perRelease {
 		rel, relWhere = "release", " and release <> ''"
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select `+rel+`, count(distinct install_hash), count(distinct install_hash) filter (where status = 'crashed')
 from app_sessions
 where site_id = $1 and started >= $2 and started < $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+relWhere+`
@@ -170,7 +170,7 @@ func (q *Querier) handledBy(ctx context.Context, w window, perRelease bool) (map
 	if perRelease {
 		rel, relWhere = "release", " and release <> ''"
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select `+rel+`, coalesce(sum(occurrences) filter (where handled), 0), coalesce(sum(occurrences) filter (where not handled), 0)
 from app_events where `+eventWhere+` and kind <> 'session'`+relWhere+` group by 1`, w.evArgs()...)
 	if err != nil {
@@ -204,7 +204,7 @@ func (q *Querier) adoption(ctx context.Context, w window) (map[string]float64, e
 	}
 	counts := map[string]int64{}
 	run := func(query string) error {
-		rows, err := q.pool.Query(ctx, query, w.scope.SiteID, since, now, w.f.Environment, w.f.Platform)
+		rows, err := q.db.Query(ctx, query, w.scope.SiteID, since, now, w.f.Environment, w.f.Platform)
 		if err != nil {
 			return fmt.Errorf("read adoption: %w", err)
 		}

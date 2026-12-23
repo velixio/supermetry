@@ -2136,6 +2136,7 @@
   "dataErrors.common.invalidAccount": "Ответ с данными аккаунта некорректен.",
   "dataErrors.common.authUnavailable": "Настройки аутентификации недоступны",
   "dataErrors.common.secondFactorLocked": "Слишком много неверных кодов. Повторите через {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}}.",
+  "dataErrors.common.queryTimeout": "Загрузка заняла слишком много времени. Выберите более короткий период или добавьте фильтр либо повторите попытку чуть позже.",
   "dataErrors.common.requestFailed": "Запрос не выполнен ({status})",
   "dataErrors.replay.empty": "Ответ с записью сессии был пустым.",
   "dataErrors.replay.invalidEvent": "Некорректное событие записи в строке {line}",

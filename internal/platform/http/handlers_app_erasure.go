@@ -64,7 +64,7 @@ func (h *handler) eraseAppUser(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	status := "/api/private/sites/" + strconv.FormatInt(int64(site.ID), 10) + "/app/users/erasures/" + strconv.FormatInt(request.ID, 10)
@@ -97,7 +97,7 @@ func (h *handler) getAppUserErasure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, newAppErasureResponse(request))

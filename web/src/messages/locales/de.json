@@ -2136,6 +2136,7 @@
   "dataErrors.common.invalidAccount": "Die Kontoantwort war ungültig.",
   "dataErrors.common.authUnavailable": "Die Authentifizierungskonfiguration ist nicht verfügbar",
   "dataErrors.common.secondFactorLocked": "Zu viele falsche Codes. Versuche es in {minutes, plural, one {# Minute} other {# Minuten}} erneut.",
+  "dataErrors.common.queryTimeout": "Das Laden hat zu lange gedauert. Wählen Sie einen kürzeren Zeitraum oder fügen Sie einen Filter hinzu, oder versuchen Sie es gleich noch einmal.",
   "dataErrors.common.requestFailed": "Anfrage fehlgeschlagen ({status})",
   "dataErrors.replay.empty": "Die Wiedergabe-Antwort war leer.",
   "dataErrors.replay.invalidEvent": "Ungültiges Wiedergabe-Ereignis in Zeile {line}",

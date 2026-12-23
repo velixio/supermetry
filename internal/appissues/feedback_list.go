@@ -42,6 +42,11 @@ type FeedbackQuery struct {
 // that is left. The page is cut before anything is joined, so only its own rows
 // look up their issue and event.
 func (s *Service) Feedback(ctx context.Context, siteID int32, q FeedbackQuery) ([]Feedback, error) {
+	db, done, err := s.limit.Begin(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if q.Limit <= 0 {
 		q.Limit = defaultTimelineLimit
 	}
@@ -53,11 +58,11 @@ func (s *Service) Feedback(ctx context.Context, siteID int32, q FeedbackQuery) (
 	}
 	where := "site_id = $1"
 	if q.IssueID != 0 {
-		if err := s.issueExists(ctx, siteID, q.IssueID); err != nil {
+		if err := issueExists(ctx, db, siteID, q.IssueID); err != nil {
 			return nil, err
 		}
 		// The IDs are read first so that the planner knows how few they are.
-		rows, err := s.pool.Query(ctx, `select id from app_issues where site_id = $1 and merged_into = $2`, siteID, q.IssueID)
+		rows, err := db.Query(ctx, `select id from app_issues where site_id = $1 and merged_into = $2`, siteID, q.IssueID)
 		if err != nil {
 			return nil, fmt.Errorf("read merged issues: %w", err)
 		}
@@ -78,7 +83,7 @@ func (s *Service) Feedback(ctx context.Context, siteID int32, q FeedbackQuery) (
 	} else if !q.Before.IsZero() {
 		where += " and at < " + arg(q.Before)
 	}
-	rows, err := s.pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 with page as materialized (
   select id, at, issue_id, event_id, name, email_hash is not null as has_contact, message, url
   from app_feedback where `+where+` order by at desc, id desc limit $2

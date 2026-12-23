@@ -12,10 +12,19 @@ const ALL = '__all__'
 
 /** Period, release, environment and platform filters (and, where `showProcess` is set, the Electron process) shared by every app page; state lives in the URL. */
 export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSearch, hidePlatform = false, showProcess = false }: { siteId: number; timezone: string; search: T; onSearch: (next: T) => void; hidePlatform?: boolean; showProcess?: boolean }) {
-  // Release options come from the unfiltered releases list for the same period.
   const t = appsCore.filters
-  const releases = useAppReleases(siteId, { period: search.period }, timezone)
+  // Release options come from the unfiltered releases list for the same period. It is asked for when somebody goes to the menu,
+  // so that it does not compete with the page's own reports.
+  const [releasesFor, setReleasesFor] = useState<Period>()
+  const releases = useAppReleases(siteId, { period: search.period }, timezone, { enabled: releasesFor === search.period })
+  const wantReleases = () => setReleasesFor(search.period)
   const [environment, setEnvironment] = useState(search.environment ?? '')
+  // The field follows the address, which Back and Forward also change.
+  const [seenEnvironment, setSeenEnvironment] = useState(search.environment)
+  if (seenEnvironment !== search.environment) {
+    setSeenEnvironment(search.environment)
+    setEnvironment(search.environment ?? '')
+  }
   const set = (patch: Partial<AppSearch>) => onSearch({ ...search, ...patch })
   const commitEnvironment = () => { if ((search.environment ?? '') !== environment.trim()) set({ environment: environment.trim() || undefined }) }
   const releaseOptions = releases.data?.releases.map((item) => item.release) ?? []
@@ -26,8 +35,8 @@ export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSe
         <SelectTrigger aria-label={t.period}><SelectValue /></SelectTrigger>
         <SelectContent>{appPeriods().map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
       </Select>
-      <Select value={search.release ?? ALL} onValueChange={(value) => set({ release: value === ALL ? undefined : value })}>
-        <SelectTrigger aria-label={t.release}><SelectValue /></SelectTrigger>
+      <Select value={search.release ?? ALL} onOpenChange={wantReleases} onValueChange={(value) => set({ release: value === ALL ? undefined : value })}>
+        <SelectTrigger aria-label={t.release} onFocus={wantReleases} onPointerEnter={wantReleases}><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value={ALL}>{t.allReleases}</SelectItem>{releaseOptions.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
       </Select>
       {hidePlatform ? null : <Select value={search.platform ?? ALL} onValueChange={(value) => set({ platform: value === ALL ? undefined : value })}>

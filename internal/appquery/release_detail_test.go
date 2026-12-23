@@ -8,6 +8,7 @@ import (
 
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
+	"supermetry/internal/querylimit"
 )
 
 // seedDaily inserts one app_session_daily row (production, linux).
@@ -20,7 +21,7 @@ values($1,$2,$3,'production','linux',$4,$5,$6,$7,$8)`, f.SiteID, day, release, s
 }
 
 func detailQuerier(f *appfixture.Fixture) (*appquery.Querier, appquery.Scope) {
-	return appquery.New(f.Pool, func() time.Time { return f.Now }), appquery.Scope{SiteID: f.SiteID, OrgID: f.OrgID, TZ: f.Loc, RetentionDays: 90}
+	return appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0)), appquery.Scope{SiteID: f.SiteID, OrgID: f.OrgID, TZ: f.Loc, RetentionDays: 90}
 }
 
 // Site sessions per day: day 1 1.0=90 1.1=10; day 2 1.0=40 1.1=60 (3 crashed,

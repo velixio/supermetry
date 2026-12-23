@@ -26,7 +26,7 @@ func (h *handler) getAppRules(w http.ResponseWriter, r *http.Request) {
 	}
 	own, grp, err := h.deps.Store.AppRulesForSite(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, appRulesBody{Ownership: own, Grouping: grp})
@@ -69,7 +69,7 @@ func (h *handler) replaceAppRules(w http.ResponseWriter, r *http.Request) {
 		}
 		members, err := h.deps.Store.OwnersInSite(r.Context(), site.ID, ids)
 		if err != nil {
-			serviceError(w, err)
+			appServiceError(w, r, err)
 			return
 		}
 		for i, rule := range in.Ownership {
@@ -88,7 +88,7 @@ func (h *handler) replaceAppRules(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"ownership": len(in.Ownership), "grouping": len(in.Grouping)})
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if inv, ok := h.deps.Sites.(interface{ Invalidate() error }); ok {

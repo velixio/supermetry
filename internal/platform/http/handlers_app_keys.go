@@ -32,7 +32,7 @@ func (h *handler) rotateAppIngestKey(w http.ResponseWriter, r *http.Request) {
 	}
 	plain, prefix, hash, err := appkeys.New()
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	var createdBy *int64
@@ -49,7 +49,7 @@ func (h *handler) rotateAppIngestKey(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "site.ingest_key_rotated", "site", int64(site.ID), map[string]any{"prefix": prefix})
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if inv, ok := h.deps.Sites.(interface{ Invalidate() error }); ok {
@@ -68,7 +68,7 @@ func (h *handler) listAppIngestKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.deps.Store.ListAppKeys(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	type item struct {
