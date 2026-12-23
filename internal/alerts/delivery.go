@@ -37,6 +37,10 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 			return errors.New("Telegram delivery is unavailable")
 		}
 		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, escapeTemplateValue(channel.Kind, text))
+	case ChannelPagerDuty:
+		return d.DeliverPagerDuty(ctx, channel, PagerDutyMessage{
+			Key: messageKey(kind, subject, text, time.Now()), Summary: subject, Severity: "info", Text: text,
+		})
 	default:
 		return fmt.Errorf("unknown channel kind %q", channel.Kind)
 	}
@@ -112,18 +116,11 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		}
 		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, message.Body)
 	case ChannelPagerDuty:
-		if d.webhooks == nil {
-			return errors.New("PagerDuty delivery is unavailable")
-		}
 		body, err := BuildPagerDutyEvent(channel.RoutingKey, notification, message.Body, d.baseURL)
 		if err != nil {
 			return errors.New("encode PagerDuty event")
 		}
-		endpoint := d.pagerDutyURL
-		if endpoint == "" {
-			endpoint = PagerDutyEnqueueURL
-		}
-		return d.webhooks.SendPagerDuty(ctx, endpoint, body)
+		return d.sendPagerDuty(ctx, body)
 	default:
 		return fmt.Errorf("unknown channel kind %q", channel.Kind)
 	}
