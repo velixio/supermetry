@@ -24,7 +24,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Leaving an App Monitoring page or changing its filters stops the queries that are still running.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
-- ZIP exports of a project have their own limit: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes.
+- ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
+- A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded.
 
 ### Fixed
 
@@ -73,6 +74,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
+- A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
 
