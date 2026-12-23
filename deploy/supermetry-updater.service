@@ -1,7 +1,7 @@
 [Unit]
 Description=Supermetry privileged update helper
 Requires=supermetry-updater.socket
-After=network-online.target docker.service postgresql.service
+After=network-online.target docker.service postgresql.service supermetry.service
 StartLimitIntervalSec=10min
 StartLimitBurst=5
 
