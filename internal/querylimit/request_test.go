@@ -117,6 +117,25 @@ func TestReadsEndInTimeForTheAnswer(t *testing.T) {
 	})
 }
 
+// A later statement gets only what is left of the request.
+func TestLaterStatementEndsWithTheRequest(t *testing.T) {
+	pool := smallPool(t, 2)
+	web := NewPlaces(2).Website(0)
+	inRequest(4*time.Second, func(ctx context.Context) { // the answer must be ready after 2 seconds
+		start := time.Now()
+		err := web.Run(ctx, pool, 1900*time.Millisecond, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "select pg_sleep(1.5)"); err != nil {
+				t.Errorf("first statement: %v", err)
+			}
+			_, err := tx.Exec(ctx, "select pg_sleep(30)")
+			return err
+		})
+		if !IsTimeout(err) || time.Since(start) > 2900*time.Millisecond {
+			t.Errorf("%v after %v, want a timeout after 2 seconds", err, time.Since(start))
+		}
+	})
+}
+
 type result struct {
 	value any
 	err   error
@@ -211,10 +230,19 @@ func TestClientsOfSharedWorkKeepTheirOwnWait(t *testing.T) {
 	person := ask(context.Background(), &flights, web, fn)
 	eventually(t, "the person waits", func() bool { return flights.clients() == 1 })
 	export := ask(Patient(context.Background()), &flights, web, fn)
+	later := ask(context.Background(), &flights, web, fn) // joins while the work waits already
 	alert := ask(Background(context.Background()), &flights, web, fn)
 	eventually(t, "the alert has its own place in the queue", func() bool { _, n := places.state(); return n == 2 })
 	if got := <-person; !IsBusy(got.err) {
 		t.Fatalf("person: %v, want busy", got.err)
+	}
+	select {
+	case got := <-later:
+		if !IsBusy(got.err) {
+			t.Fatalf("second person: %v, want busy", got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second person waits without a limit")
 	}
 	time.Sleep(200 * time.Millisecond)
 	done()
