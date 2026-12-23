@@ -107,6 +107,7 @@ func (e *RuleEvaluator) Run(ctx context.Context) error {
 		return fmt.Errorf("load enabled rules: %w", err)
 	}
 	now := e.now()
+	e.base.startRun()
 	e.runSilences = map[int32][]Silence{}
 	defer func() { e.runSilences = nil }()
 	var runErr error
@@ -114,10 +115,7 @@ func (e *RuleEvaluator) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(runErr, ctx.Err())
 		}
-		ruleCtx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
-		err := e.evaluate(ruleCtx, alert, now)
-		cancel()
-		if err != nil {
+		if err := e.evaluate(ctx, alert, now); err != nil && !errors.Is(err, errPostponed) {
 			runErr = errors.Join(runErr, fmt.Errorf("evaluate rule %d: %w", alert.ID, err))
 		}
 	}
@@ -141,24 +139,29 @@ func (e *RuleEvaluator) evaluate(ctx context.Context, alert Alert, now time.Time
 	if e.app == nil || e.dedup == nil {
 		return errors.New("rule source is unavailable")
 	}
-	var candidates []Candidate
-	var err error
-	switch alert.Rule.Trigger.Type {
-	case TriggerIssue:
-		candidates, err = e.evalIssue(ctx, alert, site, now)
-	case TriggerEvent:
-		candidates, err = e.evalEvent(ctx, alert, site, now)
-	case TriggerMetric:
-		candidates, err = e.evalMetric(ctx, alert, site, now)
-	case TriggerMonitor:
-		candidates, err = e.evalMonitor(ctx, alert, site, now)
-	default:
-		return fmt.Errorf("unknown trigger type %q", alert.Rule.Trigger.Type)
-	}
+	candidates, err := e.candidates(ctx, alert, site, now)
 	if err != nil {
 		return err
 	}
 	return e.fireKeyed(ctx, alert, candidates, now)
+}
+
+// candidates evaluates the trigger. Its limit does not include the delivery.
+func (e *RuleEvaluator) candidates(ctx context.Context, alert Alert, site sites.Site, now time.Time) ([]Candidate, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
+	defer cancel()
+	switch alert.Rule.Trigger.Type {
+	case TriggerIssue:
+		return e.evalIssue(ctx, alert, site, now)
+	case TriggerEvent:
+		return e.evalEvent(ctx, alert, site, now)
+	case TriggerMetric:
+		return e.evalMetric(ctx, alert, site, now)
+	case TriggerMonitor:
+		return e.evalMonitor(ctx, alert, site, now)
+	default:
+		return nil, fmt.Errorf("unknown trigger type %q", alert.Rule.Trigger.Type)
+	}
 }
 
 // The remaining trigger evaluators land with their tasks; until then a rule of
@@ -180,36 +183,44 @@ func (e *RuleEvaluator) fireKeyed(ctx context.Context, alert Alert, candidates [
 	for i, c := range candidates {
 		keys[i] = c.Key
 	}
-	seen, err := e.dedup.AppFired(ctx, alert.ID, keys)
+	loadCtx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
+	defer cancel()
+	seen, err := e.dedup.AppFired(loadCtx, alert.ID, keys)
 	if err != nil {
 		return err
 	}
-	silences, err := e.silencesFor(ctx, alert.SiteID, now)
+	silences, err := e.silencesFor(loadCtx, alert.SiteID, now)
 	if err != nil {
 		return err
+	}
+	done := func(c Candidate) error {
+		if c.Done == nil {
+			return nil
+		}
+		return e.base.save(ctx, c.Done)
 	}
 	sent, muted := 0, 0
 	for _, c := range candidates {
 		if sent >= appMaxPerRun {
 			break
 		}
-		if _, done := seen[c.Key]; done {
-			if c.Done != nil {
-				if err := c.Done(ctx); err != nil {
-					return err
-				}
+		if _, fired := seen[c.Key]; fired {
+			if err := done(c); err != nil {
+				return err
 			}
 			continue
 		}
 		seen[c.Key] = now
-		e.runAssignActions(ctx, alert, &c)
+		assignCtx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
+		e.runAssignActions(assignCtx, alert, &c)
+		cancel()
 		n := c.Notification
 		n.AlertID, n.SiteID, n.Kind, n.FiredAt = alert.ID, alert.SiteID, AlertRule, now
 		if n.Rule == nil {
 			n.Rule = &RuleNotification{ID: alert.ID, Name: alert.Name, TriggerType: alert.Rule.Trigger.Type, Status: ruleStatusFiring}
 		}
 		if silence, ok := Silenced(silences, alert.ID, now); ok {
-			if err := e.suppress(ctx, alert, c, n, silence, muted, now); err != nil {
+			if err := e.base.save(ctx, func(ctx context.Context) error { return e.suppress(ctx, alert, c, n, silence, muted, now) }); err != nil {
 				return err
 			}
 			muted++
@@ -221,10 +232,8 @@ func (e *RuleEvaluator) fireKeyed(ctx context.Context, alert Alert, candidates [
 			return err
 		}
 		e.runOwnerActions(ctx, alert, c)
-		if c.Done != nil {
-			if err := c.Done(ctx); err != nil {
-				return err
-			}
+		if err := done(c); err != nil {
+			return err
 		}
 		sent++
 	}

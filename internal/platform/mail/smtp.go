@@ -189,6 +189,17 @@ func ErrorDetail(err error) string {
 	return text
 }
 
+// TimedOut reports whether err is an email that failed because the mail server did
+// not answer in time. The next email would wait for the same.
+func TimedOut(err error) bool {
+	var failed *SendError
+	if !errors.As(err, &failed) {
+		return false
+	}
+	var network net.Error
+	return errors.Is(failed.cause, context.DeadlineExceeded) || errors.As(failed.cause, &network) && network.Timeout()
+}
+
 // ErrorStep returns the step an SMTP send error names ("connect SMTP",
 // "authenticate SMTP", ...) without the detail after it, or "unknown step".
 // Server replies can echo a recipient address, so callers that keep personal
