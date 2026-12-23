@@ -42,3 +42,17 @@ it('drops the error after a change to a recovery code', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })
+
+it.each([
+  ['Cancel', { sent: true }, 'Send password reset'],
+  ['Confirm', { sent: true }, 'Send password reset'],
+  ['Confirm', { sent: false, reset_url: 'https://supermetry.example/reset/abc' }, 'Copy'],
+])('gives the focus a place after the password reset closes with %s and %o', async (button, answer, focused) => {
+  privateRequest.mockReset().mockResolvedValue(answer)
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Send password reset' }))
+  fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'pw' } })
+  fireEvent.click(screen.getByRole('button', { name: button }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(screen.getByRole('button', { name: focused })).toHaveFocus())
+})
