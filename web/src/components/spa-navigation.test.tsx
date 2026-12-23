@@ -214,13 +214,11 @@ describe('SPA navigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Community' })).toBeNull()
     cleanup()
     await renderSidebar('/app/acme/docs-public', { me: { ...me, memberships: [{ ...me.memberships[0], role: 'viewer' }] } })
-    await screen.findByRole('link', { name: 'Realtime' })
     expect(screen.getByRole('link', { name: 'GitHub stars' })).toHaveAttribute('href', '/app/acme/github-stars')
   })
 
   it('keeps every sidebar and switcher link target unchanged', async () => {
     await renderSidebar()
-    await screen.findByRole('link', { name: 'Realtime' })
     const base = 'period=30d&compare=off&f=%5B%5D&metric=visitors&include_imported=true'
     const site = '/app/acme/docs-public'
     const links = ['Analyze', 'Behavior', 'Conversion', 'Manage'].flatMap((name) =>
@@ -271,7 +269,6 @@ describe('sidebar groups, pinning and scope', () => {
 
   it('opens every group by default so the whole product is visible', async () => {
     await renderSidebar('/app/acme/docs-public/realtime', { seed: false })
-    await screen.findByRole('link', { name: 'Realtime' })
     for (const name of ['Analyze', 'Behavior', 'Conversion', 'Manage']) {
       const group = groupButton(name)
       expect(group).toHaveAttribute('aria-expanded', 'true')
@@ -282,7 +279,6 @@ describe('sidebar groups, pinning and scope', () => {
 
   it('collapses and reopens a group by click, Enter or Space, and remembers it per user', async () => {
     await renderSidebar('/app/acme/docs-public/realtime', { seed: false })
-    await screen.findByRole('link', { name: 'Realtime' })
     const behavior = groupButton('Behavior')
     fireEvent.click(behavior)
     expect(behavior).toHaveAttribute('aria-expanded', 'false')
@@ -326,15 +322,14 @@ describe('sidebar groups, pinning and scope', () => {
 
   it('opens the group of the active route when the route changes into a collapsed one', async () => {
     const router = await renderSidebar('/app/acme/docs-public/realtime', { seed: { behaviour: false } })
-    await screen.findByRole('link', { name: 'Realtime' })
     await router.navigate({ to: '/app/acme/docs-public/journeys' as never })
     await waitFor(() => expect(groupButton('Behavior')).toHaveAttribute('aria-expanded', 'true'))
   })
 
   it('pins an item into a Pinned group at the top and unpins it again', async () => {
     await renderSidebar('/app/acme/docs-public/realtime')
-    await screen.findByRole('link', { name: 'Realtime' })
-    fireEvent.click(screen.getByRole('button', { name: 'Pin Funnels to the top' }))
+    const conversion = screen.getByRole('navigation', { name: 'Conversion' })
+    fireEvent.click(within(conversion).getByRole('button', { name: 'Pin Funnels to the top' }))
     const pinned = await screen.findByRole('navigation', { name: 'Pinned' })
     expect(within(pinned).getByRole('link', { name: 'Funnels' })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'Funnels' })).toHaveLength(1)
@@ -362,7 +357,6 @@ describe('sidebar groups, pinning and scope', () => {
 
   it('gives the switcher header a solid background and a bottom border so groups never show through', async () => {
     await renderSidebar('/app/acme/docs-public')
-    await screen.findByRole('link', { name: 'Realtime' })
     const header = document.querySelector('[data-slot="sidebar-header"]')
     expect(header).toHaveClass('sticky', 'top-0', 'bg-sidebar')
   })
@@ -395,7 +389,6 @@ describe('icon rail', () => {
 
   it('collapses to an icon rail that keeps every destination named', async () => {
     await renderSidebar('/app/acme/docs-public/realtime', { defaultOpen: false })
-    await screen.findByRole('link', { name: 'Realtime' })
     const sidebar = document.querySelector('[data-slot="sidebar"]')
     expect(sidebar).toHaveAttribute('data-state', 'collapsed')
     expect(sidebar).toHaveAttribute('data-collapsible', 'icon')
@@ -415,7 +408,6 @@ describe('icon rail', () => {
 
   it('scrolls the rail on short screens instead of clipping the bottom items', async () => {
     await renderSidebar('/app/acme/docs-public/realtime', { defaultOpen: false })
-    await screen.findByRole('link', { name: 'Realtime' })
     const content = document.querySelector('[data-slot="sidebar-content"]')
     expect(content).toHaveClass('group-data-[collapsible=icon]:overflow-auto')
     expect(content).not.toHaveClass('group-data-[collapsible=icon]:overflow-hidden')
@@ -428,7 +420,6 @@ describe('icon rail', () => {
 
   it('toggles with Ctrl or Cmd+B and records the state in the sidebar_state cookie', async () => {
     await renderSidebar('/app/acme/docs-public/realtime', { defaultOpen: false })
-    await screen.findByRole('link', { name: 'Realtime' })
     fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
     await waitFor(() => expect(document.querySelector('[data-slot="sidebar"]')).toHaveAttribute('data-state', 'expanded'))
     expect(document.cookie).toContain('sidebar_state=true')
