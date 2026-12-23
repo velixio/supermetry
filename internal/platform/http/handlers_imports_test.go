@@ -98,6 +98,10 @@ func (q *importTestQueue) Queue(job imports.Job) error {
 
 type importTestExporter struct{}
 
+func (importTestExporter) Begin(context.Context, time.Duration) (func(), error) {
+	return func() {}, nil
+}
+
 func (importTestExporter) Write(_ context.Context, output io.Writer, _ int32, _, _ time.Time) error {
 	_, err := output.Write([]byte("PK\x03\x04"))
 	return err

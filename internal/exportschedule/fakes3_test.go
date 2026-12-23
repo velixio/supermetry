@@ -28,6 +28,7 @@ type fakeS3 struct {
 	Parts     int
 	Aborted   int
 	FailPut   bool
+	Hang      bool // take no data until the client leaves
 	Server    *httptest.Server
 }
 
@@ -101,8 +102,13 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.mu.Lock()
-	fail := f.FailPut
+	fail, hang := f.FailPut, f.Hang
 	f.mu.Unlock()
+	if hang {
+		_, _ = io.Copy(io.Discard, r.Body) // the server notices a client that leaves only after the body
+		<-r.Context().Done()
+		return
+	}
 	if fail && r.Method != http.MethodDelete {
 		io.Copy(io.Discard, r.Body)
 		http.Error(w, `<Error><Code>AccessDenied</Code><Message>denied</Message></Error>`, http.StatusForbidden)

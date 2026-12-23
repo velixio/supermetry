@@ -79,6 +79,9 @@ export default defineConfig({
           : {}),
       },
     },
+    // Only the copy helper depends on the browser engine enough to run in all of them.
+    { name: "firefox", testMatch: "clipboard.spec.ts", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", testMatch: "clipboard.spec.ts", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
     command: serverCommand,

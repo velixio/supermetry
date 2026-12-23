@@ -3131,7 +3131,7 @@
   "pagesSettings.keys.curlCommand": "أمر curl",
   "pagesSettings.keys.clientConfiguration": "إعدادات {client}",
   "pagesSettings.totp.qrLabel": "رمز QR لإعداد تطبيق المصادقة",
-  "pagesSettings.totp.urlTooLong": "رابط تطبيق المصادقة أطول من أن يُرمَّز",
+  "pagesSettings.totp.urlTooLong": "العنوان أطول من أن يتسع له رمز QR. أدخل مفتاح الإعداد أدناه في تطبيق المصادقة بدلًا من ذلك.",
   "pagesSettingsApp.settings.tagAllowlist": "قائمة الوسوم المسموح بها",
   "pagesSettingsApp.settings.tagAllowlistHelp": "مفصولة بفواصل أو أسطر. لا يجوز أن تحمل التقارير إلا هذه الوسوم.",
   "pagesSettingsApp.settings.maxReportAge": "أقصى عمر للتقرير (بالأيام)",

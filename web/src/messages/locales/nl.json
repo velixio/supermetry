@@ -3131,7 +3131,7 @@
   "pagesSettings.keys.curlCommand": "curl-opdracht",
   "pagesSettings.keys.clientConfiguration": "Configuratie van {client}",
   "pagesSettings.totp.qrLabel": "QR-code voor authenticator-installatie",
-  "pagesSettings.totp.urlTooLong": "De authenticator-URL is te lang om te coderen",
+  "pagesSettings.totp.urlTooLong": "Het adres is te lang voor een QR-code. Voer in plaats daarvan de installatiesleutel hieronder in je authenticator-app in.",
   "pagesSettingsApp.settings.tagAllowlist": "Toegestane tags",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Gescheiden door komma’s of regeleinden. Rapporten mogen alleen deze tags bevatten.",
   "pagesSettingsApp.settings.maxReportAge": "Maximale leeftijd van rapporten (dagen)",

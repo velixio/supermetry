@@ -34,6 +34,10 @@ type recordingExporter struct {
 	err   error
 }
 
+func (*recordingExporter) Begin(context.Context, time.Duration) (func(), error) {
+	return func() {}, nil
+}
+
 func (e *recordingExporter) Write(_ context.Context, w io.Writer, siteID int32, from, to time.Time) error {
 	e.mu.Lock()
 	e.calls = append(e.calls, call{siteID, from.Format(time.DateOnly), to.Format(time.DateOnly)})
@@ -314,4 +318,59 @@ func TestUploadsRealExportWithManifest(t *testing.T) {
 	if last := zr.File[len(zr.File)-1].Name; last != "manifest.json" {
 		t.Fatalf("last entry %s", last)
 	}
+}
+
+func newExporterRig(t *testing.T) (*rig, *siteexport.Exporter) {
+	var e *siteexport.Exporter
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter {
+		e = siteexport.New(pool)
+		e.SetTrackingMode(privacy.Identified)
+		return e
+	})
+	return r, e
+}
+
+// Downloads and scheduled exports share the places of the exporter.
+func TestScheduledExportWaitsForAPlace(t *testing.T) {
+	r, e := newExporterRig(t)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	release, err := e.Begin(r.ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.svc.RunDue(r.ctx) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the scheduled export did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	if err := <-done; err != nil || len(r.s3.keysStored()) != 1 {
+		t.Fatalf("error %v, objects %v", err, r.s3.keysStored())
+	}
+	if release, err = e.Begin(r.ctx, 10*time.Second); err != nil {
+		t.Fatalf("the scheduled export kept its place: %v", err)
+	}
+	release()
+}
+
+func TestStalledUploadGivesThePlaceBack(t *testing.T) {
+	r, e := newExporterRig(t)
+	r.svc.uploadStall = 200 * time.Millisecond
+	r.s3.Hang = true
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	r.runNow(t, s.ID)
+	runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error != errUploadStalled.Error() {
+		t.Fatalf("runs %+v, error %v", runs, err)
+	}
+	release, err := e.Begin(r.ctx, 10*time.Second)
+	if err != nil {
+		t.Fatalf("the stalled upload kept its place: %v", err)
+	}
+	release()
 }

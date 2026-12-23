@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -25,6 +25,9 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
   const [result, setResult] = useState<AdminPasswordReset | null>(null)
   const [notice, setNotice] = useState('')
   const { copied, copy } = useCopyStatus()
+  // The dialog has no trigger of its own to return the focus to. A new link comes first: it is shown only once.
+  const resetOpener = useRef<HTMLButtonElement>(null)
+  const copyLink = useRef<HTMLButtonElement>(null)
   const u = user.data
   const busy = revoke.isPending || reset.isPending
   const run = () => {
@@ -63,7 +66,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
           </section>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>{pagesAdmin.userDetail.revokeSessions}</Button>
-            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
+            <Button ref={resetOpener} type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
@@ -71,7 +74,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
               <p className="text-sm text-muted-foreground">{uiFlows.admin.linkHint}</p>
               <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{result.reset_url}</code>
               <div className="flex items-center gap-3">
-                <Button type="button" variant="outline" onClick={() => void copy(result.reset_url ?? '')}>{uiFlows.common.copy}</Button>
+                <Button ref={copyLink} type="button" variant="outline" onClick={() => void copy(result.reset_url ?? '')}>{uiFlows.common.copy}</Button>
                 {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
               </div>
             </div>
@@ -92,7 +95,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
         </AlertDialogContent>
       </AlertDialog>
       <Dialog open={confirm === 'reset'} onOpenChange={(open) => { if (!open) closeReset() }}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); (copyLink.current ?? resetOpener.current)?.focus() }}>
           <DialogHeader>
             <DialogTitle>{pagesAdmin.userDetail.resetTitle}</DialogTitle>
             <DialogDescription>{pagesAdmin.userDetail.resetBody}</DialogDescription>
