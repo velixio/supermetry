@@ -323,7 +323,10 @@ func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ 
 	return updatehelper.RunResult{}, r.err
 }
 
-type fakeFS struct{ files map[string][]byte }
+type fakeFS struct {
+	files   map[string][]byte
+	onWrite func(path string, data []byte) error
+}
 
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	data, ok := f.files[path]
@@ -333,6 +336,11 @@ func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	return append([]byte(nil), data...), nil
 }
 func (f *fakeFS) AtomicWrite(path string, data []byte, _ uint32) error {
+	if f.onWrite != nil {
+		if err := f.onWrite(path, data); err != nil {
+			return err
+		}
+	}
 	f.files[path] = append([]byte(nil), data...)
 	return nil
 }

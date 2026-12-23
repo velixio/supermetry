@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -46,6 +47,10 @@ var otherComposeFiles = []string{
 	"compose.yaml", "compose.yml", "docker-compose.yaml",
 	"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml",
 }
+
+// composeFileSet finds COMPOSE_FILE with a value in a .env file, which makes
+// Docker Compose read other files.
+var composeFileSet = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?COMPOSE_FILE[ \t]*[=:][ \t]*[^\s#]`)
 
 type FileSystem interface {
 	ReadFile(path string) ([]byte, error)
@@ -247,6 +252,13 @@ func (b *Backend) preflight(ctx context.Context, jobID string) error {
 			return updatehelper.WithCode("compose_override", fmt.Errorf("%s exists in %s, but updates use only %s", name, ComposeDir, filepath.Base(ComposeFilePath)))
 		}
 	}
+	env, err := b.files.ReadFile(filepath.Join(ComposeDir, ".env"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read the Compose environment: %w", err)
+	}
+	if composeFileSet.Match(env) {
+		return updatehelper.WithCode("compose_override", fmt.Errorf("COMPOSE_FILE is set in %s/.env, but updates use only %s", ComposeDir, filepath.Base(ComposeFilePath)))
+	}
 	if err := b.preserveCompose(jobID); err != nil {
 		return err
 	}
@@ -322,13 +334,7 @@ func (b *Backend) createBackup(ctx context.Context, jobID string) error {
 func (b *Backend) activate(ctx context.Context, jobID string) error {
 	compose, err := b.unchangedCompose(jobID)
 	if errors.Is(err, errComposeChanged) {
-		if resumeErr := b.resume(ctx, jobID); resumeErr != nil {
-			return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous container: %w", resumeErr), err)
-		}
-		if healthErr := b.waitForVersion(ctx, b.currentVersion, nil); healthErr != nil {
-			return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("previous version verification failed: %w", healthErr), err)
-		}
-		return errors.Join(updatehelper.ErrRolledBack, err)
+		return b.keepPrevious(ctx, jobID, err)
 	}
 	if err != nil {
 		return err
@@ -338,9 +344,22 @@ func (b *Backend) activate(ctx context.Context, jobID string) error {
 		return err
 	}
 	if err := b.files.AtomicWrite(ComposeFilePath, updated, 0o600); err != nil {
-		return fmt.Errorf("activate signed Compose image: %w", err)
+		// The new file may be in place although the write reports an error.
+		_ = b.restoreCompose(jobID)
+		return b.keepPrevious(ctx, jobID, fmt.Errorf("activate signed Compose image: %w", err))
 	}
 	return nil
+}
+
+// keepPrevious starts the old version again when activation failed with cause.
+func (b *Backend) keepPrevious(ctx context.Context, jobID string, cause error) error {
+	if err := b.resume(ctx, jobID); err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous container: %w", err), cause)
+	}
+	if err := b.waitForVersion(ctx, b.currentVersion, nil); err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("previous version verification failed: %w", err), cause)
+	}
+	return errors.Join(updatehelper.ErrRolledBack, cause)
 }
 
 func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {

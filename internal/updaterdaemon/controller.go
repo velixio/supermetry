@@ -38,7 +38,9 @@ type Controller struct {
 
 	mu     sync.Mutex
 	active string
-	wg     sync.WaitGroup
+	// unsaved is a finished job whose end could not be saved, as on a full disk.
+	unsaved *updatehelper.Job
+	wg      sync.WaitGroup
 }
 
 type receipt struct {
@@ -68,6 +70,12 @@ func (c *Controller) Handle(ctx context.Context, request updatehelper.Request) u
 	}
 	switch request.Operation {
 	case updatehelper.OperationStatus:
+		c.mu.Lock()
+		unsaved := c.unsaved
+		c.mu.Unlock()
+		if unsaved != nil && unsaved.ID == request.JobID {
+			return response(unsaved.ID, unsaved.State, unsaved.ErrorCode)
+		}
 		job, err := c.store.Load(request.JobID)
 		if err != nil {
 			return response(request.JobID, updatehelper.StateFailed, "job_not_found")
@@ -84,6 +92,12 @@ func (c *Controller) start(ctx context.Context, request updatehelper.Request) up
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.unsaved != nil {
+		if err := c.store.Save(*c.unsaved); err != nil {
+			return response(request.JobID, updatehelper.StateFailed, "state_unavailable")
+		}
+		c.unsaved = nil
+	}
 	receipts, err := c.loadReceipts()
 	if err != nil {
 		return response(request.JobID, updatehelper.StateFailed, "state_unavailable")
@@ -179,10 +193,11 @@ func (c *Controller) launch(ctx context.Context, job updatehelper.Job, recover b
 		engine := updatehelper.Engine{Store: c.store, Backend: backend, Now: c.now}
 		// The job itself keeps only a short error code.
 		if recover {
-			_, err = engine.Recover(ctx, job.ID)
+			job, err = engine.Recover(ctx, job.ID)
 		} else {
-			_, err = engine.Run(ctx, job)
+			job, err = engine.Run(ctx, job)
 		}
+		c.keepUnsaved(job)
 		if err != nil {
 			slog.Error("the update did not finish", "job", job.ID, "version", job.TargetVersion, "error", err)
 		}
@@ -203,6 +218,16 @@ func (c *Controller) failInitialization(job updatehelper.Job) {
 	}
 	job.UpdatedAt = c.now().UTC()
 	_ = c.store.Save(job)
+	c.keepUnsaved(job)
+}
+
+func (c *Controller) keepUnsaved(job updatehelper.Job) {
+	if saved, err := c.store.Load(job.ID); !job.State.Terminal() || err == nil && saved.State == job.State {
+		return
+	}
+	c.mu.Lock()
+	c.unsaved = &job
+	c.mu.Unlock()
 }
 
 func (c *Controller) Wait() { c.wg.Wait() }

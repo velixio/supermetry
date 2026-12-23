@@ -25,6 +25,7 @@ type host struct {
 	crashes   bool
 	noAnswer  bool
 	started   time.Time
+	saveErr   error
 	job       updatehelper.Job
 }
 
@@ -103,7 +104,9 @@ func (h *host) update(t *testing.T) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := updatehelper.Engine{Store: updatehelper.NewFileStore(t.TempDir()), Backend: backend}
+	store := updatehelper.NewFileStore(t.TempDir())
+	store.InjectFault = func(updatehelper.PersistPoint) error { return h.saveErr }
+	engine := updatehelper.Engine{Store: store, Backend: backend}
 	h.job, err = engine.Run(context.Background(), updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
 	return err
 }
@@ -237,6 +240,9 @@ func TestPreflightRefusesBeforeAnyChange(t *testing.T) {
 			h.fs.files[updatedocker.ComposeDir+"/docker-compose.override.yml"] = []byte("services: {}\n")
 		}},
 		{"other main file", "compose_override", func(h *host) { h.fs.files[updatedocker.ComposeDir+"/compose.yaml"] = []byte("services: {}\n") }},
+		{"other files in .env", "compose_override", func(h *host) {
+			h.fs.files[updatedocker.ComposeDir+"/.env"] = []byte("A=b\n export COMPOSE_FILE = docker-compose.yml:extra.yml\n")
+		}},
 		{"tag", "image_not_pinned", func(h *host) {
 			h.fs.files[updatedocker.ComposeFilePath] = []byte(strings.Replace(h.compose(), "@"+oldDigest, ":1.1.0", 1))
 		}},
@@ -252,4 +258,68 @@ func TestPreflightRefusesBeforeAnyChange(t *testing.T) {
 			t.Fatalf("changed: %v\n%s", h.runner.calls, h.compose())
 		}
 	}
+}
+
+func TestUnusedComposeFileSettingIsAccepted(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.fs.files[updatedocker.ComposeDir+"/.env"] = []byte("# COMPOSE_FILE=extra.yml\nCOMPOSE_FILE=\nMY_COMPOSE_FILE=x\n")
+	h.want(t, h.update(t), updatehelper.StateComplete, "", newImage)
+}
+
+func TestFullDiskAfterTheStopKeepsTheOldVersion(t *testing.T) {
+	t.Parallel()
+	full := errors.New("no space left on device")
+	for _, tt := range []struct {
+		name string
+		set  func(*host)
+	}{
+		{"Compose file", func(h *host) {
+			h.fs.onWrite = func(path string, _ []byte) error {
+				if path == updatedocker.ComposeFilePath {
+					return full
+				}
+				return nil
+			}
+		}},
+		{"Compose file written, error afterwards", func(h *host) {
+			h.fs.onWrite = func(path string, data []byte) error {
+				if path == updatedocker.ComposeFilePath {
+					h.fs.onWrite = nil
+					h.fs.files[path] = data
+					return full
+				}
+				return nil
+			}
+		}},
+		{"job state", func(h *host) {
+			h.edit["stop"] = func(compose string) string { h.saveErr = full; return compose }
+		}},
+	} {
+		h := newHost()
+		before := h.compose()
+		tt.set(h)
+		err := h.update(t)
+		t.Log(tt.name)
+		h.want(t, err, updatehelper.StateFailed, "step_failed", oldImage)
+		if h.compose() != before {
+			t.Fatalf("Compose file:\n%s", h.compose())
+		}
+	}
+}
+
+// The new version still starts and is checked when only the progress cannot be saved.
+func TestFullDiskAfterActivationFinishesTheUpdate(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.fs.onWrite = func(path string, _ []byte) error {
+		if path == updatedocker.ComposeFilePath {
+			h.saveErr = errors.New("no space left on device")
+		}
+		return nil
+	}
+	if err := h.update(t); err == nil {
+		t.Fatal("the failed save is not reported")
+	}
+	h.want(t, nil, updatehelper.StateComplete, "", newImage)
 }

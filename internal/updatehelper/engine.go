@@ -73,16 +73,23 @@ func (e Engine) Run(ctx context.Context, job Job) (Job, error) {
 
 func (e Engine) runFollowingSteps(ctx context.Context, job Job, startIndex int) (Job, error) {
 	for index := startIndex; index < len(orderedStates); index++ {
-		next := orderedStates[index]
+		next, previous := orderedStates[index], job
 		if err := job.Advance(next); err != nil {
 			return job, err
 		}
 		e.stamp(&job)
-		if err := e.Store.Save(job); err != nil {
-			return job, fmt.Errorf("persist %s: %w", next, err)
+		saveErr := e.Store.Save(job)
+		if saveErr != nil {
+			saveErr = fmt.Errorf("persist %s: %w", next, saveErr)
+			if index <= stateRanks[StateActivating] {
+				// Nothing is changed yet, so the old deployment can go on.
+				return e.failStep(ctx, previous, previous.State, saveErr)
+			}
+			// The deployment is changed. Ending here would leave it stopped or
+			// unchecked; the saved state still asks for an operator.
 		}
 		if next == StateComplete {
-			return job, nil
+			return job, saveErr
 		}
 		if err := e.Backend.RunStep(ctx, next, job); err != nil {
 			return e.failStep(ctx, job, next, err)
