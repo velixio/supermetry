@@ -2,10 +2,14 @@ package otlpingest
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,13 +153,165 @@ func TestLargeBatchesGetTheirTurn(t *testing.T) {
 }
 
 // The memory of the whole intake stays within its budgets while senders fill
-// all of them. With INTAKE_LOAD=1 the collector runs as in production and the
-// highest resident memory of the process is logged.
+// all of them. The server is measured in a process of its own, with exact
+// collections, and the senders run in another one, so that what they need does
+// not count. With INTAKE_LOAD=1 the collector runs as in production and the
+// highest resident memory of the server's process is logged.
 func TestIntakeMemoryWhenFull(t *testing.T) {
+	const role, server = "OTLPINGEST_TEST_ROLE", "server"
+	// A goroutine interrupted at any point can keep a body alive that it no longer
+	// needs, 20 MiB for one collection. At a function call it does not.
+	const exact = exactGC + ",asyncpreemptoff=1"
+	debug := os.Getenv("GODEBUG")
+	switch addr := os.Getenv(role); addr {
+	case "":
+		// These can only be set when a program starts.
+		if os.Getenv("INTAKE_LOAD") == "" {
+			debug = strings.TrimPrefix(debug+","+exact, ",")
+		}
+		if err := startChild(t, role+"="+server, "GODEBUG="+debug).wait(); err != nil {
+			t.Error(err)
+		}
+		return
+	default:
+		fillIntake(t, addr, parentInput())
+		return
+	case server:
+		parentInput()
+	}
 	r, srv := sharingServer(t, readTimeout)
 	r.h.sink = nullSpans{}
 	r.h.dedup = newDigestSet(0, DedupTTL)
-	srv.Client().Transport.(*http.Transport).MaxIdleConnsPerHost = 64
+	senders := startChild(t, role+"="+srv.Listener.Addr().String(), "GODEBUG="+strings.TrimSuffix(strings.TrimSuffix(debug, exact), ","))
+	select {
+	case <-senders.out.ready:
+	case <-senders.ended:
+		t.Fatalf("the senders ended before they were ready: %v", senders.wait())
+	}
+	send := func() error {
+		_, err := senders.in.Write([]byte{1})
+		return errors.Join(err, senders.wait())
+	}
+	var err error
+	if os.Getenv("INTAKE_LOAD") != "" {
+		err = send()
+		status, _ := os.ReadFile("/proc/self/status")
+		for line := range strings.Lines(string(status)) {
+			if strings.HasPrefix(line, "VmHWM") {
+				t.Log(strings.TrimSpace(line))
+			}
+		}
+	} else {
+		used := peakMemory(func() any { err = send(); return nil })
+		t.Logf("heap: %d MiB", used>>20)
+		if limit := int64(readingBytes + inflatedBytes + parsedBytes); used > limit {
+			t.Errorf("%d MiB in use, the budgets are %d MiB", used>>20, limit>>20)
+		}
+	}
+	if err != nil {
+		t.Errorf("senders: %v", err)
+	}
+	for name, s := range map[string]interface{ Used() (int64, int64) }{"buffers": r.h.buffers, "decoding": r.h.decoding, "inflated": r.h.inflated, "parsed": r.h.parsed} {
+		_, peak := s.Used()
+		t.Logf("%s: peak %d (%d MiB)", name, peak, peak>>20)
+	}
+	released(t, r.h)
+}
+
+// child is another process that runs the same test. It ends with this one: when
+// the test ends, when it takes too long, and also when this process is killed,
+// because parentInput then ends the child on every system.
+type child struct {
+	in    io.Writer
+	out   *childOutput
+	ended chan struct{}
+	pass  string
+	err   error
+}
+
+func startChild(t *testing.T, env ...string) *child {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=5m")
+	cmd.Env = append(os.Environ(), env...)
+	cmd.WaitDelay = 5 * time.Second
+	c := &child{out: &childOutput{ready: make(chan struct{})}, ended: make(chan struct{}), pass: "--- PASS: " + t.Name()}
+	cmd.Stdout, cmd.Stderr = c.out, c.out
+	in, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	c.in = in
+	go func() {
+		defer close(c.ended)
+		c.err = cmd.Wait()
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-c.ended
+		t.Logf("%s:\n%s", env[0], c.out)
+	})
+	return c
+}
+
+// wait returns when the child has ended, with an error unless its test passed.
+func (c *child) wait() error {
+	<-c.ended
+	if c.err == nil && !strings.Contains(c.out.String(), c.pass) {
+		return errors.New("the child process did not run the test")
+	}
+	return c.err
+}
+
+const childReady = "the child process is ready\n"
+
+// childOutput keeps what a child process prints and closes ready once it says
+// that it is.
+type childOutput struct {
+	mu    sync.Mutex
+	text  bytes.Buffer
+	ready chan struct{}
+	told  bool
+}
+
+func (o *childOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.text.Write(p)
+	if !o.told && bytes.Contains(o.text.Bytes(), []byte(childReady)) {
+		o.told = true
+		close(o.ready)
+	}
+	return len(p), nil
+}
+
+func (o *childOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.text.String()
+}
+
+// parentInput ends this child process when its parent does. The returned channel
+// is closed when the parent sends a byte.
+func parentInput() <-chan struct{} {
+	start := make(chan struct{})
+	go func() {
+		if _, err := os.Stdin.Read(make([]byte, 1)); err == nil {
+			close(start)
+			_, _ = io.Copy(io.Discard, os.Stdin)
+		}
+		fmt.Println("the parent process has ended")
+		os.Exit(1)
+	}()
+	return start
+}
+
+// fillIntake fills all budgets of the server at addr once start is closed.
+func fillIntake(t *testing.T, addr string, start <-chan struct{}) {
 	fit := func(s shape, size int) []byte { // as heavy as possible
 		for {
 			body := s.body(size)
@@ -184,52 +340,36 @@ func TestIntakeMemoryWhenFull(t *testing.T) {
 	span := msg(2, msg(1, []byte("0123456789abcdef")), msg(2, []byte("01234567")), times, msg(5, text("/")))
 	record := msg(2, msg(5, msg(5, msg(1, msg(1, text("<"))))))
 	loads = append(loads, load{path42, ctProto, gz(msg(1, msg(2, span)))}, load{pathLogs42, ctProto, gz(msg(1, msg(2, record)))})
-	run := func() {
-		for i := range 30 { // bodies that stop just before their end
-			defer stall(t, srv, path42, fmt.Sprintf("198.51.100.%d", i+1), MaxCompressedBytes-1).Close()
-		}
-		time.Sleep(200 * time.Millisecond)
-		var wg sync.WaitGroup
-		var ok, busy, other atomic.Int64
-		end := time.Now().Add(6 * time.Second)
-		for i := range 24 {
-			wg.Go(func() {
-				for n := i; time.Now().Before(end); n++ {
-					l := loads[n%len(loads)]
-					res, err := send(srv, l.path, fmt.Sprintf("203.0.113.%d", i+1), testKey, l.ct, "gzip", l.body)
-					switch {
-					case err == nil && (res.StatusCode == http.StatusOK || res.StatusCode == http.StatusRequestEntityTooLarge):
-						ok.Add(1)
-					case err == nil && res.StatusCode == http.StatusServiceUnavailable:
-						busy.Add(1)
-					default:
-						other.Add(1)
-						t.Log(l.path, res, err)
-					}
+	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
+	fmt.Print(childReady)
+	<-start
+	for i := range 30 { // bodies that stop just before their end
+		stallAt(t, addr, path42, fmt.Sprintf("198.51.100.%d", i+1), MaxCompressedBytes-1, MaxCompressedBytes)
+	}
+	time.Sleep(200 * time.Millisecond)
+	var wg sync.WaitGroup
+	var ok, busy, other atomic.Int64
+	end := time.Now().Add(6 * time.Second)
+	for i := range 24 {
+		wg.Go(func() {
+			for n := i; time.Now().Before(end); n++ {
+				l := loads[n%len(loads)]
+				res, err := sendWith(client, "http://"+addr+l.path, fmt.Sprintf("203.0.113.%d", i+1), testKey, l.ct, "gzip", bytes.NewReader(l.body))
+				switch {
+				case err == nil && (res.StatusCode == http.StatusOK || res.StatusCode == http.StatusRequestEntityTooLarge):
+					ok.Add(1)
+				case err == nil && res.StatusCode == http.StatusServiceUnavailable:
+					busy.Add(1)
+				default:
+					other.Add(1)
+					t.Log(l.path, res, err)
 				}
-			})
-		}
-		wg.Wait()
-		t.Logf("%d answered, %d refused as busy, %d failed", ok.Load(), busy.Load(), other.Load())
-	}
-	if os.Getenv("INTAKE_LOAD") != "" {
-		run()
-		status, _ := os.ReadFile("/proc/self/status")
-		for line := range strings.Lines(string(status)) {
-			if strings.HasPrefix(line, "VmHWM") {
-				t.Log(strings.TrimSpace(line))
 			}
-		}
-	} else {
-		used := peakMemory(func() any { run(); return nil })
-		t.Logf("heap: %d MiB", used>>20)
-		if limit := int64(readingBytes + inflatedBytes + parsedBytes); used > limit+limit/8 { // connections
-			t.Errorf("%d MiB in use, the budgets are %d MiB", used>>20, limit>>20)
-		}
+		})
 	}
-	for name, s := range map[string]interface{ Used() (int64, int64) }{"buffers": r.h.buffers, "decoding": r.h.decoding, "inflated": r.h.inflated, "parsed": r.h.parsed} {
-		_, peak := s.Used()
-		t.Logf("%s: peak %d (%d MiB)", name, peak, peak>>20)
+	wg.Wait()
+	t.Logf("%d answered, %d refused as busy, %d failed", ok.Load(), busy.Load(), other.Load())
+	if ok.Load() == 0 {
+		t.Error("no request was answered")
 	}
-	released(t, r.h)
 }

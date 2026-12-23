@@ -69,7 +69,12 @@ func stall(t testing.TB, srv *httptest.Server, path, ip string, sent int) net.Co
 
 func stallOf(t testing.TB, srv *httptest.Server, path, ip string, sent, size int) net.Conn {
 	t.Helper()
-	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	return stallAt(t, srv.Listener.Addr().String(), path, ip, sent, size)
+}
+
+func stallAt(t testing.TB, addr, path, ip string, sent, size int) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +91,11 @@ func send(srv *httptest.Server, path, ip, key, ct, encoding string, body []byte)
 
 // sendFrom sends no Content-Length unless body is a *bytes.Reader.
 func sendFrom(srv *httptest.Server, path, ip, key, ct, encoding string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequest(http.MethodPost, srv.URL+path, body)
+	return sendWith(srv.Client(), srv.URL+path, ip, key, ct, encoding, body)
+}
+
+func sendWith(client *http.Client, url, ip, key, ct, encoding string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodPost, url, body)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +105,7 @@ func sendFrom(srv *httptest.Server, path, ip, key, ct, encoding string, body io.
 	if encoding != "" {
 		req.Header.Set("Content-Encoding", encoding)
 	}
-	res, err := srv.Client().Do(req)
+	res, err := client.Do(req)
 	if err == nil {
 		_, _ = io.Copy(io.Discard, res.Body)
 		res.Body.Close()
