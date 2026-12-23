@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -150,6 +151,12 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 	}
 
 	channel, deliveryErr := s.deliveryChannel(ctx, record.ChannelID, principal.OrgID)
+	if errors.Is(deliveryErr, pgx.ErrNoRows) {
+		deliveryErr = errors.New("delivery channel was deleted")
+	} else if deliveryErr != nil {
+		slog.Error("read notification channel", "channel_id", record.ChannelID, "error", deliveryErr)
+		deliveryErr = ErrChannelUnreadable
+	}
 	if deliveryErr == nil && !channel.Enabled {
 		deliveryErr = errors.New("delivery channel is disabled")
 	}

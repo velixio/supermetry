@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ func (s issueWebhookSender) WebhookFailed(ctx context.Context, siteID int32, cha
 func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissues.WebhookMessage) error {
 	list, err := s.channels.DeliveryChannels(ctx, []int64{channelID})
 	if err != nil {
-		return err
+		slog.Error("read notification channel", "channel_id", channelID, "error", err)
+		return alerts.ErrChannelUnreadable
 	}
 	if len(list) == 0 {
 		return nil // the channel was deleted: nothing left to send to

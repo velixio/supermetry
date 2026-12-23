@@ -270,3 +270,16 @@ values(5,7,'a','crash',$1,now(),now(),1)`, title); err != nil {
 		t.Errorf("mail = %+v", mailer.Sent)
 	}
 }
+
+type brokenChannels struct{}
+
+func (brokenChannels) DeliveryChannels(context.Context, []int64) ([]alerts.DeliveryChannel, error) {
+	return nil, errors.New("the raw cause")
+}
+
+func TestIssueWebhookOfAChannelThatCannotBeRead(t *testing.T) {
+	err := issueWebhookSender{channels: brokenChannels{}}.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created"})
+	if !errors.Is(err, alerts.ErrChannelUnreadable) || strings.Contains(err.Error(), "raw") || errors.Is(err, appissues.ErrRefused) {
+		t.Fatalf("Send() = %v", err)
+	}
+}
