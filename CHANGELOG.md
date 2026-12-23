@@ -30,6 +30,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The performance example for JavaScript on the Installation page of an app project is now two examples, because the browser one stopped a Node app with an error.
 - In several languages the Installation page of an app project and the account security page no longer scroll sideways on a narrow phone, and the names of some buttons for screen readers contain the visible text. Code on the Installation page reads left to right in Arabic.
 - The two-factor dialog gives the keyboard focus back to the button that opened it.
+- Explanations behind the "i" buttons stay open for keyboard users. Before, moving to a button outside the view with the Tab key scrolled the page, and the scrolling closed the explanation at once. The same applies to other tooltips, such as those of the collapsed sidebar and of the API key list. On a touch screen, the first tap on an "i" button opens its explanation and the next one closes it. Before, the first tap showed nothing.
+- In the mobile menu the first press of Escape closes the menu. Before, it only closed an invisible tooltip when the focus was on an entry.
+- App Monitoring: the empty **Logs** page no longer tells everyone to set `enableLogs: true`, which version 11 of the Sentry JavaScript SDK removed. It names the logger call and the older JavaScript and Python versions that still need an option.
 
 ## v0.1.38 (2026-12-22)
 
