@@ -231,6 +231,10 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	return b.resume(ctx, job.ID)
 }
 
+// ResumesActivation is true: activation sees its own finished work, a start of
+// a running container changes nothing, and a rollback reads the schema first.
+func (b *Backend) ResumesActivation() bool { return true }
+
 // resume starts the old version again after a stop. Changes that someone made to
 // the Compose file meanwhile stay in the file, but are not applied.
 func (b *Backend) resume(ctx context.Context, jobID string) error {
@@ -332,16 +336,18 @@ func (b *Backend) createBackup(ctx context.Context, jobID string) error {
 }
 
 func (b *Backend) activate(ctx context.Context, jobID string) error {
-	compose, err := b.unchangedCompose(jobID)
-	if errors.Is(err, errComposeChanged) {
-		return b.keepPrevious(ctx, jobID, err)
-	}
+	compose, err := b.verifiedSnapshot(jobID)
 	if err != nil {
 		return err
 	}
 	updated, err := replaceManagedImage(compose, b.targetRef)
 	if err != nil {
 		return err
+	}
+	if current, err := b.files.ReadFile(ComposeFilePath); err == nil && bytes.Equal(current, updated) {
+		return nil // written before an interruption
+	} else if err != nil || !bytes.Equal(current, compose) {
+		return b.keepPrevious(ctx, jobID, errComposeChanged)
 	}
 	if err := b.files.AtomicWrite(ComposeFilePath, updated, 0o600); err != nil {
 		// The new file may be in place although the write reports an error.
@@ -373,6 +379,9 @@ func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {
 
 // rollback starts the old version again, unless the new one changed the schema.
 func (b *Backend) rollback(ctx context.Context, jobID string, healthErr error) error {
+	if ctx.Err() != nil {
+		return healthErr // the helper is stopping; its next start goes on
+	}
 	// Stopped first, the new version cannot change the schema after it was read.
 	if err := b.stop(ctx); err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("stop new version: %w", err), healthErr)
@@ -460,7 +469,11 @@ func (b *Backend) restoreCompose(jobID string) error {
 	if err != nil {
 		return err
 	}
-	if image, err := managedImage(compose); err != nil || image != b.targetRef {
+	image, err := managedImage(compose)
+	if err == nil && image == oldImage {
+		return nil // put back before an interruption
+	}
+	if err != nil || image != b.targetRef {
 		return errComposeChanged
 	}
 	restored, err := replaceManagedImage(compose, oldImage)

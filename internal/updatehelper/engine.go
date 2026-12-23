@@ -51,6 +51,12 @@ type Backend interface {
 	Recover(ctx context.Context, action RecoveryAction, job Job) error
 }
 
+// ActivationResumer is a backend that can repeat every step from activation on,
+// and decides itself whether the previous deployment may start again.
+type ActivationResumer interface {
+	ResumesActivation() bool
+}
+
 type Engine struct {
 	Store   JobStore
 	Backend Backend
@@ -99,6 +105,11 @@ func (e Engine) runFollowingSteps(ctx context.Context, job Job, startIndex int) 
 }
 
 func (e Engine) failStep(ctx context.Context, job Job, step State, stepErr error) (Job, error) {
+	if ctx.Err() != nil {
+		// The helper is stopping, as at a shutdown. Its next start goes on from
+		// the saved state.
+		return job, fmt.Errorf("interrupted at %s: %w", step, stepErr)
+	}
 	failedState := StateFailed
 	if errors.Is(stepErr, ErrRecoveryRequired) {
 		failedState = StateRecoveryRequired
@@ -138,7 +149,11 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	switch RecoveryFor(job.State) {
+	action := RecoveryFor(job.State)
+	if resumer, ok := e.Backend.(ActivationResumer); ok && action == RecoveryRequireOperator && resumer.ResumesActivation() {
+		action = RecoveryResume
+	}
+	switch action {
 	case RecoveryResume:
 		if e.Backend == nil {
 			return job, errors.New("update backend is not configured")
@@ -147,8 +162,8 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 			return e.Run(ctx, job)
 		}
 		// A persisted non-terminal state records that its operation was about
-		// to start. Safe pre-activation operations are idempotent and must be
-		// rerun; advancing first would silently skip interrupted work.
+		// to start. Resumable operations are idempotent and must be rerun;
+		// advancing first would silently skip interrupted work.
 		if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
 			return e.failStep(ctx, job, job.State, err)
 		}

@@ -26,6 +26,8 @@ type host struct {
 	noAnswer  bool
 	started   time.Time
 	saveErr   error
+	jobs      string
+	ctx       context.Context
 	job       updatehelper.Job
 }
 
@@ -35,7 +37,7 @@ const (
 )
 
 func newHost() *host {
-	h := &host{fixture: baseFixture(), running: oldImage, container: oldImage, now: time.Unix(0, 0), edit: map[string]func(string) string{}}
+	h := &host{ctx: context.Background(), fixture: baseFixture(), running: oldImage, container: oldImage, now: time.Unix(0, 0), edit: map[string]func(string) string{}}
 	h.probe.schema = 41
 	h.probe.schemaOf = func() (int64, error) { return h.probe.schema, nil }
 	h.probe.readyOf = h.ready
@@ -94,7 +96,20 @@ func (h *host) ready() (string, error) {
 	return "", updatedocker.ErrNoAnswer
 }
 
-func (h *host) update(t *testing.T) error {
+func (h *host) update(t *testing.T) (err error) {
+	t.Helper()
+	h.jobs = t.TempDir()
+	h.job, err = h.engine(t).Run(h.ctx, updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
+	return err
+}
+
+func (h *host) recover(t *testing.T) (err error) {
+	t.Helper()
+	h.job, err = h.engine(t).Recover(h.ctx, "42")
+	return err
+}
+
+func (h *host) engine(t *testing.T) updatehelper.Engine {
 	t.Helper()
 	config := h.config()
 	config.HealthTimeout, config.PollInterval = 0, time.Second // production values
@@ -104,11 +119,9 @@ func (h *host) update(t *testing.T) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := updatehelper.NewFileStore(t.TempDir())
+	store := updatehelper.NewFileStore(h.jobs)
 	store.InjectFault = func(updatehelper.PersistPoint) error { return h.saveErr }
-	engine := updatehelper.Engine{Store: store, Backend: backend}
-	h.job, err = engine.Run(context.Background(), updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
-	return err
+	return updatehelper.Engine{Store: store, Backend: backend}
 }
 
 func (h *host) want(t *testing.T, err error, state updatehelper.State, code, running string) {
@@ -322,4 +335,66 @@ func TestFullDiskAfterActivationFinishesTheUpdate(t *testing.T) {
 		t.Fatal("the failed save is not reported")
 	}
 	h.want(t, nil, updatehelper.StateComplete, "", newImage)
+}
+
+// The host shuts down during a Docker command. After it starts again, the helper
+// goes on: with the old version before activation, with the new one after it.
+func TestInterruptedUpdateGoesOn(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		command string // the last one before the shutdown
+		written bool   // the Compose file has the new image, but nothing ran yet
+		set     func(*host)
+		state   updatehelper.State
+		code    string
+		running string
+	}{
+		{"at the stop", "stop", false, nil, updatehelper.StateFailed, "interrupted_before_activation", oldImage},
+		{"after the new Compose file", "", true, nil, updatehelper.StateComplete, "", newImage},
+		{"at the start", "up", false, nil, updatehelper.StateComplete, "", newImage},
+		{"during the rollback", "up", false, func(h *host) {
+			h.crashes = true
+			h.fs.files[updatedocker.ComposeFilePath] = h.fs.files[updatedocker.SnapshotPath("42")]
+		}, updatehelper.StateFailed, "step_failed", oldImage},
+		{"new version does not start", "up", false, func(h *host) { h.crashes = true }, updatehelper.StateFailed, "step_failed", oldImage},
+		{"new version changed the database", "up", false, func(h *host) {
+			h.crashes = true
+			h.probe.schemaOf = func() (int64, error) { return 42, nil }
+		}, updatehelper.StateRecoveryRequired, "step_failed", ""},
+	} {
+		h := newHost()
+		ctx, shutdown := context.WithCancel(context.Background())
+		docker := h.runner.on
+		h.runner.on = func(args []string) error {
+			err := docker(args)
+			if args[0] == "compose" && args[5] == tt.command {
+				shutdown()
+				return errors.New("signal: killed")
+			}
+			return err
+		}
+		if tt.written {
+			h.fs.onWrite = func(path string, data []byte) error {
+				if path == updatedocker.ComposeFilePath {
+					h.runner.on = func([]string) error { return context.Canceled }
+					shutdown()
+				}
+				return nil
+			}
+		}
+		h.ctx = ctx
+		err := h.update(t)
+		if err == nil || h.job.State.Terminal() {
+			t.Fatalf("%s: job after the shutdown = %+v, %v", tt.name, h.job, err)
+		}
+
+		h.running, h.runner.on, h.fs.onWrite, h.ctx = "", docker, nil, context.Background()
+		if tt.set != nil {
+			tt.set(h)
+		}
+		err = h.recover(t)
+		t.Log(tt.name)
+		h.want(t, err, tt.state, tt.code, tt.running)
+	}
 }

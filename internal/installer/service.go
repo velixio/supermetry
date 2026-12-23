@@ -98,6 +98,11 @@ func installService(ctx context.Context, runner Runner, writeFile func(string, [
 }
 
 func startUpdater(ctx context.Context, runner Runner) error {
+	// Supermetry starts the helper through the socket. At the start of the host
+	// the helper starts by itself, to go on with an interrupted update.
+	if err := runCommand(ctx, runner, "systemctl", "enable", "supermetry-updater.service"); err != nil {
+		return err
+	}
 	return runCommand(ctx, runner, "systemctl", "enable", "--now", "supermetry-updater.socket")
 }
 
