@@ -251,6 +251,29 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 	return loaded, nil
 }
 
+// usedClasses lists the retention classes that hold raw rows of the site. Going
+// back to the savepoint releases the locks of each lookup, so that the partitions
+// of only one class are locked at a time.
+func usedClasses(ctx context.Context, tx pgx.Tx, siteID int32) ([]int16, error) {
+	if _, err := tx.Exec(ctx, `savepoint class`); err != nil {
+		return nil, err
+	}
+	var classes []int16
+	for _, class := range db.RetentionClasses() {
+		used := false
+		if err := tx.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, int16(class)).Scan(&used); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `rollback to savepoint class`); err != nil {
+			return nil, err
+		}
+		if used {
+			classes = append(classes, int16(class))
+		}
+	}
+	return classes, nil
+}
+
 // rawSampleDays is how many UTC days one lookup covers. The constant range
 // keeps PostgreSQL from opening the raw partitions of a whole year.
 const rawSampleDays = 31
@@ -261,17 +284,11 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 		return rawCoverage{}, err
 	}
 	var coverage rawCoverage
-	for _, class := range db.RetentionClasses() {
-		// One transaction each, so that the partitions of only one class are locked.
-		used := false
-		if err := e.read(ctx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, site.ID, int16(class)).Scan(&used)
-		}); err != nil {
-			return rawCoverage{}, err
-		}
-		if used {
-			coverage.classes = append(coverage.classes, int16(class))
-		}
+	if err := e.read(ctx, func(tx pgx.Tx) (err error) {
+		coverage.classes, err = usedClasses(ctx, tx, site.ID)
+		return err
+	}); err != nil {
+		return rawCoverage{}, err
 	}
 
 	// A closed day of the site covers parts of the UTC days around it. Whatever
