@@ -136,7 +136,11 @@ export function keepFocus(points: Focusable[] = []) {
       since = 0
       return over ? stop() : undefined
     }
-    since ||= Date.now()
+    // A dialog that is just closing places the focus itself a moment later.
+    if (!since) {
+      since = Date.now()
+      return later()
+    }
     // Disabled while its request runs.
     const waiting = points.some((point) => point.isConnected && point.matches(':disabled'))
     if (!points.some(takesFocus)) {
@@ -145,6 +149,7 @@ export function keepFocus(points: Focusable[] = []) {
     }
     if (over) stop()
     else if (lost()) later()
+    else since = 0
   }
   const watch = new MutationObserver(later)
   const last = setTimeout(() => check(), KEEP_MS)
@@ -171,6 +176,7 @@ export function focusPageTitle(): void {
 
 let page: string | undefined
 let interacted = false
+const TITLE_AFTER_LOAD = 'sm.focus-title'
 if (typeof document !== 'undefined') {
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { interacted = true }, true)
 }
@@ -180,7 +186,15 @@ export function pageChanged(path: string): void {
   const first = page === undefined
   if (page === path) return
   page = path
-  if (!first && interacted) keepFocus()
+  const asked = first && sessionStorage.getItem(TITLE_AFTER_LOAD) !== null
+  if (asked) sessionStorage.removeItem(TITLE_AFTER_LOAD)
+  if (asked || (!first && interacted)) keepFocus()
+}
+
+/** Loads a page anew, as the answer to an action in a dialog: there the title gets the focus too. */
+export function loadPage(url: string): void {
+  sessionStorage.setItem(TITLE_AFTER_LOAD, '1')
+  window.location.assign(url)
 }
 
 function returnFocus(points: Focusable[], again = false): void {

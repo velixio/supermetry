@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { pageChanged } from '@/lib/returnFocus'
 import { useReauth } from '@/lib/useReauth'
 
-afterEach(() => { cleanup(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body); fireEvent.pointerDown(document.body) })
+afterEach(async () => { cleanup(); await settled(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body); fireEvent.pointerDown(document.body) })
 
 const button = (name: string) => screen.getByRole('button', { name })
 const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)))

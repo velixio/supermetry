@@ -16,6 +16,7 @@ import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
+import { loadPage } from '@/lib/returnFocus'
 import { uiFlows } from '@/messages/uiFlows'
 import {
   useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, useUpdateAdminUser,
@@ -151,7 +152,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
 
 type PendingAction = { user: AdminUser; patch: AdminUserPatch; title: string; body: string } | null
 
-export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => window.location.assign('/app') }: {
+export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => loadPage('/app') }: {
   currentUserId?: number
   /** Whether the signed-in admin uses two-factor authentication (their code is then required to sign in as a user). */
   adminTotpEnabled?: boolean
