@@ -785,7 +785,7 @@ func (h *handler) principal(w http.ResponseWriter, r *http.Request, allowedRoles
 // authenticator has logged the cause.
 func checkFailed(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "5")
-	writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the sign-in or key could not be checked; try again")
+	writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the sign-in, key or shared link could not be checked; try again")
 }
 
 func impersonationForbidden(w http.ResponseWriter) {

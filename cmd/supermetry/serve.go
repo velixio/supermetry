@@ -1374,6 +1374,9 @@ type compatibilityAuthenticator struct {
 }
 
 func (a *compatibilityAuthenticator) Authenticate(request *http.Request) (api.Principal, bool, error) {
+	if request.Header.Get("Authorization") == "" {
+		return api.Principal{}, false, nil // no key to check, whichever way keys are checked
+	}
 	if err := a.mode.disableWhenUsersExist(request.Context()); err != nil {
 		if !errors.Is(err, context.Canceled) { // the client went away
 			slog.Error("check for a first user", "error", err)

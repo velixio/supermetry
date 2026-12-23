@@ -12,7 +12,8 @@ import (
 	"supermetry/internal/testpg"
 )
 
-// sentry-cli gives up at a 401 and tries again at a 503.
+// sentry-cli sends a request again after a 503, but not after a 401 (see
+// RETRY_STATUS_CODES in its source).
 func TestAKeyThatCannotBeCheckedIsNotInvalid(t *testing.T) {
 	pool, _ := testpg.New(t)
 	if err := db.Migrate(t.Context(), pool); err != nil {

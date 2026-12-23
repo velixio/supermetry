@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/platform/orgs"
 	"supermetry/internal/platform/reports"
 	"supermetry/internal/platform/shares"
+	"supermetry/internal/reqlog"
 )
 
 func (h *handler) listInvitations(w http.ResponseWriter, r *http.Request) {
@@ -181,13 +182,19 @@ func (h *handler) openShare(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid shared dashboard or password")
 			return
 		}
-		serviceError(w, err)
+		shareCheckFailed(w, err)
 		return
 	}
 	if cookieValue != "" {
 		h.setCookie(w, r, authn.ShareCookieName, cookieValue, 12*time.Hour)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// shareCheckFailed logs why a shared link could not be checked and answers 503.
+func shareCheckFailed(w http.ResponseWriter, err error) {
+	reqlog.Failure(w, requestOf(w), "private API request failed", err)
+	checkFailed(w)
 }
 
 func (h *handler) createInvitation(w http.ResponseWriter, r *http.Request) {

@@ -35,7 +35,7 @@ func unauthorized() Problem {
 // authenticator has logged the cause.
 func writeCheckFailed(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "5")
-	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/sign-in-check-failed", "Service unavailable", "the sign-in or key could not be checked; try again"))
+	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/sign-in-check-failed", "Service unavailable", "the sign-in, key or shared link could not be checked; try again"))
 }
 
 func forbidden(detail string) Problem {
