@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -19,7 +18,6 @@ import (
 	"supermetry/internal/appissues"
 	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
-	"supermetry/internal/health"
 )
 
 const (
@@ -46,8 +44,13 @@ type Writer struct {
 	flushEvery time.Duration
 
 	// runTx runs fn in a transaction that rolls back on error. Tests replace it.
-	runTx      func(ctx context.Context, fn func(pgx.Tx) error) error
-	retryDelay time.Duration
+	runTx func(ctx context.Context, fn func(pgx.Tx) error) error
+	// attemptLimit bounds the first attempt at a batch, shutdownLimit the whole
+	// shutdown. Tests shorten them.
+	attemptLimit, shutdownLimit time.Duration
+	// unclear counts events of batches whose commit got no answer before the
+	// writer stopped: they may be stored or not.
+	unclear int
 
 	mu         sync.Mutex
 	secrets    map[int32][]byte
@@ -63,91 +66,12 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 		cfg.FlushEvery = defaultFlushEvery
 	}
 	w := &Writer{
-		pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery, retryDelay: defaultRetryDelay,
+		pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery,
+		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout,
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
 	}
 	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, w.pool, fn) }
 	return w
-}
-
-// errCommitUnknown marks a failure after the batch ran to the end inside its
-// transaction: the commit may or may not have happened, so replaying could
-// count the batch twice.
-var errCommitUnknown = errors.New("commit outcome unknown")
-
-// flushRetry writes a batch. When the transaction rolled back it waits one
-// retry delay and writes the same batch once more (the rollback leaves nothing
-// behind, so the issue upsert cannot count it twice); a failed retry drops the
-// batch and counts it. A failure whose commit outcome is unknown is dropped
-// without a retry.
-func (w *Writer) flushRetry(ctx context.Context, batch []Queued) error {
-	err := w.flush(ctx, batch)
-	if err != nil && !errors.Is(err, errCommitUnknown) {
-		slog.Warn("app event write failed, retrying once", "events", len(batch), "error", err)
-		timer := time.NewTimer(w.retryDelay)
-		select {
-		case <-timer.C:
-			err = w.flush(ctx, batch)
-		case <-ctx.Done():
-			timer.Stop()
-		}
-	}
-	if err != nil {
-		health.AppIngestWriteFailed.Add(uint64(len(batch)))
-		slog.Error("app event write failed", "events", len(batch), "error", err)
-	}
-	return err
-}
-
-// Run flushes on batch size and on an interval until ctx ends, then drains the
-// queue and flushes what is left before returning.
-func (w *Writer) Run(ctx context.Context) error {
-	ticker := time.NewTicker(w.flushEvery)
-	defer ticker.Stop()
-	var batch []Queued // grows with traffic, up to batchSize
-	// A flush is never cut short by shutdown: a batch already taken off the
-	// queue would otherwise be lost, so each one gets its own bounded context.
-	flush := func(c context.Context) {
-		if len(batch) == 0 {
-			batch = nil // a quiet interval: give a burst's buffer back
-			return
-		}
-		fc, cancel := context.WithTimeout(context.WithoutCancel(c), shutdownTimeout)
-		_ = w.flushRetry(fc, batch) // failures are counted and logged there
-		cancel()
-		w.in.handled.Add(int64(len(batch)))
-		clear(batch) // do not keep written events alive
-		batch = batch[:0]
-	}
-	for {
-		select {
-		case q := <-w.in.ch:
-			batch = append(batch, q)
-			if len(batch) >= w.batchSize {
-				flush(ctx)
-			}
-		case <-ticker.C:
-			flush(ctx)
-		case <-ctx.Done():
-			w.in.close()
-			final, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			defer cancel()
-			for {
-				select {
-				case q := <-w.in.ch:
-					batch = append(batch, q)
-					if len(batch) >= w.batchSize {
-						flush(final)
-					}
-					continue
-				default:
-				}
-				break
-			}
-			flush(final)
-			return nil
-		}
-	}
 }
 
 type issueGroup struct {
@@ -265,7 +189,7 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		g.releases[e.Release] = struct{}{}
 	}
 
-	committing := false
+	var xid string // set once everything but the commit has succeeded
 	err := w.runTx(ctx, func(tx pgx.Tx) error {
 		if len(order) > 0 {
 			pgBatch := &pgx.Batch{}
@@ -333,11 +257,10 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		if err := regress(ctx, tx, order); err != nil {
 			return err
 		}
-		committing = true
-		return nil
+		return tx.QueryRow(ctx, `select pg_current_xact_id()::text`).Scan(&xid)
 	})
-	if err != nil && committing {
-		err = fmt.Errorf("%w: %w", errCommitUnknown, err)
+	if err != nil && xid != "" {
+		err = &unclearCommit{xid: xid, sample: live[0], cause: err}
 	}
 	if err != nil {
 		w.mu.Lock()

@@ -74,6 +74,7 @@ type Config struct {
 type Queued struct {
 	SiteID     int32
 	ReceivedAt time.Time
+	TZ         *time.Location // the site's, for its drop statistics
 	Secret     []byte
 	Event      Event
 }
@@ -89,8 +90,14 @@ type Outcome struct {
 // Intake applies the per-event checks and hands accepted events to a bounded
 // queue. It never touches the database.
 type Intake struct {
-	ch     chan Queued
-	closed atomic.Bool
+	ch chan Queued
+	// places counts the events that are held in memory or have room promised:
+	// reserved, queued, and in the writer's hands until they are stored. It never
+	// exceeds size, so a database that is away for long cannot fill the memory.
+	places  atomic.Int64
+	size    int64
+	stateMu sync.RWMutex // accepting an event excludes close
+	closed  bool
 	// queued counts events put on the queue; handled counts those a Writer
 	// has finished flushing (stored or given up on). See Settled.
 	queued, handled atomic.Int64
@@ -113,6 +120,7 @@ func NewIntake(cfg Config) *Intake {
 	}
 	return &Intake{
 		ch:        make(chan Queued, cfg.QueueSize),
+		size:      int64(cfg.QueueSize),
 		dropStats: cfg.DropStats,
 		dedup:     newTTLSet(cfg.DedupEntries, DedupTTL),
 		budgets:   newBudgetMap(float64(cfg.KeyBudgetPerMinute), time.Minute),
@@ -175,6 +183,10 @@ func (in *Intake) TakeBudget(site sites.Site, budgetKey string, now time.Time) O
 // Accept applies the per-event checks to one parsed event for an app site.
 // budgetKey identifies the ingest key (or the app, for mapped events).
 func (in *Intake) Accept(site sites.Site, budgetKey string, now time.Time, ev Event) Outcome {
+	return in.accept(site, budgetKey, now, ev, nil)
+}
+
+func (in *Intake) accept(site sites.Site, budgetKey string, now time.Time, ev Event, places *Places) Outcome {
 	app := site.App
 	if app == nil {
 		return Outcome{Reason: ReasonInvalid}
@@ -205,8 +217,8 @@ func (in *Intake) Accept(site sites.Site, budgetKey string, now time.Time, ev Ev
 	}
 	var stripped []string
 	ev.Tags, stripped = in.filterTags(site.ID, app, ev.Tags, now)
-	queued := Queued{SiteID: site.ID, ReceivedAt: now, Secret: app.HashSecret, Event: ev}
-	if in.closed.Load() || !in.enqueue(queued) {
+	queued := Queued{SiteID: site.ID, ReceivedAt: now, TZ: site.TZ, Secret: app.HashSecret, Event: ev}
+	if !in.enqueue(queued, places) {
 		release()
 		health.AppIngestQueueFull.Add(1)
 		out := drop(dropstats.AppRateLimited)
@@ -239,17 +251,6 @@ func (in *Intake) Gate(site sites.Site, budgetKey string, now time.Time, id stri
 // Settled reports whether every queued event has been through a Writer's flush,
 // so tests can wait for the database instead of sleeping.
 func (in *Intake) Settled() bool { return in.handled.Load() == in.queued.Load() }
-
-func (in *Intake) enqueue(q Queued) bool {
-	in.queued.Add(1) // before the send, so Settled never sees an event handled but not yet counted
-	select {
-	case in.ch <- q:
-		return true
-	default:
-		in.queued.Add(-1) // queue full: the event is dropped, not queued
-		return false
-	}
-}
 
 // maxAge is the oldest report an app accepts: the shorter of its max report
 // age and its retention.
@@ -299,9 +300,13 @@ func (in *Intake) filterTags(siteID int32, app *sites.AppConfig, tags map[string
 	return out, stripped
 }
 
-// close makes later Accept calls report a full queue; the writer calls it
-// before its final drain.
-func (in *Intake) close() { in.closed.Store(true) }
+// close makes later Accept calls report a full queue. When it returns, no event
+// is added any more; the writer calls it before its final drain.
+func (in *Intake) close() {
+	in.stateMu.Lock()
+	in.closed = true
+	in.stateMu.Unlock()
+}
 
 // --- event id window ---
 

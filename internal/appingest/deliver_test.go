@@ -1,0 +1,513 @@
+package appingest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dropstats"
+	"supermetry/internal/health"
+)
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// captureLog returns what is logged during the test.
+func captureLog(t *testing.T) *lockedBuffer {
+	t.Helper()
+	out := &lockedBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return out
+}
+
+// holdConnections takes every connection of the pool until the returned
+// function gives them back.
+func holdConnections(t *testing.T, pool *pgxpool.Pool) func() {
+	t.Helper()
+	var held []*pgxpool.Conn
+	for range pool.Config().MaxConns {
+		c, err := pool.Acquire(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, c)
+	}
+	done := false
+	free := func() {
+		if !done {
+			done = true
+			for _, c := range held {
+				c.Release()
+			}
+		}
+	}
+	t.Cleanup(free)
+	return free
+}
+
+func runWriter(t *testing.T, w *Writer) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	stopped := false
+	stop = func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func lostEvents(t *testing.T) func() uint64 {
+	before := health.AppIngestWriteFailed.Load()
+	return func() uint64 { return health.AppIngestWriteFailed.Load() - before }
+}
+
+func batchOf(ids ...string) []Queued {
+	var out []Queued
+	for i, id := range ids {
+		out = append(out, queued(id, "fp", "1.0.0", testNow.Add(-time.Hour+time.Duration(i)*time.Second), 1))
+	}
+	return out
+}
+
+// The case that lost 262 of 400 accepted events: no connection for longer than
+// an attempt waits, several times over, then the database is back.
+func TestWriterKeepsEventsWhileNoConnectionIsFree(t *testing.T) {
+	pool, in, _ := writerFixture(t)
+	w := NewWriter(pool, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+	w.attemptLimit = 50 * time.Millisecond
+	lost := lostEvents(t)
+	free := holdConnections(t, pool)
+	stop := runWriter(t, w)
+	for i := range 50 {
+		if got := in.Accept(appSite(nil), "k", testNow, ev(fmt.Sprint("e", i))); got.Reason != "" {
+			t.Fatal(got)
+		}
+	}
+	time.Sleep(time.Second)
+	free()
+	waitFor(t, in.Settled)
+	stop()
+	if n := countEvents(t, pool); n != 50 || lost() != 0 {
+		t.Fatalf("stored %d of 50, %d counted as lost", n, lost())
+	}
+}
+
+func TestWriterKeepsEventsWhileTheTableIsLocked(t *testing.T) {
+	pool, in, _ := writerFixture(t)
+	w := NewWriter(pool, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+	w.attemptLimit = 100 * time.Millisecond
+	lost := lostEvents(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `lock table app_issues in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	stop := runWriter(t, w)
+	for i := range 30 {
+		e := ev(fmt.Sprint("e", i))
+		e.Occurrences = 2
+		in.Accept(appSite(nil), "k", testNow, e)
+	}
+	time.Sleep(time.Second)
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, in.Settled)
+	stop()
+	var issues int64
+	if err := pool.QueryRow(ctx, `select coalesce(sum(event_count),0) from app_issues`).Scan(&issues); err != nil {
+		t.Fatal(err)
+	}
+	if n := countEvents(t, pool); n != 30 || issues != 60 || lost() != 0 {
+		t.Fatalf("stored %d of 30, issue count %d of 60, %d counted as lost", n, issues, lost())
+	}
+}
+
+// During an outage the memory in use is bounded by the queue size, counting the
+// events in the writer's hands, and the rest is refused.
+func TestAFullQueueRefusesDuringAnOutageAndRecovers(t *testing.T) {
+	pool, _, _ := writerFixture(t)
+	in := NewIntake(Config{QueueSize: 20, KeyBudgetPerMinute: 1000})
+	w := NewWriter(pool, in, WriterConfig{BatchSize: 5, FlushEvery: 10 * time.Millisecond})
+	w.attemptLimit = 50 * time.Millisecond
+	lost := lostEvents(t)
+	free := holdConnections(t, pool)
+	stop := runWriter(t, w)
+	accepted := 0
+	for round := range 10 {
+		for i := range 10 {
+			if in.Accept(appSite(nil), "k", testNow, ev(fmt.Sprintf("%d-%d", round, i))).Reason == "" {
+				accepted++
+			}
+		}
+		time.Sleep(20 * time.Millisecond) // the writer takes events off the queue meanwhile
+	}
+	if accepted != 20 {
+		t.Fatalf("accepted %d events with room for 20", accepted)
+	}
+	free()
+	waitFor(t, in.Settled)
+	if got := in.Accept(appSite(nil), "k", testNow, ev("9-9")); got.Reason != "" {
+		t.Fatalf("a refused event must be welcome after the outage: %+v", got)
+	}
+	stop()
+	if n := countEvents(t, pool); n != 21 || lost() != 0 {
+		t.Fatalf("stored %d of 21, %d counted as lost", n, lost())
+	}
+	if held := in.places.Load(); held != 0 {
+		t.Fatalf("%d places still held", held)
+	}
+}
+
+func TestOneBadEventLosesOnlyItself(t *testing.T) {
+	pool, in, w := writerFixture(t)
+	drops := dropstats.New(pool, dropstats.Options{})
+	in.dropStats = drops
+	logged := captureLog(t)
+	for name, spoil := range map[string]func(*Event){
+		"refused by the database": func(e *Event) { e.Release = "secret-marker\x00" },
+		"broken constraint":       func(e *Event) { e.Kind = "secret-marker" },
+		"impossible time":         func(e *Event) { e.TS = time.Date(300000, 1, 1, 0, 0, 0, 0, time.UTC) },
+		"over a database limit":   func(e *Event) { e.Fingerprint = strings.Repeat(incompressible(), 40) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			lost := lostEvents(t)
+			if _, err := pool.Exec(context.Background(), `truncate app_events`); err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for i := range 64 {
+				ids = append(ids, fmt.Sprint(name, i))
+			}
+			batch := batchOf(ids...)
+			spoil(&batch[37].Event)
+			if left := w.deliver(context.Background(), context.Background(), batch); len(left) != 0 {
+				t.Fatalf("%d events left", len(left))
+			}
+			if n := countEvents(t, pool); n != 63 || lost() != 1 {
+				t.Fatalf("stored %d of 63 good events, %d counted as lost", n, lost())
+			}
+		})
+	}
+	if s := logged.String(); strings.Contains(s, "secret-marker") || !strings.Contains(s, "the database refuses them") {
+		t.Fatalf("log = %s", s)
+	}
+	if err := drops.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var invalid int
+	if err := pool.QueryRow(context.Background(), `select sum(count) from site_drop_daily where site_id=7 and reason='app_invalid'`).Scan(&invalid); err != nil || invalid != 4 {
+		t.Fatalf("Data health counts %d, want 4 (%v)", invalid, err)
+	}
+}
+
+func incompressible() string {
+	var b strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&b, "%x", i*7919*104729)
+	}
+	return b.String()
+}
+
+// A database that refuses everything for a reason of its own is not taken for
+// bad events, however often it does.
+func TestADatabaseThatRefusesEverythingLosesNothing(t *testing.T) {
+	pool, in, w := writerFixture(t)
+	ctx := context.Background()
+	lost := lostEvents(t)
+	if _, err := pool.Exec(ctx, `alter table app_issue_hashes rename to away`); err != nil {
+		t.Fatal(err)
+	}
+	stop := runWriter(t, w)
+	for i := range 8 {
+		in.Accept(appSite(nil), "k", testNow, ev(fmt.Sprint("e", i)))
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if in.places.Load() != 8 || lost() != 0 {
+		t.Fatalf("holding %d of 8, %d lost", in.places.Load(), lost())
+	}
+	if _, err := pool.Exec(ctx, `alter table away rename to app_issue_hashes`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, in.Settled)
+	stop()
+	if n := countEvents(t, pool); n != 8 || lost() != 0 {
+		t.Fatalf("stored %d of 8, %d lost", n, lost())
+	}
+}
+
+// A single event in a partition that retention dropped meanwhile fails once,
+// because the writer remembers the partition.
+func TestALoneEventSurvivesADroppedPartition(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	lost := lostEvents(t)
+	old := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
+	w.deliver(ctx, ctx, []Queued{queued("a", "fp", "1", old, 1)})
+	if _, err := pool.Exec(ctx, `drop table app_events_202603`); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(ctx, ctx, []Queued{queued("b", "fp", "1", old, 1)})
+	if n := countEvents(t, pool); n != 1 || lost() != 0 {
+		t.Fatalf("stored %d of 1, %d lost", n, lost())
+	}
+}
+
+// commitWith replaces the commit of the first n transactions.
+func commitWith(w *Writer, n int, commit func(ctx context.Context, tx pgx.Tx) error) *int {
+	calls := 0
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		calls++
+		if calls > n {
+			return pgx.BeginFunc(ctx, w.pool, fn)
+		}
+		tx, err := w.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if err := fn(tx); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		return commit(ctx, tx)
+	}
+	return &calls
+}
+
+func TestAnUnclearCommitStoresNothingTwiceAndLosesNothing(t *testing.T) {
+	lostAnswer := errors.New("injected: the answer got lost")
+	for name, commit := range map[string]func(context.Context, pgx.Tx) error{
+		"committed": func(ctx context.Context, tx pgx.Tx) error {
+			return errors.Join(tx.Commit(ctx), lostAnswer)
+		},
+		"rolled back": func(ctx context.Context, tx pgx.Tx) error {
+			return errors.Join(tx.Rollback(ctx), lostAnswer)
+		},
+		"still running, then committed": func(_ context.Context, tx pgx.Tx) error {
+			time.AfterFunc(700*time.Millisecond, func() { _ = tx.Commit(context.Background()) })
+			return io.ErrUnexpectedEOF
+		},
+		"still running, then rolled back": func(_ context.Context, tx pgx.Tx) error {
+			time.AfterFunc(700*time.Millisecond, func() { _ = tx.Rollback(context.Background()) })
+			return io.ErrUnexpectedEOF
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _, w := writerFixture(t)
+			lost := lostEvents(t)
+			calls := commitWith(w, 1, commit)
+			batch := batchOf("a", "b", "c")
+			if left := w.deliver(context.Background(), context.Background(), batch); len(left) != 0 {
+				t.Fatalf("%d left", len(left))
+			}
+			if n, issue := countEvents(t, pool), readIssue(t, pool, "fp"); n != 3 || issue.EventCount != 3 || lost() != 0 {
+				t.Fatalf("events %d, issue count %d, want 3 and 3; %d lost, %d transactions", n, issue.EventCount, lost(), *calls)
+			}
+		})
+	}
+}
+
+// After a crash the database can give the id of a transaction it never recorded
+// to another one, or not know the id at all.
+func TestACommitTheDatabaseForgotIsWrittenAgain(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	var other string
+	if err := pool.QueryRow(ctx, `select pg_current_xact_id()::text`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	for _, xid := range []string{other, "99999999999"} {
+		stored, err := w.committed(ctx, &unclearCommit{xid: xid, sample: batchOf("a")[0], cause: io.EOF})
+		if err != nil || stored {
+			t.Fatalf("xid %s: stored=%v err=%v", xid, stored, err)
+		}
+	}
+}
+
+func TestShutdownEndsInTimeAndSaysWhatIsLost(t *testing.T) {
+	pool, _, _ := writerFixture(t)
+	drops := dropstats.New(pool, dropstats.Options{})
+	in := NewIntake(Config{QueueSize: 100, DropStats: drops})
+	w := NewWriter(pool, in, WriterConfig{BatchSize: 4, FlushEvery: 10 * time.Millisecond})
+	w.attemptLimit, w.shutdownLimit = 100*time.Millisecond, 400*time.Millisecond
+	logged := captureLog(t)
+	lost := lostEvents(t)
+	free := holdConnections(t, pool)
+	stop := runWriter(t, w)
+	for i := range 11 {
+		e := ev(fmt.Sprint("e", i))
+		e.Release = "secret-marker"
+		in.Accept(appSite(nil), "k", testNow, e)
+	}
+	time.Sleep(150 * time.Millisecond)
+	started := time.Now()
+	stop()
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("shutdown took %v with a limit of 400ms", took)
+	}
+	if got := in.Accept(appSite(nil), "k", testNow, ev("late")); !got.QueueFull {
+		t.Fatalf("accepted after the shutdown: %+v", got)
+	}
+	if lost() != 11 || !strings.Contains(logged.String(), "lost=11") || strings.Contains(logged.String(), "secret-marker") {
+		t.Fatalf("%d counted as lost, log = %s", lost(), logged.String())
+	}
+	free()
+	if err := drops.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `select count from site_drop_daily where site_id=7 and reason='app_rate_limited'`).Scan(&n); err != nil || n != 12 {
+		t.Fatalf("Data health counts %d, want 11 lost and 1 refused (%v)", n, err)
+	}
+}
+
+// The database comes back during the shutdown: a write that waits for its next
+// attempt is tried at once, and everything is stored.
+func TestShutdownStoresWhatIsThere(t *testing.T) {
+	pool, in, _ := writerFixture(t)
+	w := NewWriter(pool, in, WriterConfig{BatchSize: 4, FlushEvery: 10 * time.Millisecond})
+	w.attemptLimit = 50 * time.Millisecond
+	lost := lostEvents(t)
+	free := holdConnections(t, pool)
+	stop := runWriter(t, w)
+	for i := range 11 {
+		in.Accept(appSite(nil), "k", testNow, ev(fmt.Sprint("e", i)))
+	}
+	time.AfterFunc(500*time.Millisecond, free)
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	if n := countEvents(t, pool); n != 11 || lost() != 0 {
+		t.Fatalf("stored %d of 11, %d lost", n, lost())
+	}
+}
+
+func TestAnUnclearCommitAtShutdownIsReportedAsUnclear(t *testing.T) {
+	_, in, w := writerFixture(t)
+	w.flushEvery, w.shutdownLimit = 10*time.Millisecond, 200*time.Millisecond
+	logged := captureLog(t)
+	lost := lostEvents(t)
+	var open pgx.Tx
+	commitWith(w, 1, func(_ context.Context, tx pgx.Tx) error { open = tx; return io.ErrUnexpectedEOF })
+	stop := runWriter(t, w)
+	in.Accept(appSite(nil), "k", testNow, ev("a"))
+	waitFor(t, func() bool { return strings.Contains(logged.String(), "asking the database") })
+	stop()
+	_ = open.Rollback(context.Background())
+	if lost() != 0 || !strings.Contains(logged.String(), "lost=0 unclear=1") {
+		t.Fatalf("%d lost, log = %s", lost(), logged.String())
+	}
+}
+
+func TestPlacesAreHeldForARequest(t *testing.T) {
+	in := NewIntake(Config{QueueSize: 3})
+	site := appSite(nil)
+	p, ok := in.Reserve(site, testNow, 2)
+	if !ok {
+		t.Fatal("no room in an empty queue")
+	}
+	if got := in.Accept(site, "k", testNow, ev("other")); got.Reason != "" {
+		t.Fatal(got)
+	}
+	if got := in.Accept(site, "k", testNow, ev("one too many")); !got.QueueFull {
+		t.Fatalf("took a place that was promised: %+v", got)
+	}
+	before := health.AppIngestQueueFull.Load()
+	if _, ok := in.Reserve(site, testNow, 2); ok || health.AppIngestQueueFull.Load() != before+2 {
+		t.Fatal("a refused request must count its events")
+	}
+	later := p.Split()
+	for _, id := range []string{"a", "b"} {
+		from := p
+		if id == "b" {
+			from = later
+		}
+		if got := from.Accept(site, "k", testNow, ev(id)); got.Reason != "" {
+			t.Fatalf("%s: %+v", id, got)
+		}
+		from.Release()
+	}
+	if len(drain(in)) != 3 || in.places.Load() != 0 {
+		t.Fatalf("places held: %d", in.places.Load())
+	}
+	// A request can ask for more than the queue holds and still be served.
+	if p, ok := in.Reserve(site, testNow, 50); !ok || in.places.Load() != 3 {
+		t.Fatalf("ok=%v places=%d", ok, in.places.Load())
+	} else {
+		p.Release()
+	}
+}
+
+func TestBlame(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want fault
+	}{
+		{context.DeadlineExceeded, faultDatabase},
+		{&pgconn.ConnectError{}, faultDatabase},
+		{io.ErrUnexpectedEOF, faultDatabase},
+		{&pgconn.PgError{Code: "57P01"}, faultDatabase},
+		{&pgconn.PgError{Code: "53300"}, faultDatabase},
+		{&pgconn.PgError{Code: "25006"}, faultDatabase},
+		{&pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}, faultDatabase},
+		{&pgconn.PgError{Code: "57014", Message: "COPY from stdin failed: unable to encode"}, faultUnsure},
+		{&pgconn.PgError{Code: "42P01"}, faultUnsure},
+		{errors.New("something else"), faultUnsure},
+		{&pgconn.PgError{Code: "22021"}, faultEvent},
+		{&pgconn.PgError{Code: "23514"}, faultEvent},
+	} {
+		if got := blame(fmt.Errorf("write: %w", tc.err)); got != tc.want {
+			t.Errorf("%v: %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestDescribeQuotesNoData(t *testing.T) {
+	for _, err := range []error{
+		fmt.Errorf("upsert: %w", &pgconn.PgError{Code: "22P02", Message: `invalid input "secret-marker"`, Detail: "secret-marker"}),
+		fmt.Errorf("unable to encode secret-marker: %w", errors.New("secret-marker")),
+	} {
+		if s := describe(err); s == "" || strings.Contains(s, "secret-marker") {
+			t.Errorf("describe = %q", s)
+		}
+	}
+}
