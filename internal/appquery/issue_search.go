@@ -27,6 +27,19 @@ type searchSQL struct {
 	nothing bool   // no issue can match, so the query need not run
 }
 
+// checkSearch reports what is wrong with the search of in, before the read waits
+// for a place. It reads nothing.
+func (q *Querier) checkSearch(in IssueQuery) error {
+	if in.Search == nil {
+		return nil
+	}
+	terms, _ := in.Search.Split()
+	if _, _, err := search.Compile(terms, q.now(), in.Me, nil, nil, 0); err != nil {
+		return invalid("%s", err.Error())
+	}
+	return nil
+}
+
 // compileSearch compiles the search of in and appends its arguments to args.
 //
 // Tag and user terms have no index. They are answered by one scan of the
@@ -42,7 +55,11 @@ func (q *Querier) compileSearch(ctx context.Context, w window, in IssueQuery, ar
 	if err != nil {
 		return out, nil, err
 	}
-	where, whereArgs, err := search.Compile(issueTerms, q.now(), in.Me, in.LookupMember, live, len(args))
+	var member func(string) (int64, bool)
+	if in.LookupMember != nil {
+		member = func(email string) (int64, bool) { return in.LookupMember(ctx, q.db, email) }
+	}
+	where, whereArgs, err := search.Compile(issueTerms, q.now(), in.Me, member, live, len(args))
 	if err != nil {
 		return out, nil, invalid("%s", err.Error())
 	}
@@ -83,7 +100,7 @@ func (q *Querier) liveIssues(ctx context.Context, siteID int32, terms []search.T
 	for i, c := range conds {
 		hits[i] = "coalesce(bool_or(" + c + "), false)"
 	}
-	rows, err := q.pool.Query(ctx, `select issue_id, array[`+strings.Join(hits, ", ")+`] from app_events
+	rows, err := q.db.Query(ctx, `select issue_id, array[`+strings.Join(hits, ", ")+`] from app_events
 where site_id = $1 and ts >= $2 and issue_id is not null and kind <> 'session' and (`+strings.Join(conds, " or ")+`)
 group by issue_id`, append([]any{customPlan}, append(args, more...)...)...)
 	if err != nil {
@@ -157,7 +174,7 @@ group by issue_id`
 	if !exclude {
 		sql += " having " + strings.Join(having, " and ")
 	}
-	rows, err := q.pool.Query(ctx, sql, append([]any{customPlan}, args...)...)
+	rows, err := q.db.Query(ctx, sql, append([]any{customPlan}, args...)...)
 	if err != nil {
 		return nil, false, fmt.Errorf("match events: %w", err)
 	}
@@ -175,7 +192,7 @@ func (q *Querier) userHasher(ctx context.Context, siteID int32) func(string) ([]
 	loaded := false
 	return func(id string) ([]byte, error) {
 		if !loaded {
-			err := q.pool.QueryRow(ctx, `select secret from app_hash_secrets where site_id = $1`, siteID).Scan(&secret)
+			err := q.db.QueryRow(ctx, `select secret from app_hash_secrets where site_id = $1`, siteID).Scan(&secret)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, fmt.Errorf("read app hash secret: %w", err)
 			}

@@ -271,10 +271,14 @@ func process(path string, asJSON bool, body []byte) (any, error) {
 	}
 }
 
+// exactGC makes peakMemory exact: what is allocated during a collection counts
+// as live, unless the program stands still.
+const exactGC = "gcstoptheworld=1"
+
 // peakMemory returns the most live heap that f had above what was there before,
 // with its result still in use at the end. Every collection, and there are many,
 // is a sample of what it found live. That includes what was allocated during the
-// collection, so the figure can be too high on a busy machine.
+// collection, so the figure can be too high on a busy machine without exactGC.
 func peakMemory(f func() any) int64 {
 	defer debug.SetGCPercent(debug.SetGCPercent(5))
 	read := func() int64 {
@@ -313,12 +317,10 @@ func kindOf(path string) routeKind {
 // The weight covers what parsing and converting really take, for every shape,
 // and does not exceed it so far that ordinary requests would be refused.
 func TestWeightCoversMemory(t *testing.T) {
-	// What is allocated during a collection counts as live, unless the program
-	// stands still. That can only be set when a program starts.
-	const exact = "gcstoptheworld=1"
-	if os.Getenv("GODEBUG") != exact {
+	// exactGC can only be set when a program starts.
+	if os.Getenv("GODEBUG") != exactGC {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestWeightCoversMemory$", "-test.v")
-		cmd.Env = append(os.Environ(), "GODEBUG="+exact)
+		cmd.Env = append(os.Environ(), "GODEBUG="+exactGC)
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)
 		if err != nil {

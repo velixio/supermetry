@@ -2138,6 +2138,7 @@
   "dataErrors.common.authUnavailable": "Konfiguracja uwierzytelniania jest niedostępna",
   "dataErrors.common.secondFactorLocked": "Zbyt wiele błędnych kodów. Spróbuj ponownie za {minutes, plural, one {# minutę} few {# minuty} many {# minut} other {# minuty}}.",
   "dataErrors.common.rawRange": "Dane dla tego widoku są dostępne od {date}. Starsze dane surowe nie są już przechowywane.",
+  "dataErrors.common.queryTimeout": "Wczytywanie trwało zbyt długo. Wybierz krótszy okres lub dodaj filtr albo spróbuj ponownie za chwilę.",
   "dataErrors.common.requestFailed": "Żądanie nie powiodło się ({status})",
   "dataErrors.replay.empty": "Odpowiedź z nagraniem sesji była pusta.",
   "dataErrors.replay.invalidEvent": "Nieprawidłowe zdarzenie nagrania w wierszu {line}",

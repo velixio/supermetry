@@ -16,10 +16,10 @@ import (
 )
 
 func (h *handler) appIssues() *appissues.Service {
-	return appissues.New(h.deps.Store.Pool, h.deps.Now)
+	return appissues.New(h.deps.Store.Pool, h.deps.Now).WithLimit(h.deps.AppReads)
 }
 
-func appIssueError(w http.ResponseWriter, err error) {
+func appIssueError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, appissues.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not found", "not found")
@@ -32,7 +32,7 @@ func appIssueError(w http.ResponseWriter, err error) {
 	case errors.Is(err, appissues.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), appissues.ErrInvalid.Error()+": "))
 	default:
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 	}
 }
 
@@ -96,7 +96,7 @@ func (h *handler) updateAppIssue(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, appIssueChangeResponse{IssueState: res.Issues[0], Updated: res.Updated, Skipped: res.Skipped})
@@ -118,7 +118,7 @@ func (h *handler) listAppIssueComments(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := h.appIssues().Comments(r.Context(), site.ID, id)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"comments": list})
@@ -140,7 +140,7 @@ func (h *handler) createAppIssueComment(w http.ResponseWriter, r *http.Request) 
 	}
 	c, err := h.appIssues().Comment(r.Context(), site.ID, id, appIssueActor(principal), in.Body)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, c)
@@ -162,7 +162,7 @@ func (h *handler) editAppIssueComment(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := h.appIssues().EditComment(r.Context(), site.ID, id, appIssueActor(principal), in.Body)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
@@ -179,7 +179,7 @@ func (h *handler) deleteAppIssueComment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := h.appIssues().DeleteComment(r.Context(), site.ID, id, appIssueActor(principal)); err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -211,7 +211,7 @@ func (h *handler) listAppIssueActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := h.appIssues().Timeline(r.Context(), site.ID, id, limit, before)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"activity": items})
@@ -227,7 +227,7 @@ func (h *handler) listAppAssignees(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.deps.Store.Pool.Query(r.Context(), `select u.id, u.name from memberships m join users u on u.id = m.user_id
 where m.org_id = $1 and (m.site_ids is null or $2 = any(m.site_ids)) order by lower(u.name), u.id`, site.OrgID, site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -239,13 +239,13 @@ where m.org_id = $1 and (m.site_ids is null or $2 = any(m.site_ids)) order by lo
 	for rows.Next() {
 		var m member
 		if err := rows.Scan(&m.UserID, &m.Name); err != nil {
-			serviceError(w, err)
+			appServiceError(w, r, err)
 			return
 		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": out})
@@ -277,7 +277,7 @@ func (h *handler) mergeAppIssues(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "app.issues_merged", "app_issue", id, map[string]any{"site_id": site.ID, "sources": in.SourceIDs})
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"merged": in.SourceIDs})
@@ -295,7 +295,7 @@ func (h *handler) listMergedAppIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := h.appIssues().Merged(r.Context(), site.ID, id)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"merged": list})
@@ -339,7 +339,7 @@ func (h *handler) unmergeAppIssue(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "app.issues_unmerged", "app_issue", id, map[string]any{"site_id": site.ID, "hashes": len(hashes)})
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"issue_id": newID})
@@ -355,7 +355,7 @@ func (h *handler) listAppNotificationPrefs(w http.ResponseWriter, r *http.Reques
 	}
 	sites, err := appissues.ListPrefs(r.Context(), h.deps.Store.Pool, principal.UserID)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sites": sites})
@@ -389,18 +389,18 @@ func (h *handler) putAppNotificationPrefs(w http.ResponseWriter, r *http.Request
 	}
 	prefs := appissues.Prefs{Assigned: *in.Assigned, Resolved: *in.Resolved, Regressed: *in.Regressed}
 	if err := appissues.SetPrefs(r.Context(), h.deps.Store.Pool, principal.UserID, int32(id), prefs); err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	if in.WeeklyDigest != nil {
 		if err := appissues.SetWeeklyDigest(r.Context(), h.deps.Store.Pool, principal.UserID, int32(id), *in.WeeklyDigest); err != nil {
-			appIssueError(w, err)
+			appIssueError(w, r, err)
 			return
 		}
 	}
 	saved, err := appissues.GetPrefs(r.Context(), h.deps.Store.Pool, principal.UserID, int32(id))
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -461,7 +461,7 @@ func (h *handler) writeAppFeedback(w http.ResponseWriter, r *http.Request, siteI
 	}
 	items, err := h.appIssues().Feedback(r.Context(), siteID, q)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"feedback": items})
@@ -474,7 +474,7 @@ func (h *handler) getAppIssueWebhooks(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := h.appIssues().WebhookSettings(r.Context(), site.ID)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg)
@@ -498,12 +498,12 @@ func (h *handler) updateAppIssueWebhooks(w http.ResponseWriter, r *http.Request)
 		return audit.Write(r.Context(), tx, principal, "app.issue_webhooks_updated", "site", int64(site.ID), map[string]any{"channels": len(in.ChannelIDs), "kinds": in.Kinds})
 	})
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	cfg, err := h.appIssues().WebhookSettings(r.Context(), site.ID)
 	if err != nil {
-		appIssueError(w, err)
+		appIssueError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg)

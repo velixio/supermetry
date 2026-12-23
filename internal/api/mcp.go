@@ -17,7 +17,9 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
+	"supermetry/internal/reqlog"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
@@ -228,7 +230,7 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 	if len(params.Arguments) == 0 {
 		params.Arguments = json.RawMessage(`{}`)
 	}
-	result, err := h.runTool(r.Context(), r, params.Name, params.Arguments)
+	result, err := h.runTool(querylimit.WithCaller(r.Context(), queryCaller(r)), r, params.Name, params.Arguments)
 	if err != nil {
 		var invalid invalidMCPParams
 		if errors.As(err, &invalid) {
@@ -240,17 +242,52 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 			writeMCPAuthorizationError(w, request.ID, authorization.scope)
 			return
 		}
+		var internal mcpInternal
+		if errors.As(err, &internal) {
+			reqlog.Failure(w, r, "MCP tool call failed", internal.cause, "tool", params.Name, "reason", internal.message)
+		}
 		payload, _ := json.Marshal(map[string]string{"error": err.Error()})
 		writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}, IsError: true})
 		return
 	}
 	payload, err := json.Marshal(result)
 	if err != nil {
+		reqlog.Failure(w, r, "MCP tool call failed", err, "tool", params.Name, "reason", "encode result")
 		writeMCPError(w, request.ID, -32603, "Internal error", nil)
 		return
 	}
 	writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}})
 }
+
+// queryCaller names the credential of r for the query limit, as the platform
+// routes do.
+func queryCaller(r *http.Request) string {
+	principal, _ := r.Context().Value(principalContextKey{}).(Principal)
+	if principal.UserID != 0 {
+		return "user:" + strconv.FormatInt(principal.UserID, 10)
+	}
+	return principal.CredentialID // "key:" and the key id
+}
+
+// queryLimitError is the tool error for a read that the query limit refused, or
+// nil for any other error.
+func queryLimitError(err error) error {
+	if detail := querylimit.Detail(err); detail != "" {
+		return errors.New(detail)
+	}
+	return nil
+}
+
+// mcpInternal is a tool call that failed inside the server. The client only gets
+// the message; callTool logs the cause.
+type mcpInternal struct {
+	message string
+	cause   error
+}
+
+func (e mcpInternal) Error() string { return e.message }
+
+func mcpInternalError(message string, cause error) error { return mcpInternal{message, cause} }
 
 func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, arguments json.RawMessage) (any, error) {
 	if mcpIssueToolNames[name] && h.deps.AppIssues != nil {
@@ -442,13 +479,10 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
-		if problem, ok := rawRangeProblem(err); ok {
-			return nil, invalidMCPParams{detail: *problem.Detail}
+		if detail, ok := queryInputDetail(err); ok {
+			return nil, invalidMCPParams{detail: detail}
 		}
-		if isClientQueryError(err.Error()) {
-			return nil, invalidMCPParams{detail: err.Error()}
-		}
-		return nil, errors.New("query failed")
+		return nil, mcpInternalError("query failed", err)
 	}
 	if h.deps.TrackingMode != privacy.Identified {
 		return SanitizeAnonymousResponseWithPolicy(response, request, h.deps.TrackingPaths)
@@ -500,10 +534,10 @@ func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFu
 	}
 	response, err := h.deps.Query.Funnel(ctx, FunnelRequest{SiteId: input.Site, DateRange: DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}, Steps: selected.Steps})
 	if err != nil {
-		if isClientQueryError(err.Error()) {
-			return nil, invalidMCPParams{detail: err.Error()}
+		if detail, ok := queryInputDetail(err); ok {
+			return nil, invalidMCPParams{detail: detail}
 		}
-		return nil, errors.New("funnel query failed")
+		return nil, mcpInternalError("funnel query failed", err)
 	}
 	return response, nil
 }

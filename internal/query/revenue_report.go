@@ -97,7 +97,7 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return api.RevenueReport{}, fmt.Errorf("unknown site %d", siteID)
+		return api.RevenueReport{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	req, err := normalizeRevenueRequest(req)
 	if err != nil {
@@ -316,7 +316,7 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return nil, fmt.Errorf("unknown site %d", siteID)
+		return nil, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	if e.trackingMode != privacy.Identified || !site.ProfilesEnabled {
 		return nil, errors.New("customers require identified tracking with profiles enabled")

@@ -167,7 +167,11 @@ func (h *handler) openShare(w http.ResponseWriter, r *http.Request) {
 		if writePasswordBusyProblem(w, err) {
 			return
 		}
-		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid shared dashboard or password")
+		if errors.Is(err, shares.ErrInvalid) || errors.Is(err, shares.ErrPasswordRequired) {
+			writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid shared dashboard or password")
+			return
+		}
+		serviceError(w, err)
 		return
 	}
 	if cookieValue != "" {

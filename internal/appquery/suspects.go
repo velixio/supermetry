@@ -188,7 +188,7 @@ func (q *Querier) introducedIn(ctx context.Context, scope Scope, d *IssueDetail)
 	}
 	intro := &IntroducedIn{Release: d.FirstRelease, FirstSeen: d.FirstSeen}
 	var at *time.Time
-	err := q.pool.QueryRow(ctx, `
+	err := q.db.QueryRow(ctx, `
 select min(d.at) from app_deploys d join app_releases r on r.id = d.release_id
 where d.org_id = $1 and r.version = $2
   and (case when cardinality(d.site_ids) > 0 then $3 = any(d.site_ids)
@@ -206,7 +206,7 @@ where d.org_id = $1 and r.version = $2
 		return nil
 	}
 	var has bool
-	if err := q.pool.QueryRow(ctx, `select exists (select 1 from app_releases r join app_release_commits rc on rc.release_id = r.id
+	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_releases r join app_release_commits rc on rc.release_id = r.id
 where r.org_id = $1 and r.version = $2 and (cardinality(r.site_ids) = 0 or $3 = any(r.site_ids)))`, scope.OrgID, d.FirstRelease, scope.SiteID).Scan(&has); err != nil || !has {
 		return err
 	}
@@ -237,7 +237,7 @@ type CommitRef struct {
 // loadCommits returns up to limit commits of an org's release, newest first
 // (payload order), each with at most 1,000 changed paths.
 func (q *Querier) loadCommits(ctx context.Context, scope Scope, version string, limit int) ([]CommitRef, error) {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select c.id, c.sha, r.name, c.message, c.author_name, c.committed_at
 from app_releases rel
 join app_release_commits rc on rc.release_id = rel.id
@@ -265,7 +265,7 @@ order by rc.position limit $3`, scope.OrgID, version, limit, scope.SiteID)
 	if err := rows.Err(); err != nil || len(ids) == 0 {
 		return out, err
 	}
-	files, err := q.pool.Query(ctx, `
+	files, err := q.db.Query(ctx, `
 select commit_id, path from (
   select commit_id, path, row_number() over (partition by commit_id order by path) as n
   from app_commit_files where commit_id = any($1)

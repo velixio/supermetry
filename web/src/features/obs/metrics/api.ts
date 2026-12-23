@@ -10,7 +10,7 @@ const base = (siteId: number) => `/api/private/sites/${siteId}/obs/metrics`
 export function useObsMetrics(siteId: number, enabled = true) {
   return useQuery({
     queryKey: ['obs-metrics', siteId],
-    queryFn: async () => (await privateRequest<{ metrics: ObsMetricInfo[] }>('GET', base(siteId))).metrics,
+    queryFn: async ({ signal }) => (await privateRequest<{ metrics: ObsMetricInfo[] }>('GET', base(siteId), { signal })).metrics,
     enabled,
     staleTime: 60_000,
   })
@@ -20,7 +20,7 @@ export function useObsMetrics(siteId: number, enabled = true) {
 export function useObsMetricQuery(siteId: number, query: ObsMetricQuery | null) {
   return useQuery({
     queryKey: ['obs-metric-query', siteId, query],
-    queryFn: () => privateRequest<ObsMetricResult>('POST', `${base(siteId)}/query`, { body: query }),
+    queryFn: ({ signal }) => privateRequest<ObsMetricResult>('POST', `${base(siteId)}/query`, { body: query, signal }),
     enabled: query !== null,
     placeholderData: keepPreviousData,
     staleTime: 30_000,

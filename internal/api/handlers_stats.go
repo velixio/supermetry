@@ -86,7 +86,7 @@ func parseStatsDimensions(values []string) ([]string, *Problem) {
 
 func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint string, defaults []Metric, dimensions []string, interval string) {
 	if h.query == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
 	request, dateRange, all, problem := h.statsQuery(r, defaults, dimensions)
@@ -114,7 +114,7 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 		response, err = h.query.Query(r.Context(), request)
 	}
 	if err != nil {
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 		return
 	}
 	if interval == "hour" {
@@ -122,7 +122,7 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 	} else if (interval == "week" || interval == "month") && needsExactBuckets(request.Metrics) {
 		response, err = exactBucketTimeseries(r, h.query, request, response, dateRange, interval)
 		if err != nil {
-			writeQueryError(w, err)
+			writeQueryError(w, r, err)
 			return
 		}
 	} else if interval != "" {
@@ -776,7 +776,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 		if !instanceScope {
 			siteDrops, err := authorizedSiteDrops(r, dropReader, registry, now())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
 			writeJSON(w, http.StatusOK, DataHealthResponse{
@@ -796,7 +796,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 		if progressProvider != nil {
 			running, done, total, err := progressProvider(r.Context())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
 			backfill.DaysDone, backfill.TotalDays = done, total
@@ -809,13 +809,13 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 			var err error
 			failedProfileErasures, err = failedErasuresProvider(r.Context())
 			if err != nil {
-				writeProblem(w, internalProblem())
+				writeInternal(w, r, err)
 				return
 			}
 		}
 		siteDrops, err := authorizedSiteDrops(r, dropReader, registry, now())
 		if err != nil {
-			writeProblem(w, internalProblem())
+			writeInternal(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, DataHealthResponse{

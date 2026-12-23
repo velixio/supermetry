@@ -2138,6 +2138,7 @@
   "dataErrors.common.authUnavailable": "ऑथेंटिकेशन कॉन्फ़िगरेशन उपलब्ध नहीं है",
   "dataErrors.common.secondFactorLocked": "बहुत ज़्यादा गलत कोड। {minutes, plural, one {# मिनट} other {# मिनट}} बाद दोबारा कोशिश करें।",
   "dataErrors.common.rawRange": "इस व्यू का डेटा {date} से उपलब्ध है। इससे पुराना रॉ डेटा अब नहीं रखा जाता।",
+  "dataErrors.common.queryTimeout": "लोड होने में बहुत अधिक समय लगा। छोटी अवधि चुनें या कोई फ़िल्टर जोड़ें, या थोड़ी देर में फिर से कोशिश करें।",
   "dataErrors.common.requestFailed": "अनुरोध विफल रहा ({status})",
   "dataErrors.replay.empty": "रीप्ले का रिस्पॉन्स खाली था।",
   "dataErrors.replay.invalidEvent": "लाइन {line} पर अमान्य रीप्ले इवेंट",

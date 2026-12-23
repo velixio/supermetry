@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/querylimit"
 )
 
 // Activity is one row of an issue's timeline. ActorUserID is nil for the
@@ -60,7 +62,7 @@ func (s *Service) Timeline(ctx context.Context, siteID int32, issueID int64, lim
 	if limit > maxTimelineLimit {
 		limit = maxTimelineLimit
 	}
-	if err := s.issueExists(ctx, siteID, issueID); err != nil {
+	if err := issueExists(ctx, s.pool, siteID, issueID); err != nil {
 		return nil, err
 	}
 	var bound any
@@ -86,9 +88,9 @@ order by a.at desc, a.id desc limit $4`, issueID, siteID, bound, limit)
 	return out, rows.Err()
 }
 
-func (s *Service) issueExists(ctx context.Context, siteID int32, issueID int64) error {
+func issueExists(ctx context.Context, db querylimit.DB, siteID int32, issueID int64) error {
 	var ok bool
-	if err := s.pool.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, issueID, siteID).Scan(&ok); err != nil {
+	if err := db.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, issueID, siteID).Scan(&ok); err != nil {
 		return fmt.Errorf("read issue: %w", err)
 	}
 	if !ok {

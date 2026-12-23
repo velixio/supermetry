@@ -70,4 +70,14 @@ func TestUserCommandGivesServerWithoutAdministratorOne(t *testing.T) {
 	if got := admins(); got != "first@example.test,operator@example.test" {
 		t.Fatalf("administrators = %q", got)
 	}
+
+	// The operator sees why an email was not sent.
+	t.Setenv("SUPERMETRY_SMTP_HOST", "127.0.0.1")
+	t.Setenv("SUPERMETRY_SMTP_PORT", "1")
+	t.Setenv("SUPERMETRY_SMTP_FROM", "supermetry@example.test")
+	for _, args := range [][]string{{"create", "--email", "mail@example.test", "--org", "Mail"}, {"reset-password", "--email", "first@example.test"}} {
+		if err := userCommand(ctx, args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "connect SMTP: dial tcp 127.0.0.1:1") {
+			t.Errorf("user %s: %v", args[0], err)
+		}
+	}
 }

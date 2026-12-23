@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"encoding/base32"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -51,6 +53,7 @@ func (a *Auth) SessionForRequest(r *http.Request, cookieValue string) (Session, 
 	if a.policy != nil {
 		setupRequired, graceExpired, err := a.policy.RequiresTwoFactorSetup(r.Context(), session.UserID, a.clock.Now())
 		if err != nil {
+			logLookupFailure("two-factor policy", err)
 			return Session{}, false
 		}
 		if setupRequired && graceExpired && !twoFactorRecoveryRequest(r) {
@@ -93,6 +96,7 @@ func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (
 	hash := platformcrypto.HashToken(cookieValue)
 	record, err := a.store.SessionByHash(ctx, hash)
 	if err != nil {
+		logLookupFailure("session", err)
 		return Session{}, false
 	}
 	now := a.clock.Now()
@@ -109,6 +113,7 @@ func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (
 	if record.ImpersonatedBy != 0 {
 		active, err := a.store.ImpersonatorActive(ctx, record.ImpersonatedBy)
 		if err != nil {
+			logLookupFailure("impersonator", err)
 			return Session{}, false
 		}
 		if !active {
@@ -117,16 +122,30 @@ func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (
 		}
 	}
 	user, err := a.store.UserByID(ctx, record.UserID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		logLookupFailure("user", err) // the session may be fine, so it stays
+		return Session{}, false
+	}
 	if err != nil || user.DisabledAt != nil || user.PasswordResetRequired {
 		_ = a.store.DeleteSession(ctx, hash)
 		return Session{}, false
 	}
 	if activity && now.Sub(record.LastSeenAt) >= time.Minute {
 		if err := a.store.TouchSession(ctx, hash, now); err != nil {
+			logLookupFailure("session activity", err)
 			return Session{}, false
 		}
 	}
 	return Session{UserID: record.UserID, ExpiresAt: record.ExpiresAt, DeviceLabel: record.DeviceLabel, ImpersonatedBy: record.ImpersonatedBy}, true
+}
+
+// logLookupFailure logs why a session could not be checked. The caller only
+// learns that it is not signed in, which is also the answer for no session.
+func logLookupFailure(what string, err error) {
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, context.Canceled) {
+		return
+	}
+	slog.Error("check session", "lookup", what, "error", err)
 }
 
 func (a *Auth) Logout(ctx context.Context, cookieValue string) error {

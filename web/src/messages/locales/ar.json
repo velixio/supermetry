@@ -2138,6 +2138,7 @@
   "dataErrors.common.authUnavailable": "إعدادات المصادقة غير متاحة",
   "dataErrors.common.secondFactorLocked": "عدد كبير جدًا من الرموز الخاطئة. حاول مرة أخرى بعد {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.",
   "dataErrors.common.rawRange": "بيانات هذا العرض متاحة من {date}. لم تعد البيانات الأولية الأقدم محفوظة.",
+  "dataErrors.common.queryTimeout": "استغرق التحميل وقتًا طويلًا. اختر فترة أقصر أو أضف مرشحًا، أو أعد المحاولة بعد لحظات.",
   "dataErrors.common.requestFailed": "فشل الطلب ({status})",
   "dataErrors.replay.empty": "استجابة إعادة التشغيل فارغة.",
   "dataErrors.replay.invalidEvent": "حدث إعادة تشغيل غير صالح في السطر {line}",

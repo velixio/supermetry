@@ -32,17 +32,17 @@ const base = (siteId: number) => `/api/private/sites/${siteId}/app`
 
 export function useAppOverview(siteId: number, search: AppSearch, timezone: string, options: { refetchInterval?: number | false } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-overview', siteId, query], queryFn: () => privateRequest<AppOverviewData>('GET', `${base(siteId)}/overview?${query}`), ...options })
+  return useQuery({ queryKey: ['app-overview', siteId, query], queryFn: ({ signal }) => privateRequest<AppOverviewData>('GET', `${base(siteId)}/overview?${query}`, { signal }), ...options })
 }
 
 export function useAppIssues(siteId: number, search: AppSearch, timezone: string, extra: Record<string, string | number | undefined> = {}) {
   const query = appQuery(search, timezone, extra).toString()
-  return useQuery({ queryKey: ['app-issues', siteId, query], queryFn: () => privateRequest<AppIssueList>('GET', `${base(siteId)}/issues?${query}`) })
+  return useQuery({ queryKey: ['app-issues', siteId, query], queryFn: ({ signal }) => privateRequest<AppIssueList>('GET', `${base(siteId)}/issues?${query}`, { signal }) })
 }
 
-export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string) {
+export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string, { enabled = true } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: () => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`) })
+  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`, { signal }), enabled })
 }
 
 export const EVENTS_PAGE = 10
@@ -53,39 +53,39 @@ export function useIssueEvents(siteId: number, issueId: number, search: AppSearc
   const query = appQuery(search, timezone, { order, limit: EVENTS_PAGE, cursor }).toString()
   return useQuery({
     queryKey: ['app-issue-events', siteId, issueId, query],
-    queryFn: () => privateRequest<AppIssueEvents>('GET', `${base(siteId)}/issues/${issueId}/events?${query}`),
+    queryFn: ({ signal }) => privateRequest<AppIssueEvents>('GET', `${base(siteId)}/issues/${issueId}/events?${query}`, { signal }),
     placeholderData: keepPreviousData,
   })
 }
 
 export function useAppCompatibility(siteId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-compatibility', siteId, query], queryFn: () => privateRequest<AppCompatibilityData>('GET', `${base(siteId)}/compatibility?${query}`) })
+  return useQuery({ queryKey: ['app-compatibility', siteId, query], queryFn: ({ signal }) => privateRequest<AppCompatibilityData>('GET', `${base(siteId)}/compatibility?${query}`, { signal }) })
 }
 
-export function useAppReleases(siteId: number, search: AppSearch, timezone: string) {
+export function useAppReleases(siteId: number, search: AppSearch, timezone: string, { enabled = true } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-releases', siteId, query], queryFn: () => privateRequest<AppReleasesData>('GET', `${base(siteId)}/releases?${query}`) })
+  return useQuery({ queryKey: ['app-releases', siteId, query], queryFn: ({ signal }) => privateRequest<AppReleasesData>('GET', `${base(siteId)}/releases?${query}`, { signal }), enabled })
 }
 
 export function useAppDeploys(siteId: number, search: AppSearch, timezone: string, release?: string) {
   const query = appQuery(search, timezone, { release }).toString()
-  return useQuery({ queryKey: ['app-deploys', siteId, query], queryFn: () => privateRequest<AppDeploysData>('GET', `${base(siteId)}/deploys?${query}`) })
+  return useQuery({ queryKey: ['app-deploys', siteId, query], queryFn: ({ signal }) => privateRequest<AppDeploysData>('GET', `${base(siteId)}/deploys?${query}`, { signal }) })
 }
 
 export function useAppRelease(siteId: number, release: string, search: AppSearch, timezone: string) {
   const query = appQuery({ ...search, release: undefined }, timezone).toString()
-  return useQuery({ queryKey: ['app-release', siteId, release, query], queryFn: () => privateRequest<AppReleaseDetailData>('GET', `${base(siteId)}/releases/${encodeURIComponent(release)}?${query}`) })
+  return useQuery({ queryKey: ['app-release', siteId, release, query], queryFn: ({ signal }) => privateRequest<AppReleaseDetailData>('GET', `${base(siteId)}/releases/${encodeURIComponent(release)}?${query}`, { signal }) })
 }
 
 export function useCompareReleases(siteId: number, a: string, b: string, search: AppSearch, timezone: string) {
   const query = appQuery({ ...search, release: undefined }, timezone, { a, b }).toString()
-  return useQuery({ queryKey: ['app-release-compare', siteId, query], queryFn: () => privateRequest<AppReleaseComparisonData>('GET', `${base(siteId)}/releases/compare?${query}`), enabled: a !== '' && b !== '' })
+  return useQuery({ queryKey: ['app-release-compare', siteId, query], queryFn: ({ signal }) => privateRequest<AppReleaseComparisonData>('GET', `${base(siteId)}/releases/compare?${query}`, { signal }), enabled: a !== '' && b !== '' })
 }
 
 export function useAppPlatforms(siteId: number, search: AppSearch, timezone: string) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-platforms', siteId, query], queryFn: () => privateRequest<AppPlatformsData>('GET', `${base(siteId)}/platforms?${query}`) })
+  return useQuery({ queryKey: ['app-platforms', siteId, query], queryFn: ({ signal }) => privateRequest<AppPlatformsData>('GET', `${base(siteId)}/platforms?${query}`, { signal }) })
 }
 
 export function useAppDebugFiles(siteId: number) {
@@ -229,9 +229,9 @@ type FeedbackPage = { feedback: AppFeedback[]; more: boolean }
 function feedbackPages(path: string, filter: Record<string, string> = {}) {
   return {
     initialPageParam: undefined as AppFeedback | undefined,
-    queryFn: async ({ pageParam: last }: { pageParam: AppFeedback | undefined }): Promise<FeedbackPage> => {
+    queryFn: async ({ pageParam: last, signal }: { pageParam: AppFeedback | undefined; signal: AbortSignal }): Promise<FeedbackPage> => {
       const query = new URLSearchParams({ ...filter, limit: String(FEEDBACK_PAGE + 1), ...(last ? { before: last.at, before_id: String(last.id) } : {}) })
-      const { feedback } = await privateRequest<{ feedback: AppFeedback[] }>('GET', `${path}?${query}`)
+      const { feedback } = await privateRequest<{ feedback: AppFeedback[] }>('GET', `${path}?${query}`, { signal })
       return { feedback: feedback.slice(0, FEEDBACK_PAGE), more: feedback.length > FEEDBACK_PAGE }
     },
     getNextPageParam: (page: FeedbackPage) => (page.more ? page.feedback[FEEDBACK_PAGE - 1] : undefined),
@@ -249,7 +249,7 @@ export function useProjectFeedback(siteId: number, filter: FeedbackFilter, enabl
 }
 
 export function useMergedIssues(siteId: number, issueId: number) {
-  return useQuery({ queryKey: ['app-issue-merged', siteId, issueId], queryFn: () => privateRequest<{ merged: AppMergedIssue[] }>('GET', `${base(siteId)}/issues/${issueId}/merged`) })
+  return useQuery({ queryKey: ['app-issue-merged', siteId, issueId], queryFn: ({ signal }) => privateRequest<{ merged: AppMergedIssue[] }>('GET', `${base(siteId)}/issues/${issueId}/merged`, { signal }) })
 }
 
 /** Merge other issues into this one, or split merged ones back out by fingerprint hash. */

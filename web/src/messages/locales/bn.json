@@ -2138,6 +2138,7 @@
   "dataErrors.common.authUnavailable": "অথেন্টিকেশন কনফিগারেশন পাওয়া যাচ্ছে না",
   "dataErrors.common.secondFactorLocked": "অনেকবার ভুল কোড দেওয়া হয়েছে। {minutes, plural, one {# মিনিট} other {# মিনিট}} পরে আবার চেষ্টা করুন।",
   "dataErrors.common.rawRange": "এই ভিউয়ের ডেটা {date} থেকে পাওয়া যায়। এর আগের কাঁচা ডেটা আর সংরক্ষিত নেই।",
+  "dataErrors.common.queryTimeout": "লোড হতে খুব বেশি সময় লেগেছে। ছোট সময়সীমা বেছে নিন বা একটি ফিল্টার যোগ করুন, অথবা একটু পরে আবার চেষ্টা করুন।",
   "dataErrors.common.requestFailed": "অনুরোধ ব্যর্থ হয়েছে ({status})",
   "dataErrors.replay.empty": "রিপ্লের রেসপন্স খালি ছিল।",
   "dataErrors.replay.invalidEvent": "{line} নম্বর লাইনে অবৈধ রিপ্লে ইভেন্ট",

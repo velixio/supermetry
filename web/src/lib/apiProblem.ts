@@ -30,13 +30,25 @@ export class ApiProblem extends Error {
   }
 }
 
+/** True for a query that reached the server's time limit, or that got no place because too many others were running. */
+export function isQueryTimeout(error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 503 && /\/query-timeout$/.test(error.type ?? '')
+}
+
+/** One automatic retry, but not for a query that already took as long as the server allows. */
+export function retryQuery(failures: number, error: unknown): boolean {
+  return failures < 1 && !isQueryTimeout(error)
+}
+
 export function apiProblem(response: Response, body?: unknown, fallback?: string): ApiProblem {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
   if (value.code === 'second_factor_locked') {
     const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
     if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
   }
-  return new ApiProblem(response.status, value, fallback)
+  const problem = new ApiProblem(response.status, value, fallback)
+  if (isQueryTimeout(problem)) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.queryTimeout }, fallback)
+  return problem
 }
 
 export async function readApiProblem(response: Response, fallback?: string): Promise<ApiProblem> {

@@ -2138,6 +2138,7 @@
   "dataErrors.common.authUnavailable": "De authenticatieconfiguratie is niet beschikbaar",
   "dataErrors.common.secondFactorLocked": "Te veel onjuiste codes. Probeer het over {minutes, plural, one {# minuut} other {# minuten}} opnieuw.",
   "dataErrors.common.rawRange": "Gegevens voor deze weergave zijn beschikbaar vanaf {date}. Oudere ruwe gegevens worden niet meer bewaard.",
+  "dataErrors.common.queryTimeout": "Het laden duurde te lang. Kies een kortere periode of voeg een filter toe, of probeer het zo meteen opnieuw.",
   "dataErrors.common.requestFailed": "Verzoek mislukt ({status})",
   "dataErrors.replay.empty": "Het opnameantwoord was leeg.",
   "dataErrors.replay.invalidEvent": "Ongeldige opnamegebeurtenis op regel {line}",

@@ -11,6 +11,7 @@ import (
 	"supermetry/internal/appquery"
 	"supermetry/internal/appquery/search"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 // The process tag of an Electron app (main, renderer, ...) is a search key
@@ -29,7 +30,7 @@ func TestIssueSearchProcessKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := appquery.New(f.Pool, func() time.Time { return f.Now })
+	q := appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0))
 	scope := appquery.Scope{SiteID: f.SiteID, TZ: f.Loc, RetentionDays: 90}
 	for _, c := range []struct {
 		in   string

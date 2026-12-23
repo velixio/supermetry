@@ -17,8 +17,9 @@ func (productReaderStub) ActiveUsers(context.Context, appquery.Scope, appquery.F
 	return appquery.ActiveUsers{Series: []appquery.ActivePoint{{DAU: 2, WAU: 3, MAU: 4}}, Distinct: 4}, nil
 }
 
-func (productReaderStub) Engagement(context.Context, appquery.Scope, appquery.Filter) (appquery.Engagement, error) {
-	return appquery.Engagement{Sessions: 5}, nil
+func (s productReaderStub) ActiveUsersAndEngagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, appquery.Engagement, error) {
+	active, err := s.ActiveUsers(ctx, scope, f)
+	return active, appquery.Engagement{Sessions: 5}, err
 }
 
 func mcpProductHandler(mode privacy.Mode) (*mcpQueryStub, func(tool, arguments string) *httptest.ResponseRecorder) {
@@ -69,6 +70,20 @@ func TestMCPProductToolsInAnonymousMode(t *testing.T) {
 	}
 	if len(queries.funnels) != 0 {
 		t.Errorf("an anonymous funnel reached the engine")
+	}
+}
+
+// A range that starts before the raw data still kept is the caller's to correct.
+func TestMCPProductToolsNameTheFirstAvailableDate(t *testing.T) {
+	refused := &RawRangeError{AvailableFrom: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)}
+	handler := NewMCPHandler(MCPDeps{
+		TrackingMode: privacy.Identified, AppProduct: productReaderStub{}, Query: &failingQueries{err: refused}, Sessions: mcpSessionStub{},
+		Now: func() time.Time { return time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC) },
+	})
+	for tool, extra := range map[string]string{"get_retention": ``, "get_user_journey": `,"from_screen":"/a"`} {
+		if body := callMCPApp(handler, tool, `{"site":4,"period":"7d"`+extra+`}`).Body.String(); !strings.Contains(body, "date range must start on 2026-10-05 or later") {
+			t.Errorf("%s = %s", tool, body)
+		}
 	}
 }
 

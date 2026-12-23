@@ -160,7 +160,7 @@ func (e *Engine) PropertyValues(ctx context.Context, req api.PropertyValueExplor
 		return nil, api.ErrAnonymousHistory
 	}
 	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 2000 {
-		return nil, errors.New("property key must be between 1 and 2000 characters")
+		return nil, inputError("property key must be between 1 and 2000 characters")
 	}
 	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
 	if err != nil {
@@ -204,7 +204,7 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 		return nil, err
 	}
 	if len(req.Query) > 2000 {
-		return nil, errors.New("suggestion query must not exceed 2000 characters")
+		return nil, inputError("suggestion query must not exceed 2000 characters")
 	}
 	builder := &sqlBuilder{}
 	where, _ := exploreBaseSQL(builder, rangeValue, "")
@@ -247,7 +247,7 @@ func (e *Engine) exploreSite(siteID int32) (sites.Site, error) {
 	}
 	site, ok := e.registry.Site(siteID)
 	if !ok {
-		return sites.Site{}, fmt.Errorf("unknown site %d", siteID)
+		return sites.Site{}, inputError(fmt.Sprintf("unknown site %d", siteID))
 	}
 	return site, nil
 }
@@ -289,15 +289,15 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, boundar
 		return normalizedEventExplore{}, err
 	}
 	if len(req.Filters) > maxFilters {
-		return normalizedEventExplore{}, errors.New("at most 10 filters are allowed")
+		return normalizedEventExplore{}, inputError("at most 10 filters are allowed")
 	}
 	for _, filter := range req.Filters {
 		if !filter.Operator.Valid() || len(filter.Values) == 0 {
-			return normalizedEventExplore{}, fmt.Errorf("invalid filter %q", filter.Dimension)
+			return normalizedEventExplore{}, inputError(fmt.Sprintf("invalid filter %q", filter.Dimension))
 		}
 		if strings.HasPrefix(filter.Dimension, "prop:") {
 			if strings.TrimPrefix(filter.Dimension, "prop:") == "" {
-				return normalizedEventExplore{}, errors.New("property filter requires a key")
+				return normalizedEventExplore{}, inputError("property filter requires a key")
 			}
 			continue
 		}
@@ -306,14 +306,14 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, boundar
 		}
 	}
 	if len(req.Name) > 2000 {
-		return normalizedEventExplore{}, errors.New("name must not exceed 2000 characters")
+		return normalizedEventExplore{}, inputError("name must not exceed 2000 characters")
 	}
 	limit := req.Limit
 	if limit == 0 {
 		limit = eventExploreDefaultLimit
 	}
 	if limit < 1 || limit > eventExploreMaxLimit {
-		return normalizedEventExplore{}, errors.New("limit must be between 1 and 100")
+		return normalizedEventExplore{}, inputError("limit must be between 1 and 100")
 	}
 	after, err := decodeEventCursor(req.Cursor)
 	if err != nil {
@@ -405,7 +405,7 @@ func eventExploreFilterConditions(builder *sqlBuilder, filters []api.Filter) ([]
 		if strings.HasPrefix(filter.Dimension, "prop:") {
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			match, err := textMatch(builder, "e.props->>"+builder.arg(key), filter)
 			if err != nil {
@@ -458,7 +458,7 @@ func eventExploreResolver(alias string) dimensionResolver {
 		case "device":
 			return prefix + "device", nil, nil
 		default:
-			return "", nil, fmt.Errorf("filter dimension %q is not available for events", dimension)
+			return "", nil, inputError(fmt.Sprintf("filter dimension %q is not available for events", dimension))
 		}
 	}
 }
@@ -467,7 +467,7 @@ func suggestionValueSQL(builder *sqlBuilder, dimension string) (value, joins, wh
 	if strings.HasPrefix(dimension, "prop:") {
 		key := strings.TrimPrefix(dimension, "prop:")
 		if key == "" {
-			return "", "", "", errors.New("property suggestion requires a key")
+			return "", "", "", inputError("property suggestion requires a key")
 		}
 		keyArg := builder.arg(key)
 		return "e.props->>" + keyArg, "", " and e.props ? " + keyArg, nil
@@ -502,7 +502,7 @@ func decodeEventCursor(cursor *string) (*eventCursor, error) {
 	if cursor == nil || *cursor == "" {
 		return nil, nil
 	}
-	invalid := errors.New("invalid cursor")
+	invalid := inputError("invalid cursor")
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(*cursor)
 	if err != nil || len(decoded) > 128 {
 		return nil, invalid

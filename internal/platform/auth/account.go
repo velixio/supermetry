@@ -61,6 +61,17 @@ func (a *Auth) UpdateName(ctx context.Context, userID int64, name string) error 
 	return nil
 }
 
+// accountUser reads the user an account check is about. Only a user that does
+// not exist is ErrInvalid; a failed lookup keeps its error, so that the caller
+// can report a server error instead of a wrong entry.
+func (a *Auth) accountUser(ctx context.Context, userID int64) (store.User, error) {
+	user, err := a.store.UserByID(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.User{}, ErrInvalid
+	}
+	return user, err
+}
+
 func (a *Auth) StartEmailChange(ctx context.Context, userID int64, newEmail, password string) error {
 	if a.mail == nil || !a.mail.Enabled() {
 		return ErrSMTPRequired
@@ -72,9 +83,9 @@ func (a *Auth) StartEmailChange(ctx context.Context, userID int64, newEmail, pas
 	if newEmail == "" {
 		return ErrInvalid
 	}
-	user, err := a.store.UserByID(ctx, userID)
+	user, err := a.accountUser(ctx, userID)
 	if err != nil {
-		return ErrInvalid
+		return err
 	}
 	if err := checkAccountPassword(ctx, user, password); err != nil {
 		return err
@@ -168,9 +179,9 @@ func (a *Auth) ChangePassword(ctx context.Context, userID int64, currentPassword
 	if !a.allowAccountCheck(ctx, userID) {
 		return ErrRateLimited
 	}
-	user, err := a.store.UserByID(ctx, userID)
+	user, err := a.accountUser(ctx, userID)
 	if err != nil {
-		return ErrInvalid
+		return err
 	}
 	if err := checkAccountPassword(ctx, user, currentPassword); err != nil {
 		return err
@@ -208,9 +219,9 @@ func (a *Auth) DeleteAccount(ctx context.Context, userID int64, password, totpCo
 	if !a.allowAccountCheck(ctx, userID) {
 		return ErrRateLimited
 	}
-	user, err := a.store.UserByID(ctx, userID)
+	user, err := a.accountUser(ctx, userID)
 	if err != nil {
-		return ErrInvalid
+		return err
 	}
 	if err := checkAccountPassword(ctx, user, password); err != nil {
 		return err

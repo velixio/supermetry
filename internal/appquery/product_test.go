@@ -9,6 +9,7 @@ import (
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 type productEnv struct {
@@ -29,7 +30,7 @@ func productSetup(t *testing.T, rollTo string) productEnv {
 			t.Fatal(err)
 		}
 	}
-	return productEnv{p: p, q: appquery.New(p.Pool, func() time.Time { return p.Now }),
+	return productEnv{p: p, q: appquery.New(p.Pool, func() time.Time { return p.Now }).WithLimit(querylimit.New(4, 0)),
 		scope: appquery.Scope{SiteID: p.SiteID, TZ: p.Loc, RetentionDays: 90}}
 }
 
@@ -148,7 +149,7 @@ func TestAdoptionTwoPlatformsSameDay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := appquery.New(p.Pool, func() time.Time { return p.Now })
+	q := appquery.New(p.Pool, func() time.Time { return p.Now }).WithLimit(querylimit.New(4, 0))
 	scope := appquery.Scope{SiteID: p.SiteID, TZ: p.Loc, RetentionDays: 90}
 	f := appquery.Filter{From: d("2026-10-06"), To: d("2026-10-07")}
 	au, err := q.ActiveUsers(context.Background(), scope, f)

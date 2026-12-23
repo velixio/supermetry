@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"supermetry/internal/appquery/search"
+	"supermetry/internal/querylimit"
 )
 
 // IssueQuery is the issue list request.
@@ -20,7 +21,7 @@ type IssueQuery struct {
 	// LookupMember resolves a member email for assigned:<email>.
 	Search       *search.Query
 	Me           int64
-	LookupMember func(email string) (int64, bool)
+	LookupMember func(ctx context.Context, db querylimit.DB, email string) (int64, bool)
 }
 
 // IssueRow is one issue of the list. Events and Users count the range (and the
@@ -99,11 +100,19 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, limit, in.Offset)
+	if err := q.checkSearch(in); err != nil {
+		return out, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer done()
 	match, args, err := q.compileSearch(ctx, w, in, args)
 	if err != nil || match.nothing {
 		return out, err
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
@@ -155,7 +164,7 @@ limit $11 offset $12`, append([]any{customPlan}, args...)...)
 // sparklines reads the daily events of the given issues from app_issue_daily,
 // zero-filled to the range's days.
 func (q *Querier) sparklines(ctx context.Context, w window, ids []int64) (map[int64][]int64, error) {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select issue_id, day, events from app_issue_daily
 where site_id = $1 and issue_id = any($2) and day >= $3 and day <= $4 and day >= $5`,
 		w.scope.SiteID, ids, w.fromDay, w.toDay, w.cutoffDay)
@@ -267,8 +276,13 @@ func (q *Querier) Issue(ctx context.Context, scope Scope, id int64, f Filter) (I
 	if err != nil {
 		return IssueDetail{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return IssueDetail{}, err
+	}
+	defer done()
 	var d IssueDetail
-	err = q.pool.QueryRow(ctx, `
+	err = q.db.QueryRow(ctx, `
 select i.id, i.title, i.kind, i.error_type, i.status, i.first_seen, i.last_seen, i.first_release, i.last_release, i.resolved_in_release, i.resolved_next, i.event_count,
        i.assignee_user_id, coalesce(u.name, ''), i.priority, i.snooze_until, i.snooze_events, i.snooze_users, i.archived_until_escalating, i.github_url, i.merged_into
 from app_issues i left join users u on u.id = i.assignee_user_id where i.id = $1 and i.site_id = $2`, id, scope.SiteID).
@@ -286,7 +300,7 @@ from app_issues i left join users u on u.id = i.assignee_user_id where i.id = $1
 	d.Breakdowns = map[string][]Breakdown{}
 	args := append(w.evArgs(), id)
 	for _, dim := range breakdownDims {
-		rows, err := q.pool.Query(ctx, `select `+dim+`, sum(occurrences), count(distinct install_hash) from app_events
+		rows, err := q.db.Query(ctx, `select `+dim+`, sum(occurrences), count(distinct install_hash) from app_events
 where `+eventWhere+` and issue_id = $7 and `+dim+` <> '' group by 1 order by 2 desc, 1 limit `+fmt.Sprint(breakdownTop), args...)
 		if err != nil {
 			return d, fmt.Errorf("read %s breakdown: %w", dim, err)
@@ -316,7 +330,7 @@ where `+eventWhere+` and issue_id = $7 and `+dim+` <> '' group by 1 order by 2 d
 }
 
 func (q *Querier) issueSeries(ctx context.Context, w window, id int64) ([]IssueDay, error) {
-	rows, err := q.pool.Query(ctx, `select day, events, installs from app_issue_daily
+	rows, err := q.db.Query(ctx, `select day, events, installs from app_issue_daily
 where site_id = $1 and issue_id = $2 and day >= $3 and day <= $4 and day >= $5`, w.scope.SiteID, id, w.fromDay, w.toDay, w.cutoffDay)
 	if err != nil {
 		return nil, fmt.Errorf("read issue series: %w", err)
@@ -348,7 +362,7 @@ where site_id = $1 and issue_id = $2 and day >= $3 and day <= $4 and day >= $5`,
 
 // tagBreakdowns adds a "tag:<key>" entry per tag key, top values each.
 func (q *Querier) tagBreakdowns(ctx context.Context, args []any, into map[string][]Breakdown) error {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select k, v, events, users from (
   select t.key as k, t.value as v, sum(e.occurrences) as events, count(distinct e.install_hash) as users,
          row_number() over (partition by t.key order by sum(e.occurrences) desc, t.value) as rn
@@ -415,6 +429,11 @@ func (q *Querier) Compatibility(ctx context.Context, scope Scope, f Filter) ([]C
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	groups, err := q.healthBy(ctx, w, "", "platform", "os_version", "arch", "device_class")
 	if err != nil {
 		return nil, err
@@ -445,7 +464,7 @@ func (q *Querier) Compatibility(ctx context.Context, scope Scope, f Filter) ([]C
 	for i := range rows {
 		index[[4]string{rows[i].Platform, rows[i].OSVersion, rows[i].Arch, rows[i].DeviceClass}] = i
 	}
-	top, err := q.pool.Query(ctx, `
+	top, err := q.db.Query(ctx, `
 select platform, os_version, arch, device_class, issue_id, title, events from (
   select e.platform, e.os_version, e.arch, e.device_class, e.issue_id, sum(e.occurrences) as events,
          row_number() over (partition by e.platform, e.os_version, e.arch, e.device_class order by sum(e.occurrences) desc, e.issue_id) as rn
@@ -488,11 +507,19 @@ func (q *Querier) MatchIssues(ctx context.Context, scope Scope, in IssueQuery, m
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, max+1)
+	if err := q.checkSearch(in); err != nil {
+		return nil, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	match, args, err := q.compileSearch(ctx, w, in, args)
 	if err != nil || match.nothing {
 		return nil, err
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
@@ -541,6 +568,14 @@ func (q *Querier) SearchEvents(ctx context.Context, scope Scope, in IssueQuery, 
 		return nil, invalid("limit must be between 1 and 50")
 	}
 	args := append(w.evArgs(), limit)
+	if err := q.checkSearch(in); err != nil {
+		return nil, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	match, args, err := q.compileSearch(ctx, w, in, args)
 	if err != nil {
 		return nil, err
@@ -552,7 +587,7 @@ func (q *Querier) SearchEvents(ctx context.Context, scope Scope, in IssueQuery, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with agg as (
   select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term

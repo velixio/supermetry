@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/appquery/search"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 const hashSecret = "0123456789abcdef0123456789abcdef"
@@ -233,6 +236,33 @@ values (7,'2026-11-15 09:55+00',now(),'sess',$1,'session','error','7.7.7','produ
 		hits, err := e.q.SearchEvents(context.Background(), e.scope, appquery.IssueQuery{Filter: full(), Search: parsed(t, in)}, 50)
 		if err != nil || len(hits) != 0 {
 			t.Errorf("%q events = %v %v", in, hits, err)
+		}
+	}
+}
+
+// A search that cannot work is refused at once, also when no place is free.
+func TestWrongSearchDoesNotWait(t *testing.T) {
+	e := setup(t)
+	limit := querylimit.New(1, time.Minute) // one place
+	_, done, err := limit.Begin(context.Background(), e.f.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	parsed, err := search.Parse("assigned:me") // nobody is signed in
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	q, in := e.q.WithLimit(limit), appquery.IssueQuery{Filter: full(), Search: &parsed}
+	for name, read := range map[string]func() error{
+		"list":   func() error { _, err := q.Issues(ctx, e.scope, in); return err },
+		"match":  func() error { _, err := q.MatchIssues(ctx, e.scope, in, 10); return err },
+		"events": func() error { _, err := q.SearchEvents(ctx, e.scope, in, 10); return err },
+	} {
+		if err := read(); !errors.Is(err, appquery.ErrInvalid) {
+			t.Errorf("%s = %v, want an invalid search", name, err)
 		}
 	}
 }

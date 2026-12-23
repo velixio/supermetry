@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -225,7 +224,7 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 		case "time":
 			return "s.day", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from sessions_closed", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
@@ -372,7 +371,7 @@ func customResolver(alias string, builder *sqlBuilder) dimensionResolver {
 		case strings.HasPrefix(dimension, "prop:"):
 			key := strings.TrimPrefix(dimension, "prop:")
 			if key == "" {
-				return "", nil, errors.New("property dimension requires a key")
+				return "", nil, inputError("property dimension requires a key")
 			}
 			if builder == nil {
 				// Validation callers only need to know that the dimension exists.
@@ -424,7 +423,7 @@ func customResolver(alias string, builder *sqlBuilder) dimensionResolver {
 			}
 			return prefix + column, nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is unavailable from custom events", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 }
@@ -474,7 +473,7 @@ func filterConditions(builder *sqlBuilder, filters []api.Filter, resolver dimens
 		country := ""
 		if filter.Dimension == "region" || filter.Dimension == "city" {
 			if len(filter.Values) > 2 {
-				return nil, fmt.Errorf("filter %q accepts place or place and country values", filter.Dimension)
+				return nil, inputError(fmt.Sprintf("filter %q accepts place or place and country values", filter.Dimension))
 			}
 			if len(filter.Values) == 2 {
 				country = filter.Values[1]
@@ -547,7 +546,7 @@ func textMatch(builder *sqlBuilder, expression string, filter api.Filter) (strin
 		}
 		return "(" + strings.Join(matches, " or ") + ")", nil
 	default:
-		return "", fmt.Errorf("unsupported filter operator %q", filter.Operator)
+		return "", inputError(fmt.Sprintf("unsupported filter operator %q", filter.Operator))
 	}
 }
 
@@ -617,7 +616,7 @@ func closedSpecialConditions(builder *sqlBuilder, filters []api.Filter, part Par
 		case strings.HasPrefix(filter.Dimension, "prop:"):
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			match, err := textMatch(builder, "c.props ->> "+builder.arg(key), filter)
 			if err != nil {

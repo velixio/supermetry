@@ -145,7 +145,7 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 | `SUPERMETRY_QUEUE_SIZE` | Capacity of the in-memory event queue; positive integer. Behavior when full: see source (`internal/ingest`, `internal/writer`). | `65536` | `131072` |
 | `SUPERMETRY_FLUSH_EVERY` | How often queued events are flushed to PostgreSQL. | `1s` | `2s` |
 | `SUPERMETRY_SESSION_FLUSH` | How often session state is flushed. | `10s` | `30s` |
-| `SUPERMETRY_QUERY_TIMEOUT` | Maximum time one analytics query may run before PostgreSQL cancels it. Between `1s` and `5m`. | `10s` | `15s` |
+| `SUPERMETRY_QUERY_TIMEOUT` | Maximum time one query for a report may run before PostgreSQL cancels it, for website analytics and for App Monitoring. The API then answers 503. Between `1s` and `5m`. For a value above `50s`, also raise `SUPERMETRY_HTTP_WRITE_TIMEOUT` (default `60s`) to at least 10 seconds more; otherwise the server closes the connection before the report is done. See [Limits on App Monitoring queries](apps.md#limits-on-queries) for how many run at once. | `10s` | `15s` |
 | `SUPERMETRY_INGEST_RATE_IP` | Events per second one client address may send. Burst is twice the rate. | `1000` | `500` |
 | `SUPERMETRY_INGEST_RATE_SITE` | Events per second accepted for one site. Burst is twice the rate. | `5000` | `2000` |
 | `SUPERMETRY_INGEST_RATE_GLOBAL` | Events per second accepted by this process. Burst is twice the rate. If the three values are not ordered ip <= site <= global, the larger ones are clamped and a warning is logged. | `10000` | `20000` |

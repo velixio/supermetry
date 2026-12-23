@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 )
 
@@ -126,7 +127,7 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 	record.ErrorText = ""
 	if deliveryErr != nil {
 		record.Status = DeliveryFailed
-		record.ErrorText = scrubDeliveryError(channel, deliveryErr.Error())
+		record.ErrorText = scrubDeliveryError(channel, mail.ErrorDetail(deliveryErr))
 	}
 	now := s.now()
 	record.LastAttemptAt = &now

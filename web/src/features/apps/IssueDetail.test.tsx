@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -10,6 +11,8 @@ vi.mock('@/lib/clipboard', () => ({ copyText }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
+
+import { ApiProblem } from '@/lib/apiProblem'
 
 import { IssueDetail } from './IssueDetail'
 import { renderWithQuery } from './testing'
@@ -57,12 +60,55 @@ function mockApi(patch: () => Promise<unknown>) {
     return Promise.resolve(detail())
   })
 }
-const props = { org: 'acme', site: 'desk', siteId: 7, issueId: 11, timezone: 'UTC', search: { period: '30d' as const } }
+const props = { org: 'acme', site: 'desk', siteId: 7, issueId: 11, timezone: 'UTC', search: { period: '30d' as const }, onSearch: vi.fn() }
 
 describe('IssueDetail', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
+  it('keeps the filters and offers another try when the server refuses the issue', async () => {
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    let refuse = true
+    privateRequest.mockImplementation((method: string, path: string) => refuse && path.includes('/issues/11?') ? Promise.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })) : answer(method, path))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText('This took too long')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
+    refuse = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
+  })
+
+  it('keeps a comment that is being written while other filters load or are refused', async () => {
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    let settle: { resolve: (value: unknown) => void; reject: (error: Error) => void } | undefined
+    privateRequest.mockImplementation((method: string, path: string) => path.includes('/issues/11?') && path.includes('platform=linux')
+      ? new Promise((resolve, reject) => { settle = { resolve, reject } })
+      : answer(method, path))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const page = (platform?: string) => <QueryClientProvider client={client}><IssueDetail {...props} search={{ period: '30d', platform }} canEdit /></QueryClientProvider>
+    const { rerender } = render(page())
+    const field = await screen.findByRole('textbox', { name: 'Add a comment' })
+    fireEvent.change(field, { target: { value: 'Half a thought' } })
+
+    rerender(page('linux'))
+    expect(await screen.findByText('Loading issue…')).toBeInTheDocument()
+    expect(screen.queryByText('Events per day')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBe(field)
+
+    settle!.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' }))
+    expect(await screen.findByText('This took too long')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Segfault in renderer' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.queryByText('This took too long')).not.toBeInTheDocument())
+    settle!.resolve(detail())
+    expect(await screen.findByText('Events per day')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBe(field)
+    expect(field).toHaveValue('Half a thought')
+  })
   it('shows the introducing release and suspect commits, and nothing when empty', async () => {
     mockApi(() => Promise.resolve({}))
     const base = detail()
@@ -237,6 +283,7 @@ describe('IssueDetail', () => {
       if (method !== 'GET') return Promise.resolve({})
       if (path.includes('/app/events/')) return Promise.reject(new Error('404'))
     if (path.includes('/events?')) return Promise.resolve(eventPage())
+      if (path.includes('/releases')) return Promise.resolve({ releases: [] })
       if (path.includes('/assignees')) return Promise.resolve({ members: [] })
       if (path.includes('/comments')) return Promise.resolve({ comments: [] })
       if (path.includes('/activity')) return Promise.resolve({ activity: [] })

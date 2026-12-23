@@ -105,8 +105,16 @@ func (m *Manager) Enabled() bool {
 	return err == nil && cfg.Host != ""
 }
 
-// Send delivers a message with the effective configuration.
+// Send delivers a message with the effective configuration. Callers log its
+// error or pass it on to code that does, so it is a *SendError.
 func (m *Manager) Send(ctx context.Context, message Message) error {
+	if err := m.send(ctx, message); err != nil {
+		return &SendError{cause: err}
+	}
+	return nil
+}
+
+func (m *Manager) send(ctx context.Context, message Message) error {
 	cfg, err := m.effective(ctx)
 	if err != nil {
 		return fmt.Errorf("load SMTP settings: %w", err)
@@ -117,9 +125,10 @@ func (m *Manager) Send(ctx context.Context, message Message) error {
 
 // SendTest sends a short plain message to the given address with the
 // effective configuration. A relay accepting it is not proof of inbox
-// delivery.
+// delivery. The error has the whole answer of the server, for the administrator
+// who asked for the test; log only its ErrorStep.
 func (m *Manager) SendTest(ctx context.Context, to string) error {
-	return m.Send(ctx, Message{
+	return m.send(ctx, Message{
 		To:      to,
 		Subject: "Supermetry test email",
 		Text:    "This is a test email from your Supermetry instance. If you can read it, outgoing email is configured.\n",

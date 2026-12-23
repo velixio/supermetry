@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -143,7 +142,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		case "hour_of_day":
 			return "extract(hour from s.start at time zone " + builder.arg(req.SQLZone()) + ")::int", nil, nil
 		default:
-			return "", nil, fmt.Errorf("dimension %q is not available from hot sessions", dimension)
+			return "", nil, dimensionUnavailable(dimension)
 		}
 	}
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
@@ -262,6 +261,10 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 			return "s.language_id", dictionaryKind(dict.Language), nil
 		case "hostname":
 			return "s.hostname_id", dictionaryKind(dict.Hostname), nil
+		case "entry":
+			return "s.entry_path", dictionaryKind(dict.Path), nil
+		case "exit":
+			return "s.exit_path", dictionaryKind(dict.Path), nil
 		case "time":
 			return "e.local_day", nil, nil
 		case "hour":
@@ -312,11 +315,11 @@ func hotSpecialSemiJoinConditions(builder *sqlBuilder, filters []api.Filter, def
 		case filter.Dimension == "goal_id":
 			id, parseErr := strconv.ParseInt(filter.Values[0], 10, 64)
 			if parseErr != nil {
-				return nil, errors.New(`invalid filter "goal_id"`)
+				return nil, inputError(`invalid filter "goal_id"`)
 			}
 			goal, ok := definitions[id]
 			if !ok {
-				return nil, errors.New(`invalid filter "goal_id"`)
+				return nil, inputError(`invalid filter "goal_id"`)
 			}
 			predicate, err = hotGoalEventPredicate(builder, goal, "fe")
 		case filter.Dimension == "cohort":
@@ -333,7 +336,7 @@ func hotSpecialSemiJoinConditions(builder *sqlBuilder, filters []api.Filter, def
 		case strings.HasPrefix(filter.Dimension, "prop:"):
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			keyArg := builder.arg(key)
 			predicate, err = textMatch(builder, "fe.props ->> "+keyArg, filter)
@@ -377,7 +380,7 @@ func customQueryNeedsSession(req Normalized) bool {
 
 func isSessionOnlyDimension(dimension string) bool {
 	switch dimension {
-	case "browser_version", "os_version", "screen_size", "language", "hostname":
+	case "browser_version", "os_version", "screen_size", "language", "hostname", "entry", "exit":
 		return true
 	default:
 		return false
@@ -416,7 +419,7 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 		case strings.HasPrefix(filter.Dimension, "prop:"):
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
-				return nil, errors.New("property filter requires a key")
+				return nil, inputError("property filter requires a key")
 			}
 			keyArg := builder.arg(key)
 			match, err := textMatch(builder, "ce.props ->> "+keyArg, filter)

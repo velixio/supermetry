@@ -662,6 +662,16 @@ X-Supermetry-Key: <public key>
 
 A span keeps its trace, span and parent ids, name, operation, timing, status, HTTP status, release, environment and platform, and a short allowlist of attributes: `http.method`, `http.status_code`, `db.system`, `db.operation`, `server.address` (host only), `messaging.system` and `rpc.method`. Database statements lose their literals (`where email = ?`), URLs lose credentials, query strings and fragments and have ids replaced by `*` (`GET https://api.example.com/v1/items/*`), and IP addresses and emails in free text are scrubbed. Spans never store user ids, IP addresses, cookies, header values or request bodies, and there is nothing to erase for a user, because spans carry no user identifier.
 
+## Limits on queries
+
+Issues, releases, performance, logs, metrics and the other App Monitoring reports share one limit, for the dashboard, the API and AI assistants together. It is separate from website analytics, so neither can use up the places of the other.
+
+- **Time:** a report may take as long as `SUPERMETRY_QUERY_TIMEOUT` allows (default 10 seconds). Then PostgreSQL cancels it.
+- **At once:** App Monitoring reports use at most half of the database connections, and never more than 16. One user or API key gets at most half of these places. Further reports wait up to three times the time limit, at most 30 seconds, and less when the time limit is above 25 seconds, so that the answer comes before the server closes the connection. The number of connections is `pool_max_conns` in `SUPERMETRY_DATABASE_URL`; without it, it is the number of CPUs, but at least 4.
+- **Small servers with a team:** with 4 connections there are two places, one per person, so the reports of one page load one after the other. If several people work with App Monitoring at the same time, raise the number: add `pool_max_conns=16` to the end of `SUPERMETRY_DATABASE_URL`, after a `?`, or after a `&` if the URL already has a `?`, and restart Supermetry. The installer also accepts the option in `--database-url`, and keeps it in an update. Without `SUPERMETRY_DATABASE_URL`, as with the bundled database, the number always follows the CPUs. Keep it below `max_connections` of PostgreSQL (default 100), with room for other programs.
+
+A report over a limit is answered with 503 and the type `https://supermetry.com/problems/query-timeout`, and the dashboard says that it took too long. Choose a shorter period or add a filter. Receiving events, logs and metrics and checking alert rules do not wait for these places.
+
 ## Exporting your data
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.

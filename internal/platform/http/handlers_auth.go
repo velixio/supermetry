@@ -111,7 +111,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	csrfToken, err := randomCookieToken()
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+		internalError(w, err)
 		return
 	}
 	token, err := h.deps.Auth.Login(h.clientContext(r), request.Email, request.Password, request.TOTPCode, request.DeviceLabel)
@@ -126,12 +126,22 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, platformauth.ErrPasswordResetRequired):
 			writeProblem(w, http.StatusForbidden, "Password reset required", "reset the password before signing in")
 		default:
-			writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid email, password, or verification code")
+			writeAuthError(w, err, http.StatusUnauthorized, "Unauthorized", "invalid email, password, or verification code")
 		}
 		return
 	}
 	h.setAuthCookies(w, r, token, csrfToken)
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": true})
+}
+
+// writeAuthError gives the answer for a wrong credential, token or code. Any
+// other error, such as a database that cannot be reached, is not the caller's.
+func writeAuthError(w http.ResponseWriter, err error, status int, title, detail string) {
+	if errors.Is(err, platformauth.ErrInvalid) || errors.Is(err, platformauth.ErrRateLimited) {
+		writeProblem(w, status, title, detail)
+		return
+	}
+	serviceError(w, err)
 }
 
 func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +169,7 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	csrfToken, err := randomCookieToken()
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+		internalError(w, err)
 		return
 	}
 	token, err := h.deps.Auth.Signup(h.clientContext(r), request.Email, request.Name, request.Password, request.OrgName, "")
@@ -175,7 +185,7 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, platformauth.ErrSetupRequired):
 			writeProblem(w, http.StatusConflict, "Setup required", "this server has no account yet; create the administrator with the one-time setup link from the server log first")
 		default:
-			writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+			internalError(w, err)
 		}
 		return
 	}
@@ -344,7 +354,7 @@ func (h *handler) finishPasswordReset(w http.ResponseWriter, r *http.Request) {
 			rateLimited(w)
 			return
 		}
-		writeProblem(w, http.StatusBadRequest, "Bad request", "the reset token is invalid or expired")
+		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "the reset token is invalid or expired")
 		return
 	}
 	if session == "" {
@@ -353,7 +363,7 @@ func (h *handler) finishPasswordReset(w http.ResponseWriter, r *http.Request) {
 	}
 	csrfToken, err := randomCookieToken()
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "Internal server error", "the request could not be completed")
+		internalError(w, err)
 		return
 	}
 	h.setAuthCookies(w, r, session, csrfToken)
@@ -380,7 +390,7 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 		if writePasswordPolicyProblem(w, err) || writePasswordBusyProblem(w, err) {
 			return
 		}
-		writeProblem(w, http.StatusBadRequest, "Bad request", "setup is invalid or has already completed")
+		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "setup is invalid or has already completed")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]int64{"user_id": userID, "org_id": orgID})

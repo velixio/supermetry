@@ -20,19 +20,19 @@ func (h *handler) getAppDeploys(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Deploys(r.Context(), appScope(site), f, f.Release)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deploys": rows})
 }
 
 // releaseQueryError maps a release read error; an unknown release is a 404.
-func releaseQueryError(w http.ResponseWriter, err error) {
+func releaseQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, appquery.ErrNotFound) {
 		writeProblem(w, http.StatusNotFound, "Not found", "release not found")
 		return
 	}
-	appQueryError(w, err)
+	appQueryError(w, r, err)
 }
 
 // getAppRelease serves one release: health, rollout, deploys and issues. The
@@ -53,7 +53,7 @@ func (h *handler) getAppRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	detail, err := h.appQuerier().ReleaseDetail(r.Context(), appScope(site), f, release)
 	if err != nil {
-		releaseQueryError(w, err)
+		releaseQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -76,7 +76,7 @@ func (h *handler) compareAppReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().CompareReleases(r.Context(), appScope(site), f, a, b)
 	if err != nil {
-		releaseQueryError(w, err)
+		releaseQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

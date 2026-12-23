@@ -33,7 +33,7 @@ func (h *handlers) listSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.sessions == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("session"))
 		return
 	}
 	from, errFrom := time.Parse(time.DateOnly, r.URL.Query().Get("from"))
@@ -81,7 +81,7 @@ func (h *handlers) listSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.sessions.Sessions(r.Context(), siteID, params, filters)
 	if err != nil {
-		writeSessionError(w, err)
+		writeSessionError(w, r, err)
 		return
 	}
 	// Copy the slice so redaction cannot mutate a cached service response.
@@ -102,7 +102,7 @@ func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.sessions == nil {
-		writeProblem(w, internalProblem())
+		writeInternal(w, r, errNotConfigured("session"))
 		return
 	}
 	sessionID, err := strconv.ParseInt(r.PathValue("session"), 10, 64)
@@ -112,14 +112,14 @@ func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.sessions.Session(r.Context(), siteID, sessionID)
 	if err != nil {
-		writeSessionError(w, err)
+		writeSessionError(w, r, err)
 		return
 	}
 	redactSessionMetadata(r, &response.Session)
 	writeJSON(w, http.StatusOK, response)
 }
 
-func writeSessionError(w http.ResponseWriter, err error) {
+func writeSessionError(w http.ResponseWriter, r *http.Request, err error) {
 	if problem, ok := rawRangeProblem(err); ok {
 		writeProblem(w, problem)
 		return
@@ -130,6 +130,6 @@ func writeSessionError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrSessionRawExpired):
 		writeProblem(w, badRequest(ErrSessionRawExpired.Error()))
 	default:
-		writeQueryError(w, err)
+		writeQueryError(w, r, err)
 	}
 }
