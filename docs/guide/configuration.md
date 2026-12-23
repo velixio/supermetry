@@ -71,6 +71,12 @@ proxy_set_header X-Forwarded-Host $host;
 
 A full example is in the nginx example in `deploy/nginx/`. Its header comment suggests `SUPERMETRY_LISTEN=127.0.0.1:8787` and `SUPERMETRY_TRUSTED_PROXIES=<nginx source IP>/32`. If a CDN or another proxy sits in front of nginx, `$remote_addr` is that proxy's address; see source (`internal/ingest/`) for which headers are read.
 
+The proxy should talk HTTP/1.1 or newer to Supermetry. Supermetry breaks off the connection when a download fails partway, and over HTTP/1.0 a proxy cannot tell that from the regular end: a CSV export can then look complete although rows are missing. nginx uses HTTP/1.0 by default before version 1.29.7, and older files from `supermetry install` do not set the version. If your nginx file (for example `/etc/nginx/conf.d/supermetry.conf`) has no such line, add it next to `proxy_pass`, then run `nginx -t` and reload nginx:
+
+```nginx
+proxy_http_version 1.1;
+```
+
 To check the setup, set `SUPERMETRY_INGEST_DIAG=1` (below) and look at `peer_trusted` and `class` in the log.
 
 ## Tracking
