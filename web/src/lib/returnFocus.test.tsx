@@ -183,6 +183,15 @@ it('goes to the title of a new page only if the focus is lost, and not on the fi
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Three' })).toHaveFocus())
 })
 
+it('moves on from the first heading when the title comes later', async () => {
+  const view = render(<main><h2>Loading</h2><Example start /></main>)
+  view.container.querySelector('h1')!.remove()
+  escape()
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Loading' })).toHaveFocus())
+  view.container.querySelector('main')!.append(Object.assign(document.createElement('h1'), { textContent: 'Loaded' }))
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Loaded' })).toHaveFocus())
+})
+
 it('goes to the title without scrolling when the dialog is open from the start', async () => {
   render(<Example start />)
   const focus = vi.spyOn(screen.getByText('Page'), 'focus')

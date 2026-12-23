@@ -69,12 +69,13 @@ const lost = () => !document.activeElement || document.activeElement === documen
 
 /**
  * A title that only repeats the breadcrumb is hidden, and another may be scrolled away. While it has the focus, its text
- * and the ring show below the header, so that nothing on the page moves.
+ * and the ring show in the header, over the breadcrumb, so that nothing on the page moves or is covered.
  */
 function showFocusedTitle(heading: HTMLElement) {
   const main = heading.closest('main')
   if (!main || !heading.matches(':focus-visible')) return
-  const top = document.querySelector('header:not(main *)')?.getBoundingClientRect().bottom ?? 0
+  const header = document.querySelector('header:not(main *)')?.getBoundingClientRect()
+  const top = header?.bottom ?? 0
   const inView = () => {
     const box = heading.getBoundingClientRect()
     return box.width > 1 && box.height > 1 && box.top >= top && box.bottom <= innerHeight
@@ -84,10 +85,10 @@ function showFocusedTitle(heading: HTMLElement) {
   const label = document.createElement('div')
   label.setAttribute('aria-hidden', 'true')
   label.dataset.slot = 'focused-title'
-  label.className = 'pointer-events-none fixed z-30 flex px-3 md:px-4'
-  Object.assign(label.style, { top: `${Math.max(0, top) + 8}px`, left: `${area.left}px`, width: `${area.width}px` })
+  label.className = 'pointer-events-none fixed z-30 flex h-12 items-center ps-11 pe-3'
+  Object.assign(label.style, { top: `${header ? header.top + (header.height - 48) / 2 : 8}px`, left: `${area.left}px`, width: `${area.width}px` })
   const text = document.createElement('span')
-  text.className = 'max-w-full rounded-md bg-background px-2 py-1 text-base font-semibold wrap-anywhere text-foreground shadow-md outline-2 outline-ring outline-solid'
+  text.className = 'truncate rounded-md bg-background px-2 py-1 text-base font-semibold text-foreground outline-2 outline-ring outline-solid'
   text.textContent = heading.textContent
   label.append(text)
   document.body.append(label)
@@ -106,8 +107,12 @@ function showFocusedTitle(heading: HTMLElement) {
   watch.observe(document.body, { childList: true, subtree: true })
 }
 
+/** Has the focus only because the page had no title yet. */
+let substitute: HTMLElement | null = null
+
 function placeOnTitle(heading = anyHeading()) {
   if (!heading) return
+  substitute = heading.tagName === 'H1' ? null : heading
   heading.tabIndex = -1
   heading.focus({ preventScroll: true })
   if (heading.tagName !== 'MAIN') showFocusedTitle(heading)
@@ -132,6 +137,7 @@ export function keepFocus(points: Focusable[] = []) {
   const check = () => {
     timer = undefined
     const over = Date.now() >= end
+    if (substitute && document.activeElement === substitute && title()) placeOnTitle()
     if (!lost() || document.querySelector(`:is(${layer})[data-state=open]`)) {
       since = 0
       return over ? stop() : undefined
