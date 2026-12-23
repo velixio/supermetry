@@ -27,7 +27,7 @@ function EventRow({ event, org, site, siteId, issueId, initiallyOpen }: { event:
   return (
     <li>
       <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 py-2 text-start text-sm" onClick={() => setOpen(!open)}>
-        <span>{label}{event.sdk_name === 'otlp-logs' ? <Badge variant="outline" className="ms-2">{en.issueSourceLogs}</Badge> : null}</span>
+        <span className="min-w-0 wrap-anywhere">{label}{event.sdk_name === 'otlp-logs' ? <Badge variant="outline" className="ms-2">{en.issueSourceLogs}</Badge> : null}</span>
         <span aria-hidden className="text-muted-foreground">{open ? '−' : '+'}</span>
       </button>
       {open ? (

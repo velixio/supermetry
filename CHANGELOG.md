@@ -125,6 +125,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
 - Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
 - A check-in with a time zone or a schedule that cannot be used no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. Settings, Cron monitors says so at the monitor until a check-in sends a usable time zone or schedule or somebody changes the monitor. A margin, a maximum runtime or a threshold of the wrong type is ignored. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. A check-in also counts when the server no longer knows the time zone that is stored for its monitor.
+- App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
 
 ## v0.1.38 (2026-12-22)
 
