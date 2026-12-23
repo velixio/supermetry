@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	platformcrypto "supermetry/internal/platform/crypto"
 )
 
@@ -32,14 +34,18 @@ func (a *Auth) Reauthenticate(ctx context.Context, userID int64, cookieValue, pa
 }
 
 // RequireRecentAuth returns ErrReauthRequired unless the session signed in or
-// re-authenticated within StepUpWindow.
+// re-authenticated within StepUpWindow. Any other error means that this could
+// not be checked; the action must not proceed then either.
 func (a *Auth) RequireRecentAuth(ctx context.Context, cookieValue string) error {
 	if cookieValue == "" {
 		return ErrReauthRequired
 	}
 	at, err := a.store.SessionReauthAt(ctx, platformcrypto.HashToken(cookieValue))
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrReauthRequired
+	}
+	if err != nil {
+		return err
 	}
 	if a.clock.Now().Sub(at) >= StepUpWindow {
 		return ErrReauthRequired

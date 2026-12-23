@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/platform/auth"
+	platformcrypto "supermetry/internal/platform/crypto"
 )
 
 func enrollTestTOTP(t *testing.T, env accountEnv, email string) (int64, string, []string) {
@@ -310,5 +311,61 @@ func TestRecoveryCodeInLowerCase(t *testing.T) {
 	}
 	if _, err := env.a.Login(ctx, "lower-case@example.test", "pw-123456789", recovery[0], "device"); !errors.Is(err, auth.ErrInvalid) {
 		t.Fatalf("the same code again = %v, want ErrInvalid", err)
+	}
+}
+
+func TestSecondFactorWithUnreadableSecret(t *testing.T) {
+	env := newAccountEnv(t)
+	userID, setupURL, recovery := enrollTestTOTP(t, env, "key@example.test")
+	// A second enrollment leaves the pending secret that ConfirmTOTP reads.
+	if _, _, err := env.a.EnrollTOTP(ctx, userID, "pw-123456789", recovery[0]); err != nil {
+		t.Fatal(err)
+	}
+	box, err := platformcrypto.NewSecretBox([]byte("another-key-another-key-another-key"), "supermetry/totp/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.a = auth.New(env.store, env.mailer, box, "https://supermetry.example", auth.WithClock(env.clock))
+	login := func(client, password, code string) error {
+		t.Helper()
+		session, err := env.a.Login(auth.WithClientKey(ctx, client), "key@example.test", password, code, "device")
+		if (session != "") != (err == nil) {
+			t.Fatalf("session %q with error %v", session, err)
+		}
+		return err
+	}
+	env.clock.Advance(time.Minute)
+	code := codeFor(t, setupURL, env.clock.Now())
+
+	if err := login("wrong", "wrong-password", code); !errors.Is(err, auth.ErrInvalid) {
+		t.Errorf("wrong password: %v", err)
+	}
+	if err := login("none", "pw-123456789", ""); !errors.Is(err, auth.ErrTOTPRequired) {
+		t.Errorf("no code: %v", err)
+	}
+	if err := env.a.ConfirmTOTP(ctx, userID, code); !errors.Is(err, auth.ErrTOTPSecretUnreadable) {
+		t.Errorf("confirm: %v", err)
+	}
+	if err := env.a.VerifySensitiveAction(ctx, userID, "pw-123456789", code); !errors.Is(err, auth.ErrTOTPSecretUnreadable) {
+		t.Errorf("verify: %v", err)
+	}
+	if err := login("recovery", "pw-123456789", recovery[1]); err != nil {
+		t.Errorf("recovery code: %v", err)
+	}
+	for i := range 5 {
+		if err := login(fmt.Sprintf("client-%d", i), "pw-123456789", code); !errors.Is(err, auth.ErrTOTPSecretUnreadable) || !strings.Contains(err.Error(), "SUPERMETRY_SECRET_KEY") {
+			t.Errorf("attempt %d: %v", i+1, err)
+		}
+		env.clock.Advance(time.Minute)
+	}
+	var locked *auth.SecondFactorLockedError
+	if err := login("sixth", "pw-123456789", code); !errors.As(err, &locked) {
+		t.Errorf("sixth attempt: %v", err)
+	}
+	if err := env.a.Shutdown(ctx); err != nil { // Waits for audit writes.
+		t.Fatal(err)
+	}
+	if got := auditCount(t, env.store, "auth.login_failed"); got != 6 {
+		t.Errorf("failed sign-ins in the audit log = %d, want 6", got)
 	}
 }

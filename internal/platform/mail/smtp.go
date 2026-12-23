@@ -150,6 +150,25 @@ var sendSteps = []string{
 	"open SMTP message", "write SMTP message", "finish SMTP message", "quit SMTP", "load SMTP settings",
 }
 
+// SendError is a failed delivery whose text is only the step that failed, see
+// ErrorStep. It wraps the whole error.
+type SendError struct{ cause error }
+
+func (e *SendError) Error() string { return ErrorStep(e.cause) }
+
+func (e *SendError) Unwrap() error { return e.cause }
+
+// ErrorDetail returns the text of err with the whole answer of the mail server.
+// It can contain a recipient address, so it must not be logged.
+func ErrorDetail(err error) string {
+	text := err.Error()
+	var failed *SendError
+	if errors.As(err, &failed) {
+		text = strings.Replace(text, failed.Error(), failed.cause.Error(), 1)
+	}
+	return text
+}
+
 // ErrorStep returns the step an SMTP send error names ("connect SMTP",
 // "authenticate SMTP", ...) without the detail after it, or "unknown step".
 // Server replies can echo a recipient address, so callers that keep personal
@@ -157,6 +176,10 @@ var sendSteps = []string{
 func ErrorStep(err error) string {
 	if err == nil {
 		return ""
+	}
+	var failed *SendError
+	if errors.As(err, &failed) {
+		err = failed.cause
 	}
 	message := err.Error()
 	for _, step := range sendSteps {
