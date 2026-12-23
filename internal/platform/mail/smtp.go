@@ -172,7 +172,11 @@ var sendSteps = []string{
 
 // SendError is a failed delivery whose text is only the step that failed, see
 // ErrorStep. It wraps the whole error.
-type SendError struct{ cause error }
+type SendError struct {
+	cause error
+	// user and to are what PublicDetail takes out.
+	user, to string
+}
 
 func (e *SendError) Error() string { return ErrorStep(e.cause) }
 

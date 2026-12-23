@@ -1,7 +1,11 @@
 // Package alerts manages alert rules, notification channels, evaluation, and delivery.
 package alerts
 
-import "time"
+import (
+	"time"
+
+	"supermetry/internal/platform/mail"
+)
 
 type ChannelKind string
 
@@ -99,6 +103,17 @@ type DeliveryChannel struct {
 	RoutingKey string
 	Region     string
 	Template   TemplateInput
+	// SentTo remembers who has an email that may be tried again. Without it each
+	// attempt goes to every recipient.
+	SentTo *mail.SentTo
+}
+
+// DeliveryFailure is what the history says about a failed delivery.
+type DeliveryFailure struct {
+	Text string
+	// Of how many recipients of an email how many do not have it; 0 of 0 for
+	// other channels.
+	RecipientsFailed, RecipientsTotal int
 }
 
 type Notification struct {
@@ -156,6 +171,9 @@ type DeliveryRecord struct {
 	// then 0 in their rows, and Events is how many events the channel did not get.
 	Source string `json:"source,omitempty"`
 	Events int64  `json:"events,omitempty"`
+	// RecipientsFailed of RecipientsTotal do not have the email. Set like Source.
+	RecipientsFailed int `json:"recipients_failed,omitempty"`
+	RecipientsTotal  int `json:"recipients_total,omitempty"`
 }
 
 type HistoryFilter struct {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/sites"
 )
 
@@ -316,9 +317,13 @@ type fakeRepository struct {
 	records  []DeliveryRecord
 }
 
-func (f *fakeRepository) RecordDelivery(_ context.Context, alertID int64, channel DeliveryChannel, notification Notification, attempts int, status DeliveryStatus, errorText string, at time.Time) error {
-	f.records = append(f.records, DeliveryRecord{AlertID: alertID, SiteID: notification.SiteID, ChannelID: channel.ID, ChannelKind: channel.Kind, ChannelName: channel.Name, Status: status, Attempts: attempts, ErrorText: errorText, Notification: notification, FiredAt: notification.FiredAt, LastAttemptAt: &at})
+func (f *fakeRepository) RecordDelivery(_ context.Context, alertID int64, channel DeliveryChannel, notification Notification, attempts int, status DeliveryStatus, failure DeliveryFailure, at time.Time) error {
+	f.records = append(f.records, DeliveryRecord{AlertID: alertID, SiteID: notification.SiteID, ChannelID: channel.ID, ChannelKind: channel.Kind, ChannelName: channel.Name, Status: status, Attempts: attempts, ErrorText: failure.Text, RecipientsFailed: failure.RecipientsFailed, RecipientsTotal: failure.RecipientsTotal, Notification: notification, FiredAt: notification.FiredAt, LastAttemptAt: &at})
 	return nil
+}
+
+func (f *fakeRepository) SentTo(context.Context, int64, int64, time.Time) (*mail.SentTo, error) {
+	return nil, nil
 }
 
 func (f *fakeRepository) EnabledAlerts(context.Context) ([]Alert, error) {

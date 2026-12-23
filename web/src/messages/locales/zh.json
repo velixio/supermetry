@@ -4541,6 +4541,7 @@
   "uiAlerts.history.issueWebhook": "问题 Webhook",
   "uiAlerts.history.notDelivered": "{count, plural, other {# 个事件未送达}}",
   "uiAlerts.history.since": "自 {when} 起",
+  "uiAlerts.history.recipientsFailed": "{total} 位收件人中有 {failed} 位发送失败",
   "uiAlerts.history.lastFailure": "最近一次 {when}",
   "uiAlerts.incidents.list": "事件记录",
   "uiAlerts.incidents.empty": "此规则还没有事件记录。",

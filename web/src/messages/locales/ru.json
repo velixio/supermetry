@@ -4541,6 +4541,7 @@
   "uiAlerts.history.issueWebhook": "Вебхук проблем",
   "uiAlerts.history.notDelivered": "{count, plural, one {# событие не доставлено} few {# события не доставлены} many {# событий не доставлено} other {# события не доставлено}}",
   "uiAlerts.history.since": "С {when}",
+  "uiAlerts.history.recipientsFailed": "Не доставлено получателям: {failed} из {total}",
   "uiAlerts.history.lastFailure": "Последнее: {when}",
   "uiAlerts.incidents.list": "Инциденты",
   "uiAlerts.incidents.empty": "По этому правилу инцидентов пока нет.",

@@ -4541,6 +4541,7 @@
   "uiAlerts.history.issueWebhook": "Sorun webhook'u",
   "uiAlerts.history.notDelivered": "{count, plural, one {# olay teslim edilemedi} other {# olay teslim edilemedi}}",
   "uiAlerts.history.since": "Başlangıç: {when}",
+  "uiAlerts.history.recipientsFailed": "{total} alıcıdan {failed} tanesine gönderilemedi",
   "uiAlerts.history.lastFailure": "Son: {when}",
   "uiAlerts.incidents.list": "Olaylar",
   "uiAlerts.incidents.empty": "Bu kural için henüz olay yok.",

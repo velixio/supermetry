@@ -27,7 +27,9 @@ type Repository interface {
 	DeliveryChannels(context.Context, []int64) ([]DeliveryChannel, error)
 	SaveDeliveryState(context.Context, int64, DeliveryState) error
 	MarkFired(context.Context, int64, time.Time) error
-	RecordDelivery(context.Context, int64, DeliveryChannel, Notification, int, DeliveryStatus, string, time.Time) error
+	RecordDelivery(context.Context, int64, DeliveryChannel, Notification, int, DeliveryStatus, DeliveryFailure, time.Time) error
+	// SentTo returns who already has the email of a recorded delivery.
+	SentTo(ctx context.Context, alertID, channelID int64, firedAt time.Time) (*mail.SentTo, error)
 }
 
 type Deliverer interface {
@@ -221,7 +223,7 @@ func (e *Evaluator) fireWithKey(ctx context.Context, alert Alert, notification N
 	}
 	for _, channel := range channels {
 		if channel.Enabled {
-			if err := e.repository.RecordDelivery(ctx, alert.ID, channel, notification, 0, DeliveryPending, "", now); err != nil {
+			if err := e.repository.RecordDelivery(ctx, alert.ID, channel, notification, 0, DeliveryPending, DeliveryFailure{}, now); err != nil {
 				return err
 			}
 		}
@@ -263,7 +265,7 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 		channel, exists := channelsByID[channelID]
 		if !exists {
 			attempts := state.AttemptCounts[channelID]
-			if err := e.repository.RecordDelivery(ctx, alertID, DeliveryChannel{ID: channelID, Kind: ChannelWebhook, Name: "Deleted channel"}, state.Notification, attempts, DeliveryFailed, "delivery channel was deleted", e.now()); err != nil {
+			if err := e.repository.RecordDelivery(ctx, alertID, DeliveryChannel{ID: channelID, Kind: ChannelWebhook, Name: "Deleted channel"}, state.Notification, attempts, DeliveryFailed, DeliveryFailure{Text: "delivery channel was deleted"}, e.now()); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 			if e.onFailure != nil {
@@ -277,6 +279,12 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 			continue
 		}
 		if channel.Enabled {
+			if channel.Kind == ChannelEmail {
+				channel.SentTo, err = e.repository.SentTo(ctx, alertID, channel.ID, state.Notification.FiredAt)
+				if err != nil {
+					return errors.Join(deliveryErr, err)
+				}
+			}
 			state.AttemptCounts[channel.ID]++
 			if err := e.deliverer.Deliver(ctx, channel, state.Notification); err != nil {
 				reportedErr := err
@@ -295,8 +303,7 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 				if e.onFailure != nil { // logs it
 					e.onFailure(alertID, channel.ID, channel.Kind, errors.New(scrubDeliveryError(channel, reportedErr.Error())))
 				}
-				scrubbedError := scrubDeliveryError(channel, mail.ErrorDetail(reportedErr))
-				if recordErr := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], status, scrubbedError, e.now()); recordErr != nil {
+				if recordErr := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], status, describeFailure(channel, reportedErr), e.now()); recordErr != nil {
 					return errors.Join(deliveryErr, recordErr)
 				}
 				deliveryErr = errors.Join(deliveryErr, fmt.Errorf("deliver channel %d: %w", channel.ID, err))
@@ -305,11 +312,11 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 				}
 				continue
 			}
-			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliverySucceeded, "", e.now()); err != nil {
+			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliverySucceeded, DeliveryFailure{}, e.now()); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 		} else {
-			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliveryFailed, "delivery channel is disabled", e.now()); err != nil {
+			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliveryFailed, DeliveryFailure{Text: "delivery channel is disabled"}, e.now()); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 		}

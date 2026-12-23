@@ -4541,6 +4541,7 @@
   "uiAlerts.history.issueWebhook": "Problem-Webhook",
   "uiAlerts.history.notDelivered": "{count, plural, one {# Ereignis nicht zugestellt} other {# Ereignisse nicht zugestellt}}",
   "uiAlerts.history.since": "Seit {when}",
+  "uiAlerts.history.recipientsFailed": "{failed} von {total} Empfängern nicht erreicht",
   "uiAlerts.history.lastFailure": "Zuletzt {when}",
   "uiAlerts.incidents.list": "Vorfälle",
   "uiAlerts.incidents.empty": "Für diese Regel gibt es noch keine Vorfälle.",

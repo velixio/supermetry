@@ -279,7 +279,7 @@ func TestWebhookStopBetweenChannels(t *testing.T) {
 	if err := f.pool.QueryRow(context.Background(), `select attempts from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || attempts != 0 {
 		t.Fatalf("attempts = %d, %v", attempts, err)
 	}
-	now = now.Add(3 * time.Minute)
+	now = now.Add(6 * time.Minute)
 	after := &fakeSender{}
 	if err := svc.DeliverWebhooks(context.Background(), after, ""); err != nil {
 		t.Fatal(err)

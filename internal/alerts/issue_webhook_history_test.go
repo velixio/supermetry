@@ -34,7 +34,7 @@ func TestIssueWebhookFailuresInTheHistory(t *testing.T) {
 	}
 	for i := range 3 {
 		at := start.Add(time.Duration(i) * time.Hour)
-		if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: at}, 1, DeliveryFailed, "down", at); err != nil {
+		if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: at}, 1, DeliveryFailed, DeliveryFailure{Text: "down"}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func TestUnreadableChannelIsInTheHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().Truncate(time.Microsecond)
-	if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: now}, 1, DeliveryFailed, "down", now); err != nil {
+	if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: now}, 1, DeliveryFailed, DeliveryFailure{Text: "down"}, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `update notification_channels set config=jsonb_set(config,'{url}','"!"') where id=$1`, hook.ID); err != nil {

@@ -6192,6 +6192,8 @@ components:
         id: { type: integer, format: int64 }
         source: { type: string, enum: [alert, issue_webhook], description: 'What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.' }
         events: { type: integer, format: int64, description: 'Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.' }
+        recipients_failed: { type: integer, minimum: 1, description: 'Of recipients_total, how many recipients of an email channel do not have the message. Only with include=issue_webhooks and in failed or pending rows. A retry goes only to them.' }
+        recipients_total: { type: integer, minimum: 1 }
         alert_id: { type: integer, format: int64, description: '0 in an issue_webhook row.' }
         site_id: { type: integer, format: int32 }
         channel_id: { type: integer, format: int64 }

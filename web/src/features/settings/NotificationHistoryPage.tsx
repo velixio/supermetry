@@ -77,7 +77,11 @@ export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
                 ) : (
                   <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(new Date(item.fired_at).toLocaleString())}</p>
                 )}
-                {item.error_text ? <p className="break-words text-sm text-destructive">{item.error_text}</p> : null}
+                {item.error_text ? (
+                  <p className="break-words text-sm text-destructive">
+                    {(item.recipients_total ?? 0) > 1 ? `${t.history.recipientsFailed(item.recipients_failed ?? 0, item.recipients_total ?? 0)} · ` : ''}{item.error_text}
+                  </p>
+                ) : null}
               </div>
               {item.status === 'failed' && item.source !== 'issue_webhook' ? <Button className="max-sm:min-h-11" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(item.id)}><RotateCcwIcon aria-hidden />{t.history.retry}</Button> : null}
             </li>

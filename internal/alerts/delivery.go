@@ -21,10 +21,8 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		for _, recipient := range channel.Recipients {
-			if err := d.mailer.Send(ctx, mail.Message{To: recipient, Subject: subject, Text: text}); err != nil {
-				return fmt.Errorf("send email: %w", err)
-			}
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, mail.Message{Subject: subject, Text: text}); err != nil {
+			return fmt.Errorf("send email: %w", err)
 		}
 		return nil
 	case ChannelWebhook, ChannelSlack, ChannelDiscord:
@@ -96,12 +94,8 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		for _, recipient := range channel.Recipients {
-			if err := d.mailer.Send(ctx, mail.Message{
-				To: recipient, Subject: message.Subject, Text: message.Body,
-			}); err != nil {
-				return fmt.Errorf("send alert email: %w", err)
-			}
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, mail.Message{Subject: message.Subject, Text: message.Body}); err != nil {
+			return fmt.Errorf("send alert email: %w", err)
 		}
 		return nil
 	case ChannelWebhook, ChannelSlack, ChannelDiscord:

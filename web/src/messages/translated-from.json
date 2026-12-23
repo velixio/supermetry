@@ -4540,6 +4540,7 @@
   "uiAlerts.history.issueWebhook": "Issue webhook",
   "uiAlerts.history.notDelivered": "{count, plural, one {# event not delivered} other {# events not delivered}}",
   "uiAlerts.history.since": "Since {when}",
+  "uiAlerts.history.recipientsFailed": "{failed} of {total} recipients failed",
   "uiAlerts.history.lastFailure": "Last {when}",
   "uiAlerts.incidents.list": "Incidents",
   "uiAlerts.incidents.empty": "No incidents for this rule yet.",

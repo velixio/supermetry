@@ -430,7 +430,7 @@ func TestServiceRetryDeliveryTransitionsFailedToSucceeded(t *testing.T) {
 	}
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	notification := Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, Value: 4, Threshold: 20, FiredAt: now}
-	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, "provider failed", now); err != nil {
+	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, DeliveryFailure{Text: "provider failed"}, now); err != nil {
 		t.Fatal(err)
 	}
 	var id int64
@@ -464,7 +464,7 @@ func TestServicePurgeHistoryUsesOrganizationRetention(t *testing.T) {
 	for index, age := range []time.Duration{8 * 24 * time.Hour, 6 * 24 * time.Hour} {
 		fired := now.Add(-age)
 		notification := Notification{AlertID: int64(50 + index), SiteID: siteID, Kind: AlertTrafficSpike, FiredAt: fired}
-		if err := service.RecordDelivery(ctx, notification.AlertID, channels[0], notification, 1, DeliverySucceeded, "", fired); err != nil {
+		if err := service.RecordDelivery(ctx, notification.AlertID, channels[0], notification, 1, DeliverySucceeded, DeliveryFailure{}, fired); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `update alert_delivery_log set created_at=$2 where alert_id=$1`, notification.AlertID, fired); err != nil {
@@ -582,7 +582,7 @@ func TestRetryOnAStuckMailServerCanBeRepeated(t *testing.T) {
 	}
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	notification := Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, Value: 4, Threshold: 20, FiredAt: now}
-	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, "provider failed", now); err != nil {
+	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, DeliveryFailure{Text: "provider failed"}, now); err != nil {
 		t.Fatal(err)
 	}
 	var id int64

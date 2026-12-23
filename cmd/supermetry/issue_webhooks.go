@@ -60,6 +60,7 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 		}
 		return err
 	}
+	list[0].SentTo = m.SentTo
 	return s.dispatcher.DeliverEvent(ctx, list[0], "issue_"+m.Type, m.Subject, m.Text, m.Payload)
 }
 

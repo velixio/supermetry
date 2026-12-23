@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/jackc/pgx/v5/pgconn"
+	"supermetry/internal/platform/mail"
 )
 
 // Webhook kinds a project can subscribe to.
@@ -29,7 +31,9 @@ var WebhookKinds = []string{WebhookCreated, WebhookResolved, WebhookRegressed, W
 const (
 	webhookBatch       = 20
 	webhookMaxAttempts = 6
-	webhookLease       = 2 * time.Minute
+	// webhookLease is longer than one channel can take (mail.RecipientsTimeout), and
+	// starts again with each channel and each email that was sent.
+	webhookLease       = 5 * time.Minute
 	webhookBackoff     = 30 * time.Second
 	webhookKeepDone    = 7 * 24 * time.Hour
 	webhookSaveTimeout = 5 * time.Second
@@ -180,6 +184,8 @@ type WebhookMessage struct {
 	Subject string
 	Text    string
 	Payload WebhookPayload
+	// SentTo remembers who of an email channel already has the message.
+	SentTo *mail.SentTo
 }
 
 // WebhookSender delivers a message to one notification channel. The adapter
@@ -204,6 +210,7 @@ type outboxRow struct {
 	actor               *int64
 	channels            []int64
 	attempts            int
+	sentTo              [][]byte
 }
 
 // DeliverWebhooks sends the due outbox rows once. The channels of a row are
@@ -240,8 +247,8 @@ func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, bas
 func (s *Service) claimWebhook(ctx context.Context, due time.Time) (r outboxRow, ok bool, err error) {
 	err = s.pool.QueryRow(ctx, `update app_issue_webhook_outbox set next_at = $2
 where id = (select id from app_issue_webhook_outbox where done_at is null and next_at <= $1 order by next_at, id limit 1 for update skip locked)
-returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts`, due, s.now().Add(webhookLease)).
-		Scan(&r.id, &r.siteID, &r.issueID, &r.kind, &r.actor, &r.channels, &r.attempts)
+returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts, coalesce(sent_to, '{}')`, due, s.now().Add(webhookLease)).
+		Scan(&r.id, &r.siteID, &r.issueID, &r.kind, &r.actor, &r.channels, &r.attempts, &r.sentTo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, nil
 	}
@@ -262,6 +269,10 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 	}
 	if failed == nil && ok {
 		for _, ch := range r.channels {
+			msg.SentTo = mail.NewSentTo(fmt.Sprintf("issue webhook:%d:%d", r.id, ch), r.sentTo, func(ctx context.Context, key []byte) error {
+				_, err := s.pool.Exec(ctx, `update app_issue_webhook_outbox set sent_to = array_append(sent_to, $2), next_at = $3 where id = $1`, r.id, key, s.now().Add(webhookLease))
+				return err
+			})
 			err := sender.Send(ctx, ch, msg)
 			if err != nil && ctx.Err() != nil {
 				return ctx.Err() // the server stops: the rest is due again after the lease
@@ -269,6 +280,9 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 			if err != nil && !errors.Is(err, ErrRefused) {
 				failed = errors.Join(failed, fmt.Errorf("channel %d: %w", ch, err))
 				causes[ch] = err
+				if err := s.saveWebhook(ctx, `update app_issue_webhook_outbox set next_at = $2 where id = $1`, r.id, s.now().Add(webhookLease)); err != nil {
+					return err
+				}
 				continue
 			}
 			if err != nil {
@@ -291,7 +305,7 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 			reportWebhook(ctx, sender, r, ch, cause, now)
 		}
 	}
-	return s.saveWebhook(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1 where id = $1`, r.id, now)
+	return s.saveWebhook(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1, sent_to = null where id = $1`, r.id, now)
 }
 
 // reportWebhook tells the sender about a message that is lost. The delivery goes on

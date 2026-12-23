@@ -4541,6 +4541,7 @@
   "uiAlerts.history.issueWebhook": "Webhook مشكلة",
   "uiAlerts.history.notDelivered": "{count, plural, zero {لم يُسلَّم # حدث} one {لم يُسلَّم حدث واحد} two {لم يُسلَّم حدثان} few {لم تُسلَّم # أحداث} many {لم يُسلَّم # حدثًا} other {لم يُسلَّم # حدث}}",
   "uiAlerts.history.since": "منذ {when}",
+  "uiAlerts.history.recipientsFailed": "تعذّر الإرسال إلى {failed} من أصل {total} من المستلمين",
   "uiAlerts.history.lastFailure": "آخر مرة {when}",
   "uiAlerts.incidents.list": "الحوادث",
   "uiAlerts.incidents.empty": "لا توجد حوادث لهذه القاعدة بعد.",
