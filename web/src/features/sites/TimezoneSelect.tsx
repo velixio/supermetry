@@ -87,7 +87,7 @@ export function TimezoneSelect({
             <ChevronsUpDownIcon aria-hidden="true" className="opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0" align="start">
+        <PopoverContent className="w-(--radix-popover-trigger-width) min-w-[min(16rem,var(--radix-popover-content-available-width))] p-0" align="start">
           <Suspense fallback={<p role="status" className="p-3 text-sm text-muted-foreground">{uiFlows.site.timezoneSearch}</p>}>
             <TimezoneList id={listId} zones={zones} current={current} onChoose={choose} />
           </Suspense>

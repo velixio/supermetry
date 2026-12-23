@@ -25,9 +25,18 @@ type Site = { id: number; name: string }
 
 type Chip = { label: string; variant: StatusChipVariant }
 
-export function scheduleChip(schedule: Pick<ExportSchedule, 'enabled' | 'last_status'>): Chip {
+// Schedules run one after another and a large export takes a while, so one that
+// is due is only overdue after an hour.
+const overdueAfter = 60 * 60 * 1000
+
+export function isOverdue(schedule: Pick<ExportSchedule, 'enabled' | 'next_run_at'>, now: number): boolean {
+  return schedule.enabled && now - Date.parse(schedule.next_run_at) > overdueAfter
+}
+
+export function scheduleChip(schedule: Pick<ExportSchedule, 'enabled' | 'last_status'>, overdue = false): Chip {
   const t = uiSettings.exports.status
   if (!schedule.enabled) return { label: t.paused, variant: 'neutral' }
+  if (overdue && schedule.last_status !== 'failed') return { label: t.overdue, variant: 'warning' }
   switch (schedule.last_status) {
     case 'succeeded': return { label: t.succeeded, variant: 'success' }
     case 'failed': return { label: t.failed, variant: 'danger' }
@@ -101,7 +110,8 @@ export function ExportsPage({ orgId, role, sites }: { orgId: number; role: strin
               </TableHeader>
               <TableBody>
                 {list.map((schedule) => {
-                  const chip = scheduleChip(schedule)
+                  const overdue = isOverdue(schedule, schedules.dataUpdatedAt)
+                  const chip = scheduleChip(schedule, overdue)
                   return (
                     <TableRow key={schedule.id}>
                       <TableCell className="font-medium">{schedule.name}<div className="text-xs font-normal text-muted-foreground">{siteName(schedule.site_id)}</div></TableCell>
@@ -111,6 +121,7 @@ export function ExportsPage({ orgId, role, sites }: { orgId: number; role: strin
                       <TableCell>
                         <StatusChip variant={chip.variant}>{chip.label}</StatusChip>
                         {schedule.last_status === 'failed' && schedule.last_error ? <div className="mt-1 max-w-xs text-xs break-words text-muted-foreground">{schedule.last_error}</div> : null}
+                        {overdue ? <div className="mt-1 max-w-xs text-xs text-muted-foreground">{t.overdueSince(relativeTime(schedule.next_run_at, activeLocale()))}</div> : null}
                       </TableCell>
                       <TableCell>
                         <DropdownMenu>
@@ -183,7 +194,7 @@ function RunHistory({ orgId, schedule, onClose }: { orgId: number; schedule: Exp
             <ul className="flex flex-col gap-3">
               {runs.data.runs.map((item) => (
                 <li key={item.id} className="flex flex-col gap-1 text-sm">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>{fmt.date(item.started_at, 'UTC')}</span>
                     <StatusChip variant={variant[item.status]}>{t.status[item.status]}</StatusChip>
                   </div>

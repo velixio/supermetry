@@ -109,7 +109,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
   return (
     <>
       <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        step={step}
+        className="sm:max-w-2xl"
         // The secret is shown once: a stray click outside must not dismiss it.
         onInteractOutside={(event) => { if (step === 2) event.preventDefault() }}
         onEscapeKeyDown={(event) => { if (step === 2) event.preventDefault() }}
@@ -162,8 +163,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                         onCheckedChange={(checked) => setScopes((current) => (checked === true ? [...current, scope] : current.filter((value) => value !== scope)))}
                       />
                       <FieldContent>
-                        <FieldLabel htmlFor={`wizard-scope-${scope}`}>
-                          {en.apiKeys.scopeLabels[scope]} <code className="text-xs font-normal text-muted-foreground">{scope}</code>
+                        <FieldLabel className="flex-wrap" htmlFor={`wizard-scope-${scope}`}>
+                          {en.apiKeys.scopeLabels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
                         </FieldLabel>
                         <FieldDescription>{en.apiKeys.scopeDescriptions[scope]}</FieldDescription>
                       </FieldContent>
@@ -196,7 +197,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                 <FieldLabel htmlFor="wizard-expiry">{t.expiry}</FieldLabel>
                 <Select value={expiry} onValueChange={(value) => setExpiry(value as ExpiryChoice)}>
                   <SelectTrigger id="wizard-expiry" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
+                  <SelectContent position="popper">
                     <SelectGroup>
                       {expiryChoices.map((choice) => <SelectItem key={choice} value={choice}>{t.expiryOptions[choice]}</SelectItem>)}
                     </SelectGroup>
@@ -232,8 +233,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             </div>
             <Field>
               <FieldLabel htmlFor="created-api-key">{t.secretLabel}</FieldLabel>
-              <div className="flex gap-2">
-                <Input id="created-api-key" readOnly value={secret} className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+              <div className="flex flex-wrap gap-2">
+                <Input id="created-api-key" readOnly value={secret} className="min-w-[min(100%,10rem)] flex-1 font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
                 <Button type="button" onClick={() => void copy(secret)}>
                   {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
                   {t.copyKey}

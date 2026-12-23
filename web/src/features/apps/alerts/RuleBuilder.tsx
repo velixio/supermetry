@@ -81,7 +81,7 @@ export function RuleBuilder({ alert, channels, assignees, monitorSlugs, orgSlug,
   }
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <form className="flex flex-col gap-5" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{alert ? t.rules.editTitle : t.rules.createTitle}</DialogTitle>

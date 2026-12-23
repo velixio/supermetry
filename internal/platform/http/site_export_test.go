@@ -9,6 +9,7 @@ import (
 	stdlog "log"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +225,90 @@ func TestSiteExportHasATotalTime(t *testing.T) {
 	wantFreePlace(t, exporter, pool)
 	if strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), errExportTotal.Error()) {
 		t.Errorf("log %q", log)
+	}
+}
+
+// blockingExporter waits in Begin or in Write until it may go on.
+type blockingExporter struct {
+	inBegin     bool
+	entered, on chan struct{}
+}
+
+func (e blockingExporter) wait(ctx context.Context) error {
+	e.entered <- struct{}{}
+	select {
+	case <-e.on:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e blockingExporter) Begin(ctx context.Context, _ time.Duration) (func(), error) {
+	if e.inBegin {
+		return func() {}, e.wait(ctx)
+	}
+	return func() {}, nil
+}
+
+func (e blockingExporter) Write(ctx context.Context, w io.Writer, _ int32, _, _ time.Time) error {
+	if !e.inBegin {
+		if err := e.wait(ctx); err != nil {
+			return err
+		}
+	}
+	_, err := io.WriteString(w, "zip")
+	return err
+}
+
+// orgFromHeader signs in an owner of the organization the test names.
+type orgFromHeader struct{}
+
+func (orgFromHeader) Authenticate(r *http.Request) (authz.Principal, bool, error) {
+	org, err := strconv.ParseInt(r.Header.Get("Test-Org"), 10, 64)
+	return authz.Principal{UserID: 11, OrgID: org, Role: authz.RoleOwner}, err == nil, err
+}
+
+func TestOneExportDownloadPerOrganization(t *testing.T) {
+	for _, inBegin := range []bool{true, false} {
+		exporter := blockingExporter{inBegin: inBegin, entered: make(chan struct{}, 9), on: make(chan struct{})}
+		deps := siteExportDeps(exporter)
+		deps.Authenticator = orgFromHeader{}
+		deps.Sites = importTestSites{7: {ID: 7, OrgID: 4, TZ: time.UTC}, 8: {ID: 8, OrgID: 4, TZ: time.UTC}, 9: {ID: 9, OrgID: 5, TZ: time.UTC}}
+		handler := New(deps)
+		start := func(ctx context.Context, site, org string) <-chan *httptest.ResponseRecorder {
+			done := make(chan *httptest.ResponseRecorder, 1)
+			request := httptest.NewRequest(http.MethodGet, strings.Replace(siteExportURL, "/7/", "/"+site+"/", 1), nil).WithContext(ctx)
+			request.Header.Set("Test-Org", org)
+			go func() {
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				done <- response
+			}()
+			return done
+		}
+		ctx, leave := context.WithCancel(context.Background())
+		first := start(ctx, "7", "4")
+		<-exporter.entered
+		select {
+		case second := <-start(context.Background(), "8", "4"):
+			if second.Code != http.StatusTooManyRequests || !strings.Contains(second.Body.String(), "another export download of this organization") {
+				t.Fatalf("second download: %d %s", second.Code, second.Body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the second download of the organization waits")
+		}
+		other := start(context.Background(), "9", "5")
+		<-exporter.entered
+		leave()
+		<-first
+		again := start(context.Background(), "8", "4")
+		<-exporter.entered
+		close(exporter.on)
+		for _, response := range []*httptest.ResponseRecorder{<-other, <-again} {
+			if response.Code != http.StatusOK || response.Body.String() != "zip" {
+				t.Fatalf("download: %d %s", response.Code, response.Body)
+			}
+		}
 	}
 }
