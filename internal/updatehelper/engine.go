@@ -17,6 +17,16 @@ var (
 	ErrRecoveryRequired = errors.New("update requires operator recovery")
 )
 
+type codedError struct {
+	code string
+	error
+}
+
+func (e codedError) Unwrap() error { return e.error }
+
+// WithCode gives a step error the code that the job keeps, instead of "step_failed".
+func WithCode(code string, err error) error { return codedError{code, err} }
+
 type RunOptions struct {
 	Dir string
 	Env []string
@@ -103,6 +113,9 @@ func (e Engine) failStep(ctx context.Context, job Job, step State, stepErr error
 		}
 	}
 	job.ErrorCode = "step_failed"
+	if coded := (codedError{}); errors.As(stepErr, &coded) {
+		job.ErrorCode = coded.code
+	}
 	e.stamp(&job)
 	if persistErr := e.Store.Save(job); persistErr != nil {
 		return job, errors.Join(fmt.Errorf("run %s: %w", step, stepErr), fmt.Errorf("persist failure: %w", persistErr))

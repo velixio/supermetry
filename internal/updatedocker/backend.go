@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -28,7 +29,23 @@ const (
 	ComposeService  = "supermetry"
 	jobStateDir     = "/var/lib/supermetry-updater/jobs"
 	officialImage   = "ghcr.io/velixio/supermetry"
+
+	// The new version gets defaultHealthTimeout to become ready, from its start
+	// or from the last moment it was still starting. It does not answer while it
+	// migrates the database, which may take long. maxHealthTimeout ends the wait.
+	defaultHealthTimeout = 30 * time.Second
+	maxHealthTimeout     = 30 * time.Minute
 )
+
+// ErrNoAnswer means that nothing answers at the readiness address.
+var ErrNoAnswer = errors.New("no answer")
+
+// Docker Compose reads these files next to docker-compose.yml or instead of it.
+// The updater reads only docker-compose.yml, so their settings would be lost.
+var otherComposeFiles = []string{
+	"compose.yaml", "compose.yml", "docker-compose.yaml",
+	"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml",
+}
 
 type FileSystem interface {
 	ReadFile(path string) ([]byte, error)
@@ -64,6 +81,8 @@ type Probe interface {
 	InspectImage(ctx context.Context, exactRef string) (ImageInfo, error)
 	ReadyVersion(ctx context.Context, readinessURL string) (string, error)
 	SchemaVersion(ctx context.Context) (int64, error)
+	// Starting reports whether the container runs and has not ended since its start.
+	Starting(ctx context.Context) (bool, error)
 }
 
 type Config struct {
@@ -138,7 +157,7 @@ func New(config Config) (*Backend, error) {
 		config.PollInterval = time.Second
 	}
 	if config.HealthTimeout <= 0 {
-		config.HealthTimeout = 30 * time.Second
+		config.HealthTimeout = defaultHealthTimeout
 	}
 	if config.Now == nil {
 		config.Now = time.Now
@@ -167,19 +186,25 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 	}
 	switch step {
 	case updatehelper.StatePreflight:
-		return b.preserveCompose(job.ID)
+		return b.preflight(ctx, job.ID)
 	case updatehelper.StateDownload:
 		return b.runDocker(ctx, "pull", b.targetRef)
 	case updatehelper.StateArtifactVerified:
 		return b.verifyPulledImage(ctx)
 	case updatehelper.StateStopping:
+		if _, err := b.unchangedCompose(job.ID); err != nil {
+			return err
+		}
 		return b.stop(ctx)
 	case updatehelper.StateBackup:
 		return b.createBackup(ctx, job.ID)
 	case updatehelper.StateActivating:
-		return b.activate(job.ID)
+		return b.activate(ctx, job.ID)
 	case updatehelper.StateRestarting:
-		return b.start(ctx)
+		if err := b.start(ctx); err != nil {
+			return b.rollback(ctx, job.ID, err)
+		}
+		return nil
 	case updatehelper.StateHealthCheck:
 		return b.verifyOrRollback(ctx, job.ID)
 	case updatehelper.StateRequested, updatehelper.StateComplete:
@@ -196,12 +221,39 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	if action != updatehelper.RecoveryFailSafely {
 		return fmt.Errorf("unsupported Docker recovery action %q", action)
 	}
-	// Fail-safe recovery is used only before activation. Restore the exact
-	// snapshot defensively, then recreate only the application service.
-	if err := b.restoreCompose(job.ID); err != nil {
+	// Fail-safe recovery is used only before activation, when the updater has
+	// not changed the Compose file.
+	return b.resume(ctx, job.ID)
+}
+
+// resume starts the old version again after a stop. Changes that someone made to
+// the Compose file meanwhile stay in the file, but are not applied.
+func (b *Backend) resume(ctx context.Context, jobID string) error {
+	_, err := b.unchangedCompose(jobID)
+	if errors.Is(err, errComposeChanged) {
+		return b.runDocker(ctx, "compose", "--project-directory", ComposeDir, "-f", SnapshotPath(jobID), "start", ComposeService)
+	}
+	if err != nil {
 		return err
 	}
 	return b.start(ctx)
+}
+
+// preflight refuses what a later step could not handle, while the old version
+// still runs. Its version was read before.
+func (b *Backend) preflight(ctx context.Context, jobID string) error {
+	for _, name := range otherComposeFiles {
+		if _, err := b.files.ReadFile(filepath.Join(ComposeDir, name)); !errors.Is(err, fs.ErrNotExist) {
+			return updatehelper.WithCode("compose_override", fmt.Errorf("%s exists in %s, but updates use only %s", name, ComposeDir, filepath.Base(ComposeFilePath)))
+		}
+	}
+	if err := b.preserveCompose(jobID); err != nil {
+		return err
+	}
+	if _, err := b.probe.SchemaVersion(ctx); err != nil {
+		return updatehelper.WithCode("database_unavailable", err)
+	}
+	return nil
 }
 
 func (b *Backend) preserveCompose(jobID string) error {
@@ -238,7 +290,7 @@ func (b *Backend) verifyPulledImage(ctx context.Context) error {
 }
 
 func (b *Backend) createBackup(ctx context.Context, jobID string) error {
-	compose, err := b.verifiedSnapshot(jobID)
+	compose, err := b.unchangedCompose(jobID)
 	if err != nil {
 		return err
 	}
@@ -267,8 +319,17 @@ func (b *Backend) createBackup(ctx context.Context, jobID string) error {
 	return nil
 }
 
-func (b *Backend) activate(jobID string) error {
-	compose, err := b.verifiedSnapshot(jobID)
+func (b *Backend) activate(ctx context.Context, jobID string) error {
+	compose, err := b.unchangedCompose(jobID)
+	if errors.Is(err, errComposeChanged) {
+		if resumeErr := b.resume(ctx, jobID); resumeErr != nil {
+			return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous container: %w", resumeErr), err)
+		}
+		if healthErr := b.waitForVersion(ctx, b.currentVersion, nil); healthErr != nil {
+			return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("previous version verification failed: %w", healthErr), err)
+		}
+		return errors.Join(updatehelper.ErrRolledBack, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -288,22 +349,27 @@ func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {
 	if healthErr == nil {
 		return nil
 	}
+	return b.rollback(ctx, jobID, healthErr)
+}
+
+// rollback starts the old version again, unless the new one changed the schema.
+func (b *Backend) rollback(ctx context.Context, jobID string, healthErr error) error {
+	// Stopped first, the new version cannot change the schema after it was read.
+	if err := b.stop(ctx); err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("stop new version: %w", err), healthErr)
+	}
 	metadata, err := b.readBackupMetadata(jobID)
 	if err != nil {
-		_ = b.stop(ctx)
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read rollback metadata: %w", err), healthErr)
 	}
 	schemaAfter, err := b.probe.SchemaVersion(ctx)
 	if err != nil {
-		_ = b.stop(ctx)
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read current schema version: %w", err), healthErr)
 	}
 	if schemaAfter != metadata.SchemaVersion && !b.manifest.Schema.RollbackCompatible {
-		_ = b.stop(ctx)
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema advanced from %d to %d and release is not rollback compatible", metadata.SchemaVersion, schemaAfter), healthErr)
 	}
 	if err := b.restoreCompose(jobID); err != nil {
-		_ = b.stop(ctx)
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restore previous Compose file: %w", err), healthErr)
 	}
 	if err := b.start(ctx); err != nil {
@@ -316,6 +382,7 @@ func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {
 }
 
 func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedSchema *int64) error {
+	latest := b.now().Add(max(b.healthTimeout, maxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
 	for {
@@ -335,7 +402,12 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 		} else {
 			lastErr = fmt.Errorf("running version %q does not match expected %q", version, expected)
 		}
-		if !b.now().Before(deadline) {
+		if errors.Is(err, ErrNoAnswer) {
+			if starting, startingErr := b.probe.Starting(ctx); startingErr == nil && starting {
+				deadline = b.now().Add(b.healthTimeout)
+			}
+		}
+		if now := b.now(); !now.Before(deadline) || !now.Before(latest) {
 			return fmt.Errorf("readiness did not report exact version %s: %w", expected, lastErr)
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {
@@ -355,12 +427,42 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 	}
 }
 
+// restoreCompose puts the old image back and keeps changes to other lines.
 func (b *Backend) restoreCompose(jobID string) error {
-	compose, err := b.verifiedSnapshot(jobID)
+	snapshot, err := b.verifiedSnapshot(jobID)
 	if err != nil {
 		return err
 	}
-	return b.files.AtomicWrite(ComposeFilePath, compose, 0o600)
+	oldImage, err := managedImage(snapshot)
+	if err != nil {
+		return err
+	}
+	compose, err := b.files.ReadFile(ComposeFilePath)
+	if err != nil {
+		return err
+	}
+	if image, err := managedImage(compose); err != nil || image != b.targetRef {
+		return errComposeChanged
+	}
+	restored, err := replaceManagedImage(compose, oldImage)
+	if err != nil {
+		return err
+	}
+	return b.files.AtomicWrite(ComposeFilePath, restored, 0o600)
+}
+
+var errComposeChanged = updatehelper.WithCode("compose_changed", errors.New("the Compose file was changed during the update"))
+
+// unchangedCompose returns the Compose file if it is still the preserved one.
+func (b *Backend) unchangedCompose(jobID string) ([]byte, error) {
+	snapshot, err := b.verifiedSnapshot(jobID)
+	if err != nil {
+		return nil, err
+	}
+	if compose, err := b.files.ReadFile(ComposeFilePath); err != nil || !bytes.Equal(compose, snapshot) {
+		return nil, errComposeChanged
+	}
+	return snapshot, nil
 }
 
 func (b *Backend) verifiedSnapshot(jobID string) ([]byte, error) {
@@ -519,7 +621,7 @@ func managedImageLine(compose []byte) (int, string, error) {
 		return 0, "", errors.New("managed supermetry image must be a plain scalar")
 	}
 	if !strings.HasPrefix(image.Value, officialImage+"@sha256:") || len(strings.TrimPrefix(image.Value, officialImage+"@sha256:")) != 64 {
-		return 0, "", errors.New("managed supermetry image is not pinned to the official digest")
+		return 0, "", updatehelper.WithCode("image_not_pinned", errors.New("managed supermetry image is not pinned to the official digest"))
 	}
 	digest := strings.TrimPrefix(image.Value, officialImage+"@sha256:")
 	if _, err := hex.DecodeString(digest); err != nil || strings.ToLower(digest) != digest {

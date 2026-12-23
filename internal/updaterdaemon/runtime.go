@@ -328,6 +328,20 @@ func (p *dockerProbe) ReadyVersion(ctx context.Context, readinessURL string) (st
 	return version, nil
 }
 
+// Starting is false after a restart by Docker: the version ended by itself.
+func (p *dockerProbe) Starting(ctx context.Context) (bool, error) {
+	result, err := p.runner.Run(ctx, "docker", composeCommand("ps", "--all", "--quiet", updatedocker.ComposeService), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
+	id := strings.TrimSpace(string(result.Stdout))
+	if err != nil || result.ExitCode != 0 || id == "" || strings.ContainsAny(id, " \n") {
+		return false, errors.New("find the Supermetry container")
+	}
+	result, err = p.runner.Run(ctx, "docker", []string{"inspect", "--type", "container", "--format", "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}", id}, updatehelper.RunOptions{})
+	if err != nil || result.ExitCode != 0 {
+		return false, errors.New("inspect the Supermetry container")
+	}
+	return strings.TrimSpace(string(result.Stdout)) == "true false 0", nil
+}
+
 func (p *dockerProbe) SchemaVersion(ctx context.Context) (int64, error) {
 	query := "select coalesce(max(version),0) from schema_migrations"
 	result, err := p.runner.Run(ctx, "docker", composeCommand("exec", "-T", "postgres", "psql", "-U", "supermetry", "-d", "supermetry", "-Atc", query), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
@@ -382,7 +396,7 @@ func ready(ctx context.Context, client *http.Client, endpoint string) error {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", updatedocker.ErrNoAnswer, err)
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))

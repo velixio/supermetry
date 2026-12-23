@@ -3,6 +3,7 @@ package updatedocker_test
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -175,7 +176,7 @@ func TestBackendHealthFailureRollsBackOnlyWhenSchemaSafe(t *testing.T) {
 			fixture.manifest.Schema.RollbackCompatible = tt.rollbackCompatible
 			fixture.probe.schema = tt.schemaAfter
 			if tt.rollbackCompatible && tt.schemaAfter != 41 {
-				fixture.probe.schemas = []int64{tt.schemaAfter, 41}
+				fixture.probe.schemas = []int64{41, tt.schemaAfter, 41}
 			}
 			fixture.probe.readyResults = []readyResult{{version: "v1.2.0", err: errors.New("unhealthy")}, {version: "v1.1.0"}}
 			fixture.rebuild(t)
@@ -311,10 +312,14 @@ type command struct {
 type fakeRunner struct {
 	calls []command
 	err   error
+	on    func(args []string) error
 }
 
 func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ updatehelper.RunOptions) (updatehelper.RunResult, error) {
 	r.calls = append(r.calls, command{executable: executable, args: append([]string(nil), args...)})
+	if r.on != nil {
+		return updatehelper.RunResult{}, r.on(args)
+	}
 	return updatehelper.RunResult{}, r.err
 }
 
@@ -323,7 +328,7 @@ type fakeFS struct{ files map[string][]byte }
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	data, ok := f.files[path]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, os.ErrNotExist
 	}
 	return append([]byte(nil), data...), nil
 }
@@ -336,10 +341,14 @@ type fakeBackup struct {
 	request updatedocker.BackupRequest
 	result  updatedocker.BackupResult
 	err     error
+	on      func()
 }
 
 func (b *fakeBackup) Create(_ context.Context, request updatedocker.BackupRequest) (updatedocker.BackupResult, error) {
 	b.request = request
+	if b.on != nil {
+		b.on()
+	}
 	result := b.result
 	if strings.Contains(result.Path, "42") && request.JobID != "42" {
 		result.Path = strings.Replace(result.Path, "42", request.JobID, 1)
@@ -355,6 +364,9 @@ type fakeProbe struct {
 	schema       int64
 	schemas      []int64
 	readyResults []readyResult
+	schemaOf     func() (int64, error)
+	readyOf      func() (string, error)
+	startingOf   func() bool
 }
 
 type readyResult struct {
@@ -368,6 +380,9 @@ func (p *fakeProbe) InspectImage(_ context.Context, ref string) (updatedocker.Im
 }
 func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) {
 	p.readyURL = url
+	if p.readyOf != nil {
+		return p.readyOf()
+	}
 	if len(p.readyResults) > 0 {
 		result := p.readyResults[0]
 		p.readyResults = p.readyResults[1:]
@@ -375,7 +390,14 @@ func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) 
 	}
 	return p.version, nil
 }
+func (p *fakeProbe) Starting(context.Context) (bool, error) {
+	return p.startingOf != nil && p.startingOf(), nil
+}
+
 func (p *fakeProbe) SchemaVersion(context.Context) (int64, error) {
+	if p.schemaOf != nil {
+		return p.schemaOf()
+	}
 	if len(p.schemas) > 0 {
 		value := p.schemas[0]
 		p.schemas = p.schemas[1:]
