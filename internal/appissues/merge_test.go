@@ -402,3 +402,32 @@ func TestMergeAndUnmergeRebuildIssueTags(t *testing.T) {
 		t.Fatalf("target release tag events after unmerge = %d, want %d", got, want)
 	}
 }
+
+func TestMergedCountsOnlyTheTargetsEventsOfEachFingerprint(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := context.Background()
+	silent := f.addIssue(t, "fp-silent") // never had an event
+	if got, err := f.svc.Merged(ctx, 7, f.b); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("merged of an issue without merges = %+v %v, want an empty list", got, err)
+	}
+	if err := f.svc.Merge(ctx, 7, f.b, []int64{f.a, silent}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	f.addEvent(t, f.c, "fp-a", day1, 100, "i8") // another issue
+	if _, err := f.pool.Exec(ctx, `update app_events set kind = 'session' where issue_id = $1 and fingerprint = 'fp-a' and occurrences = 3`, f.b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_issues set last_seen = $1::timestamptz + case id when $2 then interval '1 day' else interval '0' end where id = any($3)`, day1, silent, []int64{f.a, silent}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Merged(ctx, 7, f.b)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("merged = %+v %v", got, err)
+	}
+	if got[0].IssueID != silent || got[0].Events != 0 || got[1].IssueID != f.a || got[1].Events != 2 {
+		t.Errorf("merged = %+v, want the silent issue with 0 events, then fp-a with 2", got)
+	}
+	if got[1].Hash != hex.EncodeToString(hashOf("fp-a")) {
+		t.Errorf("hash = %s", got[1].Hash)
+	}
+}

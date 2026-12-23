@@ -306,9 +306,20 @@ func (s *Service) Merged(ctx context.Context, siteID int32, targetID int64) ([]M
 	if err := issueExists(ctx, db, siteID, targetID); err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `select i.id, encode(sha256(convert_to(i.fingerprint, 'UTF8')), 'hex'), i.title, i.kind, i.last_seen,
-  coalesce((select sum(e.occurrences) from app_events e where e.site_id = $1 and e.issue_id = $2 and e.fingerprint = i.fingerprint and e.kind <> 'session'), 0)::bigint
-from app_issues i where i.site_id = $1 and i.merged_into = $2 order by i.last_seen desc, i.id desc limit 500`, siteID, targetID)
+	// The events are read once for all merged issues: an issue can have hundreds
+	// of merges and a large share of the project's events.
+	rows, err := db.Query(ctx, `
+with merged as materialized (
+  select id, fingerprint, title, kind, last_seen from app_issues
+  where site_id = $1 and merged_into = $2 order by last_seen desc, id desc limit 500
+), counts as (
+  select fingerprint, sum(occurrences) as events from app_events
+  where site_id = $1 and issue_id = $2 and kind <> 'session' and fingerprint in (select fingerprint from merged)
+  group by fingerprint
+)
+select m.id, encode(sha256(convert_to(m.fingerprint, 'UTF8')), 'hex'), m.title, m.kind, m.last_seen, coalesce(c.events, 0)::bigint
+from merged m left join counts c on c.fingerprint = m.fingerprint
+order by m.last_seen desc, m.id desc`, siteID, targetID)
 	if err != nil {
 		return nil, fmt.Errorf("list merged issues: %w", err)
 	}
