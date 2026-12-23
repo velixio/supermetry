@@ -560,26 +560,31 @@ type copyRows struct {
 	done  bool
 }
 
+// Read fills p with as many rows as are there, because each call becomes a
+// message to the server.
 func (c *copyRows) Read(p []byte) (int, error) {
-	if c.done {
+	n := 0
+	for n < len(p) && !c.done && (n == 0 || len(c.rest) > 0 || c.lines.Buffered() > 0) {
+		if len(c.rest) == 0 {
+			part, err := c.lines.ReadSlice('\n')
+			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+				if errors.Is(err, io.EOF) {
+					err = io.ErrUnexpectedEOF
+				}
+				return n, err
+			}
+			if c.start && string(part) == "\\.\n" {
+				c.done = true
+				break
+			}
+			c.rest, c.start = part, err == nil
+		}
+		copied := copy(p[n:], c.rest)
+		c.rest, n = c.rest[copied:], n+copied
+	}
+	if n == 0 && c.done {
 		return 0, io.EOF
 	}
-	if len(c.rest) == 0 {
-		part, err := c.lines.ReadSlice('\n')
-		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-			if errors.Is(err, io.EOF) {
-				err = io.ErrUnexpectedEOF
-			}
-			return 0, err
-		}
-		if c.start && string(part) == "\\.\n" {
-			c.done = true
-			return 0, io.EOF
-		}
-		c.rest, c.start = part, err == nil
-	}
-	n := copy(p, c.rest)
-	c.rest = c.rest[n:]
 	return n, nil
 }
 
