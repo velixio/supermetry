@@ -181,7 +181,9 @@ Leave `SUPERMETRY_SMTP_HOST` empty to configure no mail server in the environmen
 
 Sending an email ends with an error when the mail server does not answer for 30 seconds, or after 2 minutes in total. After the whole email is sent, only the 2 minutes count, because some servers check it before they answer.
 
-An alert has up to 1 minute for each email channel. When the mail server does not answer, or the emails of one run of the alert rules together take longer than 30 seconds, the other emails wait for the next run, and other channels go on.
+Alert emails and the emails of issue webhooks have up to 1 minute for each recipient. An address on which the mail server hangs counts as a failure of that address only. When the emails of one run together have taken 1 minute, or the mail server does not answer before it is told a recipient, no further email starts in that run. The others wait for the next run, which starts with the alert whose last email is the longest ago. Waiting uses up no attempt.
+
+Other channels of the same alert go on meanwhile. An alert whose email waits sends nothing new until that email is sent or given up. It is given up when it still has to wait an hour after the alert. An issue webhook that waits holds up no other one, and is given up after 24 hours. The notification history shows what was given up.
 
 Password resets, invitations, changes of the email address and test notifications wait up to 45 seconds for the mail server. Keep `SUPERMETRY_HTTP_WRITE_TIMEOUT` (60 seconds by default) above that, otherwise the browser gets no answer when the mail server is slow.
 
