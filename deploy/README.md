@@ -610,16 +610,31 @@ cd / && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
 and run the block again. If `supermetry_failed` already exists, it is left from an earlier
 recovery and may hold data that you still need: give it another name first.
 
-Restore the backup. This runs only if the new database is still empty:
+Restore the backup. This runs only if the database in the settings file, into which
+`restore` writes, is empty:
 
 ```sh
-tables=$(sudo -u postgres psql -d supermetry -Atc \
+url=$(sed -n "s/^SUPERMETRY_DATABASE_URL=[\"']\{0,1\}\([^\"']*\).*/\1/p" /etc/supermetry/supermetry.env |
+  tail -n 1 | sed 's/pool_[a-z_]*=[^&]*&\{0,1\}//g')
+tables=$(psql "${url:?}" -XAtc \
   "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
 if [ "$tables" = 0 ]; then
   SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore "$BACKUP" --yes
 else
-  echo 'Not restored: the database is not empty. Set it aside first, as above.'
+  echo 'Not restored: the database in the settings file is not empty, or it does not answer.'
 fi
+```
+
+If you see `Not restored`, compare the database in `/etc/supermetry/supermetry.env` with
+the one that you have set aside.
+
+If the last line says that the database has only a part of the backup, remove the cause.
+Then delete the new database, create it again and repeat the restore. The changed
+database stays aside as `supermetry_failed`:
+
+```sh
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+  -c 'DROP DATABASE supermetry' -c 'CREATE DATABASE supermetry OWNER supermetry'
 ```
 
 Only if you see `Restore completed`, start Supermetry:
