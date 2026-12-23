@@ -50,7 +50,8 @@ async function loadOverview(client: QueryClient, period: OverviewPeriod) {
   } catch (problem) {
     if (problem instanceof ApiProblem && problem.status === 403) {
       for (const query of client.getQueryCache().findAll({ queryKey: ['sites', 'overview'] })) {
-        query.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending' })
+        // A period without a running request gets the refusal: as `pending` it would show the skeleton without end.
+        query.setState({ data: undefined, dataUpdatedAt: 0, ...(query.state.fetchStatus === 'idle' ? { status: 'error', error: problem } : { status: 'pending' }) })
       }
     }
     throw problem
