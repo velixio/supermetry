@@ -39,7 +39,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
   - An update that was interrupted before it stopped anything, for example by a restart of the server, ends as failed and changes nothing. Before, it went on by itself when the update helper started again. This also applies to a binary install.
   - When the server restarts after the update has stopped Supermetry, the helper starts it again: the previous version, or the new one if it was already in place. If another version was installed meanwhile, the helper changes nothing. Before, Supermetry could stay stopped.
-  - When Docker or the database does not answer after the stop, the helper tries for up to 30 minutes to start the previous version again, and then asks for a manual recovery. Its log says what it waits for: `journalctl -u supermetry-updater`. It leaves alone what you install or start meanwhile.
+  - When Docker or the database does not answer after the stop, the helper tries for up to 30 minutes, counted anew when the helper restarts, to start the previous version again, and then asks for a manual recovery. Its log says what it waits for: `journalctl -u supermetry-updater`. It leaves alone what you install or start meanwhile.
   - The update helper gets these changes when you run the installer again.
 - Updates of a binary install from the dashboard:
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. Before, it went back after 30 seconds, in the middle of the conversion.
