@@ -1,0 +1,236 @@
+// Package querylimit bounds database reads that a person can make expensive: a
+// time limit that PostgreSQL enforces, and for App Monitoring also the number
+// of reads that run at once. Website analytics has its own number, in
+// internal/query, so neither can take the places of the other.
+package querylimit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/semaphore"
+)
+
+const (
+	// DefaultTimeout is the time limit when none is configured.
+	DefaultTimeout = 10 * time.Second
+	// maxSlots is the most reads at once, as for website analytics.
+	maxSlots = 16
+	// maxWait bounds the wait for a place. With the default time limit, the wait
+	// and the read together stay below the 60 s the server gives a response.
+	maxWait = 30 * time.Second
+	// rollbackTimeout bounds the end of a read whose client is gone.
+	rollbackTimeout = 5 * time.Second
+)
+
+var (
+	errTimeout = errors.New("the query exceeded its execution time limit")
+	errBusy    = errors.New("no place for the query came free in time")
+)
+
+// Detail is the text for the client when err means that a read reached its time
+// limit or got no place in time. It is empty for other errors.
+func Detail(err error) string {
+	switch {
+	case errors.Is(err, errBusy):
+		return "too many other queries are running; try again in a moment"
+	case IsTimeout(err):
+		return "the query exceeded its execution time limit; choose a shorter period or add a filter"
+	}
+	return ""
+}
+
+// IsTimeout reports whether err means that a query reached its time limit.
+func IsTimeout(err error) bool {
+	if errors.Is(err, errTimeout) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var pgError *pgconn.PgError
+	return errors.As(err, &pgError) && pgError.Code == "57014"
+}
+
+// SetTimeout limits each later statement of tx to timeout.
+func SetTimeout(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
+	ms := max(timeout.Milliseconds(), 1) // 0 would mean no limit
+	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"); err != nil {
+		return fmt.Errorf("set query statement timeout: %w", err)
+	}
+	return nil
+}
+
+// DB is what a read needs. The pool itself is one, without any limit.
+type DB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Limiter bounds the App Monitoring reads of one process. A read holds one
+// place and one connection from its first statement to its last.
+type Limiter struct {
+	timeout time.Duration
+	wait    time.Duration
+	slots   *semaphore.Weighted
+	share   int64 // places one caller can hold
+
+	mu      sync.Mutex
+	callers map[string]*caller
+}
+
+type caller struct {
+	slots *semaphore.Weighted
+	reads int // running and waiting
+}
+
+// New returns a Limiter for reads on a pool of maxConns connections. They get
+// at most half of the connections: the intake, alerts and website analytics
+// use the same pool. One caller gets at most half of the places, rounded up.
+func New(maxConns int32, timeout time.Duration) *Limiter {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	slots := min(max(int64(maxConns)/2, 1), maxSlots)
+	return &Limiter{timeout: timeout, wait: min(3*timeout, maxWait), slots: semaphore.NewWeighted(slots), share: (slots + 1) / 2, callers: map[string]*caller{}}
+}
+
+type callerKey struct{}
+
+// WithCaller names who the reads under ctx are for. Reads without a caller
+// count as one caller.
+func WithCaller(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, callerKey{}, name)
+}
+
+// Begin starts a read. It waits up to three times the time limit, at most 30
+// seconds, for a place and a connection: a page of the dashboard sends several
+// reads at once, and on a small server they run one after the other. After that,
+// all statements of the read together may take the time limit. The caller must call done, which may be called more than once,
+// and must close the rows of one statement before the next. A nil Limiter
+// returns the pool, for background jobs and tests.
+func (l *Limiter) Begin(ctx context.Context, pool *pgxpool.Pool) (db DB, done func(), err error) {
+	if l == nil {
+		return pool, func() {}, nil
+	}
+	wait, cancel := context.WithTimeout(ctx, l.wait)
+	defer cancel()
+	name, _ := ctx.Value(callerKey{}).(string)
+	leave, err := l.enter(wait, name)
+	if err != nil {
+		return nil, nil, waitError(ctx, err)
+	}
+	conn, err := pool.Acquire(wait)
+	if err != nil {
+		leave()
+		return nil, nil, waitError(ctx, err)
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		conn.Release()
+		leave()
+		return nil, nil, fmt.Errorf("begin query: %w", err)
+	}
+	var once sync.Once
+	return &read{tx: tx, end: time.Now().Add(l.timeout), slack: l.timeout / 10}, func() {
+		once.Do(func() {
+			// Also when ctx has ended, so that the connection can be used again.
+			// If ctx ended during a statement, pgx has cancelled the statement and
+			// closed the connection, and the pool replaces it.
+			end, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			defer cancel()
+			_ = tx.Rollback(end)
+			conn.Release()
+			leave()
+		})
+	}, nil
+}
+
+// waitError tells a wait that took too long from a client that is gone.
+func waitError(ctx context.Context, err error) error {
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return errBusy
+	}
+	return fmt.Errorf("wait to query: %w", err)
+}
+
+// enter takes a place. The caller's own share comes first, so that the reads of
+// one caller wait for each other and not in front of everyone else's.
+func (l *Limiter) enter(ctx context.Context, name string) (leave func(), err error) {
+	l.mu.Lock()
+	c := l.callers[name]
+	if c == nil {
+		c = &caller{slots: semaphore.NewWeighted(l.share)}
+		l.callers[name] = c
+	}
+	c.reads++
+	l.mu.Unlock()
+	forget := func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if c.reads--; c.reads == 0 {
+			delete(l.callers, name)
+		}
+	}
+	if err := c.slots.Acquire(ctx, 1); err != nil {
+		forget()
+		return nil, err
+	}
+	if err := l.slots.Acquire(ctx, 1); err != nil {
+		c.slots.Release(1)
+		forget()
+		return nil, err
+	}
+	return func() {
+		l.slots.Release(1)
+		c.slots.Release(1)
+		forget()
+	}, nil
+}
+
+// read is the DB of one limited read.
+type read struct {
+	tx    pgx.Tx
+	end   time.Time
+	set   time.Duration // the statement_timeout in force; 0 before the first statement
+	slack time.Duration
+}
+
+// arm sets the statement timeout to the time that is left. It saves the round
+// trip while the one in force is at most slack too long.
+func (r *read) arm(ctx context.Context) error {
+	left := time.Until(r.end)
+	if left <= 0 {
+		return errTimeout
+	}
+	if r.set != 0 && r.set-left <= r.slack {
+		return nil
+	}
+	if err := SetTimeout(ctx, r.tx, left); err != nil {
+		return err
+	}
+	r.set = left
+	return nil
+}
+
+func (r *read) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if err := r.arm(ctx); err != nil {
+		return nil, err
+	}
+	return r.tx.Query(ctx, sql, args...)
+}
+
+func (r *read) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if err := r.arm(ctx); err != nil {
+		return failedRow{err}
+	}
+	return r.tx.QueryRow(ctx, sql, args...)
+}
+
+type failedRow struct{ err error }
+
+func (r failedRow) Scan(...any) error { return r.err }
