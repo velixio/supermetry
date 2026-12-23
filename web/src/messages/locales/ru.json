@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.too_old": "метка времени события старше 24 часов (слишком долго лежало в офлайн-очереди).",
   "pagesReportHealth.explanations.app_invalid": "отчёт приложения не прошёл проверку (неверный тип, слишком длинное значение или неизвестное значение перечисления).",
   "pagesReportHealth.explanations.app_duplicate": "отчёт приложения повторил уже полученный ID события.",
-  "pagesReportHealth.explanations.app_rate_limited": "приложение превысило лимит событий для своего ключа или очередь приёма была заполнена.",
+  "pagesReportHealth.explanations.app_rate_limited": "приложение превысило лимит событий для своего ключа, очередь приёма была заполнена или сервер остановился до того, как смог сохранить отчёт.",
   "pagesReportHealth.explanations.app_filtered": "входящий фильтр проекта отбросил событие (расширение браузера, поисковый робот или localhost).",
   "pagesReportHealth.explanations.app_key_refused": "в запросе не было ключа, либо ключ неверен, истёк или отозван. Считаются запросы, а не события.",
   "pagesReportHealth.explanations.app_origin_refused": "запрос пришёл со страницы, которой нет среди разрешённых источников ключа. Считаются запросы, а не события.",

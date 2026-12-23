@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.too_old": "이벤트의 타임스탬프가 24시간보다 오래되었습니다 (오프라인으로 너무 오래 대기).",
   "pagesReportHealth.explanations.app_invalid": "앱 리포트가 유효성 검사에 실패했습니다 (잘못된 유형, 너무 긴 값 또는 알 수 없는 enum 값).",
   "pagesReportHealth.explanations.app_duplicate": "앱 리포트가 이미 받은 이벤트 ID를 반복했습니다.",
-  "pagesReportHealth.explanations.app_rate_limited": "앱이 키의 이벤트 허용량을 초과했거나 수집 대기열이 가득 찼습니다.",
+  "pagesReportHealth.explanations.app_rate_limited": "앱이 키의 이벤트 허용량을 초과했거나, 수집 대기열이 가득 찼거나, 리포트를 저장하기 전에 서버가 중지되었습니다.",
   "pagesReportHealth.explanations.app_filtered": "프로젝트의 수신 필터가 이벤트를 제외했습니다(브라우저 확장 프로그램, 크롤러 또는 localhost).",
   "pagesReportHealth.explanations.app_key_refused": "요청에 키가 없거나 키가 잘못되었거나 만료되었거나 취소되었습니다. 이벤트가 아니라 요청을 셉니다.",
   "pagesReportHealth.explanations.app_origin_refused": "키의 허용된 출처에 없는 페이지에서 요청이 왔습니다. 이벤트가 아니라 요청을 셉니다.",

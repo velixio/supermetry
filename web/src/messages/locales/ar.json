@@ -2827,7 +2827,7 @@
   "pagesReportHealth.explanations.too_old": "تجاوز الطابع الزمني للحدث 24 ساعة (بقي في الطابور دون اتصال لفترة طويلة).",
   "pagesReportHealth.explanations.app_invalid": "فشل تقرير تطبيق في التحقق (نوع خاطئ أو قيمة أطول من المسموح أو قيمة تعداد غير معروفة).",
   "pagesReportHealth.explanations.app_duplicate": "كرر تقرير تطبيق معرّف حدث سبق استلامه.",
-  "pagesReportHealth.explanations.app_rate_limited": "تجاوز تطبيق حصة الأحداث لمفتاحه، أو كان طابور الاستقبال ممتلئًا.",
+  "pagesReportHealth.explanations.app_rate_limited": "تجاوز تطبيق حصة الأحداث لمفتاحه، أو كان طابور الاستقبال ممتلئًا، أو توقف الخادم قبل أن يتمكن من تخزين التقرير.",
   "pagesReportHealth.explanations.app_filtered": "أسقط أحد عوامل تصفية الوارد في المشروع الحدث (إضافة متصفح أو زاحف أو localhost).",
   "pagesReportHealth.explanations.app_key_refused": "لم يتضمن الطلب مفتاحًا، أو أن مفتاحه خاطئ أو منتهي الصلاحية أو ملغى. تُحسب الطلبات لا الأحداث.",
   "pagesReportHealth.explanations.app_origin_refused": "جاء الطلب من صفحة ليست ضمن المصادر المسموح بها للمفتاح. تُحسب الطلبات لا الأحداث.",
