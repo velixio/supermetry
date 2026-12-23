@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/appmonitors"
+	"supermetry/internal/apprelease"
 )
 
 // MaxCheckInBytes bounds one check_in item payload.
@@ -77,7 +78,7 @@ func ParseCheckIn(payload []byte) (appmonitors.CheckIn, error) {
 	if len(env) > 64 {
 		return appmonitors.CheckIn{}, errors.New("check-in environment is too long")
 	}
-	ci := appmonitors.CheckIn{Slug: slug, Environment: env, ID: id, Status: p.Status, Release: truncate(p.Release, 200)}
+	ci := appmonitors.CheckIn{Slug: slug, Environment: env, ID: id, Status: p.Status, Release: truncate(p.Release, apprelease.MaxLength)}
 	if p.Duration != nil && *p.Duration >= 0 && *p.Duration < 1e9 && !math.IsNaN(*p.Duration) {
 		ms := int64(*p.Duration * 1000)
 		ci.DurationMS = &ms

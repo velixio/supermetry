@@ -128,10 +128,13 @@ func NewBackendFactory(_ context.Context, config ProductionConfig) (BackendFacto
 			return nil, err
 		}
 		probe := &binaryProbe{runner: config.Runner, http: config.HTTPClient, databaseURL: databaseURL, executable: filepath.Join(config.Descriptor.CurrentLink, "supermetry")}
-		return func(jobContext context.Context, _ updatehelper.Job) (updatehelper.Backend, error) {
-			currentSchema, err := probe.CurrentSchema(jobContext)
-			if err != nil {
-				return nil, err
+		return func(jobContext context.Context, job updatehelper.Job) (updatehelper.Backend, error) {
+			var currentSchema int64
+			if job.State == updatehelper.StateRequested { // later, the job has it
+				var err error
+				if currentSchema, err = probe.CurrentSchema(jobContext); err != nil {
+					return nil, err
+				}
 			}
 			versionResult, err := config.Runner.Run(jobContext, probe.executable, []string{"version"}, updatehelper.RunOptions{})
 			if err != nil || versionResult.ExitCode != 0 || parseVersion(versionResult.Stdout) == "" {
@@ -328,6 +331,43 @@ func (p *dockerProbe) ReadyVersion(ctx context.Context, readinessURL string) (st
 	return version, nil
 }
 
+func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, error) {
+	result, err := p.runner.Run(ctx, "docker", composeCommand("ps", "--all", "--quiet", updatedocker.ComposeService), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
+	if err != nil || result.ExitCode != 0 {
+		return updatedocker.Container{}, errors.New("find the Supermetry container")
+	}
+	ids := strings.Fields(string(result.Stdout))
+	if len(ids) == 0 {
+		return updatedocker.Container{}, nil
+	}
+	result, err = p.runner.Run(ctx, "docker", append([]string{"inspect", "--type", "container", "--format", `{{.State.Running}} {{.State.Restarting}} {{.RestartCount}} {{.Config.Image}} {{.State.StartedAt}} {{index .Config.Labels "com.docker.compose.oneoff"}}`}, ids...), updatehelper.RunOptions{})
+	if err != nil || result.ExitCode != 0 || len(result.Stdout) == 0 {
+		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
+	}
+	var fields []string
+	for line := range strings.Lines(string(result.Stdout)) {
+		found := strings.Fields(line)
+		switch {
+		case len(found) == 6 && found[5] == "True": // left by "docker compose run"
+		case fields != nil:
+			return updatedocker.Container{}, updatedocker.ErrSeveralContainers
+		default:
+			fields = found
+		}
+	}
+	if fields == nil {
+		return updatedocker.Container{}, nil
+	}
+	if len(fields) < 5 {
+		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
+	}
+	started, err := time.Parse(time.RFC3339Nano, fields[4])
+	if err != nil {
+		return updatedocker.Container{}, errors.New("read the start time of the Supermetry container")
+	}
+	return updatedocker.Container{Image: fields[3], Started: started, Running: fields[0] == "true", Restarted: fields[1] != "false" || fields[2] != "0"}, nil
+}
+
 func (p *dockerProbe) SchemaVersion(ctx context.Context) (int64, error) {
 	query := "select coalesce(max(version),0) from schema_migrations"
 	result, err := p.runner.Run(ctx, "docker", composeCommand("exec", "-T", "postgres", "psql", "-U", "supermetry", "-d", "supermetry", "-Atc", query), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
@@ -382,7 +422,7 @@ func ready(ctx context.Context, client *http.Client, endpoint string) error {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", updatedocker.ErrNoAnswer, err)
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))

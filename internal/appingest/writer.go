@@ -447,13 +447,17 @@ from (select * from redirected union all select * from upserted) r`
 // A release recorded by "resolve in next release" is the newest release that
 // had the bug: events from it or an older build are expected (old builds keep
 // running), so only a strictly later release regresses. An explicit fix
-// release R regresses on any event from R or a later release.
+// release R regresses on any event from R or a later release. An event whose order
+// is not known does not count.
 func shouldRegress(releases []string, resolvedIn *string, next bool, firstSeen map[string]time.Time) bool {
 	if resolvedIn == nil {
 		return true
 	}
 	for _, r := range releases {
-		c := apprelease.CompareReleases(r, *resolvedIn, firstSeen)
+		c, known := apprelease.CompareToFix(r, *resolvedIn, firstSeen)
+		if !known {
+			continue
+		}
 		if (next && c > 0) || (!next && c >= 0) {
 			return true
 		}
@@ -498,6 +502,31 @@ where issue_id = $1 and kind = $2 and data->>'to' = 'resolved' order by at desc 
 	return true, nil
 }
 
+// withoutUnclear returns releases without those of which nothing tells whether they are
+// the one a resolved issue is fixed in: one of the two names is the old name of the
+// other, see apprelease, and the issue has events with the old name. So a build with
+// that name had the bug, and it need not be the build with the fix. Equal versions
+// are clear in any case.
+func withoutUnclear(ctx context.Context, tx pgx.Tx, g *issueGroup, releases []string) ([]string, error) {
+	if g.resolvedIn == nil || g.resolvedNext {
+		return releases, nil
+	}
+	var kept []string
+	for _, r := range releases {
+		if old := apprelease.OldNameOf(r, *g.resolvedIn); old != "" && apprelease.CompareReleases(r, *g.resolvedIn, nil) != 0 {
+			var unclear bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from app_events where site_id = $1 and issue_id = $2 and release = $3)`, g.siteID, g.id, old).Scan(&unclear); err != nil {
+				return nil, fmt.Errorf("read old release name: %w", err)
+			}
+			if unclear {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept, nil
+}
+
 // regress marks resolved issues that received events from a regressing
 // release, or with no recorded release, events from after the resolution. It runs
 // after the events are copied, so first-seen times include the batch.
@@ -532,7 +561,7 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queue
 		for r := range s.releases {
 			names = append(names, r)
 		}
-		rows, err := tx.Query(ctx, `select release, min(ts) from app_events where site_id = $1 and release = any($2) group by release`, id, names)
+		rows, err := tx.Query(ctx, `select release, min(ts) from app_events where site_id = $1 and release = any($2) group by release`, id, apprelease.WithOldNames(names))
 		if err != nil {
 			return fmt.Errorf("read release first seen: %w", err)
 		}
@@ -558,6 +587,10 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queue
 			releases = append(releases, r)
 		}
 		sort.Strings(releases)
+		releases, err := withoutUnclear(ctx, tx, g, releases)
+		if err != nil {
+			return err
+		}
 		if !shouldRegress(releases, g.resolvedIn, g.resolvedNext, seen[g.siteID]) {
 			continue
 		}

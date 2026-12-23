@@ -119,7 +119,7 @@ func TestAppHealthRangeAndFilterValidation(t *testing.T) {
 	for _, q := range []string{
 		"overview?from=nope", "overview?to=2026-13-40", "overview?from=2026-10-12&to=2026-10-01",
 		"overview?from=2025-01-01&to=2026-10-12", "issues?limit=101", "issues?sort=bogus", "issues?status=bogus",
-		"issues?release=" + strings.Repeat("x", 65), "compatibility?platform=" + strings.Repeat("x", 33),
+		"issues?release=" + strings.Repeat("x", 201), "compatibility?platform=" + strings.Repeat("x", 33),
 	} {
 		if code, _, raw := h.get(t, "owner", q); code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s", q, code, raw)

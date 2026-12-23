@@ -4153,8 +4153,8 @@ paths:
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
       - $ref: '#/components/parameters/AppPlatform'
-      - { name: a, in: query, required: true, schema: { type: string, maxLength: 64 } }
-      - { name: b, in: query, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: a, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      - { name: b, in: query, required: true, schema: { type: string, maxLength: 200 } }
     get:
       operationId: compareAppReleases
       tags: [Apps]
@@ -4169,7 +4169,7 @@ paths:
   /api/private/sites/{site}/app/releases/{release}:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
-      - { name: release, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: release, in: path, required: true, schema: { type: string, maxLength: 200 } }
       - $ref: '#/components/parameters/AppFrom'
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
@@ -4284,8 +4284,8 @@ paths:
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
       - $ref: '#/components/parameters/AppPlatform'
-      - { name: base, in: query, required: true, schema: { type: string, maxLength: 64 } }
-      - { name: target, in: query, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: base, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      - { name: target, in: query, required: true, schema: { type: string, maxLength: 200 } }
     get:
       operationId: getAppRegressions
       tags: [Apps]
@@ -5472,7 +5472,7 @@ components:
     AppRelease:
       name: release
       in: query
-      schema: { type: string, maxLength: 64 }
+      schema: { type: string, maxLength: 200 }
     AppEnvironment:
       name: environment
       in: query
@@ -7610,7 +7610,7 @@ components:
       description: A partial update; at least one field is required. Omitted fields are left alone.
       properties:
         status: { type: string, enum: [open, resolved, ignored], description: 'Leaving ignored or archived ends the snooze or archive.' }
-        resolved_in_release: { type: string, maxLength: 64, description: 'A release, or "next". Only with status resolved.' }
+        resolved_in_release: { type: string, maxLength: 200, description: 'A release, or "next". Only with status resolved.' }
         assignee: { type: integer, format: int64, minimum: 0, description: 'An organisation member with access to the project; 0 unassigns.' }
         priority: { type: string, enum: [high, medium, low] }
         snooze:
@@ -8170,7 +8170,7 @@ components:
         kind: { type: string, enum: [crash, error, hang, install_failed, install_stalled, incompatibility, operation_failed, session] }
         level: { type: string, enum: [fatal, error, warning] }
         handled: { type: boolean }
-        release: { type: string, maxLength: 64 }
+        release: { type: string, maxLength: 200 }
         build: { type: string, maxLength: 64 }
         environment: { type: string, maxLength: 32, description: Stored as "(other)" when the app lists environments and this is not one. }
         platform: { type: string, enum: [windows, macos, linux, ios, android, web, other] }
