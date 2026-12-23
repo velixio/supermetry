@@ -44,7 +44,8 @@ import { ui } from '@/messages/ui'
 import { sidebarStartsOpen } from './sidebarState'
 import { loadPalette } from './paletteLoader'
 import { PaletteBoundary } from './PaletteBoundary'
-import { InAppShell, UnknownSite } from './NotFound'
+import { InAppShell } from './NotFound'
+import { UnknownSite } from './UnknownSite'
 
 // cmdk and the palette load on first open, so they stay out of the initial JS budget.
 const lazyPalette = () => lazy(loadPalette)
