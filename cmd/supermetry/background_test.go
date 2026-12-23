@@ -179,6 +179,7 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("serve did not start within a minute")
 	}
+	logged := &serverLog{}
 	target := "http://" + <-address + "/api/42/envelope/?sentry_key=" + intakeTestKey
 	sent := 0
 	appEvent = func() {
@@ -191,14 +192,18 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		request.Header.Set("User-Agent", "sentry.go/0.30.0")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
-			t.Fatal(err)
+			select {
+			case ended := <-served:
+				t.Fatalf("the server ended: %v\n%s", ended, logged)
+			case <-time.After(10 * time.Second):
+				t.Fatal(err)
+			}
 		}
 		_ = response.Body.Close()
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("status %d", response.StatusCode)
 		}
 	}
-	logged := &serverLog{}
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
 	defer slog.SetDefault(old)
