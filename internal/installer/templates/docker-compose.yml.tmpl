@@ -7,6 +7,8 @@ services:
         VERSION: "{{.Version}}"
 {{end}}{{else}}    image: ghcr.io/velixio/supermetry:{{.Version}}
 {{end}}    restart: unless-stopped
+    # Time to bring queued events to the database when it is stopped.
+    stop_grace_period: 90s
     env_file: .env
     environment:
       SUPERMETRY_DATABASE_HOST: postgres

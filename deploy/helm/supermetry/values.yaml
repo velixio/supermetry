@@ -226,7 +226,8 @@ readinessProbe:
   timeoutSeconds: 3
   failureThreshold: 3
 
-terminationGracePeriodSeconds: 30
+# Time to bring queued events to the database when the pod stops.
+terminationGracePeriodSeconds: 90
 
 # Extra environment variables (full EnvVar objects), for example a secret:
 #   extraEnv:
