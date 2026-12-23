@@ -40,9 +40,9 @@ export function useAppIssues(siteId: number, search: AppSearch, timezone: string
   return useQuery({ queryKey: ['app-issues', siteId, query], queryFn: ({ signal }) => privateRequest<AppIssueList>('GET', `${base(siteId)}/issues?${query}`, { signal }) })
 }
 
-export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string) {
+export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string, { enabled = true } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`, { signal }) })
+  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`, { signal }), enabled })
 }
 
 export const EVENTS_PAGE = 10
@@ -63,9 +63,9 @@ export function useAppCompatibility(siteId: number, search: AppSearch, timezone:
   return useQuery({ queryKey: ['app-compatibility', siteId, query], queryFn: ({ signal }) => privateRequest<AppCompatibilityData>('GET', `${base(siteId)}/compatibility?${query}`, { signal }) })
 }
 
-export function useAppReleases(siteId: number, search: AppSearch, timezone: string) {
+export function useAppReleases(siteId: number, search: AppSearch, timezone: string, { enabled = true } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-releases', siteId, query], queryFn: ({ signal }) => privateRequest<AppReleasesData>('GET', `${base(siteId)}/releases?${query}`, { signal }) })
+  return useQuery({ queryKey: ['app-releases', siteId, query], queryFn: ({ signal }) => privateRequest<AppReleasesData>('GET', `${base(siteId)}/releases?${query}`, { signal }), enabled })
 }
 
 export function useAppDeploys(siteId: number, search: AppSearch, timezone: string, release?: string) {
