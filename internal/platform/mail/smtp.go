@@ -26,11 +26,34 @@ type smtpSender struct {
 	// rootCAs overrides the system roots; tests use it to trust a throwaway
 	// certificate without ever disabling verification.
 	rootCAs *x509.CertPool
+	limits  sendLimits
 }
+
+// sendLimits end the delivery to a mail server that is stuck. An earlier
+// deadline of the caller wins.
+type sendLimits struct {
+	// step is the longest wait without any progress.
+	step time.Duration
+	// total is for the whole email, from connecting to the answer after it.
+	total time.Duration
+	// quit is for the goodbye after the server has taken the email.
+	quit time.Duration
+}
+
+var defaultLimits = sendLimits{step: 30 * time.Second, total: 2 * time.Minute, quit: 5 * time.Second}
+
+// RequestTimeout is for an email that somebody waits for in the browser. The
+// answer must come before the server's own limit for a request, 60 seconds by
+// default.
+const RequestTimeout = 45 * time.Second
 
 // NewSMTP creates a sender backed by net/smtp. An empty host disables email.
 func NewSMTP(cfg config.SMTP) Sender {
-	return &smtpSender{config: cfg}
+	return newSMTPSender(cfg, nil)
+}
+
+func newSMTPSender(cfg config.SMTP, rootCAs *x509.CertPool) *smtpSender {
+	return &smtpSender{config: cfg, rootCAs: rootCAs, limits: defaultLimits}
 }
 
 func (s *smtpSender) Enabled() bool { return s.config.Host != "" }
@@ -62,36 +85,30 @@ func (s *smtpSender) Send(ctx context.Context, message Message) error {
 		port = 587
 	}
 	address := net.JoinHostPort(s.config.Host, strconv.Itoa(port))
-	var conn net.Conn
-	rawConn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	ctx, cancel := context.WithTimeout(ctx, s.limits.total)
+	defer cancel()
+	rawConn, err := (&net.Dialer{Timeout: s.limits.step}).DialContext(ctx, "tcp", address)
 	if err != nil {
 		return fmt.Errorf("connect SMTP: %w", err)
 	}
-	conn = rawConn
-	defer func() { _ = conn.Close() }()
+	defer func() { _ = rawConn.Close() }()
+	limited := newLimitedConn(ctx, rawConn, s.limits.step)
+	stopCancel := context.AfterFunc(ctx, limited.stop)
+	defer stopCancel()
+	var conn net.Conn = limited
 	if s.config.ImplicitTLS {
 		// SMTPS: TLS from the first byte; the certificate is always verified.
-		tlsConn := tls.Client(rawConn, s.tlsConfig())
+		tlsConn := tls.Client(limited, s.tlsConfig())
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			return fmt.Errorf("start SMTP TLS: %w", err)
 		}
 		conn = tlsConn
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := conn.SetDeadline(deadline); err != nil {
-			return fmt.Errorf("set SMTP deadline: %w", err)
-		}
-	}
-	stopCancel := context.AfterFunc(ctx, func() {
-		_ = conn.SetDeadline(time.Now())
-	})
-	defer stopCancel()
 
 	client, err := smtp.NewClient(conn, s.config.Host)
 	if err != nil {
 		return fmt.Errorf("create SMTP client: %w", err)
 	}
-	defer client.Close()
 	// Announce a real host name: the client's default, "localhost", makes some
 	// providers hold the message for a minute or more.
 	hello := s.config.Hello
@@ -126,15 +143,18 @@ func (s *smtpSender) Send(ctx context.Context, message Message) error {
 	}
 	data := renderMessage(s.config.From, hello, message, time.Now())
 	if _, err := writer.Write(data); err != nil {
-		_ = writer.Close()
 		return fmt.Errorf("write SMTP message: %w", err)
 	}
+	// Some servers check the whole email before they answer. Giving up here
+	// can send it twice, so only the limit for the whole email applies.
+	limited.setStep(s.limits.total)
 	if err := writer.Close(); err != nil {
 		return fmt.Errorf("finish SMTP message: %w", err)
 	}
-	if err := client.Quit(); err != nil {
-		return fmt.Errorf("quit SMTP: %w", err)
-	}
+	// The server has taken the email. A failed goodbye does not change that,
+	// and reporting it would send the email again.
+	limited.setStep(s.limits.quit)
+	_ = client.Quit()
 	return nil
 }
 
@@ -145,9 +165,9 @@ func (s *smtpSender) tlsConfig() *tls.Config {
 // sendSteps are the prefixes smtp.go puts on its errors, one per step.
 var sendSteps = []string{
 	"SMTP is not configured", "SMTP authentication requires", "parse SMTP from address", "parse SMTP recipient",
-	"connect SMTP", "start SMTP TLS", "set SMTP deadline", "create SMTP client", "SMTP greeting",
+	"connect SMTP", "start SMTP TLS", "create SMTP client", "SMTP greeting",
 	"SMTP server does not support STARTTLS", "authenticate SMTP", "set SMTP sender", "set SMTP recipient",
-	"open SMTP message", "write SMTP message", "finish SMTP message", "quit SMTP", "load SMTP settings",
+	"open SMTP message", "write SMTP message", "finish SMTP message", "load SMTP settings",
 }
 
 // SendError is a failed delivery whose text is only the step that failed, see
