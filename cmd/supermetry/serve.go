@@ -110,6 +110,7 @@ import (
 const (
 	httpShutdownTimeout = 10 * time.Second
 	partitionLookahead  = 7 * 24 * time.Hour
+	lateEventDays       = 30 // the highest max_report_age_days of an app project
 )
 
 type clock interface {
@@ -254,6 +255,9 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	if err := db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead)); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
+	}
+	if err := db.FillRawPartitionGap(ctx, pool, now.AddDate(0, 0, -2), lateEventDays); err != nil {
+		return fmt.Errorf("ensure partitions after a pause: %w", err)
 	}
 	enricher := geo.enricher
 	if spamFile := cfg.ReferrerSpamFile; spamFile != "" {
