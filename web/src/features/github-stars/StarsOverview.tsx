@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -10,6 +10,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate } from '@/features/admin/AdminCommon'
 import { fmt } from '@/lib/format'
+import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { useStarsRepos, useStarsSeries, useStarsSummary, type StarsPoint, type StarsRepo } from './githubStarsApi'
 import { ImportProgress } from './ImportProgress'
@@ -82,8 +83,11 @@ function OverviewBody({ org }: { org: string }) {
   const headingId = useId()
   const [adding, setAdding] = useState(false)
   const [reveal, setReveal] = useState<Reveal | null>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  // The new secret is shown only once, so the focus goes there first.
+  const created = useRef(false)
   const list = repos.data?.data ?? []
-  const add = <Button type="button" className="max-sm:min-h-11" onClick={() => setAdding(true)}>{t.addRepo}</Button>
+  const add = <Button ref={opener} type="button" className="max-sm:min-h-11" onClick={() => { created.current = false; setAdding(true) }}>{t.addRepo}</Button>
   return (
     <PageContainer>
       <section className="flex min-w-0 flex-col gap-4" aria-labelledby={headingId}>
@@ -104,7 +108,8 @@ function OverviewBody({ org }: { org: string }) {
             {list.map((repo) => <li key={repo.id} className="min-w-0"><RepoCard org={org} repo={repo} /></li>)}
           </ul>
         )}
-        {canManage ? <AddRepoDialog open={adding} onOpenChange={setAdding} onCreated={(created) => setReveal(created)} /> : null}
+        {canManage ? <AddRepoDialog open={adding} onOpenChange={setAdding} onCreated={(secret) => { created.current = true; setReveal(secret) }}
+          onCloseAutoFocus={(event) => returnFocus(event, created.current ? document.getElementById('stars-reveal') : null, opener.current)} /> : null}
       </section>
     </PageContainer>
   )

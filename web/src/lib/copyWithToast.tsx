@@ -3,16 +3,23 @@ import { toast } from 'sonner'
 import { copyText } from '@/lib/clipboard'
 import { en } from '@/messages/en'
 
-/**
- * Copies from a menu, which closes at once and has no place for an answer. When the browser refuses, the message
- * holds the text and stays until it is closed, because the menu does not show the text anywhere.
- */
+// One message at a time: the next failed copy replaces it, the next good one removes it.
+const failureId = 'copy-failed'
+
+/** Copies where the page has no place for an answer, such as from a menu, which closes at once. */
 export async function copyWithToast(text: string, label: string): Promise<void> {
   if (await copyText(text)) {
+    toast.dismiss(failureId)
     toast.success(en.linksUi.copied)
     return
   }
+  showTextToCopy(text, label)
+}
+
+/** For a browser that refuses to copy: a message that holds the text, and stays until it is closed. */
+export function showTextToCopy(text: string, label: string): void {
   toast.error(en.linksUi.copyManual, {
+    id: failureId,
     description: (
       <textarea
         readOnly
