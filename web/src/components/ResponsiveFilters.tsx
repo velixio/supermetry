@@ -23,7 +23,7 @@ export function ResponsiveFilters({ children, className, lead, trailing }: { chi
       <SheetTrigger asChild>
         <Button className="max-sm:min-h-11 shrink-0" size="sm" type="button" variant="ghost"><ListFilterIcon data-icon="inline-start" />{en.polish.filters}</Button>
       </SheetTrigger>
-      <SheetContent className="w-[min(23rem,100vw)] overflow-y-auto" side="right">
+      <SheetContent className="w-[min(23rem,100vw)]" side="right">
         <SheetHeader>
           <SheetTitle>{en.polish.filters}</SheetTitle>
           <SheetDescription>{en.polish.filtersDescription}</SheetDescription>

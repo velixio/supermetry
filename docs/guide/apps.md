@@ -418,7 +418,7 @@ Settings, History lists every delivery and its status (pending, succeeded, faile
 
 ### PagerDuty
 
-Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. The key is stored encrypted and is never shown again.
+Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. [Issue webhooks](#issue-webhooks) and star alerts can use the channel too. Each star alert, also the test alert, is an incident that you close in PagerDuty yourself. The key is stored encrypted and is never shown again.
 
 ### Cron monitors
 
@@ -443,7 +443,7 @@ def nightly_export():
     ...
 ```
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone that cannot be used, a wrong cron expression or a wrong unit of the interval, an existing monitor stores the check-in and keeps the old value of that setting; a new monitor is not created. In these three cases the server log names the monitor and the reason. Any other invalid schedule drops the check-in, also for an existing monitor: a crontab that is not a text, an interval that is not a whole number from 1 to 10,000, or an unknown schedule type. Data health counts dropped check-ins as invalid. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
 
 ## Checking delivery
 
@@ -519,6 +519,7 @@ Under the project's settings, **Issue webhooks** sends issue events to notificat
 
   `actor.kind` is `user` or `system`. A member's name is included only when it is a plain display name; an address-like name is left out. The body never contains end-user identifiers, hashes or email addresses.
 - **Slack, Discord, email and Telegram channels** receive one line of text.
+- **PagerDuty channels** get one incident per issue. Every event opens it or adds to it, `assigned` and `github_linked` too, so pick only the ones that should page someone. Also pick `resolved` to close the incident when the issue is resolved. It stays open when the issue is archived, merged or deleted.
 - **Delivery** happens after the change is saved, from an outbox: a failing receiver is retried with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts. A deleted or disabled channel is skipped.
 
 Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webhooks` with `{"channel_ids": [...], "kinds": [...]}`. Channels must belong to the project's organisation.

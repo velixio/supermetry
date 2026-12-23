@@ -57,7 +57,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent step={created ? 'link' : 'form'} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
           <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>

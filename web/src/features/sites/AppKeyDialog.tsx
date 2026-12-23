@@ -18,12 +18,12 @@ export function AppKeyDialog({ appId, ingestKey, siteId, timezone = 'UTC', onClo
   const snippet = `SUPERMETRY_APP_ID=${appId}\nSUPERMETRY_INGEST_KEY=${ingestKey}\n# header on every report: X-Supermetry-Key: ${ingestKey}`
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent onEscapeKeyDown={(event) => event.preventDefault()} onInteractOutside={(event) => event.preventDefault()} showCloseButton={false} className="max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl">
+      <DialogContent onEscapeKeyDown={(event) => event.preventDefault()} onInteractOutside={(event) => event.preventDefault()} showCloseButton={false} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>{t.description}</DialogDescription>
         </DialogHeader>
-        <div data-slot="app-key-body" className="flex min-w-0 flex-col gap-4 overflow-y-auto">
+        <div data-slot="app-key-body" className="flex max-h-[max(12rem,calc(100dvh-16rem))] min-w-0 flex-col gap-4 overflow-y-auto">
         <Field>
           <FieldLabel htmlFor="app-ingest-key">{t.ingestKey}</FieldLabel>
           <Input id="app-ingest-key" readOnly value={ingestKey} onFocus={(event) => event.currentTarget.select()} />

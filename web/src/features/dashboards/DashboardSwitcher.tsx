@@ -59,7 +59,7 @@ export function DashboardSwitcher({ siteId, value, onChange, onDefault, canWrite
           <ChevronDownIcon aria-hidden="true" className="shrink-0 max-sm:hidden" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
+      <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
         <DropdownMenuLabel>{dashboardView.switcher.label}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={current} onValueChange={(key) => onChange(key, saved.find((item) => dashKey(item.id) === key))}>
           <DropdownMenuRadioItem value={builtinKey}>{t.builtinName}</DropdownMenuRadioItem>

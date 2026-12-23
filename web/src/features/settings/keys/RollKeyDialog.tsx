@@ -54,6 +54,7 @@ function RollBody({ orgId, apiKey, onClose, onCloseAutoFocus }: { orgId: number;
   return (
     <>
       <DialogContent
+        step={rolled ? 'key' : 'form'}
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={(event) => { if (rolled) event.preventDefault() }}
         onEscapeKeyDown={(event) => { if (rolled) event.preventDefault() }}
@@ -67,8 +68,8 @@ function RollBody({ orgId, apiKey, onClose, onCloseAutoFocus }: { orgId: number;
           <div className="flex flex-col gap-3">
             <Field>
               <FieldLabel htmlFor="rolled-api-key">{uiSettings.wizard.secretLabel}</FieldLabel>
-              <div className="flex gap-2">
-                <Input id="rolled-api-key" readOnly value={rolled.key} className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+              <div className="flex flex-wrap gap-2">
+                <Input id="rolled-api-key" readOnly value={rolled.key} className="min-w-[min(100%,10rem)] flex-1 font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
                 <Button type="button" onClick={() => void copy(rolled.key)}>{uiSettings.wizard.copyKey}</Button>
               </div>
               <span role="status" aria-live="polite" className="text-sm text-muted-foreground">{copied === 'yes' ? uiSettings.wizard.copied : copied === 'manual' ? uiSettings.mcp.copyFailed : ''}</span>

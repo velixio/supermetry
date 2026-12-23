@@ -101,7 +101,7 @@ function ReplayOverlayContent({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-lg">
+      <DialogContent scroll={false} className="h-dvh max-h-none w-screen max-w-none overflow-hidden rounded-none sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-lg">
         <DialogHeader className="shrink-0 px-5 py-4 pe-12">
           <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>{formatDate(startedAt)}</DialogDescription>

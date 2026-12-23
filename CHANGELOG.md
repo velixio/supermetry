@@ -56,7 +56,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Heatmaps: the scroll map for today and other days that are not summarized yet loads faster when a visit has many page views.
 - Today's events can be filtered by entry and exit page. Before, an event breakdown with such a filter failed.
 - Setting up two-factor authentication works with every email address. Before, the page showed an error instead of the QR code when the address was longer than 16 characters. QR codes for short links also hold longer addresses now.
-- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped. The dialog with new codes scrolls when it is higher than the screen.
+- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped.
+- Every dialog and side panel scrolls when it is higher than the screen, for example on a small phone, on a phone held sideways or with large text. The title, the close button and the last button can always be reached, also with the keyboard, long buttons take a second line instead of being cut off, and a new step of a dialog starts at the top.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
@@ -81,6 +82,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
+- PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
+- Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
+- A check-in with a time zone that cannot be used, a wrong cron expression or a wrong unit of the interval no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. A new monitor is not created, and Data health counts the check-in as invalid. In these three cases the server log names the monitor and the reason. Any other invalid schedule still drops the check-in.
 - A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
