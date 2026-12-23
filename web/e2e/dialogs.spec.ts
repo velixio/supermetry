@@ -540,3 +540,45 @@ test('a click into a form dialog and Page Down draw no ring around the dialog', 
   await expect.poll(() => area.evaluate((element) => element.scrollTop)).toBeGreaterThan(5)
   expect(await area.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('none')
 })
+
+test('after an app key and a saved channel the focus stays on the page, and a failed copy leaves with its page', async ({ page, owner }) => {
+  const run = Date.now().toString(36)
+  await page.context().addCookies(owner.storageState.cookies)
+  // As over plain HTTP in a browser that refuses to copy.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    document.execCommand = () => false
+  })
+  const org = `/app/${owner.orgSlug}`
+  const focused = () => page.evaluate(() => document.activeElement?.tagName)
+
+  await page.goto(`${org}/sites/new`)
+  await page.getByRole('radio', { name: /app/i }).first().click()
+  await page.getByLabel(/name/i).first().fill(`Focus app ${run}`)
+  await button(page, 'Create app').click()
+  await button(page.getByRole('dialog'), 'Close').click()
+  await expect(page).toHaveURL(/settings\/app$/)
+  await expect(page.locator('main form').first()).toBeVisible()
+  await expect.poll(focused).toMatch(/^(H\d|MAIN)$/)
+
+  await page.goto(`${org}/settings/notifications`)
+  await button(page, 'Add channel').click()
+  await page.locator('#channel-name').fill(`Focus channel ${run}`)
+  await page.locator('#channel-recipients').fill('channel@supermetry.test')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: `Focus channel ${run}` })).toBeVisible()
+  await expect(button(page, 'Add channel')).toBeFocused()
+
+  await page.goto(`${org}/${owner.siteSlug}/links`)
+  const created = await page.request.post(`/api/private/sites/${owner.siteId}/links`, { headers: owner.apiHeaders, data: { slug: `focus-${run}`, name: `Focus link ${run}`, destination: 'https://supermetry.com/' } })
+  expect(created.ok()).toBe(true)
+  await page.reload()
+  await page.getByRole('button', { name: /^copy/i }).first().click()
+  const text = page.locator('[data-sonner-toast] textarea')
+  await expect(text).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Projects')
+  await page.keyboard.press('Enter')
+  await expect(page).not.toHaveURL(/links/)
+  await expect(text).toHaveCount(0)
+})

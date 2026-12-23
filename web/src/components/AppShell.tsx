@@ -26,6 +26,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useManagedState } from '@/lib/instanceConfig'
+import { dismissCopyMessage } from '@/lib/copyWithToast'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useTheme } from '@/lib/theme'
 import { en } from '@/messages/en'
@@ -116,6 +117,9 @@ export function AppShell({
     recordedLastSite.current = scopedSite.id
     void privateRequest('PATCH', '/api/private/me', { body: { preferences: { last_site_id: scopedSite.id } } }).catch(() => undefined)
   }, [scopedSite])
+
+  // The text of a failed copy belongs to the page it was on.
+  useEffect(() => dismissCopyMessage, [pathname])
 
   const openPalette = () => {
     setPaletteLoaded(true)

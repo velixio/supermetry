@@ -90,6 +90,25 @@ it('goes to the first heading of a page without a title', async () => {
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Part' })).toHaveFocus())
 })
 
+it('follows to the title of the next page when the action leads there', async () => {
+  function Site() {
+    const [page, setPage] = useState('start')
+    const content = page === 'start'
+      ? <div key="a"><h1>Start</h1><Dialog open onOpenChange={() => setPage('wait')}><DialogContent><DialogTitle>Box</DialogTitle><DialogDescription>Text</DialogDescription></DialogContent></Dialog></div>
+      : page === 'wait' ? <div key="b"><h1>Start</h1><button onClick={() => setPage('load')}>Go</button></div>
+        : page === 'load' ? <div key="c"><button onClick={() => setPage('next')}>Loaded</button></div> : <div key="d"><h1>Next</h1></div>
+    return <main>{content}</main>
+  }
+  render(<Site />)
+  escape()
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Start' })).toHaveFocus())
+  fireEvent.click(button('Go'))
+  await settled()
+  expect(document.body).toHaveFocus()
+  fireEvent.click(button('Loaded'))
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Next' })).toHaveFocus())
+})
+
 it('goes to the title without scrolling when the dialog is open from the start', async () => {
   render(<Example start />)
   const focus = vi.spyOn(screen.getByText('Page'), 'focus')

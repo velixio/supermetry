@@ -63,12 +63,30 @@ function takesFocus(element: Focusable): boolean {
   return document.activeElement === element
 }
 
-/** Moves the focus to the title of the page, or its first heading, for a control that is gone after its action. */
-export function focusPageTitle(options?: FocusOptions): void {
-  const title = ['main h1', 'h1', 'main :is(h2,h3)', 'main'].map((place) => document.querySelector<HTMLElement>(place)).find(Boolean)
+const pageTitle = () => ['main h1', 'h1', 'main :is(h2,h3)'].map((place) => document.querySelector<HTMLElement>(place)).find(Boolean)
+
+/**
+ * Moves the focus to the title of the page, or its first heading, for a control that is gone after its action. The page
+ * does not scroll: the reader stays at the row they worked on, and the next Tab brings its control into view anyway.
+ */
+export function focusPageTitle(): void {
+  const title = pageTitle() ?? document.querySelector<HTMLElement>('main')
   if (!title) return
   title.tabIndex = -1
-  title.focus(options)
+  title.focus({ preventScroll: true })
+  // The same action often leads to another page, which takes this title away a moment later.
+  const area = title.closest('main')
+  const watch = new MutationObserver(() => {
+    if (title.isConnected) return
+    if (!area?.isConnected) return stop()
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (lost && !pageTitle()) return
+    stop()
+    if (lost) focusPageTitle()
+  })
+  const timer = setTimeout(() => stop(), 5_000)
+  const stop = () => { watch.disconnect(); clearTimeout(timer) }
+  watch.observe(document.body, { childList: true, subtree: true })
 }
 
 function returnFocus(points: Focusable[], again = false): void {
@@ -81,8 +99,7 @@ function returnFocus(points: Focusable[], again = false): void {
     return
   }
   if (points.some(takesFocus)) return
-  // Nothing had the focus before, as after opening by address: do not scroll the page for it.
-  focusPageTitle({ preventScroll: points.length === 0 })
+  focusPageTitle()
 }
 
 type Memory = { content: RefObject<HTMLDivElement | null>; points: RefObject<Focusable[]> }

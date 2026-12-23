@@ -87,6 +87,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - After any dialog or side panel closes, the keyboard focus returns to the button that opened it, also from a menu or from a dialog over another dialog, such as the password dialog over the API key wizard. If that button is gone or disabled, the focus goes to the dialog below or to the title of the page.
 - A click into a dialog followed by a scroll key no longer draws a ring around the whole dialog.
 - "Copy frames" on an issue says whether copying worked.
+- The message of a failed copy is also announced a second time, disappears after a good copy with any button, and does not stay when you go to another page.
 - The explanation of the project setting "Enable profiles" and the privacy guide describe more exactly which paths are stored.
 - When an address is too long for the QR code of two-factor authentication, the page asks for the setup key below instead.
 - `supermetry install --image build` works. Before, it looked for the Dockerfile in the wrong folder, so the build always failed.
