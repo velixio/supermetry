@@ -451,6 +451,8 @@
   "main.admin.offlineWarningDescription": "As solicitações do painel e do rastreamento falham durante a reinicialização; hits podem ser perdidos. Esta página se reconecta sozinha.",
   "main.admin.updateOfflineTitle": "A Supermetry está offline",
   "main.admin.updateOfflineDescription": "Volta em alguns segundos. Esta página se reconecta sozinha.",
+  "main.admin.updateOfflineLonger": "A nova versão pode precisar converter o banco de dados primeiro, o que pode levar vários minutos. Não a reinicie. Esta página se reconecta sozinha.",
+  "main.admin.updateWaiting": "A atualização não funcionou. O atualizador está aguardando o Docker e o banco de dados e tenta iniciar o Supermetry de novo a cada 30 segundos. Esta página se reconecta sozinha.",
   "main.admin.updateReconnecting": "Reconectando…",
   "main.admin.updateStepsLabel": "Etapas da atualização",
   "main.admin.updateEta": "Cerca de {seconds} s restantes (estimativa)",

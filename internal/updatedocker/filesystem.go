@@ -19,6 +19,14 @@ func (OSFileSystem) ReadFile(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
+func (OSFileSystem) ReadLinked(path string) ([]byte, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	return OSFileSystem{}.ReadFile(target)
+}
+
 func (OSFileSystem) AtomicWrite(path string, data []byte, mode uint32) error {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {

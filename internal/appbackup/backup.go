@@ -152,7 +152,7 @@ func CreateWithRuntime(ctx context.Context, opts Options, rt Runtime) (result Re
 		return Result{}, err
 	}
 
-	dump, err := os.CreateTemp(opts.Directory, ".supermetry-database-*.dump")
+	dump, err := os.CreateTemp(opts.Directory, "."+opts.Filename+".database-*.dump")
 	if err != nil {
 		return Result{}, fmt.Errorf("create temporary dump: %w", err)
 	}

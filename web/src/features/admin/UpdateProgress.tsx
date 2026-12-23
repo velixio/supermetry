@@ -20,6 +20,9 @@ export const updateSteps: ReadonlyArray<{ key: StepKey; seconds: number }> = [
   { key: 'verifying_health', seconds: 3 },
 ]
 
+// After this many seconds without a new step, the page says what can take so long.
+const longStep = 60
+
 const offlineFrom = updateSteps.findIndex((step) => step.key === 'stopping')
 
 export function stepIndex(status: AdminUpdateJob['status']): number {
@@ -57,7 +60,9 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
   const index = stepIndex(job.status)
   const elapsed = (now - Date.parse(job.updated_at)) / 1000
   const { remaining, percent, overdue } = estimate(index, Number.isFinite(elapsed) ? elapsed : 0)
-  const offline = index >= offlineFrom
+  // The page often misses the last steps before Supermetry stops.
+  const offline = reconnecting || index >= offlineFrom
+  const waiting = job.error_code === 'recovery_waiting'
 
   return (
     <div className="flex flex-col gap-4">
@@ -73,7 +78,7 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
         <Alert>
           <WifiOffIcon aria-hidden="true" />
           <AlertTitle>{reconnecting ? en.admin.updateReconnecting : en.admin.updateOfflineTitle}</AlertTitle>
-          <AlertDescription>{en.admin.updateOfflineDescription}</AlertDescription>
+          <AlertDescription>{waiting ? en.admin.updateWaiting : elapsed > longStep ? en.admin.updateOfflineLonger : en.admin.updateOfflineDescription}</AlertDescription>
         </Alert>
       ) : (
         <Alert>

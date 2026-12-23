@@ -3,6 +3,7 @@ package updatedocker_test
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -92,19 +93,23 @@ func TestBackendPreservesExactComposeBytesAndDigestBeforeStopping(t *testing.T) 
 func TestBackendBackupFailureNeverMutatesComposeAndRecoveryStartsOnlyApp(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
-	fixture.backup.err = errors.New("pg dump failed")
 	job := updatehelper.Job{ID: "8", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
 	original := string(fixture.fs.files[updatedocker.ComposeFilePath])
 
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StatePreflight, job); err != nil {
 		t.Fatal(err)
 	}
+	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateBackup, job); err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateStopping, job); err != nil {
 		t.Fatal(err)
 	}
+	fixture.backup.err = errors.New("pg dump failed")
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateBackup, job); err == nil {
 		t.Fatal("backup unexpectedly succeeded")
 	}
+	fixture.probe.schema = 41
 	if err := fixture.backend.Recover(context.Background(), updatehelper.RecoveryFailSafely, job); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +180,7 @@ func TestBackendHealthFailureRollsBackOnlyWhenSchemaSafe(t *testing.T) {
 			fixture.manifest.Schema.RollbackCompatible = tt.rollbackCompatible
 			fixture.probe.schema = tt.schemaAfter
 			if tt.rollbackCompatible && tt.schemaAfter != 41 {
-				fixture.probe.schemas = []int64{tt.schemaAfter, 41}
+				fixture.probe.schemas = []int64{41, tt.schemaAfter, 41}
 			}
 			fixture.probe.readyResults = []readyResult{{version: "v1.2.0", err: errors.New("unhealthy")}, {version: "v1.1.0"}}
 			fixture.rebuild(t)
@@ -311,23 +316,41 @@ type command struct {
 type fakeRunner struct {
 	calls []command
 	err   error
+	on    func(args []string) error
+	exit  func(args []string) int
 }
 
 func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ updatehelper.RunOptions) (updatehelper.RunResult, error) {
 	r.calls = append(r.calls, command{executable: executable, args: append([]string(nil), args...)})
+	if r.on != nil {
+		result := updatehelper.RunResult{}
+		if r.exit != nil {
+			result.ExitCode = r.exit(args)
+		}
+		return result, r.on(args)
+	}
 	return updatehelper.RunResult{}, r.err
 }
 
-type fakeFS struct{ files map[string][]byte }
+type fakeFS struct {
+	files   map[string][]byte
+	onWrite func(path string, data []byte) error
+}
 
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	data, ok := f.files[path]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, os.ErrNotExist
 	}
 	return append([]byte(nil), data...), nil
 }
+func (f *fakeFS) ReadLinked(path string) ([]byte, error) { return f.ReadFile(path) }
 func (f *fakeFS) AtomicWrite(path string, data []byte, _ uint32) error {
+	if f.onWrite != nil {
+		if err := f.onWrite(path, data); err != nil {
+			return err
+		}
+	}
 	f.files[path] = append([]byte(nil), data...)
 	return nil
 }
@@ -336,10 +359,14 @@ type fakeBackup struct {
 	request updatedocker.BackupRequest
 	result  updatedocker.BackupResult
 	err     error
+	on      func()
 }
 
 func (b *fakeBackup) Create(_ context.Context, request updatedocker.BackupRequest) (updatedocker.BackupResult, error) {
 	b.request = request
+	if b.on != nil {
+		b.on()
+	}
 	result := b.result
 	if strings.Contains(result.Path, "42") && request.JobID != "42" {
 		result.Path = strings.Replace(result.Path, "42", request.JobID, 1)
@@ -355,6 +382,10 @@ type fakeProbe struct {
 	schema       int64
 	schemas      []int64
 	readyResults []readyResult
+	schemaOf     func() (int64, error)
+	readyOf      func() (string, error)
+	containerOf  func() updatedocker.Container
+	containerErr func() error
 }
 
 type readyResult struct {
@@ -368,6 +399,9 @@ func (p *fakeProbe) InspectImage(_ context.Context, ref string) (updatedocker.Im
 }
 func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) {
 	p.readyURL = url
+	if p.readyOf != nil {
+		return p.readyOf()
+	}
 	if len(p.readyResults) > 0 {
 		result := p.readyResults[0]
 		p.readyResults = p.readyResults[1:]
@@ -375,7 +409,20 @@ func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) 
 	}
 	return p.version, nil
 }
+func (p *fakeProbe) Container(context.Context) (updatedocker.Container, error) {
+	if p.containerErr != nil && p.containerErr() != nil {
+		return updatedocker.Container{}, p.containerErr()
+	}
+	if p.containerOf == nil {
+		return updatedocker.Container{Image: "ghcr.io/velixio/supermetry@" + oldDigest}, nil
+	}
+	return p.containerOf(), nil
+}
+
 func (p *fakeProbe) SchemaVersion(context.Context) (int64, error) {
+	if p.schemaOf != nil {
+		return p.schemaOf()
+	}
 	if len(p.schemas) > 0 {
 		value := p.schemas[0]
 		p.schemas = p.schemas[1:]

@@ -451,6 +451,8 @@
   "main.admin.offlineWarningDescription": "Yeniden başlatma sırasında panel ve izleme istekleri başarısız olur; bu sırada isabetler kaybolabilir. Bu sayfa kendiliğinden yeniden bağlanır.",
   "main.admin.updateOfflineTitle": "Supermetry çevrimdışı",
   "main.admin.updateOfflineDescription": "Birkaç saniye içinde geri dönecek. Bu sayfa kendiliğinden yeniden bağlanır.",
+  "main.admin.updateOfflineLonger": "Yeni sürümün önce veritabanını dönüştürmesi gerekebilir; bu birkaç dakika sürebilir. Yeniden başlatmayın. Bu sayfa kendiliğinden yeniden bağlanır.",
+  "main.admin.updateWaiting": "Güncelleme başarısız oldu. Güncelleyici Docker’ı ve veritabanını bekliyor, her 30 saniyede bir Supermetry’yi yeniden başlatmayı deniyor. Bu sayfa kendiliğinden yeniden bağlanır.",
   "main.admin.updateReconnecting": "Yeniden bağlanılıyor…",
   "main.admin.updateStepsLabel": "Güncelleme adımları",
   "main.admin.updateEta": "Yaklaşık {seconds} sn kaldı (tahmin)",
