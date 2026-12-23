@@ -4,17 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
 	indexBufferSize      = 4096
+	indexBatchSize       = 1000   // ten parameters a row, 65,535 fit in a statement
+	maxPendingSessions   = 10_000 // sessions held while the database is away
 	indexShutdownTimeout = 10 * time.Second
 )
 
@@ -80,18 +85,20 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 	started := make(map[indexKey]sessionStart)
 
 	for {
+		updates := w.ch
+		if len(pending) >= maxPendingSessions {
+			updates = nil // the channel fills up and Add drops, so memory stays bounded
+		}
 		select {
-		case update := <-w.ch:
+		case update := <-updates:
 			coalesceIndexUpdate(pending, started, update)
 		case <-ticker.C:
-			w.drain(pending, started)
-			if err := w.flush(ctx, pending); err != nil {
-				if ctx.Err() != nil {
-					return w.shutdown(pending, started)
-				}
-				return err
+			if len(pending) < maxPendingSessions {
+				w.drain(pending, started)
 			}
-			clear(pending)
+			if err := w.flush(ctx, pending); err != nil && ctx.Err() == nil {
+				slog.Warn("replay index write failed, the sessions are kept and tried again", "sessions", len(pending), "error", err)
+			}
 		case <-ctx.Done():
 			return w.shutdown(pending, started)
 		}
@@ -158,6 +165,7 @@ func (w *IndexWriter) drain(pending map[indexKey]indexRow, started map[indexKey]
 	}
 }
 
+// flush writes the pending sessions in parts and takes the written ones out.
 func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) error {
 	if len(pending) == 0 {
 		return nil
@@ -175,7 +183,40 @@ func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) 
 		}
 		return keys[i].sessionID < keys[j].sessionID
 	})
+	for part := range slices.Chunk(keys, indexBatchSize) {
+		if err := w.write(ctx, pending, part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
+// write stores the sessions of keys. A session the database refuses for its data
+// is dropped, so it cannot hold up the others.
+func (w *IndexWriter) write(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
+	err := w.upsert(ctx, pending, keys)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")) {
+		if mid := len(keys) / 2; mid > 0 {
+			if err := w.write(ctx, pending, keys[:mid]); err != nil {
+				return err
+			}
+			return w.write(ctx, pending, keys[mid:])
+		}
+		slog.Error("replay session dropped from the index, the database refuses it", "code", pgErr.Code)
+		w.onDrop()
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		delete(pending, key)
+	}
+	return nil
+}
+
+func (w *IndexWriter) upsert(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
 	var query strings.Builder
 	query.WriteString(`INSERT INTO replay_sessions
 (site_id, session_id, started_at, last_seen_at, day, bytes, pages, trigger, profile_id, blob_key) VALUES `)

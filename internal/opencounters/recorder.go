@@ -40,13 +40,15 @@ type Recorder struct {
 	misses       map[string]time.Time
 	now          func() time.Time
 	flushMu      sync.Mutex
+	// FlushEvery is the interval of Run. Set it before Run.
+	FlushEvery time.Duration
 }
 
 func NewRecorder(store Store, newPerMinute float64, burst int) *Recorder {
 	return &Recorder{
 		store: store, newCap: ingest.NewTokenBuckets(newPerMinute/60, burst),
 		rows: map[ViewKey]int64{}, totals: map[string]int64{}, known: map[string]bool{}, cold: map[string]bool{},
-		passive: list.New(), passiveIndex: map[string]*list.Element{}, misses: map[string]time.Time{}, now: time.Now,
+		passive: list.New(), passiveIndex: map[string]*list.Element{}, misses: map[string]time.Time{}, now: time.Now, FlushEvery: 10 * time.Second,
 	}
 }
 
@@ -186,7 +188,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 }
 
 func (r *Recorder) Run(ctx context.Context) error {
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(r.FlushEvery)
 	defer ticker.Stop()
 	for {
 		select {

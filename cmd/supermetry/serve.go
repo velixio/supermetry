@@ -109,7 +109,11 @@ import (
 
 const (
 	httpShutdownTimeout = 10 * time.Second
-	partitionLookahead  = 7 * 24 * time.Hour
+	// symbolicationDrainTimeout is how long queued events may take to be resolved
+	// at shutdown, and eraseShutdownTimeout how long erasing deleted projects may.
+	symbolicationDrainTimeout = 10 * time.Second
+	eraseShutdownTimeout      = 10 * time.Second
+	partitionLookahead        = 7 * 24 * time.Hour
 )
 
 type clock interface {
@@ -124,6 +128,10 @@ type serveOptions struct {
 	clock     clock
 	geoUpdate geoUpdateFunc
 	listen    func(network, address string) (net.Listener, error)
+	// every gives the interval of background work, running is called once with
+	// the running parts. Both are for tests.
+	every   func(time.Duration) time.Duration
+	running func(*background, backgroundInput)
 }
 
 type serveOption func(*serveOptions)
@@ -161,7 +169,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	logTrackingMode(slog.Default(), cfg.Tracking)
 	warnLocalURLPortMismatch(slog.Default(), cfg.BaseURL, cfg.Listen)
 	warnPublicSignup(ctx, slog.Default(), cfg.Signup)
-	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen}
+	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen, every: func(d time.Duration) time.Duration { return d }}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -200,7 +208,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err != nil {
 		return fmt.Errorf("initialize replay %s storage: %w", replayStorage.Backend.V, err)
 	}
-	replayIndex := replay.NewIndexWriter(pool, 5*time.Second, func() { health.ReplayDropped.Add(1) })
+	replayIndex := replay.NewIndexWriter(pool, settings.every(5*time.Second), func() { health.ReplayDropped.Add(1) })
 	var replayDiskLow atomic.Bool
 	var refreshReplayDiskGuard func()
 	if replayStorage.Backend.V == "disk" {
@@ -431,7 +439,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	orgBundle.Refresh = refreshRegistry
 	overviewService := sitesvc.NewOverview(platformStore, sessions)
 	overviewService.SetClock(settings.clock.Now)
-	linkRecorder := links.NewRecorder(pool, links.RecorderOptions{})
+	linkRecorder := links.NewRecorder(pool, links.RecorderOptions{FlushEvery: settings.every(5 * time.Second)})
 	linkRecorder.Views = links.NewSiteViews()
 	if err := linkRecorder.Views.Reload(ctx, pool); err != nil {
 		return fmt.Errorf("load pixel impressions: %w", err)
@@ -458,6 +466,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		return fmt.Errorf("load pixels: %w", err)
 	}
 	pixelRecorder := pixels.NewRecorder(pixels.PoolWriter(pool), pixelTotals)
+	pixelRecorder.FlushEvery = settings.every(10 * time.Second)
 	pixelHandler := &pixels.Handler{
 		Pixels: pixelRegistry, Recorder: pixelRecorder, Sites: registry, Enricher: enricher,
 		IPLimiter: ingest.NewTokenBuckets(10, 60), ProxyLimiter: pixels.NewProxyLimiter(),
@@ -472,6 +481,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			return fmt.Errorf("load open counter blocklist: %w", err)
 		}
 		counterRecorder = opencounters.NewRecorder(opencounters.PoolStore(pool), 50, 500)
+		counterRecorder.FlushEvery = settings.every(10 * time.Second)
 		counterHandler = &opencounters.Handler{
 			Recorder: counterRecorder, Proxy: pixels.NewProxyLimiter(), Blocklist: blocklist,
 			Branded: cfg.BadgeBranding, HomepageURL: cfg.HomepageURL, Now: settings.clock.Now,
@@ -559,7 +569,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	ipRate, siteRate, globalRate := clampIngestRates(slog.Default(), cfg.IngestRateIP, cfg.IngestRateSite, cfg.IngestRateGlobal)
 	intakeLimiter := ingest.NewIngestRateLimiter(ipRate, siteRate, globalRate)
-	dropRecorder := dropstats.New(pool, dropstats.Options{})
+	dropRecorder := dropstats.New(pool, dropstats.Options{FlushEvery: settings.every(30 * time.Second)})
 	nativeCache := sentryapi.CacheBuilder{Version: symcache.Version, Build: symcache.BuildFunc(filepath.Join(cfg.DataDir, "symcache-tmp"))}
 	sentryAPI := sentryapi.New(sentryapi.Deps{Pool: pool, Keys: keyService, Sites: registry, Blobs: replayStore, Now: settings.clock.Now, BaseURL: cfg.BaseURL, TempDir: filepath.Join(cfg.DataDir, "sentry-upload-tmp"),
 		IPPerMin: cfg.SentryAPIIPPerMin, TokenPerMin: cfg.SentryAPITokenPerMin, TrustedProxies: cfg.TrustedProxies, OrgCapBytes: cfg.SentryOrgCapBytes, DIFMaxBytes: int64(cfg.DIFMaxMB) << 20,
@@ -740,46 +750,27 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	server := newHTTPServer(router, cfg, shareService)
 
-	writerCtx, cancelWriter := context.WithCancel(context.Background())
-	writerDone := make(chan error, 1)
-	go func() { writerDone <- w.Run(writerCtx) }()
-	appWriterCtx, cancelAppWriter := context.WithCancel(context.Background())
-	appWriterDone := make(chan error, 1)
-	go func() { appWriterDone <- appWriter.Run(appWriterCtx) }()
-	spanWriterCtx, cancelSpanWriter := context.WithCancel(context.Background())
-	spanWriterDone := make(chan error, 1)
-	go func() { spanWriterDone <- spanWriter.Run(spanWriterCtx) }()
-	metricWriterCtx, cancelMetricWriter := context.WithCancel(context.Background())
-	metricWriterDone := make(chan error, 1)
-	go func() { metricWriterDone <- metricWriter.Run(metricWriterCtx) }()
+	work := newBackground()
+	siteWriter := work.start("site events", w.Run)
+	appEvents := work.start("app events", appWriter.Run)
+	spanEvents := work.start("spans", spanWriter.Run)
+	metricPoints := work.start("metrics", metricWriter.Run)
 	obsQuota.Start()
-	appBodiesDone := make(chan error, 1)
-	go func() { appBodiesDone <- appBodies.Run(appWriterCtx) }()
-	appReportsDone := make(chan error, 1)
-	go func() { appReportsDone <- appReports.Run(appWriterCtx) }()
-	appFeedbackDone := make(chan error, 1)
-	go func() { appFeedbackDone <- appFeedback.Run(appWriterCtx) }()
-	dropStatsCtx, cancelDropStats := context.WithCancel(context.Background())
-	dropStatsDone := make(chan error, 1)
-	go func() { dropStatsDone <- dropRecorder.Run(dropStatsCtx) }()
-	linkStatsCtx, cancelLinkStats := context.WithCancel(context.Background())
-	linkStatsDone := make(chan error, 1)
-	go func() { linkStatsDone <- linkRecorder.Run(linkStatsCtx) }()
-	pixelStatsCtx, cancelPixelStats := context.WithCancel(context.Background())
-	pixelStatsDone := make(chan error, 1)
-	go func() { pixelStatsDone <- pixelRecorder.Run(pixelStatsCtx) }()
-	pixelRegistryCtx, cancelPixelRegistry := context.WithCancel(context.Background())
-	pixelRegistryDone := make(chan error, 1)
-	go func() { pixelRegistryDone <- pixelRegistry.Run(pixelRegistryCtx, 30*time.Second) }()
-	counterStatsCtx, cancelCounterStats := context.WithCancel(context.Background())
-	var counterStatsDone chan error
-	if counterRecorder != nil {
-		counterStatsDone = make(chan error, 1)
-		go func() { counterStatsDone <- counterRecorder.Run(counterStatsCtx) }()
+	bodies := work.start("app event details", appBodies.Run)
+	reports := work.start("client reports", appReports.Run)
+	feedback := work.start("app feedback", appFeedback.Run)
+	dropStats := work.start("drop statistics", dropRecorder.Run)
+	independent := []*backgroundPart{
+		work.start("link statistics", linkRecorder.Run),
+		work.start("pixel statistics", pixelRecorder.Run),
+		work.start("pixel registry", func(ctx context.Context) error {
+			return pixelRegistry.Run(ctx, settings.every(30*time.Second))
+		}),
+		work.start("replay index", replayIndex.Run),
 	}
-	replayIndexCtx, cancelReplayIndex := context.WithCancel(context.Background())
-	replayIndexDone := make(chan error, 1)
-	go func() { replayIndexDone <- replayIndex.Run(replayIndexCtx) }()
+	if counterRecorder != nil {
+		independent = append(independent, work.start("open counters", counterRecorder.Run))
+	}
 	demoResumeCtx, cancelDemoResume := context.WithCancel(context.Background())
 	demoResumeDone := make(chan struct{})
 	go func() {
@@ -828,22 +819,24 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		issueNotifier.Job(),
 		appissues.NewDigester(pool, sender, cfg.BaseURL, settings.clock.Now).Job())
 	jobRunner := scheduler.New(pool, nil, jobs...)
-	schedulerDone := make(chan error, 1)
-	go func() { schedulerDone <- jobRunner.Run(schedulerCtx) }()
-	tombstoneDone := make(chan error, 1)
-	go func() { tombstoneDone <- profileTombstones.Run(schedulerCtx) }()
+	schedule := work.start("scheduler", jobRunner.Run)
+	tombstones := work.start("profile tombstones", profileTombstones.Run)
 	geoRefreshDone := startGeoIPRefresh(schedulerCtx, geo, func(err error) {
 		slog.Warn("GeoIP background refresh failed", "error", err)
 	})
-	importCtx, cancelImports := context.WithCancel(context.Background())
-	importDone := make(chan error, 1)
-	go func() {
-		err := importManager.Run(importCtx)
-		if errors.Is(err, context.Canceled) {
-			err = nil
+	independent = append(independent, work.start("imports", func(ctx context.Context) error {
+		if err := importManager.Run(ctx); !errors.Is(err, context.Canceled) {
+			return err
 		}
-		importDone <- err
-	}()
+		return nil
+	}))
+	if settings.running != nil {
+		settings.running(work, backgroundInput{
+			drops: dropRecorder, links: linkRecorder, pixels: pixelRecorder, counters: counterRecorder,
+			replays: replayIndex, writer: w, bodies: appBodies, reports: appReports, feedback: appFeedback,
+			spans: spanWriter, metrics: metricWriter,
+		})
+	}
 
 	serverDone := make(chan error, 1)
 	go func() {
@@ -869,39 +862,8 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	case err := <-serverDone:
 		cause = err
 		serverDone = nil
-	case err := <-writerDone:
-		cause = err
-		writerDone = nil
-	case err := <-appWriterDone:
-		cause = err
-		appWriterDone = nil
-	case err := <-dropStatsDone:
-		cause = err
-		dropStatsDone = nil
-	case err := <-linkStatsDone:
-		cause = err
-		linkStatsDone = nil
-	case err := <-pixelStatsDone:
-		cause = err
-		pixelStatsDone = nil
-	case err := <-pixelRegistryDone:
-		cause = err
-		pixelRegistryDone = nil
-	case err := <-counterStatsDone:
-		cause = err
-		counterStatsDone = nil
-	case err := <-replayIndexDone:
-		cause = err
-		replayIndexDone = nil
-	case err := <-schedulerDone:
-		cause = err
-		schedulerDone = nil
-	case err := <-tombstoneDone:
-		cause = err
-		tombstoneDone = nil
-	case err := <-importDone:
-		cause = err
-		importDone = nil
+	case part := <-work.ended:
+		cause = fmt.Errorf("%s ended by itself", part.name) // stop adds its error
 	}
 	ready.Store(false)
 
@@ -921,78 +883,53 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	cancelAuth()
 
 	cancelScheduler()
-	if schedulerDone != nil {
-		cause = errors.Join(cause, <-schedulerDone)
-	}
-	if tombstoneDone != nil {
-		cause = errors.Join(cause, <-tombstoneDone)
-	}
+	cancelDemoResume()
+	cause = errors.Join(cause, stop(schedule, tombstones))
 	if geoRefreshDone != nil {
 		<-geoRefreshDone
 	}
-	cancelDemoResume()
 	demoService.Close()
 	<-demoResumeDone
-	cancelWriter()
-	if writerDone != nil {
-		cause = errors.Join(cause, <-writerDone)
+
+	// Nothing brings new work now, so everything that does not wait for another
+	// part is stopped at the same time: with the database away each of them uses
+	// up its limit. deploy/docker-compose.yml, its siblings and the Helm chart
+	// give the server longer than the limits add up to.
+	var draining sync.WaitGroup
+	draining.Go(obsQuota.Close)
+	draining.Go(logWriter.Close)
+	if appSessions != nil {
+		draining.Go(appSessions.Close)
 	}
-	// Drain the symbolication queue into the intake before the writer stops.
+	// Symbolication hands its events to the app event queue, whose writer stops after it.
+	var feeding sync.WaitGroup
 	if symbolicator != nil {
-		symbolicator.Close()
+		feeding.Go(symbolicator.Close)
+	}
+	if appCheckins != nil {
+		draining.Go(appCheckins.Close)
+	}
+	for _, p := range append(independent, siteWriter, spanEvents, metricPoints, reports, feedback) {
+		p.cancel()
+	}
+	if !waitFor(&feeding, symbolicationDrainTimeout) {
+		slog.Warn("events still wait for symbolication at shutdown and are dropped")
 	}
 	// Workers may report misses until the queue drains; write what is left.
 	if symbolMisses != nil {
-		symbolMisses.Close()
+		draining.Go(symbolMisses.Close)
 	}
-	// Session updates are queued by the handler too; flush them first.
-	if appSessions != nil {
-		appSessions.Close()
+	cause = errors.Join(cause, stop(append(independent, siteWriter, spanEvents, metricPoints, reports, feedback, appEvents, bodies)...))
+	draining.Wait()
+	// The others count what they lose, so this one is last.
+	cause = errors.Join(cause, stop(dropStats))
+	eraseCtx, cancelErase := context.WithTimeout(context.Background(), eraseShutdownTimeout)
+	if err := eraseDeletedSites(eraseCtx, pool, replayStore, settings.clock.Now()); eraseCtx.Err() != nil {
+		slog.Warn("deleted projects are not erased yet, the next start goes on with it", "error", err)
+	} else {
+		cause = errors.Join(cause, err)
 	}
-	if appCheckins != nil {
-		appCheckins.Close()
-	}
-	// Stop the span writer: it drains on cancel, before the app writer.
-	cancelSpanWriter()
-	cause = errors.Join(cause, <-spanWriterDone)
-	logWriter.Close()
-	cancelMetricWriter()
-	cause = errors.Join(cause, <-metricWriterDone)
-	obsQuota.Close()
-	cancelAppWriter()
-	if appWriterDone != nil {
-		cause = errors.Join(cause, <-appWriterDone)
-	}
-	cause = errors.Join(cause, <-appBodiesDone, <-appReportsDone, <-appFeedbackDone)
-	cancelDropStats()
-	if dropStatsDone != nil {
-		cause = errors.Join(cause, <-dropStatsDone)
-	}
-	cancelLinkStats()
-	if linkStatsDone != nil {
-		cause = errors.Join(cause, <-linkStatsDone)
-	}
-	cancelPixelStats()
-	if pixelStatsDone != nil {
-		cause = errors.Join(cause, <-pixelStatsDone)
-	}
-	cancelPixelRegistry()
-	if pixelRegistryDone != nil {
-		cause = errors.Join(cause, <-pixelRegistryDone)
-	}
-	cancelCounterStats()
-	if counterStatsDone != nil {
-		cause = errors.Join(cause, <-counterStatsDone)
-	}
-	cancelReplayIndex()
-	if replayIndexDone != nil {
-		cause = errors.Join(cause, <-replayIndexDone)
-	}
-	cancelImports()
-	if importDone != nil {
-		cause = errors.Join(cause, <-importDone)
-	}
-	cause = errors.Join(cause, eraseDeletedSites(context.Background(), pool, replayStore, settings.clock.Now()))
+	cancelErase()
 	if closer, ok := replayStore.(interface{ Close(context.Context) error }); ok {
 		closeCtx, cancelReplayStore := context.WithTimeout(context.Background(), httpShutdownTimeout)
 		cause = errors.Join(cause, closer.Close(closeCtx))

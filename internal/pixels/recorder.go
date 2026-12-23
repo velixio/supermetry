@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	flushEvery = 10 * time.Second
-	maxKeys    = 100_000
+	defaultFlushEvery = 10 * time.Second
+	maxKeys           = 100_000
 )
 
 type ViewKey struct {
@@ -32,10 +32,12 @@ type Recorder struct {
 	rows    map[ViewKey]int64
 	flushMu sync.Mutex
 	dropped atomic.Int64
+	// FlushEvery is the interval of Run. Set it before Run.
+	FlushEvery time.Duration
 }
 
 func NewRecorder(write WriteFunc, totals *TotalCache) *Recorder {
-	return &Recorder{write: write, totals: totals, rows: map[ViewKey]int64{}}
+	return &Recorder{write: write, totals: totals, rows: map[ViewKey]int64{}, FlushEvery: defaultFlushEvery}
 }
 
 func (r *Recorder) Dropped() int64 { return r.dropped.Load() }
@@ -79,7 +81,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 }
 
 func (r *Recorder) Run(ctx context.Context) error {
-	ticker := time.NewTicker(flushEvery)
+	ticker := time.NewTicker(r.FlushEvery)
 	defer ticker.Stop()
 	for {
 		select {

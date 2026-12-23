@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"sort"
 	"sync"
@@ -583,7 +584,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 			return err
 		case <-ticker.C:
 			if err := r.Flush(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				return err
+				slog.Warn("drop statistics flush failed, keeping the counts", "error", err)
 			}
 		}
 	}
