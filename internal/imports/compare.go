@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"supermetry/internal/querylimit"
 )
 
 // DayTotals are one civil day's headline numbers from one source.
@@ -71,12 +73,12 @@ func Compare(imported, native []DayTotals) []DayComparison {
 // otherwise only that import's days are returned. Stored days are returned even
 // when collected data hides them from dashboards, which is what a
 // reconciliation needs.
-func (s *Store) ImportedDaily(ctx context.Context, siteID int32, from, to time.Time, importID int64) ([]DayTotals, error) {
+func (s *Store) ImportedDaily(ctx context.Context, db querylimit.DB, siteID int32, from, to time.Time, importID int64) ([]DayTotals, error) {
 	var filter any
 	if importID > 0 {
 		filter = importID
 	}
-	rows, err := s.pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 		select distinct on (d.day) d.day,d.visitors,d.visits,d.pageviews
 		from imported_day d join imports i on i.id=d.import_id
 		where d.site_id=$1 and d.day between $2 and $3 and i.status='completed'
