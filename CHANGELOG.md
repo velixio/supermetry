@@ -21,6 +21,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- The issue page shows a change of assignee, snooze or archive at once, also while the server is too busy for the chosen filters. A double click on one of its buttons counts once, the keyboard focus moves to the button that takes the place, and the end of a snooze is always in UTC. The release filter asks again after a refusal.
 - `supermetry install` accepts a database URL with `pool_max_conns` and the other `pool_` options. Before, the check of the connection failed.
 - App Monitoring: the list of merged issues on an issue page loads fast for issues with hundreds of merges and many events.
 - The query API answers with status 400 and the reason when a query cannot work: revenue for a project without a revenue currency, `goal` together with another dimension, a cursor it does not know, or an hour filter for days that are completed. Before, these were a "500 Internal server error" without a reason. Revenue needs a currency also when other metrics are in the same query, because an empty amount would look like no sales.
