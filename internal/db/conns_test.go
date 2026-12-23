@@ -15,17 +15,33 @@ func TestDefaultMaxConns(t *testing.T) {
 	}
 }
 
+func TestLimitedMaxConns(t *testing.T) {
+	for _, c := range []struct {
+		cpus, usable int
+		want         int32
+	}{
+		{4, 97, 8}, {8, 97, 16}, {16, 97, 32}, {64, 97, 64}, // PostgreSQL's default
+		{4, 17, 8}, {6, 17, 8}, {8, 17, 8}, // max_connections = 20
+		{4, 22, 8}, {6, 22, 12}, {8, 22, 11}, {16, 22, 16}, // max_connections = 25
+		{4, 10, 4}, {4, 1, 4}, {8, 0, 8}, {8, -3, 8},
+	} {
+		if got := limitedMaxConns(c.cpus, c.usable); got != c.want {
+			t.Errorf("%d CPUs, %d usable: %d, want %d", c.cpus, c.usable, got, c.want)
+		}
+	}
+}
+
 func TestPoolSizeOfAConnectionString(t *testing.T) {
-	standard, second := defaultMaxConns(runtime.NumCPU()), int32(max(4, runtime.NumCPU()))
+	small := smallMaxConns(runtime.NumCPU())
 	for dsn, want := range map[string][2]int32{
-		"postgres://u:p@h/d":                       {standard, second},
-		"postgres://u:p@h/d?pool_min_conns=1":      {standard, second},
-		"host=h user=u dbname=d":                   {standard, second},
+		"postgres://u:p@h/d":                       {small, small},
+		"postgres://u:p@h/d?pool_min_conns=1":      {small, small},
+		"host=h user=u dbname=d":                   {small, small},
 		"postgres://u:p@h/d?pool_max_conns=3":      {3, 3},
 		"postgres://u:p@h/d?pool_max_conns=150":    {150, 150},
 		"host=h user=u dbname=d pool_max_conns=60": {60, 60},
 	} {
-		config, err := poolConfig(dsn)
+		config, err := poolConfig(dsn, runtime.NumCPU())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -172,7 +172,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	defer geo.Close()
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.OpenForServer(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
