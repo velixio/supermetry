@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -152,6 +153,40 @@ insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_a
 	}
 	if len(got) != 2 || got[0] != "trigger supermetry-issue-5" || got[1] != got[0] {
 		t.Fatalf("sent %q", got)
+	}
+}
+
+type fakeHistory []string
+
+func (h *fakeHistory) RecordIssueWebhookFailure(_ context.Context, siteID int32, channelID int64, attempts int, cause error, _ time.Time) error {
+	*h = append(*h, fmt.Sprintf("%d/%d/%d: %v", siteID, channelID, attempts, cause))
+	return nil
+}
+
+// The history says why, without the text of the issue.
+func TestRefusedIssueWebhookIsInTheHistory(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,slug,timezone,retention_class,kind) overriding system value values(7,1,'appsite00001','Shop','shop','UTC',30,'app');
+insert into app_issues(id,site_id,fingerprint,kind,title,first_seen,last_seen,event_count) overriding system value values(5,7,'a','crash','Private title',now(),now(),1);
+insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) values(7,5,'created','{1}',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer sink.Close()
+	d := alerts.NewDispatcher(nil, alerts.NewWebhookClient(alerts.WebhookOptions{AllowPrivate: true}), nil)
+	d.SetPagerDuty(sink.URL, "")
+	history := &fakeHistory{}
+	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelPagerDuty, Enabled: true, RoutingKey: strings.Repeat("a", 32)}}, dispatcher: d, history: history}
+	if err := appissues.New(pool, func() time.Time { return time.Now().Add(time.Minute) }).DeliverWebhooks(ctx, sender, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(*history) != 1 || (*history)[0] != "7/1/1: message refused: PagerDuty rejected the event with status 400" {
+		t.Fatalf("history = %q", *history)
 	}
 }
 
