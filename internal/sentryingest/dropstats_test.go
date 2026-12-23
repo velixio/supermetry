@@ -230,6 +230,11 @@ func TestBusyAndTooLargeRequestsReachDropStats(t *testing.T) {
 		{"malformed", nil, keyed([]byte("x")), 400, none},
 		{"log queue", fullLogs, keyed([]byte(jsLogEnvelope(t))), 503, busy},
 		{"span queue", fullSpans, keyed([]byte(transaction)), 503, busy},
+		{"check-in and span queue count the check-in only", func(t *testing.T, e *dropEnv) {
+			fullSpans(t, e)
+			e.h.WithCheckIns(refusingCheckIns{})
+		}, keyed([]byte(itemEnv(txEventID, [2]string{`{"type":"check_in"}`, `{"check_in_id":"0f1e2d3c4b5a49788796a5b4c3d2e1f0","monitor_slug":"a","status":"ok"}`},
+			txItem(txPayload("", txSpan("1111111111111111", txRoot, "db.query", "select 1", 0, 0.01)))))), 503, map[string]int{"42/app_rate_limited": 1}},
 		{"event queue counts the event only", fullEvents, keyed([]byte(eventEnvelope(id))), 503, map[string]int{"42/app_rate_limited": 1}},
 		{"minidump slots", fill(minidumpSlots), dump(dumpURL, 100), 503, busy},
 		{"minidump memory", budget(1), dump(dumpURL, 100), 503, busy},

@@ -63,6 +63,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	}
 	ev.ID = eventID(str(m["event_id"]), ctx.EventID, raw)
 	ev.TS, err = eventTime(m["timestamp"], ctx.SentAt, site, now)
+	ev.ClockChecked = !ctx.SentAt.IsZero()
 	if err != nil {
 		return ev, body, err
 	}
