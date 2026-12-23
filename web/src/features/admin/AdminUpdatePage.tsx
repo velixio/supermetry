@@ -34,7 +34,17 @@ function deploymentLabel(mode: AdminUpdateJob['deployment_mode'] | undefined) {
   return en.admin.unknownInstallation
 }
 
-function UpdateJobStatus({ job, reconnecting }: { job: AdminUpdateJob; reconnecting: boolean }) {
+const installerCommand = 'curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh -s -- --mode docker'
+
+function failureReason(code: string | undefined) {
+  if (code === 'image_not_pinned') return en.admin.updateFailedImage
+  if (code === 'compose_override') return en.admin.updateFailedOverride
+  if (code === 'compose_changed') return en.admin.updateFailedChanged
+  if (code === 'database_unavailable') return en.admin.updateFailedDatabase
+  return ''
+}
+
+function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpdateJob; reconnecting: boolean; updateAvailable: boolean }) {
   const active = !terminalStates.has(job.status)
   if (job.status === 'recovery_required') {
     return (
@@ -46,11 +56,21 @@ function UpdateJobStatus({ job, reconnecting }: { job: AdminUpdateJob; reconnect
     )
   }
   if (job.status === 'failed') {
+    // The installer does not help with these two.
+    const installer = updateAvailable && job.deployment_mode === 'docker' && job.error_code !== 'compose_changed' && job.error_code !== 'database_unavailable'
     return (
       <Alert variant="destructive">
         <CircleAlertIcon aria-hidden="true" />
         <AlertTitle>{en.admin.updateFailed}</AlertTitle>
-        <AlertDescription>{en.admin.updateFailedDescription}</AlertDescription>
+        <AlertDescription>
+          <p>{[en.admin.updateFailedDescription, failureReason(job.error_code)].filter(Boolean).join(' ')}</p>
+          {installer ? (
+            <>
+              <p id="update-installer">{en.admin.updateWithInstaller}</p>
+              <pre className="max-w-full rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap text-foreground select-all" tabIndex={0} aria-labelledby="update-installer"><code>{installerCommand}</code></pre>
+            </>
+          ) : null}
+        </AlertDescription>
       </Alert>
     )
   }
@@ -192,7 +212,7 @@ export function AdminUpdatePage() {
           </CardFooter>
         </Card>
       ) : null}
-      {job ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} /></div> : null}
+      {job ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
       {status.data ? <UpdateHistory jobs={status.data.history ?? []} /> : null}
       {status.data && !status.data.update_supported ? (
         <Alert role="status" className="max-w-xl"><InfoIcon aria-hidden="true" /><AlertTitle>{en.admin.installUnavailable}</AlertTitle><AlertDescription>{en.admin.installUnavailableDescription}</AlertDescription></Alert>

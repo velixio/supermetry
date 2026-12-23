@@ -535,6 +535,11 @@ export const en = {
     updateCompleteDescription: 'Post-update health check passed.',
     updateFailed: 'The update did not complete',
     updateFailedDescription: 'Previous version still active. Check the server logs.',
+    updateFailedImage: 'docker-compose.yml does not name the signed image that updates from here need. The installer writes it.',
+    updateFailedOverride: 'Another Compose file, such as docker-compose.override.yml, is in use. Updates from here use only docker-compose.yml.',
+    updateFailedChanged: 'docker-compose.yml was changed during the update. Check the file, then try again.',
+    updateFailedDatabase: 'The updater could not read the database. Check the postgres service in docker-compose.yml.',
+    updateWithInstaller: 'To update on the server instead, run this command:',
     recoveryRequired: 'Manual recovery is required',
     recoveryRequiredDescription: 'Do not start another update. Follow the host recovery instructions and verify the database backup first.',
     updateStages: {

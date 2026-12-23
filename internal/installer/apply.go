@@ -160,9 +160,15 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
 		return err
 	}
+	image := ""
+	if opts.Image == "download" {
+		if image, err = downloadImage(ctx, opts, sys); err != nil {
+			return err
+		}
+	}
 	edited := composeExists && composeEdited(installedCompose)
 	if edited && !opts.ReplaceCompose {
-		return errComposeEdited(composePath, installedCompose, opts)
+		return errComposeEdited(composePath, installedCompose, image, opts)
 	}
 	if composeExists && !plan.ListenGiven {
 		listen := composeListen(installedCompose)
@@ -222,12 +228,12 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		if err := sys.PrepareSource(ctx, opts); err != nil {
 			return err
 		}
-	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", dockerImage(opts.Version)); err != nil {
-		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", dockerImage(opts.Version), err)
+	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", image); err != nil {
+		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", image, err)
 	}
 	attempt := startAttempt{version: opts.Version}
 	if composeExists {
-		attempt.previous, attempt.guessed = previousImage(ctx, installedCompose, opts.Version, sys)
+		attempt.previous, attempt.guessed = previousImage(ctx, installedCompose, opts.Version, image, sys)
 	}
 	if err := checkUnchanged(installed, sys); err != nil {
 		return err
@@ -249,7 +255,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if attempt.settingsBackup, err = saveSettings(p.out, installed, settings, 0o600, sys); err != nil {
 		return err
 	}
-	compose := RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, ListenHost: host, Port: port, Updater: managed, UpdaterGID: gid})
+	compose := RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, Ref: image, ListenHost: host, Port: port, Updater: managed, UpdaterGID: gid})
 	switch {
 	case !composeExists:
 		err = sys.WriteFile(composePath, compose, 0o644)
@@ -508,7 +514,11 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 		// Without read access here, the root step finds out before it changes anything.
 		if installed, err := sys.ReadFile(compose); err == nil && composeEdited(installed) {
 			if !opts.ReplaceCompose {
-				return errComposeEdited(compose, installed, opts)
+				image, err := downloadImage(ctx, opts, sys)
+				if err != nil {
+					return err
+				}
+				return errComposeEdited(compose, installed, image, opts)
 			}
 			note = " (changes made to it by hand are not carried over; the current file is saved next to it)"
 		}
