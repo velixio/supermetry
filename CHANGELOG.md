@@ -25,7 +25,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 - ZIP exports of a project have their own limit: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes.
-- Updates of a Docker install from the dashboard:
+- Updates of a Docker install in `/opt/supermetry` from the dashboard:
+  - They work for installs made by this version's installer. It writes the image by the digest in the signed release manifest, and stops before any change if it cannot check the signature.
+  - Installed with 0.1.38 or older: run the installer once, `curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh -s -- --mode docker`. Settings and data stay.
+  - When an update fails, the update page names the reason and, where it helps, the installer command. The [deployment guide](deploy/README.md#docker-when-an-update-stops-after-changing-the-database) has the steps for a restore.
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. After 60 seconds without a new step, the update page says what can take long.
   - Before anything stops, the updater checks that it can read the database and that no other Compose file, such as `docker-compose.override.yml`, is in use. Otherwise it changes nothing.
   - A change to `docker-compose.yml` during an update stays in the file.
