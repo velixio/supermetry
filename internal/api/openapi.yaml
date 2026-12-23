@@ -1894,7 +1894,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/vitals/query:
     post:
       operationId: vitalsQuery
@@ -1969,7 +1969,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/summary:
     get:
       operationId: statsSummary
@@ -1998,7 +1998,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/timeseries:
     get:
       operationId: statsTimeseries
@@ -2041,7 +2041,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/stats/breakdown:
     get:
       operationId: statsBreakdown
@@ -2095,7 +2095,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/funnels/query:
     post:
       operationId: funnelQuery
@@ -3033,7 +3033,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3066,7 +3066,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/properties/{property_key}/values:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3103,7 +3103,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sites/{site_id}/suggestions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -3140,7 +3140,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app-settings:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4823,7 +4823,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/cohorts/{cohort}:
     parameters:
       - { name: cohort, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -5029,7 +5029,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/alert-silences:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
