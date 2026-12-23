@@ -13,6 +13,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
+- App Monitoring: reports now have a time limit and a limit on how many run at once, as website analytics already has. `SUPERMETRY_QUERY_TIMEOUT` (default 10 seconds) applies to both. App Monitoring reports use at most half of the database connections, and one user or API key at most half of these places. A report over the limit is answered with 503 and the problem type `query-timeout`, the MCP tools return the same text as an error, and the dashboard suggests a shorter period or a filter. Before, such a report ran until it was done.
+- Leaving an App Monitoring page or changing its filters stops the queries that are still running.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 

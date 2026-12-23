@@ -286,7 +286,6 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 |---|---|---|
 | A leaked key with `stats:read` reads all data for its sites until revoked; with `data:export` or `profiles:read`, more | Medium | Encourage site-limited, expiring keys in the UI; show last-used time (stored, `internal/platform/keys/keys.go:46,297`) |
 | Expensive queries: 30-request burst × 10 s statement timeout, and no global query concurrency cap (*not found*). Session-authenticated `/api/private/query` and friends have no rate limit at all (`internal/api/router.go:151` uses `authenticate`, not `authenticateRateLimited`) | Medium | Add a per-instance query semaphore and a per-user limit |
-| `SUPERMETRY_QUERY_TIMEOUT` is parsed (`internal/config/config.go:281`) but nothing reads `cfg.QueryTimeout`; the timeout is the 10 s constant | Low | Wire it through or remove it |
 | Leaked `SUPERMETRY_ADMIN_API_KEY` is instance-wide, has no revocation path, and can now manage organizations, users and impersonation | High if set | Leave it unset in production; scope it, or drop it after setup |
 | Rate limiter is per process; `RateLimit-*` headers are approximate | Low | Document it |
 
@@ -386,7 +385,7 @@ Also noted: share links never expire; the secret key cannot be rotated; backups 
 
 - Production deployment shape (proxy, TLS termination, Postgres pool size). The query-concurrency risk depends on the pool size, which we did not check.
 - Items marked *helper-reported* were collected in a separate code-reading pass and spot-checked (backup exclusions, safehttp ranges, CSV guard, the replay retention job, dictionary cap), but not every line was re-read.
-- Some auth facts (11-entry common-password list, unused `SUPERMETRY_QUERY_TIMEOUT`, missing policy on password change, ±1 TOTP window) came from the helper pass and were re-checked in code. Its other claims (setup token printed at every start with no TTL, invite link returned to the inviter even when emailed, sibling reset tokens not cleared) were not re-checked and are left out.
+- Some auth facts (11-entry common-password list, missing policy on password change, ±1 TOTP window) came from the helper pass and were re-checked in code. Its other claims (setup token printed at every start with no TTL, invite link returned to the inviter even when emailed, sibling reset tokens not cleared) were not re-checked and are left out.
 - That `store.ConsumeInvitation` marks an invite as used: inferred from its name and call site, SQL not read.
 - Behaviour of the SPA beyond the share page and the CSP: no browser testing was done.
 
