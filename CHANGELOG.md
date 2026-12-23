@@ -19,7 +19,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - Setting up two-factor authentication works with every email address. Before, the page showed an error instead of the QR code when the address was longer than 16 characters. QR codes for short links also hold longer addresses now.
-- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped.
+- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped. The dialog with new codes scrolls when it is higher than the screen.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.

@@ -153,11 +153,35 @@ test('setting up two-factor shows the QR code and the key', async ({ page, owner
   }
 })
 
+/** The new codes are shown only once, in a dialog that is higher than a small phone. Returns one of them. */
+async function newRecoveryCodesOnASmallPhone(page: Page, password: string, code: string): Promise<string> {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/app/account/security')
+  await page.getByRole('button', { name: 'Regenerate recovery codes' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Current password', { exact: true }).fill(password)
+  await dialog.getByRole('button', { name: /recovery code/i }).click()
+  await dialog.getByLabel('Recovery code').fill(code)
+  await dialog.getByRole('button', { name: 'Regenerate codes' }).click()
+  const codes = dialog.getByRole('listitem')
+  await expect(codes).toHaveCount(10)
+  const fresh = (await codes.first().textContent())!
+  const done = dialog.getByRole('button', { name: 'Done' })
+  for (const part of [dialog.getByRole('heading', { name: 'Regenerate recovery codes' }), codes.last(), dialog.getByRole('button', { name: 'Download codes' }), done]) {
+    await part.scrollIntoViewIfNeeded()
+    await expect(part).toBeInViewport({ ratio: 1 })
+  }
+  await done.click()
+  await expect(dialog).toHaveCount(0)
+  return fresh
+}
+
 test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {
   const headers = owner.apiHeaders
   const enrolled = await request.post('/api/private/me/totp', { headers, data: { current_password: owner.password } })
   expect(enrolled.ok(), await enrolled.text()).toBe(true)
   const { url, recovery_codes: recovery } = await enrolled.json() as { url: string; recovery_codes: string[] }
+  let unused = recovery[1]
   const confirmed = await request.patch('/api/private/me/totp', { headers, data: { code: authenticatorCode(url) } })
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
   try {
@@ -196,10 +220,11 @@ test('an account with two-factor signs in with an app code and with a recovery c
       expect(Object.keys((await signIn).postDataJSON()).sort()).toEqual(['email', 'password', 'totp_code'])
       await expect(page).not.toHaveURL(address => address.pathname === '/login')
       expect((await page.request.get('/api/private/me')).ok()).toBe(true)
+      if (useRecovery) unused = await newRecoveryCodesOnASmallPhone(page, owner.password, unused)
       await context.close()
     }
   } finally {
-    const disabled = await request.delete('/api/private/me/totp', { headers, data: { current_password: owner.password, code: recovery[1] } })
+    const disabled = await request.delete('/api/private/me/totp', { headers, data: { current_password: owner.password, code: unused } })
     expect(disabled.ok(), await disabled.text()).toBe(true)
   }
 })
