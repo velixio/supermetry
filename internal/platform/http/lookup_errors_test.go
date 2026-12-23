@@ -10,6 +10,7 @@ import (
 
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
+	platformcrypto "supermetry/internal/platform/crypto"
 	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/shares"
 	"supermetry/internal/platform/users"
@@ -175,5 +176,38 @@ func TestSharesWithoutDatabaseAreServerErrors(t *testing.T) {
 		if response.Code != http.StatusInternalServerError || i == 20 {
 			t.Fatalf("attempt %d during an outage: status=%d", i+1, response.Code)
 		}
+	}
+}
+
+func TestSignInWithUnreadableTwoFactorSecretIsAServerError(t *testing.T) {
+	setup, data, ctx := newSetupTestHandler(t)
+	for _, email := range []string{"key@example.test", "plain@example.test"} {
+		if _, err := users.New(data).Create(ctx, email, "Owner", "pw-123456789"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, err := platformcrypto.NewSecretBox([]byte("another-key-another-key-another-key"), "supermetry/totp/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "JBSWY3DPEHPK3PXP"
+	if _, err := data.Pool.Exec(ctx, `update users set totp_enabled=true, totp_secret_enc=$1 where email='key@example.test'`, box.Seal([]byte(secret))); err != nil {
+		t.Fatal(err)
+	}
+	login := func(email, password string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		setup.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/auth/login",
+			strings.NewReader(`{"email":"`+email+`","password":"`+password+`","totp_code":"123456"}`)))
+		return response
+	}
+	log := captureLog(t)
+	checkServerError(t, "right password", login("key@example.test", "pw-123456789"), log, "SUPERMETRY_SECRET_KEY may have changed",
+		"key@example.test", "pw-123456789", "123456", secret)
+
+	// Without the password, the account looks like any other address.
+	log.Reset()
+	known, plain, unknown := login("key@example.test", "wrong-password"), login("plain@example.test", "wrong-password"), login("nobody@example.test", "wrong-password")
+	if known.Code != http.StatusUnauthorized || known.Code != unknown.Code || known.Body.String() != unknown.Body.String() || known.Body.String() != plain.Body.String() || log.Len() != 0 {
+		t.Errorf("wrong password: %d %s, %d %s, %d %s, log %q", known.Code, known.Body, plain.Code, plain.Body, unknown.Code, unknown.Body, log)
 	}
 }

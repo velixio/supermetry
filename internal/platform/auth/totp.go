@@ -18,6 +18,10 @@ import (
 
 const recoveryCodeCount = 10
 
+// ErrTOTPSecretUnreadable means that no authenticator code can be checked,
+// whatever the user enters. It is for the server log; it holds no user data.
+var ErrTOTPSecretUnreadable = errors.New("the stored two-factor secret cannot be decrypted, SUPERMETRY_SECRET_KEY may have changed")
+
 func (a *Auth) EnrollTOTP(ctx context.Context, userID int64, password, code string) (string, []string, error) {
 	if err := a.VerifySensitiveAction(ctx, userID, password, code); err != nil {
 		return "", nil, err
@@ -63,6 +67,9 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error
 	step, valid, err := a.validTOTPStep(user.TOTPPendingSecretEnc, code, now)
 	if err != nil || !valid {
 		a.enrollmentLimits.failed(attempt, now)
+		if errors.Is(err, ErrTOTPSecretUnreadable) {
+			return err
+		}
 		return ErrInvalid
 	}
 	var enabled bool
@@ -88,6 +95,8 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error
 
 // validSecondFactor checks an authenticator or recovery code. Callers verify
 // the password first: the error tells how long a locked factor stays locked.
+// With a secret that cannot be decrypted, recovery codes still work and any
+// other code is ErrTOTPSecretUnreadable, which counts as a failed attempt.
 func (a *Auth) validSecondFactor(ctx context.Context, user store.User, code string, now time.Time) (bool, error) {
 	attempt, allowed := a.totpLimits.begin(user.ID, now)
 	if !allowed {
@@ -127,6 +136,9 @@ func (a *Auth) validSecondFactor(ctx context.Context, user store.User, code stri
 	}
 	if a.totpLimits.failed(attempt, now) {
 		a.auditTOTPLockout(user.ID)
+	}
+	if errors.Is(err, ErrTOTPSecretUnreadable) {
+		return false, err
 	}
 	return false, nil
 }
@@ -208,7 +220,7 @@ func (a *Auth) validTOTPStep(encryptedSecret []byte, code string, now time.Time)
 	}
 	secret, err := a.box.Open(encryptedSecret)
 	if err != nil {
-		return 0, false, err
+		return 0, false, fmt.Errorf("%w: %w", ErrTOTPSecretUnreadable, err)
 	}
 	for _, offset := range []int64{-1, 0, 1} {
 		candidate := now.Add(time.Duration(offset) * 30 * time.Second)
