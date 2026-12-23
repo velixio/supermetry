@@ -42,7 +42,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When Docker or the database does not answer after the stop, the helper tries for up to 30 minutes, counted anew when the helper restarts, to start the previous version again, and then asks for a manual recovery. Its log says what it waits for: `journalctl -u supermetry-updater`. It leaves alone what you install or start meanwhile.
   - The update helper gets these changes when you run the installer again.
 - Updates of a binary install from the dashboard:
-  - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. Before, it went back after 30 seconds, in the middle of the conversion.
+  - A new version that is still starting, for example while it converts the database, has up to 30 minutes. Before, it went back after 30 seconds, in the middle of the conversion.
   - When the server restarts after the new version was put in place, the updater finishes the update or goes back. If another version was installed meanwhile, it changes nothing.
   - When the new version does not start, the updater starts the previous version again if the database was not changed. Before, Supermetry stayed stopped.
   - The updater stops the new version before it reads the state of the database. So the previous version never starts on a database that the new version has just converted.
@@ -104,7 +104,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
 - Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
 - A check-in with a time zone that cannot be used, a wrong cron expression or a wrong unit of the interval no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. A new monitor is not created, and Data health counts the check-in as invalid. In these three cases the server log names the monitor and the reason. Any other invalid schedule still drops the check-in.
-- A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
 

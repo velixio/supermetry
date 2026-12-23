@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -203,6 +204,13 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 	case updatehelper.StateArtifactVerified:
 		return b.verifyAndExtract(ctx, job)
 	case updatehelper.StateStopping:
+		state, err := b.loadState(job)
+		if err == nil {
+			err = b.expectLink(state.OldTarget)
+		}
+		if err != nil {
+			return errors.Join(updatehelper.ErrNothingStopped, err)
+		}
 		return b.service(ctx, "stop")
 	case updatehelper.StateBackup:
 		return b.createBackup(ctx, job)
@@ -231,7 +239,6 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		return errors.Join(ErrRecoveryRequired, err)
 	}
 	unsafe := func(err error) error { return errors.Join(ErrRecoveryRequired, err) }
-	activated := filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
 	running, link, err := b.look(ctx)
 	if err == nil && !running {
 		var liveSchema int64
@@ -250,7 +257,7 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		return nil
 	case running:
 		return unsafe(errors.New("another version runs"))
-	case link == activated && job.State != updatehelper.StateStopping:
+	case link == b.activated(job) && job.State != updatehelper.StateStopping:
 		if err := b.switchCurrent(job, state.OldTarget); err != nil {
 			return fmt.Errorf("restore previous version: %w", err)
 		}
@@ -275,18 +282,26 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err != nil {
 		return unsafe(err)
 	}
-	running, link, err := b.look(ctx)
-	switch {
-	case err != nil:
+	var link string
+	look := func() error {
+		var running bool
+		if running, link, err = b.look(ctx); err != nil {
+			return err
+		}
+		if running && link == state.OldTarget {
+			return errors.Join(updatehelper.ErrRolledBack, errors.New("the previous version already runs again"))
+		}
+		return b.expectLink(state.OldTarget, b.activated(job))
+	}
+	if err := look(); err != nil {
 		return err
-	case running && link == state.OldTarget:
-		return errors.Join(updatehelper.ErrRolledBack, errors.New("the previous version already runs again"))
-	case link != state.OldTarget && link != filepath.Join(b.descriptor.VersionsDir, job.TargetVersion):
-		return unsafe(errors.New("the version link points to another version"))
 	}
 	schema, err := b.probe.CurrentSchema(ctx)
 	if err != nil {
 		return fmt.Errorf("read current database schema: %w", err)
+	}
+	if err := look(); err != nil { // it may have taken a while
+		return err
 	}
 	latest := state.Manifest.Schema.Version
 	if link == state.OldTarget && !state.Manifest.Schema.RollbackCompatible {
@@ -294,6 +309,24 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	}
 	if schema < state.CurrentSchema || schema > latest {
 		return unsafe(fmt.Errorf("schema %d belongs to another version", schema))
+	}
+	return nil
+}
+
+func (b *Backend) activated(job updatehelper.Job) string {
+	return filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
+}
+
+// expectLink returns ErrRecoveryRequired if the version link points elsewhere,
+// because a person has changed it. It comes directly before every change: only a
+// change within that moment, or while systemd carries out the command, is missed.
+func (b *Backend) expectLink(targets ...string) error {
+	link, err := b.currentTarget()
+	if err == nil && !slices.Contains(targets, link) {
+		err = errors.New("another version was installed during the update")
+	}
+	if err != nil {
+		return errors.Join(ErrRecoveryRequired, err)
 	}
 	return nil
 }
@@ -536,7 +569,7 @@ func (b *Backend) activate(ctx context.Context, job updatehelper.Job) error {
 	if state.BackupPath == "" {
 		return errors.New("mandatory verified backup is missing")
 	}
-	target := filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
+	target := b.activated(job)
 	if info, statErr := b.fs.Stat(filepath.Join(target, "supermetry")); statErr == nil && info.Mode().IsRegular() {
 		digest, hashErr := b.hashFile(ctx, filepath.Join(target, "supermetry"))
 		if hashErr != nil {
@@ -574,6 +607,9 @@ func (b *Backend) activate(ctx context.Context, job updatehelper.Job) error {
 		if err := b.fs.SyncDir(b.descriptor.VersionsDir); err != nil {
 			return fmt.Errorf("sync versions directory: %w", err)
 		}
+	}
+	if err := b.expectLink(state.OldTarget, target); err != nil {
+		return err
 	}
 	return b.switchCurrent(job, target)
 }
@@ -641,6 +677,13 @@ func (b *Backend) waitForJobVersion(ctx context.Context, job updatehelper.Job) e
 func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, cause error) error {
 	if ctx.Err() != nil {
 		return cause // the helper is stopping
+	}
+	state, err := b.loadState(job)
+	if err != nil {
+		return errors.Join(ErrRecoveryRequired, err, cause)
+	}
+	if err := b.expectLink(state.OldTarget, b.activated(job)); err != nil {
+		return errors.Join(err, cause)
 	}
 	// Stopped first, the new version cannot change the schema after it was read.
 	if err := b.service(ctx, "stop"); err != nil {

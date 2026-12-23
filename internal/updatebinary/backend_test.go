@@ -41,7 +41,7 @@ func TestBackendRunsVerifiedBinaryUpdate(t *testing.T) {
 		}
 	}
 
-	commands := slices.DeleteFunc(slices.Clone(fixture.runner.calls), func(call commandCall) bool { return call.args[0] == "show" })
+	commands := serviceCommands(fixture.runner)
 	wantCommands := []commandCall{
 		{executable: systemctlPath, args: []string{"stop", "supermetry.service"}},
 		{executable: systemctlPath, args: []string{"start", "supermetry.service"}},
@@ -450,10 +450,14 @@ func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ 
 type fakeBackup struct {
 	request  BackupRequest
 	verified bool
+	on       func()
 }
 
 func (b *fakeBackup) CreateAndVerify(_ context.Context, request BackupRequest) (appbackup.Result, error) {
 	b.request = request
+	if b.on != nil {
+		b.on()
+	}
 	b.verified = true
 	return appbackup.Result{Path: request.OutputPath, SchemaVersion: 149}, nil
 }
@@ -642,4 +646,79 @@ func TestInterruptedActivation(t *testing.T) {
 			t.Errorf("%s: job %s, link %s, running %t (%v)", tt.name, got.State, link, fixture.runner.active, err)
 		}
 	}
+}
+
+// A person points the version link to another version and starts it at some
+// moment of the update. The helper neither stops it nor sets the link back.
+func TestAnotherVersionDuringTheUpdate(t *testing.T) {
+	t.Parallel()
+	const other = "/opt/supermetry/versions/v1.1.5"
+	for _, tt := range []struct {
+		when string
+		want updatehelper.State
+		runs bool
+	}{
+		{"backup", updatehelper.StateFailed, true},
+		{"stop", updatehelper.StateRecoveryRequired, false},
+		{"health wait", updatehelper.StateRecoveryRequired, true},
+		{"database wait after a restart", updatehelper.StateRecoveryRequired, true},
+	} {
+		backend, fixture := newFixture(t, release.Schema{Version: 150})
+		now, repaired := time.Unix(0, 0), 0
+		install := func(runs bool) {
+			if err := errors.Join(fixture.fs.Remove("/opt/supermetry/current"), fixture.fs.Symlink(other, "/opt/supermetry/current")); err != nil {
+				t.Fatal(err)
+			}
+			fixture.runner.active, repaired = runs, len(serviceCommands(fixture.runner))
+		}
+		backend.healthTimeout, backend.pollInterval = 30*time.Second, time.Second
+		backend.now = func() time.Time { return now }
+		backend.sleep = func(_ context.Context, d time.Duration) error {
+			if now = now.Add(d); tt.when == "health wait" && repaired == 0 && now.Sub(time.Unix(0, 0)) > 5*time.Minute {
+				install(true)
+			}
+			return nil
+		}
+		fixture.runner.active = true
+		fixture.probe.check = func() (HealthStatus, error) { return HealthStatus{}, updatehelper.ErrNoAnswer }
+		fixture.backup.on = func() {
+			if tt.when == "backup" {
+				install(true)
+			}
+		}
+		fixture.runner.on = func(operation string) error {
+			if tt.when == "stop" && operation == "stop" && repaired == 0 {
+				install(false)
+				repaired = 1 // the stop itself
+			}
+			return nil
+		}
+		store := updatehelper.NewFileStore(t.TempDir())
+		engine := updatehelper.Engine{Store: store, Backend: backend, Now: backend.now, Sleep: backend.sleep}
+		job := updatehelper.Job{ID: "12345685", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+		if tt.when != "database wait after a restart" {
+			job, _ = engine.Run(context.Background(), job)
+		} else {
+			for _, step := range []updatehelper.State{updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateBackup, updatehelper.StateStopping, updatehelper.StateActivating} {
+				if err := backend.RunStep(context.Background(), step, job); err != nil {
+					t.Fatal(err)
+				}
+			}
+			job.State = updatehelper.StateRestarting
+			if err := store.Save(job); err != nil {
+				t.Fatal(err)
+			}
+			fixture.probe.schemaOf = func() (int64, error) { install(true); return 149, nil }
+			job, _ = engine.Recover(context.Background(), job.ID)
+		}
+		link, err := fixture.fs.Readlink("/opt/supermetry/current")
+		commands := serviceCommands(fixture.runner)
+		if job.State != tt.want || link != other || fixture.runner.active != tt.runs || len(commands) != repaired {
+			t.Errorf("%s: job %s, link %s, running %t, commands %v (%v)", tt.when, job.State, link, fixture.runner.active, commands, err)
+		}
+	}
+}
+
+func serviceCommands(runner *fakeRunner) []commandCall {
+	return slices.DeleteFunc(slices.Clone(runner.calls), func(call commandCall) bool { return call.args[0] == "show" })
 }
