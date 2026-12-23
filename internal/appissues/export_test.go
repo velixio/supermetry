@@ -18,3 +18,6 @@ func (w *FeedbackWriter) AddWaiting(site int32, n int, at time.Time) {
 // Waiting is the number of reports still looking for their event. Call it only
 // after Run has returned.
 func (w *FeedbackWriter) Waiting() int { return len(w.waiting) }
+
+// MergedSQL is the query of Merged, for a check of its plan.
+const MergedSQL = mergedSQL

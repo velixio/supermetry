@@ -6,8 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/approllup"
@@ -429,5 +434,55 @@ func TestMergedCountsOnlyTheTargetsEventsOfEachFingerprint(t *testing.T) {
 	}
 	if got[1].Hash != hex.EncodeToString(hashOf("fp-a")) {
 		t.Errorf("hash = %s", got[1].Hash)
+	}
+}
+
+// Right after a large merge the planner has no statistics about the merged
+// issues. The events must still be counted once, not once for each of them.
+func TestMergedCountsTheEventsOnceWithoutStatistics(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into app_issues(site_id, fingerprint, kind, error_type, title, status, first_seen, last_seen, merged_into)
+select 7, 'many-' || g, 'error', 'E', 'E ' || g, 'open', $2::timestamptz, $2::timestamptz + g * interval '1 second', $1 from generate_series(1, 400) g`, f.b, day1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into app_events(site_id, ts, received_at, event_id, issue_id, fingerprint, kind, level, occurrences)
+select 7, $2::timestamptz + g * interval '1 second', $2::timestamptz, 'many' || g, $1, 'many-' || (1 + g % 400), 'error', 'error', 1 from generate_series(1, 20000) g`, f.b, day1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `analyze app_events`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Merged(ctx, 7, f.b)
+	if err != nil || len(got) != 400 {
+		t.Fatalf("%d merged issues, %v", len(got), err)
+	}
+	for _, m := range got {
+		if m.Events != 50 {
+			t.Fatalf("%+v, want 50 events", m)
+		}
+	}
+	rows, err := f.pool.Query(ctx, `explain (analyze, costs off, timing off) `+appissues.MergedSQL, 7, f.b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := 0
+	for _, line := range plan {
+		m := regexp.MustCompile(`Aggregate .*loops=(\d+)`).FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		counts++
+		// Parallel workers each count as a loop.
+		if loops, _ := strconv.Atoi(m[1]); loops > 10 {
+			t.Errorf("the events are counted %d times:\n%s", loops, strings.Join(plan, "\n"))
+		}
+	}
+	if counts == 0 {
+		t.Errorf("no count found:\n%s", strings.Join(plan, "\n"))
 	}
 }
