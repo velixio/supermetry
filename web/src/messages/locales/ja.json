@@ -3132,7 +3132,7 @@
   "pagesSettings.keys.curlCommand": "curlコマンド",
   "pagesSettings.keys.clientConfiguration": "{client}の設定",
   "pagesSettings.totp.qrLabel": "認証アプリ設定用のQRコード",
-  "pagesSettings.totp.urlTooLong": "認証アプリのURLが長すぎてエンコードできません",
+  "pagesSettings.totp.urlTooLong": "アドレスが長すぎてQRコードにできません。代わりに、下のセットアップキーを認証アプリに入力してください。",
   "pagesSettingsApp.settings.tagAllowlist": "タグの許可リスト",
   "pagesSettingsApp.settings.tagAllowlistHelp": "カンマまたは改行で区切ります。レポートには、これらのタグのみ含められます。",
   "pagesSettingsApp.settings.maxReportAge": "レポートの最大経過日数",

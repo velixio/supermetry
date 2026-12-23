@@ -3132,7 +3132,7 @@
   "pagesSettings.keys.curlCommand": "curl 命令",
   "pagesSettings.keys.clientConfiguration": "{client} 配置",
   "pagesSettings.totp.qrLabel": "验证器设置二维码",
-  "pagesSettings.totp.urlTooLong": "验证器 URL 过长，无法编码",
+  "pagesSettings.totp.urlTooLong": "地址过长，无法生成二维码。请改为在验证器应用中输入下方的设置密钥。",
   "pagesSettingsApp.settings.tagAllowlist": "标签白名单",
   "pagesSettingsApp.settings.tagAllowlistHelp": "用逗号或换行分隔。报告只能携带这些标签。",
   "pagesSettingsApp.settings.maxReportAge": "报告最长时效（天）",

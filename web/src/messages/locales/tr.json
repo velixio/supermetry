@@ -3132,7 +3132,7 @@
   "pagesSettings.keys.curlCommand": "curl komutu",
   "pagesSettings.keys.clientConfiguration": "{client} yapılandırması",
   "pagesSettings.totp.qrLabel": "Kimlik doğrulayıcı kurulum QR kodu",
-  "pagesSettings.totp.urlTooLong": "Kimlik doğrulayıcı URL'si kodlanamayacak kadar uzun",
+  "pagesSettings.totp.urlTooLong": "Adres bir QR kodu için çok uzun. Bunun yerine aşağıdaki kurulum anahtarını kimlik doğrulayıcı uygulamanıza girin.",
   "pagesSettingsApp.settings.tagAllowlist": "Etiket izin listesi",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Virgülle veya satırla ayrılmış. Raporlar yalnızca bu etiketleri taşıyabilir.",
   "pagesSettingsApp.settings.maxReportAge": "En yüksek rapor yaşı (gün)",
