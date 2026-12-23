@@ -36,6 +36,8 @@ const (
 	// migrates the database, which may take long. maxHealthTimeout ends the wait.
 	defaultHealthTimeout = 30 * time.Second
 	maxHealthTimeout     = 30 * time.Minute
+
+	maxStopTime = 2 * time.Minute
 )
 
 // ErrNoAnswer means that nothing answers at the readiness address.
@@ -48,11 +50,13 @@ var otherComposeFiles = []string{
 	"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml",
 }
 
-// composeFileSet finds COMPOSE_FILE with a value in a .env file, which makes
-// Docker Compose read other files.
-var composeFileSet = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?COMPOSE_FILE[ \t]*[=:][ \t]*[^\s#]`)
+// composeFileSet finds COMPOSE_FILE in a .env file, which makes Docker Compose
+// read other files.
+var composeFileSet = regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?COMPOSE_FILE[ \t]*[=:](.*)$`)
 
 type FileSystem interface {
+	// ReadLinked reads a file also through a symlink; ReadFile refuses one.
+	ReadLinked(path string) ([]byte, error)
 	ReadFile(path string) ([]byte, error)
 	AtomicWrite(path string, data []byte, mode uint32) error
 }
@@ -82,12 +86,20 @@ type ImageInfo struct {
 	Arch   string
 }
 
+type Container struct {
+	Image   string // as in the Compose file it was made from
+	Running bool
+	Started time.Time
+	// Restarted means that Docker had to start it again: the version ended by itself.
+	Restarted bool
+}
+
 type Probe interface {
 	InspectImage(ctx context.Context, exactRef string) (ImageInfo, error)
 	ReadyVersion(ctx context.Context, readinessURL string) (string, error)
 	SchemaVersion(ctx context.Context) (int64, error)
-	// Starting reports whether the container runs and has not ended since its start.
-	Starting(ctx context.Context) (bool, error)
+	// Container returns the zero value when Supermetry has no container.
+	Container(ctx context.Context) (Container, error)
 }
 
 type Config struct {
@@ -227,8 +239,59 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		return fmt.Errorf("unsupported Docker recovery action %q", action)
 	}
 	// Fail-safe recovery is used only before activation, when the updater has
-	// not changed the Compose file.
+	// not changed the Compose file. It may come much later, after a restart of
+	// the host: another version may be installed by then, and may have stopped.
+	snapshot, err := b.verifiedSnapshot(job.ID)
+	if err != nil {
+		return err
+	}
+	oldImage, err := managedImage(snapshot)
+	if err != nil {
+		return err
+	}
+	container, err := b.probe.Container(ctx)
+	// Docker may still be carrying out the stop of a helper that has ended.
+	for deadline := b.now().Add(maxStopTime); err == nil && container.Running && container.Image == oldImage && !container.Started.After(job.UpdatedAt) && b.now().Before(deadline); {
+		if err := b.sleep(ctx, b.pollInterval); err != nil {
+			return err
+		}
+		container, err = b.probe.Container(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if container.Running {
+		return nil
+	}
+	if container.Image != oldImage {
+		return errors.Join(updatehelper.ErrRecoveryRequired, errors.New("the previous container was replaced during the update"))
+	}
+	metadata, err := b.readBackupMetadata(job.ID)
+	if err != nil {
+		return fmt.Errorf("read backup metadata: %w", err)
+	}
+	schema, err := b.waitForSchema(ctx)
+	if err != nil {
+		return err
+	}
+	if schema != metadata.SchemaVersion {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("the schema changed from %d to %d during the update", metadata.SchemaVersion, schema))
+	}
 	return b.resume(ctx, job.ID)
+}
+
+// waitForSchema gives the database time to start with the host.
+func (b *Backend) waitForSchema(ctx context.Context) (int64, error) {
+	deadline := b.now().Add(b.healthTimeout)
+	for {
+		schema, err := b.probe.SchemaVersion(ctx)
+		if err == nil || !b.now().Before(deadline) {
+			return schema, err
+		}
+		if err := b.sleep(ctx, b.pollInterval); err != nil {
+			return 0, err
+		}
+	}
 }
 
 // resume starts the old version again after a stop. Changes that someone made to
@@ -252,12 +315,14 @@ func (b *Backend) preflight(ctx context.Context, jobID string) error {
 			return updatehelper.WithCode("compose_override", fmt.Errorf("%s exists in %s, but updates use only %s", name, ComposeDir, filepath.Base(ComposeFilePath)))
 		}
 	}
-	env, err := b.files.ReadFile(filepath.Join(ComposeDir, ".env"))
+	env, err := b.files.ReadLinked(filepath.Join(ComposeDir, ".env"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read the Compose environment: %w", err)
 	}
-	if composeFileSet.Match(env) {
-		return updatehelper.WithCode("compose_override", fmt.Errorf("COMPOSE_FILE is set in %s/.env, but updates use only %s", ComposeDir, filepath.Base(ComposeFilePath)))
+	for _, match := range composeFileSet.FindAllSubmatch(env, -1) {
+		if value := strings.Trim(string(match[1]), "\"' \t\r"); value != "" && value != filepath.Base(ComposeFilePath) {
+			return updatehelper.WithCode("compose_override", fmt.Errorf("COMPOSE_FILE is set in %s/.env, but updates use only %s", ComposeDir, filepath.Base(ComposeFilePath)))
+		}
 	}
 	if err := b.preserveCompose(jobID); err != nil {
 		return err
@@ -422,7 +487,7 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 			lastErr = fmt.Errorf("running version %q does not match expected %q", version, expected)
 		}
 		if errors.Is(err, ErrNoAnswer) {
-			if starting, startingErr := b.probe.Starting(ctx); startingErr == nil && starting {
+			if container, containerErr := b.probe.Container(ctx); containerErr == nil && container.Running && !container.Restarted {
 				deadline = b.now().Add(b.healthTimeout)
 			}
 		}

@@ -26,6 +26,9 @@ type host struct {
 	noAnswer  bool
 	started   time.Time
 	saveErr   error
+	failFrom  updatehelper.State // saves fail from this state on
+	store     *updatehelper.FileStore
+	engine    updatehelper.Engine
 	job       updatehelper.Job
 }
 
@@ -39,7 +42,9 @@ func newHost() *host {
 	h.probe.schema = 41
 	h.probe.schemaOf = func() (int64, error) { return h.probe.schema, nil }
 	h.probe.readyOf = h.ready
-	h.probe.startingOf = func() bool { return h.running != "" && !h.crashes }
+	h.probe.containerOf = func() updatedocker.Container {
+		return updatedocker.Container{Image: h.container, Running: h.running != "", Restarted: h.crashes, Started: h.started}
+	}
 	h.runner.on = h.docker
 	return h
 }
@@ -104,11 +109,24 @@ func (h *host) update(t *testing.T) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := updatehelper.NewFileStore(t.TempDir())
-	store.InjectFault = func(updatehelper.PersistPoint) error { return h.saveErr }
-	engine := updatehelper.Engine{Store: store, Backend: backend}
-	h.job, err = engine.Run(context.Background(), updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
+	h.store = updatehelper.NewFileStore(t.TempDir())
+	h.store.InjectFault = func(updatehelper.PersistPoint) error { return h.saveErr }
+	h.engine = updatehelper.Engine{Store: h, Backend: backend, Now: func() time.Time { return h.now }}
+	h.job = updatehelper.Job{ID: "42", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+	if err := h.Save(h.job); err != nil {
+		t.Fatal(err)
+	}
+	h.job, err = h.engine.Run(context.Background(), h.job)
 	return err
+}
+
+func (h *host) Load(id string) (updatehelper.Job, error) { return h.store.Load(id) }
+
+func (h *host) Save(job updatehelper.Job) error {
+	if h.failFrom != "" && job.State == h.failFrom {
+		h.saveErr = errors.New("no space left on device")
+	}
+	return h.store.Save(job)
 }
 
 func (h *host) want(t *testing.T, err error, state updatehelper.State, code, running string) {
@@ -263,7 +281,7 @@ func TestPreflightRefusesBeforeAnyChange(t *testing.T) {
 func TestUnusedComposeFileSettingIsAccepted(t *testing.T) {
 	t.Parallel()
 	h := newHost()
-	h.fs.files[updatedocker.ComposeDir+"/.env"] = []byte("# COMPOSE_FILE=extra.yml\nCOMPOSE_FILE=\nMY_COMPOSE_FILE=x\n")
+	h.fs.files[updatedocker.ComposeDir+"/.env"] = []byte("# COMPOSE_FILE=extra.yml\nCOMPOSE_FILE=\nCOMPOSE_FILE=''\r\nCOMPOSE_FILE=\"docker-compose.yml\"\nMY_COMPOSE_FILE=x\n")
 	h.want(t, h.update(t), updatehelper.StateComplete, "", newImage)
 }
 
@@ -322,4 +340,97 @@ func TestFullDiskAfterActivationFinishesTheUpdate(t *testing.T) {
 		t.Fatal("the failed save is not reported")
 	}
 	h.want(t, nil, updatehelper.StateComplete, "", newImage)
+}
+
+// The end of an update could not be saved, and the helper starts again later
+// with the state from before. Until then nobody, or somebody, has installed a
+// newer version by hand. The restart changes nothing either way.
+func TestRestartOfTheHelperWithAnOldState(t *testing.T) {
+	t.Parallel()
+	newerImage := "ghcr.io/velixio/supermetry@sha256:" + strings.Repeat("9", 64)
+	for _, tt := range []struct {
+		failFrom, reported, saved, after updatehelper.State
+	}{
+		{updatehelper.StatePreflight, updatehelper.StateFailed, updatehelper.StateRequested, updatehelper.StateFailed},
+		{updatehelper.StateDownload, updatehelper.StateFailed, updatehelper.StatePreflight, updatehelper.StateFailed},
+		{updatehelper.StateArtifactVerified, updatehelper.StateFailed, updatehelper.StateDownload, updatehelper.StateFailed},
+		{updatehelper.StateBackup, updatehelper.StateFailed, updatehelper.StateArtifactVerified, updatehelper.StateFailed},
+		{updatehelper.StateStopping, updatehelper.StateFailed, updatehelper.StateBackup, updatehelper.StateFailed},
+		{updatehelper.StateActivating, updatehelper.StateFailed, updatehelper.StateStopping, updatehelper.StateFailed},
+		{updatehelper.StateRestarting, updatehelper.StateComplete, updatehelper.StateActivating, updatehelper.StateRecoveryRequired},
+		{updatehelper.StateHealthCheck, updatehelper.StateComplete, updatehelper.StateRestarting, updatehelper.StateRecoveryRequired},
+		{updatehelper.StateComplete, updatehelper.StateComplete, updatehelper.StateHealthCheck, updatehelper.StateRecoveryRequired},
+	} {
+		for _, byHand := range []string{"", "running", "stopped"} {
+			h := newHost()
+			h.failFrom = tt.failFrom
+			_ = h.update(t)
+			saved, err := h.Load("42")
+			if err != nil || h.job.State != tt.reported || saved.State != tt.saved {
+				t.Fatalf("%s: reported %s, saved %s (%v)", tt.failFrom, h.job.State, saved.State, err)
+			}
+			after := tt.after
+			if byHand != "" {
+				h.fs.files[updatedocker.ComposeFilePath] = []byte(strings.Replace(h.compose(), h.imageOf(updatedocker.ComposeFilePath), newerImage, 1))
+				h.running, h.container, h.started, h.probe.schema = newerImage, newerImage, h.now, 43
+				if byHand == "stopped" {
+					h.running = ""
+					if tt.saved == updatehelper.StateStopping {
+						after = updatehelper.StateRecoveryRequired // the updater cannot tell who stopped it
+					}
+				}
+			}
+			compose, running, calls := h.compose(), h.running, len(h.runner.calls)
+			h.saveErr, h.failFrom = nil, ""
+			h.job, _ = h.engine.Recover(context.Background(), "42")
+			if h.job.State != after || h.running != running || h.compose() != compose || len(h.runner.calls) != calls {
+				t.Fatalf("saved %s, newer version %q: state %s, running %q, commands %v", tt.saved, byHand, h.job.State, h.running, h.runner.calls[calls:])
+			}
+		}
+	}
+}
+
+func TestInterruptedStop(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		set     func(*host)
+		state   updatehelper.State
+		running string
+	}{
+		{"stopped", func(h *host) { h.running = "" }, updatehelper.StateFailed, oldImage},
+		{"Docker is still stopping it", func(h *host) {
+			h.job.UpdatedAt = h.now
+			container := h.probe.containerOf
+			h.probe.containerOf = func() updatedocker.Container {
+				if h.now.Sub(time.Unix(0, 0)) > 20*time.Second {
+					h.probe.containerOf, h.running = container, ""
+				}
+				return container()
+			}
+		}, updatehelper.StateFailed, oldImage},
+		{"database starts later", func(h *host) {
+			h.running = ""
+			h.probe.schemaOf = func() (int64, error) {
+				if h.now.Sub(time.Unix(0, 0)) < 5*time.Second {
+					return 0, errors.New("starting up")
+				}
+				return 41, nil
+			}
+		}, updatehelper.StateFailed, oldImage},
+		{"database converted meanwhile", func(h *host) {
+			h.running = ""
+			h.probe.schemaOf = func() (int64, error) { return 43, nil }
+		}, updatehelper.StateRecoveryRequired, ""},
+	} {
+		h := newHost()
+		h.failFrom = updatehelper.StateActivating // leaves the state "stopping"
+		_ = h.update(t)
+		h.saveErr, h.failFrom = nil, ""
+		h.now, h.started = time.Unix(0, 0), time.Unix(-1, 0)
+		tt.set(h)
+		h.job, _ = h.engine.Recover(context.Background(), "42")
+		t.Log(tt.name)
+		h.want(t, nil, tt.state, "interrupted_before_activation", tt.running)
+	}
 }

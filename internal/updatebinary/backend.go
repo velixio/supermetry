@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	defaultStagingDir = "/var/lib/supermetry-updater/staging"
+	DefaultStagingDir = "/var/lib/supermetry-updater/staging"
 	systemctlPath     = "/usr/bin/systemctl"
 	maxBinaryBytes    = int64(512 << 20)
 )
@@ -160,7 +160,7 @@ func New(config Config) (*Backend, error) {
 		return nil, errors.New("binary updater supports Linux only")
 	}
 	if config.StagingDir == "" {
-		config.StagingDir = defaultStagingDir
+		config.StagingDir = DefaultStagingDir
 	}
 	if !filepath.IsAbs(config.StagingDir) || filepath.Clean(config.StagingDir) != config.StagingDir {
 		return nil, errors.New("staging directory must be an absolute clean path")

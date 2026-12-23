@@ -93,19 +93,23 @@ func TestBackendPreservesExactComposeBytesAndDigestBeforeStopping(t *testing.T) 
 func TestBackendBackupFailureNeverMutatesComposeAndRecoveryStartsOnlyApp(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
-	fixture.backup.err = errors.New("pg dump failed")
 	job := updatehelper.Job{ID: "8", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
 	original := string(fixture.fs.files[updatedocker.ComposeFilePath])
 
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StatePreflight, job); err != nil {
 		t.Fatal(err)
 	}
+	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateBackup, job); err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateStopping, job); err != nil {
 		t.Fatal(err)
 	}
+	fixture.backup.err = errors.New("pg dump failed")
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateBackup, job); err == nil {
 		t.Fatal("backup unexpectedly succeeded")
 	}
+	fixture.probe.schema = 41
 	if err := fixture.backend.Recover(context.Background(), updatehelper.RecoveryFailSafely, job); err != nil {
 		t.Fatal(err)
 	}
@@ -335,6 +339,7 @@ func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	}
 	return append([]byte(nil), data...), nil
 }
+func (f *fakeFS) ReadLinked(path string) ([]byte, error) { return f.ReadFile(path) }
 func (f *fakeFS) AtomicWrite(path string, data []byte, _ uint32) error {
 	if f.onWrite != nil {
 		if err := f.onWrite(path, data); err != nil {
@@ -374,7 +379,7 @@ type fakeProbe struct {
 	readyResults []readyResult
 	schemaOf     func() (int64, error)
 	readyOf      func() (string, error)
-	startingOf   func() bool
+	containerOf  func() updatedocker.Container
 }
 
 type readyResult struct {
@@ -398,8 +403,11 @@ func (p *fakeProbe) ReadyVersion(_ context.Context, url string) (string, error) 
 	}
 	return p.version, nil
 }
-func (p *fakeProbe) Starting(context.Context) (bool, error) {
-	return p.startingOf != nil && p.startingOf(), nil
+func (p *fakeProbe) Container(context.Context) (updatedocker.Container, error) {
+	if p.containerOf == nil {
+		return updatedocker.Container{Image: "ghcr.io/velixio/supermetry@" + oldDigest}, nil
+	}
+	return p.containerOf(), nil
 }
 
 func (p *fakeProbe) SchemaVersion(context.Context) (int64, error) {

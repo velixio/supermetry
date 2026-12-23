@@ -123,7 +123,9 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 		state State
 		want  State
 	}{
-		{state: StateDownload, want: StateComplete},
+		{state: StateRequested, want: StateFailed},
+		{state: StateDownload, want: StateFailed},
+		{state: StateBackup, want: StateFailed},
 		{state: StateStopping, want: StateFailed},
 		{state: StateActivating, want: StateRecoveryRequired},
 	}
@@ -136,10 +138,11 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 			if got.State != tt.want {
 				t.Fatalf("state = %q, want %q", got.State, tt.want)
 			}
-			if RecoveryFor(tt.state) == RecoveryResume && tt.state != StateRequested {
-				if len(backend.calls) == 0 || backend.calls[0] != tt.state {
-					t.Fatalf("first recovered step = %v, want %q", backend.calls, tt.state)
-				}
+			if len(backend.calls) != 0 {
+				t.Fatalf("the update went on by itself: %v", backend.calls)
+			}
+			if tt.state != StateStopping && len(backend.recoveryCalls) != 0 {
+				t.Fatalf("recovery calls = %v, want none", backend.recoveryCalls)
 			}
 			if RecoveryFor(tt.state) == RecoveryFailSafely {
 				if len(backend.recoveryCalls) != 1 || backend.recoveryCalls[0] != RecoveryFailSafely {
@@ -152,14 +155,14 @@ func TestEngineRecoversOnlySafeStates(t *testing.T) {
 
 func TestEngineLeavesInterruptedStateRetriableWhenFailSafeRecoveryFails(t *testing.T) {
 	t.Parallel()
-	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateBackup}}
+	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateStopping}}
 	engine := Engine{Store: store, Backend: &fakeBackend{failRecovery: true}}
 	got, err := engine.Recover(context.Background(), store.job.ID)
 	if err == nil {
 		t.Fatal("Recover succeeded")
 	}
-	if got.State != StateBackup || store.job.State != StateBackup {
-		t.Fatalf("state = %q, persisted = %q, want retriable backup", got.State, store.job.State)
+	if got.State != StateStopping || store.job.State != StateStopping {
+		t.Fatalf("state = %q, persisted = %q, want retriable stopping", got.State, store.job.State)
 	}
 }
 

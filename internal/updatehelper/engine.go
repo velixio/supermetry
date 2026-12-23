@@ -44,8 +44,8 @@ type Runner interface {
 	Run(ctx context.Context, executable string, args []string, options RunOptions) (RunResult, error)
 }
 
-// Backend implements one fixed deployment mode. Each call must be idempotent
-// for states that RecoveryFor classifies as resumable.
+// Backend implements one fixed deployment mode. Recover must be safe to repeat
+// and must leave alone what someone else installed since the interruption.
 type Backend interface {
 	RunStep(ctx context.Context, step State, job Job) error
 	Recover(ctx context.Context, action RecoveryAction, job Job) error
@@ -139,29 +139,25 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 		return Job{}, err
 	}
 	switch RecoveryFor(job.State) {
-	case RecoveryResume:
-		if e.Backend == nil {
-			return job, errors.New("update backend is not configured")
+	case RecoveryEnd:
+		if err := job.Advance(StateFailed); err != nil {
+			return job, err
 		}
-		if job.State == StateRequested {
-			return e.Run(ctx, job)
-		}
-		// A persisted non-terminal state records that its operation was about
-		// to start. Safe pre-activation operations are idempotent and must be
-		// rerun; advancing first would silently skip interrupted work.
-		if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
-			return e.failStep(ctx, job, job.State, err)
-		}
-		return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+		job.ErrorCode = "interrupted"
 	case RecoveryFailSafely:
 		if e.Backend == nil {
 			return job, errors.New("update backend is not configured")
 		}
-		if err := e.Backend.Recover(ctx, RecoveryFailSafely, job); err != nil {
+		err := e.Backend.Recover(ctx, RecoveryFailSafely, job)
+		switch {
+		case errors.Is(err, ErrRecoveryRequired):
+			job.State = StateRecoveryRequired
+		case err != nil:
 			return job, fmt.Errorf("recover old deployment: %w", err)
-		}
-		if err := job.Advance(StateFailed); err != nil {
-			return job, err
+		default:
+			if err := job.Advance(StateFailed); err != nil {
+				return job, err
+			}
 		}
 		job.ErrorCode = "interrupted_before_activation"
 	case RecoveryRequireOperator:

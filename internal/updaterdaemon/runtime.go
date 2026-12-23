@@ -328,18 +328,25 @@ func (p *dockerProbe) ReadyVersion(ctx context.Context, readinessURL string) (st
 	return version, nil
 }
 
-// Starting is false after a restart by Docker: the version ended by itself.
-func (p *dockerProbe) Starting(ctx context.Context) (bool, error) {
+func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, error) {
 	result, err := p.runner.Run(ctx, "docker", composeCommand("ps", "--all", "--quiet", updatedocker.ComposeService), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
 	id := strings.TrimSpace(string(result.Stdout))
-	if err != nil || result.ExitCode != 0 || id == "" || strings.ContainsAny(id, " \n") {
-		return false, errors.New("find the Supermetry container")
+	if err != nil || result.ExitCode != 0 || strings.ContainsAny(id, " \n") {
+		return updatedocker.Container{}, errors.New("find the Supermetry container")
 	}
-	result, err = p.runner.Run(ctx, "docker", []string{"inspect", "--type", "container", "--format", "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}", id}, updatehelper.RunOptions{})
-	if err != nil || result.ExitCode != 0 {
-		return false, errors.New("inspect the Supermetry container")
+	if id == "" {
+		return updatedocker.Container{}, nil
 	}
-	return strings.TrimSpace(string(result.Stdout)) == "true false 0", nil
+	result, err = p.runner.Run(ctx, "docker", []string{"inspect", "--type", "container", "--format", "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}} {{.Config.Image}} {{.State.StartedAt}}", id}, updatehelper.RunOptions{})
+	fields := strings.Fields(string(result.Stdout))
+	if err != nil || result.ExitCode != 0 || len(fields) != 5 {
+		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
+	}
+	started, err := time.Parse(time.RFC3339Nano, fields[4])
+	if err != nil {
+		return updatedocker.Container{}, errors.New("read the start time of the Supermetry container")
+	}
+	return updatedocker.Container{Image: fields[3], Started: started, Running: fields[0] == "true", Restarted: fields[1] != "false" || fields[2] != "0"}, nil
 }
 
 func (p *dockerProbe) SchemaVersion(ctx context.Context) (int64, error) {
