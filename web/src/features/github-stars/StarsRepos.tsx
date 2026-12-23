@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { copyText } from '@/lib/clipboard'
 import { en } from '@/messages/en'
+import { uiFlows } from '@/messages/uiFlows'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
+import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import {
   useAddStarsRepo, useDeleteStarsRepo, useRotateStarsSecret, useSyncStarsRepo, useUpdateStarsRepo,
   type StarsRepo, type StarsRepoSecret,
@@ -24,19 +25,15 @@ const t = en.githubStars
 export type Reveal = Pick<StarsRepoSecret, 'webhook_secret' | 'webhook_url'> & { repo: string }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    void copyText(text).then((ok) => {
-      if (!ok) return
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    })
-  }
+  const { copied, copy } = useCopyStatus()
   return (
-    <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" aria-label={label} onClick={copy}>
-      {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-      <span aria-live="polite">{copied ? t.copied : t.copy}</span>
-    </Button>
+    <>
+      <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" aria-label={label} onClick={() => void copy(text)}>
+        {copied === 'yes' ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+        <span aria-live="polite">{copied === 'yes' ? t.copied : t.copy}</span>
+      </Button>
+      {copied === 'manual' ? <p role="status" className="basis-full text-sm text-muted-foreground">{uiFlows.common.copyManual}</p> : null}
+    </>
   )
 }
 
@@ -44,7 +41,7 @@ function SecretField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <code className="min-w-0 flex-1 break-all rounded-md bg-muted/60 px-2 py-2 text-xs">{value}</code>
         <CopyButton text={value} label={t.copyLabel(label)} />
       </div>
@@ -262,7 +259,7 @@ export function RepoPanel({ repo, onReveal, onRemoved }: { repo: StarsRepo; onRe
       {repo.public_counter ? (
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm text-muted-foreground">{t.publicCountUrl}</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-md bg-muted/60 px-2 py-2 text-xs">{repo.public_count_url}</code>
             <CopyButton text={repo.public_count_url} label={t.copyLabel(t.publicCountUrl)} />
           </div>

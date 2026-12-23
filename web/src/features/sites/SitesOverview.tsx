@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ApiProblem } from '@/lib/apiProblem'
-import { copyText } from '@/lib/clipboard'
+import { copyWithToast } from '@/lib/copyWithToast'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
@@ -113,7 +113,7 @@ function SiteActions({ site, onDelete }: { site: OverviewSite; onDelete(site: Ov
           <DropdownMenuItem asChild><Link to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{t.openDashboard}</Link></DropdownMenuItem>
           {canEdit ? <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/general" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.projectSettings}</Link></DropdownMenuItem> : null}
           <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/installation" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.installation}</Link></DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyText(site.tracking_snippet)}>{t.copySnippet}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void copyWithToast(site.tracking_snippet, t.copySnippet)}>{t.copySnippet}</DropdownMenuItem>
           {canDelete ? <DropdownMenuItem variant="destructive" onSelect={() => onDelete(site)}>{t.deleteProject}</DropdownMenuItem> : null}
         </DropdownMenuGroup>
       </DropdownMenuContent>

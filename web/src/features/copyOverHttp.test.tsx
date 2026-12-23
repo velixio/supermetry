@@ -4,7 +4,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Toaster } from '@/components/ui/sonner'
+
 import { RevealPanel } from './github-stars/StarsRepos'
+import { copyWithToast } from '@/lib/copyWithToast'
+
 import type { Pixel } from './pixels/api'
 import { PixelList } from './pixels/PixelList'
 import { pixelSnippets } from './pixels/snippets'
@@ -16,6 +20,7 @@ describe('copy buttons on plain http', () => {
   let clipboard = ''
   beforeEach(() => {
     clipboard = 'old content'
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => {
       const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
@@ -27,6 +32,7 @@ describe('copy buttons on plain http', () => {
   })
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'clipboard')
     Reflect.deleteProperty(document, 'execCommand')
   })
@@ -38,11 +44,11 @@ describe('copy buttons on plain http', () => {
     expect(clipboard).toBe('secret-value')
   })
 
-  it('does not say "Copied" when the browser refuses', async () => {
+  it('says how to copy by hand when the browser refuses', async () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
     render(<RevealPanel reveal={{ repo: 'owner/name', webhook_url: 'https://sm.example/hook', webhook_secret: 'secret-value' }} onDismiss={vi.fn()} />)
     fireEvent.click(screen.getAllByRole('button', { name: /^Copy/ })[1]!)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(await screen.findByRole('status')).toHaveTextContent('Select the text and press Ctrl+C to copy.')
     expect(screen.queryByText('Copied')).not.toBeInTheDocument()
   })
 
@@ -50,10 +56,23 @@ describe('copy buttons on plain http', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <PixelList siteId={7} pixels={[pixel]} homepage="https://example.com" />
+        <Toaster />
       </QueryClientProvider>,
     )
     fireEvent.keyDown(screen.getByRole('button', { name: /copy/i }), { key: 'Enter' })
     fireEvent.click((await screen.findAllByRole('menuitem')).at(-1)!)
     await vi.waitFor(() => expect(clipboard).toBe(pixelSnippets(pixel, 'https://example.com').html))
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+  })
+
+  it('shows the text to copy by hand when the menu cannot copy, until the message is closed', async () => {
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
+    render(<Toaster />)
+    await copyWithToast('the snippet', 'Copy snippet')
+    const text = await screen.findByRole('textbox', { name: 'Copy snippet' })
+    expect(text).toHaveValue('the snippet')
+    expect(screen.getByText('Copy failed. Select the text and copy it manually.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
   })
 })
