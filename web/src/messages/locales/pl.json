@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "Poprzednia wersja nadal jest aktywna. Sprawdź logi serwera.",
   "main.admin.updateFailedImage": "docker-compose.yml nie wskazuje podpisanego obrazu, którego wymagają aktualizacje stąd. Instalator go zapisuje.",
   "main.admin.updateFailedOverride": "Używany jest inny plik Compose, na przykład docker-compose.override.yml. Aktualizacje stąd używają tylko docker-compose.yml.",
+  "main.admin.updateFailedSeveral": "Usługa supermetry ma kilka kontenerów. Zostaw tylko ten zainstalowany, a potem uruchom aktualizację ponownie.",
   "main.admin.updateFailedChanged": "Plik docker-compose.yml zmienił się podczas aktualizacji. Sprawdź go i spróbuj ponownie.",
   "main.admin.updateFailedDatabase": "Aktualizator nie mógł odczytać bazy danych. Sprawdź usługę postgres w docker-compose.yml.",
   "main.admin.updateFailedInterrupted": "Aktualizacja została przerwana, na przykład przez ponowne uruchomienie serwera. Możesz uruchomić ją ponownie.",

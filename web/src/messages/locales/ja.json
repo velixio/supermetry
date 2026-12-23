@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "以前のバージョンが引き続き有効です。サーバーのログを確認してください。",
   "main.admin.updateFailedImage": "docker-compose.yml に、ここからの更新に必要な署名済みイメージが書かれていません。インストーラーが書き込みます。",
   "main.admin.updateFailedOverride": "docker-compose.override.yml など、別の Compose ファイルが使われています。ここからの更新は docker-compose.yml だけを使います。",
+  "main.admin.updateFailedSeveral": "supermetry サービスに複数のコンテナーがあります。インストールされているものだけを残してから、更新をもう一度始めてください。",
   "main.admin.updateFailedChanged": "更新中に docker-compose.yml が変更されました。ファイルを確認してから、もう一度お試しください。",
   "main.admin.updateFailedDatabase": "アップデーターがデータベースを読み取れませんでした。docker-compose.yml の postgres サービスを確認してください。",
   "main.admin.updateFailedInterrupted": "サーバーの再起動などにより、更新が中断されました。もう一度開始できます。",

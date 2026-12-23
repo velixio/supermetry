@@ -39,6 +39,7 @@ const installerCommand = 'curl -fsSL https://github.com/velixio/supermetry/relea
 function failureReason(code: string | undefined) {
   if (code === 'image_not_pinned') return en.admin.updateFailedImage
   if (code === 'compose_override') return en.admin.updateFailedOverride
+  if (code === 'several_containers') return en.admin.updateFailedSeveral
   if (code === 'compose_changed') return en.admin.updateFailedChanged
   if (code === 'database_unavailable') return en.admin.updateFailedDatabase
   if (code?.startsWith('interrupted')) return en.admin.updateFailedInterrupted
@@ -46,7 +47,7 @@ function failureReason(code: string | undefined) {
 }
 
 // The installer does not help with these.
-const withoutInstaller = ['compose_changed', 'database_unavailable', 'interrupted', 'interrupted_before_activation', 'interrupted_during_activation']
+const withoutInstaller = ['compose_changed', 'several_containers', 'database_unavailable', 'interrupted', 'interrupted_before_activation', 'interrupted_during_activation']
 
 function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpdateJob; reconnecting: boolean; updateAvailable: boolean }) {
   const active = !terminalStates.has(job.status)

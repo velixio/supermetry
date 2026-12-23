@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "Versi sebelumnya masih aktif. Periksa log server.",
   "main.admin.updateFailedImage": "docker-compose.yml tidak menyebutkan image bertanda tangan yang dibutuhkan pembaruan dari sini. Penginstal akan menuliskannya.",
   "main.admin.updateFailedOverride": "File Compose lain, seperti docker-compose.override.yml, sedang dipakai. Pembaruan dari sini hanya memakai docker-compose.yml.",
+  "main.admin.updateFailedSeveral": "Layanan supermetry punya beberapa kontainer. Sisakan hanya yang terpasang, lalu mulai pembaruan lagi.",
   "main.admin.updateFailedChanged": "docker-compose.yml berubah selama pembaruan. Periksa file itu, lalu coba lagi.",
   "main.admin.updateFailedDatabase": "Pembaru tidak dapat membaca database. Periksa layanan postgres di docker-compose.yml.",
   "main.admin.updateFailedInterrupted": "Pembaruan terhenti, misalnya karena server dimulai ulang. Anda dapat memulainya lagi.",

@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "Прежняя версия по-прежнему активна. Проверьте логи сервера.",
   "main.admin.updateFailedImage": "В docker-compose.yml не указан подписанный образ, который нужен для обновлений отсюда. Его записывает установщик.",
   "main.admin.updateFailedOverride": "Используется другой файл Compose, например docker-compose.override.yml. Обновления отсюда используют только docker-compose.yml.",
+  "main.admin.updateFailedSeveral": "У сервиса supermetry несколько контейнеров. Оставьте только установленный и запустите обновление снова.",
   "main.admin.updateFailedChanged": "Файл docker-compose.yml изменился во время обновления. Проверьте его и повторите попытку.",
   "main.admin.updateFailedDatabase": "Программа обновления не смогла прочитать базу данных. Проверьте сервис postgres в docker-compose.yml.",
   "main.admin.updateFailedInterrupted": "Обновление прервалось, например из-за перезагрузки сервера. Его можно запустить снова.",

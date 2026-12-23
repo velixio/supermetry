@@ -729,7 +729,7 @@ func TestSeveralContainers(t *testing.T) {
 				h.probe.containerErr = func() error { return updatedocker.ErrSeveralContainers }
 			}
 		}
-		h.want(t, h.update(t), want.state, "step_failed", want.running)
+		h.want(t, h.update(t), want.state, "several_containers", want.running)
 		if took := h.now.Sub(time.Unix(0, 0)); took > time.Second {
 			t.Errorf("from %s: took %s", from, took)
 		}

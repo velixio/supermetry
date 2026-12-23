@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "पिछला वर्शन अब भी चालू है। सर्वर लॉग जांचें।",
   "main.admin.updateFailedImage": "docker-compose.yml में वह साइन की हुई इमेज नहीं है जो यहाँ से अपडेट के लिए चाहिए। इंस्टॉलर उसे लिखता है।",
   "main.admin.updateFailedOverride": "docker-compose.override.yml जैसी दूसरी Compose फ़ाइल इस्तेमाल में है। यहाँ से अपडेट सिर्फ़ docker-compose.yml इस्तेमाल करते हैं।",
+  "main.admin.updateFailedSeveral": "supermetry सेवा में कई कंटेनर हैं। सिर्फ़ इंस्टॉल किया हुआ कंटेनर रखें, फिर अपडेट दोबारा शुरू करें।",
   "main.admin.updateFailedChanged": "अपडेट के दौरान docker-compose.yml बदल गई। फ़ाइल जाँचें, फिर दोबारा कोशिश करें।",
   "main.admin.updateFailedDatabase": "अपडेटर डेटाबेस नहीं पढ़ सका। docker-compose.yml में postgres सर्विस जाँचें।",
   "main.admin.updateFailedInterrupted": "अपडेट बीच में रुक गया, जैसे सर्वर के रीस्टार्ट होने से। आप इसे फिर से शुरू कर सकते हैं।",

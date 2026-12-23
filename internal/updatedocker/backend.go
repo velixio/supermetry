@@ -45,7 +45,7 @@ var ErrNoAnswer = errors.New("no answer")
 
 // ErrSeveralContainers means that the updater cannot tell which container of the
 // service is the installed one.
-var ErrSeveralContainers = errors.New("the supermetry service has several containers; keep only one of those that \"docker compose ps --all supermetry\" lists")
+var ErrSeveralContainers = updatehelper.WithCode("several_containers", errors.New("the supermetry service has several containers; keep only the installed one (\"docker compose ps --all supermetry\" lists them, together with those left by \"docker compose run\", which do not count)"))
 
 // Docker Compose reads these files next to docker-compose.yml or instead of it.
 // The updater reads only docker-compose.yml, so their settings would be lost.

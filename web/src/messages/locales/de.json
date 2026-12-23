@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "Die vorherige Version bleibt aktiv. Serverprotokolle prüfen.",
   "main.admin.updateFailedImage": "In docker-compose.yml fehlt das signierte Image, das Updates von hier brauchen. Der Installer trägt es ein.",
   "main.admin.updateFailedOverride": "Eine weitere Compose-Datei wie docker-compose.override.yml ist in Gebrauch. Updates von hier nutzen nur docker-compose.yml.",
+  "main.admin.updateFailedSeveral": "Der Dienst supermetry hat mehrere Container. Behalte nur den installierten und starte das Update dann erneut.",
   "main.admin.updateFailedChanged": "docker-compose.yml wurde während des Updates geändert. Prüfe die Datei und versuche es dann erneut.",
   "main.admin.updateFailedDatabase": "Der Updater konnte die Datenbank nicht lesen. Prüfe den Dienst postgres in docker-compose.yml.",
   "main.admin.updateFailedInterrupted": "Das Update wurde unterbrochen, zum Beispiel durch einen Neustart des Servers. Du kannst es erneut starten.",

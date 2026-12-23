@@ -196,6 +196,7 @@ describe('AdminUpdatePage', () => {
     ['docker', 'image_not_pinned', true, 'does not name the signed image', true],
     ['docker', 'step_failed', true, 'Previous version still active', true],
     ['docker', 'compose_override', true, 'Another Compose file', true],
+    ['docker', 'several_containers', true, 'Keep only the installed one', false],
     ['docker', 'compose_changed', true, 'was changed during the update', false],
     ['docker', 'database_unavailable', true, 'could not read the database', false],
     ['docker', 'interrupted', true, 'You can start it again', false],

@@ -538,6 +538,7 @@ export const en = {
     updateFailedDescription: 'Previous version still active. Check the server logs.',
     updateFailedImage: 'docker-compose.yml does not name the signed image that updates from here need. The installer writes it.',
     updateFailedOverride: 'Another Compose file, such as docker-compose.override.yml, is in use. Updates from here use only docker-compose.yml.',
+    updateFailedSeveral: 'The supermetry service has several containers. Keep only the installed one, then start the update again.',
     updateFailedChanged: 'docker-compose.yml was changed during the update. Check the file, then try again.',
     updateFailedDatabase: 'The updater could not read the database. Check the postgres service in docker-compose.yml.',
     updateFailedInterrupted: 'The update was interrupted, for example by a restart of the server. You can start it again.',

@@ -491,6 +491,7 @@
   "main.admin.updateFailedDescription": "De vorige versie is nog actief. Controleer de serverlogs.",
   "main.admin.updateFailedImage": "docker-compose.yml noemt niet de ondertekende image die updates vanaf hier nodig hebben. Het installatieprogramma schrijft die.",
   "main.admin.updateFailedOverride": "Er is een ander Compose-bestand in gebruik, zoals docker-compose.override.yml. Updates vanaf hier gebruiken alleen docker-compose.yml.",
+  "main.admin.updateFailedSeveral": "De service supermetry heeft meerdere containers. Houd alleen de geïnstalleerde en start de update daarna opnieuw.",
   "main.admin.updateFailedChanged": "docker-compose.yml is tijdens de update gewijzigd. Controleer het bestand en probeer het opnieuw.",
   "main.admin.updateFailedDatabase": "De updater kon de database niet lezen. Controleer de service postgres in docker-compose.yml.",
   "main.admin.updateFailedInterrupted": "De update is onderbroken, bijvoorbeeld door een herstart van de server. Je kunt hem opnieuw starten.",
