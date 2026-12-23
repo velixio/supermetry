@@ -61,4 +61,12 @@ describe('UpdateProgress', () => {
     rerender(<UpdateProgress job={job('restarting')} reconnecting />)
     expect(screen.getByText('Reconnecting…')).toBeVisible()
   })
+
+  it('says what can take long when Supermetry stays offline', () => {
+    const { rerender } = render(<UpdateProgress job={job('restarting')} reconnecting />)
+    expect(screen.getByText(/Back in a few seconds/)).toBeVisible()
+    rerender(<UpdateProgress job={{ ...job('restarting'), updated_at: new Date(Date.now() - 90_000).toISOString() }} reconnecting />)
+    expect(screen.getByText(/convert the database/)).toBeVisible()
+    expect(screen.getByRole('list', { name: 'Update steps' })).toBeVisible()
+  })
 })

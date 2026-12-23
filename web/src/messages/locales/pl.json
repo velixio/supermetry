@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "Żądania pulpitu i śledzenia kończą się błędem podczas restartu; wywołania mogą wtedy zostać utracone. Ta strona połączy się ponownie sama.",
   "main.admin.updateOfflineTitle": "Supermetry jest offline",
   "main.admin.updateOfflineDescription": "Za kilka sekund wróci. Ta strona połączy się ponownie sama.",
+  "main.admin.updateOfflineLonger": "Nowa wersja może najpierw musieć przekształcić bazę danych, co może potrwać kilka minut. Nie uruchamiaj jej ponownie. Ta strona połączy się ponownie sama.",
   "main.admin.updateReconnecting": "Ponowne łączenie…",
   "main.admin.updateStepsLabel": "Kroki aktualizacji",
   "main.admin.updateEta": "Pozostało ok. {seconds} s (szacunek)",

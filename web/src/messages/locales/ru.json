@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "Во время перезапуска запросы к дашборду и трекеру завершаются ошибкой, а хиты могут быть потеряны. Эта страница переподключится сама.",
   "main.admin.updateOfflineTitle": "Supermetry не в сети",
   "main.admin.updateOfflineDescription": "Вернётся через несколько секунд. Эта страница переподключится сама.",
+  "main.admin.updateOfflineLonger": "Новой версии, возможно, сначала нужно преобразовать базу данных, это может занять несколько минут. Не перезапускайте её. Эта страница переподключится сама.",
   "main.admin.updateReconnecting": "Переподключение…",
   "main.admin.updateStepsLabel": "Шаги обновления",
   "main.admin.updateEta": "Осталось около {seconds} с (оценка)",

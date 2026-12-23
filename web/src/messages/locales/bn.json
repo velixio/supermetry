@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "রিস্টার্টের সময় ড্যাশবোর্ড ও ট্র্যাকিং অনুরোধ ব্যর্থ হয়; তখনকার হিট হারাতে পারে। পেজ নিজে আবার সংযুক্ত হবে।",
   "main.admin.updateOfflineTitle": "Supermetry অফলাইন",
   "main.admin.updateOfflineDescription": "কয়েক সেকেন্ডে ফিরবে। পেজ নিজে আবার সংযুক্ত হবে।",
+  "main.admin.updateOfflineLonger": "নতুন ভার্সনকে আগে ডাটাবেস রূপান্তর করতে হতে পারে, এতে কয়েক মিনিট লাগতে পারে। এটি রিস্টার্ট করবেন না। পেজ নিজে আবার সংযুক্ত হবে।",
   "main.admin.updateReconnecting": "আবার সংযুক্ত হচ্ছে…",
   "main.admin.updateStepsLabel": "আপডেটের ধাপ",
   "main.admin.updateEta": "আনুমানিক {seconds} সেকেন্ড বাকি",

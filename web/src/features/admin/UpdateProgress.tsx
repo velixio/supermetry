@@ -20,6 +20,9 @@ export const updateSteps: ReadonlyArray<{ key: StepKey; seconds: number }> = [
   { key: 'verifying_health', seconds: 3 },
 ]
 
+// After this many seconds without a new step, the page says what can take so long.
+const longStep = 60
+
 const offlineFrom = updateSteps.findIndex((step) => step.key === 'stopping')
 
 export function stepIndex(status: AdminUpdateJob['status']): number {
@@ -73,7 +76,7 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
         <Alert>
           <WifiOffIcon aria-hidden="true" />
           <AlertTitle>{reconnecting ? en.admin.updateReconnecting : en.admin.updateOfflineTitle}</AlertTitle>
-          <AlertDescription>{en.admin.updateOfflineDescription}</AlertDescription>
+          <AlertDescription>{elapsed > longStep ? en.admin.updateOfflineLonger : en.admin.updateOfflineDescription}</AlertDescription>
         </Alert>
       ) : (
         <Alert>

@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "Les requêtes du tableau de bord et du suivi échouent pendant le redémarrage ; des hits peuvent alors être perdus. Cette page se reconnecte toute seule.",
   "main.admin.updateOfflineTitle": "Supermetry est hors ligne",
   "main.admin.updateOfflineDescription": "De retour dans quelques secondes. Cette page se reconnecte toute seule.",
+  "main.admin.updateOfflineLonger": "La nouvelle version doit peut-être d’abord convertir la base de données, ce qui peut prendre plusieurs minutes. Ne la redémarrez pas. Cette page se reconnecte toute seule.",
   "main.admin.updateReconnecting": "Reconnexion…",
   "main.admin.updateStepsLabel": "Étapes de la mise à jour",
   "main.admin.updateEta": "Environ {seconds} s restantes (estimation)",

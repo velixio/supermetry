@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "Le richieste della dashboard e del tracciamento falliscono durante il riavvio; alcuni hit potrebbero andare persi. Questa pagina si ricollega da sola.",
   "main.admin.updateOfflineTitle": "Supermetry è offline",
   "main.admin.updateOfflineDescription": "Torna tra pochi secondi. Questa pagina si ricollega da sola.",
+  "main.admin.updateOfflineLonger": "La nuova versione potrebbe dover prima convertire il database, e possono servire alcuni minuti. Non riavviarla. Questa pagina si ricollega da sola.",
   "main.admin.updateReconnecting": "Riconnessione…",
   "main.admin.updateStepsLabel": "Passaggi dell'aggiornamento",
   "main.admin.updateEta": "Circa {seconds} s rimanenti (stima)",

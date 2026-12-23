@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "تفشل طلبات لوحة المعلومات والتتبع أثناء إعادة التشغيل؛ وقد تُفقد الزيارات حينها. تعيد هذه الصفحة الاتصال تلقائيًا.",
   "main.admin.updateOfflineTitle": "Supermetry غير متصل",
   "main.admin.updateOfflineDescription": "سيعود خلال بضع ثوانٍ. تعيد هذه الصفحة الاتصال تلقائيًا.",
+  "main.admin.updateOfflineLonger": "قد يحتاج الإصدار الجديد أولًا إلى تحويل قاعدة البيانات، وقد يستغرق ذلك عدة دقائق. لا تُعد تشغيله. تعيد هذه الصفحة الاتصال تلقائيًا.",
   "main.admin.updateReconnecting": "جارٍ إعادة الاتصال…",
   "main.admin.updateStepsLabel": "خطوات التحديث",
   "main.admin.updateEta": "متبقٍ نحو {seconds} ث (تقدير)",

@@ -501,6 +501,7 @@ export const en = {
     offlineWarningDescription: 'Dashboard and tracking requests fail during the restart; hits then may be lost. This page reconnects itself.',
     updateOfflineTitle: 'Supermetry is offline',
     updateOfflineDescription: 'Back in a few seconds. This page reconnects itself.',
+    updateOfflineLonger: 'The new version may first have to convert the database, which can take several minutes. Do not restart it. This page reconnects itself.',
     updateReconnecting: 'Reconnecting…',
     updateStepsLabel: 'Update steps',
     updateEta: 'About {seconds} s left (estimate)',

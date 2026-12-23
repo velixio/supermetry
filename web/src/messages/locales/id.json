@@ -451,6 +451,7 @@
   "main.admin.offlineWarningDescription": "Permintaan dasbor dan pelacakan gagal selama proses mulai ulang; hit pada saat itu mungkin hilang. Halaman ini tersambung kembali sendiri.",
   "main.admin.updateOfflineTitle": "Supermetry sedang offline",
   "main.admin.updateOfflineDescription": "Kembali dalam beberapa detik. Halaman ini tersambung kembali sendiri.",
+  "main.admin.updateOfflineLonger": "Versi baru mungkin harus mengonversi database lebih dulu, yang bisa memakan waktu beberapa menit. Jangan mulai ulang. Halaman ini tersambung kembali sendiri.",
   "main.admin.updateReconnecting": "Menyambungkan kembali…",
   "main.admin.updateStepsLabel": "Langkah pembaruan",
   "main.admin.updateEta": "Sekitar {seconds} d lagi (perkiraan)",
