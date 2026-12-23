@@ -3,6 +3,9 @@ package installer
 import (
 	"context"
 	"errors"
+	"io"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -114,4 +117,76 @@ func TestPreviousImageOfASignedInstall(t *testing.T) {
 			t.Errorf("installed %s: previous %q, guessed %t", tt.installed, got, guessed)
 		}
 	}
+}
+
+func TestDryRunSaysWhereTheDigestComesFrom(t *testing.T) {
+	host := newFakeHost()
+	opts := upgradeOptions()
+	opts.Mode, opts.Dir, opts.Image, opts.Version, opts.DB, opts.DryRun = "docker", "/opt/supermetry", "download", "0.1.39", DBConfig{}, true
+	sys := host.system(false)
+	sys.SignedImage = signedFor(t)
+	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &host.output), sys); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.output.String(); !strings.Contains(got, "supermetry@DIGEST (the real run") || strings.Contains(got, "docker pull "+dockerImage("0.1.39")) {
+		t.Fatalf("dry run:\n%s", got)
+	}
+}
+
+func TestBuildWithoutKeysSaysSo(t *testing.T) {
+	host := newFakeHost()
+	if err := managedInstall(t, host, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(host.output.String(), "no release keys") || !slices.Contains(host.calls, "docker pull "+dockerImage("0.1.39")) {
+		t.Fatalf("%v\n%s", host.calls, host.output.String())
+	}
+}
+
+// sudo drops the environment, so the plan carries what a download needs.
+func TestRootStepGetsOnlyTheDownloadSettings(t *testing.T) {
+	want := map[string]string{"https_proxy": "http://proxy.test:3128", "NO_PROXY": "internal.test", "SUPERMETRY_RELEASE_URL": "https://mirror.test/v0.1.39"}
+	for _, name := range append([]string{"LD_PRELOAD", "SUPERMETRY_SECRET_KEY"}, downloadSettings...) {
+		t.Setenv(name, want[name])
+	}
+	t.Setenv("PRIVATE_VALUE", "sentinel")
+	host := newFakeHost()
+	sys := host.system(false)
+	runner := &sudoEnvRunner{hostRunner: hostRunner{host: host}}
+	sys.Runner = runner
+	opts := upgradeOptions()
+	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &host.output), sys); err != nil {
+		t.Fatalf("%v\n%s", err, host.output.String())
+	}
+	if !maps.Equal(runner.got, want) || strings.Contains(runner.plan, "sentinel") {
+		t.Fatalf("root step got %v", runner.got)
+	}
+}
+
+// sudoEnvRunner clears the environment before the root step, as sudo does.
+type sudoEnvRunner struct {
+	hostRunner
+	plan string
+	got  map[string]string
+}
+
+func (r *sudoEnvRunner) RunAttached(ctx context.Context, in io.Reader, out io.Writer, name string, args ...string) error {
+	if name != "sudo" {
+		return r.hostRunner.RunAttached(ctx, in, out, name, args...)
+	}
+	plan, err := io.ReadAll(in)
+	if err != nil {
+		return err
+	}
+	r.plan, r.got = string(plan), map[string]string{}
+	for _, name := range downloadSettings {
+		_ = os.Unsetenv(name)
+	}
+	err = r.hostRunner.RunAttached(ctx, strings.NewReader(r.plan), out, name, args...)
+	for _, name := range downloadSettings {
+		if value := os.Getenv(name); value != "" {
+			r.got[name] = value
+		}
+	}
+	return err
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"strings"
 
@@ -13,6 +14,16 @@ type manifestFetcher interface {
 	FetchManifest(ctx context.Context, version string) (manifest, signature []byte, err error)
 }
 
+// mirror reads the release files from SUPERMETRY_RELEASE_URL, as install.sh does.
+type mirror struct {
+	client    *release.Client
+	directory string
+}
+
+func (m mirror) FetchManifest(ctx context.Context, _ string) (manifest, signature []byte, err error) {
+	return m.client.FetchManifestFrom(ctx, m.directory)
+}
+
 // signedImage returns the image of a release by the digest that its signed
 // manifest names for this machine.
 func signedImage(ctx context.Context, version string) (string, error) {
@@ -20,7 +31,11 @@ func signedImage(ctx context.Context, version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return signedImageFrom(ctx, release.NewClient(nil), keyring, version, runtime.GOARCH)
+	var client manifestFetcher = release.NewClient(nil)
+	if directory := os.Getenv("SUPERMETRY_RELEASE_URL"); directory != "" {
+		client = mirror{release.NewClient(nil), directory}
+	}
+	return signedImageFrom(ctx, client, keyring, version, runtime.GOARCH)
 }
 
 func signedImageFrom(ctx context.Context, client manifestFetcher, keyring release.Keyring, version, goarch string) (string, error) {

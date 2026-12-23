@@ -24,6 +24,14 @@ type installPlan struct {
 	ListenGiven   bool    `json:"listen_given"`
 	AdminExists   bool    `json:"admin_exists"`
 	AdoptedSecret string  `json:"adopted_secret,omitempty"`
+	// Download has the downloadSettings of the user, which sudo drops.
+	Download map[string]string `json:"download,omitempty"`
+}
+
+// downloadSettings are the only environment variables that the root step gets
+// from the user.
+var downloadSettings = []string{
+	"https_proxy", "http_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SUPERMETRY_RELEASE_URL",
 }
 
 func applyPlan(ctx context.Context, plan installPlan, interactive bool, p *Prompter, sys System) error {
@@ -162,6 +170,9 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 	image := ""
 	if opts.Image == "download" {
+		if sys.SignedImage == nil && managedDocker(opts, sys.GOOS) {
+			fmt.Fprintf(p.out, "This build has no release keys, so it installs %s without a signed digest. Dashboard updates do not work for it.\n", dockerImage(opts.Version))
+		}
 		if image, err = downloadImage(ctx, opts, sys); err != nil {
 			return err
 		}
@@ -545,6 +556,12 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 			return errInstallDeclined
 		}
 	}
+	plan.Download = map[string]string{}
+	for _, name := range downloadSettings {
+		if value := os.Getenv(name); value != "" {
+			plan.Download[name] = value
+		}
+	}
 	payload, err := json.Marshal(plan)
 	if err != nil {
 		return err
@@ -578,6 +595,13 @@ func applySavedPlan(ctx context.Context, path string, p *Prompter, sys System) e
 	var plan installPlan
 	if err := json.Unmarshal(payload, &plan); err != nil {
 		return fmt.Errorf("read the installation plan. Nothing was changed: %w", err)
+	}
+	for _, name := range downloadSettings {
+		if value := plan.Download[name]; value != "" {
+			if err := os.Setenv(name, value); err != nil {
+				return err
+			}
+		}
 	}
 	return applyPlan(ctx, plan, false, p, sys)
 }
