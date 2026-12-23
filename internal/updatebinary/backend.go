@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +33,7 @@ const (
 	DefaultStagingDir = "/var/lib/supermetry-updater/staging"
 	systemctlPath     = "/usr/bin/systemctl"
 	maxBinaryBytes    = int64(512 << 20)
+	maxLooks          = 10
 )
 
 var ErrRecoveryRequired = updatehelper.ErrRecoveryRequired
@@ -144,7 +147,8 @@ func New(config Config) (*Backend, error) {
 	if config.Client == nil || config.Runner == nil || config.Filesystem == nil || config.Backup == nil || config.Probe == nil {
 		return nil, errors.New("binary updater dependencies are incomplete")
 	}
-	if !stableVersion(config.CurrentVersion) {
+	// An interrupted job has its version in the saved state.
+	if config.CurrentVersion != "" && !stableVersion(config.CurrentVersion) {
 		return nil, errors.New("current version must be a canonical stable semantic version")
 	}
 	if config.CurrentSchema < 0 {
@@ -202,13 +206,30 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 	case updatehelper.StateArtifactVerified:
 		return b.verifyAndExtract(ctx, job)
 	case updatehelper.StateStopping:
+		state, err := b.loadState(job)
+		if err == nil {
+			err = b.expectLink(state.OldTarget)
+		}
+		if err != nil {
+			return errors.Join(updatehelper.ErrNothingStopped, err)
+		}
 		return b.service(ctx, "stop")
 	case updatehelper.StateBackup:
 		return b.createBackup(ctx, job)
 	case updatehelper.StateActivating:
 		return b.activate(ctx, job)
 	case updatehelper.StateRestarting:
-		return b.service(ctx, "start")
+		link, err := b.currentTarget()
+		if err == nil && link != b.activated(job) {
+			err = errors.New("the version link was changed during the update")
+		}
+		if err == nil {
+			err = b.service(ctx, "start")
+		}
+		if err != nil {
+			return b.rollback(ctx, job, err)
+		}
+		return nil
 	case updatehelper.StateHealthCheck:
 		return b.waitForJobVersion(ctx, job)
 	default:
@@ -227,16 +248,8 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		return errors.Join(ErrRecoveryRequired, err)
 	}
 	unsafe := func(err error) error { return errors.Join(ErrRecoveryRequired, err) }
-	activated := filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
-	look := func() (running bool, link string, err error) {
-		if link, err = b.currentTarget(); err != nil {
-			return false, "", unsafe(err)
-		}
-		running, err = b.running(ctx)
-		return running, link, err
-	}
-	running, link, err := look()
-	if err == nil && !running {
+	service, err := b.look(ctx, job, state)
+	if err == nil && !service.running {
 		var liveSchema int64
 		if liveSchema, err = b.probe.CurrentSchema(ctx); err != nil {
 			return fmt.Errorf("read current database schema: %w", err)
@@ -244,45 +257,204 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		if liveSchema != state.CurrentSchema && (!state.Manifest.Schema.RollbackCompatible || liveSchema > state.Manifest.Schema.Version) {
 			return unsafe(fmt.Errorf("the schema changed from %d to %d", state.CurrentSchema, liveSchema))
 		}
-		running, link, err = look()
+		service, err = b.look(ctx, job, state)
 	}
+	beforeActivation := job.State == updatehelper.StateStopping || job.State == updatehelper.StateBackup
 	switch {
 	case err != nil:
 		return err
-	case running && link == state.OldTarget:
+	case service.running && service.version == state.OldTarget:
+		return b.keepPrevious(job, state)
+	case service.running && service.version == "" && service.link == state.OldTarget && beforeActivation:
 		return nil
-	case running:
-		return unsafe(errors.New("another version runs"))
-	case link == activated && job.State != updatehelper.StateStopping:
+	case service.running:
+		return unsafe(errNotOurs)
+	case service.link == b.activated(job) && job.State != updatehelper.StateStopping:
 		if err := b.switchCurrent(job, state.OldTarget); err != nil {
 			return fmt.Errorf("restore previous version: %w", err)
 		}
-	case link != state.OldTarget:
+	case service.link != state.OldTarget:
 		return unsafe(errors.New("the version link points to another version"))
 	}
 	if err := b.service(ctx, "start"); err != nil {
 		return err
 	}
-	if err := b.waitForVersion(ctx, state.CurrentVersion, nil); err != nil {
+	if err := b.waitForVersion(ctx, job, state, state.OldTarget, state.CurrentVersion, nil); err != nil {
 		return unsafe(fmt.Errorf("verify recovered version: %w", err))
 	}
 	return nil
 }
 
-// running reports whether systemd runs the service or is about to.
-func (b *Backend) running(ctx context.Context) (bool, error) {
-	result, err := b.runner.Run(ctx, systemctlPath, []string{"show", "--property=ActiveState", "--value", b.descriptor.ServiceName}, updatehelper.RunOptions{})
-	if err != nil || result.ExitCode != 0 {
-		return false, errors.Join(errors.New("read the state of the service"), err)
+// CheckResume lets an interrupted activation go on only if the host is as the
+// updater left it. Then the start and the check of the new version, and a
+// rollback, can be repeated.
+func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
+	unsafe := func(err error) error { return errors.Join(ErrRecoveryRequired, err) }
+	state, err := b.loadVerifiedState(job)
+	if err != nil {
+		return unsafe(err)
 	}
-	switch strings.TrimSpace(string(result.Stdout)) {
-	case "inactive", "failed":
-		return false, nil
-	case "deactivating":
-		return false, errors.New("the service is still stopping")
-	default:
-		return true, nil
+	var service runningService
+	look := func() error {
+		if service, err = b.look(ctx, job, state); err != nil {
+			return err
+		}
+		if err := b.expectLink(state.OldTarget, b.activated(job)); err != nil {
+			return err
+		}
+		switch {
+		case !service.running:
+			return nil
+		case service.version == state.OldTarget:
+			if err := b.keepPrevious(job, state); err != nil {
+				return err
+			}
+			return errors.Join(updatehelper.ErrRolledBack, errPreviousRuns)
+		case service.link != b.activated(job) || service.version != "" && service.version != b.activated(job):
+			return unsafe(errNotOurs)
+		}
+		return nil
 	}
+	if err := look(); err != nil {
+		return err
+	}
+	schema, err := b.probe.CurrentSchema(ctx)
+	if err != nil {
+		return fmt.Errorf("read current database schema: %w", err)
+	}
+	if err := look(); err != nil { // it may have taken a while
+		return err
+	}
+	latest := state.Manifest.Schema.Version
+	if service.link == state.OldTarget && !state.Manifest.Schema.RollbackCompatible {
+		latest = state.CurrentSchema
+	}
+	if schema < state.CurrentSchema || schema > latest {
+		return unsafe(fmt.Errorf("schema %d belongs to another version", schema))
+	}
+	return nil
+}
+
+func (b *Backend) activated(job updatehelper.Job) string {
+	return filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
+}
+
+// expectLink returns ErrRecoveryRequired if the version link points elsewhere,
+// because a person has changed it. It comes directly before every change: only a
+// change within that moment, or while systemd carries out the command, is missed.
+func (b *Backend) expectLink(targets ...string) error {
+	link, err := b.currentTarget()
+	if err == nil && !slices.Contains(targets, link) {
+		err = errors.New("another version was installed during the update")
+	}
+	if err != nil {
+		return errors.Join(ErrRecoveryRequired, err)
+	}
+	return nil
+}
+
+// runningService is what systemd runs, and where the version link points.
+type runningService struct {
+	running  bool   // or about to
+	version  string // directory of the running version, empty if that is not clear
+	link     string
+	active   bool
+	restarts string // how often systemd had to start it again
+}
+
+var (
+	errPreviousRuns = errors.New("the previous version already runs again")
+	errNotOurs      = errors.New("another version runs, or it is not clear which one; it was not stopped")
+)
+
+// look asks a few times until it is clear what runs. A process that has just been
+// started, for example, is not Supermetry yet.
+func (b *Backend) look(ctx context.Context, job updatehelper.Job, state persistedState) (runningService, error) {
+	for tries := 1; ; tries++ {
+		found, err := b.lookOnce(ctx, job, state)
+		clear := !found.running || found.version == state.OldTarget || found.version == b.activated(job)
+		if err == nil && clear || errors.Is(err, ErrRecoveryRequired) || tries == maxLooks {
+			return found, err
+		}
+		if err := b.sleep(ctx, b.pollInterval); err != nil {
+			return runningService{}, err
+		}
+	}
+}
+
+func (b *Backend) lookOnce(ctx context.Context, job updatehelper.Job, state persistedState) (runningService, error) {
+	link, err := b.currentTarget()
+	if err != nil {
+		return runningService{}, errors.Join(ErrRecoveryRequired, err)
+	}
+	result, err := b.runner.Run(ctx, systemctlPath, []string{"show", "--property=ActiveState,NRestarts,MainPID", b.descriptor.ServiceName}, updatehelper.RunOptions{})
+	status := map[string]string{}
+	for line := range strings.Lines(string(result.Stdout)) {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		status[name] = value
+	}
+	if err != nil || result.ExitCode != 0 || status["ActiveState"] == "" {
+		return runningService{}, errors.Join(errors.New("read the state of the service"), err)
+	}
+	found := runningService{running: true, link: link, active: status["ActiveState"] == "active", restarts: status["NRestarts"]}
+	pid, _ := strconv.Atoi(status["MainPID"])
+	switch state := status["ActiveState"]; {
+	case state == "deactivating":
+		return found, errors.New("the service is still stopping")
+	case state == "inactive" || state == "failed":
+		found.running = false
+		return found, nil
+	case state == "activating" && pid == 0:
+		found.version = link // systemd will start it
+		return found, nil
+	case pid == 0:
+		return found, nil
+	}
+	found.version, err = b.versionOf(pid, state.OldTarget, b.activated(job))
+	return found, err
+}
+
+// versionOf returns the version directory that the program of a process is from,
+// or nothing, for example for a script that starts Supermetry.
+func (b *Backend) versionOf(pid int, candidates ...string) (string, error) {
+	program := fmt.Sprintf("/proc/%d/exe", pid)
+	running, err := b.fs.Stat(program)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("the process of the service has ended")
+	}
+	if err != nil {
+		return "", nil
+	}
+	for _, directory := range candidates {
+		if installed, err := b.fs.Stat(filepath.Join(directory, "supermetry")); err == nil && os.SameFile(running, installed) {
+			return directory, nil
+		}
+	}
+	// The file may have been replaced since the start.
+	name, err := b.fs.Readlink(program)
+	name = strings.TrimSuffix(name, " (deleted)")
+	if err != nil || filepath.Base(name) != "supermetry" || !within(b.descriptor.VersionsDir, filepath.Dir(name)) {
+		return "", nil
+	}
+	return filepath.Dir(name), nil
+}
+
+// keepPrevious leaves the previous version alone, which a person has started
+// again, and makes sure that the next start does not run the new one.
+func (b *Backend) keepPrevious(job updatehelper.Job, state persistedState) error {
+	link, err := b.currentTarget()
+	switch {
+	case err != nil:
+		return errors.Join(ErrRecoveryRequired, err)
+	case link == state.OldTarget:
+		return nil
+	case link != b.activated(job) || job.State == updatehelper.StateStopping:
+		return errors.Join(ErrRecoveryRequired, errors.New("the version link points to another version"))
+	}
+	if err := b.switchCurrent(job, state.OldTarget); err != nil {
+		return errors.Join(ErrRecoveryRequired, fmt.Errorf("restore the version link: %w", err))
+	}
+	return nil
 }
 
 func (b *Backend) currentTarget() (string, error) {
@@ -307,6 +479,9 @@ type persistedState struct {
 }
 
 func (b *Backend) preflight(job updatehelper.Job) error {
+	if b.currentVersion == "" {
+		return errors.New("current version is unknown")
+	}
 	if err := b.fs.RemoveAll(b.jobDir(job)); err != nil {
 		return fmt.Errorf("clear update staging: %w", err)
 	}
@@ -486,7 +661,7 @@ func (b *Backend) activate(ctx context.Context, job updatehelper.Job) error {
 	if state.BackupPath == "" {
 		return errors.New("mandatory verified backup is missing")
 	}
-	target := filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
+	target := b.activated(job)
 	if info, statErr := b.fs.Stat(filepath.Join(target, "supermetry")); statErr == nil && info.Mode().IsRegular() {
 		digest, hashErr := b.hashFile(ctx, filepath.Join(target, "supermetry"))
 		if hashErr != nil {
@@ -525,6 +700,22 @@ func (b *Backend) activate(ctx context.Context, job updatehelper.Job) error {
 			return fmt.Errorf("sync versions directory: %w", err)
 		}
 	}
+	// A person may have started the service since the updater stopped it.
+	service, err := b.look(ctx, job, state)
+	switch {
+	case err != nil:
+		return err
+	case service.running && service.version == state.OldTarget:
+		if err := b.keepPrevious(job, state); err != nil {
+			return err
+		}
+		return errors.Join(updatehelper.ErrRolledBack, errPreviousRuns)
+	case service.running && service.link != target:
+		return errors.Join(ErrRecoveryRequired, errNotOurs)
+	}
+	if err := b.expectLink(state.OldTarget, target); err != nil {
+		return err
+	}
 	return b.switchCurrent(job, target)
 }
 
@@ -539,20 +730,37 @@ func (b *Backend) service(ctx context.Context, operation string) error {
 	return nil
 }
 
-func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedSchema *int64) error {
+// waitForVersion waits until the version in the directory target runs and is ready.
+func (b *Backend) waitForVersion(ctx context.Context, job updatehelper.Job, state persistedState, target, expected string, expectedSchema *int64) error {
+	latest := b.now().Add(max(b.healthTimeout, updatehelper.MaxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
+	first, firstErr := b.lookOnce(ctx, job, state)
 	for {
 		status, err := b.probe.Check(ctx, b.descriptor.ReadinessURL)
-		if err == nil && status.Version == expected && (expectedSchema == nil || status.SchemaVersion == *expectedSchema) {
+		service, serviceErr := b.lookOnce(ctx, job, state)
+		if serviceErr == nil && service.running && service.version != "" && service.version != target {
+			return fmt.Errorf("%s runs instead of %s", filepath.Base(service.version), expected)
+		}
+		switch {
+		case err != nil:
+			lastErr = errors.Join(err, serviceErr)
+		case status.Version != expected || expectedSchema != nil && status.SchemaVersion != *expectedSchema:
+			lastErr = fmt.Errorf("reported version %q schema %d", status.Version, status.SchemaVersion)
+		case serviceErr != nil || !service.running:
+			lastErr = errors.Join(errors.New("the service does not run"), serviceErr)
+		default:
 			return nil
 		}
-		if err != nil {
-			lastErr = err
-		} else {
-			lastErr = fmt.Errorf("reported version %q schema %d", status.Version, status.SchemaVersion)
+		if errors.Is(err, updatehelper.ErrNoAnswer) && serviceErr == nil {
+			// A version that runs without an answer may be converting the database.
+			if firstErr != nil {
+				first, firstErr = service, nil
+			} else if service.active && service.restarts == first.restarts {
+				deadline = b.now().Add(b.healthTimeout)
+			}
 		}
-		if !b.now().Before(deadline) {
+		if now := b.now(); !now.Before(deadline) || !now.Before(latest) {
 			return fmt.Errorf("readiness did not report exact version %s: %w", expected, lastErr)
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {
@@ -566,33 +774,47 @@ func (b *Backend) waitForJobVersion(ctx context.Context, job updatehelper.Job) e
 	if err != nil {
 		return err
 	}
-	expectedSchema := state.Manifest.Schema.Version
-	healthErr := b.waitForVersion(ctx, job.TargetVersion, &expectedSchema)
+	healthErr := b.waitForVersion(ctx, job, state, b.activated(job), job.TargetVersion, &state.Manifest.Schema.Version)
 	if healthErr == nil {
 		return nil
 	}
-	liveSchema, err := b.probe.CurrentSchema(ctx)
+	return b.rollback(ctx, job, healthErr)
+}
+
+// rollback starts the previous version again, unless the new one changed the schema.
+func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, cause error) error {
+	if ctx.Err() != nil {
+		return cause // the helper is stopping
+	}
+	state, err := b.loadState(job)
 	if err != nil {
-		_ = b.service(ctx, "stop")
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read schema after failed activation: %w", err), healthErr)
+		return errors.Join(ErrRecoveryRequired, err, cause)
 	}
-	if liveSchema != state.CurrentSchema && !state.Manifest.Schema.RollbackCompatible {
-		_ = b.service(ctx, "stop")
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema advanced from %d to %d and release is not rollback compatible", state.CurrentSchema, liveSchema), healthErr)
+	service, err := b.look(ctx, job, state)
+	if err == nil {
+		err = b.expectLink(state.OldTarget, b.activated(job))
 	}
-	if err := b.service(ctx, "stop"); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("stop failed release: %w", err), healthErr)
+	switch {
+	case err != nil:
+		return errors.Join(err, cause)
+	case service.running && service.version == state.OldTarget:
+		// A person has put it back. Stopped, it could not start without the database.
+		if err := b.keepPrevious(job, state); err != nil {
+			return errors.Join(err, cause)
+		}
+		return errors.Join(updatehelper.ErrRolledBack, errPreviousRuns, cause)
+	case service.running && service.version != b.activated(job):
+		return errors.Join(ErrRecoveryRequired, errNotOurs, cause)
+	case service.running:
+		// Stopped first, the new version cannot change the schema after it was read.
+		if err := b.service(ctx, "stop"); err != nil {
+			return errors.Join(fmt.Errorf("stop failed release: %w", err), cause)
+		}
 	}
-	if err := b.switchCurrent(job, state.OldTarget); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restore previous version: %w", err), healthErr)
+	if err := b.Recover(ctx, updatehelper.RecoveryFailSafely, job); err != nil {
+		return errors.Join(err, cause)
 	}
-	if err := b.service(ctx, "start"); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous version: %w", err), healthErr)
-	}
-	if err := b.waitForVersion(ctx, state.CurrentVersion, &state.CurrentSchema); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("verify previous version: %w", err), healthErr)
-	}
-	return errors.Join(updatehelper.ErrRolledBack, healthErr)
+	return errors.Join(updatehelper.ErrRolledBack, cause)
 }
 
 func stableVersion(value string) bool {
@@ -844,4 +1066,7 @@ func sleepContext(ctx context.Context, duration time.Duration) error {
 
 func bytesReader(data []byte) io.Reader { return bytes.NewReader(data) }
 
-var _ updatehelper.Backend = (*Backend)(nil)
+var (
+	_ updatehelper.Backend           = (*Backend)(nil)
+	_ updatehelper.ActivationResumer = (*Backend)(nil)
+)

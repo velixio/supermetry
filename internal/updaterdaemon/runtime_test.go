@@ -102,11 +102,11 @@ func TestContainer(t *testing.T) {
 
 func TestReadyTellsNoAnswerFromAnError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
-	if err := ready(context.Background(), server.Client(), server.URL); err == nil || errors.Is(err, updatedocker.ErrNoAnswer) {
+	if err := ready(context.Background(), server.Client(), server.URL); err == nil || errors.Is(err, updatehelper.ErrNoAnswer) {
 		t.Errorf("HTTP 503: %v", err)
 	}
 	server.Close()
-	if err := ready(context.Background(), server.Client(), server.URL); !errors.Is(err, updatedocker.ErrNoAnswer) {
+	if err := ready(context.Background(), server.Client(), server.URL); !errors.Is(err, updatehelper.ErrNoAnswer) {
 		t.Errorf("closed port: %v", err)
 	}
 }

@@ -406,8 +406,15 @@ and the updater replaces only that `image:` line. It makes a database backup fir
   updater starts the previous version, or the new one if that was already in place.
 - **Docker or the database does not answer after the stop:** the updater tries for up to
   30 minutes to start the previous version, and says in its log what it waits for. A
-  restart of the server begins the 30 minutes again. The updater leaves alone what you
-  install or start meanwhile.
+  restart of the server begins the 30 minutes again.
+- **The new version needs long to start,** for example because it converts the database:
+  it has up to 30 minutes of its own.
+- **You step in during an update:** the updater leaves alone what you install or start
+  meanwhile. If you start the previous container yourself, `docker-compose.yml` can still
+  name the new version, and the next `docker compose up` installs it. The previous file
+  is `/var/lib/supermetry-updater/jobs/NUMBER.compose.previous`. If you only stop the new
+  version, this looks like a crash to the updater, and it starts the previous one after
+  about 30 seconds.
 - The updater itself is replaced when you run the installer.
 
 The image has a digest instead of a version, so this shows the running version, from
@@ -517,6 +524,114 @@ When everything works and you need nothing more from the changed database, delet
 
 ```sh
 docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_failed'
+```
+
+The update page keeps asking for the recovery. Install the next version with the installer.
+
+### Binary install: update from the dashboard
+
+A binary install can be updated on the same page. The updater backs up the database, puts
+the new version next to the previous one in `/opt/supermetry/versions`, and points the
+link `/opt/supermetry/current` to it.
+
+- **Installed with 0.1.38 or older:** run the installer once, as in step 3 above. Only the
+  installer replaces the updater itself, and an older one goes back to the previous
+  version after 30 seconds, even while the new one still converts the database.
+- **The new version needs long to start,** for example because it converts the database:
+  it has up to 30 minutes, as long as it runs.
+- **The new version does not start:** the previous version starts again, as long as the
+  database has not been changed. If it has, the updater leaves Supermetry stopped and
+  keeps the backup. See the next section.
+- **The server restarts during an update:** if Supermetry was still running, the update
+  ends and nothing is changed. After that, the updater starts the previous version, or
+  finishes the update if the new one was already in place.
+- **The database does not answer after the stop:** the updater tries for up to 30 minutes
+  to start the previous version, and says in its log what it waits for. A restart of the
+  server begins the 30 minutes again.
+- **You step in during an update:** the updater leaves alone what you install or start
+  meanwhile. If you only stop the new version, this looks like a crash to the updater, and
+  it starts the previous one after about 30 seconds. If the service runs a script of your
+  own instead of `/opt/supermetry/current/supermetry`, the updater cannot tell which
+  version runs. It then stops nothing, and you go back by hand.
+
+### Binary install: when an update stops after changing the database
+
+`/readyz` does not answer, and the log of the updater says
+`update requires operator recovery`. Open a root shell with `sudo -i` and look at both
+logs:
+
+```sh
+journalctl -u supermetry-updater.service -n 50
+journalctl -u supermetry.service -n 100
+```
+
+If you can fix the cause, start the new version with `systemctl start supermetry`. No
+data is lost that way.
+
+Otherwise go back to the previous version and the backup. **Everything recorded after
+the backup was made is lost.** Look for the newest file
+`supermetry-pre-update-….tar.gz`, and for the directory of the previous version:
+
+```sh
+ls -lt /var/lib/supermetry-updater/backups
+ls -lt /opt/supermetry/versions
+```
+
+Put the number of the file and the name of the directory here, for example `N=7` and
+`OLD=0.1.38`:
+
+```sh
+N=NUMBER
+OLD=DIRECTORY
+```
+
+The next commands are for a database named `supermetry` that belongs to the role
+`supermetry`, on a PostgreSQL on this server, as set up above. If your
+`SUPERMETRY_DATABASE_URL` names others, change them in every command. If PostgreSQL runs
+elsewhere, replace `sudo -u postgres psql` with a `psql` that connects there as an
+administrator.
+
+Stop Supermetry, set the changed database aside under the name `supermetry_failed`, and
+point the link to the previous version. Each command runs only if the one before it
+worked:
+
+```sh
+BACKUP="/var/lib/supermetry-updater/backups/supermetry-pre-update-$N.tar.gz"
+cd / && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
+  systemctl stop supermetry &&
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+    -c 'ALTER DATABASE supermetry RENAME TO supermetry_failed' \
+    -c 'CREATE DATABASE supermetry OWNER supermetry' &&
+  ln -sfn "/opt/supermetry/versions/$OLD" /opt/supermetry/current &&
+  echo 'Ready to restore'
+```
+
+**Go on only if you see `Ready to restore`.** Otherwise nothing is lost; remove the cause
+and run the block again. If `supermetry_failed` already exists, it is left from an earlier
+recovery and may hold data that you still need: give it another name first.
+
+Restore the backup. This runs only if the new database is still empty:
+
+```sh
+tables=$(sudo -u postgres psql -d supermetry -Atc \
+  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+if [ "$tables" = 0 ]; then
+  SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore "$BACKUP" --yes
+else
+  echo 'Not restored: the database is not empty. Set it aside first, as above.'
+fi
+```
+
+Only if you see `Restore completed`, start Supermetry:
+
+```sh
+systemctl start supermetry
+```
+
+When everything works and you need nothing more from the changed database, delete it:
+
+```sh
+sudo -u postgres psql -d postgres -c 'DROP DATABASE supermetry_failed'
 ```
 
 The update page keeps asking for the recovery. Install the next version with the installer.
