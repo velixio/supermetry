@@ -262,6 +262,10 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 			return "s.language_id", dictionaryKind(dict.Language), nil
 		case "hostname":
 			return "s.hostname_id", dictionaryKind(dict.Hostname), nil
+		case "entry":
+			return "s.entry_path", dictionaryKind(dict.Path), nil
+		case "exit":
+			return "s.exit_path", dictionaryKind(dict.Path), nil
 		case "time":
 			return "e.local_day", nil, nil
 		case "hour":
@@ -377,7 +381,7 @@ func customQueryNeedsSession(req Normalized) bool {
 
 func isSessionOnlyDimension(dimension string) bool {
 	switch dimension {
-	case "browser_version", "os_version", "screen_size", "language", "hostname":
+	case "browser_version", "os_version", "screen_size", "language", "hostname", "entry", "exit":
 		return true
 	default:
 		return false
