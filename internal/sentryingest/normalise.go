@@ -17,6 +17,7 @@ import (
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sites"
 )
 
@@ -124,7 +125,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	ev.Level = level
 	body.Level = level
 	ev.Handled = handled(body.Exceptions, ev.Kind)
-	ev.Release = clip(str(m["release"]), 64)
+	ev.Release = clip(str(m["release"]), apprelease.MaxLength)
 	body.Release = ev.Release
 	body.DebugImages = parseDebugImages(m["debug_meta"], platform)
 	ev.Environment = clip(str(m["environment"]), 32)

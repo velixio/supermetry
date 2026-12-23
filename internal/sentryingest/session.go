@@ -10,6 +10,7 @@ import (
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/appsessions"
 	"supermetry/internal/sites"
 )
@@ -47,7 +48,7 @@ func parseSession(raw []byte, ctx EventContext, site sites.Site, now time.Time) 
 	attrs := asMap(m["attrs"])
 	base := appingest.Event{
 		Kind:        "session",
-		Release:     clip(str(attrs["release"]), 64),
+		Release:     clip(str(attrs["release"]), apprelease.MaxLength),
 		Environment: clip(str(attrs["environment"]), 32),
 		Occurrences: 1,
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sourcemap"
 )
 
@@ -42,7 +43,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	req.Checksum = strings.ToLower(req.Checksum)
-	if !validSHA1(req.Checksum) || len(req.Chunks) == 0 || len(req.Chunks) > maxChunksPerFile || len(req.Version) > 200 || len(req.Dist) > 64 {
+	if !validSHA1(req.Checksum) || len(req.Chunks) == 0 || len(req.Chunks) > maxChunksPerFile || len(req.Version) > apprelease.MaxLength || len(req.Dist) > 64 {
 		writeDetail(w, http.StatusBadRequest, "invalid assemble request")
 		return
 	}

@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// MaxLength is the longest release name in bytes, in uploads, events, filters and
+// the API alike. A name that one of them cuts no longer matches the others.
+const MaxLength = 200
+
 type version struct {
 	core [3]uint64
 	pre  []string

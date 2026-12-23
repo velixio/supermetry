@@ -50,7 +50,7 @@ Replace the DSN in the place where your app starts the SDK. Set `release` to the
 version of your app, for example `my-app@1.0.0`. **Without a release you get errors,
 but no crash-free rates by session**, because the SDKs send no sessions.
 
-Keep the release name within 64 characters and the environment within 32. Longer
+Keep the release name within 200 characters and the environment within 32. Longer
 names are cut, and then they no longer match the release you upload source maps for.
 
 **Browser** (`npm install @sentry/browser`)
