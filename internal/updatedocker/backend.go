@@ -37,6 +37,9 @@ const (
 	defaultHealthTimeout = 30 * time.Second
 
 	maxStopTime = 2 * time.Minute
+
+	// rollbackLooks is how often a rollback asks Docker for the container.
+	rollbackLooks = 10
 )
 
 // ErrSeveralContainers means that the updater cannot tell which container of the
@@ -543,6 +546,13 @@ func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, healthErr 
 		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
 	}
 	container, err := b.ownContainer(ctx, oldImage)
+	// Giving up here would leave a version running that does not work.
+	for tries := 1; err != nil && !errors.Is(err, updatehelper.ErrRecoveryRequired) && tries < rollbackLooks; tries++ {
+		if err := b.sleep(ctx, b.pollInterval); err != nil {
+			return errors.Join(err, healthErr)
+		}
+		container, err = b.ownContainer(ctx, oldImage)
+	}
 	if err != nil {
 		return errors.Join(err, healthErr)
 	}
