@@ -70,7 +70,7 @@ func (h *handlers) evaluateCohort(w http.ResponseWriter, r *http.Request) {
 	if result.Sample == nil {
 		result.Sample = []CohortMember{}
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, r, http.StatusOK, result)
 }
 
 func (h *handlers) listPowerUsers(w http.ResponseWriter, r *http.Request) {
@@ -95,5 +95,5 @@ func (h *handlers) listPowerUsers(w http.ResponseWriter, r *http.Request) {
 		writeCohortError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, r, http.StatusOK, result)
 }

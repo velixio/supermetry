@@ -85,7 +85,7 @@ func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) *Problem {
@@ -109,7 +109,7 @@ func writeQueryResponse(w http.ResponseWriter, r *http.Request, response QueryRe
 		writeCSV(w, response, filename)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func acceptsCSV(r *http.Request) bool {

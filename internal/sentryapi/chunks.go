@@ -87,7 +87,7 @@ func (h *Handler) chunkUpload(w http.ResponseWriter, r *http.Request, _ *call) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, r, http.StatusOK, map[string]any{})
 }
 
 // chunkExists reports whether a chunk is stored.

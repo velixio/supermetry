@@ -301,7 +301,7 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 		serverError(w, r, rows.Err())
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // previousWithCommits serves GET /releases/{version}/previous-with-commits/:
@@ -346,7 +346,7 @@ func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c 
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"version": version, "dateCreated": created.UTC().Format(time.RFC3339Nano), "lastCommit": last})
+	writeJSON(w, r, http.StatusOK, map[string]any{"version": version, "dateCreated": created.UTC().Format(time.RFC3339Nano), "lastCommit": last})
 }
 
 // CommitRef is one commit of a release with the paths it changed.

@@ -151,14 +151,14 @@ func TestMCPHandler_ProtocolMethods(t *testing.T) {
 func TestMCPHandler_ToolsCall(t *testing.T) {
 	query := &mcpQueryStub{}
 	resources := http.NewServeMux()
-	resources.HandleFunc("GET /api/public/v1/sites", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"data": []map[string]any{{"id": 1, "name": "Example"}}, "next_cursor": nil})
+	resources.HandleFunc("GET /api/public/v1/sites", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusOK, map[string]any{"data": []map[string]any{{"id": 1, "name": "Example"}}, "next_cursor": nil})
 	})
-	resources.HandleFunc("GET /api/public/v1/sites/{site}/goals", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, []map[string]any{{"id": 9, "site_id": 1, "name": "Signup"}})
+	resources.HandleFunc("GET /api/public/v1/sites/{site}/goals", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusOK, []map[string]any{{"id": 9, "site_id": 1, "name": "Signup"}})
 	})
-	resources.HandleFunc("GET /api/public/v1/sites/{site}/funnels", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, []SavedFunnel{{Id: 11, SiteId: 1, Name: "Signup", Steps: []FunnelStep{{Type: Page, Match: "exact", Value: "/"}, {Type: Event, Match: "exact", Value: "signup"}}}})
+	resources.HandleFunc("GET /api/public/v1/sites/{site}/funnels", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusOK, []SavedFunnel{{Id: 11, SiteId: 1, Name: "Signup", Steps: []FunnelStep{{Type: Page, Match: "exact", Value: "/"}, {Type: Event, Match: "exact", Value: "signup"}}}})
 	})
 	handler := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: query, Resources: resources, Sessions: mcpSessionStub{}, Now: func() time.Time { return time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC) }})
 

@@ -7641,7 +7641,7 @@ export interface components {
             totals: components["schemas"]["HeatmapTotals"];
         };
         /**
-         * @description exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
+         * @description exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds. total_revenue and average_revenue need a project with a revenue currency and accept every dimension. By goal, they add up the events that reach each goal; an event can reach several. A query with one of them reads only events with an amount. They can be combined with other metrics when the query has no dimension, only the dimensions time, source, channel and utm_campaign, the dimension event, or an event, goal or goal_id filter, but never by goal. Other combinations are answered with status 400. In anonymous tracking mode, the two revenue metrics can be grouped only by time and channel.
          * @enum {string}
          */
         Metric: "visitors" | "visits" | "pageviews" | "views_per_visit" | "bounce_rate" | "visit_duration" | "engagement_time" | "exit_rate" | "time_on_page" | "scroll_depth" | "events" | "conversions" | "conversion_rate" | "total_revenue" | "average_revenue";

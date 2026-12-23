@@ -62,8 +62,16 @@ func TestAccountChecksWithoutDatabaseAreServerErrors(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		return response
 	}
+	sessions, err := setup.auth.Sessions(ctx, userID)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %v, %v", sessions, err)
+	}
 	data.Pool.Close()
+	if response := send(http.MethodDelete, "/api/private/me/sessions/unknown", ""); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "session is invalid") {
+		t.Errorf("malformed session ID: status=%d body=%s", response.Code, response.Body)
+	}
 	for _, tt := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/private/me/sessions/" + sessions[0].ID, ""},
 		{http.MethodPatch, "/api/private/me/totp", `{"code":"123456"}`},
 		{http.MethodDelete, "/api/private/me/totp", `{"current_password":"pw-123456789","code":"123456"}`},
 		{http.MethodPost, "/api/private/auth/reauth", `{"password":"pw-123456789"}`},
