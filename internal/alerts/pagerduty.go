@@ -197,8 +197,8 @@ func messageKey(kind, subject, text string, at time.Time) string {
 
 // SendPagerDuty posts one event body to endpoint in a single attempt, through
 // the same guarded transport as webhooks. The delivery state retries pending
-// failures, so this does not: 2xx succeeds, 429 and 5xx are transient, any
-// other 4xx is permanent. Errors never carry the body (which holds the key).
+// failures, so this does not: 2xx succeeds, 408, 425, 429 and 5xx are transient,
+// any other status is permanent. Errors never carry the body (which holds the key).
 func (c *WebhookClient) SendPagerDuty(ctx context.Context, endpoint string, body []byte) error {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
@@ -221,7 +221,8 @@ func (c *WebhookClient) SendPagerDuty(ctx context.Context, endpoint string, body
 	switch {
 	case response.StatusCode >= 200 && response.StatusCode < 300:
 		return nil
-	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
+	case response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusTooEarly ||
+		response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
 		return fmt.Errorf("PagerDuty returned status %d", response.StatusCode)
 	default:
 		return permanentError{fmt.Errorf("PagerDuty rejected the event with status %d", response.StatusCode)}
