@@ -103,18 +103,65 @@ func cmpInt(a, b int) int {
 	return 0
 }
 
+// parsePackage reads package@version, the name that Sentry SDKs recommend. The
+// version needs a dot, so that a commit hash of digits only is none.
+func parsePackage(s string) (string, version, bool) {
+	i := strings.LastIndexByte(s, '@')
+	if i < 1 {
+		return "", version{}, false
+	}
+	core, _, _ := strings.Cut(s[i+1:], "+")
+	core, _, _ = strings.Cut(core, "-")
+	v, ok := parse(s[i+1:])
+	return s[:i], v, ok && strings.Contains(core, ".")
+}
+
+// compareVersions compares two plain versions or two versions of one package. ok
+// is false if a and b are something else, or two builds of one package's version.
+func compareVersions(a, b string) (c int, ok bool) {
+	if va, ok := parse(a); ok {
+		if vb, ok := parse(b); ok {
+			return compareSemver(va, vb), true
+		}
+	}
+	pa, va, aok := parsePackage(a)
+	pb, vb, bok := parsePackage(b)
+	if !aok || !bok || pa != pb {
+		return 0, false
+	}
+	c = compareSemver(va, vb)
+	return c, c != 0 || a == b
+}
+
 // CompareReleases returns 1, 0 or -1 as a sorts after, with or before b.
-// Releases that both parse as semantic versions compare as versions. Any other
-// pair compares by the time each release was first seen (an unknown release
+// Plain semantic versions, and versions of the same package (package@version),
+// compare as versions. Any other pair, also two builds of the same version of a
+// package, compares by the time each release was first seen (an unknown release
 // counts as never seen, so it sorts oldest); ties fall back to string order so
 // the result is deterministic.
 func CompareReleases(a, b string, firstSeen map[string]time.Time) int {
-	if va, ok := parse(a); ok {
-		if vb, ok := parse(b); ok {
-			return compareSemver(va, vb)
-		}
+	if c, ok := compareVersions(a, b); ok {
+		return c
 	}
 	return compareSeen(a, b, firstSeen)
+}
+
+// CameAfter reports whether release is later than newest, the newest release of
+// the project when an issue was resolved in its next one. Newest uses versions
+// only if all releases are of one package. If they are not, release can have the
+// higher version and still be older than newest, so it must have come later too.
+func CameAfter(release, newest string, firstSeen map[string]time.Time) bool {
+	if CompareReleases(release, newest, firstSeen) <= 0 {
+		return false
+	}
+	return allSemver([]string{release, newest}) || compareSeen(release, newest, firstSeen) > 0
+}
+
+// NeedsFirstSeen reports whether CompareReleases reads firstSeen for a and b, or
+// CameAfter with next.
+func NeedsFirstSeen(a, b string, next bool) bool {
+	c, ok := compareVersions(a, b)
+	return a != b && (!ok || next && c > 0 && !allSemver([]string{a, b}))
 }
 
 func compareSeen(a, b string, firstSeen map[string]time.Time) int {
@@ -137,19 +184,33 @@ func allSemver(releases []string) bool {
 	return true
 }
 
+// onePackage reports whether all releases are versions of the same package.
+func onePackage(releases []string) bool {
+	first := ""
+	for i, r := range releases {
+		name, _, ok := parsePackage(r)
+		if !ok || i > 0 && name != first {
+			return false
+		}
+		first = name
+	}
+	return true
+}
+
 // SortNewestFirst orders a release set newest first. One mode applies to the
-// whole set (semver when every release parses, first-seen otherwise), so the
-// order stays transitive.
+// whole set (versions when every release is a plain version or all are versions
+// of one package, first-seen otherwise), so the order stays transitive.
 func SortNewestFirst(releases []string, firstSeen map[string]time.Time) []string {
 	out := append([]string(nil), releases...)
-	semver := allSemver(out)
+	plain := allSemver(out)
+	versions := plain || onePackage(out)
 	sort.SliceStable(out, func(i, j int) bool {
-		if semver {
-			va, _ := parse(out[i])
-			vb, _ := parse(out[j])
-			if c := compareSemver(va, vb); c != 0 {
+		if versions {
+			if c, _ := compareVersions(out[i], out[j]); c != 0 {
 				return c > 0
 			}
+		}
+		if plain {
 			return strings.Compare(out[i], out[j]) > 0
 		}
 		return compareSeen(out[i], out[j], firstSeen) > 0

@@ -453,8 +453,7 @@ func shouldRegress(releases []string, resolvedIn *string, next bool, firstSeen m
 		return true
 	}
 	for _, r := range releases {
-		c := apprelease.CompareReleases(r, *resolvedIn, firstSeen)
-		if (next && c > 0) || (!next && c >= 0) {
+		if next && apprelease.CameAfter(r, *resolvedIn, firstSeen) || !next && apprelease.CompareReleases(r, *resolvedIn, firstSeen) >= 0 {
 			return true
 		}
 	}
@@ -498,38 +497,46 @@ where issue_id = $1 and kind = $2 and data->>'to' = 'resolved' order by at desc 
 	return true, nil
 }
 
+// releasesByTime returns, for each site, the releases whose order depends on when
+// they were first seen. Reading that takes long, and most orders do not need it:
+// versions mostly compare as versions, and an issue without a release compares nothing.
+func releasesByTime(resolved []*issueGroup) map[int32]map[string]struct{} {
+	bySite := map[int32]map[string]struct{}{}
+	for _, g := range resolved {
+		if g.resolvedIn == nil {
+			continue
+		}
+		for r := range g.releases {
+			if !apprelease.NeedsFirstSeen(r, *g.resolvedIn, g.resolvedNext) {
+				continue
+			}
+			if bySite[g.siteID] == nil {
+				bySite[g.siteID] = map[string]struct{}{}
+			}
+			bySite[g.siteID][r] = struct{}{}
+			bySite[g.siteID][*g.resolvedIn] = struct{}{}
+		}
+	}
+	return bySite
+}
+
 // regress marks resolved issues that received events from a regressing
 // release, or with no recorded release, events from after the resolution. It runs
 // after the events are copied, so first-seen times include the batch.
 func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queued) error {
-	type site struct{ releases map[string]struct{} }
-	bySite := map[int32]*site{}
 	var resolved []*issueGroup
 	for _, g := range groups {
-		if g.status != "resolved" {
-			continue
+		if g.status == "resolved" {
+			resolved = append(resolved, g)
 		}
-		resolved = append(resolved, g)
-		if g.resolvedIn == nil {
-			continue // its releases do not matter, and reading them takes long
-		}
-		s := bySite[g.siteID]
-		if s == nil {
-			s = &site{releases: map[string]struct{}{}}
-			bySite[g.siteID] = s
-		}
-		for r := range g.releases {
-			s.releases[r] = struct{}{}
-		}
-		s.releases[*g.resolvedIn] = struct{}{}
 	}
 	if len(resolved) == 0 {
 		return nil
 	}
 	seen := map[int32]map[string]time.Time{}
-	for id, s := range bySite {
-		names := make([]string, 0, len(s.releases))
-		for r := range s.releases {
+	for id, releases := range releasesByTime(resolved) {
+		names := make([]string, 0, len(releases))
+		for r := range releases {
 			names = append(names, r)
 		}
 		rows, err := tx.Query(ctx, `select release, min(ts) from app_events where site_id = $1 and release = any($2) group by release`, id, names)
