@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -233,13 +233,19 @@ describe('IssueDetail', () => {
     mockApi(() => new Promise(() => undefined))
     renderWithQuery(<IssueDetail {...props} canEdit />)
     const archive = await screen.findByRole('button', { name: 'Archive until escalating' })
+    // The time of the click itself, not of this test, which may be slow.
+    const clickAt = (button: HTMLElement, time: number, count: number) => {
+      const event = createEvent.click(button, { detail: count })
+      Object.defineProperty(event, 'timeStamp', { value: time })
+      fireEvent(button, event)
+    }
     archive.focus()
-    fireEvent.click(archive, { detail: 1 })
+    clickAt(archive, 1_000, 1)
     const unarchive = await screen.findByRole('button', { name: 'Unarchive' })
     await waitFor(() => expect(unarchive).toHaveFocus())
-    fireEvent.click(unarchive, { detail: 2 })
+    clickAt(unarchive, 1_600, 2)
     // A touch screen counts every tap as the first.
-    fireEvent.click(unarchive, { detail: 1 })
+    clickAt(unarchive, 1_300, 1)
     // A held Enter key repeats; the browser makes no click of a repetition that is prevented.
     expect(fireEvent.keyDown(unarchive, { key: 'Enter', repeat: true })).toBe(false)
     expect(fireEvent.keyDown(unarchive, { key: 'Enter' })).toBe(true)
