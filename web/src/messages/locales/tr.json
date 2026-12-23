@@ -5211,6 +5211,8 @@
   "uiSettings.exports.status.running": "Çalışıyor",
   "uiSettings.exports.status.never": "Henüz çalışmadı",
   "uiSettings.exports.status.paused": "Duraklatıldı",
+  "uiSettings.exports.status.overdue": "Gecikti",
+  "uiSettings.exports.overdueSince": "Planlanan: {when}. Henüz tamamlanmadı.",
   "uiSettings.exports.nextRun": "Sonraki çalıştırma: {when}",
   "uiSettings.exports.allSites": "Tüm projeler",
   "uiSettings.exports.runNow": "Şimdi çalıştır",

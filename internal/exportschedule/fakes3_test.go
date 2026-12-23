@@ -28,6 +28,7 @@ type fakeS3 struct {
 	Parts     int
 	Aborted   int
 	FailPut   bool
+	FailAbort bool
 	HangPart  int           // take no data for this part until the client leaves
 	Hanging   chan struct{} // gets a value for each such part
 	Server    *httptest.Server
@@ -152,9 +153,13 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<?xml version="1.0"?><CompleteMultipartUploadResult><Bucket>b</Bucket><Key>k</Key><ETag>"done"</ETag></CompleteMultipartUploadResult>`)
 	case r.Method == http.MethodDelete && q.Has("uploadId"):
 		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.FailAbort {
+			http.Error(w, `<Error><Code>AccessDenied</Code><Message>denied</Message></Error>`, http.StatusForbidden)
+			return
+		}
 		f.Aborted++
 		delete(f.uploads, q.Get("uploadId"))
-		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut:
 		body, err := readBody(r)

@@ -5211,6 +5211,8 @@
   "uiSettings.exports.status.running": "চলছে",
   "uiSettings.exports.status.never": "এখনও চলেনি",
   "uiSettings.exports.status.paused": "স্থগিত",
+  "uiSettings.exports.status.overdue": "সময় পেরিয়ে গেছে",
+  "uiSettings.exports.overdueSince": "নির্ধারিত সময়: {when}। এখনও শেষ হয়নি।",
   "uiSettings.exports.nextRun": "পরবর্তী রান {when}",
   "uiSettings.exports.allSites": "সব প্রকল্প",
   "uiSettings.exports.runNow": "এখনই চালান",

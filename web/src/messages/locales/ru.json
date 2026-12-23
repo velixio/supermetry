@@ -5211,6 +5211,8 @@
   "uiSettings.exports.status.running": "Выполняется",
   "uiSettings.exports.status.never": "Ещё не запускался",
   "uiSettings.exports.status.paused": "Приостановлен",
+  "uiSettings.exports.status.overdue": "Просрочен",
+  "uiSettings.exports.overdueSince": "Срок: {when}. Ещё не завершено.",
   "uiSettings.exports.nextRun": "Следующий запуск: {when}",
   "uiSettings.exports.allSites": "Все проекты",
   "uiSettings.exports.runNow": "Запустить сейчас",

@@ -244,6 +244,23 @@ func (h *handler) deleteImport(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// claimDownload allows one running or waiting export download per organization.
+func (h *handler) claimDownload(orgID int64) bool {
+	h.downloadMu.Lock()
+	defer h.downloadMu.Unlock()
+	if _, taken := h.downloads[orgID]; taken {
+		return false
+	}
+	h.downloads[orgID] = struct{}{}
+	return true
+}
+
+func (h *handler) releaseDownload(orgID int64) {
+	h.downloadMu.Lock()
+	delete(h.downloads, orgID)
+	h.downloadMu.Unlock()
+}
+
 func (h *handler) exportSite(w http.ResponseWriter, r *http.Request) {
 	principal, site, ok := h.sitePrincipal(w, r, authz.ActionDataExport, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor, authz.RoleViewer)
 	if !ok {
@@ -269,6 +286,11 @@ func (h *handler) exportSite(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 		return
 	}
+	if !h.claimDownload(site.OrgID) {
+		writeProblem(w, http.StatusTooManyRequests, "Too many requests", "another export download of this organization is running or waiting; try again when it is done")
+		return
+	}
+	defer h.releaseDownload(site.OrgID)
 	// Exports can legitimately outlive the server-wide write timeout.
 	out := &exportWriter{w: w, control: http.NewResponseController(w)}
 	_ = out.control.SetWriteDeadline(time.Time{})

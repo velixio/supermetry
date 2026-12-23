@@ -5210,6 +5210,8 @@
   "uiSettings.exports.status.running": "Running",
   "uiSettings.exports.status.never": "Not run yet",
   "uiSettings.exports.status.paused": "Paused",
+  "uiSettings.exports.status.overdue": "Overdue",
+  "uiSettings.exports.overdueSince": "Due: {when}. Not finished yet.",
   "uiSettings.exports.nextRun": "Next run {when}",
   "uiSettings.exports.allSites": "All projects",
   "uiSettings.exports.runNow": "Run now",
