@@ -10,7 +10,7 @@ import (
 
 // A request that reads twice waits for one place only. If it waited twice, its
 // answer could come after the server has closed the connection. Here another
-// read is next in the queue and never gives its place back.
+// read is next in the queue and keeps its place until the end of the test.
 func TestReadsOfOneRequestShareAPlace(t *testing.T) {
 	e := productSetup(t, "2026-10-08")
 	ctx := context.Background()
@@ -48,8 +48,15 @@ func TestReadsOfOneRequestShareAPlace(t *testing.T) {
 				}
 			}
 			next, stop := context.WithTimeout(ctx, 10*time.Second)
-			defer stop()
-			go func() { _, _, _ = reads.Begin(next, e.p.Pool) }()
+			gone := make(chan struct{})
+			defer func() { stop(); <-gone }()
+			go func() {
+				defer close(gone)
+				if _, done, err := reads.Begin(next, e.p.Pool); err == nil {
+					<-next.Done()
+					done()
+				}
+			}()
 			time.Sleep(100 * time.Millisecond) // the other read is in the queue now
 			if err := lock.Rollback(ctx); err != nil {
 				t.Fatal(err)
