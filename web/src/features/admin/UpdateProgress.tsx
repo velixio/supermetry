@@ -62,6 +62,7 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
   const { remaining, percent, overdue } = estimate(index, Number.isFinite(elapsed) ? elapsed : 0)
   // The page often misses the last steps before Supermetry stops.
   const offline = reconnecting || index >= offlineFrom
+  const waiting = job.error_code === 'recovery_waiting'
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,7 +78,7 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
         <Alert>
           <WifiOffIcon aria-hidden="true" />
           <AlertTitle>{reconnecting ? en.admin.updateReconnecting : en.admin.updateOfflineTitle}</AlertTitle>
-          <AlertDescription>{elapsed > longStep ? en.admin.updateOfflineLonger : en.admin.updateOfflineDescription}</AlertDescription>
+          <AlertDescription>{waiting ? en.admin.updateWaiting : elapsed > longStep ? en.admin.updateOfflineLonger : en.admin.updateOfflineDescription}</AlertDescription>
         </Alert>
       ) : (
         <Alert>

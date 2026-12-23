@@ -222,7 +222,7 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	}
 	state, err := b.loadState(job)
 	if err != nil {
-		return err
+		return errors.Join(ErrRecoveryRequired, err)
 	}
 	liveSchema, err := b.probe.CurrentSchema(ctx)
 	if err != nil {

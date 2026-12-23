@@ -452,6 +452,7 @@
   "main.admin.updateOfflineTitle": "Supermetry is offline",
   "main.admin.updateOfflineDescription": "Over een paar seconden terug. Deze pagina maakt zelf opnieuw verbinding.",
   "main.admin.updateOfflineLonger": "De nieuwe versie moet misschien eerst de database omzetten. Dat kan enkele minuten duren. Start haar niet opnieuw. Deze pagina maakt zelf opnieuw verbinding.",
+  "main.admin.updateWaiting": "De update is niet gelukt. De updater wacht op Docker en de database en probeert elke 30 seconden Supermetry weer te starten. Deze pagina maakt zelf opnieuw verbinding.",
   "main.admin.updateReconnecting": "Opnieuw verbinden…",
   "main.admin.updateStepsLabel": "Updatestappen",
   "main.admin.updateEta": "Nog ongeveer {seconds} s (schatting)",

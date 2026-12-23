@@ -95,11 +95,11 @@ func TestControllerEndsAnInterruptedJobAfterRestart(t *testing.T) {
 		}
 		kept := []string{
 			filepath.Join(dir, "7.receipt.json"), filepath.Join(dir, "70.release-manifest.json"),
-			filepath.Join(backups, "update-7.tar.gz"), filepath.Join(staging, "70", "artifact"),
+			filepath.Join(backups, "update-7.tar.gz"), filepath.Join(backups, ".update-77.tar.gz.database-1.dump"), filepath.Join(backups, ".backup.tar.gz.database-1.dump"), filepath.Join(staging, "70", "artifact"),
 		}
 		removed := []string{filepath.Join(dir, "7.release-manifest.json"), filepath.Join(dir, "7.compose.previous.sha256"), filepath.Join(staging, "7", "artifact")}
 		if state == updatehelper.StateBackup {
-			removed = append(removed, filepath.Join(backups, ".supermetry-database-1.dump"), filepath.Join(backups, ".update-7.tar.gz.partial-1"))
+			removed = append(removed, filepath.Join(backups, ".update-7.tar.gz.database-1.dump"), filepath.Join(backups, ".supermetry-pre-update-7.tar.gz.partial-1"))
 		}
 		for _, path := range append(slices.Clone(kept), removed...) {
 			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
@@ -237,7 +237,7 @@ func (b failingBackend) RunStep(context.Context, updatehelper.State, updatehelpe
 }
 
 func (b failingBackend) Recover(context.Context, updatehelper.RecoveryAction, updatehelper.Job) error {
-	return b.err
+	return errors.Join(updatehelper.ErrRecoveryRequired, b.err)
 }
 
 func startRequest(jobID, target string, fill byte) updatehelper.Request {

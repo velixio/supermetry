@@ -452,6 +452,7 @@
   "main.admin.updateOfflineTitle": "Supermetry è offline",
   "main.admin.updateOfflineDescription": "Torna tra pochi secondi. Questa pagina si ricollega da sola.",
   "main.admin.updateOfflineLonger": "La nuova versione potrebbe dover prima convertire il database, e possono servire alcuni minuti. Non riavviarla. Questa pagina si ricollega da sola.",
+  "main.admin.updateWaiting": "L’aggiornamento non è riuscito. Il programma di aggiornamento attende Docker e il database e prova ogni 30 secondi a riavviare Supermetry. Questa pagina si riconnette da sola.",
   "main.admin.updateReconnecting": "Riconnessione…",
   "main.admin.updateStepsLabel": "Passaggi dell'aggiornamento",
   "main.admin.updateEta": "Circa {seconds} s rimanenti (stima)",

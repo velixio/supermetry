@@ -172,6 +172,14 @@ func TestService_SyncUpdateJobAcceptsTheOrderOfTheHelper(t *testing.T) {
 	}
 
 	id = request("admin-request-two")
+	for _, code := range []string{"recovery_waiting", ""} {
+		if err := service.SyncUpdateJob(ctx, adminID, id, updatehelper.StatePreflight, code); err != nil {
+			t.Fatal(err)
+		}
+		if latest, err := service.LatestUpdateJob(ctx); err != nil || latest.ErrorCode != code {
+			t.Fatalf("latest = %+v, %v; want code %q", latest, err, code)
+		}
+	}
 	for _, state := range []updatehelper.State{updatehelper.StateStopping, updatehelper.StateBackup, updatehelper.StateActivating} {
 		if err := service.SyncUpdateJob(ctx, adminID, id, state, ""); err != nil {
 			t.Fatalf("%s in the order of an earlier helper: %v", state, err)

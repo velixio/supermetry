@@ -48,7 +48,9 @@ type Controller struct {
 	active string
 	// unsaved is a finished job whose end could not be saved, as on a full disk.
 	unsaved *updatehelper.Job
-	wg      sync.WaitGroup
+	// last is the newest state of the current job, also when it is not on disk.
+	last *updatehelper.Job
+	wg   sync.WaitGroup
 }
 
 type receipt struct {
@@ -85,10 +87,10 @@ func (c *Controller) Handle(ctx context.Context, request updatehelper.Request) u
 	switch request.Operation {
 	case updatehelper.OperationStatus:
 		c.mu.Lock()
-		unsaved := c.unsaved
+		last := c.last
 		c.mu.Unlock()
-		if unsaved != nil && unsaved.ID == request.JobID {
-			return response(unsaved.ID, unsaved.State, unsaved.ErrorCode)
+		if last != nil && last.ID == request.JobID {
+			return response(last.ID, last.State, last.ErrorCode)
 		}
 		job, err := c.store.Load(request.JobID)
 		if err != nil {
@@ -193,7 +195,7 @@ func (c *Controller) launch(ctx context.Context, job updatehelper.Job, recover b
 			c.mu.Unlock()
 		}()
 		if recover && updatehelper.RecoveryFor(job.State) == updatehelper.RecoveryEnd {
-			engine := updatehelper.Engine{Store: c.store, Now: c.now}
+			engine := updatehelper.Engine{Store: progress{c.store, c}, Now: c.now}
 			ended, err := engine.Recover(ctx, job.ID)
 			slog.Warn("an interrupted update has ended; nothing was changed, start it again if you still want it", "job", job.ID, "version", job.TargetVersion, "state", job.State, "error", err)
 			c.removeLeftovers(job)
@@ -205,12 +207,21 @@ func (c *Controller) launch(ctx context.Context, job updatehelper.Job, recover b
 			return
 		}
 		backend, err := c.factory(ctx, job)
+		for recover && errors.Is(err, ErrDatabaseUnavailable) && updatehelper.RecoveryFor(job.State) == updatehelper.RecoveryFailSafely && ctx.Err() == nil {
+			slog.Warn("the recovery of an update waits for the database", "job", job.ID, "error", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(c.saveInterval):
+			}
+			backend, err = c.factory(ctx, job)
+		}
 		if err != nil {
 			slog.Error("could not prepare the update", "job", job.ID, "version", job.TargetVersion, "error", err)
 			c.failInitialization(ctx, job)
 			return
 		}
-		engine := updatehelper.Engine{Store: c.store, Backend: backend, Now: c.now}
+		engine := updatehelper.Engine{Store: progress{c.store, c}, Backend: backend, Now: c.now}
 		// The job itself keeps only a short error code.
 		if recover {
 			job, err = engine.Recover(ctx, job.ID)
@@ -237,9 +248,26 @@ func (c *Controller) failInitialization(ctx context.Context, job updatehelper.Jo
 		job.ErrorCode = "backend_initialization_failed"
 	}
 	job.UpdatedAt = c.now().UTC()
-	_ = c.store.Save(job)
+	_ = progress{c.store, c}.Save(job)
 	c.keepUnsaved(ctx, job)
 }
+
+// progress saves a job and remembers it for the status, which has to be right
+// when the disk is full too.
+type progress struct {
+	*updatehelper.FileStore
+	controller *Controller
+}
+
+func (p progress) Save(job updatehelper.Job) error {
+	p.controller.mu.Lock()
+	p.controller.last = &job
+	p.controller.mu.Unlock()
+	return p.FileStore.Save(job)
+}
+
+// ErrDatabaseUnavailable is the error of a BackendFactory that can work later.
+var ErrDatabaseUnavailable = errors.New("the database is not available")
 
 // keepUnsaved remembers the end of a job that is not on disk, and tries to save
 // it until that works, so that the job does not look unfinished.
@@ -290,9 +318,7 @@ func (c *Controller) removeLeftovers(job updatehelper.Job) {
 		paths = append(paths, filepath.Join(c.stagingDir, job.ID))
 	}
 	if c.backupDir != "" && job.State == updatehelper.StateBackup {
-		partial, _ := filepath.Glob(filepath.Join(c.backupDir, ".supermetry-database-*.dump"))
-		archives, _ := filepath.Glob(filepath.Join(c.backupDir, ".*-"+job.ID+".tar.gz.partial-*"))
-		partial = append(partial, archives...)
+		partial, _ := filepath.Glob(filepath.Join(c.backupDir, ".*-"+job.ID+".tar.gz.*-*"))
 		for _, path := range partial {
 			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.ModTime().After(job.UpdatedAt) {
 				paths = append(paths, path)

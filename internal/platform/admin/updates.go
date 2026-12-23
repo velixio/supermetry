@@ -165,14 +165,14 @@ func (s *Service) SyncUpdateJob(ctx context.Context, actorID, jobID int64, state
 		if err := requireAdmin(ctx, tx, actorID); err != nil {
 			return err
 		}
-		var current string
-		if err := tx.QueryRow(ctx, `select status from instance_update_jobs where id=$1 for update`, jobID).Scan(&current); err != nil {
+		var current, currentCode string
+		if err := tx.QueryRow(ctx, `select status,coalesce(error_code,'') from instance_update_jobs where id=$1 for update`, jobID).Scan(&current, &currentCode); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
 		}
-		if current == string(state) {
+		if current == string(state) && (currentCode == code || terminalUpdateState[current]) {
 			return nil
 		}
 		currentRank, currentOK := updateStateRank[current]

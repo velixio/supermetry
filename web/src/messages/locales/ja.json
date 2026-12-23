@@ -452,6 +452,7 @@
   "main.admin.updateOfflineTitle": "Supermetryはオフラインです",
   "main.admin.updateOfflineDescription": "数秒で復帰します。このページは自動的に再接続します。",
   "main.admin.updateOfflineLonger": "新しいバージョンは、先にデータベースの変換が必要な場合があり、数分かかることがあります。再起動しないでください。このページは自動的に再接続します。",
+  "main.admin.updateWaiting": "更新できませんでした。アップデーターは Docker とデータベースの応答を待っており、30 秒ごとに Supermetry の再起動を試みます。このページは自動的に再接続します。",
   "main.admin.updateReconnecting": "再接続中…",
   "main.admin.updateStepsLabel": "アップデートの手順",
   "main.admin.updateEta": "残り約{seconds}秒（推定）",

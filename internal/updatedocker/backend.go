@@ -210,7 +210,7 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 		return b.verifyPulledImage(ctx)
 	case updatehelper.StateStopping:
 		if _, err := b.unchangedCompose(job.ID); err != nil {
-			return err
+			return errors.Join(updatehelper.ErrNothingStopped, err)
 		}
 		return b.stop(ctx)
 	case updatehelper.StateBackup:
@@ -235,19 +235,32 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	if err := job.Validate(); err != nil {
 		return fmt.Errorf("validate update job: %w", err)
 	}
-	if action != updatehelper.RecoveryFailSafely {
-		return fmt.Errorf("unsupported Docker recovery action %q", action)
+	switch action {
+	case updatehelper.RecoveryFailSafely:
+		return b.startPrevious(ctx, job)
+	case updatehelper.RecoveryRollBack:
+		return b.rollback(ctx, job.ID, nil)
+	default:
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("unsupported Docker recovery action %q", action))
 	}
+}
+
+// startPrevious starts the old version after a stop, unless something runs.
+func (b *Backend) startPrevious(ctx context.Context, job updatehelper.Job) error {
 	// Fail-safe recovery is used only before activation, when the updater has
 	// not changed the Compose file. It may come much later, after a restart of
 	// the host: another version may be installed by then, and may have stopped.
 	snapshot, err := b.verifiedSnapshot(job.ID)
 	if err != nil {
-		return err
+		return errors.Join(updatehelper.ErrRecoveryRequired, err)
 	}
 	oldImage, err := managedImage(snapshot)
 	if err != nil {
-		return err
+		return errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	metadata, err := b.readBackupMetadata(job.ID)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read backup metadata: %w", err))
 	}
 	container, err := b.probe.Container(ctx)
 	// Docker may still be carrying out the stop of a helper that has ended.
@@ -265,10 +278,6 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	}
 	if container.Image != oldImage {
 		return errors.Join(updatehelper.ErrRecoveryRequired, errors.New("the previous container was replaced during the update"))
-	}
-	metadata, err := b.readBackupMetadata(job.ID)
-	if err != nil {
-		return fmt.Errorf("read backup metadata: %w", err)
 	}
 	schema, err := b.waitForSchema(ctx)
 	if err != nil {
@@ -398,11 +407,8 @@ func (b *Backend) createBackup(ctx context.Context, jobID string) error {
 
 func (b *Backend) activate(ctx context.Context, jobID string) error {
 	compose, err := b.unchangedCompose(jobID)
-	if errors.Is(err, errComposeChanged) {
-		return b.keepPrevious(ctx, jobID, err)
-	}
 	if err != nil {
-		return err
+		return errors.Join(updatehelper.ErrNotActivated, err)
 	}
 	updated, err := replaceManagedImage(compose, b.targetRef)
 	if err != nil {
@@ -411,20 +417,9 @@ func (b *Backend) activate(ctx context.Context, jobID string) error {
 	if err := b.files.AtomicWrite(ComposeFilePath, updated, 0o600); err != nil {
 		// The new file may be in place although the write reports an error.
 		_ = b.restoreCompose(jobID)
-		return b.keepPrevious(ctx, jobID, fmt.Errorf("activate signed Compose image: %w", err))
+		return errors.Join(updatehelper.ErrNotActivated, fmt.Errorf("activate signed Compose image: %w", err))
 	}
 	return nil
-}
-
-// keepPrevious starts the old version again when activation failed with cause.
-func (b *Backend) keepPrevious(ctx context.Context, jobID string, cause error) error {
-	if err := b.resume(ctx, jobID); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous container: %w", err), cause)
-	}
-	if err := b.waitForVersion(ctx, b.currentVersion, nil); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("previous version verification failed: %w", err), cause)
-	}
-	return errors.Join(updatehelper.ErrRolledBack, cause)
 }
 
 func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {
@@ -440,7 +435,7 @@ func (b *Backend) verifyOrRollback(ctx context.Context, jobID string) error {
 func (b *Backend) rollback(ctx context.Context, jobID string, healthErr error) error {
 	// Stopped first, the new version cannot change the schema after it was read.
 	if err := b.stop(ctx); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("stop new version: %w", err), healthErr)
+		return errors.Join(updatehelper.ErrRollBackLater, fmt.Errorf("stop new version: %w", err), healthErr)
 	}
 	metadata, err := b.readBackupMetadata(jobID)
 	if err != nil {
@@ -448,16 +443,20 @@ func (b *Backend) rollback(ctx context.Context, jobID string, healthErr error) e
 	}
 	schemaAfter, err := b.probe.SchemaVersion(ctx)
 	if err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("read current schema version: %w", err), healthErr)
+		return errors.Join(updatehelper.ErrRollBackLater, fmt.Errorf("read current schema version: %w", err), healthErr)
 	}
 	if schemaAfter != metadata.SchemaVersion && !b.manifest.Schema.RollbackCompatible {
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema advanced from %d to %d and release is not rollback compatible", metadata.SchemaVersion, schemaAfter), healthErr)
 	}
 	if err := b.restoreCompose(jobID); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restore previous Compose file: %w", err), healthErr)
+		outcome := updatehelper.ErrRecoveryRequired
+		if errors.Is(err, errComposeNotWritten) {
+			outcome = updatehelper.ErrRollBackLater
+		}
+		return errors.Join(outcome, fmt.Errorf("restore previous Compose file: %w", err), healthErr)
 	}
 	if err := b.start(ctx); err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("restart previous image: %w", err), healthErr)
+		return errors.Join(updatehelper.ErrRollBackLater, fmt.Errorf("restart previous image: %w", err), healthErr)
 	}
 	if err := b.waitForVersion(ctx, b.currentVersion, &metadata.SchemaVersion); err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("previous image verification failed: %w", err), healthErr)
@@ -525,15 +524,24 @@ func (b *Backend) restoreCompose(jobID string) error {
 	if err != nil {
 		return err
 	}
-	if image, err := managedImage(compose); err != nil || image != b.targetRef {
+	image, err := managedImage(compose)
+	if err == nil && image == oldImage {
+		return nil // put back before
+	}
+	if err != nil || image != b.targetRef {
 		return errComposeChanged
 	}
 	restored, err := replaceManagedImage(compose, oldImage)
 	if err != nil {
 		return err
 	}
-	return b.files.AtomicWrite(ComposeFilePath, restored, 0o600)
+	if err := b.files.AtomicWrite(ComposeFilePath, restored, 0o600); err != nil {
+		return errors.Join(errComposeNotWritten, err)
+	}
+	return nil
 }
+
+var errComposeNotWritten = errors.New("the Compose file could not be written")
 
 var errComposeChanged = updatehelper.WithCode("compose_changed", errors.New("the Compose file was changed during the update"))
 

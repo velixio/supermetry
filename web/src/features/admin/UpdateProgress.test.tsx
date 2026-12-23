@@ -69,6 +69,11 @@ describe('UpdateProgress', () => {
     expect(screen.queryByText('Offline for a few seconds')).toBeNull()
   })
 
+  it('says what the updater waits for after a failed step', () => {
+    render(<UpdateProgress job={{ ...job('stopping'), error_code: 'recovery_waiting' } as AdminUpdateJob} reconnecting />)
+    expect(screen.getByText(/waiting for Docker and the database/)).toBeVisible()
+  })
+
   it('says what can take long when Supermetry stays offline', () => {
     const { rerender } = render(<UpdateProgress job={job('restarting')} reconnecting />)
     expect(screen.getByText(/Back in a few seconds/)).toBeVisible()
