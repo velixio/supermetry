@@ -4,7 +4,8 @@ import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { InAppShell, NotFoundPage, RouteErrorPage, UnknownSite } from './NotFound'
+import { InAppShell, NotFoundPage, RouteErrorPage } from './NotFound'
+import { UnknownSite } from './UnknownSite'
 import { renderWithRouter } from '@/test/renderWithRouter'
 import type { Membership } from '@/lib/me'
 

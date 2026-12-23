@@ -172,7 +172,9 @@ func setup(t *testing.T) (*pgxpool.Pool, *heatmap.Service) {
 	}
 	site := sites.Site{ID: 1, PublicID: "heatmaps", TZ: time.UTC, Retention: db.Ret30}
 	reg := registry{site: site}
-	return pool, heatmap.New(query.NewEngine(pool, nil, reg), reg)
+	service := heatmap.New(query.NewEngine(pool, nil, reg), reg)
+	service.SetNow(func() time.Time { return day("2026-10-20") }) // clicks are kept for a limited time
+	return pool, service
 }
 
 func seed(t *testing.T, pool *pgxpool.Pool) {

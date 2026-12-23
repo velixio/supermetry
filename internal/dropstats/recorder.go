@@ -49,6 +49,8 @@ const (
 	AppRateLimitedIP     // requests over the per-address limit
 	AppCheckInInvalid    // cron check-ins that cannot be used
 	AppCheckInNoSchedule // check-ins for an unknown monitor, sent without a schedule
+	AppRequestBusy       // requests refused because the server had no room or time for them
+	AppRequestTooLarge   // requests over a size limit
 	reasonCount
 )
 
@@ -59,6 +61,7 @@ var reasonNames = [...]string{
 	"too_old", "app_invalid", "app_duplicate", "app_rate_limited",
 	"app_filtered", "app_key_refused", "app_origin_refused", "app_rate_limited_ip",
 	"app_checkin_invalid", "app_checkin_no_schedule",
+	"app_request_busy", "app_request_too_large",
 }
 
 func (r Reason) String() string {

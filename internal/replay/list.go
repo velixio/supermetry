@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"supermetry/internal/dict"
+	"supermetry/internal/querylimit"
 )
 
 // ListFilter is the validated, user-scoped replay-list query.
@@ -93,11 +92,11 @@ left join replay_saved saved on saved.site_id=r.site_id and saved.user_id=$5 and
 
 // List returns the replay page for one authenticated user. Filters are applied identically to
 // the page and capped total; cursor position only affects the page.
-func List(ctx context.Context, pool *pgxpool.Pool, filter ListFilter) (ListResult, error) {
+func List(ctx context.Context, db querylimit.DB, filter ListFilter) (ListResult, error) {
 	where, args := replayListWhere(filter, false)
 	var count int
 	countSQL := `select count(*) from (select 1 ` + replayListFromSQL + where + fmt.Sprintf(" limit $%d", len(args)+1) + `) counted`
-	if err := pool.QueryRow(ctx, countSQL, append(args, filter.TotalCap+1)...).Scan(&count); err != nil {
+	if err := db.QueryRow(ctx, countSQL, append(args, filter.TotalCap+1)...).Scan(&count); err != nil {
 		return ListResult{}, err
 	}
 	total, capped := count, false
@@ -113,7 +112,7 @@ func List(ctx context.Context, pool *pgxpool.Pool, filter ListFilter) (ListResul
        coalesce(trim(details.country),''),coalesce(city.value,''),coalesce(details.actions,0),
        saved.session_id is not null
 ` + replayListFromSQL + where + ` order by r.started_at desc,r.session_id desc` + fmt.Sprintf(" limit $%d", len(args)+1)
-	rows, err := pool.Query(ctx, query, append(args, filter.Limit+1)...)
+	rows, err := db.Query(ctx, query, append(args, filter.Limit+1)...)
 	if err != nil {
 		return ListResult{}, err
 	}

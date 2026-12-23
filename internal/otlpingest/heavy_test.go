@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"supermetry/internal/appingest"
+	"supermetry/internal/dropstats"
 )
 
 // A request that would take too much memory once parsed is refused with a
@@ -22,7 +25,9 @@ import (
 func TestHeavyRequestIsRefused(t *testing.T) {
 	r, srv := sharingServer(t, readTimeout)
 	counters := map[string]string{path42: "span_invalid", pathMetrics42: "metric_invalid", pathLogs42: "log_invalid"}
-	refused := map[string]int{}
+	recorder := dropstats.New(dropPool(t), dropstats.Options{MaxSites: 10})
+	r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
+	refused, total := map[string]int{}, uint64(0)
 	for _, s := range shapes() {
 		if !strings.HasSuffix(s.name, " records") || strings.Contains(s.name, "valid") || strings.Contains(s.name, "full") {
 			continue
@@ -49,6 +54,7 @@ func TestHeavyRequestIsRefused(t *testing.T) {
 			}
 			t.Logf("%s %q: refused after %v", s.name, enc, time.Since(start))
 			refused[counters[s.path]]++
+			total++
 		}
 	}
 	for name, n := range refused {
@@ -57,6 +63,7 @@ func TestHeavyRequestIsRefused(t *testing.T) {
 		}
 	}
 	released(t, r.h)
+	wantDrops(t, recorder, map[dropstats.Reason]uint64{dropstats.AppRequestTooLarge: total})
 }
 
 // Batches of SDKs (512), of a Collector (8,192) and the most records a request

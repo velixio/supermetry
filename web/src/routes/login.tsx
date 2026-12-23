@@ -4,11 +4,11 @@ import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { LoginForm, type LoginNotice } from '@/features/auth/LoginForm'
 import { createAuthConfigApi, postPrivate, type SignupMode } from '@/features/auth/api'
 import { safeAuthNext } from '@/features/auth/navigation'
+import { SetupHelp } from '@/features/auth/SetupHelp'
+import { needsSetupHelp } from '@/features/auth/setupStatus'
 import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
 import { routePagesAuth } from '@/messages/routePagesAuth'
-
-import { needsSetupHelp, SetupHelp } from './-SetupHelp'
 
 const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation']
 

@@ -9,9 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/query"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/session"
 	coresites "supermetry/internal/sites"
@@ -88,6 +91,7 @@ type overviewFigures struct {
 
 type Overview struct {
 	store    *store.Store
+	reads    Reader
 	sessions session.Store
 	now      func() time.Time
 	mu       sync.Mutex
@@ -96,6 +100,23 @@ type Overview struct {
 
 func NewOverview(data *store.Store, sessions session.Store) *Overview {
 	return &Overview{store: data, sessions: sessions, now: time.Now, cache: make(map[string]overviewCacheEntry)}
+}
+
+// Reader runs a read with a place among the reports and the time limit; the
+// query engine is one.
+type Reader interface {
+	Read(ctx context.Context, fn func(pgx.Tx) error) error
+}
+
+// SetReader makes the figures of the sites wait for a place. Without it they use
+// the pool.
+func (s *Overview) SetReader(reads Reader) { s.reads = reads }
+
+func (s *Overview) read(ctx context.Context, fn func(querylimit.DB) error) error {
+	if s.reads == nil {
+		return fn(s.store.Pool)
+	}
+	return s.reads.Read(ctx, func(tx pgx.Tx) error { return fn(tx) })
 }
 
 func (s *Overview) SetClock(now func() time.Time) { s.now = now }
@@ -246,16 +267,20 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 		values[site.ID] = figure
 	}
 	if len(ids) != 0 {
-		var err error
-		if period == Overview24Hours {
-			err = s.loadHourlyFigures(ctx, sites, values, now)
-		} else {
-			err = s.loadDailyFigures(ctx, sites, values, now, period)
-		}
+		zones := s.databaseZones(ctx, sites) // may need a connection of its own
+		err := s.read(ctx, func(db querylimit.DB) error {
+			var err error
+			if period == Overview24Hours {
+				err = loadHourlyFigures(ctx, db, sites, zones, values, now)
+			} else {
+				err = loadDailyFigures(ctx, db, sites, zones, values, now, period)
+			}
+			if err != nil {
+				return err
+			}
+			return loadHighlightFigures(ctx, db, sites, values, now, period)
+		})
 		if err != nil {
-			return nil, err
-		}
-		if err := s.loadHighlightFigures(ctx, sites, values, now, period); err != nil {
 			return nil, err
 		}
 	}
@@ -278,15 +303,15 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 	return values, nil
 }
 
-func (s *Overview) loadHourlyFigures(ctx context.Context, sites []OverviewSite, values map[int32]overviewFigures, now time.Time) error {
+func loadHourlyFigures(ctx context.Context, db querylimit.DB, sites []OverviewSite, zones []string, values map[int32]overviewFigures, now time.Time) error {
 	ids := overviewIDs(sites)
-	rows, err := s.store.Pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 select v.site_id,
        date_trunc('hour',v.minute at time zone st.timezone) at time zone st.timezone as bucket,
        sum(v.visitors)::bigint
 from visitors_per_minute v join unnest($1::int[], $3::text[]) as st(id,timezone) on st.id=v.site_id
 where v.site_id=any($1) and v.minute >= $2::timestamptz - interval '48 hours' and v.minute < $2::timestamptz + interval '1 hour'
-group by v.site_id,bucket order by v.site_id,bucket`, ids, now, s.databaseZones(ctx, sites))
+group by v.site_id,bucket order by v.site_id,bucket`, ids, now, zones)
 	if err != nil {
 		return fmt.Errorf("query hourly overview: %w", err)
 	}
@@ -316,9 +341,9 @@ group by v.site_id,bucket order by v.site_id,bucket`, ids, now, s.databaseZones(
 	return rows.Err()
 }
 
-func (s *Overview) loadDailyFigures(ctx context.Context, sites []OverviewSite, values map[int32]overviewFigures, now time.Time, period OverviewPeriod) error {
+func loadDailyFigures(ctx context.Context, db querylimit.DB, sites []OverviewSite, zones []string, values map[int32]overviewFigures, now time.Time, period OverviewPeriod) error {
 	ids := overviewIDs(sites)
-	rows, err := s.store.Pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 with daily as (
   select r.site_id,r.day,r.visitors::bigint from rollup_day r where r.site_id=any($1) and r.day >= ($2::date - 61)
   union all
@@ -328,7 +353,7 @@ with daily as (
     and not exists (select 1 from day_close dc where dc.site_id=v.site_id and dc.day=(v.minute at time zone st.timezone)::date and dc.status='done')
   group by v.site_id,(v.minute at time zone st.timezone)::date
 )
-select site_id,day,sum(visitors)::bigint from daily group by site_id,day order by site_id,day`, ids, now, s.databaseZones(ctx, sites))
+select site_id,day,sum(visitors)::bigint from daily group by site_id,day order by site_id,day`, ids, now, zones)
 	if err != nil {
 		return fmt.Errorf("query daily overview: %w", err)
 	}

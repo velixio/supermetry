@@ -13,7 +13,7 @@ import type { ReactNode } from 'react'
 
 import { queryClient as appQueryClient } from '@/lib/queryClient'
 
-import { SignupPageContent } from './signup'
+import { SignupPageContent } from '@/features/auth/SignupPageContent'
 import { en } from '@/messages/en'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 import { routeTree } from '../routeTree.gen'

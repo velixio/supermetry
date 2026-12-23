@@ -2,13 +2,15 @@ import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { listSitesOverview } from './api'
-import { SitesOverview, type OverviewSite } from './SitesOverview'
+import { SitesOverview, sitesOverviewKey, type OverviewSite } from './SitesOverview'
+import { ApiProblem } from '@/lib/apiProblem'
 import { renderWithRouter } from '@/test/renderWithRouter'
 import { settle } from '@/test/settle'
 
@@ -32,11 +34,13 @@ const site: OverviewSite = {
   tracking_snippet: '<script data-site="docs-public"></script>',
 }
 
-function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview>> = {}) {
+type OverviewProps = ComponentProps<typeof SitesOverview>
+
+function renderOverview(props: Partial<OverviewProps> = {}, Overview: (props: OverviewProps) => React.ReactNode = SitesOverview) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = renderWithRouter(
     <QueryClientProvider client={client}>
-      <SitesOverview
+      <Overview
         canAdd
         orgs={[{ id: 3, name: 'Acme', slug: 'acme' }]}
         period="24h"
@@ -52,7 +56,7 @@ function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview
       />
     </QueryClientProvider>,
   )
-  return { ...view, loaded: () => settle({ router: view.router, client }) }
+  return { ...view, client, loaded: () => settle({ router: view.router, client }) }
 }
 
 describe('sites overview', () => {
@@ -144,6 +148,89 @@ describe('sites overview', () => {
     privateRequest.mockResolvedValue({ data: [site] })
     await renderOverview({ query: 'missing' }).loaded()
     expect(await screen.findByText('No projects match these filters.')).toBeVisible()
+  })
+
+  it('keeps the loaded projects when a refresh fails and offers a retry', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    const { client, loaded } = renderOverview()
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    privateRequest.mockRejectedValue(new Error('Choose a shorter period or add a filter.'))
+    void client.invalidateQueries({ queryKey: ['sites', 'overview'] })
+    await loaded()
+    const note = 'The projects could not be refreshed. You see the last loaded numbers.'
+    expect(screen.getByText(note)).toBeVisible()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+    expect(screen.queryByText(/shorter period/)).toBeNull()
+
+    privateRequest.mockResolvedValue({ data: [{ ...site, name: 'Refreshed' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await loaded()
+    expect(screen.getByText('Refreshed')).toBeVisible()
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
+  it('removes the loaded projects when a refresh is refused, also after a later failure', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    const { client, loaded } = renderOverview()
+    client.setQueryData(sitesOverviewKey('7d'), { data: [site] })
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    for (const problem of [new ApiProblem(403, { detail: 'Access refused' }), new Error('overview unavailable')]) {
+      privateRequest.mockRejectedValue(problem)
+      void client.invalidateQueries({ queryKey: ['sites', 'overview'] })
+      await loaded()
+      expect(screen.getByRole('alert')).toHaveTextContent(problem.message)
+      expect(screen.queryByTestId('site-overview-card')).toBeNull()
+      expect(client.getQueryData(sitesOverviewKey('7d'))).toBeUndefined()
+    }
+  })
+
+  it('shows a refusal that arrives for a period already left, and loads again with Retry', async () => {
+    let refuse = (_problem: Error) => {}
+    privateRequest.mockImplementation((_method: string, url: string) => url.includes('period=30d')
+      ? new Promise((_resolve, reject) => { refuse = reject })
+      : Promise.resolve({ data: [site] }))
+    const { client, loaded } = renderOverview({}, (props) => {
+      const [period, setPeriod] = useState<OverviewProps['period']>('7d')
+      return <>
+        <button onClick={() => setPeriod('30d')}>to 30 days</button>
+        <button onClick={() => setPeriod('7d')}>back to 7 days</button>
+        <SitesOverview {...props} period={period} />
+      </>
+    })
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+    fireEvent.click(screen.getByText('to 30 days'))
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    fireEvent.click(screen.getByText('back to 7 days'))
+    // Only the request for 30 days is still running.
+    await waitFor(() => expect(client.isFetching({ queryKey: sitesOverviewKey('7d') })).toBe(0))
+    expect(client.isFetching()).toBe(1)
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    refuse(new ApiProblem(403, { detail: 'Access refused' }))
+    await loaded()
+    expect(screen.getByRole('alert')).toHaveTextContent('Access refused')
+    expect(screen.queryByTestId('site-overview-card')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+  })
+
+  it('keeps the refusal in a second view when Retry in the first one is refused', async () => {
+    privateRequest.mockRejectedValue(new ApiProblem(403, { detail: 'Access refused' }))
+    const { loaded } = renderOverview({}, (props) => <><SitesOverview {...props} period="7d" /><SitesOverview {...props} period="30d" /></>)
+    await loaded()
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    const requests = privateRequest.mock.calls.length
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0])
+    await loaded()
+    expect(privateRequest.mock.calls.length).toBe(requests + 1)
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(screen.queryByRole('status', { name: 'Loading projects' })).toBeNull()
   })
 
   it('switches view through the remembered-preference callback and handles 100 sites', async () => {

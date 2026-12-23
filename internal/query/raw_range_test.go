@@ -399,9 +399,113 @@ func TestRawCoverageIsLoadedOnce(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	// One lookup: the closed days, five classes, and the visits of two months at most.
-	if used := engine.pool.Stat().AcquireCount() - waiting; used > 10 {
+	// One lookup: the closed days, the classes, and the visits of two months at most.
+	if used := engine.pool.Stat().AcquireCount() - waiting; used > 6 {
 		t.Errorf("seven waiting requests used %d connections, want one lookup", used)
+	}
+}
+
+// A lookup that began before a site changed is of no use to those who ask after
+// the change: they get their own, and its answer is the one that is kept.
+func TestRawCoverageIsLoadedAgainAfterAChange(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-09-25", last: "2026-10-31", now: at("2026-10-31 12:00")})
+	site, _ := engine.registry.Site(1)
+	engine.SetLimiter(querylimit.NewPlaces(2).Website(0))
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := engine.pool.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lookup := func() chan string {
+		found := make(chan string, 1)
+		go func() {
+			coverage, err := engine.rawCoverage(context.Background(), site)
+			found <- fmt.Sprint(coverage.availableFrom.Format(time.DateOnly), " ", err)
+		}()
+		// It has read the closed days when they are cached, and waits for a place.
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			engine.closeMemo.metadataMu.RLock()
+			_, cached := engine.closeMemo.metadata[site.ID]
+			engine.closeMemo.metadataMu.RUnlock()
+			if cached {
+				break
+			}
+		}
+		return found
+	}
+	exec(`create table saved as select * from day_close`)
+	exec(`delete from day_close`)
+	engine.InvalidateSite(site.ID)
+	release := holdPlace(t, engine)
+	before := lookup()
+	exec(`insert into day_close select * from saved`)
+	engine.InvalidateSite(site.ID)
+	after := lookup()
+	release()
+	if got := <-before; got != "0001-01-01 <nil>" {
+		t.Errorf("lookup before the change: %s, want no first date", got)
+	}
+	if got := <-after; got != "2026-09-30 <nil>" {
+		t.Errorf("lookup after the change: %s, want 2026-09-30", got)
+	}
+	if got := <-lookup(); got != "2026-09-30 <nil>" {
+		t.Errorf("kept answer: %s, want 2026-09-30", got)
+	}
+}
+
+// The lookup of the classes needs one place, but may not lock the partitions of
+// all classes at the same time.
+func TestUsedClassesKeepsNoLocks(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-10-25", last: "2026-10-31", now: at("2026-10-31 12:00"),
+		classes: "case when ts<'2026-10-28' then 90 else 30 end"})
+	err := engine.read(context.Background(), func(tx pgx.Tx) error {
+		classes, err := usedClasses(context.Background(), tx, 1)
+		if err != nil {
+			return err
+		}
+		if fmt.Sprint(classes) != "[30 90]" {
+			t.Errorf("classes = %v, want 30 and 90", classes)
+		}
+		var locked int
+		err = tx.QueryRow(context.Background(), `select count(*) from pg_locks l join pg_class c on c.oid=l.relation
+			where l.pid=pg_backend_pid() and c.relname like 'sessions%'`).Scan(&locked)
+		if locked != 0 {
+			t.Errorf("%d tables and indexes of the sessions are still locked", locked)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The limit counts for the whole lookup, also when it waits for the partitions of
+// one class and then of the next.
+func TestRawCoverageEndsAtItsLimit(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-10-25", last: "2026-10-31", now: at("2026-10-31 12:00")})
+	site, _ := engine.registry.Site(1)
+	before := queryTimeout
+	t.Cleanup(func() { queryTimeout = before })
+	queryTimeout = 2 * time.Second
+	ctx := context.Background()
+	lock := func(table string) (release func()) {
+		t.Helper()
+		tx, err := engine.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `lock table `+table+` in access exclusive mode`); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = tx.Rollback(ctx) }
+	}
+	defer lock("sessions_r30")()
+	time.AfterFunc(queryTimeout*6/10, lock("sessions_r7"))
+	start := time.Now()
+	_, err := engine.rawCoverage(ctx, site)
+	if took := time.Since(start); !querylimit.IsTimeout(err) || took < queryTimeout*8/10 || took > queryTimeout*13/10 {
+		t.Errorf("the lookup ended after %v with %v, want a timeout at %v", took, err, queryTimeout)
 	}
 }
 

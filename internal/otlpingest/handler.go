@@ -231,7 +231,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, done, ok := h.receive(w, r, routeTraces, ct, key.PublicKey, func(what string) { h.count("span_"+what, 1) })
+	body, done, ok := h.receive(w, r, routeTraces, site, now, ct, key.PublicKey, func(what string) { h.count("span_"+what, 1) })
 	if !ok {
 		return
 	}
@@ -285,6 +285,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(batch) > 0 && !h.sink.Enqueue(batch) {
 		h.dedup.release(digest)
 		hdr.Set("Retry-After", "5")
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		fail(w, http.StatusServiceUnavailable, "ingest queue full")
 		return
 	}

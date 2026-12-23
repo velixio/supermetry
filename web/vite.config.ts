@@ -20,6 +20,8 @@ function releaseTag(): string {
   }
 }
 
+const localeFile = /[\\/]src[\\/]messages[\\/]locales[\\/]([a-z]{2})\.json$/
+
 export default defineConfig({
   plugins: [
     tanstackRouter({
@@ -44,20 +46,24 @@ export default defineConfig({
   server: { host: 'localhost', port: 5173, strictPort: true, allowedHosts: devAllowedHosts(process.env) },
   build: {
     manifest: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // Keep the universally-needed runtime in two stable requests while
-        // leaving charts and route-only libraries behind dynamic boundaries.
-        manualChunks(id) {
-          // One file per interface language: a translated start-up loads its whole language in a single request
-          // instead of one request per catalogue. English is in the catalogues themselves and never loads these.
-          const locale = /[\\/]src[\\/]messages[\\/]locales[\\/]([a-z]{2})\.json$/.exec(id)
-          if (locale) return `locale-${locale[1]}`
-          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react'
-          if (/[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core|react-router|router-core|history|react-store|store)[\\/]/.test(id)) return 'vendor-tanstack'
-          if (/[\\/]node_modules[\\/](@radix-ui|radix-ui)[\\/]/.test(id)) return 'vendor-ui'
-          if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'vendor-icons'
-          if (/[\\/]src[\\/]components[\\/]ui[\\/](button|dropdown-menu|input|separator|skeleton|tooltip)\.tsx$/.test(id)) return 'ui-shell'
+        // entriesAware appends the names of the pages to a chunk's name; the group's name is enough.
+        chunkFileNames: (chunk) => `assets/${chunk.name.split('~')[0]}-[hash].js`,
+        codeSplitting: {
+          groups: [
+            // One file per interface language: a translated start-up loads its whole language in a single request
+            // instead of one request per catalogue. English is in the catalogues themselves and never loads these.
+            { name: (id) => `locale-${localeFile.exec(id)?.[1]}`, test: localeFile, priority: 5 },
+            // What every page needs: two libraries that rarely change, and our own start-up code.
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 4 },
+            { name: 'vendor-tanstack', test: /[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core|react-router|router-core|history|react-store|store)[\\/]/, priority: 4 },
+            { name: 'start', tags: ['$initial'], priority: 3 },
+            // The rest of the interface libraries loads with the pages that use it. entriesAware keeps, for example,
+            // the menus out of the sign-in page; the threshold joins the many small pieces into a few files.
+            { name: 'vendor-ui', test: /[\\/]node_modules[\\/](@radix-ui|radix-ui|@floating-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden)[\\/]/, priority: 2, entriesAware: true, entriesAwareMergeThreshold: 20_000 },
+            { name: 'vendor-icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/, priority: 2, entriesAware: true, entriesAwareMergeThreshold: 10_000 },
+          ],
         },
       },
     },

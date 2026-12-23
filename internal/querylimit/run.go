@@ -23,8 +23,8 @@ func Background(ctx context.Context) context.Context {
 }
 
 // Patient makes the website reads under ctx wait as long as ctx allows, also in
-// a request. It is for exports, which cannot report an error after their first
-// rows, and whose connection has no write timeout.
+// a request. It is for exports, which can only break off after their first rows,
+// and whose connection has no write timeout.
 func Patient(ctx context.Context) context.Context {
 	ctx = context.WithValue(ctx, scopeKey{}, scope(&request{}))
 	return context.WithValue(ctx, patientKey{}, true)
@@ -113,6 +113,19 @@ func (t *boundedTx) arm(ctx context.Context) error {
 	}
 	t.set = timeout
 	return nil
+}
+
+// Begin starts a savepoint. Its transaction keeps its own note of the limit in
+// force, because going back to the savepoint also undoes a limit set after it.
+func (t *boundedTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	if err := t.arm(ctx); err != nil {
+		return nil, err
+	}
+	inner, err := t.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &boundedTx{Tx: inner, timeout: t.timeout, scope: t.scope, set: t.set}, nil
 }
 
 func (t *boundedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {

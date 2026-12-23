@@ -94,6 +94,34 @@ func TestNewHTTPServerAppliesConfiguredTimeouts(t *testing.T) {
 	}
 }
 
+func TestStopHTTPCancelsRequestsThatDoNotEnd(t *testing.T) {
+	started, cancelled := make(chan struct{}), make(chan struct{})
+	server := newHTTPServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(cancelled)
+	}), config.Config{})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	go func() {
+		if response, err := http.Get("http://" + listener.Addr().String()); err == nil {
+			response.Body.Close()
+		}
+	}()
+	<-started
+	if err := stopHTTP(server, 50*time.Millisecond); err != context.DeadlineExceeded {
+		t.Fatalf("error %v", err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request still runs")
+	}
+}
+
 func TestPostgresReady(t *testing.T) {
 	pool, _ := testpg.New(t)
 	if !postgresReady(pool) {

@@ -1283,6 +1283,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1526,6 +1527,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}/replays/{session_id}/saved:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1934,7 +1936,7 @@ paths:
     post:
       operationId: query
       summary: Run an analytics query
-      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows."
+      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file."
       parameters:
         - $ref: '#/components/parameters/Format'
         - $ref: '#/components/parameters/ExportLimit'
@@ -2475,6 +2477,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/sites/{site_id}/sessions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -2601,6 +2605,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/QueryLimit'
   /api/private/profiles/{profile_id}:
     parameters:
       - name: profile_id
@@ -10106,7 +10112,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule]
+          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule, app_request_busy, app_request_too_large]
         today: { type: integer, format: int64, minimum: 0 }
         previous_7_days: { type: integer, format: int64, minimum: 0 }
         trailing_7_day_average: { type: number, format: double, minimum: 0 }

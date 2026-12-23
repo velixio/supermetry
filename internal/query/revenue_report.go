@@ -181,7 +181,7 @@ func micros(value int64) float64 { return float64(value) / 1_000_000 }
 
 func (e *Engine) loadRevenueOrders(ctx context.Context, siteID int32, classes []int16, start, end time.Time, identified bool) ([]RevenueOrder, bool, error) {
 	var orders []RevenueOrder
-	err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 select e.ts, e.visitor_id, e.session_id, coalesce(e.profile_id,0), e.revenue_micros, coalesce(e.revenue_currency::text,''),
        e.country::text, e.region_id, e.path_id, e.source_id, e.campaign_id, coalesce(e.props->>'product','')
@@ -235,7 +235,7 @@ func (e *Engine) loadRevenueTouches(ctx context.Context, siteID int32, classes [
 	from := earliest.Add(-lookback)
 	var touches []RevenueTouch
 	if len(customers) > 0 {
-		err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+		err := e.read(ctx, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `
 select s.start, s.session_id, s.visitor_id, s.source_id, s.campaign_id, p.profile_id
 from (select distinct session_id, profile_id from events
@@ -253,7 +253,7 @@ limit $6`, siteID, classes, int64Keys(customers), from, latest, maxRevenueTouche
 		}
 	}
 	if len(visitors) > 0 {
-		err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+		err := e.read(ctx, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `
 select start, session_id, visitor_id, source_id, campaign_id from sessions
 where site_id=$1 and retention_class=any($2) and visitor_id = any($3) and start>=$4 and start<=$5
@@ -308,7 +308,7 @@ func int64Keys(set map[int64]struct{}) []int64 {
 // same person on two days counts twice, as on the main dashboard.
 func (e *Engine) revenueVisitors(ctx context.Context, siteID int32, classes []int16, start, end time.Time) (int64, error) {
 	var visitors int64
-	err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 select count(*) from (select distinct local_day, visitor_id from sessions
                       where site_id=$1 and retention_class=any($2) and start>=$3 and start<$4) v`, siteID, classes, start, end).Scan(&visitors)
@@ -364,7 +364,7 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 		pattern = "%" + escapeLike(search) + "%"
 	}
 	var customers []api.RevenueCustomer
-	err = e.readUnlimited(ctx, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 select p.id, p.external_id, count(*), coalesce(sum(e.revenue_micros),0), min(e.ts), max(e.ts)
 from events e join profiles p on p.id=e.profile_id and p.site_id=e.site_id

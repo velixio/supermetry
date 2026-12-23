@@ -460,15 +460,24 @@ the project or the key, or dropped by an inbound filter. It also counts:
 - **Check-in invalid:** cron check-ins with a bad name, status or schedule, or for more
   than 200 monitors.
 - **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
+- **App requests refused: server busy:** requests with a valid key that got status 503,
+  because the server had no room for them or they arrived too slowly. If the number keeps
+  growing, send fewer requests at once or give the server more CPU and memory.
+- **App requests too large:** requests with a valid key that got status 413. Send less data
+  in one request, for example smaller batches.
 
-The first three count requests, because a refused request is not read. These requests may
-not come from your app, so a high number does not always mean that it has a problem.
+The first three and the last two count requests, not events. The first three may not come
+from your app, so a high number does not always mean that it has a problem. A request that
+is sent again and refused again counts again. Many SDKs and Collectors repeat a request
+after a 503, so not every one of these means lost data.
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
-exist are not counted. Requests refused for their size, their format or an old protocol
-version are not counted either; for those, see
-[When something is missing](migrate-from-sentry.md#when-something-is-missing). Requests
-that a busy server answers with status 503 are not counted either.
+exist are not counted. Requests refused for their format or an old protocol version are
+not counted either; for those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing). A 503 or 413
+is also not counted when the server refused the request before it had read the key, which
+some SDKs send inside the envelope. When a full queue refuses the events of a request,
+those events count as rate limited and the request is not counted again.
 
 ## Working on an issue
 
@@ -667,13 +676,15 @@ A span keeps its trace, span and parent ids, name, operation, timing, status, HT
 Issues, releases, performance, logs, metrics and the other App Monitoring reports share one limit, for the dashboard, the API and AI assistants together. Website analytics uses the same places.
 
 - **Time:** a report may take as long as `SUPERMETRY_QUERY_TIMEOUT` allows (default 10 seconds). Then PostgreSQL cancels it.
-- **At once:** website and App Monitoring reports together use at most half of the database connections, and each of the two never more than 16. The other half stays free for receiving data, signing in and background work. Either may use all places while the other has nothing to do; when both wait, they take turns. In App Monitoring, one user or API key gets at most half of the places. Further reports wait up to 30 seconds (App Monitoring: three times the time limit, at most 30 seconds), and less when the time limit is above 25 seconds. A large website report needs several places, one after the other if necessary; the 30 seconds are for all of them together. In any case the answer comes before the server closes the connection (`SUPERMETRY_HTTP_WRITE_TIMEOUT`, default 60 seconds). CSV exports of a report wait as long as it takes. Alerts and scheduled email reports go before the reports of people. With fewer than 4 connections there is only one place, and they get every second turn. The number of connections is `SUPERMETRY_DATABASE_MAX_CONNS`; without it, there are two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each), and fewer when the database allows only a few.
+- **At once:** website and App Monitoring reports together use at most half of the database connections, and each of the two never more than 16. The other half stays free for receiving data, signing in and background work. Either may use all places while the other has nothing to do; when both wait, they take turns. In App Monitoring, one user or API key gets at most half of the places. Further reports wait up to 30 seconds (App Monitoring: three times the time limit, at most 30 seconds), and less when the time limit is above 25 seconds. A large website report needs several places, one after the other if necessary; the 30 seconds are for all of them together. In any case the answer comes before the server closes the connection (`SUPERMETRY_HTTP_WRITE_TIMEOUT`, default 60 seconds). CSV exports of a report wait as long as it takes. If one fails partway, the connection breaks off, so that the download ends with an error and not with a file that looks complete. This needs a proxy that talks at least HTTP/1.1 to Supermetry (see [Configuration](configuration.md)). Alerts and scheduled email reports go before the reports of people. With fewer than 4 connections there is only one place, and they get every second turn. The number of connections is `SUPERMETRY_DATABASE_MAX_CONNS`; without it, there are two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each), and fewer when the database allows only a few.
 - **Small servers with a team:** with the default of 8 connections there are four places, so a page with more reports loads them in turns. If several people use the dashboard at the same time, raise the number: set `SUPERMETRY_DATABASE_MAX_CONNS=16` in the environment file (`.env` with Docker Compose) and restart Supermetry. Scheduled jobs use a second pool: of at most the same size when you set the number, and otherwise one connection for each CPU, but at least 4. Keep both together below `max_connections` of PostgreSQL (default 100), with room for other programs.
 - **PostgreSQL with few connections:** with the default, Supermetry opens up to 12 connections on a server with 4 CPUs or fewer, 24 with 8 and 48 with 16. Some hosted databases allow only 20 or 25. At the start, Supermetry reads `max_connections`, the reserved connections and the limits of the role and the database, and takes fewer if necessary, so that three connections stay free for other programs. It never takes fewer than one for each CPU, or 4, in each of its two pools. The log then says `the database allows few connections`. Supermetry does not know about other programs or a second Supermetry server on the same database. When PostgreSQL reports `too many clients already` or `remaining connection slots are reserved`, set `SUPERMETRY_DATABASE_MAX_CONNS` to less than half of what is free, for example 4, or raise `max_connections`.
 
 A report over a limit is answered with 503 and the type `https://supermetry.com/problems/query-timeout`, and the dashboard says that it took too long. Choose a shorter period or add a filter. Receiving events, logs and metrics and checking the alert rules of App Monitoring do not wait for these places. The alert rules and scheduled email reports of websites need one, but wait as long as it takes.
 
 ## Exporting your data
+
+Exports of a project as ZIP do not use the places of the reports. They run one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.
 

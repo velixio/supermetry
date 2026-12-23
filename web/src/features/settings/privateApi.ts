@@ -215,7 +215,7 @@ export async function downloadSiteExport(
     headers,
     credentials: "same-origin",
   });
-  if (!response.ok) throw new Error(dataErrors.imports.exportFailed(response.status));
+  if (!response.ok) throw new Error(problemDetail(await response.text()) ?? dataErrors.imports.exportFailed(response.status));
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;

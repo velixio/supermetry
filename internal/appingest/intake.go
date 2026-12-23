@@ -123,9 +123,10 @@ func NewIntake(cfg Config) *Intake {
 // Queue is the receive side of the queue, for the writer.
 func (in *Intake) Queue() <-chan Queued { return in.ch }
 
-// Drop records a dropped event in the site's drop statistics.
+// Drop records a dropped event in the site's drop statistics. An empty site
+// stands for a sender whose project is not known and is not counted.
 func (in *Intake) Drop(site sites.Site, now time.Time, reason dropstats.Reason) {
-	if in == nil || in.dropStats == nil {
+	if in == nil || in.dropStats == nil || site.ID == 0 {
 		return
 	}
 	in.dropStats.Record(site.ID, salts.LocalDay(now, site.TZ), reason, "")
