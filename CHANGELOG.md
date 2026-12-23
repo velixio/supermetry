@@ -76,6 +76,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
+- PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
+- Cron monitors refuse `Local` as a time zone, because it means the zone of the server. The server log names the monitor and the reason, and Data health counts the check-in as invalid. Monitors that already have it keep working.
 
 ## v0.1.38 (2026-12-22)
 

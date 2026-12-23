@@ -3,6 +3,7 @@ package appmonitors
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +139,33 @@ func TestUnknownSlugWithoutConfigIsRejected(t *testing.T) {
 	}
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{ScheduleType: "interval", Schedule: "nope"}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("err = %v, want ErrInvalidConfig", err)
+	}
+}
+
+// "Local" is the zone of the server, not of the job.
+func TestServerZonesAreRefused(t *testing.T) {
+	f := newFixture(t)
+	cfg := func(tz string) *Config {
+		return &Config{ScheduleType: ScheduleCrontab, Schedule: "0 2 * * *", TZ: tz}
+	}
+	for _, tz := range []string{"Local", "local", "localtime"} {
+		err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, cfg(tz))
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "depends on the server") {
+			t.Errorf("zone %q: %v", tz, err)
+		}
+	}
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, cfg("Europe/Vienna")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checkin(t, "2026-11-20T10:01:00Z", id2, StatusOK, cfg("Local")); !errors.Is(err, ErrInvalidConfig) {
+		t.Errorf("changing a monitor to the zone of the server: %v", err)
+	}
+	// Monitors that an older version stored with it keep working.
+	if _, err := f.pool.Exec(context.Background(), `update app_monitors set tz = 'Local'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checkin(t, "2026-11-20T10:02:00Z", id3, StatusOK, cfg("Local")); err != nil {
+		t.Errorf("a stored monitor: %v", err)
 	}
 }
 

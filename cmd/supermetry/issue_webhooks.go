@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"supermetry/internal/alerts"
@@ -30,7 +32,43 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 	if !list[0].Enabled {
 		return nil
 	}
+	if list[0].Kind == alerts.ChannelPagerDuty {
+		event, ok := issuePagerDutyEvent(m)
+		if !ok {
+			return nil
+		}
+		return s.dispatcher.DeliverPagerDuty(ctx, list[0], event)
+	}
 	return s.dispatcher.DeliverEvent(ctx, list[0], "issue_"+m.Type, m.Subject, m.Text, m.Payload)
+}
+
+// issuePagerDutyEvent makes the events of an issue one incident. What counts is
+// the status of the issue now: a message sent again after a failure must neither
+// open the incident of a resolved issue nor end that of one that is back. ok is
+// false when there is nothing to send.
+func issuePagerDutyEvent(m appissues.WebhookMessage) (event alerts.PagerDutyMessage, ok bool) {
+	issue := m.Payload.Issue
+	event = alerts.PagerDutyMessage{Key: "supermetry-issue-" + strconv.FormatInt(issue.ID, 10)}
+	if issue.Status == "resolved" {
+		event.Resolve = true
+		return event, true
+	}
+	if m.Type == appissues.WebhookResolved {
+		return event, false
+	}
+	event.Summary, _, _ = strings.Cut(m.Text, "\n") // the lines below have the link
+	event.Link = issue.URL
+	switch issue.Level {
+	case "fatal":
+		event.Severity = "critical"
+	case "warning":
+		event.Severity = "warning"
+	case "info", "debug":
+		event.Severity = "info"
+	default:
+		event.Severity = "error"
+	}
+	return event, true
 }
 
 // issueWebhookJob drains the issue webhook outbox every 15 seconds.

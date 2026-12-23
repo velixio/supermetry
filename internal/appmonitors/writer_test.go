@@ -1,9 +1,12 @@
 package appmonitors
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -100,6 +103,20 @@ func TestWriterCountsPermanentFailuresWithoutRetry(t *testing.T) {
 		if stats.get(category) != 1 || len(rec.got) != 1 {
 			t.Errorf("%v: %s=%d attempts=%d, want 1 and 1", err, category, stats.get(category), len(rec.got))
 		}
+	}
+}
+
+func TestWriterLogsRefusedSettingsOnceAMinute(t *testing.T) {
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(previous)
+	w := NewWriter(&fakeRecorder{err: fmt.Errorf("%w: %s", ErrInvalidConfig, strings.Repeat("x", 5000))}, 4, nil)
+	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
+	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
+	w.Close()
+	if got := out.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "monitor=nightly") || len(got) > 500 {
+		t.Errorf("%d bytes logged: %.300s", len(got), got)
 	}
 }
 

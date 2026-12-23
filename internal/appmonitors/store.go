@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,7 +131,10 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monito
 	if c.ScheduleType != "" && c.Schedule != "" {
 		typ, value = c.ScheduleType, c.Schedule
 	}
-	if c.TZ != "" {
+	if c.TZ != "" && c.TZ != tz { // a monitor that has the zone of the server already keeps it
+		if err := checkZone(c.TZ); err != nil {
+			return Monitor{}, err
+		}
 		tz = c.TZ
 	}
 	sched, err := ParseSchedule(typ, value, tz)
@@ -153,6 +157,16 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monito
 	return m, err
 }
 
+// checkZone refuses the names that stand for the zone of the server: the same
+// monitor would expect its job at another time on another server.
+func checkZone(tz string) error {
+	switch strings.ToLower(tz) {
+	case "local", "localtime":
+		return fmt.Errorf("%w: time zone %q depends on the server; use a name such as Europe/Vienna or UTC", ErrInvalidConfig, tz)
+	}
+	return nil
+}
+
 // pick returns v when it is set (positive), else the current value.
 func pick(v, current int) int {
 	if v > 0 {
@@ -166,6 +180,9 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 		return Monitor{}, ErrUnknownMonitor
 	}
 	c := *ci.Config
+	if err := checkZone(c.TZ); err != nil {
+		return Monitor{}, err
+	}
 	sched, err := ParseSchedule(c.ScheduleType, c.Schedule, c.TZ)
 	if err != nil {
 		return Monitor{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)

@@ -59,6 +59,8 @@ type Writer struct {
 	ch    chan *CheckIn // pointers, so an idle queue does not reserve room for every slot
 	retry time.Duration
 
+	logged time.Time // when refused settings were last logged; the loop only
+
 	closeMu sync.RWMutex
 	closed  bool
 	stop    chan struct{}
@@ -140,7 +142,7 @@ func (w *Writer) loop() {
 func (w *Writer) record(ctx context.Context, ci CheckIn) {
 	err := w.rec.Record(ctx, ci)
 	if isPermanent(err) {
-		w.permanent(err)
+		w.permanent(ci, err)
 		return
 	}
 	if err != nil {
@@ -153,7 +155,7 @@ func (w *Writer) record(ctx context.Context, ci CheckIn) {
 			timer.Stop()
 		}
 		if isPermanent(err) {
-			w.permanent(err)
+			w.permanent(ci, err)
 			return
 		}
 	}
@@ -168,7 +170,13 @@ func isPermanent(err error) bool {
 	return errors.Is(err, ErrUnknownMonitor) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrMonitorLimit)
 }
 
-func (w *Writer) permanent(err error) {
+func (w *Writer) permanent(ci CheckIn, err error) {
+	// The SDK gets no answer to its settings, so the log says what is wrong with
+	// them. Once a minute is enough: the same job repeats it.
+	if now := time.Now(); errors.Is(err, ErrInvalidConfig) && now.Sub(w.logged) >= time.Minute {
+		w.logged = now
+		slog.Warn("cron monitor settings refused", "site_id", ci.SiteID, "monitor", ci.Slug, "reason", shorten(err.Error()))
+	}
 	switch {
 	case errors.Is(err, ErrUnknownMonitor):
 		w.count("checkin_unknown_monitor")
@@ -177,4 +185,11 @@ func (w *Writer) permanent(err error) {
 	default:
 		w.count("checkin_invalid_config")
 	}
+}
+
+func shorten(s string) string {
+	if r := []rune(s); len(r) > 200 {
+		return string(r[:200]) + "…"
+	}
+	return s
 }
