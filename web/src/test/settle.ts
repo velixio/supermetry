@@ -9,6 +9,9 @@ notifyManager.setScheduler(queueMicrotask)
  * Waits until the router has loaded its route and no query or mutation is running, so that a test can look at the
  * page once. `findByRole` looks again after every change of the document, which costs seconds on a large page when
  * the machine is busy, and it gives up after one second of clock time, ready or not.
+ *
+ * It does not see timers, streams, requests outside React Query or parts that are loaded lazily. Wait for those with
+ * `findBy` or `waitFor`, or import the lazy part in the test.
  */
 export async function settle({ router, client }: { router?: AnyRouter; client?: QueryClient }): Promise<void> {
   const busy = () => (client?.isFetching() ?? 0) + (client?.isMutating() ?? 0) > 0 || router?.state.status === 'pending'
