@@ -389,22 +389,6 @@ func (s *Service) enabled(ctx context.Context, op string) ([]Alert, error) {
 	return result, nil
 }
 
-// EmailHeard saves that the mail server got as far as a recipient of the alert.
-func (s *Service) EmailHeard(ctx context.Context, id int64, at time.Time) error {
-	if _, err := s.store.Pool.Exec(ctx, `update alerts set email_heard_at=$2 where id=$1`, id, at); err != nil {
-		return fmt.Errorf("save the time of an alert email: %w", err)
-	}
-	return nil
-}
-
-// EmailHeardSince reports whether that happened for any alert after since.
-func (s *Service) EmailHeardSince(ctx context.Context, since time.Time) (heard bool, err error) {
-	if err := s.store.Pool.QueryRow(ctx, `select exists(select 1 from alerts where email_heard_at>$1)`, since).Scan(&heard); err != nil {
-		return false, fmt.Errorf("read the times of alert emails: %w", err)
-	}
-	return heard, nil
-}
-
 // EmailTried puts an alert behind the others in the next run. The time is the one of
 // the database, so that the order is right also within a run.
 func (s *Service) EmailTried(ctx context.Context, id int64) error {

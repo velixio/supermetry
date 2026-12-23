@@ -39,7 +39,7 @@ const (
 	webhookSaveTimeout = 5 * time.Second
 	// The emails that have to wait take no place of the batch, but no run goes
 	// through more than webhookMaxWaiting of them. They are given up after
-	// webhookMaxAge, when the mail server got as far as no recipient in that time.
+	// webhookMaxAge, when the mail server was tried and silent for all of that time.
 	webhookMaxWaiting = 1000
 	webhookMaxAge     = 24 * time.Hour
 )
@@ -243,6 +243,7 @@ func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, bas
 	now := s.now()
 	var errs []error
 	run := webhookRun{emails: webhookEmails, now: now}
+	run.emails.Silence = s.silence
 	for sent, waiting := 0, 0; sent < webhookBatch && waiting < webhookMaxWaiting; {
 		// One row at a time, so that slow receivers of one do not use up the lease
 		// of the others.
@@ -274,39 +275,23 @@ func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, bas
 type webhookRun struct {
 	now    time.Time
 	emails mail.Allowance
-	silent *bool // see giveUp
 }
 
-// giveUp reports whether the emails that wait and are too old are given up in this
-// run: only when the mail server got as far as no recipient for that long. Otherwise
-// each still gets its turn.
-func (s *Service) giveUp(ctx context.Context, run *webhookRun) (bool, error) {
-	if !run.emails.Waits() {
-		return false, nil
-	}
-	if run.silent == nil {
-		var silent bool
-		if err := s.pool.QueryRow(ctx, `select not exists(select 1 from app_issue_webhook_outbox where email_heard_at > $1)`, run.now.Add(-webhookMaxAge)).Scan(&silent); err != nil {
-			return false, fmt.Errorf("read the times of webhook emails: %w", err)
-		}
-		run.silent = &silent
-	}
-	return *run.silent, nil
+// givesUp reports whether the emails that wait and are too old are given up now.
+// Otherwise each still gets its turn.
+func (s *Service) givesUp(run *webhookRun) bool {
+	return run.emails.Waits() && s.silence.Lasts(webhookMaxAge)
 }
 
 // claimWebhook takes the next row that was due when the run began. While emails wait it
 // leaves out those that have only emails. They keep their time, so the one that has
 // waited longest is the first when emails go on. Those that are too old are given up.
 func (s *Service) claimWebhook(ctx context.Context, run *webhookRun) (r outboxRow, ok bool, err error) {
-	giveUp, err := s.giveUp(ctx, run)
-	if err != nil {
-		return r, false, err
-	}
 	err = s.pool.QueryRow(ctx, `update app_issue_webhook_outbox set next_at = $2
 where id = (select id from app_issue_webhook_outbox o where done_at is null and next_at <= $1
   and (not $3 or ($5 and created_at <= $4) or exists(select 1 from notification_channels c where c.id = any(o.channel_ids) and c.kind <> 'email'))
   order by next_at, id limit 1 for update skip locked)
-returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts, coalesce(sent_to, '{}'), created_at`, run.now, s.now().Add(webhookLease), run.emails.Waits(), run.now.Add(-webhookMaxAge), giveUp).
+returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts, coalesce(sent_to, '{}'), created_at`, run.now, s.now().Add(webhookLease), run.emails.Waits(), run.now.Add(-webhookMaxAge), s.givesUp(run)).
 		Scan(&r.id, &r.siteID, &r.issueID, &r.kind, &r.actor, &r.channels, &r.attempts, &r.sentTo, &r.created)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, nil
@@ -337,7 +322,6 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 				return err
 			})
 			msg.Emails = &run.emails
-			heard := run.emails.Heard()
 			err := sender.Send(ctx, ch, msg)
 			if errors.Is(err, ErrPostponed) {
 				postponed = append(postponed, ch)
@@ -348,11 +332,6 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 				continue
 			}
 			tried = true
-			if run.emails.Heard() > heard {
-				if err := s.saveWebhook(ctx, `update app_issue_webhook_outbox set email_heard_at = $2 where id = $1`, r.id, s.now()); err != nil {
-					slog.Error("save the time of a webhook email", "outbox_id", r.id, "error", err)
-				}
-			}
 			if mail.GotOn(err) {
 				postponed = append(postponed, ch)
 				continue
@@ -388,11 +367,7 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 			reportWebhook(ctx, sender, r, ch, cause, now)
 		}
 	}
-	giveUp, err := s.giveUp(ctx, run)
-	if err != nil {
-		return false, err // the row is due again after the lease
-	}
-	if len(postponed) > 0 && !tried && giveUp && now.Sub(r.created) >= webhookMaxAge {
+	if len(postponed) > 0 && !tried && s.givesUp(run) && now.Sub(r.created) >= webhookMaxAge {
 		slog.Warn("issue webhook dropped", "outbox_id", r.id, "kind", r.kind, "error", ErrWaitedTooLong)
 		r.attempts-- // reportWebhook counts one that just failed, and here none was made
 		for _, ch := range postponed {

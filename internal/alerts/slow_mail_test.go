@@ -3,6 +3,7 @@ package alerts
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 type slowMailServer struct {
 	delay     time.Duration
 	silent    bool
+	stalls    atomic.Int32 // that many connections get no answer
 	mu        sync.Mutex
 	got       map[string]int // emails for each recipient
 	connected atomic.Int32
@@ -53,7 +55,7 @@ func (s *slowMailServer) start(t *testing.T) mail.Sender {
 func (s *slowMailServer) serve(conn net.Conn) {
 	defer conn.Close()
 	reader := bufio.NewReader(conn)
-	if s.silent {
+	if s.silent || s.stalls.Add(-1) >= 0 {
 		_, _ = reader.ReadString('\n') // until the client leaves
 		return
 	}
@@ -311,10 +313,10 @@ func trafficFixture(t *testing.T, server *slowMailServer, limits deliveryLimits,
 		alerts = append(alerts, alert)
 	}
 	now := time.Now()
+	e := NewEvaluator(service, &fakeMetricSource{}, staticRegistry{site: sites.Site{ID: siteID, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, dispatcher, func() time.Time { return now })
+	e.limits = limits
 	run = func(after time.Duration) {
 		now = now.Add(after)
-		e := NewEvaluator(service, &fakeMetricSource{}, staticRegistry{site: sites.Site{ID: siteID, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, dispatcher, func() time.Time { return now })
-		e.limits = limits
 		_ = e.Run(ctx)
 	}
 	row = func(alert Alert) DeliveryRecord {
@@ -381,7 +383,10 @@ func TestWaitingAlertEmailIsGivenUp(t *testing.T) {
 	}
 	alerts, row, run := trafficFixture(t, server, limits, lists...)
 	run(0)
-	run(59 * time.Minute)
+	for range 6 {
+		run(9 * time.Minute)
+	}
+	run(5 * time.Minute)
 	count := func(status DeliveryStatus) (n int) {
 		for _, alert := range alerts {
 			if row(alert).Status == status {
@@ -405,6 +410,52 @@ func TestWaitingAlertEmailIsGivenUp(t *testing.T) {
 	}
 	if gaveUp != 5 { // the sixth was the one that was tried
 		t.Fatalf("%d given up after an hour, want 5", gaveUp)
+	}
+}
+
+// After a downtime the old emails wait for their turn, although the server stalls once
+// and was silent before: nobody tried in between.
+func TestOldAlertEmailsSurviveAStall(t *testing.T) {
+	server := &slowMailServer{}
+	server.stalls.Store(1)
+	limits := defaultDeliveryLimits
+	limits.email.Each = 2 * time.Second
+	lists := [][]string{}
+	for i := range 6 {
+		lists = append(lists, []string{fmt.Sprintf("a%d@example.test", i), fmt.Sprintf("b%d@example.test", i)})
+	}
+	alerts, row, run := trafficFixture(t, server, limits, lists...)
+	run(0) // all wait behind the one that stalls
+	if n := server.taken.Load(); n != 0 {
+		t.Fatalf("%d emails before the downtime", n)
+	}
+	server.stalls.Store(1)
+	run(3 * time.Hour)
+	for range 3 {
+		run(15 * time.Second)
+	}
+	for i, alert := range alerts {
+		if got := row(alert); got.Status != DeliverySucceeded {
+			t.Errorf("alert %d: %+v", i, got)
+		}
+		for _, r := range lists[i] {
+			if server.received(r) != 1 {
+				t.Errorf("%s has %d emails", r, server.received(r))
+			}
+		}
+	}
+}
+
+// Without the alerts there is no run that could wait for something: the error gets the
+// growing pauses of the scheduler.
+func TestAlertsThatCannotBeLoadedAreAPlainError(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	repo := &fakeRepository{}
+	e := NewEvaluator(repo, &fakeMetricSource{}, staticRegistry{}, &fakeActiveVisitors{}, &fakeDeliverer{}, func() time.Time { return now })
+	e.evaluateAt = now.Add(-time.Minute) // emails wait
+	repo.loadErr = errors.New("database is down")
+	if err := e.Job().Run(context.Background()); err == nil || err.Error() != "load alerts: database is down" || e.pause != 0 {
+		t.Fatalf("%v, pause %s", err, e.pause)
 	}
 }
 

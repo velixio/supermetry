@@ -107,7 +107,7 @@ func (e *RuleEvaluator) Job() scheduler.Job {
 func (e *RuleEvaluator) Run(ctx context.Context) error {
 	alerts, err := e.rules.EnabledRules(ctx)
 	if err != nil {
-		return fmt.Errorf("load enabled rules: %w", err)
+		return fmt.Errorf("%w: %w", errNotLoaded, err)
 	}
 	now := e.now()
 	evaluates := e.base.startRun(now)

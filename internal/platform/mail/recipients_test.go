@@ -231,6 +231,41 @@ func TestAllowance(t *testing.T) {
 	}
 }
 
+func TestSilence(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	silence := NewSilence(func() time.Time { return now })
+	try := func(after time.Duration, err error) {
+		now = now.Add(after)
+		a := Allowance{Start: time.Minute, Each: time.Minute, Silence: silence}
+		_ = a.Do(context.Background(), func(context.Context) error { return err })
+	}
+	lasts := func(want bool, when string) {
+		t.Helper()
+		if silence.Lasts(time.Hour) != want {
+			t.Fatalf("%s: lasts an hour = %t", when, !want)
+		}
+	}
+	stalled := func(after time.Duration) {
+		for ; after > 0; after -= 5 * time.Minute {
+			try(5*time.Minute, timeout("connect SMTP"))
+		}
+	}
+	lasts(false, "at the start")
+	try(0, timeout("connect SMTP"))
+	stalled(55 * time.Minute)
+	lasts(false, "after 55 minutes")
+	stalled(5 * time.Minute)
+	lasts(true, "after an hour")
+	try(time.Second, refusal("set SMTP recipient", 550))
+	lasts(false, "after a recipient was reached")
+	try(time.Second, timeout("connect SMTP"))
+	stalled(30 * time.Minute)
+	try(3*time.Hour, timeout("connect SMTP"))
+	lasts(false, "after a time without a try")
+	stalled(time.Hour)
+	lasts(true, "after another hour")
+}
+
 func TestSendToAllWhenASuccessCannotBeSaved(t *testing.T) {
 	recipients := []string{"a@x.test", "b@x.test", "c@x.test"}
 	// Once is tried again.

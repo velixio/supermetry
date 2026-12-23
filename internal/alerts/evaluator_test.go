@@ -315,6 +315,7 @@ type fakeRepository struct {
 	channels []DeliveryChannel
 	marked   []int64
 	records  []DeliveryRecord
+	loadErr  error
 }
 
 func (f *fakeRepository) RecordDelivery(_ context.Context, alertID int64, channel DeliveryChannel, notification Notification, attempts int, status DeliveryStatus, failure DeliveryFailure, at time.Time) error {
@@ -327,7 +328,7 @@ func (f *fakeRepository) SentTo(context.Context, int64, int64, time.Time) (*mail
 }
 
 func (f *fakeRepository) EnabledAlerts(context.Context) ([]Alert, error) {
-	return append([]Alert(nil), f.alerts...), nil
+	return append([]Alert(nil), f.alerts...), f.loadErr
 }
 func (f *fakeRepository) DeliveryChannels(_ context.Context, ids []int64) ([]DeliveryChannel, error) {
 	if f.channels != nil {
@@ -349,11 +350,7 @@ func (f *fakeRepository) DeliveryChannels(_ context.Context, ids []int64) ([]Del
 	}
 	return channels, nil
 }
-func (f *fakeRepository) EmailTried(context.Context, int64) error            { return nil }
-func (f *fakeRepository) EmailHeard(context.Context, int64, time.Time) error { return nil }
-func (f *fakeRepository) EmailHeardSince(context.Context, time.Time) (bool, error) {
-	return false, nil
-}
+func (f *fakeRepository) EmailTried(context.Context, int64) error { return nil }
 func (f *fakeRepository) ForgetRecipients(context.Context, int64, int64, time.Time) error {
 	return nil
 }
