@@ -107,3 +107,52 @@ test('app project: find an issue by tag and user, page through its events and re
     }
   }
 })
+
+test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await owner.login(page, `/app/${owner.orgSlug}/sites`)
+  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Double click app', kind: 'app', timezone: 'UTC', retention_days: 365 } })
+  expect(created.status(), await created.text()).toBe(201)
+  const site = await created.json()
+  const { public_key: publicKey } = await (await page.request.post(`/api/private/sites/${site.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })).json()
+  const intake = await page.request.post(`/api/${site.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: errorEnvelope(1) })
+  expect(intake.status(), await intake.text()).toBe(200)
+  await expect(async () => {
+    await page.goto(`/app/${owner.orgSlug}/${site.slug}/issues`)
+    await expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  await page.getByRole('link', { name: /TypeError/ }).click()
+
+  const changes: unknown[] = []
+  page.on('request', (request) => { if (request.method() === 'PATCH' && /\/app\/issues\/\d+$/.test(new URL(request.url()).pathname)) changes.push(request.postDataJSON()) })
+  const archive = page.getByRole('button', { name: 'Archive until escalating' })
+  const unarchive = page.getByRole('button', { name: 'Unarchive' })
+  /** Two clicks as a hand makes them: the page has time to swap the buttons in between. */
+  const doubleClick = async (button: typeof archive, next: typeof archive) => {
+    const box = (await button.boundingBox())!
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    await page.mouse.move(x, y)
+    await page.mouse.down({ clickCount: 1 })
+    await page.mouse.up({ clickCount: 1 })
+    await expect(next).toBeVisible()
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    // Long enough for a second change to show and to be sent.
+    await page.waitForTimeout(1_000)
+    await expect(next).toBeVisible()
+  }
+  await doubleClick(archive, unarchive)
+  expect(changes).toEqual([{ archive: true }])
+  await doubleClick(unarchive, archive)
+  expect(changes).toEqual([{ archive: true }, { archive: false }])
+
+  // Keys go to whatever has the focus, so a lost focus fails.
+  await archive.focus()
+  await page.keyboard.press('Enter')
+  await expect(unarchive).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeFocused()
+  expect(changes).toEqual([{ archive: true }, { archive: false }, { archive: true }, { archive: false }])
+  await page.reload()
+  await expect(archive).toBeVisible()
+})
