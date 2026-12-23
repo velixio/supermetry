@@ -3,6 +3,9 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -162,6 +165,52 @@ func TestJobRunsAgainWhenItAsks(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A run that asks for the next one is no error, but a lock that was lost is.
+func TestLostLockIsLoggedAlsoWhenTheJobRunsAgain(t *testing.T) {
+	pool, _ := testpg.New(t)
+	var logged syncBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(previous)
+	clk := newFakeClock()
+	name := fmt.Sprintf("lost-%d", time.Now().UnixNano())
+	s := New(pool, clk, Job{Name: name, Every: time.Minute, RunOnStart: true, Run: func(ctx context.Context) error {
+		var ended int
+		if err := pool.QueryRow(ctx, `select count(pg_terminate_backend(pid)) from pg_locks
+			where locktype='advisory' and granted and objid::bigint = hashtext('supermetry:job:' || $1)::bigint & 4294967295`, name).Scan(&ended); err != nil || ended != 1 {
+			t.Errorf("%d sessions ended, %v", ended, err)
+		}
+		return Again(15*time.Second, nil)
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runScheduler(s, ctx)
+	eventually(t, func() bool { return clk.hasTickerIn(15 * time.Second) })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := logged.String(); !strings.Contains(got, "unlock job") {
+		t.Fatalf("log: %q", got)
+	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 func runScheduler(s *Scheduler, ctx context.Context) <-chan error {

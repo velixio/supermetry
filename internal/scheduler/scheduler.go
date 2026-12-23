@@ -22,6 +22,9 @@ const (
 	unlockTimeout  = 5 * time.Second
 )
 
+// errUnlock marks an error of a run that was fine in itself.
+var errUnlock = errors.New("unlock job")
+
 // Clock creates tickers used to schedule jobs. It is replaceable in tests.
 type Clock interface {
 	NewTicker(time.Duration) Ticker
@@ -137,7 +140,7 @@ func (s *Scheduler) runJob(ctx context.Context, locks *pgxpool.Pool, job Job) {
 		case ran:
 			backoff = initialBackoff
 		}
-		if err != nil && (soon == nil || soon.err != nil) && ctx.Err() == nil {
+		if err != nil && (soon == nil || soon.err != nil || errors.Is(err, errUnlock)) && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "scheduled job failed", "job", job.Name, "error", err)
 		}
 		if !first || err != nil { // the ticker is new
@@ -195,7 +198,7 @@ func (s *Scheduler) tryRun(ctx context.Context, locks *pgxpool.Pool, job Job) (r
 			unlockErr = errors.New("advisory lock was not held")
 		}
 		closeErr := conn.Conn().Close(cleanupCtx)
-		resultErr = errors.Join(resultErr, fmt.Errorf("unlock job %q: %w", job.Name, unlockErr), closeErr)
+		resultErr = errors.Join(resultErr, fmt.Errorf("%w %q: %w", errUnlock, job.Name, unlockErr), closeErr)
 	}()
 
 	if err := job.Run(ctx); err != nil {
