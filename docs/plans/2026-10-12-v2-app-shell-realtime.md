@@ -103,7 +103,7 @@ Live state is per process today (audit finding). v2 ships **single-instance real
 - **Errors**: shell-level error boundary per panel (one failing widget never blanks the page), using the P2 `ApiProblem` model.
 
 ### 5.3 Performance budgets (CI-enforced)
-Initial JS ≤ 256 KB gzip (existing), route chunk ≤ 60 KB, INP p75 < 100 ms and LCP < 1.5 s on the demo dataset (Playwright + web-vitals in the e2e perf lane, `web/e2e/perf`), cached route switch < 100 ms to first paint.
+Initial JS ≤ 185 KB gzip (185,000 bytes), route chunk ≤ 60 KB, INP p75 < 100 ms and LCP < 1.5 s on the demo dataset (Playwright + web-vitals in the e2e perf lane, `web/e2e/perf`), cached route switch < 100 ms to first paint.
 
 ### 5.4 Tests (shell)
 Unit: palette command registry, shortcut handling, density/theme persistence. Playwright: keyboard-only navigation through the palette to every top-level page; sheet open/close keeps list scroll; filter change keeps previous data visible (no empty-state flash); a11y audit (existing spec) extended to the palette and sheets; screenshots from §3.3.

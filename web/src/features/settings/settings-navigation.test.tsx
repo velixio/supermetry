@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 
 import { renderWithRouter } from '@/test/renderWithRouter'
 import { SettingsNav } from './SettingsNav'
-import { AccountSettingsNavigation } from '@/routes/app.account'
+import { AccountSettingsNavigation } from './AccountSettingsNavigation'
 
 afterEach(cleanup)
 

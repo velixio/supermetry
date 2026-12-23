@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { copyText } from "@/lib/clipboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ExternalLinkIcon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -23,18 +23,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -51,24 +40,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { fmt } from "@/lib/format";
 import { en } from "@/messages/en";
 
 import { privateRequest, type ListResponse } from "./privateApi";
-import { TotpQr } from "./TotpQr";
 import { InstallGuide, SiteIconSettings, installationStatusInterval } from "./SiteSettings";
 import { ProfilesSettings } from "./ProfilesSettings";
 import { LabelTip } from "./LabelTip";
 import type { Role } from "@/components/Sidebar";
-import { activeLocale } from '@/lib/i18n/intl'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import { retentionLabel } from '@/features/sites/SiteForm'
 import { TimezoneSelect } from '@/features/sites/TimezoneSelect'
@@ -95,28 +74,6 @@ type Site = {
   revenue_currency_state: "unconfigured" | "configured" | "conflict";
 };
 
-type ApiKey = {
-  id?: number;
-  ID?: number;
-  name?: string;
-  Name?: string;
-  prefix?: string;
-  Prefix?: string;
-  scopes?: string[];
-  Scopes?: string[];
-  site_ids?: number[] | null;
-  SiteIDs?: number[] | null;
-  created_at?: string;
-  CreatedAt?: string;
-  expires_at?: string | null;
-  ExpiresAt?: string | null;
-  last_used_at?: string | null;
-  LastUsedAt?: string | null;
-  revoked?: boolean;
-  Revoked?: boolean;
-  revoked_at?: string | null;
-  RevokedAt?: string;
-};
 type Share = {
   id: number;
   password_protected: boolean;
@@ -912,107 +869,6 @@ export function AuditPage({ orgId }: { orgId: number }) {
             </tbody>
           </table>
         </div>
-      </Surface>
-    </Page>
-  );
-}
-
-export function AccountProfilePage({
-  name,
-  email,
-}: {
-  name: string;
-  email: string;
-}) {
-  return (
-    <Page
-      title={pagesSettingsSite.accountProfile.title}
-    >
-      <Surface>
-        <FieldGroup>
-          <Field>
-            <FieldLabel>{pagesSettingsSite.accountProfile.name}</FieldLabel>
-            <Input value={name} readOnly />
-          </Field>
-          <Field>
-            <FieldLabel>{pagesSettingsSite.accountProfile.email}</FieldLabel>
-            <Input value={email} readOnly />
-          </Field>
-        </FieldGroup>
-        <FieldDescription>{pagesSettingsSite.accountProfile.readOnly}</FieldDescription>
-      </Surface>
-    </Page>
-  );
-}
-
-export function AccountSecurityPage() {
-  const [enrollment, setEnrollment] = useState<{
-    url: string;
-    recovery_codes: string[];
-  } | null>(null);
-  const enroll = useMutation({
-    mutationFn: () =>
-      privateRequest<{ url: string; recovery_codes: string[] }>(
-        "POST",
-        "/api/private/me/totp",
-      ),
-    onSuccess: setEnrollment,
-  });
-  const confirm = useMutation({
-    mutationFn: (code: string) =>
-      privateRequest<void>("PATCH", "/api/private/me/totp", { body: { code } }),
-    onSuccess: () => setEnrollment(null),
-  });
-  return (
-    <Page
-      title={pagesSettingsSite.accountSecurity.title}
-    >
-      <Surface>
-        <div className="flex items-center gap-3">
-          <ShieldCheckIcon />
-          <div>
-            <h2 className="font-medium">{pagesSettingsSite.accountSecurity.authenticator}</h2>
-            <p className="text-sm text-muted-foreground">{pagesSettingsSite.accountSecurity.qrNote}</p>
-          </div>
-        </div>
-        {enrollment ? (
-          <div className="flex flex-col gap-4">
-            <TotpQr uri={enrollment.url} />
-            <div>
-              <p className="text-sm font-medium">{pagesSettingsSite.accountSecurity.recoveryCodes}</p>
-              <ul className="grid grid-cols-2 gap-1 font-mono text-xs">
-                {enrollment.recovery_codes.map((code) => (
-                  <li key={code}>{code}</li>
-                ))}
-              </ul>
-            </div>
-            <form
-              className="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                confirm.mutate(
-                  String(new FormData(event.currentTarget).get("code") ?? ""),
-                );
-              }}
-            >
-              <Input
-                aria-label={pagesSettingsSite.accountSecurity.code}
-                name="code"
-                inputMode="numeric"
-                required
-              />
-              <Button type="submit">{pagesSettingsSite.accountSecurity.confirm}</Button>
-            </form>
-          </div>
-        ) : (
-          <Button className="self-start" onClick={() => enroll.mutate()}>
-            {pagesSettingsSite.accountSecurity.setUp}
-          </Button>
-        )}
-      </Surface>
-      <Surface>
-        <h2 className="font-medium">{pagesSettingsSite.accountSecurity.password}</h2>
-        <p className="text-sm text-muted-foreground">{pagesSettingsSite.accountSecurity.passwordUnavailable}</p>
       </Surface>
     </Page>
   );

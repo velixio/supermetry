@@ -60,16 +60,31 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 		return api.FunnelResponse{}, err
 	}
 	matchers := make([]funnelMatcher, len(req.Steps))
+	lookups := make([]funnelLookup, len(req.Steps))
 	for i, step := range req.Steps {
-		matcher, matcherErr := e.resolveFunnelStep(ctx, step)
-		if matcherErr != nil {
+		if matchers[i], lookups[i], err = funnelStep(step); err != nil {
 			var input *api.QueryInputError
-			if errors.As(matcherErr, &input) {
+			if errors.As(err, &input) {
 				return api.FunnelResponse{}, inputError(fmt.Sprintf("funnel step %d: %s", i+1, input.Detail))
 			}
-			return api.FunnelResponse{}, fmt.Errorf("resolve funnel step %d: %w", i+1, matcherErr)
+			return api.FunnelResponse{}, fmt.Errorf("resolve funnel step %d: %w", i+1, err)
 		}
-		matchers[i] = matcher
+	}
+	// One read for all steps, so that they wait for a place once.
+	err = e.read(ctx, func(tx pgx.Tx) error {
+		for i, lookup := range lookups {
+			rows, err := tx.Query(ctx, lookup.sql, lookup.args...)
+			if err != nil {
+				return fmt.Errorf("step %d: %w", i+1, err)
+			}
+			if matchers[i].ids, err = pgx.CollectRows(rows, pgx.RowTo[int32]); err != nil {
+				return fmt.Errorf("step %d: %w", i+1, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return api.FunnelResponse{}, fmt.Errorf("resolve funnel steps: %w", err)
 	}
 	counts := make([]int64, len(matchers))
 	var mu sync.Mutex
@@ -123,7 +138,14 @@ type funnelMatcher struct {
 	propValue string
 }
 
-func (e *Engine) resolveFunnelStep(ctx context.Context, step api.FunnelStep) (funnelMatcher, error) {
+// funnelLookup finds the dictionary IDs of a step.
+type funnelLookup struct {
+	sql  string
+	args []any
+}
+
+func funnelStep(step api.FunnelStep) (funnelMatcher, funnelLookup, error) {
+	fail := func(err error) (funnelMatcher, funnelLookup, error) { return funnelMatcher{}, funnelLookup{}, err }
 	var kind dict.Kind
 	switch step.Type {
 	case api.Page:
@@ -131,39 +153,28 @@ func (e *Engine) resolveFunnelStep(ctx context.Context, step api.FunnelStep) (fu
 	case api.Event:
 		kind = dict.EventName
 	default:
-		return funnelMatcher{}, inputError(fmt.Sprintf("unsupported type %q", step.Type))
+		return fail(inputError(fmt.Sprintf("unsupported type %q", step.Type)))
 	}
 	if !step.Match.Valid() {
-		return funnelMatcher{}, inputError(fmt.Sprintf("unknown match %q", step.Match))
+		return fail(inputError(fmt.Sprintf("unknown match %q", step.Match)))
 	}
 	if (step.PropKey == nil) != (step.PropValue == nil) {
-		return funnelMatcher{}, inputError("prop_key and prop_value must be provided together")
+		return fail(inputError("prop_key and prop_value must be provided together"))
 	}
 	if step.PropKey != nil && step.Type != api.Event {
-		return funnelMatcher{}, inputError("property conditions require an event step")
+		return fail(inputError("property conditions require an event step"))
 	}
 	builder := &sqlBuilder{}
 	condition, err := dictionaryMatchPredicate(builder, string(step.Match), step.Value)
 	if err != nil {
-		return funnelMatcher{}, err
+		return fail(err)
 	}
-	var ids []int32
-	err = e.read(ctx, func(tx pgx.Tx) error {
-		rows, queryErr := tx.Query(ctx, "select id from dict where kind="+builder.arg(kind)+" and "+condition, builder.args...)
-		if queryErr != nil {
-			return queryErr
-		}
-		ids, queryErr = pgx.CollectRows(rows, pgx.RowTo[int32])
-		return queryErr
-	})
-	if err != nil {
-		return funnelMatcher{}, err
-	}
-	matcher := funnelMatcher{page: step.Type == api.Page, ids: ids}
+	matcher := funnelMatcher{page: step.Type == api.Page}
 	if step.PropKey != nil {
 		matcher.propKey, matcher.propValue = *step.PropKey, *step.PropValue
 	}
-	return matcher, nil
+	sql := "select id from dict where kind=" + builder.arg(kind) + " and " + condition
+	return matcher, funnelLookup{sql, builder.args}, nil
 }
 
 func buildFunnelSQL(siteID int32, from, to, closedThrough time.Time, matchers []funnelMatcher, countBy api.FunnelRequestCountBy, window api.FunnelRequestWindow) (string, []any) {

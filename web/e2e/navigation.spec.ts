@@ -1,4 +1,4 @@
-import type { Request } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 
 import { expect, test } from './fixtures'
 
@@ -181,4 +181,42 @@ test('opens the command palette with Ctrl+K and from the header, and navigates w
   await page.keyboard.press('Escape')
   await expect(palette).toHaveCount(0)
   await expect(trigger).toBeFocused()
+})
+
+/** The first document's page code is gone, as after an update of the server; a new document finds its files. */
+async function updateServerOnce(page: Page) {
+  let documents = 0
+  let missing = 0
+  let start = ''
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    if (request.resourceType() === 'document') {
+      documents += 1
+      const response = await route.fetch()
+      start = await response.text()
+      return route.fulfill({ response })
+    }
+    const file = /\/assets\/[^/]+\.js$/.exec(new URL(request.url()).pathname)?.[0]
+    if (documents !== 1 || !file || start.includes(file)) return route.continue()
+    missing += 1
+    return route.fulfill({ status: 404, body: 'not found' })
+  })
+  return { documents: () => documents, missing: () => missing }
+}
+
+test('the sign-in page recovers when its code is gone after an update', async ({ page }) => {
+  const update = await updateServerOnce(page)
+  await page.goto('/login')
+  await expect(page.getByRole('textbox', { name: 'Email' })).toBeVisible()
+  expect(update.missing()).toBeGreaterThan(0)
+  expect(update.documents()).toBe(2)
+})
+
+test('the overview recovers when its code is gone after an update', async ({ page, owner }) => {
+  await owner.login(page, '/app/account/profile')
+  const update = await updateServerOnce(page)
+  await page.goto(`/app/${owner.orgSlug}/sites`)
+  await expect(page.getByRole('main').getByRole('link').first()).toBeVisible()
+  expect(update.missing()).toBeGreaterThan(0)
+  expect(update.documents()).toBe(2)
 })

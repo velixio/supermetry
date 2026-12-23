@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/singleflight"
 
 	"supermetry/internal/api"
@@ -180,7 +181,12 @@ type Deps struct {
 	Mail EmailSettings
 	// AppReads bounds the App Monitoring reads. The MCP tools must share it. Nil
 	// makes one with the default time limit.
-	AppReads    *querylimit.Limiter
+	AppReads *querylimit.Limiter
+	// WebReads runs the larger reads of website data with a place and the time
+	// limit, as the query engine does. Nil makes one with the default time limit.
+	WebReads interface {
+		Read(context.Context, func(pgx.Tx) error) error
+	}
 	ReplayEnv   config.ReplayEnv
 	DataDir     string
 	SecretKey   []byte
@@ -300,8 +306,14 @@ func New(deps Deps) http.Handler {
 	if deps.UpdateChecker == nil {
 		deps.UpdateChecker = updatecheck.New(deps.Version)
 	}
-	if deps.AppReads == nil && deps.Store != nil && deps.Store.Pool != nil {
-		deps.AppReads = querylimit.New(deps.Store.Pool.Config().MaxConns, 0)
+	if deps.Store != nil && deps.Store.Pool != nil {
+		places := querylimit.NewPlaces(deps.Store.Pool.Config().MaxConns)
+		if deps.AppReads == nil {
+			deps.AppReads = places.App(0)
+		}
+		if deps.WebReads == nil {
+			deps.WebReads = webReads{deps.Store.Pool, places.Website(querylimit.DefaultTimeout)}
+		}
 	}
 	if deps.UpdateNonce == nil {
 		deps.UpdateNonce = newUpdateNonce
@@ -1059,6 +1071,23 @@ func writeQueryLimitProblem(w http.ResponseWriter, err error) bool {
 		Title: "Query timed out", Status: http.StatusServiceUnavailable, Detail: detail,
 	})
 	return true
+}
+
+// webReads is the default for Deps.WebReads.
+type webReads struct {
+	pool  *pgxpool.Pool
+	limit *querylimit.Limiter
+}
+
+func (r webReads) Read(ctx context.Context, fn func(pgx.Tx) error) error {
+	return r.limit.Run(ctx, r.pool, querylimit.DefaultTimeout, fn)
+}
+
+// reportError is serviceError for the reads that need a place.
+func reportError(w http.ResponseWriter, err error) {
+	if !writeQueryLimitProblem(w, err) {
+		serviceError(w, err)
+	}
 }
 
 // appServiceError is serviceError for the App Monitoring routes. The dashboard

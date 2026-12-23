@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	stdlog "log"
 	"log/slog"
 	"math"
 	"net/http"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"supermetry/internal/config"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -35,6 +38,7 @@ type failingQueries struct {
 	queryService
 	pages int // pages answered before err
 	err   error
+	panic bool // instead of returning err
 }
 
 func (q *failingQueries) Query(context.Context, QueryRequest) (QueryResponse, error) {
@@ -42,6 +46,9 @@ func (q *failingQueries) Query(context.Context, QueryRequest) (QueryResponse, er
 		q.pages--
 		next := "next"
 		return QueryResponse{Columns: []string{"visitors"}, Rows: []map[string]any{{"visitors": 1}}, NextCursor: &next}, nil
+	}
+	if q.panic {
+		panic(q.err)
 	}
 	return QueryResponse{}, q.err
 }
@@ -53,7 +60,7 @@ func serveQuery(service queryService, ctx context.Context, target string) *httpt
 	request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"site_id":1,"metrics":["total_revenue"],"period":"7d"}`))
 	request = request.WithContext(context.WithValue(ctx, principalContextKey{}, Principal{AllSites: true, Scopes: []string{"stats:read", "data:export"}}))
 	response := httptest.NewRecorder()
-	requestID(recoverProblems(mux)).ServeHTTP(response, request)
+	requestID(recoverProblems("", mux)).ServeHTTP(response, request)
 	return response
 }
 
@@ -204,12 +211,62 @@ func TestClosedConnectionIsNotLoggedAsAFailure(t *testing.T) {
 	}
 }
 
-func TestIncompleteCSVExportIsLogged(t *testing.T) {
-	log := captureLog(t)
-	response := serveQuery(&failingQueries{pages: 1, err: errors.New("connection reset")}, context.Background(), "/api/private/query?format=csv&limit=all")
-	if response.Code != http.StatusOK || !strings.Contains(log.String(), "CSV export stopped early") || !strings.Contains(log.String(), "connection reset") {
-		t.Fatalf("status=%d log=%q", response.Code, log)
+// An export that fails after its first rows must not look complete.
+func TestIncompleteCSVExportBreaksOff(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		err   error
+		panic bool
+		log   string
+	}{
+		{"failed query", errors.New("connection reset"), false, "CSV export stopped early"},
+		{"time limit", fmt.Errorf("query: %w", context.DeadlineExceeded), false, "CSV export stopped early"},
+		{"panic", errors.New("broken invariant"), true, "request handler panicked"},
+	} {
+		for _, http2 := range []bool{false, true} {
+			log := captureLog(t)
+			router := NewRouter(Deps{
+				Config: config.Config{AdminAPIKey: "test-key", HTTPWriteTimeout: time.Minute, Tracking: config.TrackingMode{Mode: privacy.Identified}},
+				Query:  &failingQueries{pages: 2, err: tt.err, panic: tt.panic},
+			})
+			server := httptest.NewUnstartedServer(router)
+			serverLog := &bytes.Buffer{}
+			server.Config.ErrorLog = stdlog.New(serverLog, "", 0)
+			server.EnableHTTP2 = http2
+			server.StartTLS()
+			request, err := http.NewRequest(http.MethodPost, server.URL+"/api/public/v1/query?format=csv&limit=all", strings.NewReader(`{"site_id":1,"period":"7d","metrics":["visitors"]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Authorization", "Bearer test-key")
+			request.Header.Set("Content-Type", "application/json")
+			response, err := server.Client().Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(response.Body)
+			response.Body.Close()
+			server.Close()
+			if response.StatusCode != http.StatusOK || (response.ProtoMajor == 2) != http2 || string(body) != "visitors\r\n1\r\n1\r\n" || err == nil {
+				t.Errorf("%s, HTTP/%d: status=%d body=%q read error=%v, want the rows and an error", tt.name, response.ProtoMajor, response.StatusCode, body, err)
+			}
+			if strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), tt.log) || !strings.Contains(log.String(), tt.err.Error()) || serverLog.Len() != 0 {
+				t.Errorf("%s: log=%q server log=%q", tt.name, log, serverLog)
+			}
+		}
 	}
+}
+
+func TestCSVExportOfAClientThatLeftIsNotLogged(t *testing.T) {
+	log := captureLog(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer func() {
+		if recover() != http.ErrAbortHandler || log.Len() != 0 {
+			t.Errorf("want an abort without a log line, got %q", log)
+		}
+	}()
+	serveQuery(&failingQueries{pages: 1, err: fmt.Errorf("query: %w", context.Canceled)}, ctx, "/api/private/query?format=csv&limit=all")
 }
 
 func TestPanicIsLogged(t *testing.T) {
@@ -217,7 +274,7 @@ func TestPanicIsLogged(t *testing.T) {
 	response := httptest.NewRecorder()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /broken/{id}", func(http.ResponseWriter, *http.Request) { panic("broken invariant") })
-	recoverProblems(mux).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/broken/7", nil))
+	recoverProblems("", mux).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/broken/7", nil))
 	if response.Code != http.StatusInternalServerError || !strings.Contains(log.String(), `route="GET /broken/{id}"`) || !strings.Contains(log.String(), "broken invariant") || !strings.Contains(log.String(), "TestPanicIsLogged") {
 		t.Fatalf("status=%d log=%q", response.Code, log)
 	}
@@ -228,8 +285,70 @@ func TestPanicIsLogged(t *testing.T) {
 			t.Fatalf("a deliberate abort must pass without a log line: %q", log)
 		}
 	}()
-	recoverProblems(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })).
+	recoverProblems("", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })).
 		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+func TestPanicAfterTheResponseStartedBreaksOff(t *testing.T) {
+	captureLog(t)
+	mux := http.NewServeMux()
+	for path, start := range map[string]func(http.ResponseWriter){
+		"/api/private/header": func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
+		"/api/private/write":  func(w http.ResponseWriter) { _, _ = io.WriteString(w, "part") },
+		"/api/private/copy": func(w http.ResponseWriter) {
+			_, _ = io.Copy(w, io.LimitReader(strings.NewReader("part of a file"), 4))
+		},
+		"/api/private/flush":  func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
+		"/api/private/stream": func(w http.ResponseWriter) { _ = http.NewResponseController(w).Flush() },
+		"/api/private/early":  func(w http.ResponseWriter) { w.WriteHeader(http.StatusEarlyHints) },
+	} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+			start(w)
+			panic("broken invariant")
+		})
+	}
+	for _, http2 := range []bool{false, true} {
+		server := httptest.NewUnstartedServer(recoverProblems("/api/public/v1/events", mux))
+		server.EnableHTTP2 = http2
+		server.StartTLS()
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			for _, path := range []string{"header", "write", "copy", "flush", "stream", "early"} {
+				request, err := http.NewRequest(method, server.URL+"/api/private/"+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var body []byte
+				status := 0
+				response, err := server.Client().Do(request)
+				if err == nil {
+					status = response.StatusCode
+					body, err = io.ReadAll(response.Body)
+					response.Body.Close()
+				}
+				if path == "early" {
+					if err != nil || status != http.StatusInternalServerError {
+						t.Errorf("%s %s, HTTP/2 %t: status=%d error=%v, want a regular 500", method, path, http2, status, err)
+					}
+				} else if err == nil || strings.Contains(string(body), "detail") {
+					t.Errorf("%s %s, HTTP/2 %t: status=%d body=%q error=%v, want an error", method, path, http2, status, body, err)
+				}
+			}
+		}
+		server.Close()
+	}
+}
+
+// http.MaxBytesReader closes the connection only through the writer of the server.
+func TestIntakeKeepsTheWriterOfTheServer(t *testing.T) {
+	const events = "/api/public/v1/events"
+	response := httptest.NewRecorder()
+	for _, path := range []string{events, "/api/public/v1/app-events", "/api/replay/chunk", "/api/7/envelope/"} {
+		recoverProblems(events, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if w != http.ResponseWriter(response) {
+				t.Errorf("%s gets %T", path, w)
+			}
+		})).ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+	}
 }
 
 func TestMCPToolFailureIsLogged(t *testing.T) {

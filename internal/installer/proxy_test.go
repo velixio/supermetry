@@ -18,6 +18,8 @@ func TestRenderNginx(t *testing.T) {
     location / {
         # Supermetry owns response security headers so policies can vary by route.
         proxy_pass http://127.0.0.1:8787;
+        # With HTTP/1.0, a download that breaks off can look complete.
+        proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;

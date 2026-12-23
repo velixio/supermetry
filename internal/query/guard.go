@@ -497,12 +497,6 @@ func (e *Engine) read(ctx context.Context, fn func(pgx.Tx) error) error {
 	return e.limit.Run(ctx, e.pool, queryTimeout, fn)
 }
 
-// readUnlimited is read without a time limit, for the revenue reports, which
-// never had one. Their place counts like any other.
-func (e *Engine) readUnlimited(ctx context.Context, fn func(pgx.Tx) error) error {
-	return e.limit.Run(ctx, e.pool, 0, fn)
-}
-
 // Read is read for reports outside this package.
 func (e *Engine) Read(ctx context.Context, fn func(pgx.Tx) error) error { return e.read(ctx, fn) }
 

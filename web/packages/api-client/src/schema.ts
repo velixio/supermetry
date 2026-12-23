@@ -1561,7 +1561,7 @@ export interface paths {
         put?: never;
         /**
          * Run an analytics query
-         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows.
+         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file.
          */
         post: operations["query"];
         delete?: never;
@@ -11262,6 +11262,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     deletePrivateSite: {
@@ -11713,6 +11714,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     saveReplay: {
@@ -12758,6 +12760,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listSessions: {
@@ -12882,6 +12885,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     requestProfileErasure: {
