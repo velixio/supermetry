@@ -120,7 +120,7 @@ func TestPagerDutyStatusClassification(t *testing.T) {
 		status    int
 		wantErr   bool
 		permanent bool
-	}{{202, false, false}, {200, false, false}, {400, true, true}, {403, true, true}, {429, true, false}, {503, true, false}}
+	}{{202, false, false}, {200, false, false}, {400, true, true}, {403, true, true}, {404, true, true}, {408, true, false}, {425, true, false}, {429, true, false}, {503, true, false}}
 	for _, tc := range cases {
 		srv := newPDServer(tc.status)
 		client := NewWebhookClient(WebhookOptions{AllowPrivate: true})

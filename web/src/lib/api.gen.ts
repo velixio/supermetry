@@ -4968,6 +4968,11 @@ export interface components {
             next_expected_at: string | null;
             /** Format: date-time */
             last_checkin_at: string | null;
+            /**
+             * @description What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+             * @enum {string|null}
+             */
+            refused_settings: "timezone" | "schedule" | null;
         };
         AppMonitorList: {
             monitors: components["schemas"]["AppMonitor"][];
@@ -5325,7 +5330,20 @@ export interface components {
         NotificationDelivery: {
             /** Format: int64 */
             id: number;
-            /** Format: int64 */
+            /**
+             * @description What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
+             * @enum {string}
+             */
+            source?: "alert" | "issue_webhook";
+            /**
+             * Format: int64
+             * @description Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.
+             */
+            events?: number;
+            /**
+             * Format: int64
+             * @description 0 in an issue_webhook row.
+             */
             alert_id: number;
             /** Format: int32 */
             site_id: number;
@@ -17078,7 +17096,10 @@ export interface operations {
             query?: {
                 status?: components["schemas"]["DeliveryStatus"];
                 channel?: components["schemas"]["NotificationChannelKind"];
+                /** @description Leaves out issue webhooks. */
                 alert_id?: number;
+                /** @description issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row. */
+                include?: "issue_webhooks";
                 limit?: number;
             };
             header?: never;

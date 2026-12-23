@@ -793,6 +793,27 @@ func (e AppIssueWebhooksKinds) Valid() bool {
 	}
 }
 
+// Defines values for AppMonitorRefusedSettings.
+const (
+	AppMonitorRefusedSettingsLessThannil AppMonitorRefusedSettings = "<nil>"
+	AppMonitorRefusedSettingsSchedule    AppMonitorRefusedSettings = "schedule"
+	AppMonitorRefusedSettingsTimezone    AppMonitorRefusedSettings = "timezone"
+)
+
+// Valid indicates whether the value is a known member of the AppMonitorRefusedSettings enum.
+func (e AppMonitorRefusedSettings) Valid() bool {
+	switch e {
+	case AppMonitorRefusedSettingsLessThannil:
+		return true
+	case AppMonitorRefusedSettingsSchedule:
+		return true
+	case AppMonitorRefusedSettingsTimezone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppMonitorScheduleType.
 const (
 	Crontab  AppMonitorScheduleType = "crontab"
@@ -1672,6 +1693,24 @@ func (e NotificationChannelKind) Valid() bool {
 	case NotificationChannelKindTelegram:
 		return true
 	case NotificationChannelKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationDeliverySource.
+const (
+	Alert        NotificationDeliverySource = "alert"
+	IssueWebhook NotificationDeliverySource = "issue_webhook"
+)
+
+// Valid indicates whether the value is a known member of the NotificationDeliverySource enum.
+func (e NotificationDeliverySource) Valid() bool {
+	switch e {
+	case Alert:
+		return true
+	case IssueWebhook:
 		return true
 	default:
 		return false
@@ -2782,6 +2821,21 @@ func (e ListAppIssueEventsParamsOrder) Valid() bool {
 	case Newest:
 		return true
 	case Oldest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListNotificationHistoryParamsInclude.
+const (
+	IssueWebhooks ListNotificationHistoryParamsInclude = "issue_webhooks"
+)
+
+// Valid indicates whether the value is a known member of the ListNotificationHistoryParamsInclude enum.
+func (e ListNotificationHistoryParamsInclude) Valid() bool {
+	switch e {
+	case IssueWebhooks:
 		return true
 	default:
 		return false
@@ -4106,6 +4160,9 @@ type AppMonitor struct {
 	NextExpectedAt       time.Time `json:"next_expected_at"`
 	RecoveryThreshold    int       `json:"recovery_threshold"`
 
+	// RefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+	RefusedSettings *AppMonitorRefusedSettings `json:"refused_settings"`
+
 	// Schedule A 5-field cron expression, or "N unit" for an interval (unit: minute, hour, day, week, month, year).
 	Schedule     string                 `json:"schedule"`
 	ScheduleType AppMonitorScheduleType `json:"schedule_type"`
@@ -4113,6 +4170,9 @@ type AppMonitor struct {
 	Status       AppMonitorStatus       `json:"status"`
 	Timezone     string                 `json:"timezone"`
 }
+
+// AppMonitorRefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+type AppMonitorRefusedSettings string
 
 // AppMonitorScheduleType defines model for AppMonitor.ScheduleType.
 type AppMonitorScheduleType string
@@ -5679,23 +5739,33 @@ type NotificationChannelKind string
 
 // NotificationDelivery defines model for NotificationDelivery.
 type NotificationDelivery struct {
-	AlertId       int64                   `json:"alert_id"`
-	Attempts      int                     `json:"attempts"`
-	ChannelId     int64                   `json:"channel_id"`
-	ChannelKind   NotificationChannelKind `json:"channel_kind"`
-	ChannelName   string                  `json:"channel_name"`
-	CreatedAt     time.Time               `json:"created_at"`
-	DeliveredAt   *time.Time              `json:"delivered_at,omitempty"`
-	ErrorText     *string                 `json:"error_text,omitempty"`
-	FiredAt       time.Time               `json:"fired_at"`
-	Id            int64                   `json:"id"`
-	LastAttemptAt *time.Time              `json:"last_attempt_at,omitempty"`
-	SiteId        int32                   `json:"site_id"`
+	// AlertId 0 in an issue_webhook row.
+	AlertId     int64                   `json:"alert_id"`
+	Attempts    int                     `json:"attempts"`
+	ChannelId   int64                   `json:"channel_id"`
+	ChannelKind NotificationChannelKind `json:"channel_kind"`
+	ChannelName string                  `json:"channel_name"`
+	CreatedAt   time.Time               `json:"created_at"`
+	DeliveredAt *time.Time              `json:"delivered_at,omitempty"`
+	ErrorText   *string                 `json:"error_text,omitempty"`
+
+	// Events Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.
+	Events        *int64     `json:"events,omitempty"`
+	FiredAt       time.Time  `json:"fired_at"`
+	Id            int64      `json:"id"`
+	LastAttemptAt *time.Time `json:"last_attempt_at,omitempty"`
+	SiteId        int32      `json:"site_id"`
+
+	// Source What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
+	Source *NotificationDeliverySource `json:"source,omitempty"`
 
 	// Status suppressed rows are notifications withheld by a silence or maintenance window; they have channel kind none.
 	Status    DeliveryStatus `json:"status"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
+
+// NotificationDeliverySource What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
+type NotificationDeliverySource string
 
 // NotificationSettings defines model for NotificationSettings.
 type NotificationSettings struct {
@@ -7732,9 +7802,17 @@ type GetAppTransactionParams struct {
 type ListNotificationHistoryParams struct {
 	Status  *DeliveryStatus          `form:"status,omitempty" json:"status,omitempty"`
 	Channel *NotificationChannelKind `form:"channel,omitempty" json:"channel,omitempty"`
-	AlertId *int64                   `form:"alert_id,omitempty" json:"alert_id,omitempty"`
-	Limit   *int                     `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// AlertId Leaves out issue webhooks.
+	AlertId *int64 `form:"alert_id,omitempty" json:"alert_id,omitempty"`
+
+	// Include issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.
+	Include *ListNotificationHistoryParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+	Limit   *int                                  `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// ListNotificationHistoryParamsInclude defines parameters for ListNotificationHistory.
+type ListNotificationHistoryParamsInclude string
 
 // SearchObsLogsParams defines parameters for SearchObsLogs.
 type SearchObsLogsParams struct {
@@ -17779,6 +17857,19 @@ func (siw *ServerInterfaceWrapper) ListNotificationHistory(w http.ResponseWriter
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "alert_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "alert_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
 		}
 		return
 	}

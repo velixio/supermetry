@@ -72,10 +72,14 @@ export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
                   <span className="font-medium">{item.channel_name}</span>
                   <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
                 </div>
-                <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(new Date(item.fired_at).toLocaleString())}</p>
+                {item.source === 'issue_webhook' ? (
+                  <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.lastFailure(new Date(item.last_attempt_at ?? item.fired_at).toLocaleString())}</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(new Date(item.fired_at).toLocaleString())}</p>
+                )}
                 {item.error_text ? <p className="break-words text-sm text-destructive">{item.error_text}</p> : null}
               </div>
-              {item.status === 'failed' ? <Button className="max-sm:min-h-11" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(item.id)}><RotateCcwIcon aria-hidden />{t.history.retry}</Button> : null}
+              {item.status === 'failed' && item.source !== 'issue_webhook' ? <Button className="max-sm:min-h-11" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(item.id)}><RotateCcwIcon aria-hidden />{t.history.retry}</Button> : null}
             </li>
           )
         })}
