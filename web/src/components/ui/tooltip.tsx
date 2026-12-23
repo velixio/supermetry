@@ -17,10 +17,31 @@ function TooltipProvider({
   )
 }
 
+/**
+ * Radix closes a tooltip when anything around its trigger scrolls. Tabbing to a trigger outside the view scrolls the
+ * page itself, so the tooltip closed as soon as it opened. With the keyboard focus on its trigger it now stays open
+ * while scrolling, and moves along with the trigger; Escape and leaving the trigger still close it.
+ */
 function Tooltip({
+  open,
+  onOpenChange,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+}: Omit<React.ComponentProps<typeof TooltipPrimitive.Root>, "defaultOpen">) {
+  const [ownOpen, setOwnOpen] = React.useState(false)
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      open={open ?? ownOpen}
+      onOpenChange={(next) => {
+        // Radix does not pass the reason, but calls this from its scroll listener. Only the trigger of an open
+        // tooltip has the state "instant-open" or "delayed-open", and only one tooltip is open at a time.
+        if (!next && window.event?.type === "scroll" && document.querySelector('[data-state$="-open"]:focus-visible')) return
+        setOwnOpen(next)
+        onOpenChange?.(next)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({

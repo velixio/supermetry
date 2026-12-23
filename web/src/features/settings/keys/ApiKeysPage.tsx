@@ -75,7 +75,7 @@ function LastUsed({ apiKey }: { apiKey: ApiKeyItem }) {
           <span className="sr-only"> ({detail})</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent>{detail}</TooltipContent>
+      <TooltipContent hideWhenDetached>{detail}</TooltipContent>
     </Tooltip>
   )
 }

@@ -2509,7 +2509,7 @@
   "obsLogs.ranges.1h": "पिछला घंटा",
   "obsLogs.ranges.24h": "पिछले 24 घंटे",
   "obsLogs.ranges.7d": "पिछले 7 दिन",
-  "obsLogs.emptyNone": "अभी तक कोई लॉग नहीं है। अपने OpenTelemetry एक्सपोर्टर को ऊपर दिए OTLP URL पर भेजें, या Sentry.init में `enableLogs: true` सेट करें।",
+  "obsLogs.emptyNone": "अभी तक कोई लॉग नहीं है। अपने OpenTelemetry एक्सपोर्टर को ऊपर दिए OTLP URL पर भेजें, या अपने Sentry SDK का logger कॉल करें, जैसे `Sentry.logger.info()`। पुराने संस्करणों में एक विकल्प भी ज़रूरी है: 10.71.0 से पहले के JavaScript में `enableLogs: true`, 2.68.0 से पहले के Python में `enable_logs=True`।",
   "obsLogs.emptyFiltered": "चुनी गई अवधि में इस खोज से कोई लॉग मेल नहीं खाता।",
   "obsLogs.loading": "लॉग लोड हो रहे हैं…",
   "obsLogs.loadMore": "और लोड करें",

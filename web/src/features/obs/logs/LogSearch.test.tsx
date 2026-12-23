@@ -59,7 +59,10 @@ describe('LogSearch', () => {
   it('shows the setup hint when there are no logs', async () => {
     privateRequest.mockResolvedValue({ data: [], next_cursor: null })
     renderWithQuery(<LogSearch org="acme" site="desk" siteId={7} timezone="UTC" />)
-    expect(await screen.findByText(/No logs yet\. Point your OpenTelemetry exporter/)).toBeInTheDocument()
+    const help = await screen.findByText(/No logs yet\. Point your OpenTelemetry exporter/)
+    // JavaScript SDK 11 has no enableLogs: only older versions need it.
+    expect(help).toHaveTextContent('Sentry.logger.info()')
+    expect(help).toHaveTextContent('`enableLogs: true` in JavaScript before 10.71.0, `enable_logs=True` in Python before 2.68.0')
   })
 
   it('expands a row to show its attributes', async () => {

@@ -572,6 +572,10 @@ function SidebarMenuButton({
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const Comp = asChild ? Slot.Root : "button"
   const { isMobile, state, peek } = useSidebar()
+  // Only the collapsed sidebar needs it. An open but hidden tooltip would take the Escape meant for the mobile menu.
+  const needsTooltip = state === "collapsed" && !isMobile && !peek
+  const [tooltipOpen, setTooltipOpen] = React.useState(false)
+  if (tooltipOpen && !needsTooltip) setTooltipOpen(false)
 
   const button = (
     <Comp
@@ -595,12 +599,12 @@ function SidebarMenuButton({
   }
 
   return (
-    <Tooltip>
+    <Tooltip open={tooltipOpen} onOpenChange={(next) => setTooltipOpen(next && needsTooltip)}>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
       <TooltipContent
         side="right"
         align="center"
-        hidden={state !== "collapsed" || isMobile || peek}
+        hideWhenDetached
         {...tooltip}
       />
     </Tooltip>
