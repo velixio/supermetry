@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,5 +89,33 @@ func TestReauthenticateNeedsSecondFactor(t *testing.T) {
 	}
 	if err := env.a.RequireRecentAuth(ctx, cookie); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A check that could not be made is neither a wrong entry nor a stale session.
+func TestAccountChecksKeepLookupErrors(t *testing.T) {
+	env := newAccountEnv(t)
+	userID := createUser(t, authEnv{a: env.a, users: env.users, clock: env.clock, store: env.store}, "u@example.test", "pw-123456789")
+	checks := func(userID int64) map[string]error {
+		return map[string]error{
+			"confirm":  env.a.ConfirmTOTP(ctx, userID, "123456"),
+			"verify":   env.a.VerifySensitiveAction(ctx, userID, "pw-123456789", ""),
+			"email":    env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"),
+			"password": env.a.ChangePassword(ctx, userID, "pw-123456789", "pw-987654321", "session"),
+			"delete":   env.a.DeleteAccount(ctx, userID, "pw-123456789", ""),
+		}
+	}
+	for name, err := range checks(userID + 1) {
+		if !errors.Is(err, auth.ErrInvalid) {
+			t.Errorf("%s for a user that does not exist: %v", name, err)
+		}
+	}
+	env.store.Pool.Close()
+	failed := checks(userID)
+	failed["step-up"] = env.a.RequireRecentAuth(ctx, "cookie")
+	for name, err := range failed {
+		if err == nil || !strings.Contains(err.Error(), "closed pool") {
+			t.Errorf("%s with a failed lookup: %v", name, err)
+		}
 	}
 }

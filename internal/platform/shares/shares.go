@@ -213,7 +213,10 @@ func (s *Shares) Open(ctx context.Context, slug, password string) (cookieValue s
 		return "", ErrRateLimited
 	}
 	link, err := s.lookup(ctx, slug)
-	if err != nil || unavailable(link, now) {
+	if err != nil {
+		return "", err
+	}
+	if unavailable(link, now) {
 		return "", ErrInvalid
 	}
 	if link.PasswordHash == nil {
@@ -238,13 +241,17 @@ func (s *Shares) Open(ctx context.Context, slug, password string) (cookieValue s
 
 func (s *Shares) Principal(ctx context.Context, slug, cookieValue string) (authz.Principal, bool) {
 	principal, err := s.Resolve(ctx, slug, cookieValue)
+	logLookupFailure(err)
 	return principal, err == nil
 }
 
 func (s *Shares) Resolve(ctx context.Context, slug, cookieValue string) (authz.Principal, error) {
 	now := s.now()
 	link, err := s.lookup(ctx, slug)
-	if err != nil || unavailable(link, now) {
+	if err != nil {
+		return authz.Principal{}, notFound(err)
+	}
+	if unavailable(link, now) {
 		return authz.Principal{}, ErrNotFound
 	}
 	if link.PasswordHash != nil && !validCookie(slug, cookieValue, s.cookieSecret(), now) {
@@ -259,7 +266,10 @@ func (s *Shares) Resolve(ctx context.Context, slug, cookieValue string) (authz.P
 func (s *Shares) ResolveShare(ctx context.Context, slug, cookieValue string) (ShareInfo, error) {
 	now := s.now()
 	link, err := s.lookup(ctx, slug)
-	if err != nil || unavailable(link, now) {
+	if err != nil {
+		return ShareInfo{}, notFound(err)
+	}
+	if unavailable(link, now) {
 		return ShareInfo{}, ErrNotFound
 	}
 	if link.PasswordHash != nil && !validCookie(slug, cookieValue, s.cookieSecret(), now) {
@@ -272,6 +282,7 @@ func (s *Shares) ResolveShare(ctx context.Context, slug, cookieValue string) (Sh
 // Missing, revoked and expired links fail closed.
 func (s *Shares) EmbedPolicy(ctx context.Context, slug string) (string, bool) {
 	link, err := s.lookup(ctx, slug)
+	logLookupFailure(err)
 	if err != nil || unavailable(link, s.now()) {
 		return "'none'", false
 	}
@@ -352,18 +363,33 @@ func (s *Shares) Revoke(ctx context.Context, principal authz.Principal, id int64
 	})
 }
 
+// lookup returns ErrInvalid when no link has this slug. Any other error means
+// that the link could not be looked up.
 func (s *Shares) lookup(ctx context.Context, slug string) (store.SharedLink, error) {
 	if slug == "" {
 		return store.SharedLink{}, ErrInvalid
 	}
 	link, err := store.SharedLinkBySlugHash(ctx, s.store, platformcrypto.HashToken(slug))
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, context.Canceled) {
-			slog.Error("look up shared dashboard", "error", err)
-		}
+	if errors.Is(err, pgx.ErrNoRows) {
 		return store.SharedLink{}, ErrInvalid
 	}
-	return link, nil
+	return link, err
+}
+
+func notFound(err error) error {
+	if errors.Is(err, ErrInvalid) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// logLookupFailure logs why a link could not be looked up, for callers that
+// only learn that it cannot be used.
+func logLookupFailure(err error) {
+	if err == nil || errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrPasswordRequired) || errors.Is(err, context.Canceled) {
+		return
+	}
+	slog.Error("look up shared dashboard", "error", err)
 }
 
 func (s *Shares) cookieSecret() []byte {

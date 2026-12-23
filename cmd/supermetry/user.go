@@ -79,7 +79,7 @@ func createUser(ctx context.Context, args []string, output io.Writer) error {
 	}
 	link, err := authService.StartReset(ctx, *email)
 	if err != nil {
-		return fmt.Errorf("start password reset: %w", err)
+		return resetError(err)
 	}
 	if link != "" {
 		fmt.Fprintln(output, link)
@@ -87,6 +87,12 @@ func createUser(ctx context.Context, args []string, output io.Writer) error {
 		fmt.Fprintln(output, "password reset email sent")
 	}
 	return nil
+}
+
+// resetError keeps the whole answer of the mail server: it goes to the terminal
+// of the operator, not to the server log.
+func resetError(err error) error {
+	return errors.New("start password reset: " + mail.ErrorDetail(err))
 }
 
 func resetUserPassword(ctx context.Context, args []string, output io.Writer) error {
@@ -106,7 +112,7 @@ func resetUserPassword(ctx context.Context, args []string, output io.Writer) err
 	defer closeServices()
 	link, err := authService.StartReset(ctx, *email)
 	if err != nil {
-		return fmt.Errorf("start password reset: %w", err)
+		return resetError(err)
 	}
 	if link != "" {
 		fmt.Fprintln(output, link)
