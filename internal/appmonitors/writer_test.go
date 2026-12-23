@@ -1,9 +1,12 @@
 package appmonitors
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -103,6 +106,20 @@ func TestWriterCountsPermanentFailuresWithoutRetry(t *testing.T) {
 	}
 }
 
+func TestWriterLogsRefusedSettingsOnceAMinute(t *testing.T) {
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(previous)
+	w := NewWriter(&fakeRecorder{err: fmt.Errorf("%w: %s", ErrInvalidConfig, strings.Repeat("x", 5000))}, 4, nil)
+	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
+	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
+	w.Close()
+	if got := out.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "monitor=nightly") || len(got) > 500 {
+		t.Errorf("%d bytes logged: %.300s", len(got), got)
+	}
+}
+
 func TestWriterRetriesOnceThenCountsWriteFailed(t *testing.T) {
 	rec := &fakeRecorder{err: errors.New("db down")}
 	stats := &countStats{}
@@ -121,6 +138,7 @@ func TestCountRejectedReportsEachRefusedCheckInOnce(t *testing.T) {
 		ErrUnknownMonitor:     "[7 app_checkin_no_schedule]",
 		ErrInvalidConfig:      "[7 app_checkin_invalid]",
 		ErrMonitorLimit:       "[7 app_checkin_invalid]",
+		ErrSettingsRefused:    "[]", // the check-in is stored
 		errors.New("db down"): "[]", // retried, not refused
 		nil:                   "[]",
 	} {
