@@ -10,6 +10,7 @@ vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 import { listSitesOverview } from './api'
 import { SitesOverview, type OverviewSite } from './SitesOverview'
 import { renderWithRouter } from '@/test/renderWithRouter'
+import { settle } from '@/test/settle'
 
 const site: OverviewSite = {
   id: 7,
@@ -33,7 +34,7 @@ const site: OverviewSite = {
 
 function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return renderWithRouter(
+  const view = renderWithRouter(
     <QueryClientProvider client={client}>
       <SitesOverview
         canAdd
@@ -51,6 +52,7 @@ function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview
       />
     </QueryClientProvider>,
   )
+  return { ...view, loaded: () => settle({ router: view.router, client }) }
 }
 
 describe('sites overview', () => {
@@ -70,7 +72,7 @@ describe('sites overview', () => {
 
   it('renders figures, an accessible sparkline, and keyboard actions', async () => {
     privateRequest.mockResolvedValue({ data: [site] })
-    renderOverview()
+    await renderOverview().loaded()
 
     expect((await screen.findByRole('link', { name: /Docs.*120 visitors.*3 live/i })).getAttribute('href')).toMatch(/^\/app\/acme\/docs-public/)
     expect(screen.getByRole('img', { name: /Traffic for Docs/i })).toHaveAccessibleDescription(/Low 4.*peak 9/i)
@@ -86,7 +88,7 @@ describe('sites overview', () => {
       { kind: 'visitors_change', percent: -12.4 },
     ] as const
     privateRequest.mockResolvedValue({ data: [{ ...site, highlights }] })
-    renderOverview()
+    await renderOverview().loaded()
 
     const line = await screen.findByTestId('project-highlights')
     expect(line).toHaveTextContent('No events for 26 hours · 1 new issue · Visitors down 12.4%')
@@ -98,7 +100,7 @@ describe('sites overview', () => {
 
   it('words every highlight kind and shows the line in the table view', async () => {
     privateRequest.mockResolvedValue({ data: [{ ...site, highlights: [{ kind: 'top_source', name: 'google.com', share: 0.41 }, { kind: 'crash_free_drop', points: 1.4 }] }, { ...site, id: 8, name: 'Calm', highlights: [{ kind: 'steady' }] }] })
-    renderOverview({ view: 'table' })
+    await renderOverview({ view: 'table' }).loaded()
 
     const lines = await screen.findAllByTestId('project-highlights')
     expect(lines.map((line) => line.textContent)).toEqual(['Most visitors came from google.com · Crash-free users down 1.4 points', 'Steady: no big changes'])
@@ -106,14 +108,14 @@ describe('sites overview', () => {
 
   it('renders no line for a project without highlights', async () => {
     privateRequest.mockResolvedValue({ data: [site] })
-    renderOverview()
+    await renderOverview().loaded()
     await screen.findByRole('link', { name: /Docs/ })
     expect(screen.queryByTestId('project-highlights')).toBeNull()
   })
 
   it('links to the readable slug and still uses the public id when a site has none', async () => {
     privateRequest.mockResolvedValue({ data: [{ ...site, slug: 'docs-example-com' }, { ...site, id: 8, public_id: 'shop-public', name: 'Shop' }] })
-    renderOverview()
+    await renderOverview().loaded()
 
     expect((await screen.findByRole('link', { name: /Docs.*120 visitors/i })).getAttribute('href')).toMatch(/^\/app\/acme\/docs-example-com/)
     expect(screen.getByRole('link', { name: /Shop.*120 visitors/i }).getAttribute('href')).toMatch(/^\/app\/acme\/shop-public/)
@@ -121,7 +123,7 @@ describe('sites overview', () => {
 
   it('links an app with the app dashboard search, not the web metric params', async () => {
     privateRequest.mockResolvedValue({ data: [{ ...site, id: 9, public_id: 'desk-public', name: 'Desk', kind: 'app' }, { ...site, kind: 'web' }] })
-    renderOverview()
+    await renderOverview().loaded()
     const app = (await screen.findByRole('link', { name: /Desk.*120 visitors/i })).getAttribute('href') ?? ''
     expect(app).toContain('period=30d')
     expect(app).not.toMatch(/metric=|compare=|include_imported=/)
@@ -140,14 +142,14 @@ describe('sites overview', () => {
     error.unmount()
 
     privateRequest.mockResolvedValue({ data: [site] })
-    renderOverview({ query: 'missing' })
+    await renderOverview({ query: 'missing' }).loaded()
     expect(await screen.findByText('No projects match these filters.')).toBeVisible()
   })
 
   it('switches view through the remembered-preference callback and handles 100 sites', async () => {
     const onViewChange = vi.fn()
     privateRequest.mockResolvedValue({ data: Array.from({ length: 100 }, (_, index) => ({ ...site, id: index + 1, public_id: `site-${index + 1}`, name: `Project ${index + 1}` })) })
-    renderOverview({ onViewChange })
+    await renderOverview({ onViewChange }).loaded()
     expect(await screen.findAllByTestId('site-overview-card')).toHaveLength(100)
     fireEvent.click(screen.getByRole('radio', { name: 'Table view' }))
     expect(onViewChange).toHaveBeenCalledWith('table')
@@ -157,7 +159,7 @@ describe('sites overview', () => {
     privateRequest.mockResolvedValue({ data: [site] })
     const onSearchChange = vi.fn()
     const onPeriodChange = vi.fn()
-    renderOverview({ onSearchChange, onPeriodChange })
+    await renderOverview({ onSearchChange, onPeriodChange }).loaded()
     fireEvent.change(await screen.findByLabelText('Search projects'), { target: { value: 'docs' } })
     fireEvent.click(screen.getByLabelText('Period'))
     fireEvent.click(await screen.findByRole('option', { name: '7 days' }))
