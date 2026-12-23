@@ -249,6 +249,103 @@ func incompressible() string {
 	return b.String()
 }
 
+// The database refuses everything for a reason of its own and recovers at any
+// point of a pass: no event is taken for a bad one.
+func TestARecoveryDuringAPassLosesNothing(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	lost := lostEvents(t)
+	internal := &pgconn.PgError{Code: "XX000", Message: "injected"}
+	stored := 0
+	for _, pattern := range []struct{ off, on, offAgain int }{{1, 1000, 0}, {1, 1, 9}, {1, 4, 9}, {1, 9, 30}} {
+		// Single events are tried twice, so a pass over 8 takes at most 23.
+		for off := pattern.off; off <= 25; off++ {
+			calls := 0
+			w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+				calls++
+				if calls <= off || calls > off+pattern.on && calls <= off+pattern.on+pattern.offAgain {
+					return internal
+				}
+				return pgx.BeginFunc(ctx, pool, fn)
+			}
+			var ids []string
+			for i := range 8 {
+				ids = append(ids, fmt.Sprintf("%v-%d-%d", pattern, off, i))
+			}
+			if left := w.deliver(ctx, ctx, batchOf(ids...)); len(left) != 0 {
+				t.Fatalf("%d left", len(left))
+			}
+			stored += 8
+			if n := countEvents(t, pool); n != stored || lost() != 0 {
+				t.Fatalf("%+v, off for %d transactions: stored %d of %d, %d lost", pattern, off, n, stored, lost())
+			}
+		}
+	}
+}
+
+// Sessions need fewer tables than errors, so a stored session proves nothing
+// about a refused error.
+func TestAStoredSessionPutsNoBlameOnErrors(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	lost := lostEvents(t)
+	if _, err := pool.Exec(ctx, `create function refuse() returns trigger language plpgsql as $$ begin raise exception 'injected'; end $$;
+create trigger refuse before insert on app_issues for each row execute function refuse()`); err != nil {
+		t.Fatal(err)
+	}
+	batch := batchOf("a", "b", "session")
+	batch[2].Event.Kind, batch[2].Event.Fingerprint = "session", ""
+	left, err := w.store(ctx, firstAttempt, batch)
+	if len(left) != 2 || err == nil || lost() != 0 || countEvents(t, pool) != 1 {
+		t.Fatalf("%d left, %d lost, %d stored, err %v", len(left), lost(), countEvents(t, pool), err)
+	}
+	if _, err := pool.Exec(ctx, `drop trigger refuse on app_issues`); err != nil {
+		t.Fatal(err)
+	}
+	if left := w.deliver(ctx, ctx, left); len(left) != 0 || countEvents(t, pool) != 3 {
+		t.Fatalf("%d left, %d stored of 3", len(left), countEvents(t, pool))
+	}
+}
+
+// A batch that takes longer than the database allows is stored in smaller parts,
+// and an event that is too slow alone does not hold up the others.
+func TestASlowDatabaseGetsSmallerBatches(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	lost := lostEvents(t)
+	if _, err := pool.Exec(context.Background(), `create function slow() returns trigger language plpgsql as $$ begin
+perform pg_sleep(case when new.event_id = 'e0' then 5 else 0.01 end); return new; end $$;
+create trigger slow before insert on app_events for each row execute function slow()`); err != nil {
+		t.Fatal(err)
+	}
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `set local statement_timeout = '400ms'`); err != nil {
+				return err
+			}
+			return fn(tx)
+		})
+	}
+	var ids []string
+	for i := range 100 {
+		ids = append(ids, fmt.Sprint("e", i))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			var n int
+			if pool.QueryRow(ctx, `select count(*) from app_events`).Scan(&n) == nil && n == 99 {
+				cancel()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	left := w.deliver(ctx, ctx, batchOf(ids...))
+	if n := countEvents(t, pool); n != 99 || len(left) != 1 || left[0].Event.ID != "e0" || lost() != 0 {
+		t.Fatalf("stored %d of 99, %d left, %d lost", n, len(left), lost())
+	}
+}
+
 // A database that refuses everything for a reason of its own is not taken for
 // bad events, however often it does.
 func TestADatabaseThatRefusesEverythingLosesNothing(t *testing.T) {
@@ -344,6 +441,42 @@ func TestAnUnclearCommitStoresNothingTwiceAndLosesNothing(t *testing.T) {
 				t.Fatalf("events %d, issue count %d, want 3 and 3; %d lost, %d transactions", n, issue.EventCount, lost(), *calls)
 			}
 		})
+	}
+}
+
+// The network path dies at commit and the database does not notice. It ends the
+// transaction itself after a while, so the writer goes on.
+func TestATransactionLeftOpenDoesNotStopTheWriter(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	lost := lostEvents(t)
+	w.silenceLimit = 500 * time.Millisecond
+	var open pgx.Tx
+	commitWith(w, 1, func(_ context.Context, tx pgx.Tx) error { open = tx; return io.ErrUnexpectedEOF })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	left := w.deliver(ctx, ctx, batchOf("a", "b", "c"))
+	_ = open.Rollback(context.Background())
+	if n, issue := countEvents(t, pool), readIssue(t, pool, "fp"); len(left) != 0 || n != 3 || issue.EventCount != 3 || lost() != 0 {
+		t.Fatalf("%d left, stored %d of 3, issue count %d, %d lost", len(left), n, issue.EventCount, lost())
+	}
+}
+
+func TestTheDatabaseIsToldToNoticeADeadConnection(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	var idle, probe string
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if err := fn(tx); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `select current_setting('idle_in_transaction_session_timeout'), current_setting('tcp_keepalives_idle')`).Scan(&idle, &probe)
+		})
+	}
+	if err := w.flush(context.Background(), batchOf("a")); err != nil {
+		t.Fatal(err)
+	}
+	if idle != "10s" || probe != "10" {
+		t.Fatalf("idle limit %q, keepalive after %q", idle, probe)
 	}
 }
 
@@ -490,7 +623,9 @@ func TestBlame(t *testing.T) {
 		{&pgconn.PgError{Code: "25006"}, faultDatabase},
 		{&pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}, faultDatabase},
 		{&pgconn.PgError{Code: "57014", Message: "COPY from stdin failed: unable to encode"}, faultUnsure},
-		{&pgconn.PgError{Code: "42P01"}, faultUnsure},
+		{&pgconn.PgError{Code: "42P01"}, faultDatabase},
+		{&pgconn.PgError{Code: "42501"}, faultDatabase},
+		{&pgconn.PgError{Code: "XX000"}, faultUnsure},
 		{errors.New("something else"), faultUnsure},
 		{&pgconn.PgError{Code: "22021"}, faultEvent},
 		{&pgconn.PgError{Code: "23514"}, faultEvent},

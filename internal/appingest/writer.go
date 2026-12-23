@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 	defaultBatchSize  = 500
 	defaultFlushEvery = time.Second
 	shutdownTimeout   = 15 * time.Second
+	silenceTimeout    = 10 * time.Second // below shutdownTimeout, so a stop can still learn the outcome
 	defaultRetryDelay = time.Second
 	fkViolation       = "23503"
 )
@@ -48,6 +50,9 @@ type Writer struct {
 	// attemptLimit bounds the first attempt at a batch, shutdownLimit the whole
 	// shutdown. Tests shorten them.
 	attemptLimit, shutdownLimit time.Duration
+	// silenceLimit is how long the database waits for the next statement of a
+	// transaction before it ends it.
+	silenceLimit time.Duration
 	// unclear counts events of batches whose commit got no answer before the
 	// writer stopped: they may be stored or not.
 	unclear int
@@ -67,7 +72,7 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 	}
 	w := &Writer{
 		pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery,
-		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout,
+		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout, silenceLimit: silenceTimeout,
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
 	}
 	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, w.pool, fn) }
@@ -120,7 +125,22 @@ func (g *issueGroup) scanUpsert(row pgx.Row) error {
 	return nil
 }
 
+// limitSilence makes the database end a transaction whose client has vanished
+// behind a dead network path. Until then its rows stay locked and the outcome of
+// its commit unknown, which without this takes as long as TCP does: hours.
+const limitSilence = `select set_config('idle_in_transaction_session_timeout', $1, true),
+set_config('tcp_keepalives_idle', '10', true), set_config('tcp_keepalives_interval', '5', true), set_config('tcp_keepalives_count', '3', true)`
+
+// errRehearsed ends a write that was only a test of the database.
+var errRehearsed = errors.New("rolled back on purpose")
+
 func (w *Writer) flush(ctx context.Context, batch []Queued) error {
+	return w.write(ctx, batch, false)
+}
+
+// write stores a batch in one transaction. A rehearsal does all of it but the
+// commit, and returns errRehearsed when that worked.
+func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) error {
 	if len(batch) == 0 {
 		return nil
 	}
@@ -191,6 +211,9 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 
 	var xid string // set once everything but the commit has succeeded
 	err := w.runTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, limitSilence, strconv.FormatInt(w.silenceLimit.Milliseconds(), 10)); err != nil {
+			return err
+		}
 		if len(order) > 0 {
 			pgBatch := &pgx.Batch{}
 			for _, g := range order {
@@ -256,6 +279,9 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		}
 		if err := regress(ctx, tx, order); err != nil {
 			return err
+		}
+		if rehearsal {
+			return errRehearsed
 		}
 		return tx.QueryRow(ctx, `select pg_current_xact_id()::text`).Scan(&xid)
 	})

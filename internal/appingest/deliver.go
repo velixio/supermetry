@@ -109,6 +109,9 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 			}
 			return nil
 		}
+		if len(left) < len(batch) {
+			pause = firstPause // some were stored, so go on with the rest
+		}
 		batch = left
 		if work.Err() != nil {
 			return batch
@@ -142,12 +145,14 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 
 // store writes a batch. When the database refuses it for something other than
 // its own state, the batch is halved until the bad events stand alone, so they
-// neither hold up nor take down the others. It returns the events to try again.
+// neither hold up nor take down the others. A batch that is too slow is halved
+// too. It returns the events to try again.
 func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued) ([]Queued, error) {
 	parts := [][]Queued{batch}
 	var bad, unsure []Queued
 	var badErr, unsureErr error
-	stored := false
+	var witness *Queued // an event the database took in this call
+	again := false      // the unsure events of the first round get their second chance
 	defer func() {
 		if len(bad) > 0 {
 			slog.Error("app events dropped, the database refuses them", "events", len(bad), "error", describe(badErr))
@@ -155,44 +160,101 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 			w.in.settle(len(bad))
 		}
 	}()
-	for len(parts) > 0 {
-		part := parts[len(parts)-1]
-		parts = parts[:len(parts)-1]
-		err := w.attempt(ctx, limit, part)
-		if err != nil && len(part) == 1 && blame(err) != faultDatabase {
-			// The failure may come from something the writer remembered, such as a
-			// partition that is gone. It forgot that, so a second try decides.
-			err = w.attempt(ctx, limit, part)
-		}
-		fault := blame(err)
-		switch {
-		case err == nil:
-			stored = true
-			w.in.settle(len(part))
-		case errors.Is(err, errUnclear):
-			w.unclear += len(part)
-			w.in.settle(len(part))
-		case fault == faultDatabase:
-			left := append(unsure, part...)
-			for i := len(parts) - 1; i >= 0; i-- {
-				left = append(left, parts[i]...)
+	for {
+		for len(parts) > 0 {
+			part := parts[len(parts)-1]
+			parts = parts[:len(parts)-1]
+			err := w.attempt(ctx, limit, part)
+			proven := false // refused right after the database took another event
+			if err != nil && len(part) == 1 && blame(err) != faultDatabase {
+				if again && blame(err) == faultUnsure {
+					proven = w.takes(ctx, limit, witness, part[0])
+				}
+				// The failure may come from something the writer remembered, such as a
+				// partition that is gone. It forgot that, so a second try decides.
+				if !again || proven || blame(err) == faultEvent {
+					err = w.attempt(ctx, limit, part)
+				}
 			}
-			return left, err
-		case len(part) > 1:
-			mid := len(part) / 2
-			parts = append(parts, part[mid:], part[:mid])
-		case fault == faultEvent:
-			bad, badErr = append(bad, part[0]), err
-		default:
-			unsure, unsureErr = append(unsure, part[0]), err
+			fault, slow := blame(err), tooSlow(err, limit)
+			switch {
+			case err == nil:
+				witness = betterWitness(witness, part)
+				w.in.settle(len(part))
+			case errors.Is(err, errUnclear):
+				w.unclear += len(part)
+				w.in.settle(len(part))
+			case fault == faultDatabase && !(slow && len(part) > 1):
+				left := unsure
+				if !slow {
+					left = append(left, part...)
+				}
+				for i := len(parts) - 1; i >= 0; i-- {
+					left = append(left, parts[i]...)
+				}
+				if slow { // last, so that the others go before it next time
+					left = append(left, part...)
+				}
+				return left, err
+			case len(part) > 1:
+				mid := len(part) / 2
+				parts = append(parts, part[mid:], part[:mid])
+			case fault == faultEvent, proven:
+				bad, badErr = append(bad, part[0]), err
+			default:
+				unsure, unsureErr = append(unsure, part[0]), err
+			}
+		}
+		if again || len(unsure) == 0 || witness == nil {
+			return unsure, unsureErr
+		}
+		// The database took others in this call. It may have recovered only after
+		// it had refused these, so they are at fault only if it refuses them now.
+		again, parts, unsure = true, [][]Queued{unsure}, nil
+	}
+}
+
+// betterWitness keeps an event of an issue when there is one, because storing
+// it needs more of the database than a session does.
+func betterWitness(witness *Queued, part []Queued) *Queued {
+	if witness != nil && hasIssue(*witness) {
+		return witness
+	}
+	for i := range part {
+		if hasIssue(part[i]) {
+			one := part[i]
+			return &one
 		}
 	}
-	if stored && len(unsure) > 0 {
-		// The database took others in the same pass, so these are at fault.
-		bad, badErr = append(bad, unsure...), unsureErr
-		return nil, nil
+	if witness == nil {
+		one := part[0]
+		return &one
 	}
-	return unsure, unsureErr
+	return witness
+}
+
+func hasIssue(q Queued) bool { return q.Event.Kind != "session" && q.Event.Fingerprint != "" }
+
+// takes reports whether the database takes the witness at this moment, which
+// puts the blame for a failure on the refused event. The witness is stored
+// already, so its write is rolled back.
+func (w *Writer) takes(ctx context.Context, limit time.Duration, witness *Queued, refused Queued) bool {
+	if hasIssue(refused) && !hasIssue(*witness) {
+		return false
+	}
+	one, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return errors.Is(w.write(one, []Queued{*witness}, true), errRehearsed)
+}
+
+// tooSlow reports whether an attempt ran out of time although the database was
+// at work, so a smaller part may fit.
+func tooSlow(err error, limit time.Duration) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "57014" && blame(err) == faultDatabase || pgErr.Code == "25P04"
+	}
+	return limit >= longestTry && errors.Is(err, context.DeadlineExceeded)
 }
 
 // attempt writes one part in one transaction. An error means that nothing of it
@@ -233,7 +295,8 @@ func (e *unclearCommit) Error() string {
 var errUnclear = errors.New("commit outcome unknown")
 
 // committed asks the database what became of a commit, for as long as it takes:
-// writing the batch again without knowing could store every event twice.
+// writing the batch again without knowing could store every event twice. When
+// the commit never reached the database, limitSilence ends the transaction there.
 func (w *Writer) committed(ctx context.Context, c *unclearCommit) (bool, error) {
 	pause := firstPause
 	var logged time.Time
@@ -306,6 +369,8 @@ func blame(err error) fault {
 			}
 			return faultDatabase
 		case "08", "25", "40", "53", "55", "58":
+			return faultDatabase
+		case "42": // a table or a right is missing; the statements never vary with an event
 			return faultDatabase
 		}
 		return faultUnsure
