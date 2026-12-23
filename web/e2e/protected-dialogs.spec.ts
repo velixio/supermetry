@@ -28,6 +28,10 @@ function authenticatorCode(url: string): string {
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
 
+let clients = 0
+/** The server allows few attempts in a row from one address; each step comes from another one. */
+const fromNewAddress = (page: Page) => page.setExtraHTTPHeaders({ 'X-Forwarded-For': `198.51.100.${(clients += 1)}` })
+
 type Account = { id: string; email: string; password: string; recovery: string[] }
 
 /** An own account for each test: failed codes lock an account after a few attempts. */
@@ -92,6 +96,7 @@ async function expectReturnAfterExpiry(page: Page, owner: Owner, account: Accoun
   expect(last.forms).toBe(0)
   for (const secret of [account.email, owner.email, 'dialog-', 'Site 1', 'Acme']) expect(last.text + last.title).not.toContain(secret)
 
+  await fromNewAddress(page)
   await page.getByLabel('Email').fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -241,6 +246,7 @@ for (const form of forms) {
     const error = page.getByText(refused)
 
     await test.step('wrong password', async () => {
+      await fromNewAddress(page)
       await form.fill?.(page)
       await password.fill(wrongPassword)
       if (form.secondFactor !== false && await code.count()) await code.fill('000000')
@@ -252,6 +258,7 @@ for (const form of forms) {
 
     if (form.secondFactor !== false) {
       await test.step('wrong code', async () => {
+        await fromNewAddress(page)
         if (form.confirm) await page.getByRole('button', { name: 'Cancel' }).click()
         await password.fill(owner.password)
         if (form.asksForCode) {
@@ -272,6 +279,7 @@ for (const form of forms) {
     }
 
     await test.step('ended session', async () => {
+      await fromNewAddress(page)
       if (form.confirm) await page.getByRole('button', { name: 'Cancel' }).click()
       await expectReturnAfterExpiry(page, owner, account, submit)
     })
