@@ -193,10 +193,11 @@ func EnsureClosedPartitions(ctx context.Context, pool *pgxpool.Pool, from, to ti
 }
 
 // FillRawPartitionGap creates the events and sessions partitions that were never
-// made because the server was down for longer than the lookahead. Late events
+// made because the server stood still for longer than the lookahead. Late events
 // can still belong to those days. It fills each class from its newest partition
-// before to on, at most days back and never past the class's own retention, so
-// it does not bring back a day that has expired. A new database has no gap.
+// before to on, at most days back and at most the class's own retention before
+// to. A day at that edge can have expired already; the retention job drops it
+// again. A new database has no gap.
 func FillRawPartitionGap(ctx context.Context, pool *pgxpool.Pool, to time.Time, days int) error {
 	to = utcDay(to)
 	for _, table := range []string{"events", "sessions"} {

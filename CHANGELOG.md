@@ -21,7 +21,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this, and the revenue CSV export has the response header `X-Supermetry-Visits-Available-From`.
-- Closing a day again after a part of its raw data has expired, for example during a data purge, no longer removes the expired visits from the daily totals. It also no longer creates empty tables for expired raw data.
+- When a day is closed again after its raw data has expired, for example during a data purge, the expired visits stay in the daily totals, also in time zones other than UTC. This does not cover a day that expired only in part because the retention was made longer. Closing a day again also no longer creates empty tables for expired raw data.
 - After the raw data retention of a website is changed, events, Web Vitals, retention and revenue include the data stored before the change that is still kept.
 - Websites that have not lost any raw data yet, such as new ones, can ask these reports for any earlier start, such as the last 12 months. A comparison that would need older hourly data is left out with a note instead of failing or showing too little.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.

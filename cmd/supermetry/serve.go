@@ -253,11 +253,8 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err := ensureLogPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup log partitions: %w", err)
 	}
-	if err := db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead)); err != nil {
+	if err := ensureEventPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
-	}
-	if err := db.FillRawPartitionGap(ctx, pool, now.AddDate(0, 0, -2), lateEventDays); err != nil {
-		return fmt.Errorf("ensure partitions after a pause: %w", err)
 	}
 	enricher := geo.enricher
 	if spamFile := cfg.ReferrerSpamFile; spamFile != "" {
@@ -1435,7 +1432,7 @@ func scheduledJobs(
 			if err := ensureLogPartitions(ctx, pool, now); err != nil {
 				return err
 			}
-			return db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead))
+			return ensureEventPartitions(ctx, pool, now)
 		}},
 		{Name: "retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := retention.Run(ctx, pool, clk.Now())
@@ -1823,6 +1820,16 @@ func ensureSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		return err
 	}
 	return db.EnsureDailyPartitions(ctx, pool, "metric_points", from, to)
+}
+
+// ensureEventPartitions creates the event partitions of the days around now, and
+// those missed while the server was down or its machine was suspended.
+func ensureEventPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	from := now.AddDate(0, 0, -2)
+	if err := db.EnsurePartitions(ctx, pool, from, now.Add(partitionLookahead)); err != nil {
+		return err
+	}
+	return db.FillRawPartitionGap(ctx, pool, from, lateEventDays)
 }
 
 // ensureLogPartitions pre-creates the daily logs partitions from yesterday to
