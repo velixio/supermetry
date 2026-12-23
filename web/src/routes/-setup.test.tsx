@@ -3,7 +3,8 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { SetupForm, setupRouteDestination } from './setup'
+import { SetupForm } from '@/features/auth/SetupForm'
+import { setupRouteDestination } from './setup'
 
 afterEach(cleanup)
 

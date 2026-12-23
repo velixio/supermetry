@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { en } from '@/messages/en'
 import { NoOrgScreen } from '@/features/lifecycle/NoOrgScreen'
 import { parseSitesOverviewSearch } from '@/features/sites/overviewSearch'
+import { SitesOverviewLanding } from '@/features/sites/SitesOverviewLanding'
 import { useMe } from './app.$org'
 import { routePages } from '@/messages/routePages'
 
@@ -14,10 +15,9 @@ export const Route = createFileRoute('/app/')({
   component: IndexPage,
 })
 
-const SitesOverviewLanding = lazy(() => import('@/features/sites/SitesOverviewLanding').then((module) => ({ default: module.SitesOverviewLanding })))
 const Onboarding = lazy(() => import('@/features/sites/Onboarding').then((module) => ({ default: module.Onboarding })))
 
-export function IndexPage() {
+function IndexPage() {
   const me = useMe()
   const router = useRouter()
   const navigate = useCallback(
@@ -38,9 +38,7 @@ export function IndexPage() {
   const allSites = me.data.memberships.flatMap((item) => item.sites.map((site) => ({ membership: item, site })))
   if (!membership) return <NoOrgScreen navigate={navigate} />
   if (allSites.length > 0) {
-    return (
-      <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-muted" aria-label={routePages.loadingProjects} role="status" />}><SitesOverviewLanding me={me.data} /></Suspense>
-    )
+    return <SitesOverviewLanding me={me.data} />
   }
   return (
     <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{en.loadingDashboard}</p>}><Onboarding me={me.data} navigate={navigate} /></Suspense>
