@@ -485,7 +485,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 
 - **Assignee:** pick any member of your organisation who has access to the project, or unassign. Assignment is to people; teams are not supported.
 - **Priority:** high, medium (the default) or low.
-- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue.
+- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue. Without a release, any event that happened after you resolved it does; an event from before that which arrives later is stored but does not reopen the issue. If the request does not say when it was sent, this holds for 24 hours after you resolved the issue, because the clock of the sender may be wrong. If a client stores a whole request and sends it later with the old sending time in it, Supermetry takes the time of arrival, so the event can reopen the issue.
 - **Snooze:** ignores the issue until a time passes, or until it has had a number of more events or affected users. Reopening an issue ends the snooze.
 - **Archive until escalating:** removes the issue from the open list and keeps it out of the way. Unarchive it to return it to open, or let Supermetry do it: see below.
 - **GitHub link:** the API can link an existing GitHub issue (`https://github.com/<owner>/<repo>/issues/<number>`). Supermetry only stores the link and never calls GitHub.
