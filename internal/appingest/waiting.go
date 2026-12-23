@@ -10,7 +10,8 @@ import (
 )
 
 // longestWait is how long an event with an unclear error may wait after the
-// database took other events. Until then the database may be at fault itself.
+// database took a comparable event. Until then the database may be at fault
+// itself.
 const longestWait = 5 * time.Minute
 
 // smallestStep is the least number of waiting events tried at once. Finding the
@@ -23,20 +24,28 @@ const smallestStep = 8
 // events are always written, and one of those may settle whose fault it is. They
 // keep their places in the queue, so there is a bound: a quarter of the queue for
 // one project and half of it for all.
+//
+// The bound does not apply while the database may refuse everything (held).
+// Then the queue fills and the front doors refuse new events, as in an outage.
+// Projects that few events wait for get some room beyond the full queue: when
+// the database takes an error of theirs, it is not the one at fault.
 type waiting struct {
 	bySite map[int32][]Queued // the next to try first
 	count  int
 	next   time.Time // when they are tried again
 	pause  time.Duration
-	step   int // how many are tried at once
+	step   int  // how many are tried at once
+	held   bool // the bound does not apply
 	logged time.Time
 }
 
 // wait puts refused events among the waiting ones: those that were not tried
-// alone yet to the front, the others to the back.
-func (w *Writer) wait(unsearched, tried []Queued, err error) {
+// alone yet to the front, the others to the back. doubt means that the database may
+// refuse any event at the moment. Before events over the bound are given up, ask
+// settles whether it does. wait returns the doubt it ends with.
+func (w *Writer) wait(unsearched, tried []Queued, err error, doubt bool, ask func() bool) bool {
 	if len(unsearched)+len(tried) == 0 {
-		return
+		return doubt
 	}
 	w.waiting.putFront(unsearched)
 	for _, q := range tried {
@@ -44,19 +53,58 @@ func (w *Writer) wait(unsearched, tried []Queued, err error) {
 	}
 	w.waiting.count += len(tried)
 	size := int(w.in.size)
-	over := w.waiting.shorten(size/4, size/2)
-	w.giveUp(over, "app events dropped, too many wait after the database refused them", err)
+	if !doubt && !w.waiting.held && w.waiting.over(size/4, size/2) {
+		doubt = ask()
+	}
+	w.waiting.held = w.waiting.held || doubt
+	if !w.waiting.held {
+		over := w.waiting.shorten(size/4, size/2)
+		w.giveUp(over, "app events dropped, too many wait after the database refused them", err)
+	}
 	if now := time.Now(); w.waiting.count > 0 && now.Sub(w.waiting.logged) >= retryLogEvery {
 		w.waiting.logged = now
 		slog.Warn("app events refused by the database are kept and tried again, it is not known yet which of them are the cause",
 			"events", w.waiting.count, "projects", len(w.waiting.bySite), "error", describe(err))
 	}
+	return doubt
+}
+
+// reviewHold ends the hold when few of the held events are left, and tells the
+// front doors which projects fill the queue. The bound applies again only at half
+// of it, so that the last held events are not over it at once.
+func (w *Writer) reviewHold() {
+	size := int(w.in.size)
+	var crowd []int32
+	most := 0
+	for site, events := range w.waiting.bySite {
+		most = max(most, len(events))
+		if len(events) > size/4 {
+			crowd = append(crowd, site)
+		}
+	}
+	if most <= size/8 && w.waiting.count <= size/4 {
+		w.waiting.held = false
+	}
+	if !w.waiting.held || len(crowd) == 0 {
+		w.in.crowd.Store(nil)
+		return
+	}
+	w.in.crowd.Store(&crowd)
 }
 
 // waitedEnough reports whether an event is still refused long after the database
-// began to take others, which it still does.
+// began to take comparable ones, which it still does.
 func (w *Writer) waitedEnough(q Queued) bool {
-	return !q.othersStoredAt.IsZero() && time.Since(q.othersStoredAt) > w.waitLimit && time.Since(w.storedAt) < w.waitLimit
+	return !q.othersStoredAt.IsZero() && time.Since(q.othersStoredAt) > w.waitLimit && time.Since(w.storedLike(q)) < w.waitLimit
+}
+
+// storedLike returns when the database last took an event that says something
+// about this one: a stored session says nothing about an error.
+func (w *Writer) storedLike(q Queued) time.Time {
+	if hasIssue(q) {
+		return w.issueStoredAt
+	}
+	return w.storedAt
 }
 
 // retryWaiting tries some of the waiting events of every project when it is time.
@@ -86,12 +134,16 @@ func (w *Writer) retryWaiting(ctx context.Context) {
 	w.waiting.pause = min(w.waiting.pause*2, longestPause)
 }
 
-// noteStored starts the clock of events that wait while others are stored.
-func (w *Writer) noteStored(now time.Time) {
+// noteStored starts the clock of the waiting events for which a comparable one was
+// stored since began. While the database may refuse everything, no clock runs.
+func (w *Writer) noteStored(began time.Time, doubt bool) {
 	for _, events := range w.waiting.bySite {
-		for i := range events {
-			if events[i].othersStoredAt.IsZero() {
-				events[i].othersStoredAt = now
+		for i, q := range events {
+			switch at := w.storedLike(q); {
+			case doubt:
+				events[i].othersStoredAt = time.Time{}
+			case q.othersStoredAt.IsZero() && at.After(began):
+				events[i].othersStoredAt = at
 			}
 		}
 	}
@@ -142,6 +194,16 @@ func (l *waiting) takeAll() []Queued {
 	}
 	*l = waiting{bySite: map[int32][]Queued{}}
 	return out
+}
+
+// over reports whether more events wait than the bounds allow.
+func (l *waiting) over(perProject, all int) bool {
+	for _, events := range l.bySite {
+		if len(events) > perProject {
+			return true
+		}
+	}
+	return l.count > all
 }
 
 // shorten removes the events over the bounds, those tried last first. The bound

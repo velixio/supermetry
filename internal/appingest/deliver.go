@@ -77,6 +77,7 @@ func (w *Writer) Run(ctx context.Context) error {
 			batch = append(batch[:0], left...) // some are left only when work ended
 		}
 		w.retryWaiting(work)
+		w.reviewHold()
 	}
 	w.reportAbandoned(append(batch, w.waiting.takeAll()...))
 	return nil
@@ -228,16 +229,24 @@ type pass struct {
 func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued) ([]Queued, error) {
 	parts := [][]Queued{batch}                                 // to write next, the last one first
 	refused := refusedParts{bySite: map[int32][]refusedPart{}} // to be halved when parts is empty
-	var unsure, unsearched []Queued
+	var unsure, unsearched, late []Queued
 	var unsureErr error
 	p := &pass{refusals: map[int32]int{}}
-	storedBefore := w.storedAt
+	began := time.Now()
 	defer func() {
 		w.giveUp(p.bad, "app events dropped, the database refuses them", p.badErr)
-		w.wait(unsearched, unsure, unsureErr)
-		if w.storedAt.After(storedBefore) {
-			w.noteStored(w.storedAt)
+		// Events that are left unsure were not refused beside a comparable one
+		// that was taken, so the database may refuse all of them.
+		doubt := p.doubt || len(unsure) > 0
+		if len(late) > 0 {
+			if doubt = doubt || !w.takesErrors(ctx, limit); doubt {
+				unsearched = append(unsearched, late...)
+			} else {
+				w.giveUp(late, "app events dropped, the database still refuses them after a long wait", unsureErr)
+			}
 		}
+		doubt = w.wait(unsearched, unsure, unsureErr, doubt, func() bool { return !w.takesErrors(ctx, limit) })
+		w.noteStored(began, doubt)
 	}()
 	for again := false; ; again = true {
 		for len(parts)+len(refused.order) > 0 {
@@ -250,7 +259,7 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 				unsureErr = next.err
 				for _, q := range next.events {
 					if w.waitedEnough(q) {
-						p.bad, p.badErr = append(p.bad, q), next.err
+						late = append(late, q)
 					} else {
 						unsearched = append(unsearched, q)
 					}
@@ -298,8 +307,10 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 					p.refusals[part[0].SiteID]++
 					refused.add(part, err)
 				}
-			case guilty, w.waitedEnough(part[0]):
+			case guilty:
 				p.bad, p.badErr = append(p.bad, part[0]), err
+			case w.waitedEnough(part[0]):
+				late, unsureErr = append(late, part[0]), err
 			default:
 				unsure, unsureErr = append(unsure, part[0]), err
 			}
@@ -333,7 +344,10 @@ func (w *Writer) try(ctx context.Context, limit time.Duration, part []Queued, p 
 	if err == nil {
 		w.storedAt = time.Now()
 		w.witness = betterWitness(w.witness, part)
-		p.healthy = slices.ContainsFunc(part, hasIssue)
+		if p.healthy = slices.ContainsFunc(part, hasIssue); p.healthy {
+			w.issueStoredAt = w.storedAt
+			p.doubt = false // it was about the witness from before
+		}
 	}
 	return err
 }
@@ -417,6 +431,17 @@ func (w *Writer) comparable(q Queued) bool {
 // a refused write of the suspect, so it counts as one.
 func (w *Writer) takesWitness(ctx context.Context, limit time.Duration, suspect Queued, p *pass) bool {
 	p.refusals[suspect.SiteID]++
+	one, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)
+}
+
+// takesErrors reports whether the database is known to take events of an issue at
+// this moment. Without such an event to try, it is not.
+func (w *Writer) takesErrors(ctx context.Context, limit time.Duration) bool {
+	if w.witness == nil || !hasIssue(*w.witness) {
+		return false
+	}
 	one, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)
@@ -533,6 +558,12 @@ const (
 
 // blame says what a failed write tells about the events in it.
 func blame(err error) fault {
+	// First, because it can carry a code of the database too, such as that of a
+	// refused login. No event was sent yet.
+	var connectErr *pgconn.ConnectError
+	if errors.As(err, &connectErr) {
+		return faultDatabase
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && len(pgErr.Code) == 5 {
 		switch pgErr.Code[:2] {
@@ -551,10 +582,9 @@ func blame(err error) fault {
 		return faultUnsure
 	}
 	var netErr net.Error
-	var connectErr *pgconn.ConnectError
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, errUnclear) ||
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.As(err, &netErr) || errors.As(err, &connectErr) || pgconn.SafeToRetry(err) {
+		errors.As(err, &netErr) || pgconn.SafeToRetry(err) {
 		return faultDatabase
 	}
 	return faultUnsure

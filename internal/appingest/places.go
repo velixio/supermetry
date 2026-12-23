@@ -1,6 +1,7 @@
 package appingest
 
 import (
+	"slices"
 	"time"
 
 	"supermetry/internal/dropstats"
@@ -25,7 +26,7 @@ type Places struct {
 func (in *Intake) Reserve(site sites.Site, now time.Time, n int) (p *Places, ok bool) {
 	p = &Places{in: in}
 	places := min(n, int(in.size))
-	if places > 0 && !in.hold(places) {
+	if places > 0 && !in.hold(site.ID, places) {
 		health.AppIngestQueueFull.Add(uint64(n))
 		for range n {
 			in.Drop(site, now, dropstats.AppRateLimited)
@@ -70,16 +71,20 @@ func (p *Places) Release() {
 	p.n = 0
 }
 
-// hold takes n places, all or none.
-func (in *Intake) hold(n int) bool {
+// hold takes n places for events of a project, all or none.
+func (in *Intake) hold(site int32, n int) bool {
 	in.stateMu.RLock()
 	defer in.stateMu.RUnlock()
 	if in.closed {
 		return false
 	}
+	size := in.size
+	if crowd := in.crowd.Load(); crowd != nil && !slices.Contains(*crowd, site) {
+		size += in.extra
+	}
 	for {
 		held := in.places.Load()
-		if held+int64(n) > in.size {
+		if held+int64(n) > size {
 			return false
 		}
 		if in.places.CompareAndSwap(held, held+int64(n)) {
@@ -93,7 +98,7 @@ func (in *Intake) hold(n int) bool {
 func (in *Intake) enqueue(q Queued, p *Places) bool {
 	if p == nil || p.n == 0 {
 		p = &Places{in: in}
-		if !in.hold(1) {
+		if !in.hold(q.SiteID, 1) {
 			return false
 		}
 		p.n = 1

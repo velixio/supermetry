@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -86,55 +87,248 @@ func TestRefusedEventsNeverStopTheWriter(t *testing.T) {
 	}
 }
 
-// One project cannot take the queue with events that wait.
+// fillQueue accepts single events of a site until the front door refuses one.
+func fillQueue(t *testing.T, in *Intake, site int32, name, release string) (accepted int) {
+	t.Helper()
+	for _, q := range eventsOf(site, name, release, 2*int(in.size)) {
+		if !in.enqueue(q, nil) {
+			return accepted
+		}
+		accepted++
+	}
+	t.Fatal("the queue never filled")
+	return 0
+}
+
+// While the database is well, one project cannot take the queue with events that
+// wait for the search.
 func TestWaitingEventsLeaveRoomInTheQueue(t *testing.T) {
 	pool, _, _ := writerFixture(t)
 	refuseSome(t, pool)
 	in := NewIntake(Config{QueueSize: 200})
-	w := NewWriter(pool, in, WriterConfig{BatchSize: 20, FlushEvery: 10 * time.Millisecond})
+	w := NewWriter(pool, in, WriterConfig{BatchSize: 200})
+	in.places.Add(200) // the batch does not come through the queue
 	logged := captureLog(t)
 	lost := lostEvents(t)
-	stop := runWriter(t, w)
-	accept(t, in, eventsOf(7, "a", "refused-unclear", 180))
-	waitFor(t, func() bool { return in.places.Load() == 50 })
-	if lost() != 130 || !strings.Contains(logged.String(), "too many wait") {
-		t.Fatalf("%d given up, want 130; log = %s", lost(), logged)
+	if _, err := w.store(context.Background(), firstAttempt, eventsOf(8, "good", "1.0.0", 1)); err != nil {
+		t.Fatal(err)
 	}
-	accept(t, in, eventsOf(8, "b", "refused-unclear", 60))
-	accept(t, in, eventsOf(9, "c", "refused-unclear", 60))
-	waitFor(t, func() bool { return in.places.Load() == 100 })
-	accept(t, in, eventsOf(8, "good", "1.0.0", 100))
-	waitFor(t, func() bool { return countOf(t, pool, "good") == 100 })
-	waitFor(t, in.Settled)
-	stop()
+	_, _ = w.store(context.Background(), firstAttempt, mixedWith("refused-unclear", 99))
+	if w.waiting.count != 50 || !strings.Contains(logged.String(), "too many wait") {
+		t.Fatalf("%d wait, want 50; log = %s", w.waiting.count, logged)
+	}
+	if n := countEvents(t, pool); n+int(lost())+w.waiting.count != 199 {
+		t.Fatalf("%d stored, %d given up, %d wait: want 199 in all", n, lost(), w.waiting.count)
+	}
 }
 
-// A stored session does not show whose fault a refused error is. The error still
-// does not wait forever.
+// All errors of one project are refused for an unclear reason, before and after
+// one of them was stored. The queue fills and refuses that project, but not the
+// others. As soon as the database takes an error of another project, the refused
+// ones are given up.
+func TestOneProjectsDoubtDoesNotStopTheOthers(t *testing.T) {
+	for _, before := range []int{0, 1} {
+		t.Run(fmt.Sprint(before, " stored before"), func(t *testing.T) {
+			pool, _, _ := writerFixture(t)
+			refuseSome(t, pool)
+			ctx := context.Background()
+			in := NewIntake(Config{QueueSize: 200})
+			w := NewWriter(pool, in, WriterConfig{BatchSize: 20, FlushEvery: 10 * time.Millisecond})
+			lost := lostEvents(t)
+			stop := runWriter(t, w)
+			accept(t, in, eventsOf(7, "early", "1.0.0", before))
+			waitFor(t, in.Settled)
+			// From now on the witness, if there is one, is refused too.
+			if _, err := pool.Exec(ctx, `create function refuse7() returns trigger language plpgsql as $$ begin
+if new.site_id = 7 then raise exception 'injected'; end if; return new; end $$;
+create trigger refuse7 before insert on app_events for each row execute function refuse7()`); err != nil {
+				t.Fatal(err)
+			}
+			n := fillQueue(t, in, 7, "refused", "1.0.0")
+			waitFor(t, func() bool { return in.crowd.Load() != nil })
+			time.Sleep(500 * time.Millisecond)
+			if lost() != 0 || n != 200 || in.enqueue(eventsOf(7, "more", "1.0.0", 1)[0], nil) {
+				t.Fatalf("%d given up, %d accepted; want 0, 200 and a full queue", lost(), n)
+			}
+			accept(t, in, eventsOf(8, "good", "1.0.0", 30))
+			waitFor(t, func() bool { return countOf(t, pool, "good") == 30 })
+			waitFor(t, in.Settled)
+			waitFor(t, func() bool { return in.crowd.Load() == nil })
+			stop()
+			if lost() != 200 || in.places.Load() != 0 {
+				t.Errorf("%d given up, want 200; %d places held", lost(), in.places.Load())
+			}
+		})
+	}
+}
+
+// refuseAll makes the database refuse every row of a table for an unclear reason,
+// until allow is called.
+func refuseAll(t *testing.T, pool *pgxpool.Pool, table string) (allow func()) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `create function refuse_all() returns trigger language plpgsql as $$ begin
+raise exception 'injected' using errcode='XX002'; end $$;
+create trigger refuse_all before insert on `+table+` for each row execute function refuse_all()`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := pool.Exec(context.Background(), `drop trigger refuse_all on `+table); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// However many good events wait while the database refuses everything, for an
+// unclear reason or at the login, all are stored later.
+func TestAFaultOfTheDatabaseCostsNoWaitingEvent(t *testing.T) {
+	const n = 3000 // more than the bound for one project, a quarter of the queue
+	for _, before := range []int{0, 1} {
+		t.Run(fmt.Sprint("every write is refused, ", before, " stored before"), func(t *testing.T) {
+			pool, _, _ := writerFixture(t)
+			in := NewIntake(Config{})
+			w := NewWriter(pool, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+			lost := lostEvents(t)
+			stop := runWriter(t, w)
+			accept(t, in, eventsOf(7, "early", "1.0.0", before))
+			waitFor(t, in.Settled)
+			allow := refuseAll(t, pool, "app_events")
+			accept(t, in, eventsOf(7, "good", "1.0.0", n))
+			waitFor(t, func() bool { return in.crowd.Load() != nil })
+			fillQueue(t, in, 7, "more", "1.0.0")
+			time.Sleep(2 * time.Second)
+			if lost() != 0 {
+				t.Fatalf("%d given up during the fault", lost())
+			}
+			allow()
+			waitLong(t, in.Settled)
+			stop()
+			if got := countOf(t, pool, "good"); got != n || lost() != 0 || in.places.Load() != 0 {
+				t.Errorf("stored %d of %d, %d given up, %d places held", got, n, lost(), in.places.Load())
+			}
+		})
+	}
+	t.Run("the login is refused", func(t *testing.T) {
+		pool, _, _ := writerFixture(t)
+		ctx := context.Background()
+		role := pool.Config().ConnConfig.Database + "_login" // roles are shared by all databases of the server
+		if _, err := pool.Exec(ctx, `drop role if exists `+role+`; create role `+role+` superuser login password 'x'`); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `drop role if exists `+role) })
+		cfg := pool.Config()
+		cfg.ConnConfig.User, cfg.ConnConfig.Password = role, "x"
+		own, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(own.Close)
+		in := NewIntake(Config{})
+		w := NewWriter(own, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+		lost := lostEvents(t)
+		stop := runWriter(t, w)
+		accept(t, in, eventsOf(7, "early", "1.0.0", 1))
+		waitFor(t, in.Settled)
+		if _, err := pool.Exec(ctx, `alter role `+role+` nologin; select pg_terminate_backend(pid) from pg_stat_activity where usename = '`+role+`'`); err != nil {
+			t.Fatal(err)
+		}
+		for range 20 { // connections from before fail in another way
+			if err = own.Ping(ctx); errors.As(err, new(*pgconn.ConnectError)) {
+				break
+			}
+		}
+		if pgErr := (*pgconn.PgError)(nil); !errors.As(err, &pgErr) || pgErr.Code[:2] != "28" || blame(err) != faultDatabase {
+			t.Fatalf("login error %v, blamed on %v", err, blame(err))
+		}
+		accept(t, in, eventsOf(7, "good", "1.0.0", n))
+		time.Sleep(2 * time.Second)
+		if lost() != 0 || in.places.Load() != n {
+			t.Fatalf("%d given up during the fault, %d held of %d", lost(), in.places.Load(), n)
+		}
+		if _, err := pool.Exec(ctx, `alter role `+role+` login`); err != nil {
+			t.Fatal(err)
+		}
+		waitLong(t, in.Settled)
+		stop()
+		if got := countOf(t, pool, "good"); got != n || lost() != 0 {
+			t.Errorf("stored %d of %d, %d given up", got, n, lost())
+		}
+	})
+}
+
+func waitLong(t *testing.T, cond func() bool) {
+	t.Helper()
+	for start := time.Now(); !cond(); time.Sleep(20 * time.Millisecond) {
+		if time.Since(start) > 45*time.Second {
+			t.Fatal("condition not met in time")
+		}
+	}
+}
+
+func sessionsOf(site int32, name string, n int) []Queued {
+	sessions := eventsOf(site, name, "1.0.0", n)
+	for i := range sessions {
+		sessions[i].Event.Kind, sessions[i].Event.Fingerprint = "session", ""
+	}
+	return sessions
+}
+
+// Stored sessions do not show whose fault refused errors are: with a damaged
+// issue table the errors wait, however long sessions are stored and however many
+// errors there are.
+func TestErrorsOutlastADamagedIssueTable(t *testing.T) {
+	const n = 1500 // more than the bound for one project
+	for _, before := range []int{0, 1} {
+		t.Run(fmt.Sprint(before, " errors stored before"), func(t *testing.T) {
+			pool, _, _ := writerFixture(t)
+			in := NewIntake(Config{})
+			w := NewWriter(pool, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+			w.waitLimit = 500 * time.Millisecond
+			lost := lostEvents(t)
+			stop := runWriter(t, w)
+			accept(t, in, eventsOf(7, "early", "1.0.0", before))
+			waitFor(t, in.Settled)
+			allow := refuseAll(t, pool, "app_issues")
+			accept(t, in, eventsOf(7, "good", "1.0.0", n))
+			sessions := 0
+			for start := time.Now(); time.Since(start) < 6*w.waitLimit; time.Sleep(50 * time.Millisecond) {
+				accept(t, in, sessionsOf(7, fmt.Sprint("session", sessions), 1))
+				sessions++
+			}
+			waitFor(t, func() bool { return countEvents(t, pool) == before+sessions })
+			if lost() != 0 {
+				t.Fatalf("%d errors given up while only sessions are stored", lost())
+			}
+			allow()
+			waitLong(t, in.Settled)
+			stop()
+			if got := countOf(t, pool, "good"); got != n || lost() != 0 {
+				t.Errorf("stored %d of %d errors, %d given up", got, n, lost())
+			}
+		})
+	}
+}
+
+// A stored session does not show whose fault a refused error is, so it starts no
+// clock. A stored error does, and then the refused ones are given up.
 func TestEventsDoNotWaitForeverWhileOthersAreStored(t *testing.T) {
 	pool, in, _ := writerFixture(t)
 	refuseSome(t, pool)
 	w := NewWriter(pool, in, WriterConfig{BatchSize: 20, FlushEvery: 10 * time.Millisecond})
-	w.waitLimit = 1500 * time.Millisecond
+	w.waitLimit = 500 * time.Millisecond
 	lost := lostEvents(t)
 	stop := runWriter(t, w)
 	accept(t, in, eventsOf(7, "refused", "refused-unclear", 30))
-	time.Sleep(2 * time.Second)
-	if lost() != 0 {
-		t.Fatalf("%d given up while nothing was stored", lost())
-	}
-	started := time.Now()
-	for i := 0; !in.Settled() || i == 0; i++ {
-		session := eventsOf(8, fmt.Sprint("session", i), "1.0.0", 1)
-		session[0].Event.Kind, session[0].Event.Fingerprint = "session", ""
-		accept(t, in, session)
+	for i := range 20 {
+		accept(t, in, sessionsOf(8, fmt.Sprint("session", i), 1))
 		time.Sleep(100 * time.Millisecond)
-		if time.Since(started) > 20*time.Second {
-			t.Fatalf("%d still wait", in.places.Load())
-		}
 	}
-	if took := time.Since(started); lost() != 30 || took < w.waitLimit {
-		t.Fatalf("%d given up after %v", lost(), took)
+	if lost() != 0 || in.places.Load() != 30 {
+		t.Fatalf("%d given up, %d wait, while only sessions were stored", lost(), in.places.Load())
+	}
+	accept(t, in, eventsOf(8, "good", "1.0.0", 1))
+	waitFor(t, in.Settled)
+	if lost() != 30 {
+		t.Fatalf("%d given up of 30", lost())
 	}
 	stop()
 }
@@ -218,8 +412,8 @@ func TestShutdownGoesOnWithTheSearch(t *testing.T) {
 	}
 }
 
-// One project with refused events without end takes no place from the waiting
-// events of another one.
+// Many refused events of one project take no place from the waiting events of
+// another one, whose turn comes when the database takes them again.
 func TestEndlessRefusedEventsKeepTheOthersWaiting(t *testing.T) {
 	pool, _, _ := writerFixture(t)
 	refuseSome(t, pool)
@@ -228,20 +422,20 @@ func TestEndlessRefusedEventsKeepTheOthersWaiting(t *testing.T) {
 	lost := lostEvents(t)
 	stop := runWriter(t, w)
 	accept(t, in, eventsOf(8, "patient", "refused-unclear", 40))
-	for i := range 20 {
-		accept(t, in, eventsOf(7, fmt.Sprint("endless", i), "refused-unclear", 30))
-		waitFor(t, func() bool { return in.places.Load() <= 90 }) // 40 and a quarter of the queue
+	if n := fillQueue(t, in, 7, "endless", "refused-unclear"); n != 160 {
+		t.Errorf("%d accepted of the other project, want 160", n)
 	}
-	if got := lost(); got != 20*30-50 {
-		t.Errorf("%d given up, want %d", got, 20*30-50)
+	time.Sleep(time.Second)
+	if lost() != 0 {
+		t.Errorf("%d given up before the database took an error", lost())
 	}
 	if _, err := pool.Exec(context.Background(), `drop trigger refuse on app_events`); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, in.Settled)
 	stop()
-	if n := countOf(t, pool, "patient"); n != 40 {
-		t.Errorf("stored %d of the 40 waiting events of the other project", n)
+	if n := countOf(t, pool, "patient"); n != 40 || lost() != 0 {
+		t.Errorf("stored %d of the 40 waiting events of the other project, %d given up", n, lost())
 	}
 }
 

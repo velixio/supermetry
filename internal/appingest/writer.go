@@ -59,8 +59,9 @@ type Writer struct {
 
 	waiting   waiting
 	waitLimit time.Duration
-	witness   *Queued   // an event the database took, to test the database with
-	storedAt  time.Time // when the database last took events
+	witness   *Queued // an event the database took, to test the database with
+	// When the database last took events, and events of an issue among them.
+	storedAt, issueStoredAt time.Time
 
 	mu         sync.Mutex
 	secrets    map[int32][]byte

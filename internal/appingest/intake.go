@@ -96,10 +96,13 @@ type Intake struct {
 	// places counts the events that are held in memory or have room promised:
 	// reserved, queued, and in the writer's hands until they are stored. It never
 	// exceeds size, so a database that is away for long cannot fill the memory.
-	places  atomic.Int64
-	size    int64
-	stateMu sync.RWMutex // accepting an event excludes close
-	closed  bool
+	// Only while the writer names a crowd, projects that few events wait for get
+	// up to extra places more.
+	places      atomic.Int64
+	size, extra int64
+	crowd       atomic.Pointer[[]int32] // projects whose refused events fill the queue
+	stateMu     sync.RWMutex            // accepting an event excludes close
+	closed      bool
 	// queued counts events put on the queue; handled counts those a Writer
 	// has finished flushing (stored or given up on). See Settled.
 	queued, handled atomic.Int64
@@ -121,8 +124,9 @@ func NewIntake(cfg Config) *Intake {
 		cfg.DedupEntries = defaultDedupEntries
 	}
 	return &Intake{
-		ch:        make(chan Queued, cfg.QueueSize),
+		ch:        make(chan Queued, cfg.QueueSize+cfg.QueueSize/4),
 		size:      int64(cfg.QueueSize),
+		extra:     int64(cfg.QueueSize / 4),
 		dropStats: cfg.DropStats,
 		dedup:     newTTLSet(cfg.DedupEntries, DedupTTL),
 		budgets:   newBudgetMap(float64(cfg.KeyBudgetPerMinute), time.Minute),
