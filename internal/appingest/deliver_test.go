@@ -249,6 +249,52 @@ func incompressible() string {
 	return b.String()
 }
 
+// The good events of every project are written before the refused ones of any
+// project are searched for.
+func TestRefusedEventsOfOneProjectDoNotHoldUpTheOthers(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	lost := lostEvents(t)
+	if _, err := pool.Exec(ctx, `insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+values(8,1,'appsite00002','B','UTC',30,'app'),(9,1,'appsite00003','C','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for i := range 60 {
+		ids = append(ids, fmt.Sprint("e", i))
+	}
+	batch := batchOf(ids...)
+	for i := range batch {
+		batch[i].SiteID = int32(7 + i%3)
+		if i%3 == 0 && i%2 == 0 {
+			batch[i].Event.Kind = "refused"
+		}
+	}
+	calls, others := 0, 0 // the transaction after which the other projects were stored
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		calls++
+		err := pgx.BeginFunc(ctx, pool, fn)
+		var n int
+		if e := pool.QueryRow(ctx, `select count(*) from app_events where site_id<>7`).Scan(&n); e != nil {
+			t.Error(e)
+		}
+		if n == 40 && others == 0 {
+			others = calls
+		}
+		return err
+	}
+	if left := w.deliver(ctx, ctx, batch); len(left) != 0 {
+		t.Fatalf("%d left", len(left))
+	}
+	// The whole batch, then each of the three projects once.
+	if others == 0 || others > 4 {
+		t.Errorf("the other projects were stored after %d transactions, want at most 4", others)
+	}
+	if n := countEvents(t, pool); n != 50 || lost() != 10 {
+		t.Errorf("stored %d of 50, %d lost, want 10", n, lost())
+	}
+}
+
 // The database refuses everything for a reason of its own and recovers at any
 // point of a pass: no event is taken for a bad one.
 func TestARecoveryDuringAPassLosesNothing(t *testing.T) {

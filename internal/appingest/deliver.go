@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,11 +145,13 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 }
 
 // store writes a batch. When the database refuses it for something other than
-// its own state, the batch is halved until the bad events stand alone, so they
-// neither hold up nor take down the others. A batch that is too slow is halved
-// too. It returns the events to try again.
+// its own state, each project's events are written on their own, so that one
+// project does not hold up the others. Only then the refused parts are halved, in
+// turns, until the bad events stand alone. A part that is too slow is halved at
+// once. It returns the events to try again.
 func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued) ([]Queued, error) {
-	parts := [][]Queued{batch}
+	parts := [][]Queued{batch} // to write next, the last one first
+	var refused [][]Queued     // of one project each, to be halved when parts is empty
 	var bad, unsure []Queued
 	var badErr, unsureErr error
 	var witness *Queued // an event the database took in this call
@@ -161,7 +164,10 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 		}
 	}()
 	for {
-		for len(parts) > 0 {
+		for len(parts)+len(refused) > 0 {
+			if len(parts) == 0 {
+				parts, refused = halves(refused[0]), refused[1:]
+			}
 			part := parts[len(parts)-1]
 			parts = parts[:len(parts)-1]
 			err := w.attempt(ctx, limit, part)
@@ -192,13 +198,22 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 				for i := len(parts) - 1; i >= 0; i-- {
 					left = append(left, parts[i]...)
 				}
+				for _, other := range refused {
+					left = append(left, other...)
+				}
 				if slow { // last, so that the others go before it next time
 					left = append(left, part...)
 				}
 				return left, err
+			case len(part) > 1 && slow:
+				parts = append(parts, halves(part)...)
 			case len(part) > 1:
-				mid := len(part) / 2
-				parts = append(parts, part[mid:], part[:mid])
+				if projects := byProject(part); len(projects) > 1 {
+					slices.Reverse(projects)
+					parts = append(parts, projects...)
+				} else {
+					refused = append(refused, part)
+				}
 			case fault == faultEvent, proven:
 				bad, badErr = append(bad, part[0]), err
 			default:
@@ -212,6 +227,28 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 		// it had refused these, so they are at fault only if it refuses them now.
 		again, parts, unsure = true, [][]Queued{unsure}, nil
 	}
+}
+
+// halves splits part in the order in which store takes parts, the last one first.
+func halves(part []Queued) [][]Queued {
+	mid := len(part) / 2
+	return [][]Queued{part[mid:], part[:mid]}
+}
+
+// byProject splits part by project; projects and events keep their order.
+func byProject(part []Queued) [][]Queued {
+	index := map[int32]int{}
+	var projects [][]Queued
+	for _, q := range part {
+		at, ok := index[q.SiteID]
+		if !ok {
+			at = len(projects)
+			index[q.SiteID] = at
+			projects = append(projects, nil)
+		}
+		projects[at] = append(projects[at], q)
+	}
+	return projects
 }
 
 // betterWitness keeps an event of an issue when there is one, because storing
