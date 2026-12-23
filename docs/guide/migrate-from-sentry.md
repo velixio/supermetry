@@ -64,6 +64,11 @@ that name, later events with the full name of the release do not reopen it eithe
 can only happen through the API, which takes the name of a release. In both cases,
 resolve the issue again without a release to be told when it comes back.
 
+If several builds have the same first 64 bytes, an old build that sends for the first
+time after the update can count as the latest release until the next new build appears.
+A release with a different name can also stay the latest. In alert rules, name the
+release instead of `latest` during that time.
+
 **Browser** (`npm install @sentry/browser`)
 
 ```js
