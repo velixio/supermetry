@@ -60,7 +60,8 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
   const index = stepIndex(job.status)
   const elapsed = (now - Date.parse(job.updated_at)) / 1000
   const { remaining, percent, overdue } = estimate(index, Number.isFinite(elapsed) ? elapsed : 0)
-  const offline = index >= offlineFrom
+  // The page often misses the last steps before Supermetry stops.
+  const offline = reconnecting || index >= offlineFrom
 
   return (
     <div className="flex flex-col gap-4">

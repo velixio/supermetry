@@ -239,3 +239,39 @@ func (*recordingBackend) RunStep(context.Context, updatehelper.State, updatehelp
 func (*recordingBackend) Recover(context.Context, updatehelper.RecoveryAction, updatehelper.Job) error {
 	return errors.New("unexpected recovery")
 }
+
+func TestControllerReportsAnEndItCouldNotSave(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	full := true
+	controller := NewController(Config{JobsDir: dir, BackendFactory: failingFactory("no space left on device")})
+	controller.store.InjectFault = func(updatehelper.PersistPoint) error {
+		if full {
+			return errors.New("no space left on device")
+		}
+		return nil
+	}
+	job := updatehelper.Job{ID: "42", TargetVersion: "v1.2.3", State: updatehelper.StateRequested}
+	if err := updatehelper.NewFileStore(dir).Save(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := controller.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	controller.Wait()
+	status := updatehelper.Request{Version: updatehelper.ProtocolVersion, Operation: updatehelper.OperationStatus, JobID: "42"}
+	if got := controller.Handle(t.Context(), status); got.State != updatehelper.StateFailed || got.ErrorCode != "step_failed" {
+		t.Fatalf("status = %+v", got)
+	}
+	if got := controller.Handle(t.Context(), startRequest("43", "v1.2.4", 2)); got.ErrorCode != "state_unavailable" {
+		t.Fatalf("start on a full disk = %+v", got)
+	}
+	full = false
+	if got := controller.Handle(t.Context(), startRequest("43", "v1.2.4", 2)); got.ErrorCode != "" {
+		t.Fatalf("start with space again = %+v", got)
+	}
+	controller.Wait()
+	if saved, err := updatehelper.NewFileStore(dir).Load("42"); err != nil || saved.State != updatehelper.StateFailed {
+		t.Fatalf("saved = %+v, %v", saved, err)
+	}
+}

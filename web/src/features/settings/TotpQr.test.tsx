@@ -40,6 +40,6 @@ describe('TotpQr', () => {
 
   it('says so instead of failing when the address is too long', () => {
     render(<TotpQr uri={setupUrl('a'.repeat(900))} />)
-    expect(screen.getByRole('status')).toHaveTextContent('too long')
+    expect(screen.getByRole('status')).toHaveTextContent('Enter the setup key below')
   })
 })

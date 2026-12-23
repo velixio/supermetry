@@ -3137,7 +3137,7 @@
   "pagesSettings.keys.curlCommand": "curl command",
   "pagesSettings.keys.clientConfiguration": "{client} configuration",
   "pagesSettings.totp.qrLabel": "Authenticator setup QR code",
-  "pagesSettings.totp.urlTooLong": "The authenticator URL is too long to encode",
+  "pagesSettings.totp.urlTooLong": "The address is too long for a QR code. Enter the setup key below in your authenticator app instead.",
   "pagesSettingsApp.settings.tagAllowlist": "Tag allowlist",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Comma or line separated. Reports may only carry these tags.",
   "pagesSettingsApp.settings.maxReportAge": "Max report age (days)",

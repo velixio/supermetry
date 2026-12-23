@@ -3137,7 +3137,7 @@
   "pagesSettings.keys.curlCommand": "Commande curl",
   "pagesSettings.keys.clientConfiguration": "Configuration de {client}",
   "pagesSettings.totp.qrLabel": "QR code de configuration de l’application d’authentification",
-  "pagesSettings.totp.urlTooLong": "L’URL de l’application d’authentification est trop longue pour être encodée",
+  "pagesSettings.totp.urlTooLong": "L’adresse est trop longue pour un QR code. Saisissez plutôt la clé de configuration ci-dessous dans votre application d’authentification.",
   "pagesSettingsApp.settings.tagAllowlist": "Liste d’autorisation des tags",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Séparés par des virgules ou des retours à la ligne. Les rapports ne peuvent contenir que ces tags.",
   "pagesSettingsApp.settings.maxReportAge": "Âge maximal d’un rapport (jours)",

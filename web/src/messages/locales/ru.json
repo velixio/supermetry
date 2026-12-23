@@ -3137,7 +3137,7 @@
   "pagesSettings.keys.curlCommand": "Команда curl",
   "pagesSettings.keys.clientConfiguration": "Конфигурация {client}",
   "pagesSettings.totp.qrLabel": "QR-код для настройки приложения-аутентификатора",
-  "pagesSettings.totp.urlTooLong": "URL аутентификатора слишком длинный для кодирования",
+  "pagesSettings.totp.urlTooLong": "Адрес слишком длинный для QR-кода. Вместо этого введите ключ настройки ниже в приложении-аутентификаторе.",
   "pagesSettingsApp.settings.tagAllowlist": "Разрешённые теги",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Через запятую или с новой строки. Отчёты могут содержать только эти теги.",
   "pagesSettingsApp.settings.maxReportAge": "Максимальный возраст отчёта (дней)",

@@ -15,7 +15,7 @@ export const pagesSettings = {
   },
   totp: {
     qrLabel: 'Authenticator setup QR code',
-    urlTooLong: 'The authenticator URL is too long to encode',
+    urlTooLong: 'The address is too long for a QR code. Enter the setup key below in your authenticator app instead.',
   },
 }
 

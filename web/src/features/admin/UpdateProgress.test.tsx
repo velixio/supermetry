@@ -62,6 +62,13 @@ describe('UpdateProgress', () => {
     expect(screen.getByText('Reconnecting…')).toBeVisible()
   })
 
+  it('knows that Supermetry is offline when the last seen step was the backup', () => {
+    render(<UpdateProgress job={{ ...job('backing_up'), updated_at: new Date(Date.now() - 90_000).toISOString() }} reconnecting />)
+    expect(screen.getByText('Reconnecting…')).toBeVisible()
+    expect(screen.getByText(/convert the database/)).toBeVisible()
+    expect(screen.queryByText('Offline for a few seconds')).toBeNull()
+  })
+
   it('says what can take long when Supermetry stays offline', () => {
     const { rerender } = render(<UpdateProgress job={job('restarting')} reconnecting />)
     expect(screen.getByText(/Back in a few seconds/)).toBeVisible()

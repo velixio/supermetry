@@ -3137,7 +3137,7 @@
   "pagesSettings.keys.curlCommand": "curl 명령",
   "pagesSettings.keys.clientConfiguration": "{client} 구성",
   "pagesSettings.totp.qrLabel": "인증 앱 설정 QR 코드",
-  "pagesSettings.totp.urlTooLong": "인증 앱 URL이 너무 길어 인코딩할 수 없습니다",
+  "pagesSettings.totp.urlTooLong": "주소가 너무 길어 QR 코드로 만들 수 없습니다. 대신 아래 설정 키를 인증 앱에 입력하세요.",
   "pagesSettingsApp.settings.tagAllowlist": "태그 허용 목록",
   "pagesSettingsApp.settings.tagAllowlistHelp": "쉼표 또는 줄로 구분합니다. 리포트에는 이 태그만 포함할 수 있습니다.",
   "pagesSettingsApp.settings.maxReportAge": "리포트 최대 기간 (일)",

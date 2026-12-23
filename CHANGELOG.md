@@ -30,9 +30,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - Installed with 0.1.38 or older: run the installer once, `curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh -s -- --mode docker`. Settings and data stay.
   - When an update fails, the update page names the reason and, where it helps, the installer command. The [deployment guide](deploy/README.md#docker-when-an-update-stops-after-changing-the-database) has the steps for a restore.
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. After 60 seconds without a new step, the update page says what can take long.
-  - Before anything stops, the updater checks that it can read the database and that no other Compose file, such as `docker-compose.override.yml`, is in use. Otherwise it changes nothing.
+  - Before anything stops, the updater checks that it can read the database and that no other Compose file, such as `docker-compose.override.yml`, is in use, also not through `COMPOSE_FILE` in `.env`. Otherwise it changes nothing.
   - A change to `docker-compose.yml` during an update stays in the file.
   - When the new version does not start and has not changed the database, the updater starts the previous version again.
+  - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
   - The update helper gets these changes when you run the installer again.
 
 ### Fixed
@@ -67,6 +68,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
+- When the browser refuses to copy a webhook secret or a new API key, the page says how to copy it by hand. The copy menus of pixels and projects say whether copying worked; if it did not, they show the text.
+- After the dialogs "Sign in as user" and "Send password reset" in the administration close, the keyboard focus returns to the button that opened them, or goes to the copy button of a new link.
+- When an address is too long for the QR code of two-factor authentication, the page asks for the setup key below instead.
 - `supermetry install --image build` works. Before, it looked for the Dockerfile in the wrong folder, so the build always failed.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
 - In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
