@@ -1,7 +1,7 @@
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { EllipsisIcon, LayoutGridIcon, ListIcon, PlusIcon } from 'lucide-react'
 
@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ApiProblem } from '@/lib/apiProblem'
 import { copyText } from '@/lib/clipboard'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
@@ -41,6 +42,20 @@ export type { SitesOverviewSort, SitesOverviewView } from './overviewSearch'
 import { toastError } from '@/lib/toastError'
 
 export const sitesOverviewKey = (period: OverviewPeriod) => ['sites', 'overview', { period, limit: 200 }] as const
+
+/** A refusal also removes the projects loaded before, for every period. Other failures keep them. */
+async function loadOverview(client: QueryClient, period: OverviewPeriod) {
+  try {
+    return await listSitesOverview(period)
+  } catch (problem) {
+    if (problem instanceof ApiProblem && problem.status === 403) {
+      for (const query of client.getQueryCache().findAll({ queryKey: ['sites', 'overview'] })) {
+        query.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending' })
+      }
+    }
+    throw problem
+  }
+}
 
 function changeLabel(site: OverviewSite): string {
   if (site.change_percent === null) return pagesSiteSites.overview.noComparison
@@ -175,7 +190,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase())
   const queryClient = useQueryClient()
   useEffect(() => setEnabled(true), [])
-  const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => listSitesOverview(period), enabled })
+  const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => loadOverview(queryClient, period), enabled })
   const deletion = useMutation({ mutationFn: (site: OverviewSite) => deleteSite(site.id, site.org_id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }), onError: toastError })
   const viewPreference = useMutation({
     mutationFn: (sitesView: SitesOverviewView) => privateRequest('PATCH', '/api/private/me', { body: { preferences: { sites_view: sitesView } } }),

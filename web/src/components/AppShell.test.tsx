@@ -45,7 +45,11 @@ vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 import type { Me, Membership } from '@/lib/me'
 import { ui } from '@/messages/ui'
 
+import { settle } from '@/test/settle'
+
 import { AppShell } from './AppShell'
+// Opened by many of these tests. Loaded here, it does not count against the first one.
+import './CommandPalette'
 
 const membership: Membership = {
   org: { id: 1, name: 'Acme', slug: 'acme' },
@@ -58,7 +62,7 @@ const me: Me = {
   memberships: [membership],
 }
 
-function renderShell(initialEntry: string, shellMembership = membership) {
+async function renderShell(initialEntry: string, shellMembership = membership) {
   const root = createRootRoute({ component: Outlet })
   const app = createRoute({
     getParentRoute: () => root,
@@ -103,6 +107,7 @@ function renderShell(initialEntry: string, shellMembership = membership) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  await settle({ router, client })
   return { router, ...view }
 }
 
@@ -111,7 +116,7 @@ function setWidth(width: number) {
 }
 
 // The shell outside an organization: the /app route renders AppShell without a membership.
-function renderAppShell(initialEntry: string, shellMe: Me = me) {
+async function renderAppShell(initialEntry: string, shellMe: Me = me) {
   const root = createRootRoute({ component: Outlet })
   const app = createRoute({ getParentRoute: () => root, path: 'app', component: () => <AppShell me={shellMe} /> })
   const account = createRoute({ getParentRoute: () => app, path: 'account', component: Outlet })
@@ -128,6 +133,7 @@ function renderAppShell(initialEntry: string, shellMe: Me = me) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  await settle({ router, client })
   return { router, ...view }
 }
 
@@ -181,13 +187,13 @@ describe('AppShell live visitor badge', () => {
   ])('at %ipx with cookie %j the sidebar starts %s', async (width, cookie, state) => {
     setWidth(width)
     if (cookie) document.cookie = `${cookie}; path=/`
-    const { container } = renderShell('/app/acme/docs/settings/general')
+    const { container } = await renderShell('/app/acme/docs/settings/general')
     await screen.findByRole('banner', { name: 'Application header' })
     expect(container.querySelector('[data-slot="sidebar"]')).toHaveAttribute('data-state', state)
   })
 
   it('shows counts, accessible detail, tooltip, and a realtime link on nested site routes', async () => {
-    const { router } = renderShell('/app/acme/docs-public/settings/general')
+    const { router } = await renderShell('/app/acme/docs-public/settings/general')
 
     const badge = await screen.findByRole('link', { name: /12 live/ })
     expect(badge).toHaveTextContent('● 12 live')
@@ -204,7 +210,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('shows a section-first trail in the header instead of a repeated site name', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const nav = await screen.findByRole('navigation', { name: 'Breadcrumb' })
     // Org and site live in the switcher, so the trail is just the section and the page.
     expect(within(nav).queryByRole('link', { name: 'Acme' })).toBeNull()
@@ -214,20 +220,20 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('keeps the site alias from the URL in the section crumb link', async () => {
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
     const nav = await screen.findByRole('navigation', { name: 'Breadcrumb' })
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/app/acme/docs-public/settings/general')
   })
 
   it('remembers a valid scoped site as the last visited site', async () => {
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/me', {
       body: { preferences: { last_site_id: 7 } },
     }))
   })
 
   it('owns one labelled main landmark after a first-focusable skip link', async () => {
-    const { container } = renderShell('/app/acme/docs-public/settings/general')
+    const { container } = await renderShell('/app/acme/docs-public/settings/general')
 
     const skip = await screen.findByRole('link', { name: 'Skip to main content' })
     expect(container.querySelector('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')).toBe(skip)
@@ -242,7 +248,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('has no app footer: credits and version live in Help > About', async () => {
-    const { container } = renderShell('/app/acme/docs-public/settings/general')
+    const { container } = await renderShell('/app/acme/docs-public/settings/general')
     await screen.findByRole('banner', { name: 'Application header' })
     expect(container.querySelector('footer')).toBeNull()
     expect(screen.queryByTestId('app-version')).toBeNull()
@@ -256,7 +262,7 @@ describe('AppShell live visitor badge', () => {
   }
 
   it('credits the geolocation provider in Help > About', async () => {
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
     const about = await openAbout()
     expect(await within(about).findByRole('link', { name: 'IP geolocation by DB-IP.com' })).toHaveAttribute(
       'href',
@@ -265,14 +271,14 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('shows the powered-by link and build version in Help > About', async () => {
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
     const about = await openAbout()
     expect(within(about).getByRole('link', { name: 'Powered by Supermetry' })).toBeInTheDocument()
     expect(await within(about).findByTestId('app-version')).toHaveTextContent(/^(v\d+\.\d+\.\d+( · dev)?|dev)$/)
   })
 
   it.each(['docs', 'docs-public', '7'])('keeps current site context for the %s alias', async (alias) => {
-    renderShell(`/app/acme/${alias}/settings/general`)
+    await renderShell(`/app/acme/${alias}/settings/general`)
     expect(await screen.findByRole('link', { name: /12 live/ })).toHaveAttribute('href', `/app/acme/${alias}/realtime`)
     expect(useLiveSummary).toHaveBeenCalledWith(7)
     const settings = screen.getByRole('navigation', { name: 'Settings' })
@@ -280,7 +286,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('keeps settings and account out of the header and offers them in the sidebar', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     expect(within(header).queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
     expect(within(header).queryByRole('button', { name: 'Account' })).not.toBeInTheDocument()
@@ -295,19 +301,19 @@ describe('AppShell live visitor badge', () => {
       isPending: false,
       isError: false,
     })
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
 
     expect(await screen.findByRole('link', { name: /1 live/ })).toHaveTextContent('● 1 live')
   })
 
   it('shows a muted placeholder while loading and hides errors', async () => {
     useLiveSummary.mockReturnValue({ data: undefined, isPending: true, isError: false })
-    const { unmount } = renderShell('/app/acme/docs-public/settings/general')
+    const { unmount } = await renderShell('/app/acme/docs-public/settings/general')
     expect((await screen.findByText('— live')).closest('output')).toHaveClass('text-muted-foreground')
 
     unmount()
     useLiveSummary.mockReturnValue({ data: undefined, isPending: false, isError: true })
-    renderShell('/app/acme/docs-public/settings/general')
+    await renderShell('/app/acme/docs-public/settings/general')
     expect(screen.queryByText(/live$/)).not.toBeInTheDocument()
   })
 
@@ -318,7 +324,7 @@ describe('AppShell live visitor badge', () => {
   ])('preserves identified navigation for $name even when project profiles are off', async ({ enabled, grant, visible }) => {
     useReplayAvailability.mockReturnValue({ enabled })
     const identifiedMembership = { ...membership, effective_capabilities: grant ? ['replay.read'] : [] }
-    renderShell('/app/acme/docs-public/settings/general', identifiedMembership)
+    await renderShell('/app/acme/docs-public/settings/general', identifiedMembership)
     await screen.findByRole('heading', { name: 'Project settings' })
     const link = screen.queryByRole('link', { name: 'Replays' })
     if (visible) {
@@ -332,7 +338,7 @@ describe('AppShell live visitor badge', () => {
 
   it('blocks a direct anonymous route before its outlet mounts and keeps only live counts', async () => {
     const anonymousMembership: Membership = { ...membership, sites: membership.sites.map((site) => ({ ...site, tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: true, restrictions: ['instance_anonymous'] } })) }
-    renderShell('/app/acme/docs-public/realtime', anonymousMembership)
+    await renderShell('/app/acme/docs-public/realtime', anonymousMembership)
     expect(await screen.findByRole('heading', { name: 'Unavailable in anonymous tracking mode' })).toBeVisible()
     expect(screen.queryByRole('heading', { name: 'Realtime page' })).not.toBeInTheDocument()
     const badge = screen.getByText('12 live').closest('[tabindex="0"]')
@@ -346,7 +352,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('does not show the badge on organization-only routes', async () => {
-    renderShell('/app/acme/settings/members')
+    await renderShell('/app/acme/settings/members')
 
     expect(await screen.findByRole('heading', { name: 'Organization members' })).toBeVisible()
     expect(screen.queryByText(/live$/)).not.toBeInTheDocument()
@@ -354,7 +360,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('renders exactly one 48px sticky bar above the content and no project tabs', async () => {
-    const { container } = renderShell('/app/acme/docs/settings/general')
+    const { container } = await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     expect(header).toHaveClass('sticky', 'top-0', 'h-12')
     expect(container.querySelectorAll('.sticky:not([data-slot="sidebar-header"])')).toHaveLength(1)
@@ -362,7 +368,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('switches projects and organisations only from the sidebar header', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const sidebar = await screen.findByRole('complementary', { name: 'Application sidebar' })
     expect(screen.queryAllByRole('link', { name: 'Other' })).toHaveLength(0)
     expect(screen.queryByRole('link', { name: 'Add project' })).not.toBeInTheDocument()
@@ -374,7 +380,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('marks the current project and organization and keeps add actions free of a literal plus', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const sidebar = await screen.findByRole('complementary', { name: 'Application sidebar' })
     fireEvent.pointerDown(within(sidebar).getByRole('button', { name: /Docs\s*Acme/ }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
     const menu = await screen.findByRole('menu')
@@ -385,7 +391,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it.each(['viewer', 'editor'] as const)('hides Add project from the switcher for a %s', async (role) => {
-    renderShell('/app/acme/docs/settings/general', { ...membership, role })
+    await renderShell('/app/acme/docs/settings/general', { ...membership, role })
     const sidebar = await screen.findByRole('complementary', { name: 'Application sidebar' })
     fireEvent.pointerDown(within(sidebar).getByRole('button', { name: /Docs\s*Acme/ }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
     const menu = await screen.findByRole('menu')
@@ -394,7 +400,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('pins the header to the top with no sites and keeps Add project in the switcher', async () => {
-    renderShell('/app/acme/settings/members', { ...membership, sites: [] })
+    await renderShell('/app/acme/settings/members', { ...membership, sites: [] })
     const header = await screen.findByRole('banner', { name: 'Application header' })
     expect(header).toHaveClass('top-0')
     const settings = screen.getByRole('navigation', { name: 'Settings' })
@@ -406,7 +412,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('orders focus as skip link, sidebar, header, then main', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const skip = await screen.findByRole('link', { name: 'Skip to main content' })
     const sidebar = screen.getByRole('complementary', { name: 'Application sidebar' })
     const header = screen.getByRole('banner', { name: 'Application header' })
@@ -418,7 +424,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('lists every registered keyboard shortcut in the help dialog', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     fireEvent.keyDown(await screen.findByRole('button', { name: 'Help' }), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Keyboard shortcuts' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
@@ -436,7 +442,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('renders account pages in the same shell with account links and no site switcher', async () => {
-    const { container } = renderAppShell('/app/account/profile')
+    const { container } = await renderAppShell('/app/account/profile')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     expect(header).toHaveClass('sticky', 'top-0', 'h-12')
     expect(container.querySelectorAll('main')).toHaveLength(1)
@@ -457,7 +463,7 @@ describe('AppShell live visitor badge', () => {
 
   it('keeps the skip link first and focus order intact outside an organization', async () => {
     queryClient.setQueryData(['auth-config'], { signup: 'open', setup_required: false, homepage_url: '', managed: false })
-    const { container } = renderAppShell('/app/admin/users', { ...me, user: { ...me.user, instance_admin: true } })
+    const { container } = await renderAppShell('/app/admin/users', { ...me, user: { ...me.user, instance_admin: true } })
     const skip = await screen.findByRole('link', { name: 'Skip to main content' })
     expect(container.querySelector('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')).toBe(skip)
     const sidebar = screen.getByRole('complementary', { name: 'Application sidebar' })
@@ -470,7 +476,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('opens the command palette from the header trigger and returns focus to it on Escape', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
     trigger.focus()
@@ -484,7 +490,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('registers Ctrl/⌘ K and navigates to a page from the palette', async () => {
-    const { router } = renderShell('/app/acme/docs/settings/general')
+    const { router } = await renderShell('/app/acme/docs/settings/general')
     await screen.findByRole('banner', { name: 'Application header' })
     act(() => shortcuts.current['mod+k']())
     const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
@@ -498,7 +504,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('lists settings destinations read from the router tree and remembers the command run as recent', async () => {
-    const { router } = renderShell('/app/acme/docs/realtime')
+    const { router } = await renderShell('/app/acme/docs/realtime')
     fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
     const settings = within(dialog).getByRole('group', { name: 'Settings' })
@@ -513,12 +519,13 @@ describe('AppShell live visitor badge', () => {
     expect(within(within(again).getByRole('group', { name: 'Recent' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Organization settings: Members'])
   })
 
-  it('lists the create, language, theme, help, about and sign-out actions and runs them', async () => {
-    renderShell('/app/acme/docs/settings/general')
-    const openPalette = async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
-      return screen.findByRole('dialog', { name: 'Command palette' })
-    }
+  const openPalette = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Search or jump to…' }))
+    return screen.findByRole('dialog', { name: 'Command palette' })
+  }
+
+  it('lists the create, language, theme, help, about and sign-out actions and switches the theme', async () => {
+    await renderShell('/app/acme/docs/settings/general')
     const actions = within(await openPalette()).getByRole('group', { name: 'Actions' })
     expect(within(actions).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Create API key', 'Invite member', 'Add project', 'Change language', 'Switch theme', 'Show keyboard shortcuts', 'About Supermetry', 'Log out',
@@ -526,18 +533,24 @@ describe('AppShell live visitor badge', () => {
     fireEvent.click(within(actions).getByRole('option', { name: 'Switch theme' }))
     expect(toggleTheme).toHaveBeenCalledOnce()
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument())
+  })
 
+  it('shows the keyboard shortcuts from the palette', async () => {
+    await renderShell('/app/acme/docs/settings/general')
     fireEvent.click(within(await openPalette()).getByRole('option', { name: 'Show keyboard shortcuts' }))
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument())
+  })
 
+  it('signs out from the palette', async () => {
+    await renderShell('/app/acme/docs/settings/general')
     fireEvent.click(within(await openPalette()).getByRole('option', { name: 'Log out' }))
     expect(requestLogout).toHaveBeenCalledOnce()
   })
 
   it('returns focus to the header trigger after the theme command when opened by the shortcut', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
     act(() => shortcuts.current['mod+k']())
@@ -549,7 +562,7 @@ describe('AppShell live visitor badge', () => {
 
   it('offers no blocked analytics screen in the palette for an anonymous site', async () => {
     const anonymousMembership: Membership = { ...membership, sites: membership.sites.map((site) => ({ ...site, tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: true, restrictions: ['instance_anonymous'] } })) }
-    renderShell('/app/acme/docs-public/settings/general', anonymousMembership)
+    await renderShell('/app/acme/docs-public/settings/general', anonymousMembership)
     fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
     const pages = within(await screen.findByRole('dialog', { name: 'Command palette' })).getByRole('group', { name: 'Pages' })
     const names = within(pages).getAllByRole('option').map((option) => option.textContent)
@@ -559,21 +572,18 @@ describe('AppShell live visitor badge', () => {
     }
   })
 
-  it('offers the language menu in the account menu on account and admin pages with the saved language checked', async () => {
+  it.each(['/app/account/profile', '/app/admin/users'])('offers the language menu in the account menu on %s with the saved language checked', async (path) => {
     const withLocale: Me = { ...me, user: { ...me.user, instance_admin: true }, preferences: { landing_page: 'overview', sites_view: 'cards', locale: 'es' } }
-    for (const path of ['/app/account/profile', '/app/admin/users']) {
-      const view = renderAppShell(path, withLocale)
-      const header = await screen.findByRole('banner', { name: 'Application header' })
-      expect(within(header).queryByRole('button', { name: 'Language' })).toBeNull()
-      fireEvent.keyDown(await screen.findByRole('button', { name: 'Account' }), { key: 'ArrowDown' })
-      fireEvent.keyDown(await screen.findByRole('menuitem', { name: 'Language' }), { key: 'ArrowRight' })
-      expect(await screen.findByRole('menuitemradio', { name: /^Español/ })).toHaveAttribute('aria-checked', 'true')
-      view.unmount()
-    }
+    await renderAppShell(path, withLocale)
+    const header = await screen.findByRole('banner', { name: 'Application header' })
+    expect(within(header).queryByRole('button', { name: 'Language' })).toBeNull()
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Account' }), { key: 'ArrowDown' })
+    fireEvent.keyDown(await screen.findByRole('menuitem', { name: 'Language' }), { key: 'ArrowRight' })
+    expect(await screen.findByRole('menuitemradio', { name: /^Español/ })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('limits the palette to account pages and organizations outside an organization', async () => {
-    renderAppShell('/app/account/profile')
+    await renderAppShell('/app/account/profile')
     fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
     expect(within(within(dialog).getByRole('group', { name: 'Pages' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Account settings', 'GitHub stars'])
@@ -582,7 +592,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('loads the palette code only when it is first opened', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     fireEvent.keyDown(document, { key: 'x' })
     expect(loadPalette).not.toHaveBeenCalled()
@@ -597,7 +607,7 @@ describe('AppShell live visitor badge', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       loadPalette.mockRejectedValueOnce(new Error('Failed to fetch dynamically imported module'))
-      renderShell('/app/acme/docs/settings/general')
+      await renderShell('/app/acme/docs/settings/general')
       const header = await screen.findByRole('banner', { name: 'Application header' })
       const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
       fireEvent.click(trigger)
@@ -617,7 +627,7 @@ describe('AppShell live visitor badge', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       loadPalette.mockRejectedValue(new Error('offline'))
-      renderShell('/app/acme/docs/settings/general')
+      await renderShell('/app/acme/docs/settings/general')
       const header = await screen.findByRole('banner', { name: 'Application header' })
       const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
       fireEvent.click(trigger)
@@ -637,7 +647,7 @@ describe('AppShell live visitor badge', () => {
   })
 
   it('ignores Ctrl/⌘ K while the shortcut help dialog is open', async () => {
-    renderShell('/app/acme/docs/settings/general')
+    await renderShell('/app/acme/docs/settings/general')
     await screen.findByRole('banner', { name: 'Application header' })
     act(() => shortcuts.current['?']())
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
