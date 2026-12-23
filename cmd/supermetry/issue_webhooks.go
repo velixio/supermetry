@@ -31,6 +31,9 @@ func (s issueWebhookSender) WebhookFailed(ctx context.Context, siteID int32, cha
 	if s.history == nil {
 		return nil
 	}
+	if text, refused := strings.CutPrefix(cause.Error(), appissues.ErrRefused.Error()+": "); refused {
+		cause = errors.New(text) // it says that itself
+	}
 	return s.history.RecordIssueWebhookFailure(ctx, siteID, channelID, attempts, cause, at)
 }
 

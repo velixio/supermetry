@@ -73,7 +73,7 @@ export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
                   <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
                 </div>
                 {item.source === 'issue_webhook' ? (
-                  <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.lastFailure(new Date(item.last_attempt_at ?? item.fired_at).toLocaleString())}</p>
+                  <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.since(new Date(item.created_at).toLocaleString())} · {t.history.lastFailure(new Date(item.last_attempt_at ?? item.fired_at).toLocaleString())}</p>
                 ) : (
                   <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(new Date(item.fired_at).toLocaleString())}</p>
                 )}

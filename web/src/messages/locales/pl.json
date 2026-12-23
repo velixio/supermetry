@@ -4540,6 +4540,7 @@
   "uiAlerts.history.retry": "Ponów dostarczenie",
   "uiAlerts.history.issueWebhook": "Webhook problemów",
   "uiAlerts.history.notDelivered": "{count, plural, one {# zdarzenie niedostarczone} few {# zdarzenia niedostarczone} many {# zdarzeń niedostarczonych} other {# zdarzenia niedostarczonego}}",
+  "uiAlerts.history.since": "Od {when}",
   "uiAlerts.history.lastFailure": "Ostatnio {when}",
   "uiAlerts.incidents.list": "Incydenty",
   "uiAlerts.incidents.empty": "Ta reguła nie ma jeszcze incydentów.",

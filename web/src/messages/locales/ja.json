@@ -4540,6 +4540,7 @@
   "uiAlerts.history.retry": "配信を再試行",
   "uiAlerts.history.issueWebhook": "課題のWebhook",
   "uiAlerts.history.notDelivered": "{count, plural, other {#件のイベントが未配信}}",
+  "uiAlerts.history.since": "開始 {when}",
   "uiAlerts.history.lastFailure": "最終 {when}",
   "uiAlerts.incidents.list": "インシデント",
   "uiAlerts.incidents.empty": "このルールのインシデントはまだありません。",

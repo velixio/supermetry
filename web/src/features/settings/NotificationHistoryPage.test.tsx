@@ -39,7 +39,7 @@ describe('NotificationHistoryPage', () => {
   it('shows a channel that did not get issue webhooks, without an alert or a retry', () => {
     render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
     const row = screen.getByText('Night shift').closest('li')!
-    expect(row).toHaveTextContent('Issue webhook · 12 events not delivered · Last')
+    expect(row).toHaveTextContent(`Issue webhook · 12 events not delivered · Since ${new Date('2026-10-12T08:00:00Z').toLocaleString()} · Last ${new Date('2026-10-12T13:00:00Z').toLocaleString()}`)
     expect(row).toHaveTextContent('PagerDuty rejected the event with status 400')
     expect(within(row).queryByRole('button')).toBeNull()
     expect(screen.queryByText('Alert 0')).toBeNull()

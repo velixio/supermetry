@@ -4540,6 +4540,7 @@
   "uiAlerts.history.retry": "Coba kirim ulang",
   "uiAlerts.history.issueWebhook": "Webhook masalah",
   "uiAlerts.history.notDelivered": "{count, plural, other {# peristiwa tidak terkirim}}",
+  "uiAlerts.history.since": "Sejak {when}",
   "uiAlerts.history.lastFailure": "Terakhir {when}",
   "uiAlerts.incidents.list": "Insiden",
   "uiAlerts.incidents.empty": "Belum ada insiden untuk aturan ini.",

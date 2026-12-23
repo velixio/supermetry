@@ -185,7 +185,7 @@ insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_a
 	if err := appissues.New(pool, func() time.Time { return time.Now().Add(time.Minute) }).DeliverWebhooks(ctx, sender, ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(*history) != 1 || (*history)[0] != "7/1/1: message refused: PagerDuty rejected the event with status 400" {
+	if len(*history) != 1 || (*history)[0] != "7/1/1: PagerDuty rejected the event with status 400" {
 		t.Fatalf("history = %q", *history)
 	}
 }

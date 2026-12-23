@@ -4540,6 +4540,7 @@
   "uiAlerts.history.retry": "ডেলিভারি আবার চেষ্টা করুন",
   "uiAlerts.history.issueWebhook": "ইস্যু ওয়েবহুক",
   "uiAlerts.history.notDelivered": "{count, plural, one {#টি ইভেন্ট পৌঁছায়নি} other {#টি ইভেন্ট পৌঁছায়নি}}",
+  "uiAlerts.history.since": "{when} থেকে",
   "uiAlerts.history.lastFailure": "সর্বশেষ {when}",
   "uiAlerts.incidents.list": "ঘটনাসমূহ",
   "uiAlerts.incidents.empty": "এই নিয়মের এখনও কোনো ঘটনা নেই।",
