@@ -208,7 +208,7 @@ func (r *refusedParts) next() refusedPart {
 
 // pass is the state of one call of store.
 type pass struct {
-	refusals map[int32]int // refused writes by project
+	refusals map[int32]int // refused writes by project, and those of the witness for it
 	healthy  bool          // the last write was of an issue and succeeded
 	doubt    bool          // the database did not take the witness: it may be at fault itself
 	bad      []Queued      // to be given up
@@ -356,14 +356,14 @@ func (w *Writer) judge(ctx context.Context, limit time.Duration, one []Queued, p
 		return false, err
 	}
 	if !before {
-		if p.doubt = !w.takesWitness(ctx, limit); p.doubt {
+		if p.doubt = !w.takesWitness(ctx, limit, one[0], p); p.doubt {
 			return false, err
 		}
 		if err = w.try(ctx, limit, one, p); err == nil || blame(err) != faultUnsure {
 			return blame(err) == faultEvent, err
 		}
 	}
-	p.doubt = !w.takesWitness(ctx, limit)
+	p.doubt = !w.takesWitness(ctx, limit, one[0], p)
 	p.healthy = !p.doubt && hasIssue(*w.witness)
 	return !p.doubt, err
 }
@@ -413,8 +413,10 @@ func (w *Writer) comparable(q Queued) bool {
 }
 
 // takesWitness reports whether the database takes the witness at this moment.
-// The witness is stored already, so its write is rolled back.
-func (w *Writer) takesWitness(ctx context.Context, limit time.Duration) bool {
+// The witness is stored already, so its write is rolled back. It costs time like
+// a refused write of the suspect, so it counts as one.
+func (w *Writer) takesWitness(ctx context.Context, limit time.Duration, suspect Queued, p *pass) bool {
+	p.refusals[suspect.SiteID]++
 	one, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)

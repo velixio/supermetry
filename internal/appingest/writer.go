@@ -294,9 +294,11 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 	if err != nil && xid != "" {
 		err = &unclearCommit{xid: xid, sample: live[0], cause: err}
 	}
-	if err != nil && !refusedForGood(err) && !errors.Is(err, errRehearsed) {
+	// Retention may have dropped a partition. PostgreSQL then refuses the row with
+	// a clear error, so an unclear one is no reason to ask for them again.
+	if err != nil && !refusedForGood(err) && blame(err) != faultUnsure {
 		w.mu.Lock()
-		clear(w.partitions) // a partition may have been dropped by retention
+		clear(w.partitions)
 		w.mu.Unlock()
 	}
 	return err
