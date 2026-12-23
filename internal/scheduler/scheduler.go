@@ -18,6 +18,7 @@ import (
 const (
 	initialBackoff = time.Second
 	maximumBackoff = 5 * time.Minute
+	minimumPause   = time.Second
 	unlockTimeout  = 5 * time.Second
 )
 
@@ -40,6 +41,27 @@ type Job struct {
 	RunOnStart bool
 	Run        func(ctx context.Context) error
 }
+
+// Again is what Run of a job returns to have its next run after that time instead of
+// Every. err is what went wrong in this run, or nil; it does not lengthen the pause.
+// The lock is free in between.
+func Again(after time.Duration, err error) error {
+	return &again{after: max(after, minimumPause), err: err}
+}
+
+type again struct {
+	after time.Duration
+	err   error
+}
+
+func (a *again) Error() string {
+	if a.err == nil {
+		return "run again"
+	}
+	return a.err.Error()
+}
+
+func (a *again) Unwrap() error { return a.err }
 
 // Scheduler runs jobs against a shared PostgreSQL pool.
 type Scheduler struct {
@@ -102,41 +124,40 @@ func (s *Scheduler) runJob(ctx context.Context, locks *pgxpool.Pool, job Job) {
 	defer ticker.Stop()
 
 	backoff := initialBackoff
+	run := func(first bool) {
+		ran, err := s.tryRun(ctx, locks, job)
+		pause := job.Every
+		var soon *again
+		switch {
+		case errors.As(err, &soon):
+			pause, backoff = soon.after, initialBackoff
+		case err != nil:
+			pause = backoff
+			backoff = min(backoff*2, maximumBackoff)
+		case ran:
+			backoff = initialBackoff
+		}
+		if err != nil && (soon == nil || soon.err != nil) && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "scheduled job failed", "job", job.Name, "error", err)
+		}
+		if !first || err != nil { // the ticker is new
+			ticker.Reset(pause)
+		}
+	}
 	if job.RunOnStart {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
-		ran, err := s.tryRun(ctx, locks, job)
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.ErrorContext(ctx, "scheduled job failed", "job", job.Name, "error", err)
-			}
-			ticker.Reset(backoff)
-			backoff = min(backoff*2, maximumBackoff)
-		} else if ran {
-			backoff = initialBackoff
-		}
+		run(true)
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C():
-			ran, err := s.tryRun(ctx, locks, job)
-			if err != nil {
-				if ctx.Err() == nil {
-					slog.ErrorContext(ctx, "scheduled job failed", "job", job.Name, "error", err)
-				}
-				ticker.Reset(backoff)
-				backoff = min(backoff*2, maximumBackoff)
-				continue
-			}
-			if ran {
-				backoff = initialBackoff
-			}
-			ticker.Reset(job.Every)
+			run(false)
 		}
 	}
 }

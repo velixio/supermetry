@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -369,20 +370,146 @@ func TestTrafficAlertsTakeTurns(t *testing.T) {
 	}
 }
 
-// An alert whose email never gets its turn does not stay blocked.
+// Only a mail server that is silent for the whole hour has a waiting email given up.
 func TestWaitingAlertEmailIsGivenUp(t *testing.T) {
-	server := &slowMailServer{}
+	server := &slowMailServer{silent: true}
 	limits := defaultDeliveryLimits
-	limits.email.Start = 0 // no run has time
-	alerts, row, run := trafficFixture(t, server, limits, []string{"good@example.test"})
+	limits.email.Each = 30 * time.Millisecond
+	lists := [][]string{}
+	for i := range 6 {
+		lists = append(lists, []string{fmt.Sprintf("a%d@example.test", i), "b@example.test"})
+	}
+	alerts, row, run := trafficFixture(t, server, limits, lists...)
 	run(0)
 	run(59 * time.Minute)
-	if got := row(alerts[0]); got.Status != DeliveryPending || got.Attempts != 0 {
-		t.Fatalf("before the hour is over: %+v", got)
+	count := func(status DeliveryStatus) (n int) {
+		for _, alert := range alerts {
+			if row(alert).Status == status {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(DeliveryFailed); n != 0 {
+		t.Fatalf("%d given up before the hour is over", n)
 	}
 	run(time.Minute)
-	if got := row(alerts[0]); got.Status != DeliveryFailed || got.ErrorText != "given up after 1 hour, because the mail server is slow or does not answer" {
-		t.Fatalf("after an hour: %+v", got)
+	gaveUp := 0
+	for _, alert := range alerts {
+		if got := row(alert); got.Status == DeliveryFailed {
+			gaveUp++
+			if got.ErrorText != "given up after 1 hour, because the mail server does not answer" {
+				t.Errorf("%+v", got)
+			}
+		}
+	}
+	if gaveUp != 5 { // the sixth was the one that was tried
+		t.Fatalf("%d given up after an hour, want 5", gaveUp)
+	}
+}
+
+// More emails than a dozen runs have time for. The server is slow but works, so each
+// arrives, however long it takes.
+func TestLongQueueOnASlowServerLosesNothing(t *testing.T) {
+	server := &slowMailServer{delay: 20 * time.Millisecond}
+	limits := defaultDeliveryLimits
+	limits.email.Start = 30 * time.Millisecond // two emails, or one on a busy machine
+	lists := [][]string{}
+	for i := range 40 {
+		lists = append(lists, []string{fmt.Sprintf("a%d@example.test", i)})
+	}
+	many := []string{}
+	for i := range 12 {
+		many = append(many, fmt.Sprintf("m%d@example.test", i))
+	}
+	alerts, row, run := trafficFixture(t, server, limits, append(lists, many)...)
+	runs := 0
+	for ; server.taken.Load() < 52 && runs < 80; runs++ {
+		run(5 * time.Minute)
+	}
+	run(5 * time.Minute)
+	if runs <= 12 {
+		t.Fatalf("only %d runs: the test needs a longer queue", runs)
+	}
+	for _, alert := range alerts {
+		if got := row(alert); got.Status != DeliverySucceeded || got.Attempts != 1 {
+			t.Errorf("alert %d: %+v", alert.ID, got)
+		}
+	}
+	for _, list := range append(lists, many) {
+		for _, r := range list {
+			if server.received(r) != 1 {
+				t.Errorf("%s has %d emails", r, server.received(r))
+			}
+		}
+	}
+}
+
+func TestGoodAddressBehindManyBadOnes(t *testing.T) {
+	server := &slowMailServer{}
+	limits := defaultDeliveryLimits
+	limits.email = mail.Allowance{Start: 30 * time.Millisecond, Each: 20 * time.Millisecond}
+	lists := [][]string{}
+	for i := range 60 {
+		lists = append(lists, []string{fmt.Sprintf("bad%d@example.test", i)})
+	}
+	alerts, row, run := trafficFixture(t, server, limits, append(lists, []string{"good@example.test"})...)
+	for i := 0; i < 65 && server.received("good@example.test") == 0; i++ {
+		run(5 * time.Minute)
+	}
+	// 20 ms can be too short for a good email on a busy machine: that is an attempt.
+	if got := row(alerts[60]); got.Status == DeliveryFailed || server.received("good@example.test") != 1 {
+		t.Fatalf("%+v, %d emails", got, server.received("good@example.test"))
+	}
+}
+
+type countedVisitors struct{ asked int }
+
+func (c *countedVisitors) ActiveSince(int32, time.Time) (int, []int32) { c.asked++; return 2, nil }
+
+// While emails wait the job comes back after 15 seconds, but looks at the traffic only
+// every 5 minutes, and on time.
+func TestPostponedEmailsDoNotChangeTheEvaluation(t *testing.T) {
+	repo := &fakeRepository{alerts: []Alert{
+		{ID: 1, SiteID: 10, Kind: AlertTrafficSpike, Threshold: 1, ChannelIDs: []int64{1}, Enabled: true},
+		{ID: 2, SiteID: 10, Kind: AlertTrafficSpike, Threshold: 1000, ChannelIDs: []int64{1}, Enabled: true},
+	}}
+	visitors := &countedVisitors{}
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	started := now
+	e := NewEvaluator(repo, &fakeMetricSource{}, staticRegistry{site: sites.Site{ID: 10, TZ: time.UTC}}, visitors, NewDispatcher(&mail.Fake{}, nil, nil), func() time.Time { return now })
+	e.limits.email.Start = 0 // no email starts
+	pause := func() time.Duration {
+		t.Helper()
+		err := e.Job().Run(context.Background())
+		if err == nil {
+			return jobInterval
+		}
+		if err.Error() != "run again" {
+			t.Fatal(err)
+		}
+		return e.pause
+	}
+	var evaluated []time.Duration
+	for now.Sub(started) < 11*time.Minute {
+		before := visitors.asked
+		wait := pause()
+		if visitors.asked > before {
+			evaluated = append(evaluated, now.Sub(started))
+		}
+		if wait > postponedPause {
+			t.Fatalf("next run after %s", wait)
+		}
+		now = now.Add(wait)
+	}
+	if !slices.Equal(evaluated, []time.Duration{0, 5 * time.Minute, 10 * time.Minute}) {
+		t.Fatalf("evaluated at %v", evaluated)
+	}
+	// The queue is empty again: one more run at the time of the evaluation.
+	e.limits.email.Start = time.Minute
+	pause()
+	if repo.alerts[0].DeliveryState != nil {
+		t.Fatal("the email still waits")
 	}
 }
 

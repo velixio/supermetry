@@ -88,6 +88,16 @@ func (s *Service) SentTo(ctx context.Context, alertID, channelID int64, firedAt 
 	}), nil
 }
 
+// ForgetRecipients removes who has the email of a delivery that everybody has. After a
+// failed one it stays for the retry.
+func (s *Service) ForgetRecipients(ctx context.Context, alertID, channelID int64, firedAt time.Time) error {
+	if _, err := s.store.Pool.Exec(ctx, `update alert_delivery_log set sent_to=null where alert_id=$1 and channel_id=$2 and fired_at=$3 and status='succeeded' and sent_to is not null`,
+		alertID, channelID, firedAt); err != nil {
+		return fmt.Errorf("forget who has the email: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, siteID int32, filter HistoryFilter) ([]DeliveryRecord, error) {
 	if !authz.Can(principal, authz.ActionAlertsManage, siteID) {
 		return nil, ErrForbidden
@@ -240,6 +250,7 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 	err = s.store.Tx(saveCtx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(saveCtx, `update alert_delivery_log set status=$2,attempts=$3,error_text=$4,last_attempt_at=$5,
 			delivered_at=case when $2='succeeded' then $5 else delivered_at end,updated_at=$5,
+			sent_to=case when $2='succeeded' then null else sent_to end,
 			recipients_failed=nullif($6,0),recipients_total=nullif($7,0) where id=$1 and status='pending'`,
 			record.ID, record.Status, record.Attempts, record.ErrorText, now, failure.RecipientsFailed, failure.RecipientsTotal)
 		if err != nil {

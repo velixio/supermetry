@@ -126,6 +126,44 @@ func TestJobRunsImmediatelyWhenRequested(t *testing.T) {
 	}
 }
 
+// A job that asks for it runs again after its own pause, also after an error, and the
+// lock is free in between.
+func TestJobRunsAgainWhenItAsks(t *testing.T) {
+	pool, _ := testpg.New(t)
+	clk := newFakeClock()
+	var runs atomic.Int32
+	s := New(pool, clk, Job{
+		Name:  "again",
+		Every: time.Hour,
+		Run: func(context.Context) error {
+			switch runs.Add(1) {
+			case 1:
+				return Again(15*time.Second, nil)
+			case 2, 3, 4:
+				return Again(15*time.Second, errors.New("boom"))
+			case 5:
+				return Again(0, nil)
+			}
+			return nil
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runScheduler(s, ctx)
+	eventually(t, func() bool { return clk.activeTickers() == 1 })
+	for i, pause := range []time.Duration{time.Hour, 15 * time.Second, 15 * time.Second, 15 * time.Second, 15 * time.Second, time.Second, time.Hour} {
+		eventually(t, func() bool { return clk.hasTickerIn(pause) })
+		if i == 1 {
+			lockJob(t, pool, "again")()
+		}
+		clk.Advance(pause)
+		eventually(t, func() bool { return int(runs.Load()) == i+1 })
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runScheduler(s *Scheduler, ctx context.Context) <-chan error {
 	done := make(chan error, 1)
 	go func() {

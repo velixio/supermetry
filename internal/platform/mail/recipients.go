@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,17 +25,19 @@ var errNoTimeLeft = errors.New("the mail server was too slow for all recipients 
 // whom it failed, so that these come last. A nil SentTo remembers nothing.
 type SentTo struct {
 	scope string
-	keys  map[string]bool
+	keys  map[string]int // the position, counted from 1
+	last  int
 	save  func(ctx context.Context, key []byte) error
 }
 
 // NewSentTo makes the memory of one message. scope names the message and its
 // channel, keys are those saved before, and save stores one more for good.
 func NewSentTo(scope string, keys [][]byte, save func(ctx context.Context, key []byte) error) *SentTo {
-	s := &SentTo{scope: scope, keys: make(map[string]bool, len(keys)), save: save}
-	for _, key := range keys {
-		s.keys[string(key)] = true
+	s := &SentTo{scope: scope, keys: make(map[string]int, len(keys)), save: save}
+	for i, key := range keys {
+		s.keys[string(key)] = i + 1 // the last one counts
 	}
+	s.last = len(keys)
 	return s
 }
 
@@ -46,11 +49,16 @@ func (s *SentTo) key(address, what string) []byte {
 const failedKey = "\x00failed"
 
 func (s *SentTo) hasAddress(address string) bool {
-	return s != nil && s.keys[string(s.key(address, ""))]
+	return s != nil && s.keys[string(s.key(address, ""))] > 0
 }
 
-func (s *SentTo) failedBefore(address string) bool {
-	return s != nil && s.keys[string(s.key(address, failedKey))]
+// failedAt is 0 when the message has not failed for address, and otherwise grows with
+// each failure of any address.
+func (s *SentTo) failedAt(address string) int {
+	if s == nil {
+		return 0
+	}
+	return s.keys[string(s.key(address, failedKey))]
 }
 
 // add saves that address has the message, also when ctx has ended meanwhile.
@@ -59,7 +67,8 @@ func (s *SentTo) add(ctx context.Context, address string) error {
 		return nil
 	}
 	key := s.key(address, "")
-	s.keys[string(key)] = true
+	s.last++
+	s.keys[string(key)] = s.last
 	err := s.store(ctx, key)
 	if err != nil {
 		time.Sleep(sentSavePause)
@@ -68,15 +77,17 @@ func (s *SentTo) add(ctx context.Context, address string) error {
 	return err
 }
 
-// addFailed saves that the message failed for address. It reports whether that is
-// new and saved.
+// addFailed saves that the message failed for address just now. It reports whether
+// that was the first time and is saved.
 func (s *SentTo) addFailed(ctx context.Context, address string) bool {
-	if s == nil || s.failedBefore(address) {
+	if s == nil {
 		return false
 	}
+	first := s.failedAt(address) == 0
 	key := s.key(address, failedKey)
-	s.keys[string(key)] = true
-	return s.store(ctx, key) == nil
+	s.last++
+	s.keys[string(key)] = s.last
+	return s.store(ctx, key) == nil && first
 }
 
 func (s *SentTo) store(ctx context.Context, key []byte) error {
@@ -121,6 +132,21 @@ func GotOn(err error) bool {
 	return errors.As(err, &recipients) && recipients.gotOn
 }
 
+// Unsent describes a message that is given up for cause: how many of the recipients do
+// not have it.
+func Unsent(recipients []string, sent *SentTo, cause error) *RecipientsError {
+	seen := make(map[string]bool, len(recipients))
+	failed := 0
+	for _, recipient := range recipients {
+		address := normalAddress(recipient)
+		if !seen[address] && !sent.hasAddress(address) {
+			failed++
+		}
+		seen[address] = true
+	}
+	return &RecipientsError{Failed: failed, Total: len(seen), cause: cause}
+}
+
 // SendToAll sends a message to each recipient that does not have it yet, once for
 // each address. What fails for one address does not stop the others. It stops when
 // the mail server itself is the problem, because the next recipients would only get
@@ -141,12 +167,13 @@ func SendToAll(ctx context.Context, sender Sender, recipients []string, sent *Se
 		seen[address] = true
 		switch {
 		case sent.hasAddress(address):
-		case sent.failedBefore(address):
+		case sent.failedAt(address) > 0:
 			last = append(last, recipient) // it can use up the time of the others
 		default:
 			open = append(open, recipient)
 		}
 	}
+	slices.SortStableFunc(last, func(a, b string) int { return sent.failedAt(a) - sent.failedAt(b) })
 	open = append(open, last...)
 	failed := 0
 	progress, outOfTime := false, false

@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/alerts"
 	"supermetry/internal/appissues"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 )
 
@@ -50,7 +51,7 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 		return nil
 	}
 	if list[0].Kind == alerts.ChannelEmail && m.Emails.Waits() {
-		return appissues.ErrPostponed
+		return fmt.Errorf("%w: %w", appissues.ErrPostponed, mail.Unsent(list[0].Recipients, m.SentTo, appissues.ErrWaitedTooLong))
 	}
 	if list[0].Kind == alerts.ChannelPagerDuty {
 		event, ok := issuePagerDutyEvent(m)

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/sites"
 )
@@ -85,6 +87,10 @@ func TestAlertEmailGoesToEachRecipientOnce(t *testing.T) {
 	if got := row(); got.RecipientsFailed != 1 || got.RecipientsTotal != 5 {
 		t.Errorf("after the retry: %+v", got)
 	}
+	var keys [][]byte
+	if err := pool.QueryRow(ctx, `select sent_to from alert_delivery_log`).Scan(&keys); err != nil || len(keys) == 0 || slices.ContainsFunc(keys, func(k []byte) bool { return len(k) != 32 }) {
+		t.Errorf("saved %x, %v", keys, err)
+	}
 	delete(mailer.answer, "b@example.test")
 	if retried, err := service.RetryDelivery(ctx, principal, siteID, got.ID); err != nil || retried.Status != DeliverySucceeded {
 		t.Fatalf("second retry = %+v, %v", retried, err)
@@ -97,9 +103,8 @@ func TestAlertEmailGoesToEachRecipientOnce(t *testing.T) {
 			t.Errorf("%s has %d emails", r, mailer.got[r])
 		}
 	}
-	var keys [][]byte // of the five who have it, and of the two for whom it failed before
-	if err := pool.QueryRow(ctx, `select sent_to from alert_delivery_log`).Scan(&keys); err != nil || len(keys) != 7 || slices.ContainsFunc(keys, func(k []byte) bool { return len(k) != 32 }) {
-		t.Errorf("saved %x, %v", keys, err)
+	if n := rememberedRecipients(t, pool); n != 0 {
+		t.Errorf("%d deliveries still remember who has the email", n)
 	}
 
 	// The test goes to all, each time.
@@ -176,4 +181,12 @@ func TestUnreadableChannelDoesNotStopTheOthers(t *testing.T) {
 	if mailer.got["a@example.test"] != 1 {
 		t.Errorf("sent %v", mailer.got)
 	}
+}
+
+func rememberedRecipients(t *testing.T, pool *pgxpool.Pool) (n int) {
+	t.Helper()
+	if err := pool.QueryRow(context.Background(), `select count(*) from alert_delivery_log where sent_to is not null`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

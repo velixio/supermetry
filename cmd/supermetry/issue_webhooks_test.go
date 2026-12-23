@@ -357,6 +357,8 @@ func TestIssueWebhookEmailWaitsForAStuckMailServer(t *testing.T) {
 	for limit, want := range map[time.Duration]error{0: appissues.ErrPostponed, time.Minute: nil} {
 		if err := sender.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created", Emails: &mail.Allowance{Start: limit, Each: limit}}); !errors.Is(err, want) {
 			t.Errorf("limit %s: %v", limit, err)
+		} else if unsent := (*mail.RecipientsError)(nil); err != nil && (!errors.As(err, &unsent) || unsent.Failed != 1 || unsent.Total != 1) {
+			t.Errorf("limit %s: %v does not say who has no email", limit, err)
 		}
 	}
 }

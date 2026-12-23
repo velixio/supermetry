@@ -182,6 +182,31 @@ func TestSendToAllTriesBadAddressesLast(t *testing.T) {
 	}
 }
 
+// Of those that failed, the one tried longest ago comes first, so that two hanging
+// addresses do not keep a third from its second try.
+func TestSendToAllTakesTurnsAmongFailed(t *testing.T) {
+	sender := &answers{wait: 60 * time.Millisecond, results: map[string]error{
+		"bad1@x.test": timeout("set SMTP recipient"), "bad2@x.test": timeout("set SMTP recipient"), "later@x.test": refusal("set SMTP recipient", 450)}}
+	recipients := []string{"bad1@x.test", "bad2@x.test", "later@x.test"}
+	saved := &savedKeys{}
+	for range 6 {
+		_ = SendToAll(context.Background(), sender, recipients, saved.memory("1"), &Allowance{Start: 50 * time.Millisecond, Each: 10 * time.Second}, Message{})
+	}
+	if got := strings.Join(sender.asked, " "); got != "bad1@x.test bad2@x.test later@x.test bad1@x.test bad2@x.test later@x.test" {
+		t.Fatalf("asked %q", got)
+	}
+}
+
+func TestUnsent(t *testing.T) {
+	saved := &savedKeys{}
+	memory := saved.memory("1")
+	_ = memory.add(context.Background(), "a@x.test")
+	memory.addFailed(context.Background(), "b@x.test")
+	if err := Unsent([]string{"a@x.test", "b@x.test", "B@x.test", "b@X.test"}, saved.memory("1"), errors.New("late")); err.Failed != 2 || err.Total != 3 || err.Error() != "2 of 3 recipients failed: late" {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestAllowance(t *testing.T) {
 	try := func(a *Allowance, err error) {
 		if got := a.Do(context.Background(), func(context.Context) error { return err }); got != err {

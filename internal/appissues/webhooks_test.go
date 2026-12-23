@@ -481,6 +481,11 @@ func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
 
 // Emails that wait must not take the places of the other messages, and end some day.
 func TestWaitingEmailsOfWebhooks(t *testing.T) {
+	t.Run("silent server", func(t *testing.T) { testWaitingEmailsOfWebhooks(t, false) })
+	t.Run("slow server", func(t *testing.T) { testWaitingEmailsOfWebhooks(t, true) })
+}
+
+func testWaitingEmailsOfWebhooks(t *testing.T, heard bool) {
 	f := newFixture(t)
 	ctx := context.Background()
 	hook, inbox := f.channel(t, 1), f.channel(t, 1)
@@ -521,8 +526,18 @@ func TestWaitingEmailsOfWebhooks(t *testing.T) {
 		t.Fatalf("%d lost before the end of the day", len(snd.lost))
 	}
 	now = now.Add(time.Hour)
+	if heard { // somebody got an email in the last day: nobody loses the turn
+		if _, err := f.pool.Exec(ctx, `insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at,done_at,email_heard_at) values(7,$1,'created','{}',$2,$2,$2,$2)`, f.issue, now.Add(-23*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		run()
+		if len(snd.lost) != 0 {
+			t.Fatalf("%d lost while the queue moves", len(snd.lost))
+		}
+		return
+	}
 	run()
-	if want := fmt.Sprintf("site 7 channel %d after 0: given up after 24 hours, because the mail server is slow or does not answer", inbox); len(snd.lost) != 300 || snd.lost[0] != want {
+	if want := fmt.Sprintf("site 7 channel %d after 0: given up after 24 hours, because the mail server does not answer", inbox); len(snd.lost) != 300 || snd.lost[0] != want {
 		t.Fatalf("%d lost, %q", len(snd.lost), snd.lost[:min(1, len(snd.lost))])
 	}
 	var open int

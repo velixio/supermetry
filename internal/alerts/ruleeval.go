@@ -96,7 +96,10 @@ func NewRuleEvaluator(repo Repository, rules RuleRepository, app AppSource, dedu
 
 // Job is the scheduler job (advisory-locked like every job).
 func (e *RuleEvaluator) Job() scheduler.Job {
-	return scheduler.Job{Name: ruleJobName, Every: ruleJobInterval, Run: e.Run}
+	return scheduler.Job{Name: ruleJobName, Every: ruleJobInterval, Run: func(ctx context.Context) error {
+		started := e.now()
+		return e.base.nextRun(started, ruleJobInterval, e.Run(ctx))
+	}}
 }
 
 // Run evaluates every enabled rule. A rule that errors is reported and retried
@@ -107,13 +110,16 @@ func (e *RuleEvaluator) Run(ctx context.Context) error {
 		return fmt.Errorf("load enabled rules: %w", err)
 	}
 	now := e.now()
-	e.base.startRun()
+	evaluates := e.base.startRun(now)
 	e.runSilences = map[int32][]Silence{}
 	defer func() { e.runSilences = nil }()
 	var runErr error
 	for _, alert := range alerts {
 		if ctx.Err() != nil {
 			return errors.Join(runErr, ctx.Err())
+		}
+		if !evaluates && alert.DeliveryState == nil {
+			continue
 		}
 		if err := e.evaluate(ctx, alert, now); err != nil && !errors.Is(err, errPostponed) {
 			runErr = errors.Join(runErr, fmt.Errorf("evaluate rule %d: %w", alert.ID, err))

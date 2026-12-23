@@ -15,6 +15,8 @@ const (
 	jobInterval         = 5 * time.Minute
 	trafficCooldown     = 6 * time.Hour
 	maxDeliveryAttempts = 3
+	// postponedPause is between two runs while emails wait.
+	postponedPause = 15 * time.Second
 )
 
 // deliveryLimits keep a slow or silent receiver from holding up the other alerts.
@@ -25,8 +27,9 @@ type deliveryLimits struct {
 	// owner is for the emails to the owners of issues. These are tried only once, so
 	// the other emails must not use up their time.
 	owner mail.Allowance
-	// wait is after how long an email that has to wait is given up. The alert sends
-	// nothing new until then.
+	// wait is after how long an email that has to wait is given up, when the mail
+	// server has not got as far as a recipient of any alert in that time. The alert
+	// sends nothing new until then.
 	wait time.Duration
 	// others is for the other channels of one notification: after it no further one
 	// starts. Each of them has a limit of its own.
@@ -62,6 +65,12 @@ type Repository interface {
 	SentTo(ctx context.Context, alertID, channelID int64, firedAt time.Time) (*mail.SentTo, error)
 	// EmailTried puts the alert behind the others in the next run.
 	EmailTried(ctx context.Context, alertID int64) error
+	// EmailHeard saves that the mail server got as far as a recipient, and
+	// EmailHeardSince tells whether it did for any alert.
+	EmailHeard(ctx context.Context, alertID int64, at time.Time) error
+	EmailHeardSince(ctx context.Context, since time.Time) (bool, error)
+	// ForgetRecipients removes who has the email of a finished delivery.
+	ForgetRecipients(ctx context.Context, alertID, channelID int64, firedAt time.Time) error
 }
 
 type Deliverer interface {
@@ -92,6 +101,11 @@ type Evaluator struct {
 	limits     deliveryLimits
 	// emails and ownerEmails are about the current run.
 	emails, ownerEmails mail.Allowance
+	postponed           bool
+	// evaluateAt is set while the job runs more often than usual, because emails
+	// wait. Until then a run only delivers what is pending.
+	evaluateAt time.Time
+	pause      time.Duration // the last one that nextRun asked for
 }
 
 func NewEvaluator(repository Repository, metrics MetricSource, registry sites.Registry, active ActiveVisitorSource, deliverer Deliverer, now func() time.Time, failures ...DeliveryFailureFunc) *Evaluator {
@@ -105,7 +119,33 @@ func NewEvaluator(repository Repository, metrics MetricSource, registry sites.Re
 	return &Evaluator{emails: defaultDeliveryLimits.email, ownerEmails: defaultDeliveryLimits.owner, repository: repository, metrics: metrics, sites: registry, active: active, deliverer: deliverer, now: now, onFailure: onFailure, limits: defaultDeliveryLimits}
 }
 
-func (e *Evaluator) startRun() { e.emails, e.ownerEmails = e.limits.email, e.limits.owner }
+// startRun reports whether this run evaluates alerts, or only delivers what waits.
+func (e *Evaluator) startRun(now time.Time) (evaluates bool) {
+	e.emails, e.ownerEmails, e.postponed = e.limits.email, e.limits.owner, false
+	if left := e.evaluateAt.Sub(now); left > 0 {
+		// Leave the evaluation its time.
+		e.emails.Start = min(e.emails.Start, left)
+		return false
+	}
+	e.evaluateAt = time.Time{}
+	return true
+}
+
+// nextRun has the job run again soon while emails wait, and in time for the next
+// evaluation. started is when this run began and err its error.
+func (e *Evaluator) nextRun(started time.Time, every time.Duration, err error) error {
+	if e.evaluateAt.IsZero() {
+		if !e.postponed {
+			return err
+		}
+		e.evaluateAt = started.Add(every)
+	}
+	e.pause = e.evaluateAt.Sub(e.now())
+	if e.postponed || err != nil {
+		e.pause = min(e.pause, postponedPause)
+	}
+	return scheduler.Again(e.pause, err)
+}
 
 // save stores a result, also when the time for the delivery is over or the server
 // is being stopped.
@@ -116,7 +156,10 @@ func (e *Evaluator) save(ctx context.Context, store func(context.Context) error)
 }
 
 func (e *Evaluator) Job() scheduler.Job {
-	return scheduler.Job{Name: "alerts", Every: jobInterval, Run: e.Run}
+	return scheduler.Job{Name: "alerts", Every: jobInterval, Run: func(ctx context.Context) error {
+		started := e.now()
+		return e.nextRun(started, jobInterval, e.Run(ctx))
+	}}
 }
 
 func (e *Evaluator) Run(ctx context.Context) error {
@@ -125,9 +168,12 @@ func (e *Evaluator) Run(ctx context.Context) error {
 		return fmt.Errorf("load enabled alerts: %w", err)
 	}
 	now := e.now()
-	e.startRun()
+	evaluates := e.startRun(now)
 	var runErr error
 	for _, alert := range alertRules {
+		if !evaluates && alert.DeliveryState == nil {
+			continue
+		}
 		if err := e.evaluate(ctx, alert, now); err != nil && !errors.Is(err, errPostponed) {
 			runErr = errors.Join(runErr, fmt.Errorf("evaluate alert %d: %w", alert.ID, err))
 		}
@@ -349,8 +395,20 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 		}
 		if channel.Enabled {
 			email := channel.Kind == ChannelEmail
+			gaveUp := false
 			if email && e.emails.Waits() && e.now().Sub(state.Notification.FiredAt) >= e.limits.wait {
-				failure := DeliveryFailure{Text: fmt.Sprintf("given up after %s, because the mail server is slow or does not answer", waitText(e.limits.wait))}
+				heard, err := e.repository.EmailHeardSince(ctx, e.now().Add(-e.limits.wait))
+				if err != nil {
+					return errors.Join(deliveryErr, err)
+				}
+				gaveUp = !heard
+			}
+			if gaveUp {
+				sent, err := e.repository.SentTo(ctx, alertID, channel.ID, state.Notification.FiredAt)
+				if err != nil {
+					return errors.Join(deliveryErr, err)
+				}
+				failure := describeFailure(channel, mail.Unsent(channel.Recipients, sent, fmt.Errorf("given up after %s, because the mail server does not answer", waitText(e.limits.wait))))
 				if err := record(channel, state.AttemptCounts[channel.ID], DeliveryFailed, failure); err != nil {
 					return errors.Join(deliveryErr, err)
 				}
@@ -365,7 +423,7 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 				continue
 			}
 			if email && e.emails.Waits() || !email && othersSpent >= e.limits.others {
-				postponed = true
+				postponed, e.postponed = true, true
 				continue
 			}
 			if email {
@@ -381,16 +439,21 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 					return errors.Join(deliveryErr, err)
 				}
 			}
-			started := time.Now()
+			started, heard := time.Now(), e.emails.Heard()
 			err := e.deliverer.Deliver(ctx, channel, state.Notification)
 			if !email {
 				othersSpent += time.Since(started)
+			}
+			if e.emails.Heard() > heard {
+				if err := e.save(ctx, func(ctx context.Context) error { return e.repository.EmailHeard(ctx, alertID, e.now()) }); err != nil {
+					deliveryErr = errors.Join(deliveryErr, err) // the result of the email is saved all the same
+				}
 			}
 			if err != nil && ctx.Err() != nil {
 				return errors.Join(deliveryErr, ctx.Err()) // the server stops: this attempt does not count
 			}
 			if mail.GotOn(err) {
-				postponed = true
+				postponed, e.postponed = true, true
 				continue
 			}
 			state.AttemptCounts[channel.ID]++
@@ -432,6 +495,13 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 		delivered[channel.ID] = true
 		if err := saveState(); err != nil {
 			return errors.Join(deliveryErr, err)
+		}
+		if channel.Enabled && channel.Kind == ChannelEmail {
+			if err := e.save(ctx, func(ctx context.Context) error {
+				return e.repository.ForgetRecipients(ctx, alertID, channel.ID, state.Notification.FiredAt)
+			}); err != nil {
+				deliveryErr = errors.Join(deliveryErr, err)
+			}
 		}
 	}
 	for _, channelID := range state.ChannelIDs {

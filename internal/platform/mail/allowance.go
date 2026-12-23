@@ -18,6 +18,16 @@ type Allowance struct {
 
 	spent time.Duration
 	stuck bool
+	heard int
+}
+
+// Heard counts the emails for which the mail server got as far as the recipient,
+// whatever came of it: as long as that goes on, the others get their turn.
+func (a *Allowance) Heard() int {
+	if a == nil {
+		return 0
+	}
+	return a.heard
 }
 
 // Waits reports whether no further email starts: the time is used up, or the mail
@@ -36,7 +46,9 @@ func (a *Allowance) Do(ctx context.Context, send func(context.Context) error) er
 	started := time.Now()
 	err := send(each)
 	a.spent += time.Since(started)
-	if TimedOut(err) && !aboutRecipient(err) {
+	if err == nil || aboutRecipient(err) {
+		a.heard++
+	} else if TimedOut(err) {
 		a.stuck = true
 	}
 	return err
