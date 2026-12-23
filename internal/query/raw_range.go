@@ -172,7 +172,8 @@ func await[T any](ctx context.Context, flight *singleflight.Group, key string, l
 
 // rawPartitions lists the UTC days whose raw partitions exist, for the
 // retention classes that expire. Retention only ever drops whole partitions, so
-// a day on which every class has both of its partitions has lost nothing.
+// a day without one of them may have lost visits. The opposite does not hold: a
+// partition can have been dropped and created again, empty.
 type rawPartitions struct {
 	days        map[time.Time]map[int16]int // day, class, number of the two tables
 	fingerprint uint64
@@ -215,7 +216,7 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 	loaded := &rawPartitions{days: make(map[time.Time]map[int16]int), expiresAt: time.Now().Add(rawPartitionsTTL)}
 	hash := fnv.New64a()
 	if err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select c.relname::text from pg_inherits i join pg_class c on c.oid=i.inhrelid
+		rows, err := tx.Query(ctx, `select c.relname::text, c.oid from pg_inherits i join pg_class c on c.oid=i.inhrelid
 			where i.inhparent in (select to_regclass(name) from unnest($1::text[]) name) and not i.inhdetachpending order by 1`, parents)
 		if err != nil {
 			return err
@@ -223,10 +224,11 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 		defer rows.Close()
 		for rows.Next() {
 			var name string
-			if err := rows.Scan(&name); err != nil {
+			var oid uint32 // a partition created again has the same name
+			if err := rows.Scan(&name, &oid); err != nil {
 				return err
 			}
-			_, _ = hash.Write([]byte(name))
+			_, _ = fmt.Fprintf(hash, "%s %d\n", name, oid)
 			prefix, suffix, _ := strings.Cut(name, "_r")
 			class, date, _ := strings.Cut(suffix, "_")
 			number, classErr := strconv.ParseInt(class, 10, 16)
@@ -277,12 +279,20 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 		}
 	}
 
-	// A closed day of the site covers parts of the UTC days around it.
+	// A closed day of the site covers parts of the UTC days around it. Whatever
+	// partitions exist, a day is only trusted while no class can have expired.
+	shortest := int(slices.Max(db.RetentionClasses()))
+	for _, class := range db.RetentionClasses() {
+		if class != db.RetForever {
+			shortest = min(shortest, int(class))
+		}
+	}
+	untouched := e.now().AddDate(0, 0, -shortest)
 	candidates := make(map[time.Time]bool)
 	for closed := range metadata.closed {
 		for offset := -1; offset <= 1; offset++ {
 			day := closed.AddDate(0, 0, offset)
-			if _, all := partitions.classes(day); !all {
+			if _, all := partitions.classes(day); !all || day.Before(untouched) {
 				candidates[day] = true
 			}
 		}
