@@ -90,7 +90,7 @@ describe('EventDetail', () => {
     privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', body })
     renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="abc123" />)
     expect(await screen.findByText('checkout failed')).toBeInTheDocument()
-    expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/sites/7/app/events/abc123')
+    expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/sites/7/app/events/abc123', { signal: expect.any(AbortSignal) })
   })
 
   it('offers "View trace" only when the event has a trace id', async () => {
