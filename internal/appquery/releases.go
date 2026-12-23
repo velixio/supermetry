@@ -124,7 +124,6 @@ select release, count(*) filter (where is_first), count(*) filter (where is_last
 	if err := counts.Err(); err != nil {
 		return nil, err
 	}
-	apprelease.UseOldNames(names, firstSeen)
 	order := apprelease.SortNewestFirst(names, firstSeen)
 	sorted := make([]ReleaseRow, 0, len(rows))
 	for _, name := range order {

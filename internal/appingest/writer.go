@@ -579,7 +579,6 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queue
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		apprelease.UseOldNames(names, m)
 		seen[id] = m
 	}
 	for _, g := range resolved {

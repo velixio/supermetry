@@ -1,6 +1,7 @@
 package apprelease
 
 import (
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -78,9 +79,10 @@ func TestOldNames(t *testing.T) {
 		t.Fatalf("WithOldNames = %q", got)
 	}
 	seen := map[string]time.Time{a[:64]: at(1), b[:64]: at(2), b: at(20), a: at(21), b2: at(22), c: at(23)}
-	UseOldNames([]string{a, b, c, b2}, seen)
-	if !seen[a].Equal(at(1)) || !seen[b].Equal(at(2)) || !seen[c].Equal(at(23)) {
-		t.Fatalf("UseOldNames = %v", seen)
+	for release, want := range map[string]time.Time{a: at(1), b: at(2), b2: at(2), b[:64]: at(2), c: at(23), prefix + "2222-build-y": at(2), "never": {}} {
+		if got := startedAt(release, seen); !got.Equal(want) {
+			t.Fatalf("startedAt(%q) = %v, want %v", release, got, want)
+		}
 	}
 	if got := SortNewestFirst([]string{a, b, c}, seen); !slices.Equal(got, []string{c, b, a}) {
 		t.Fatalf("order = %q", got)
@@ -103,6 +105,42 @@ func TestOldNames(t *testing.T) {
 		seen[c+"x"] = at(24)
 		if got, known := CompareToFix(tt.release, tt.fix, seen); got != tt.c || known != tt.known {
 			t.Errorf("CompareToFix(%q, %q) = %d, %t, want %d, %t", tt.release, tt.fix, got, known, tt.c, tt.known)
+		}
+	}
+}
+
+// Builds with the same first 64 bytes have one old name. The order among them is
+// when their full names were first seen, not "build-9" after "build-10".
+func TestBuildsWithOneOldName(t *testing.T) {
+	at := func(day int) time.Time { return time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC) }
+	name := strings.Repeat("a", 64)
+	b9, b10, b11, between := name+"-build-9", name+"-build-10", name+"-build-11", "between"
+	seen := map[string]time.Time{name: at(1), b9: at(20), b10: at(22), b11: at(24), between: at(21), "before": at(1).Add(-time.Hour)}
+	want := []string{between, b11, b10, b9, name, "before"}
+	for range 50 {
+		in := slices.Clone(want)
+		rand.Shuffle(len(in), func(i, j int) { in[i], in[j] = in[j], in[i] })
+		if got := SortNewestFirst(in, seen); !slices.Equal(got, want) {
+			t.Fatalf("order of %q = %q", in, got)
+		}
+	}
+	if c, known := CompareToFix(b10, b9, seen); c != 1 || known {
+		t.Errorf("CompareToFix = %d, %t", c, known)
+	}
+
+	// No cycles and no contradictions, whatever was stored.
+	names := []string{name, b9, b10, b11, between, name[:63] + "b-1", name[:63] + "b-2", name[:63] + "b", "x"}
+	for range 3000 {
+		seen := map[string]time.Time{}
+		for _, n := range names {
+			if d := rand.IntN(5); d > 0 {
+				seen[n] = at(d)
+			}
+		}
+		a, b, c := names[rand.IntN(len(names))], names[rand.IntN(len(names))], names[rand.IntN(len(names))]
+		ab, bc, ac := CompareReleases(a, b, seen), CompareReleases(b, c, seen), CompareReleases(a, c, seen)
+		if ab != -CompareReleases(b, a, seen) || (ab == 0) != (a == b) || ab > 0 && bc > 0 && ac <= 0 {
+			t.Fatalf("%q, %q, %q: %d, %d, %d with %v", a, b, c, ab, bc, ac, seen)
 		}
 	}
 }

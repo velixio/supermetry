@@ -58,8 +58,11 @@ Up to version 0.1.38 Supermetry cut release names at 64. Names stored before the
 stay cut, so a build with a longer name appears twice: its old numbers under the cut
 name, new ones under the full name. An old build does not reopen a resolved issue only
 because its full name is new. If several builds have the same first 64 bytes, a newer
-one of them does not reopen an issue that was resolved in one of these builds. To avoid
-this, resolve the issue again without a release.
+one of them does not reopen an issue that was resolved in one of these builds. If an
+issue was resolved in a named release under its cut name, and already had events with
+that name, later events with the full name of the release do not reopen it either. This
+can only happen through the API, which takes the name of a release. In both cases,
+resolve the issue again without a release to be told when it comes back.
 
 **Browser** (`npm install @sentry/browser`)
 

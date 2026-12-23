@@ -31,7 +31,7 @@ func oldName(release string) string {
 }
 
 // WithOldNames returns releases and the names that older versions stored for
-// them: what UseOldNames needs the times of.
+// them: a comparison by time needs the first seen times of both.
 func WithOldNames(releases []string) []string {
 	out := slices.Clone(releases)
 	for _, r := range releases {
@@ -42,16 +42,15 @@ func WithOldNames(releases []string) []string {
 	return out
 }
 
-// UseOldNames dates each release back to when its old name was first seen.
-// Otherwise every old build with a long name would count as new after the update.
-// A release that has only been seen with its old name gets that time too.
-func UseOldNames(releases []string, firstSeen map[string]time.Time) {
-	for _, r := range releases {
-		old, stored := firstSeen[oldName(r)]
-		if seen, ok := firstSeen[r]; stored && (!ok || old.Before(seen)) {
-			firstSeen[r] = old
-		}
+// startedAt dates a release back to when its old name was first seen. Otherwise
+// every old build with a long name would count as new after the update. A release
+// that has only been seen with its old name gets that time too.
+func startedAt(release string, firstSeen map[string]time.Time) time.Time {
+	seen, ok := firstSeen[release]
+	if old, stored := firstSeen[oldName(release)]; stored && (!ok || old.Before(seen)) {
+		return old
 	}
+	return seen
 }
 
 // OldNameOf returns the shorter of the two names if older versions stored it for
@@ -69,8 +68,7 @@ func OldNameOf(a, b string) string {
 // CompareToFix is CompareReleases for the release of an event and the one its
 // issue was resolved in. An old name counts as the same release as the long name.
 // known is false if two long names have the same old name and older versions stored
-// it, so that nothing tells which came first. firstSeen must have the names of
-// WithOldNames and the times of UseOldNames.
+// it, so that nothing tells which came first.
 func CompareToFix(release, fix string, firstSeen map[string]time.Time) (c int, known bool) {
 	if OldNameOf(release, fix) != "" {
 		return 0, true
@@ -182,7 +180,7 @@ func cmpInt(a, b int) int {
 // Releases that both parse as semantic versions compare as versions. Any other
 // pair compares by the time each release was first seen (an unknown release
 // counts as never seen, so it sorts oldest); ties fall back to string order so
-// the result is deterministic.
+// the result is deterministic. firstSeen needs the names of WithOldNames.
 func CompareReleases(a, b string, firstSeen map[string]time.Time) int {
 	if va, ok := parse(a); ok {
 		if vb, ok := parse(b); ok {
@@ -192,13 +190,15 @@ func CompareReleases(a, b string, firstSeen map[string]time.Time) int {
 	return compareSeen(a, b, firstSeen)
 }
 
+// compareSeen compares the same three values for every pair, so it has no cycles:
+// when the releases started, when they were first seen with their full names, and
+// the names. The second one orders builds that have one old name.
 func compareSeen(a, b string, firstSeen map[string]time.Time) int {
-	ta, tb := firstSeen[a], firstSeen[b]
-	switch {
-	case ta.After(tb):
-		return 1
-	case ta.Before(tb):
-		return -1
+	if c := startedAt(a, firstSeen).Compare(startedAt(b, firstSeen)); c != 0 {
+		return c
+	}
+	if c := firstSeen[a].Compare(firstSeen[b]); c != 0 {
+		return c
 	}
 	return strings.Compare(a, b)
 }

@@ -237,7 +237,6 @@ group by e.release`, siteID, since)
 	if err := spans.Err(); err != nil {
 		return nil, err
 	}
-	apprelease.UseOldNames(names, firstSeen)
 	return byName[apprelease.SortNewestFirst(names, firstSeen)[0]], nil
 }
 

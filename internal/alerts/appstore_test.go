@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +151,34 @@ func TestLatestReleaseWithLongNamesAfterTheUpdate(t *testing.T) {
 	}
 	if release.Release != name(2) {
 		t.Fatalf("latest release = %q", release.Release)
+	}
+}
+
+// Several builds can have one cut name. An alert must watch the newest one, also
+// when its name comes first in the alphabet.
+func TestLatestReleaseOfBuildsWithOneCutName(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	if _, err := f.Pool.Exec(ctx, `delete from app_events`); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("a", 64)
+	n := 0
+	add := func(release, at string, installs int) {
+		t.Helper()
+		for i := range installs {
+			n++
+			if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,install_hash) values ($1,$2,$2,$3,'session',$4,$5)`,
+				f.SiteID, at, fmt.Sprint("cut", n), release, []byte{byte(n), byte(i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(name, "2026-11-01T10:00:00Z", 1)
+	add(name+"-build-9", "2026-11-12T10:00:00Z", 5)
+	add(name+"-build-10", "2026-11-14T10:00:00Z", 5)
+	release, err := NewAppStore(f.Pool).LatestRelease(ctx, f.SiteID, time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), 5)
+	if err != nil || release == nil || release.Release != name+"-build-10" {
+		t.Fatalf("LatestRelease = %+v, %v", release, err)
 	}
 }
