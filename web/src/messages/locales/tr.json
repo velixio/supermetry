@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "hiçbir zaman",
   "uiAlerts.monitors.lastCheckin": "Son check-in {last} · sonraki beklenen {next}",
   "uiAlerts.monitors.notScheduled": "zamanlanmamış",
-  "uiAlerts.monitors.refused.timezone": "Bir check-in kullanılamayan bir saat dilimi gönderdi. Monitör eski saat dilimini koruyor.",
+  "uiAlerts.monitors.refused.timezone": "Bir check-in'in gönderdiği veya monitörün sahip olduğu saat dilimi kullanılamıyor. Monitör kendi saat dilimini koruyor.",
   "uiAlerts.monitors.refused.schedule": "Bir check-in kullanılamayan bir zamanlama gönderdi. Monitör eski zamanlamasını koruyor.",
   "uiAlerts.monitors.enable": "Etkinleştir",
   "uiAlerts.monitors.disable": "Devre dışı bırak",

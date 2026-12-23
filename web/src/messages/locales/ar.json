@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "أبدًا",
   "uiAlerts.monitors.lastCheckin": "آخر تسجيل حضور {last} · التالي المتوقع {next}",
   "uiAlerts.monitors.notScheduled": "غير مجدول",
-  "uiAlerts.monitors.refused.timezone": "أرسل تسجيل حضور منطقة زمنية لا يمكن استخدامها. يحتفظ المراقب بمنطقته الزمنية القديمة.",
+  "uiAlerts.monitors.refused.timezone": "لا يمكن استخدام المنطقة الزمنية التي أرسلها تسجيل حضور أو المنطقة الزمنية للمراقب نفسه. يحتفظ المراقب بمنطقته الزمنية.",
   "uiAlerts.monitors.refused.schedule": "أرسل تسجيل حضور جدولًا لا يمكن استخدامه. يحتفظ المراقب بجدوله القديم.",
   "uiAlerts.monitors.enable": "تفعيل",
   "uiAlerts.monitors.disable": "تعطيل",

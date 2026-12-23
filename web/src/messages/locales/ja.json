@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "なし",
   "uiAlerts.monitors.lastCheckin": "最終チェックイン {last}・次回の予定 {next}",
   "uiAlerts.monitors.notScheduled": "予定なし",
-  "uiAlerts.monitors.refused.timezone": "チェックインで送られたタイムゾーンは使用できません。モニターは以前のタイムゾーンのままです。",
+  "uiAlerts.monitors.refused.timezone": "チェックインで送られたタイムゾーン、またはモニター自体のタイムゾーンは使用できません。モニターのタイムゾーンはそのままです。",
   "uiAlerts.monitors.refused.schedule": "チェックインで送られたスケジュールは使用できません。モニターは以前のスケジュールのままです。",
   "uiAlerts.monitors.enable": "有効にする",
   "uiAlerts.monitors.disable": "無効にする",

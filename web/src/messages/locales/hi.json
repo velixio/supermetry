@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "कभी नहीं",
   "uiAlerts.monitors.lastCheckin": "आखिरी चेक-इन {last} · अगला अपेक्षित {next}",
   "uiAlerts.monitors.notScheduled": "शेड्यूल नहीं",
-  "uiAlerts.monitors.refused.timezone": "एक चेक-इन ने ऐसा टाइम ज़ोन भेजा जिसका उपयोग नहीं किया जा सकता। मॉनिटर अपना पुराना टाइम ज़ोन रखता है।",
+  "uiAlerts.monitors.refused.timezone": "चेक-इन से भेजे गए या मॉनिटर के अपने टाइम ज़ोन का उपयोग नहीं किया जा सकता। मॉनिटर अपना टाइम ज़ोन रखता है।",
   "uiAlerts.monitors.refused.schedule": "एक चेक-इन ने ऐसा शेड्यूल भेजा जिसका उपयोग नहीं किया जा सकता। मॉनिटर अपना पुराना शेड्यूल रखता है।",
   "uiAlerts.monitors.enable": "चालू करें",
   "uiAlerts.monitors.disable": "बंद करें",

@@ -226,6 +226,9 @@ func TestRefusedSettingsAreShownUntilRepaired(t *testing.T) {
 	send(good, "")
 	send(bad, "schedule")
 	send(nil, "schedule") // says nothing about its settings
+	send(&Config{}, "schedule")
+	send(&Config{MarginMinutes: 4}, "schedule")
+	send(&Config{Ignored: []string{"checkin_margin"}}, "schedule")
 	send(good, "")
 	m := send(bad, "schedule")
 	if m.NextExpectedAt == nil {
@@ -270,8 +273,8 @@ func TestStoredZoneThatIsNoLongerKnown(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update app_monitors set tz = 'Mars/Base'`); err != nil {
 		t.Fatal(err)
 	}
-	before := f.wantRefused(t, "before", "")
-	for id, c := range map[string]*Config{id2: nil, id3: cfg("Mars/Base")} {
+	before := f.wantRefused(t, "before", "timezone") // the page says it, also without a check-in
+	for id, c := range map[string]*Config{id2: nil, id3: cfg("Mars/Base"), NewUUID(): {MarginMinutes: 9}} {
 		if err := f.checkin(t, "2026-11-20T10:01:00Z", id, StatusError, c); !errors.Is(err, ErrSettingsRefused) || !strings.Contains(err.Error(), "Mars/Base") {
 			t.Errorf("error %v", err)
 		}
@@ -280,8 +283,13 @@ func TestStoredZoneThatIsNoLongerKnown(t *testing.T) {
 	if err := f.pool.QueryRow(ctx, `select count(*) from app_checkins`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if m := f.wantRefused(t, "unknown zone", "timezone"); stored != 3 || m.Status != StatusError || !m.NextExpectedAt.Equal(*before.NextExpectedAt) {
+	if m := f.wantRefused(t, "unknown zone", "timezone"); stored != 4 || m.Status != StatusError || !m.NextExpectedAt.Equal(*before.NextExpectedAt) {
 		t.Errorf("%d check-ins, %+v", stored, m)
+	}
+	// No check-in sent a wrong zone, so nothing is left when the server knows it again.
+	var kept *string
+	if err := f.pool.QueryRow(ctx, `select refused_settings from app_monitors`).Scan(&kept); err != nil || kept != nil {
+		t.Errorf("saved %v, %v", kept, err)
 	}
 	if err := f.checkin(t, "2026-11-20T10:02:00Z", NewUUID(), StatusOK, cfg("Europe/Vienna")); err != nil {
 		t.Errorf("a known zone does not repair the monitor: %v", err)

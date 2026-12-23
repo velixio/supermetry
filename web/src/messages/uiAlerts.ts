@@ -274,7 +274,7 @@ export const uiAlerts = {
     lastCheckin: fmt('Last check-in {last} · next expected {next}', (last: string, next: string) => ({ last, next })),
     notScheduled: 'not scheduled',
     refused: {
-      timezone: 'A check-in sent a time zone that cannot be used. The monitor keeps its old time zone.',
+      timezone: 'The time zone that a check-in sent, or that the monitor has, cannot be used. The monitor keeps the one it has.',
       schedule: 'A check-in sent a schedule that cannot be used. The monitor keeps its old schedule.',
     },
     enable: 'Enable',

@@ -55,7 +55,7 @@ describe('MonitorsPage', () => {
       { ...monitor, id: 6, slug: 'cron', refused_settings: 'schedule' },
     ] })
     renderPage(false)
-    expect(await screen.findByRole('region', { name: 'Monitor zone' })).toHaveTextContent('A check-in sent a time zone that cannot be used. The monitor keeps its old time zone.')
+    expect(await screen.findByRole('region', { name: 'Monitor zone' })).toHaveTextContent('The time zone that a check-in sent, or that the monitor has, cannot be used. The monitor keeps the one it has.')
     expect(screen.getByRole('region', { name: 'Monitor cron' })).toHaveTextContent('A check-in sent a schedule that cannot be used. The monitor keeps its old schedule.')
     expect(screen.getByRole('region', { name: 'Monitor nightly' })).not.toHaveTextContent('cannot be used')
   })

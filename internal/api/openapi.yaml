@@ -5866,7 +5866,7 @@ components:
         status: { type: string, enum: [ok, missed, error, timeout, disabled] }
         next_expected_at: { type: string, format: date-time, nullable: true }
         last_checkin_at: { type: string, format: date-time, nullable: true }
-        refused_settings: { type: [string, 'null'], enum: [timezone, schedule, null], description: 'What the last settings sent with a check-in had wrong. The monitor keeps its old value. Null when they were fine; a change of the monitor also clears it. The time zone is named if both are wrong.' }
+        refused_settings: { type: [string, 'null'], enum: [timezone, schedule, null], description: 'What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.' }
     AppMonitorList:
       type: object
       required: [monitors]

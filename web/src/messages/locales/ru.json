@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "никогда",
   "uiAlerts.monitors.lastCheckin": "Последний check-in: {last} · следующий ожидается: {next}",
   "uiAlerts.monitors.notScheduled": "не запланирован",
-  "uiAlerts.monitors.refused.timezone": "Check-in передал часовой пояс, который нельзя использовать. Монитор сохраняет прежний часовой пояс.",
+  "uiAlerts.monitors.refused.timezone": "Часовой пояс, который передал check-in или который задан у монитора, нельзя использовать. Монитор сохраняет свой часовой пояс.",
   "uiAlerts.monitors.refused.schedule": "Check-in передал расписание, которое нельзя использовать. Монитор сохраняет прежнее расписание.",
   "uiAlerts.monitors.enable": "Включить",
   "uiAlerts.monitors.disable": "Отключить",

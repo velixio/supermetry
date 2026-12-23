@@ -4127,7 +4127,7 @@ type AppMonitor struct {
 	NextExpectedAt       time.Time `json:"next_expected_at"`
 	RecoveryThreshold    int       `json:"recovery_threshold"`
 
-	// RefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Null when they were fine; a change of the monitor also clears it. The time zone is named if both are wrong.
+	// RefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
 	RefusedSettings *AppMonitorRefusedSettings `json:"refused_settings"`
 
 	// Schedule A 5-field cron expression, or "N unit" for an interval (unit: minute, hour, day, week, month, year).
@@ -4138,7 +4138,7 @@ type AppMonitor struct {
 	Timezone     string                 `json:"timezone"`
 }
 
-// AppMonitorRefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Null when they were fine; a change of the monitor also clears it. The time zone is named if both are wrong.
+// AppMonitorRefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
 type AppMonitorRefusedSettings string
 
 // AppMonitorScheduleType defines model for AppMonitor.ScheduleType.

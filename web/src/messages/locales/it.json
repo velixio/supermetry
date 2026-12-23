@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "mai",
   "uiAlerts.monitors.lastCheckin": "Ultimo check-in {last} · prossimo atteso {next}",
   "uiAlerts.monitors.notScheduled": "non pianificato",
-  "uiAlerts.monitors.refused.timezone": "Un check-in ha inviato un fuso orario che non si può usare. Il monitor mantiene il fuso orario precedente.",
+  "uiAlerts.monitors.refused.timezone": "Il fuso orario inviato da un check-in, o quello del monitor, non si può usare. Il monitor mantiene il suo.",
   "uiAlerts.monitors.refused.schedule": "Un check-in ha inviato una pianificazione che non si può usare. Il monitor mantiene la pianificazione precedente.",
   "uiAlerts.monitors.enable": "Attiva",
   "uiAlerts.monitors.disable": "Disattiva",

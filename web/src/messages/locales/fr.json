@@ -4719,7 +4719,7 @@
   "uiAlerts.monitors.never": "jamais",
   "uiAlerts.monitors.lastCheckin": "Dernier check-in {last} · prochain attendu {next}",
   "uiAlerts.monitors.notScheduled": "non planifié",
-  "uiAlerts.monitors.refused.timezone": "Un check-in a envoyé un fuseau horaire inutilisable. Le moniteur garde son ancien fuseau horaire.",
+  "uiAlerts.monitors.refused.timezone": "Le fuseau horaire envoyé par un check-in, ou celui du moniteur, est inutilisable. Le moniteur garde son fuseau horaire.",
   "uiAlerts.monitors.refused.schedule": "Un check-in a envoyé une planification inutilisable. Le moniteur garde son ancienne planification.",
   "uiAlerts.monitors.enable": "Activer",
   "uiAlerts.monitors.disable": "Désactiver",

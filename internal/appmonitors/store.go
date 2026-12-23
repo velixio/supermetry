@@ -1,6 +1,7 @@
 package appmonitors
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,9 +22,9 @@ var (
 	ErrUnknownMonitor = errors.New("unknown monitor")
 	// ErrInvalidConfig: the monitor_config cannot be used.
 	ErrInvalidConfig = errors.New("invalid monitor config")
-	// ErrSettingsRefused: the check-in is stored, but the monitor keeps settings
-	// that its monitor_config would have changed.
-	ErrSettingsRefused = errors.New("the monitor keeps its settings")
+	// ErrSettingsRefused: the check-in is stored, but the monitor does not have
+	// everything that its monitor_config says.
+	ErrSettingsRefused = errors.New("not all settings were taken")
 	// ErrMonitorLimit: the site already has MaxMonitorsPerSite monitors.
 	ErrMonitorLimit = errors.New("monitor limit reached")
 	// ErrNotFound: no such monitor on the site.
@@ -49,6 +50,7 @@ type Monitor struct {
 	NextExpectedAt    *time.Time `json:"next_expected_at"`
 	LastCheckinAt     *time.Time `json:"last_checkin_at"`
 	// RefusedSettings is what the last settings had wrong: refusedZone or refusedSchedule.
+	// See also withStoredZone.
 	RefusedSettings *string `json:"refused_settings"`
 }
 
@@ -139,16 +141,15 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 		return m, nil, nil
 	}
 	c := *ci.Config
-	m.RefusedSettings = nil
 	refuse := func(why error) {
 		refused = fmt.Errorf("%w: %v", ErrSettingsRefused, why)
 		m.RefusedSettings = &refusedSchedule
-		if c.TZ != "" && c.TZ != m.TZ && !usableZone(c.TZ) {
+		if c.RefusedZone != "" || c.TZ != "" && c.TZ != m.TZ && !usableZone(c.TZ) {
 			m.RefusedSettings = &refusedZone
 		}
 	}
-	if c.Refused != "" {
-		refuse(errors.New(c.Refused))
+	if why := cmp.Or(c.RefusedZone, c.Refused); why != "" {
+		refuse(errors.New(why))
 		return m, refused, nil
 	}
 	typ, value, tz := m.ScheduleType, m.Schedule, m.TZ
@@ -164,8 +165,14 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 	}
 	sched, err := ParseSchedule(typ, value, tz)
 	if err != nil {
+		if tz == m.TZ && !knownZone(tz) { // not what the check-in sent: see withStoredZone
+			return m, cmp.Or(refused, fmt.Errorf("%w: %v", ErrSettingsRefused, err)), nil
+		}
 		refuse(err)
 		return m, refused, nil
+	}
+	if refused == nil && (c.TZ != "" || c.Schedule != "") { // other settings say nothing about these two
+		m.RefusedSettings = nil
 	}
 	changed := typ != m.ScheduleType || sched.Value != m.Schedule || tz != m.TZ
 	m.ScheduleType, m.Schedule, m.TZ = typ, sched.Value, tz
@@ -193,10 +200,25 @@ func checkZone(tz string) error {
 	return nil
 }
 
+// knownZone reports whether this server has the time zone tz.
+func knownZone(tz string) bool {
+	_, err := time.LoadLocation(tz)
+	return err == nil
+}
+
 // usableZone reports whether a monitor may have the time zone tz.
 func usableZone(tz string) bool {
-	_, err := time.LoadLocation(tz)
-	return err == nil && len(tz) <= 64 && checkZone(tz) == nil
+	return knownZone(tz) && len(tz) <= 64 && checkZone(tz) == nil
+}
+
+// withStoredZone names the time zone of a monitor also when the server does not know
+// the stored one, for example after a move. That is not saved: it ends by itself when
+// the server knows the zone again.
+func (m Monitor) withStoredZone() Monitor {
+	if !knownZone(m.TZ) {
+		m.RefusedSettings = &refusedZone
+	}
+	return m
 }
 
 // pick returns v when it is set (positive), else the current value.
@@ -208,13 +230,16 @@ func pick(v, current int) int {
 }
 
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
-	if ci.Config != nil && ci.Config.Refused != "" {
-		return Monitor{}, fmt.Errorf("%w: %s", ErrInvalidConfig, ci.Config.Refused)
-	}
-	if ci.Config == nil || ci.Config.Schedule == "" {
+	if ci.Config == nil {
 		return Monitor{}, ErrUnknownMonitor
 	}
 	c := *ci.Config
+	if why := cmp.Or(c.RefusedZone, c.Refused); why != "" {
+		return Monitor{}, fmt.Errorf("%w: %s", ErrInvalidConfig, why)
+	}
+	if c.Schedule == "" {
+		return Monitor{}, ErrUnknownMonitor
+	}
 	if err := checkZone(c.TZ); err != nil {
 		return Monitor{}, err
 	}
@@ -260,7 +285,9 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 		// The server no longer knows the stored time zone. The job ran all the
 		// same, so the check-in counts, but there is no next slot to compute.
 		refused = fmt.Errorf("%w: %v", ErrSettingsRefused, err)
-		m.RefusedSettings = &refusedZone
+	}
+	if ci.Config != nil && len(ci.Config.Ignored) > 0 {
+		refused = fmt.Errorf("%w: wrong type of %s", cmp.Or(refused, ErrSettingsRefused), strings.Join(ci.Config.Ignored, ", "))
 	}
 	if err := s.apply(ctx, tx, m, sched, err == nil, ci); err != nil {
 		s.forgetPartitions()
@@ -655,7 +682,7 @@ func (s *Store) ListMonitors(ctx context.Context, siteID int32) ([]Monitor, erro
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+		out = append(out, m.withStoredZone())
 	}
 	return out, rows.Err()
 }
@@ -751,7 +778,7 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 		m.ID, m.MarginMinutes, m.MaxRuntimeMinutes, m.Status, m.Failures, m.OKs, m.NextExpectedAt, now); err != nil {
 		return Monitor{}, err
 	}
-	return m, tx.Commit(ctx)
+	return m.withStoredZone(), tx.Commit(ctx)
 }
 
 // Delete removes a monitor and its check-ins.
