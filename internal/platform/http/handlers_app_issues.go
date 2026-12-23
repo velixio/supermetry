@@ -16,7 +16,7 @@ import (
 )
 
 func (h *handler) appIssues() *appissues.Service {
-	return appissues.New(h.deps.Store.Pool, h.deps.Now)
+	return appissues.New(h.deps.Store.Pool, h.deps.Now).WithLimit(h.deps.AppReads)
 }
 
 func appIssueError(w http.ResponseWriter, err error) {

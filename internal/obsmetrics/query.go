@@ -10,8 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"supermetry/internal/querylimit"
 	"supermetry/internal/spanrollup"
 )
 
@@ -111,8 +110,8 @@ type MetricInfo struct {
 
 // ListMetrics returns up to 1,000 metric names of the site with their kind,
 // unit, series count and attribute keys. It reads only metric_series.
-func ListMetrics(ctx context.Context, pool *pgxpool.Pool, siteID int32) ([]MetricInfo, error) {
-	rows, err := pool.Query(ctx, `
+func ListMetrics(ctx context.Context, db querylimit.DB, siteID int32) ([]MetricInfo, error) {
+	rows, err := db.Query(ctx, `
 select s.name, mode() within group (order by s.kind), mode() within group (order by s.unit), count(*)::int,
        coalesce((select array_agg(distinct k order by k) from metric_series s2, jsonb_object_keys(s2.attrs) k
                  where s2.site_id = s.site_id and s2.name = s.name), '{}')
@@ -298,7 +297,7 @@ func (q MetricQuery) plan(loc *time.Location) (plan, error) {
 // day. At most 50 groups are returned; the rest are merged into one "other"
 // group. A metric name that holds several kinds is queried as its most common
 // kind. Every statement is scoped by site_id.
-func Query(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, q MetricQuery) ([]Series, error) {
+func Query(ctx context.Context, db querylimit.DB, siteID int32, loc *time.Location, q MetricQuery) ([]Series, error) {
 	if err := q.ValidateShape(); err != nil {
 		return nil, err
 	}
@@ -306,7 +305,7 @@ func Query(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Loca
 	if err != nil {
 		return nil, err
 	}
-	rows, err := loadSeries(ctx, pool, siteID, q)
+	rows, err := loadSeries(ctx, db, siteID, q)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +360,7 @@ func Query(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Loca
 	if pl.raw {
 		scalarSQL, bucketSQL = rawPartials, rawBuckets
 	}
-	scanRows, err := pool.Query(ctx, fmt.Sprintf(scalarSQL, pl.bucketExpr), ids, idx, siteID, pl.from, pl.to)
+	scanRows, err := db.Query(ctx, fmt.Sprintf(scalarSQL, pl.bucketExpr), ids, idx, siteID, pl.from, pl.to)
 	if err != nil {
 		return nil, fmt.Errorf("query metric: %w", err)
 	}
@@ -400,7 +399,7 @@ func Query(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Loca
 	}
 
 	if _, isPct := percentiles[q.Agg]; isPct && len(bucketIDs) > 0 {
-		br, err := pool.Query(ctx, fmt.Sprintf(bucketSQL, pl.bucketExpr), bucketIDs, bucketIdx, siteID, pl.from, pl.to)
+		br, err := db.Query(ctx, fmt.Sprintf(bucketSQL, pl.bucketExpr), bucketIDs, bucketIdx, siteID, pl.from, pl.to)
 		if err != nil {
 			return nil, fmt.Errorf("query metric buckets: %w", err)
 		}
@@ -425,7 +424,7 @@ func Query(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Loca
 	return assemble(q, kind, pl, order), nil
 }
 
-func loadSeries(ctx context.Context, pool *pgxpool.Pool, siteID int32, q MetricQuery) ([]seriesRow, error) {
+func loadSeries(ctx context.Context, db querylimit.DB, siteID int32, q MetricQuery) ([]seriesRow, error) {
 	filter := "{}"
 	if len(q.Filters) > 0 {
 		b, err := json.Marshal(q.Filters)
@@ -434,7 +433,7 @@ func loadSeries(ctx context.Context, pool *pgxpool.Pool, siteID int32, q MetricQ
 		}
 		filter = string(b)
 	}
-	rs, err := pool.Query(ctx, `select id, kind, bounds, attrs from metric_series
+	rs, err := db.Query(ctx, `select id, kind, bounds, attrs from metric_series
 where site_id = $1 and name = $2 and attrs @> $3::jsonb order by id`, siteID, q.Name, filter)
 	if err != nil {
 		return nil, fmt.Errorf("find metric series: %w", err)

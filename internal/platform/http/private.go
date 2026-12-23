@@ -44,6 +44,7 @@ import (
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	"supermetry/internal/profileerasure"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/replay"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/updatecheck"
@@ -172,7 +173,10 @@ type Deps struct {
 	}
 	ReplayStore replay.BlobStore
 	// Mail serves the instance admin Email (SMTP) screen. Nil answers 404.
-	Mail        EmailSettings
+	Mail EmailSettings
+	// AppReads bounds the App Monitoring reads. The MCP tools must share it. Nil
+	// makes one with the default time limit.
+	AppReads    *querylimit.Limiter
 	ReplayEnv   config.ReplayEnv
 	DataDir     string
 	SecretKey   []byte
@@ -291,6 +295,9 @@ func New(deps Deps) http.Handler {
 	}
 	if deps.UpdateChecker == nil {
 		deps.UpdateChecker = updatecheck.New(deps.Version)
+	}
+	if deps.AppReads == nil && deps.Store != nil && deps.Store.Pool != nil {
+		deps.AppReads = querylimit.New(deps.Store.Pool.Config().MaxConns, 0)
 	}
 	if deps.UpdateNonce == nil {
 		deps.UpdateNonce = newUpdateNonce
@@ -1019,6 +1026,23 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeQueryLimitProblem answers a read that reached its time limit, or that
+// found no place in time, like the website queries do. It reports false, and
+// writes nothing, for any other error.
+func writeQueryLimitProblem(w http.ResponseWriter, err error) bool {
+	detail := querylimit.Detail(err)
+	if detail == "" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(problem{
+		Type:  "https://supermetry.com/problems/query-timeout",
+		Title: "Query timed out", Status: http.StatusServiceUnavailable, Detail: detail,
+	})
+	return true
 }
 
 func serviceError(w http.ResponseWriter, err error) {

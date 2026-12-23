@@ -30,8 +30,12 @@ func rateDelta(a, b *float64) *float64 {
 
 // CompareReleases reads both releases over the same range and filters.
 func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a, b string) (ReleaseComparison, error) {
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return ReleaseComparison{}, err
+	}
+	defer done()
 	var out ReleaseComparison
-	var err error
 	if out.A, err = q.ReleaseDetail(ctx, scope, f, a); err != nil {
 		return ReleaseComparison{}, err
 	}
@@ -45,7 +49,7 @@ func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a,
 	if err != nil {
 		return ReleaseComparison{}, err
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select i.id, i.title, b.events from (
   select issue_id, sum(occurrences)::bigint as events from app_events
   where site_id = $1 and ts >= $2 and ts < $3 and release = $4 and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)
@@ -92,6 +96,11 @@ type RegressionHit struct {
 // out, so a tiny release neither triggers nor masks a regression. It returns
 // nil when nothing regressed.
 func (q *Querier) FindRegressionRelease(ctx context.Context, scope Scope, f Filter, minDrop float64) (*RegressionHit, error) {
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if minDrop <= 0 {
 		minDrop = defaultMinDrop
 	}

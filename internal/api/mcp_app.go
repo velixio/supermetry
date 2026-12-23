@@ -427,6 +427,9 @@ func (h *mcpHandler) searchAppEvents(ctx context.Context, r *http.Request, scope
 
 // mcpAppError maps appquery errors onto tool errors; anything else is hidden.
 func mcpAppError(err error) error {
+	if limit := queryLimitError(err); limit != nil {
+		return limit
+	}
 	var invalid invalidMCPParams
 	var authorization mcpAuthorizationError
 	switch {

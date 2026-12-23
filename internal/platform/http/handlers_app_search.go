@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
@@ -60,15 +62,15 @@ func (h *handler) parseSearch(w http.ResponseWriter, principal authz.Principal, 
 // memberLookup resolves assigned:<email> to an organisation member with
 // access to the project. Viewers get no lookup: they cannot otherwise see
 // member emails, and a search must not reveal them.
-func (h *handler) memberLookup(r *http.Request, principal authz.Principal, site coresites.Site) func(string) (int64, bool) {
+func (h *handler) memberLookup(principal authz.Principal, site coresites.Site) func(context.Context, querylimit.DB, string) (int64, bool) {
 	switch principal.Role {
 	case authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor:
 	default:
 		return nil
 	}
-	return func(email string) (int64, bool) {
+	return func(ctx context.Context, db querylimit.DB, email string) (int64, bool) {
 		var id int64
-		err := h.deps.Store.Pool.QueryRow(r.Context(), `select u.id from users u join memberships m on m.user_id = u.id
+		err := db.QueryRow(ctx, `select u.id from users u join memberships m on m.user_id = u.id
 where m.org_id = $1 and lower(u.email) = $2 and (m.site_ids is null or $3 = any(m.site_ids))`, site.OrgID, strings.ToLower(email), site.ID).Scan(&id)
 		return id, err == nil
 	}
@@ -92,7 +94,7 @@ func (h *handler) appIssueQuery(w http.ResponseWriter, r *http.Request, principa
 		return in, false
 	}
 	in.Me = principal.UserID
-	in.LookupMember = h.memberLookup(r, principal, site)
+	in.LookupMember = h.memberLookup(principal, site)
 	return in, true
 }
 

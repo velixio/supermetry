@@ -46,6 +46,11 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	groups, err := q.healthBy(ctx, w, " and release <> ''", "release")
 	if err != nil {
 		return nil, err
@@ -96,7 +101,7 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 			r.FirstSeen, r.LastSeen = span[0], span[1]
 		}
 	}
-	counts, err := q.pool.Query(ctx, `
+	counts, err := q.db.Query(ctx, `
 select release, count(*) filter (where is_first), count(*) filter (where is_last and status = 'regressed') from (
   select first_release as release, true as is_first, false as is_last, status from app_issues where site_id = $1 and merged_into is null and first_release = any($2)
   union all
@@ -134,7 +139,7 @@ func (q *Querier) releaseSpans(ctx context.Context, scope Scope, names []string)
 	if scope.RetentionDays > 0 {
 		cutoff = q.now().AddDate(0, 0, -scope.RetentionDays)
 	}
-	rows, err := q.pool.Query(ctx, `select release, min(ts), max(ts) from app_events
+	rows, err := q.db.Query(ctx, `select release, min(ts), max(ts) from app_events
 where site_id = $1 and release = any($2) and ($3::timestamptz is null or ts >= $3) group by release`, scope.SiteID, names, nullTime(cutoff))
 	if err != nil {
 		return nil, fmt.Errorf("read release spans: %w", err)

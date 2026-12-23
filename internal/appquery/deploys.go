@@ -29,7 +29,12 @@ func (q *Querier) Deploys(ctx context.Context, scope Scope, f Filter, release st
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.pool.Query(ctx, `
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	rows, err := q.db.Query(ctx, `
 select d.id, r.version, d.environment, d.name, d.url, d.at
 from app_deploys d
 join app_releases r on r.id = d.release_id

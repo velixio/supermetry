@@ -11,6 +11,7 @@ import (
 	"supermetry/internal/appattach"
 	"supermetry/internal/appquery"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
@@ -33,7 +34,18 @@ func (h *handler) appHealthSite(w http.ResponseWriter, r *http.Request, action a
 		writeProblem(w, http.StatusNotFound, "Not found", "not an app project")
 		return principal, site, false
 	}
+	// The handler reads with r's context, and the limit shares the places for
+	// expensive reads between callers.
+	*r = *r.WithContext(querylimit.WithCaller(r.Context(), queryCaller(principal)))
 	return principal, site, true
+}
+
+// queryCaller names a principal for the query limit, as the MCP tools do.
+func queryCaller(p authz.Principal) string {
+	if p.UserID != 0 {
+		return "user:" + strconv.FormatInt(p.UserID, 10)
+	}
+	return "key:" + strconv.FormatInt(p.KeyID, 10)
 }
 
 func (h *handler) appReadSite(w http.ResponseWriter, r *http.Request) (coresites.Site, bool) {
@@ -42,7 +54,7 @@ func (h *handler) appReadSite(w http.ResponseWriter, r *http.Request) (coresites
 }
 
 func (h *handler) appQuerier() *appquery.Querier {
-	return appquery.New(h.deps.Store.Pool, h.deps.Now)
+	return appquery.New(h.deps.Store.Pool, h.deps.Now).WithLimit(h.deps.AppReads)
 }
 
 func appScope(site coresites.Site) appquery.Scope {
@@ -85,6 +97,7 @@ func appFilter(w http.ResponseWriter, r *http.Request, site coresites.Site, now 
 // appQueryError maps appquery errors onto problem responses.
 func appQueryError(w http.ResponseWriter, err error) {
 	switch {
+	case writeQueryLimitProblem(w, err):
 	case errors.Is(err, appquery.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not found", "issue not found")
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):

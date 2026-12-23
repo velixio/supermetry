@@ -124,6 +124,9 @@ func (h *mcpHandler) clock() time.Time {
 }
 
 func mcpProductError(err error) error {
+	if limit := queryLimitError(err); limit != nil {
+		return limit
+	}
 	var invalid invalidMCPParams
 	switch {
 	case errors.As(err, &invalid), errors.Is(err, ErrAnonymousHistory):

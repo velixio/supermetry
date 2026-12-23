@@ -14,16 +14,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/obslogs/search"
+	"supermetry/internal/querylimit"
 )
 
 // Limits of a search.
 const (
-	DefaultLimit   = 100
-	MaxLimit       = 200
-	MaxRange       = 30 * 24 * time.Hour
-	dayQueryBudget = 5 * time.Second
-	defaultDays    = 7
-	traceWindow    = 24 * time.Hour
+	DefaultLimit = 100
+	MaxLimit     = 200
+	MaxRange     = 30 * 24 * time.Hour
+	defaultDays  = 7
+	traceWindow  = 24 * time.Hour
 )
 
 // ErrInvalid marks a request the caller can fix (bad range, limit or cursor).
@@ -108,9 +108,9 @@ func SeverityText(n int16) string {
 // Retention is how many days of logs the site keeps visible (its
 // log_retention_days setting, default 7). Partitions are shared by all sites,
 // so rows older than this can still be stored; they are hidden here.
-func Retention(ctx context.Context, pool *pgxpool.Pool, siteID int32) (time.Duration, error) {
+func Retention(ctx context.Context, db querylimit.DB, siteID int32) (time.Duration, error) {
 	var days int
-	err := pool.QueryRow(ctx, `select coalesce(nullif((settings->'app'->>'log_retention_days')::int, 0), $2) from sites where id = $1`, siteID, defaultDays).Scan(&days)
+	err := db.QueryRow(ctx, `select coalesce(nullif((settings->'app'->>'log_retention_days')::int, 0), $2) from sites where id = $1`, siteID, defaultDays).Scan(&days)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -153,7 +153,7 @@ func scanRows(rows pgx.Rows) ([]LogRow, error) {
 // answered from the newest day and a rare one scans only as far as needed. from
 // is clamped to now minus the site's retention; the window is at most 30 days
 // and the limit at most 200 (0 means 100).
-func Search(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.Time, q search.Query, from, to time.Time, limit int, cursor *Cursor) (Page, error) {
+func Search(ctx context.Context, db querylimit.DB, siteID int32, now time.Time, q search.Query, from, to time.Time, limit int, cursor *Cursor) (Page, error) {
 	if limit == 0 {
 		limit = DefaultLimit
 	}
@@ -166,7 +166,7 @@ func Search(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.Time
 	if to.Sub(from) > MaxRange {
 		return Page{}, invalid("the time range is at most 30 days")
 	}
-	keep, err := Retention(ctx, pool, siteID)
+	keep, err := Retention(ctx, db, siteID)
 	if err != nil {
 		return Page{}, err
 	}
@@ -203,7 +203,7 @@ func Search(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.Time
 		}
 		sql += `and ` + where + ` order by l.ts desc, l.rid desc limit ` + strconv.Itoa(want-len(rows))
 		params = append(params, args...)
-		got, err := dayQuery(ctx, pool, sql, params)
+		got, err := dayQuery(ctx, db, sql, params)
 		if err != nil {
 			return Page{}, err
 		}
@@ -219,10 +219,8 @@ func Search(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.Time
 	return page, nil
 }
 
-func dayQuery(ctx context.Context, pool *pgxpool.Pool, sql string, params []any) ([]LogRow, error) {
-	ctx, cancel := context.WithTimeout(ctx, dayQueryBudget)
-	defer cancel()
-	rs, err := pool.Query(ctx, sql, params...)
+func dayQuery(ctx context.Context, db querylimit.DB, sql string, params []any) ([]LogRow, error) {
+	rs, err := db.Query(ctx, sql, params...)
 	if err != nil {
 		return nil, fmt.Errorf("search logs: %w", err)
 	}
@@ -236,7 +234,7 @@ func dayQuery(ctx context.Context, pool *pgxpool.Pool, sql string, params []any)
 // TraceLogs returns the site's logs of one trace within a day of around, oldest
 // first, hidden beyond the site's retention. It uses the partial trace index
 // and prunes partitions by the time window.
-func TraceLogs(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.Time, traceID []byte, around time.Time, limit int) ([]LogRow, error) {
+func TraceLogs(ctx context.Context, db querylimit.DB, siteID int32, now time.Time, traceID []byte, around time.Time, limit int) ([]LogRow, error) {
 	if len(traceID) != 16 {
 		return nil, invalid("trace id must be 32 hex characters")
 	}
@@ -246,7 +244,7 @@ func TraceLogs(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.T
 	if limit < 0 || limit > MaxLimit {
 		return nil, invalid("limit must be between 1 and %d", MaxLimit)
 	}
-	keep, err := Retention(ctx, pool, siteID)
+	keep, err := Retention(ctx, db, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -257,14 +255,15 @@ func TraceLogs(ctx context.Context, pool *pgxpool.Pool, siteID int32, now time.T
 	if !lo.Before(hi) {
 		return nil, nil
 	}
-	return dayQuery(ctx, pool, `select `+rowColumns+` from logs l where l.site_id = $1 and l.trace_id = $2 and l.ts >= $3 and l.ts <= $4 order by l.ts, l.rid limit `+strconv.Itoa(limit),
+	return dayQuery(ctx, db, `select `+rowColumns+` from logs l where l.site_id = $1 and l.trace_id = $2 and l.ts >= $3 and l.ts <= $4 order by l.ts, l.rid limit `+strconv.Itoa(limit),
 		[]any{siteID, traceID, lo, hi})
 }
 
-// Reader binds a pool and a clock; the API and MCP layers use it.
+// Reader binds a pool, a clock and a limit; the API and MCP layers use it.
 type Reader struct {
-	Pool *pgxpool.Pool
-	Now  func() time.Time
+	Pool  *pgxpool.Pool
+	Now   func() time.Time
+	Limit *querylimit.Limiter // nil reads without one
 }
 
 func (r *Reader) now() time.Time {
@@ -274,12 +273,22 @@ func (r *Reader) now() time.Time {
 	return time.Now()
 }
 
-// Search is the package function with the reader's pool and clock.
+// Search is the package function with the reader's pool, clock and limit.
 func (r *Reader) Search(ctx context.Context, siteID int32, q search.Query, from, to time.Time, limit int, cursor *Cursor) (Page, error) {
-	return Search(ctx, r.Pool, siteID, r.now(), q, from, to, limit, cursor)
+	db, done, err := r.Limit.Begin(ctx, r.Pool)
+	if err != nil {
+		return Page{}, err
+	}
+	defer done()
+	return Search(ctx, db, siteID, r.now(), q, from, to, limit, cursor)
 }
 
-// TraceLogs is the package function with the reader's pool and clock.
+// TraceLogs is the package function with the reader's pool, clock and limit.
 func (r *Reader) TraceLogs(ctx context.Context, siteID int32, traceID []byte, around time.Time, limit int) ([]LogRow, error) {
-	return TraceLogs(ctx, r.Pool, siteID, r.now(), traceID, around, limit)
+	db, done, err := r.Limit.Begin(ctx, r.Pool)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return TraceLogs(ctx, db, siteID, r.now(), traceID, around, limit)
 }

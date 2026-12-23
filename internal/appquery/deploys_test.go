@@ -7,6 +7,7 @@ import (
 
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
+	"supermetry/internal/querylimit"
 )
 
 func TestDeploysWindowSitesAndOrgs(t *testing.T) {
@@ -48,7 +49,7 @@ values(8,1,'appfix000002','App2','UTC',90,'app'),(9,2,'appfix000003','App3','UTC
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := appquery.New(f.Pool, func() time.Time { return f.Now })
+	q := appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0))
 	scope := appquery.Scope{SiteID: 7, OrgID: 1, TZ: ist, RetentionDays: 90}
 	fl := appquery.Filter{From: d("2026-11-10"), To: d("2026-11-16")}
 
@@ -95,7 +96,7 @@ values(8,1,'appfix000002','App2','UTC',90,'app'),(9,2,'appfix000003','App3','UTC
 
 func TestDeploysEmptyIsNotNil(t *testing.T) {
 	f := appfixture.New(t)
-	q := appquery.New(f.Pool, func() time.Time { return f.Now })
+	q := appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0))
 	rows, err := q.Deploys(context.Background(), appquery.Scope{SiteID: f.SiteID, OrgID: f.OrgID, TZ: f.Loc}, appquery.Filter{From: d("2026-11-10"), To: d("2026-11-16")}, "")
 	if err != nil || rows == nil || len(rows) != 0 {
 		t.Fatalf("rows = %v err = %v", rows, err)

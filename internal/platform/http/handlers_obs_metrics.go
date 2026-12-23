@@ -18,14 +18,31 @@ func (h *handler) obsMetricsSite(w http.ResponseWriter, r *http.Request) (coresi
 	return site, ok
 }
 
+func obsMetricsError(w http.ResponseWriter, err error) {
+	switch {
+	case writeQueryLimitProblem(w, err):
+	case errors.Is(err, obsmetrics.ErrInvalid):
+		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), obsmetrics.ErrInvalid.Error()+": "))
+	default:
+		serviceError(w, err)
+	}
+}
+
 func (h *handler) listObsMetrics(w http.ResponseWriter, r *http.Request) {
 	site, ok := h.obsMetricsSite(w, r)
 	if !ok {
 		return
 	}
-	metrics, err := obsmetrics.ListMetrics(r.Context(), h.deps.Store.Pool, site.ID)
+	db, done, err := h.deps.AppReads.Begin(r.Context(), h.deps.Store.Pool)
 	if err != nil {
-		serviceError(w, err)
+		obsMetricsError(w, err)
+		return
+	}
+	defer done()
+	metrics, err := obsmetrics.ListMetrics(r.Context(), db, site.ID)
+	done() // not held while a slow client reads the answer
+	if err != nil {
+		obsMetricsError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"metrics": metrics})
@@ -40,13 +57,16 @@ func (h *handler) queryObsMetrics(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &query) {
 		return
 	}
-	series, err := obsmetrics.Query(r.Context(), h.deps.Store.Pool, site.ID, siteLocation(site), query)
+	db, done, err := h.deps.AppReads.Begin(r.Context(), h.deps.Store.Pool)
 	if err != nil {
-		if errors.Is(err, obsmetrics.ErrInvalid) {
-			writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), obsmetrics.ErrInvalid.Error()+": "))
-			return
-		}
-		serviceError(w, err)
+		obsMetricsError(w, err)
+		return
+	}
+	defer done()
+	series, err := obsmetrics.Query(r.Context(), db, site.ID, siteLocation(site), query)
+	done()
+	if err != nil {
+		obsMetricsError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"series": series})

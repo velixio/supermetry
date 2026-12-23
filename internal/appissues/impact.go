@@ -30,12 +30,17 @@ const impactTop = 20
 // Impact counts the issue's events, distinct users and sessions, and the
 // releases and platforms they came from, over the 30 days before now.
 func (s *Service) Impact(ctx context.Context, siteID int32, issueID int64) (Impact, error) {
-	if err := s.issueExists(ctx, siteID, issueID); err != nil {
+	db, done, err := s.limit.Begin(ctx, s.pool)
+	if err != nil {
+		return Impact{}, err
+	}
+	defer done()
+	if err := issueExists(ctx, db, siteID, issueID); err != nil {
 		return Impact{}, err
 	}
 	since := s.now().AddDate(0, 0, -ImpactDays)
 	out := Impact{Days: ImpactDays, Releases: []CountBy{}, Platforms: []CountBy{}}
-	if err := s.pool.QueryRow(ctx, `select coalesce(sum(occurrences), 0), count(distinct user_hash), count(distinct session_hash)
+	if err := db.QueryRow(ctx, `select coalesce(sum(occurrences), 0), count(distinct user_hash), count(distinct session_hash)
 from app_events where site_id = $1 and issue_id = $2 and ts >= $3`, siteID, issueID, since).Scan(&out.Events, &out.Users, &out.Sessions); err != nil {
 		return Impact{}, fmt.Errorf("read issue impact: %w", err)
 	}
@@ -43,7 +48,7 @@ from app_events where site_id = $1 and issue_id = $2 and ts >= $3`, siteID, issu
 		col string
 		dst *[]CountBy
 	}{{"release", &out.Releases}, {"platform", &out.Platforms}} {
-		rows, err := s.pool.Query(ctx, `select `+dim.col+`, sum(occurrences)::bigint from app_events
+		rows, err := db.Query(ctx, `select `+dim.col+`, sum(occurrences)::bigint from app_events
 where site_id = $1 and issue_id = $2 and ts >= $3 and `+dim.col+` <> '' group by 1 order by 2 desc, 1 limit $4`, siteID, issueID, since, impactTop)
 		if err != nil {
 			return Impact{}, fmt.Errorf("read issue impact: %w", err)

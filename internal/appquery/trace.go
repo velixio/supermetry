@@ -54,8 +54,13 @@ type Trace struct {
 // events recorded inside it. It returns ErrNotFound when the site has no span
 // of the trace.
 func (q *Querier) Trace(ctx context.Context, scope Scope, traceID [16]byte) (Trace, error) {
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return Trace{}, err
+	}
+	defer done()
 	t := Trace{TraceID: hex.EncodeToString(traceID[:]), Spans: []TraceSpan{}, Errors: []TraceError{}}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select span_id, parent_span_id, is_segment, name, op, description, status, http_status, start_ts, duration_us, release
 from spans where site_id = $1 and trace_id = $2
 order by start_ts, duration_us desc limit $3`, scope.SiteID, traceID[:], MaxTraceSpans+1)
@@ -139,7 +144,7 @@ order by start_ts, duration_us desc limit $3`, scope.SiteID, traceID[:], MaxTrac
 		walk(i, 0)
 	}
 
-	erows, err := q.pool.Query(ctx, `
+	erows, err := q.db.Query(ctx, `
 select e.event_id, e.issue_id, coalesce(i.title, ''), e.ts, e.span_id
 from app_events e left join app_issues i on i.id = e.issue_id and i.site_id = e.site_id
 where e.site_id = $1 and e.trace_id = $2

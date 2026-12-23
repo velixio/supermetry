@@ -115,6 +115,11 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
 	if err != nil {
 		return ActiveUsers{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return ActiveUsers{}, err
+	}
+	defer done()
 	prefix, args := q.activeSource(w, 29)
 	out := ActiveUsers{Series: make([]ActivePoint, 0, len(w.days)), NewInstalls: make([]DayCount, 0, len(w.days))}
 
@@ -128,7 +133,7 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
   select d, sum(x) as x from (select s as d, 1 as x from %[1]s_ranges union all select e, -1 from %[1]s_ranges) t group by d
 )`, name, size)
 	}
-	rows, err := q.pool.Query(ctx, prefix+`, `+windowed("w", 7)+`, `+windowed("m", 30)+`, dau as (
+	rows, err := q.db.Query(ctx, prefix+`, `+windowed("w", 7)+`, `+windowed("m", 30)+`, dau as (
   select day, count(*) as n from active where day >= $9 and day <= $6 group by day
 )
 select g.day::date,
@@ -155,7 +160,7 @@ order by 1`, append(args, w.fromDay)...)
 	}
 	rows.Close()
 
-	if err := q.pool.QueryRow(ctx, prefix+` select count(distinct visitor_id) from active where day >= $9 and day <= $6`,
+	if err := q.db.QueryRow(ctx, prefix+` select count(distinct visitor_id) from active where day >= $9 and day <= $6`,
 		append(args, w.fromDay)...).Scan(&out.Distinct); err != nil {
 		return ActiveUsers{}, fmt.Errorf("read distinct installs: %w", err)
 	}
@@ -166,7 +171,7 @@ order by 1`, append(args, w.fromDay)...)
 		}
 	}
 
-	newRows, err := q.pool.Query(ctx, prefix+`
+	newRows, err := q.db.Query(ctx, prefix+`
 select g.day::date, coalesce(n.c, 0) from (select $9::date + i as day from generate_series(0, $6::date - $9::date) i) g
 left join (
   select a.day, count(*) as c from active a
@@ -211,6 +216,11 @@ func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	prefix, args := q.activeSource(w, 0)
 	args = append(args, int16(dict.OS))
 	dayExpr, group, denom := "a.day", "a.day, 2", "(select count(*) from active t where t.day = a.day)"
@@ -218,7 +228,7 @@ func (q *Querier) productAdoption(ctx context.Context, scope Scope, f Filter, by
 		dayExpr, group = "null::date", "2"
 		denom = "(select count(distinct t.visitor_id) from active t)"
 	}
-	rows, err := q.pool.Query(ctx, prefix+`
+	rows, err := q.db.Query(ctx, prefix+`
 select `+dayExpr+` as day, `+expr+` as value, count(distinct a.visitor_id) as installs,
        count(distinct a.visitor_id)::float8 / nullif(`+denom+`, 0)
 from active a left join dict o on o.kind = $9 and o.id = a.os_id
@@ -257,9 +267,14 @@ func (q *Querier) Engagement(ctx context.Context, scope Scope, f Filter) (Engage
 	if err != nil {
 		return Engagement{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return Engagement{}, err
+	}
+	defer done()
 	var out Engagement
 	var perUser, mean, median, screens *float64
-	err = q.pool.QueryRow(ctx, `
+	err = q.db.QueryRow(ctx, `
 select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        avg(extract(epoch from s.last - s.start)),
        percentile_cont(0.5) within group (order by extract(epoch from s.last - s.start)),

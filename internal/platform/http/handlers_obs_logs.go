@@ -17,24 +17,18 @@ import (
 // obsLogSite resolves an app project the caller may read. Dashboard roles and
 // API keys with stats:read read logs; a foreign organization's site is a 404.
 func (h *handler) obsLogSite(w http.ResponseWriter, r *http.Request) (coresites.Site, bool) {
-	_, site, ok := h.sitePrincipal(w, r, authz.ActionStatsRead, h.resourceRoles(r)...)
-	if !ok {
-		return site, false
-	}
-	if site.Kind != coresites.KindApp || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "not an app project")
-		return site, false
-	}
-	return site, true
+	_, site, ok := h.appHealthSite(w, r, authz.ActionStatsRead, h.resourceRoles(r)...)
+	return site, ok
 }
 
 func (h *handler) obsLogReader() *obslogs.Reader {
-	return &obslogs.Reader{Pool: h.deps.Store.Pool, Now: h.deps.Now}
+	return &obslogs.Reader{Pool: h.deps.Store.Pool, Now: h.deps.Now, Limit: h.deps.AppReads}
 }
 
 func obsLogError(w http.ResponseWriter, err error) {
 	var parse *search.ParseError
 	switch {
+	case writeQueryLimitProblem(w, err):
 	case errors.As(err, &parse):
 		writeProblem(w, http.StatusBadRequest, "Bad request", parse.Error())
 	case errors.Is(err, obslogs.ErrInvalid):

@@ -116,8 +116,13 @@ func (q *Querier) DeleteFeatureSet(ctx context.Context, scope Scope, id int64) e
 // FeatureAdoption counts the installs that fired any event of the set in the
 // range. The denominator is every install with a product event in the range.
 func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, setID int64) (FeatureAdoption, error) {
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return FeatureAdoption{}, err
+	}
+	defer done()
 	var names []string
-	err := q.pool.QueryRow(ctx, `select event_names from app_feature_sets where id=$1 and site_id=$2`, setID, scope.SiteID).Scan(&names)
+	err = q.db.QueryRow(ctx, `select event_names from app_feature_sets where id=$1 and site_id=$2`, setID, scope.SiteID).Scan(&names)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FeatureAdoption{}, ErrNotFound
 	}
@@ -129,7 +134,7 @@ func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, se
 		return FeatureAdoption{}, err
 	}
 	tz := scope.loc().String()
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with scoped as (
   select e.visitor_id, (e.ts at time zone $4)::date as day,
          (e.kind = 1 and n.value = any($5::text[])) as hit
