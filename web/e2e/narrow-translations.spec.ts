@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { axePath } from './axe'
 import { expect, test } from './fixtures'
@@ -124,10 +124,23 @@ const squeezed = (page: Page) => page.evaluate(() => {
   return problems
 })
 
+/** What a selection of the element copies, whether the browser finds the text in the page, and what its parts show. */
+const readName = (table: Locator, name: string) => table.locator('span').filter({ hasText: name }).last().evaluate((text, name) => {
+  const box = text.parentElement!
+  const selection = getSelection()!
+  selection.selectAllChildren(box.closest('td')!)
+  const copied = selection.toString().trim()
+  selection.removeAllRanges()
+  const found = (window as unknown as { find: (text: string) => boolean }).find(name) && box.contains(selection.anchorNode)
+  selection.removeAllRanges()
+  return { copied, found, pieces: box.querySelectorAll('[data-text]').length }
+}, name)
+
 test('pages with long release names fit narrow and middle widths, and the full name can be read', async ({ page, owner }) => {
   test.setTimeout(120_000)
   const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'c0ffee12'.repeat(21)}`.slice(0, 199) + end)
   const short = 'shop@2.14.0'
+  const fits = ['com.example.shop@12.4.0', 'My Shop App 1.2.3 (456)']
 
   await owner.login(page, `/app/${owner.orgSlug}/sites`)
   const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Long names', kind: 'app', timezone: 'UTC', retention_days: 365 } })
@@ -135,7 +148,7 @@ test('pages with long release names fit narrow and middle widths, and the full n
   const app = await created.json() as { id: number; slug: string }
   const key = await page.request.post(`/api/private/sites/${app.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })
   const { public_key: publicKey } = await key.json() as { public_key: string }
-  for (const body of [...names, short].flatMap((name, index) => releaseEnvelopes(index + 1, name))) {
+  for (const body of [...names, ...fits, short].flatMap((name, index) => releaseEnvelopes(index + 1, name))) {
     const intake = await page.request.post(`/api/${app.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: body })
     expect(intake.ok(), await intake.text()).toBe(true)
   }
@@ -173,6 +186,15 @@ test('pages with long release names fit narrow and middle widths, and the full n
     await page.goto(path)
     await ready()
     note(path, await tooWide(page))
+  }
+
+  for (const [path, title] of [[`${base}/releases`, 'Releases'], [`${base}/performance/${encodeURIComponent('GET /items')}`, 'Slowest samples']] as const) {
+    await page.goto(path)
+    const table = title === 'Releases' ? page.locator('main table').first() : page.getByRole('table', { name: title })
+    for (const name of [names[1]!, ...fits]) {
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      expect(await readName(table, name), `${title}: ${name}`).toEqual({ copied: name, found: true, pieces: name === names[1] ? 3 : 0 })
+    }
   }
 
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
