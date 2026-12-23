@@ -16,6 +16,7 @@ import (
 )
 
 type fakeAlertsService struct {
+	history     []alerts.HistoryFilter
 	channels    []alerts.Channel
 	alerts      []alerts.Alert
 	channelCall int
@@ -77,7 +78,8 @@ func (f *fakeAlertsService) DeleteAlert(context.Context, authz.Principal, int32,
 	return nil
 }
 
-func (f *fakeAlertsService) ListHistory(context.Context, authz.Principal, int32, alerts.HistoryFilter) ([]alerts.DeliveryRecord, error) {
+func (f *fakeAlertsService) ListHistory(_ context.Context, _ authz.Principal, _ int32, filter alerts.HistoryFilter) ([]alerts.DeliveryRecord, error) {
+	f.history = append(f.history, filter)
 	return nil, f.err
 }
 func (f *fakeAlertsService) RetryDelivery(context.Context, authz.Principal, int32, int64) (alerts.DeliveryRecord, error) {
@@ -487,5 +489,25 @@ func TestAppRuleIsPassedToTheServiceAndNotAllowedOnWebSites(t *testing.T) {
 	response = requestAs(t, appAlertHandler(service), "editor", http.MethodPost, "/api/private/sites/10/alerts", body)
 	if response.Code != http.StatusBadRequest || service.alertCall != 0 {
 		t.Fatalf("rule on web site: status=%d calls=%d", response.Code, service.alertCall)
+	}
+}
+
+// Issue webhooks are in the history only for who asks for them.
+func TestNotificationHistoryInclude(t *testing.T) {
+	for query, want := range map[string]int{"": http.StatusOK, "?include=issue_webhooks": http.StatusOK, "?include=all": http.StatusBadRequest} {
+		service := &fakeAlertsService{}
+		handler := platformhttp.New(platformhttp.Deps{
+			Authenticator: actorAuthenticator{"admin": {UserID: 2, OrgID: 1, Role: authz.RoleAdmin}},
+			Sites:         siteRegistry{10: {ID: 10, OrgID: 1, PublicID: "siteaaaaaaaa", TZ: time.UTC}},
+			Alerts:        service,
+		})
+		response := requestAs(t, handler, "admin", http.MethodGet, "/api/private/sites/10/notification-history"+query, "")
+		if response.Code != want {
+			t.Errorf("%q: status=%d body=%s", query, response.Code, response.Body.String())
+			continue
+		}
+		if want == http.StatusOK && (len(service.history) != 1 || service.history[0].IssueWebhooks != (query != "")) {
+			t.Errorf("%q: filter = %+v", query, service.history)
+		}
 	}
 }

@@ -414,7 +414,7 @@ Settings, Silences mutes rules, one rule or all of them, for a one-off period or
 
 ### Alert history
 
-Settings, History lists every delivery and its status (pending, succeeded, failed, suppressed). Filter by rule to see its incidents: when each opened and resolved, its peak value, and whether a notice went out.
+Settings, History lists every delivery and its status (pending, succeeded, failed, suppressed). Filter by rule to see its incidents: when each opened and resolved, its peak value, and whether a notice went out. A channel that did not get [issue webhooks](#issue-webhooks) has one row there, with the number of events, the last time and the cause.
 
 ### PagerDuty
 
@@ -520,7 +520,7 @@ Under the project's settings, **Issue webhooks** sends issue events to notificat
   `actor.kind` is `user` or `system`. A member's name is included only when it is a plain display name; an address-like name is left out. The body never contains end-user identifiers, hashes or email addresses.
 - **Slack, Discord, email and Telegram channels** receive one line of text.
 - **PagerDuty channels** get one incident per issue. Every event opens it or adds to it, `assigned` and `github_linked` too, so pick only the ones that should page someone. Also pick `resolved` to close the incident when the issue is resolved. It stays open when the issue is archived, merged or deleted.
-- **Delivery** happens after the change is saved, from an outbox. Each channel is on its own: a failing one is tried again with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts, and the others do not get the message again. This also holds after a restart; only if the server dies right after sending can that one channel get the message twice, which stays one incident at PagerDuty. PagerDuty is tried again after status 429 or 5xx and after network errors; an event that it refuses, for example with status 400, is not sent again. A deleted or disabled channel is skipped.
+- **Delivery** happens after the change is saved, from an outbox. Each channel is on its own: a failing one is tried again with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts, and the others do not get the message again. This also holds after a restart; only if the server dies right after sending can that one channel get the message twice, which stays one incident at PagerDuty. PagerDuty is tried again after status 429 or 5xx and after network errors; an event that it refuses, for example with status 400, is not sent again. Settings, History shows for each channel how many events it did not get, and why the last one failed. These rows cannot be retried. A deleted or disabled channel is skipped.
 
 Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webhooks` with `{"channel_ids": [...], "kinds": [...]}`. Channels must belong to the project's organisation.
 

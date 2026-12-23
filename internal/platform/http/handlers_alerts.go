@@ -317,6 +317,14 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 		}
 		filter.AlertID = id
 	}
+	switch r.URL.Query().Get("include") {
+	case "":
+	case "issue_webhooks":
+		filter.IssueWebhooks = true
+	default:
+		writeProblem(w, http.StatusBadRequest, "Bad request", "include must be issue_webhooks")
+		return
+	}
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 100 {
