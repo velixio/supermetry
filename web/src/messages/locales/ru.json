@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "Карточки",
   "pagesSiteSites.overview.tableView": "Таблица",
   "pagesSiteSites.overview.loading": "Загрузка проектов",
+  "pagesSiteSites.overview.refreshFailed": "Не удалось обновить проекты. Показаны последние загруженные данные.",
   "pagesSiteSites.overview.emptyTitle": "Проектов пока нет",
   "pagesSiteSites.overview.emptyDescription": "Добавьте проект, чтобы начать собирать аналитику.",
   "pagesSiteSites.overview.addFirstProject": "Добавьте первый проект",

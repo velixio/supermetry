@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "카드 보기",
   "pagesSiteSites.overview.tableView": "표 보기",
   "pagesSiteSites.overview.loading": "프로젝트를 불러오는 중",
+  "pagesSiteSites.overview.refreshFailed": "프로젝트를 새로 고칠 수 없습니다. 마지막으로 불러온 수치가 표시됩니다.",
   "pagesSiteSites.overview.emptyTitle": "아직 프로젝트가 없습니다",
   "pagesSiteSites.overview.emptyDescription": "분석 수집을 시작하려면 프로젝트를 추가하세요.",
   "pagesSiteSites.overview.addFirstProject": "첫 프로젝트 추가",

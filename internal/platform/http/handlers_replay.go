@@ -90,9 +90,13 @@ func (h *handler) listReplays(w http.ResponseWriter, r *http.Request) {
 	if hasCursor {
 		filter.Cursor = &replay.ListCursor{StartedAt: cursor.StartedAt, SessionID: cursor.SessionID}
 	}
-	page, err := replay.List(r.Context(), h.deps.Store.Pool, filter)
+	var page replay.ListResult
+	err = h.deps.WebReads.Read(r.Context(), func(tx pgx.Tx) error {
+		page, err = replay.List(r.Context(), tx, filter)
+		return err
+	})
 	if err != nil {
-		serviceError(w, err)
+		reportError(w, err)
 		return
 	}
 	for index := range page.Items {

@@ -77,18 +77,18 @@ func TestImportedDailyNewestImportWinsAndFiltersByImport(t *testing.T) {
 	_ = store.SetFailed(ctx, failed.ID, context.Canceled)
 
 	from, to := date(t, "2026-03-01"), date(t, "2026-03-31")
-	all, err := store.ImportedDaily(ctx, siteID, from, to, 0)
+	all, err := store.ImportedDaily(ctx, store.pool, siteID, from, to, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(all) != 3 || all[0].Visitors != 10 || all[1].Visitors != 20 || all[2].Visitors != 20 || all[1].Pageviews != 60 {
 		t.Fatalf("newest wins = %+v", all)
 	}
-	only, err := store.ImportedDaily(ctx, siteID, from, to, older)
+	only, err := store.ImportedDaily(ctx, store.pool, siteID, from, to, older)
 	if err != nil || len(only) != 2 || only[1].Visitors != 10 {
 		t.Fatalf("older only = %+v err=%v", only, err)
 	}
-	narrow, err := store.ImportedDaily(ctx, siteID, date(t, "2026-03-03"), date(t, "2026-03-03"), newer)
+	narrow, err := store.ImportedDaily(ctx, store.pool, siteID, date(t, "2026-03-03"), date(t, "2026-03-03"), newer)
 	if err != nil || len(narrow) != 1 || narrow[0].Day != date(t, "2026-03-03") {
 		t.Fatalf("narrow = %+v err=%v", narrow, err)
 	}

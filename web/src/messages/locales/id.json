@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "Tampilan kartu",
   "pagesSiteSites.overview.tableView": "Tampilan tabel",
   "pagesSiteSites.overview.loading": "Memuat proyek",
+  "pagesSiteSites.overview.refreshFailed": "Proyek tidak dapat diperbarui. Anda melihat angka yang terakhir dimuat.",
   "pagesSiteSites.overview.emptyTitle": "Belum ada proyek",
   "pagesSiteSites.overview.emptyDescription": "Tambahkan proyek untuk mulai mengumpulkan analitik.",
   "pagesSiteSites.overview.addFirstProject": "Tambahkan proyek pertama Anda",

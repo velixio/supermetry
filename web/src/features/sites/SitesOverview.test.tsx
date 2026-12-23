@@ -8,7 +8,8 @@ const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { listSitesOverview } from './api'
-import { SitesOverview, type OverviewSite } from './SitesOverview'
+import { SitesOverview, sitesOverviewKey, type OverviewSite } from './SitesOverview'
+import { ApiProblem } from '@/lib/apiProblem'
 import { renderWithRouter } from '@/test/renderWithRouter'
 import { settle } from '@/test/settle'
 
@@ -52,7 +53,7 @@ function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview
       />
     </QueryClientProvider>,
   )
-  return { ...view, loaded: () => settle({ router: view.router, client }) }
+  return { ...view, client, loaded: () => settle({ router: view.router, client }) }
 }
 
 describe('sites overview', () => {
@@ -144,6 +145,44 @@ describe('sites overview', () => {
     privateRequest.mockResolvedValue({ data: [site] })
     await renderOverview({ query: 'missing' }).loaded()
     expect(await screen.findByText('No projects match these filters.')).toBeVisible()
+  })
+
+  it('keeps the loaded projects when a refresh fails and offers a retry', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    const { client, loaded } = renderOverview()
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    privateRequest.mockRejectedValue(new Error('Choose a shorter period or add a filter.'))
+    void client.invalidateQueries({ queryKey: ['sites', 'overview'] })
+    await loaded()
+    const note = 'The projects could not be refreshed. You see the last loaded numbers.'
+    expect(screen.getByText(note)).toBeVisible()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+    expect(screen.queryByText(/shorter period/)).toBeNull()
+
+    privateRequest.mockResolvedValue({ data: [{ ...site, name: 'Refreshed' }] })
+    fireEvent.click(screen.getByText('Retry'))
+    await loaded()
+    expect(screen.getByText('Refreshed')).toBeVisible()
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
+  it('removes the loaded projects when a refresh is refused, also after a later failure', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    const { client, loaded } = renderOverview()
+    client.setQueryData(sitesOverviewKey('7d'), { data: [site] })
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    for (const problem of [new ApiProblem(403, { detail: 'Access refused' }), new Error('overview unavailable')]) {
+      privateRequest.mockRejectedValue(problem)
+      void client.invalidateQueries({ queryKey: ['sites', 'overview'] })
+      await loaded()
+      expect(screen.getByRole('alert')).toHaveTextContent(problem.message)
+      expect(screen.queryByTestId('site-overview-card')).toBeNull()
+      expect(client.getQueryData(sitesOverviewKey('7d'))).toBeUndefined()
+    }
   })
 
   it('switches view through the remembered-preference callback and handles 100 sites', async () => {

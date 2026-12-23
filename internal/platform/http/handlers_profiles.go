@@ -53,19 +53,18 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
-	whereSQL := profileListWhereSQL(false)
+	replays := authz.Can(principal, authz.ActionReplayRead, site.ID)
 	var count int
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `select count(*) from (
+	var items []api.Profile
+	err = h.deps.WebReads.Read(r.Context(), func(tx pgx.Tx) error {
+		if err := tx.QueryRow(r.Context(), `select count(*) from (
 		select 1 from profiles p
-		`+whereSQL+`
+		`+profileListWhereSQL(false)+`
 		limit $3
-	) t`, site.ID, search, listResultTotalCap+1).Scan(&count)
-	if err != nil {
-		serviceError(w, err)
-		return
-	}
-	total, totalCapped := capListTotal(count)
-	rows, err := h.deps.Store.Pool.Query(r.Context(), `
+	) t`, site.ID, search, listResultTotalCap+1).Scan(&count); err != nil {
+			return err
+		}
+		rows, err := tx.Query(r.Context(), `
 		select p.id,p.site_id,p.external_id,p.traits,p.first_seen_at,p.last_seen_at,
 		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
 		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
@@ -75,27 +74,21 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		group by p.id
 		order by p.last_seen_at desc,p.id desc
 		limit $6`, site.ID, search, hasCursor, cursor.LastSeenAt, cursor.ID, limit+1)
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Profile, error) {
+			profile, err := scanProfile(row)
+			profile.HasReplay = profile.HasReplay && replays
+			return profile, err
+		})
+		return err
+	})
 	if err != nil {
-		serviceError(w, err)
+		reportError(w, err)
 		return
 	}
-	defer rows.Close()
-	items := make([]api.Profile, 0, limit+1)
-	for rows.Next() {
-		profile, scanErr := scanProfile(rows)
-		if scanErr != nil {
-			serviceError(w, scanErr)
-			return
-		}
-		if !authz.Can(principal, authz.ActionReplayRead, site.ID) {
-			profile.HasReplay = false
-		}
-		items = append(items, profile)
-	}
-	if err := rows.Err(); err != nil {
-		serviceError(w, err)
-		return
-	}
+	total, totalCapped := capListTotal(count)
 	var next *string
 	if len(items) > limit {
 		last := items[limit-1]
@@ -154,17 +147,25 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
-	whereSQL := profileTimelineWhereSQL()
+	replays := authz.Can(principal, authz.ActionReplayRead, site.ID)
 	var count int
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `select count(*) from (
-		select 1 from events e `+whereSQL+` limit $3
-	) t`, site.ID, profile.Id, listResultTotalCap+1).Scan(&count)
-	if err != nil {
-		serviceError(w, err)
-		return
-	}
-	total, totalCapped := capListTotal(count)
-	rows, err := h.deps.Store.Pool.Query(r.Context(), `
+	var timeline []api.ProfileEvent
+	err = h.deps.WebReads.Read(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		if profile, err = scanProfile(tx.QueryRow(r.Context(), `
+		select p.id,p.site_id,p.external_id,p.traits,p.first_seen_at,p.last_seen_at,
+		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
+		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
+		from profiles p left join events e on e.site_id=p.site_id and e.profile_id=p.id
+		where p.id=$1 group by p.id`, profile.Id)); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(r.Context(), `select count(*) from (
+		select 1 from events e `+profileTimelineWhereSQL()+` limit $3
+	) t`, site.ID, profile.Id, listResultTotalCap+1).Scan(&count); err != nil {
+			return err
+		}
+		rows, err := tx.Query(r.Context(), `
 		select e.ts,e.kind,coalesce(n.value,''),coalesce(p.value,''),e.props,e.session_id::text,
 		       exists (select 1 from replay_sessions rr where rr.site_id=e.site_id and rr.session_id=e.session_id)
 		from events e
@@ -173,44 +174,42 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		`+profileTimelineWhereSQL()+`
 		order by e.ts desc,e.session_id desc,e.name_id desc,e.path_id desc
 		offset $3 limit $4`, site.ID, profile.Id, offset, limit+1)
-	if err != nil {
-		serviceError(w, err)
-		return
-	}
-	defer rows.Close()
-	timeline := make([]api.ProfileEvent, 0, limit+1)
-	for rows.Next() {
-		var event api.ProfileEvent
-		var props []byte
-		if err := rows.Scan(&event.Ts, &event.Kind, &event.Name, &event.Path, &props, &event.SessionId, &event.HasReplay); err != nil {
-			serviceError(w, err)
-			return
+		if err != nil {
+			return err
 		}
-		if len(props) != 0 {
-			decoded := make(map[string]any)
-			if err := json.Unmarshal(props, &decoded); err != nil {
-				serviceError(w, err)
-				return
+		timeline, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.ProfileEvent, error) {
+			var event api.ProfileEvent
+			var props []byte
+			if err := row.Scan(&event.Ts, &event.Kind, &event.Name, &event.Path, &props, &event.SessionId, &event.HasReplay); err != nil {
+				return event, err
 			}
-			event.Props = &decoded
-		}
-		if !authz.Can(principal, authz.ActionReplayRead, site.ID) {
-			event.HasReplay = false
-		}
-		timeline = append(timeline, event)
-	}
-	if err := rows.Err(); err != nil {
-		serviceError(w, err)
+			if len(props) != 0 {
+				decoded := make(map[string]any)
+				if err := json.Unmarshal(props, &decoded); err != nil {
+					return event, err
+				}
+				event.Props = &decoded
+			}
+			event.HasReplay = event.HasReplay && replays
+			return event, nil
+		})
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) { // erased since the check above
+		writeProblem(w, http.StatusNotFound, "Not found", "profile not found")
 		return
 	}
+	if err != nil {
+		reportError(w, err)
+		return
+	}
+	profile.HasReplay = profile.HasReplay && replays
+	total, totalCapped := capListTotal(count)
 	var next *string
 	if len(timeline) > limit {
 		value := base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset + limit)))
 		next = &value
 		timeline = timeline[:limit]
-	}
-	if !authz.Can(principal, authz.ActionReplayRead, site.ID) {
-		profile.HasReplay = false
 	}
 	detail := api.ProfileDetail{
 		Id: profile.Id, SiteId: profile.SiteId, ExternalId: profile.ExternalId, Traits: profile.Traits,
@@ -355,6 +354,8 @@ func (h *handler) erasurePrincipal(w http.ResponseWriter, r *http.Request, owner
 	return principal, request, true
 }
 
+// profilePrincipal authorizes access to one profile. It returns only the
+// profile's IDs.
 func (h *handler) profilePrincipal(w http.ResponseWriter, r *http.Request, action authz.Action, roles ...authz.Role) (authz.Principal, coresites.Site, api.Profile, bool) {
 	principal, ok := h.principal(w, r)
 	if !ok {
@@ -368,13 +369,9 @@ func (h *handler) profilePrincipal(w http.ResponseWriter, r *http.Request, actio
 		writeProblem(w, http.StatusNotFound, "Not found", "profile not found")
 		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
 	}
-	row := h.deps.Store.Pool.QueryRow(r.Context(), `
-		select p.id,p.site_id,p.external_id,p.traits,p.first_seen_at,p.last_seen_at,
-		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
-		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
-		from profiles p left join events e on e.site_id=p.site_id and e.profile_id=p.id
-		where p.id=$1 group by p.id`, id)
-	profile, err := scanProfile(row)
+	var profile api.Profile
+	err = h.deps.Store.Pool.QueryRow(r.Context(), `select id,site_id,external_id from profiles where id=$1`, id).
+		Scan(&profile.Id, &profile.SiteId, &profile.ExternalId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeProblem(w, http.StatusNotFound, "Not found", "profile not found")
 		return authz.Principal{}, coresites.Site{}, api.Profile{}, false

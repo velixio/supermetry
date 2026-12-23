@@ -1,7 +1,7 @@
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { EllipsisIcon, LayoutGridIcon, ListIcon, PlusIcon } from 'lucide-react'
 
@@ -22,10 +22,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ApiProblem } from '@/lib/apiProblem'
 import { copyText } from '@/lib/clipboard'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
+import { shell } from '@/messages/shell'
 
 import { deleteSite, listSitesOverview, type OverviewPeriod, type OverviewSite } from './api'
 import { InstallStatusView } from './InstallStatus'
@@ -40,6 +42,20 @@ export type { SitesOverviewSort, SitesOverviewView } from './overviewSearch'
 import { toastError } from '@/lib/toastError'
 
 export const sitesOverviewKey = (period: OverviewPeriod) => ['sites', 'overview', { period, limit: 200 }] as const
+
+/** A refusal also removes the projects loaded before, for every period. Other failures keep them. */
+async function loadOverview(client: QueryClient, period: OverviewPeriod) {
+  try {
+    return await listSitesOverview(period)
+  } catch (problem) {
+    if (problem instanceof ApiProblem && problem.status === 403) {
+      for (const query of client.getQueryCache().findAll({ queryKey: ['sites', 'overview'] })) {
+        query.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending' })
+      }
+    }
+    throw problem
+  }
+}
 
 function changeLabel(site: OverviewSite): string {
   if (site.change_percent === null) return pagesSiteSites.overview.noComparison
@@ -174,7 +190,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase())
   const queryClient = useQueryClient()
   useEffect(() => setEnabled(true), [])
-  const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => listSitesOverview(period), enabled })
+  const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => loadOverview(queryClient, period), enabled })
   const deletion = useMutation({ mutationFn: (site: OverviewSite) => deleteSite(site.id, site.org_id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }), onError: toastError })
   const viewPreference = useMutation({
     mutationFn: (sitesView: SitesOverviewView) => privateRequest('PATCH', '/api/private/me', { body: { preferences: { sites_view: sitesView } } }),
@@ -214,8 +230,9 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
         <Select value={sort} onValueChange={(value) => onSortChange(value as SitesOverviewSort)}><SelectTrigger aria-label={t.sortLabel}><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value="visitors">{t.sort.visitors}</SelectItem><SelectItem value="change">{t.sort.change}</SelectItem><SelectItem value="name">{t.sort.name}</SelectItem><SelectItem value="created">{t.sort.created}</SelectItem><SelectItem value="last_event">{t.sort.lastEvent}</SelectItem></SelectGroup></SelectContent></Select>
         <ToggleGroup aria-label={t.viewLabel} type="single" value={view} onValueChange={(value) => { if (value) viewPreference.mutate(value as SitesOverviewView) }}><ToggleGroupItem value="cards" aria-label={t.cardView}><LayoutGridIcon /></ToggleGroupItem><ToggleGroupItem value="table" aria-label={t.tableView}><ListIcon /></ToggleGroupItem></ToggleGroup>
       </div>
+      {overview.isError && overview.data ? <div className="flex flex-wrap items-center gap-3" role="status"><p className="text-sm text-muted-foreground">{t.refreshFailed}</p><Button type="button" size="sm" variant="outline" onClick={() => void overview.refetch()}>{shell.errorState.retry}</Button></div> : null}
       {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
-        : overview.isError ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
+        : overview.isError && !overview.data ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
           : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.emptyTitle}</EmptyTitle><EmptyDescription>{t.emptyDescription}</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>{t.addFirstProject}</Link></Button> : null}</Empty>
             : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => { onSearchChange(''); onOrgChange('') }}>{t.clearFilters}</Button></Empty>
               : view === 'cards' ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>

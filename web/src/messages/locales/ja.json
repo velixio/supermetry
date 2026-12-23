@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "カード表示",
   "pagesSiteSites.overview.tableView": "テーブル表示",
   "pagesSiteSites.overview.loading": "プロジェクトを読み込み中",
+  "pagesSiteSites.overview.refreshFailed": "プロジェクトを更新できませんでした。最後に読み込んだ数値を表示しています。",
   "pagesSiteSites.overview.emptyTitle": "プロジェクトはまだありません",
   "pagesSiteSites.overview.emptyDescription": "プロジェクトを追加すると、解析の収集を開始できます。",
   "pagesSiteSites.overview.addFirstProject": "最初のプロジェクトを追加",

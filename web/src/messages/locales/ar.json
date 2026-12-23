@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "عرض البطاقات",
   "pagesSiteSites.overview.tableView": "عرض الجدول",
   "pagesSiteSites.overview.loading": "جارٍ تحميل المشاريع",
+  "pagesSiteSites.overview.refreshFailed": "تعذّر تحديث المشاريع. تظهر آخر الأرقام التي تم تحميلها.",
   "pagesSiteSites.overview.emptyTitle": "لا توجد مشاريع بعد",
   "pagesSiteSites.overview.emptyDescription": "أضف مشروعًا لبدء جمع التحليلات.",
   "pagesSiteSites.overview.addFirstProject": "أضف أول مشروع لك",

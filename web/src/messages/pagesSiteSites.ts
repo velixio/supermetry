@@ -52,6 +52,7 @@ export const pagesSiteSites = {
     cardView: 'Card view',
     tableView: 'Table view',
     loading: 'Loading projects',
+    refreshFailed: 'The projects could not be refreshed. You see the last loaded numbers.',
     emptyTitle: 'No projects yet',
     emptyDescription: 'Add a project to start collecting analytics.',
     addFirstProject: 'Add your first project',

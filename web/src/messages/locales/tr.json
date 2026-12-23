@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "Kart görünümü",
   "pagesSiteSites.overview.tableView": "Tablo görünümü",
   "pagesSiteSites.overview.loading": "Projeler yükleniyor",
+  "pagesSiteSites.overview.refreshFailed": "Projeler yenilenemedi. Son yüklenen sayıları görüyorsunuz.",
   "pagesSiteSites.overview.emptyTitle": "Henüz proje yok",
   "pagesSiteSites.overview.emptyDescription": "Analitik toplamaya başlamak için bir proje ekleyin.",
   "pagesSiteSites.overview.addFirstProject": "İlk projenizi ekleyin",

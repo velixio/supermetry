@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/api"
 	"supermetry/internal/imports"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 )
 
 type compareStore struct {
@@ -25,10 +27,15 @@ type compareStore struct {
 	gotImpID int64
 }
 
-func (s *compareStore) ImportedDaily(_ context.Context, siteID int32, _, _ time.Time, importID int64) ([]imports.DayTotals, error) {
+func (s *compareStore) ImportedDaily(_ context.Context, _ querylimit.DB, siteID int32, _, _ time.Time, importID int64) ([]imports.DayTotals, error) {
 	s.gotSite, s.gotImpID = siteID, importID
 	return s.days, nil
 }
+
+// noPlaces runs a read without a database.
+type noPlaces struct{}
+
+func (noPlaces) Read(_ context.Context, fn func(pgx.Tx) error) error { return fn(nil) }
 
 type compareQuery struct {
 	request api.QueryRequest
@@ -48,7 +55,7 @@ func (q *compareQuery) Query(_ context.Context, request api.QueryRequest) (api.Q
 func compareHandler(role authz.Role, orgID int64, store *compareStore, query *compareQuery) http.Handler {
 	return New(Deps{TrackingMode: privacy.Identified,
 		Authenticator: importTestAuth{principal: authz.Principal{UserID: 1, OrgID: orgID, Role: role}},
-		Sites:         importTestSites{7: {ID: 7, OrgID: 4, TZ: time.UTC}}, Imports: store, Query: query,
+		Sites:         importTestSites{7: {ID: 7, OrgID: 4, TZ: time.UTC}}, Imports: store, Query: query, WebReads: noPlaces{},
 	})
 }
 

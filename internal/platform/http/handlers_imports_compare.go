@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/imports"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/querylimit"
 )
 
 // maxImportCompareDays bounds one comparison: the native side is one query
@@ -21,7 +23,7 @@ const maxImportCompareDays = 400
 
 // importCompareSource reads imported daily totals; the import store implements it.
 type importCompareSource interface {
-	ImportedDaily(ctx context.Context, siteID int32, from, to time.Time, importID int64) ([]imports.DayTotals, error)
+	ImportedDaily(ctx context.Context, db querylimit.DB, siteID int32, from, to time.Time, importID int64) ([]imports.DayTotals, error)
 }
 
 type importCompareResponse struct {
@@ -40,7 +42,7 @@ func (h *handler) compareImports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source, available := h.deps.Imports.(importCompareSource)
-	if h.deps.Imports == nil || !available || h.deps.Query == nil {
+	if h.deps.Imports == nil || !available || h.deps.Query == nil || h.deps.WebReads == nil {
 		unavailable(w, "import comparison")
 		return
 	}
@@ -70,17 +72,18 @@ func (h *handler) compareImports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	imported, err := source.ImportedDaily(r.Context(), site.ID, from, to, importID)
+	var imported []imports.DayTotals
+	err = h.deps.WebReads.Read(r.Context(), func(tx pgx.Tx) error {
+		imported, err = source.ImportedDaily(r.Context(), tx, site.ID, from, to, importID)
+		return err
+	})
 	if err != nil {
-		serviceError(w, err)
+		reportError(w, err)
 		return
 	}
 	native, err := h.nativeDailyTotals(r.Context(), site.ID, from, to)
 	if err != nil {
-		if writeQueryLimitProblem(w, err) {
-			return
-		}
-		serviceError(w, err)
+		reportError(w, err)
 		return
 	}
 	days := imports.Compare(imported, native)

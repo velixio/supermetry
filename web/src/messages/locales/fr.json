@@ -3861,6 +3861,7 @@
   "pagesSiteSites.overview.cardView": "Affichage en cartes",
   "pagesSiteSites.overview.tableView": "Affichage en tableau",
   "pagesSiteSites.overview.loading": "Chargement des projets",
+  "pagesSiteSites.overview.refreshFailed": "Les projets n’ont pas pu être actualisés. Vous voyez les derniers chiffres chargés.",
   "pagesSiteSites.overview.emptyTitle": "Aucun projet pour le moment",
   "pagesSiteSites.overview.emptyDescription": "Ajoutez un projet pour commencer à collecter des statistiques.",
   "pagesSiteSites.overview.addFirstProject": "Ajouter votre premier projet",

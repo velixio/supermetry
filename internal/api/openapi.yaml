@@ -1283,6 +1283,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1526,6 +1527,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}/replays/{session_id}/saved:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -2475,6 +2477,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/QueryLimit'
   /api/public/v1/sites/{site_id}/sessions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -2601,6 +2605,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/QueryLimit'
   /api/private/profiles/{profile_id}:
     parameters:
       - name: profile_id

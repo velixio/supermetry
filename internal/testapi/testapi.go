@@ -158,8 +158,8 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 	engine.SetLimiter(places.Website(0))
 	reads := places.App(0)
 	platform := platformhttp.New(platformhttp.Deps{
-		AppReads: reads,
-		Now:      func() time.Time { return now }, TrackingMode: privacy.Identified,
+		AppReads: reads, WebReads: engine,
+		Now: func() time.Time { return now }, TrackingMode: privacy.Identified,
 		BaseURL: "https://supermetry.example", TrackerPath: "/js/script.js",
 		Authenticator: platformAuthenticator, Sites: registry, Store: data, Auth: authService,
 		Orgs: orgService, Keys: keyService, Definitions: definitions,

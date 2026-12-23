@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,6 +229,100 @@ func TestThreePagesAtOnceAreNotRefused(t *testing.T) {
 				return nil
 			})
 		}
+	}
+	if err := group.Wait(); err != nil {
+		t.Error(err)
+	}
+	if n := pool.Stat().AcquiredConns(); n != 0 {
+		t.Errorf("%d connections still in use", n)
+	}
+}
+
+// PostgreSQL ends every report that takes too long, also the revenue reports.
+func TestReportsHaveATimeLimit(t *testing.T) {
+	pool, engine := slotEngine(t, 4)
+	engine.SetCache(NewCache(0))
+	before := queryTimeout
+	queryTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { queryTimeout = before })
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `lock table events, sessions, sessions_closed, custom_closed, profiles in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range slotReports(engine) {
+		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := call(callCtx)
+		if !querylimit.IsTimeout(err) || callCtx.Err() != nil {
+			t.Errorf("%s behind a lock: %v, want the time limit", name, err)
+		}
+		cancel()
+	}
+}
+
+type countReads struct{ n atomic.Int32 }
+
+func (c *countReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == "begin" {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (*countReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func funnelOf(steps int) api.FunnelRequest {
+	request := api.FunnelRequest{SiteId: 1, DateRange: api.DateRange{From: types.Date{Time: dateForTest("2026-10-08")}, To: types.Date{Time: dateForTest("2026-10-08")}}}
+	for i := range steps {
+		request.Steps = append(request.Steps, api.FunnelStep{Type: api.Page, Match: "exact", Value: fmt.Sprintf("/%d", i)})
+	}
+	return request
+}
+
+// Each read waits for a place, so a funnel looks up all its steps in one.
+func TestFunnelWaitsOnceForItsSteps(t *testing.T) {
+	base, _ := testpg.New(t)
+	config := base.Config()
+	reads := &countReads{}
+	config.ConnConfig.Tracer = reads
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	engine := NewEngine(pool, nil, oneSiteRegistry{site: sites.Site{ID: 1, TZ: time.UTC, Retention: db.RetForever}})
+	engine.SetTrackingMode(privacy.Identified)
+	count := func(steps int) int32 {
+		reads.n.Store(0)
+		if _, err := engine.Funnel(context.Background(), funnelOf(steps)); err != nil {
+			t.Fatal(err)
+		}
+		return reads.n.Load()
+	}
+	count(2) // the first call of a process also reads the time zones
+	if two, eight := count(2), count(8); two == 0 || two != eight {
+		t.Errorf("a funnel of 2 steps takes %d reads, one of 8 steps %d", two, eight)
+	}
+}
+
+// No read of a funnel holds a place while it waits for another one: many funnels
+// finish on a pool with a single connection.
+func TestFunnelsAtOnceFinishOnOneConnection(t *testing.T) {
+	pool, engine := slotEngine(t, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	request := funnelOf(5)
+	request.DateRange.From = types.Date{Time: dateForTest("2026-09-01")} // eight reads at once
+	group, groupCtx := errgroup.WithContext(ctx)
+	for range 20 {
+		group.Go(func() error {
+			_, err := engine.Funnel(groupCtx, request)
+			return err
+		})
 	}
 	if err := group.Wait(); err != nil {
 		t.Error(err)
