@@ -103,13 +103,13 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
           {/* The tabs filter the table; there is no tab panel for aria-controls to name. */}
           <TabsList>{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status} aria-controls={undefined}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
         </Tabs>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-w-full min-w-0 flex-wrap gap-2">
           <Select value={search.kind ?? ALL} onValueChange={(value) => change({ kind: value === ALL ? undefined : value })}>
-            <SelectTrigger aria-label={t.table.kind}><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t.table.kind} className="max-w-full"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value={ALL}>{t.table.allKinds}</SelectItem>{ISSUE_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{kind}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={search.sort} onValueChange={(value) => change({ sort: value as IssueSort })}>
-            <SelectTrigger aria-label={t.table.sortBy}><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t.table.sortBy} className="max-w-full"><SelectValue /></SelectTrigger>
             <SelectContent>{ISSUE_SORTS.map((sort) => <SelectItem key={sort} value={sort}>{t.table.sort[sort]}</SelectItem>)}</SelectContent>
           </Select>
           <form role="search" className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>

@@ -149,7 +149,7 @@ export function EventBodyView({ body, source, settings }: { body: unknown; sourc
                 <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
                   <time className="font-mono text-xs text-muted-foreground">{crumbTime(crumb.timestamp)}</time>
                   {crumb.level ? <Badge variant={crumb.level === 'error' || crumb.level === 'fatal' ? 'destructive' : 'outline'}>{crumb.level}</Badge> : null}
-                  <span className="font-medium">{crumb.category || crumb.type || 'default'}</span>
+                  <span className="min-w-0 font-medium wrap-anywhere">{crumb.category || crumb.type || 'default'}</span>
                   {crumb.message ? <span className="min-w-0 break-words text-muted-foreground">{crumb.message}</span> : null}
                   {crumb.data && Object.keys(crumb.data).length > 0 ? <code className="w-full break-all text-xs text-muted-foreground">{show(crumb.data)}</code> : null}
                 </li>
