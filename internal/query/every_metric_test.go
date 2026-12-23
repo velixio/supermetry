@@ -144,10 +144,12 @@ func TestAnonymousRevenueIsGroupedOnlyByTimeAndChannel(t *testing.T) {
 			}
 		}
 	}
-	request := queryRequest([]string{"country"}, nil)
-	request.Metrics = []api.Metric{api.TotalRevenue}
-	var input *api.QueryInputError
-	if _, err := engine.Query(context.Background(), request); !errors.As(err, &input) || !strings.Contains(input.Detail, "anonymous tracking mode") {
-		t.Errorf("by country: %v", err)
+	for _, metrics := range [][]api.Metric{{api.TotalRevenue}, {api.Visitors, api.TotalRevenue}} {
+		request := queryRequest([]string{"country"}, nil)
+		request.Metrics = metrics
+		var input *api.QueryInputError
+		if _, err := engine.Query(context.Background(), request); !errors.As(err, &input) || !strings.Contains(input.Detail, "anonymous tracking mode") {
+			t.Errorf("%v by country: %v", metrics, err)
+		}
 	}
 }
