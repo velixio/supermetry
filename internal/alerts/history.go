@@ -284,10 +284,13 @@ func (s *Service) SaveSettings(ctx context.Context, principal authz.Principal, r
 	return NotificationSettings{HistoryRetentionDays: retentionDays}, err
 }
 
+// PurgeHistory deletes what is older than the retention. The row of an issue webhook
+// counts from its last failure, because it stays the same row for all of them.
 func (s *Service) PurgeHistory(ctx context.Context, now time.Time) (int64, error) {
 	command, err := s.store.Pool.Exec(ctx, `with doomed as (
 		select l.id from alert_delivery_log l left join notification_settings n on n.org_id=l.org_id
 		where l.created_at < $1::timestamptz - make_interval(days => coalesce(n.history_retention_days,30)::int)
+		and (l.alert_id>=0 or l.updated_at < $1::timestamptz - make_interval(days => coalesce(n.history_retention_days,30)::int))
 		order by l.created_at,l.id limit 5000 for update of l skip locked
 	) delete from alert_delivery_log l using doomed where l.id=doomed.id`, now)
 	if err != nil {

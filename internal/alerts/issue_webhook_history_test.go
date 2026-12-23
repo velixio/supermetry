@@ -135,3 +135,26 @@ func TestIssueWebhookFailuresInTheHistory(t *testing.T) {
 		t.Errorf("purged %d, %v; want 6", n, err)
 	}
 }
+
+// The row of a channel is as old as its first failure, but the last one counts.
+func TestAFreshIssueWebhookFailureStaysInTheHistory(t *testing.T) {
+	service, pool, principal, siteID, _ := newServiceTest(t)
+	ctx := context.Background()
+	hook, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelSlack, Name: "Ops", URL: "https://hooks.example.test/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 1, errors.New("down"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update alert_delivery_log set created_at=$1`, now.AddDate(0, 0, -DefaultHistoryRetentionDays-1)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := service.PurgeHistory(ctx, now); err != nil || n != 0 {
+		t.Fatalf("purged %d, %v; the last failure is new", n, err)
+	}
+	if n, err := service.PurgeHistory(ctx, now.AddDate(0, 0, DefaultHistoryRetentionDays+1)); err != nil || n != 1 {
+		t.Fatalf("purged %d, %v; want the old row", n, err)
+	}
+}
