@@ -126,3 +126,55 @@ func TestService_RecentUpdateJobsListsNewestFirstWithinTheLimit(t *testing.T) {
 		t.Fatalf("history order = %s (%s) ... %s, want v1.0.12 (failed) down to v1.0.3", jobs[0].TargetVersion, jobs[0].Status, jobs[9].TargetVersion)
 	}
 }
+
+// syncedStore passes every state on to the server, as a page that sees them all.
+type syncedStore struct {
+	*updatehelper.FileStore
+	sync func(updatehelper.State) error
+}
+
+func (s syncedStore) Save(job updatehelper.Job) error {
+	return errors.Join(s.FileStore.Save(job), s.sync(job.State))
+}
+
+type idleBackend struct{}
+
+func (idleBackend) RunStep(context.Context, updatehelper.State, updatehelper.Job) error { return nil }
+func (idleBackend) Recover(context.Context, updatehelper.RecoveryAction, updatehelper.Job) error {
+	return nil
+}
+
+func TestService_SyncUpdateJobAcceptsTheOrderOfTheHelper(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var adminID int64
+	if err := pool.QueryRow(ctx, `insert into users(email,name,password_hash,is_admin) values ('job-admin@example.test','Admin','hash',true) returning id`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	service := New(&store.Store{Pool: pool})
+	request := func(key string) int64 {
+		t.Helper()
+		job, _, err := service.RequestUpdate(ctx, adminID, UpdateRequest{IdempotencyKey: key, FromVersion: "v1.0.0", TargetVersion: "v1.1.0", DeploymentMode: "docker"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job.ID
+	}
+	id := request("admin-request-one")
+	engine := updatehelper.Engine{Backend: idleBackend{}, Store: syncedStore{updatehelper.NewFileStore(t.TempDir()), func(state updatehelper.State) error {
+		return service.SyncUpdateJob(ctx, adminID, id, state, "")
+	}}}
+	if job, err := engine.Run(ctx, updatehelper.Job{ID: "1", TargetVersion: "v1.1.0", State: updatehelper.StateRequested}); err != nil || job.State != updatehelper.StateComplete {
+		t.Fatalf("job = %+v, %v", job, err)
+	}
+
+	id = request("admin-request-two")
+	for _, state := range []updatehelper.State{updatehelper.StateStopping, updatehelper.StateBackup, updatehelper.StateActivating} {
+		if err := service.SyncUpdateJob(ctx, adminID, id, state, ""); err != nil {
+			t.Fatalf("%s in the order of an earlier helper: %v", state, err)
+		}
+	}
+}

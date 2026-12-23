@@ -199,9 +199,11 @@ func (s *Service) SyncUpdateJob(ctx context.Context, actorID, jobID int64, state
 	})
 }
 
+// updateStateRank refuses a step back. Helpers installed before 0.1.9 stop first
+// and then back up, later ones the other way round, so both orders are accepted.
 var updateStateRank = map[string]int{
-	"requested": 0, "preflight": 1, "downloading": 2, "verifying": 3, "stopping": 4,
-	"backing_up": 5, "activating": 6, "restarting": 7, "verifying_health": 8,
+	"requested": 0, "preflight": 1, "downloading": 2, "verifying": 3, "backing_up": 4,
+	"stopping": 4, "activating": 6, "restarting": 7, "verifying_health": 8,
 	"complete": 9, "failed": 9, "recovery_required": 9,
 }
 
