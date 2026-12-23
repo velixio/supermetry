@@ -270,3 +270,12 @@ values(5,7,'a','crash',$1,now(),now(),1)`, title); err != nil {
 		t.Errorf("mail = %+v", mailer.Sent)
 	}
 }
+
+func TestIssueWebhookEmailWaitsForAStuckMailServer(t *testing.T) {
+	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelEmail, Enabled: true, Recipients: []string{"a@example.test"}}}, dispatcher: alerts.NewDispatcher(&mail.Fake{}, nil, nil)}
+	for skip, want := range map[bool]error{true: appissues.ErrPostponed, false: nil} {
+		if err := sender.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created", SkipEmail: skip}); !errors.Is(err, want) {
+			t.Errorf("skip %t: %v", skip, err)
+		}
+	}
+}

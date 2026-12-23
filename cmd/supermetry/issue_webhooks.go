@@ -44,6 +44,9 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 	if !list[0].Enabled {
 		return nil
 	}
+	if m.SkipEmail && list[0].Kind == alerts.ChannelEmail {
+		return appissues.ErrPostponed
+	}
 	if list[0].Kind == alerts.ChannelPagerDuty {
 		event, ok := issuePagerDutyEvent(m)
 		if !ok {

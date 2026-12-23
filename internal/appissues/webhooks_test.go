@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"supermetry/internal/appissues"
+	"supermetry/internal/config"
+	"supermetry/internal/platform/mail"
 )
 
 type fakeSender struct {
@@ -395,5 +399,81 @@ func TestWebhookFailuresAreReported(t *testing.T) {
 	}
 	if want := fmt.Sprintf("site 7 channel %d after 6: status 503", down); len(snd.lost) != 2 || snd.lost[1] != want {
 		t.Fatalf("lost = %q", snd.lost)
+	}
+}
+
+// After a time-out of the mail server the emails wait, and the other channels go on.
+func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // accepts and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	mailer := mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: silent.Addr().(*net.TCPAddr).Port, From: "supermetry@example.com"}, nil, nil)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	hook, inbox, second := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{inbox, second, hook}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, 7, []int64{f.issue, f.other}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	stuck := true
+	tried, sent := map[int64]int{}, map[string]int{}
+	send := channelSender(func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch != hook {
+			if m.SkipEmail {
+				return appissues.ErrPostponed
+			}
+			tried[ch]++
+			if stuck {
+				ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+				defer cancel()
+				return mailer.Send(ctx, mail.Message{To: "a@example.test", Text: "x"})
+			}
+		}
+		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
+		return nil
+	})
+	run := func() {
+		t.Helper()
+		if err := svc.DeliverWebhooks(ctx, send, ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
+	run()
+	if tried[inbox] != 1 || tried[second] != 0 || len(sent) != 2 {
+		t.Fatalf("first run: tried %v, sent %v; want one email tried and both webhooks sent", tried, sent)
+	}
+	var attempts []int
+	if err := f.pool.QueryRow(ctx, `select array_agg(attempts order by attempts) from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || !slices.Equal(attempts, []int{0, 1}) {
+		t.Fatalf("attempts = %v, %v", attempts, err)
+	}
+	// A channel that was never tried is not dropped with the one that failed.
+	for range 11 {
+		run()
+	}
+	if n := tried[inbox] + tried[second]; n != 12 || tried[inbox] < 6 {
+		t.Fatalf("tried %v; want one in each run", tried)
+	}
+	stuck = false
+	run()
+	for _, issue := range []int64{f.issue, f.other} {
+		if key := fmt.Sprint(issue, "/", second); sent[key] != 1 {
+			t.Errorf("%s was not sent: %v", key, sent)
+		}
+	}
+	for key, n := range sent {
+		if n != 1 {
+			t.Errorf("%s was sent %d times", key, n)
+		}
+	}
+	var open int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d open, %v", open, err)
 	}
 }
