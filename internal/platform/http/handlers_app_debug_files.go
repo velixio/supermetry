@@ -26,7 +26,7 @@ func (h *handler) getAppPlatforms(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().PlatformBreakdown(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	if rows == nil {
@@ -48,7 +48,7 @@ func (h *handler) listAppDebugFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appDebugStore().List(r.Context(), site.OrgID, site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -70,7 +70,7 @@ func (h *handler) deleteAppDebugFile(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusNotFound, "Not found", "no such debug file")
 			return
 		}
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	h.auditDebugFileDeleted(r, principal, site, id)

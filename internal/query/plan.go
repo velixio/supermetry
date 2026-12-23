@@ -166,7 +166,7 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	}
 	engine := &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now}
 	if pool != nil {
-		engine.limit = querylimit.NewPlaces(pool.Config().MaxConns).Website()
+		engine.limit = querylimit.NewPlaces(pool.Config().MaxConns).Website(0)
 	}
 	return engine
 }
@@ -295,7 +295,7 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 		if response, ok := e.cache.Get(cacheKey); ok {
 			return cachedQueryResult{response: response, cached: true}, nil
 		}
-		sharedCtx, cancel := querylimit.WithReport(context.WithoutCancel(ctx), queryTimeout)
+		sharedCtx, cancel := e.limit.WithReport(context.WithoutCancel(ctx), queryTimeout)
 		defer cancel()
 		response, queryErr := e.executeNormalized(sharedCtx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {

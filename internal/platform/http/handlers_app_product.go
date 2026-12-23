@@ -28,14 +28,14 @@ func (h *handler) appProductReadSite(w http.ResponseWriter, r *http.Request) (co
 	return site, ok
 }
 
-func appProductError(w http.ResponseWriter, err error) {
+func appProductError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, appquery.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not found", "feature set not found")
 	case errors.Is(err, appquery.ErrDuplicate):
 		writeProblem(w, http.StatusConflict, "Conflict", "a feature set with this name already exists")
 	default:
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 	}
 }
 
@@ -50,7 +50,7 @@ func (h *handler) getAppActiveUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().ActiveUsers(r.Context(), appScope(site), f)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -73,12 +73,12 @@ func (h *handler) getAppAdoption(w http.ResponseWriter, r *http.Request) {
 	q := h.appQuerier()
 	series, err := q.Adoption(r.Context(), appScope(site), f, by)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	totals, err := q.AdoptionTotals(r.Context(), appScope(site), f, by)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"by": by, "series": series, "totals": totals})
@@ -95,7 +95,7 @@ func (h *handler) getAppEngagement(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Engagement(r.Context(), appScope(site), f)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -108,7 +108,7 @@ func (h *handler) listAppFeatures(w http.ResponseWriter, r *http.Request) {
 	}
 	sets, err := h.appQuerier().ListFeatureSets(r.Context(), appScope(site))
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	if sets == nil {
@@ -131,14 +131,14 @@ func (h *handler) createAppFeature(w http.ResponseWriter, r *http.Request) {
 	}
 	set, err := h.appQuerier().CreateFeatureSet(r.Context(), appScope(site), in.Name, in.EventNames)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	if err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
 		return audit.Write(r.Context(), tx, principal, "site.app_feature_created", "site", int64(site.ID),
 			map[string]any{"feature": set.ID, "events": len(set.EventNames)})
 	}); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, set)
@@ -155,13 +155,13 @@ func (h *handler) deleteAppFeature(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.appQuerier().DeleteFeatureSet(r.Context(), appScope(site), id); err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	if err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
 		return audit.Write(r.Context(), tx, principal, "site.app_feature_deleted", "site", int64(site.ID), map[string]any{"feature": id})
 	}); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -183,7 +183,7 @@ func (h *handler) getAppFeatureAdoption(w http.ResponseWriter, r *http.Request) 
 	}
 	out, err := h.appQuerier().FeatureAdoption(r.Context(), appScope(site), f, id)
 	if err != nil {
-		appProductError(w, err)
+		appProductError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

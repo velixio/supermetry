@@ -23,7 +23,7 @@ func (h *handler) getAppPerformance(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().PerformanceOverview(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -48,7 +48,7 @@ func (h *handler) listAppTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Transactions(r.Context(), appScope(site), f, r.URL.Query().Get("sort"), limit)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"transactions": rows})
@@ -65,7 +65,7 @@ func (h *handler) getAppTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Transaction(r.Context(), appScope(site), f, r.URL.Query().Get("name"))
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -78,12 +78,12 @@ func (h *handler) getAppTrace(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := appquery.ParseTraceID(r.PathValue("trace_id"))
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	out, err := h.appQuerier().Trace(r.Context(), appScope(site), id)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -101,7 +101,7 @@ func (h *handler) getAppRegressions(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	rows, err := h.appQuerier().Regressions(r.Context(), appScope(site), f, query.Get("base"), query.Get("target"))
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"regressions": rows})
@@ -118,7 +118,7 @@ func (h *handler) getAppNetworkFailures(w http.ResponseWriter, r *http.Request) 
 	}
 	rows, err := h.appQuerier().NetworkFailures(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"failures": rows})

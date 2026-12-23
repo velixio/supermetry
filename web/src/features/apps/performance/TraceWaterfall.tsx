@@ -1,10 +1,12 @@
 import { Link } from '@tanstack/react-router'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TraceLogs } from '@/features/obs/logs/TraceLogs'
+import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 import { obsLogs as logsText } from '@/messages/obsLogs'
 
@@ -90,7 +92,9 @@ export function TraceView({ org, site, siteId, traceId, timezone = 'UTC' }: { or
       <PageHeader title={t.trace.title} description={trace.data ? <span><span className="font-mono">{trace.data.trace_id}</span> · {formatMs(trace.data.duration_ms)} · {t.trace.spanCount(trace.data.spans.length)}</span> : <span className="font-mono">{traceId}</span>} />
       {back}
       {trace.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.trace.loading}</p> : null}
-      {trace.isError ? <p role="alert" className="text-sm text-destructive">{t.trace.notFound(trace.error.message)}</p> : null}
+      {isQueryTimeout(trace.error)
+        ? <ErrorState level="page" detail={trace.error?.message} onRetry={() => void trace.refetch()} />
+        : trace.isError ? <p role="alert" className="text-sm text-destructive">{t.trace.notFound(trace.error.message)}</p> : null}
       {trace.data ? (
         <Tabs defaultValue="spans">
           <TabsList>

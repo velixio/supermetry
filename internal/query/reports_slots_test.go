@@ -125,7 +125,7 @@ func slotEngine(t *testing.T, conns int32) (*pgxpool.Pool, *Engine) {
 func TestReportsWaitForAPlace(t *testing.T) {
 	pool, engine := slotEngine(t, 4)
 	places := querylimit.NewPlaces(4) // 2 places
-	engine.SetLimiter(places.Website())
+	engine.SetLimiter(places.Website(0))
 	var done []func()
 	for _, caller := range []string{"a", "b"} {
 		_, end, err := places.App(time.Minute).Begin(querylimit.WithCaller(context.Background(), caller), pool)

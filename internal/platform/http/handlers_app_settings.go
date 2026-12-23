@@ -30,12 +30,12 @@ func (h *handler) getAppSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := h.deps.Store.AppSettings(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	settings, err := coresites.ParseAppSettings(raw)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, h.appSettingsResponse(settings))
@@ -57,7 +57,7 @@ func (h *handler) updateAppSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := json.Marshal(settings)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	err = h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
@@ -70,7 +70,7 @@ func (h *handler) updateAppSettings(w http.ResponseWriter, r *http.Request) {
 		})
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if inv, ok := h.deps.Sites.(interface{ Invalidate() error }); ok {
@@ -110,7 +110,7 @@ func (h *handler) getAppLink(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := h.deps.Store.AppLink(r.Context(), site.ID)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, appLinkResponse{AppSiteID: nonZero(target)})
@@ -138,7 +138,7 @@ func (h *handler) updateAppLink(w http.ResponseWriter, r *http.Request) {
 	if in.AppSiteID != nil {
 		valid, err := h.deps.Store.IsAppInOrg(r.Context(), principal.OrgID, *in.AppSiteID)
 		if err != nil {
-			serviceError(w, err)
+			appServiceError(w, r, err)
 			return
 		}
 		if !valid {
@@ -157,7 +157,7 @@ func (h *handler) updateAppLink(w http.ResponseWriter, r *http.Request) {
 		return audit.Write(r.Context(), tx, principal, "site.app_link_changed", "site", int64(site.ID), meta)
 	})
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	if inv, ok := h.deps.Sites.(interface{ Invalidate() error }); ok {

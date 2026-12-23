@@ -27,6 +27,19 @@ type searchSQL struct {
 	nothing bool   // no issue can match, so the query need not run
 }
 
+// checkSearch reports what is wrong with the search of in, before the read waits
+// for a place. It reads nothing.
+func (q *Querier) checkSearch(in IssueQuery) error {
+	if in.Search == nil {
+		return nil
+	}
+	terms, _ := in.Search.Split()
+	if _, _, err := search.Compile(terms, q.now(), in.Me, nil, nil, 0); err != nil {
+		return invalid("%s", err.Error())
+	}
+	return nil
+}
+
 // compileSearch compiles the search of in and appends its arguments to args.
 //
 // Tag and user terms have no index. They are answered by one scan of the

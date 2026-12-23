@@ -30,6 +30,10 @@ func rateDelta(a, b *float64) *float64 {
 
 // CompareReleases reads both releases over the same range and filters.
 func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a, b string) (ReleaseComparison, error) {
+	w, err := q.window(scope, f)
+	if err != nil {
+		return ReleaseComparison{}, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return ReleaseComparison{}, err
@@ -45,10 +49,6 @@ func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a,
 	out.Delta.CrashFreeSessions = rateDelta(out.A.Health.CrashFreeSessions, out.B.Health.CrashFreeSessions)
 	out.Delta.CrashFreeUsers = rateDelta(out.A.Health.CrashFreeUsers, out.B.Health.CrashFreeUsers)
 	out.Delta.NewIssues = out.B.Health.NewIssues - out.A.Health.NewIssues
-	w, err := q.window(scope, f)
-	if err != nil {
-		return ReleaseComparison{}, err
-	}
 	rows, err := q.db.Query(ctx, `
 select i.id, i.title, b.events from (
   select issue_id, sum(occurrences)::bigint as events from app_events
@@ -96,6 +96,9 @@ type RegressionHit struct {
 // out, so a tiny release neither triggers nor masks a regression. It returns
 // nil when nothing regressed.
 func (q *Querier) FindRegressionRelease(ctx context.Context, scope Scope, f Filter, minDrop float64) (*RegressionHit, error) {
+	if _, err := q.window(scope, f); err != nil {
+		return nil, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return nil, err

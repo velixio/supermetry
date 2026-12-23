@@ -25,7 +25,7 @@ func (h *handler) obsLogReader() *obslogs.Reader {
 	return &obslogs.Reader{Pool: h.deps.Store.Pool, Now: h.deps.Now, Limit: h.deps.AppReads}
 }
 
-func obsLogError(w http.ResponseWriter, err error) {
+func obsLogError(w http.ResponseWriter, r *http.Request, err error) {
 	var parse *search.ParseError
 	switch {
 	case writeQueryLimitProblem(w, err):
@@ -34,7 +34,7 @@ func obsLogError(w http.ResponseWriter, err error) {
 	case errors.Is(err, obslogs.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), obslogs.ErrInvalid.Error()+": "))
 	default:
-		serviceError(w, err)
+		appServiceError(w, r, err)
 	}
 }
 
@@ -73,7 +73,7 @@ func (h *handler) searchObsLogs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q, err := search.Parse(query.Get("q"))
 	if err != nil {
-		obsLogError(w, err)
+		obsLogError(w, r, err)
 		return
 	}
 	now := h.deps.Now()
@@ -92,13 +92,13 @@ func (h *handler) searchObsLogs(w http.ResponseWriter, r *http.Request) {
 	var cursor *obslogs.Cursor
 	if raw := query.Get("cursor"); raw != "" {
 		if cursor, err = obslogs.ParseCursor(raw); err != nil {
-			obsLogError(w, err)
+			obsLogError(w, r, err)
 			return
 		}
 	}
 	page, err := h.obsLogReader().Search(r.Context(), site.ID, q, from, to, limit, cursor)
 	if err != nil {
-		obsLogError(w, err)
+		obsLogError(w, r, err)
 		return
 	}
 	rows := page.Rows
@@ -134,7 +134,7 @@ func (h *handler) traceObsLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.obsLogReader().TraceLogs(r.Context(), site.ID, id, around, limit)
 	if err != nil {
-		obsLogError(w, err)
+		obsLogError(w, r, err)
 		return
 	}
 	if rows == nil {
@@ -170,7 +170,7 @@ func (h *handler) obsIngestHealth(w http.ResponseWriter, r *http.Request) {
 		from obs_ingest_daily where site_id = $1 and day >= $2::date and day <= $3::date`,
 		site.ID, days[0].Day, days[6].Day)
 	if err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -178,7 +178,7 @@ func (h *handler) obsIngestHealth(w http.ResponseWriter, r *http.Request) {
 		var day, class string
 		var accepted, rejected int64
 		if err := rows.Scan(&day, &class, &accepted, &rejected); err != nil {
-			serviceError(w, err)
+			appServiceError(w, r, err)
 			return
 		}
 		i, ok := index[day]
@@ -192,7 +192,7 @@ func (h *handler) obsIngestHealth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"days": days})

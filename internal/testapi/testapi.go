@@ -155,7 +155,7 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 		Sink: unavailableSink{}, Mode: privacy.Identified, BaseURL: "https://supermetry.example", Now: func() time.Time { return now },
 	})
 	places := querylimit.NewPlaces(pool.Config().MaxConns)
-	engine.SetLimiter(places.Website())
+	engine.SetLimiter(places.Website(0))
 	reads := places.App(0)
 	platform := platformhttp.New(platformhttp.Deps{
 		AppReads: reads,

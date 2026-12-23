@@ -101,6 +101,9 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, limit, in.Offset)
+	if err := q.checkSearch(in); err != nil {
+		return out, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return out, err
@@ -532,6 +535,9 @@ func (q *Querier) MatchIssues(ctx context.Context, scope Scope, in IssueQuery, m
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, max+1)
+	if err := q.checkSearch(in); err != nil {
+		return nil, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -590,6 +596,9 @@ func (q *Querier) SearchEvents(ctx context.Context, scope Scope, in IssueQuery, 
 		return nil, invalid("limit must be between 1 and 50")
 	}
 	args := append(w.evArgs(), limit)
+	if err := q.checkSearch(in); err != nil {
+		return nil, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return nil, err

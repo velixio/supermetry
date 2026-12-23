@@ -439,14 +439,14 @@ func (q *Querier) Transactions(ctx context.Context, scope Scope, f Filter, sortB
 	if err != nil {
 		return nil, err
 	}
+	if sortBy, err = validSort(sortBy); err != nil {
+		return nil, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	if sortBy, err = validSort(sortBy); err != nil {
-		return nil, err
-	}
 	if limit < 1 || limit > MaxTransactions {
 		limit = MaxTransactions
 	}
@@ -543,14 +543,14 @@ func (q *Querier) Transaction(ctx context.Context, scope Scope, f Filter, name s
 	if err != nil {
 		return TransactionDetail{}, err
 	}
+	if name == "" || len(name) > 200 {
+		return TransactionDetail{}, invalid("name is required and at most 200 bytes")
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return TransactionDetail{}, err
 	}
 	defer done()
-	if name == "" || len(name) > 200 {
-		return TransactionDetail{}, invalid("name is required and at most 200 bytes")
-	}
 	d := TransactionDetail{Name: name}
 	byDay, err := q.loadHist(ctx, w, loadOpts{kind: kindSegment, name: name, byDay: true, filterDims: true})
 	if err != nil {

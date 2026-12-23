@@ -93,9 +93,13 @@ type report struct {
 
 // WithReport gives all reads under ctx together limit, not counting the time
 // they wait. The context itself ends when that and the longest wait are over.
-func WithReport(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+func (l *Limiter) WithReport(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	wait := maxWait
+	if l != nil {
+		wait = l.wait
+	}
 	parent, _ := ctx.Value(reportKey{}).(*report)
-	ctx, cancel := context.WithTimeout(ctx, limit+maxWait)
+	ctx, cancel := context.WithTimeout(ctx, limit+wait)
 	return context.WithValue(ctx, reportKey{}, &report{parent: parent, limit: limit, since: time.Now()}), cancel
 }
 

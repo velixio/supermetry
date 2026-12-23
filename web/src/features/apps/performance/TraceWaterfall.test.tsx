@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -10,6 +10,8 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
+
+import { ApiProblem } from '@/lib/apiProblem'
 
 import { barGeometry, TraceView, TraceWaterfall } from './TraceWaterfall'
 import { trace3 } from './performance.fixtures'
@@ -58,6 +60,14 @@ describe('TraceView', () => {
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeInTheDocument()
     expect(privateRequest).toHaveBeenCalledWith('GET', `/api/private/sites/7/app/traces/${'a'.repeat(32)}`, { signal: expect.any(AbortSignal) })
     expect(screen.getByText(/3 spans/)).toBeInTheDocument()
+  })
+
+  it('does not call a trace missing when loading it took too long', async () => {
+    privateRequest.mockRejectedValueOnce(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })).mockResolvedValue(trace3())
+    renderWithQuery(<TraceView org="acme" site="desk" siteId={7} traceId={'d'.repeat(32)} />)
+    expect((await screen.findByRole('alert')).querySelector('p')?.textContent).toBe('This took too long')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('list', { name: 'Spans' })).toBeInTheDocument()
   })
 
   it('explains a trace that is gone', async () => {

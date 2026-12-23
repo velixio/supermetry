@@ -155,7 +155,7 @@ func TestPlaceComesBackWhenThePoolHasNoConnection(t *testing.T) {
 	}
 	defer conn.Release()
 	places := NewPlaces(1)
-	web := places.Website()
+	web := places.Website(0)
 	web.wait = 50 * time.Millisecond
 	if err := web.Run(context.Background(), pool, time.Second, func(pgx.Tx) error { return nil }); !IsBusy(err) {
 		t.Fatalf("err = %v, want busy", err)
@@ -168,7 +168,7 @@ func TestPlaceComesBackWhenThePoolHasNoConnection(t *testing.T) {
 func TestWebsiteReadIsRefusedWhenNoPlaceComesFree(t *testing.T) {
 	pool := smallPool(t, 2) // 1 place
 	places := NewPlaces(2)
-	web := places.Website()
+	web := places.Website(0)
 	web.wait = 100 * time.Millisecond
 	_, done := begin(t, places.App(time.Minute), pool, "a")
 	err := web.Run(context.Background(), pool, time.Second, func(pgx.Tx) error { return nil })
@@ -196,7 +196,7 @@ func TestWebsiteReadIsRefusedWhenNoPlaceComesFree(t *testing.T) {
 func TestWebsiteReadGivesItsPlaceBack(t *testing.T) {
 	pool := smallPool(t, 2)
 	places := NewPlaces(2)
-	web := places.Website()
+	web := places.Website(0)
 	run := func(ctx context.Context, timeout time.Duration) error {
 		return web.Run(ctx, pool, timeout, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, "select pg_sleep(30)")
@@ -230,14 +230,14 @@ func TestWebsiteReadGivesItsPlaceBack(t *testing.T) {
 func TestReportTimeDoesNotCountTheWait(t *testing.T) {
 	pool := smallPool(t, 2)
 	places := NewPlaces(2)
-	web := places.Website()
+	web := places.Website(0)
 	sleepIn := func(ctx context.Context, seconds string) error {
 		return web.Run(ctx, pool, time.Minute, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, "select pg_sleep("+seconds+")")
 			return err
 		})
 	}
-	ctx, cancel := WithReport(context.Background(), 600*time.Millisecond)
+	ctx, cancel := web.WithReport(context.Background(), 600*time.Millisecond)
 	defer cancel()
 	_, done := begin(t, places.App(time.Minute), pool, "a")
 	time.AfterFunc(time.Second, done)
@@ -245,7 +245,7 @@ func TestReportTimeDoesNotCountTheWait(t *testing.T) {
 		t.Fatalf("a read that waited longer than the report may run: %v", err)
 	}
 	// The reads of one report share the time, also those of a report within it.
-	inner, cancelInner := WithReport(ctx, time.Minute)
+	inner, cancelInner := web.WithReport(ctx, time.Minute)
 	defer cancelInner()
 	if err := sleepIn(inner, "0.1"); err != nil {
 		t.Fatal(err)

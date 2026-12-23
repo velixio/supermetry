@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 
+import { ErrorState } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
+import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsCore } from '@/messages/appsCore'
 import { appsMoreIssues } from '@/messages/appsMoreIssues'
 
@@ -31,11 +33,12 @@ function ExceptionStack({ exception }: { exception: BodyException }) {
 
 /**
  * The stack trace of one event with the source lines its stored body carries, from uploaded source maps or from the
- * SDK. Shows the fallback when the event has no body: bodies are kept for 30 days, and native events have none.
+ * SDK. Shows the fallback when the event has no body, but not when loading it took too long: bodies are kept for 30 days, and native events have none.
  */
 export function EventStack({ siteId, eventId, org, site, fallback }: { siteId: number; eventId: string; org: string; site: string; fallback: ReactNode }) {
   const event = useAppEvent(siteId, eventId, { retry: false })
   if (event.isPending) return <p role="status" className="text-xs text-muted-foreground">{appsMoreIssues.events.loadingStack}</p>
+  if (isQueryTimeout(event.error)) return <ErrorState detail={event.error?.message} onRetry={() => void event.refetch()} />
   const view = readBody(event.data?.body)
   if (view.exceptions.every((exception) => (exception.frames ?? []).length === 0)) return fallback
   return (

@@ -116,6 +116,10 @@ func (q *Querier) DeleteFeatureSet(ctx context.Context, scope Scope, id int64) e
 // FeatureAdoption counts the installs that fired any event of the set in the
 // range. The denominator is every install with a product event in the range.
 func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, setID int64) (FeatureAdoption, error) {
+	w, err := q.window(scope, f)
+	if err != nil {
+		return FeatureAdoption{}, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return FeatureAdoption{}, err
@@ -126,10 +130,6 @@ func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, se
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FeatureAdoption{}, ErrNotFound
 	}
-	if err != nil {
-		return FeatureAdoption{}, err
-	}
-	w, err := q.window(scope, f)
 	if err != nil {
 		return FeatureAdoption{}, err
 	}

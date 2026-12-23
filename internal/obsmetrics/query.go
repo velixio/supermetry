@@ -99,6 +99,16 @@ func (q MetricQuery) ValidateShape() error {
 	return nil
 }
 
+// Validate checks everything that needs no database, for a query of a site in
+// the time zone loc.
+func (q MetricQuery) Validate(loc *time.Location) error {
+	if err := q.ValidateShape(); err != nil {
+		return err
+	}
+	_, err := q.plan(loc)
+	return err
+}
+
 // MetricInfo describes one metric name of a site.
 type MetricInfo struct {
 	Name          string   `json:"name"`
