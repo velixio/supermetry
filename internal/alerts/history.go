@@ -81,6 +81,8 @@ func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, si
 	return result, rows.Err()
 }
 
+const retrySaveTimeout = 5 * time.Second
+
 func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, siteID int32, id int64) (DeliveryRecord, error) {
 	if !authz.Can(principal, authz.ActionAlertsManage, siteID) {
 		return DeliveryRecord{}, ErrForbidden
@@ -120,7 +122,9 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 		deliveryErr = errors.New("alert delivery is unavailable")
 	}
 	if deliveryErr == nil {
-		deliveryErr = s.deliverer.Deliver(ctx, channel, record.Notification)
+		sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
+		deliveryErr = s.deliverer.Deliver(sendCtx, channel, record.Notification)
+		cancel()
 	}
 	record.Attempts++
 	record.Status = DeliverySucceeded
@@ -134,14 +138,18 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 	if record.Status == DeliverySucceeded {
 		record.DeliveredAt = &now
 	}
-	err = s.store.Tx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update alert_delivery_log set status=$2,attempts=$3,error_text=$4,last_attempt_at=$5,
+	// Save the result also when the person has left the page. Otherwise the
+	// delivery stays pending and cannot be retried again.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), retrySaveTimeout)
+	defer cancel()
+	err = s.store.Tx(saveCtx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(saveCtx, `update alert_delivery_log set status=$2,attempts=$3,error_text=$4,last_attempt_at=$5,
 			delivered_at=case when $2='succeeded' then $5 else delivered_at end,updated_at=$5 where id=$1 and status='pending'`,
 			record.ID, record.Status, record.Attempts, record.ErrorText, now)
 		if err != nil {
 			return err
 		}
-		return audit.Write(ctx, tx, principal, "alert_delivery.retried", "alert_delivery", record.ID,
+		return audit.Write(saveCtx, tx, principal, "alert_delivery.retried", "alert_delivery", record.ID,
 			map[string]any{"site_id": siteID, "status": record.Status, "channel_kind": record.ChannelKind})
 	})
 	return record, err

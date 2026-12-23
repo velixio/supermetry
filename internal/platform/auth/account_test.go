@@ -404,3 +404,56 @@ func TestSignupSendsWelcomeOnce(t *testing.T) {
 		t.Fatal("name was not escaped")
 	}
 }
+
+// stuckMail is a mail server that does not answer: Send ends with the limit.
+// It returns at once, so that the test does not wait for it.
+type stuckMail struct{ limits []time.Duration }
+
+func (*stuckMail) Enabled() bool { return true }
+
+func (s *stuckMail) Send(ctx context.Context, _ mail.Message) error {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("no limit")
+	}
+	s.limits = append(s.limits, time.Until(end))
+	return context.DeadlineExceeded
+}
+
+func TestStuckMailServerDoesNotHoldUpRequests(t *testing.T) {
+	env := newAccountEnv(t)
+	userID := createUser(t, authEnv{a: env.a, users: env.users, clock: env.clock, store: env.store}, "old@example.test", "pw-123456789")
+	if err := env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"); err != nil {
+		t.Fatal(err)
+	}
+	token := messageToken(t, env.mailer.Sent[0].Text)
+
+	box, err := platformcrypto.NewSecretBox([]byte("0123456789abcdef0123456789abcdef"), "supermetry/totp/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stuck := &stuckMail{}
+	a := auth.New(env.store, stuck, box, "https://supermetry.example", auth.WithClock(env.clock))
+	if _, err := a.StartReset(ctx, "old@example.test"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("password reset = %v", err)
+	}
+	if err := a.StartEmailChange(ctx, userID, "other@example.test", "pw-123456789"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("email change = %v", err)
+	}
+	var open int
+	if err := env.store.Pool.QueryRow(ctx, `select count(*) from email_changes where new_email='other@example.test'`).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("changes left without an email = %d, %v", open, err)
+	}
+	// The change itself is done; only the notice to the old address is missing.
+	if err := a.ConfirmEmailChange(ctx, userID, token); err != nil {
+		t.Fatalf("confirm = %v", err)
+	}
+	if len(stuck.limits) != 3 {
+		t.Fatalf("emails tried = %d, want 3", len(stuck.limits))
+	}
+	for _, limit := range stuck.limits {
+		if limit > mail.RequestTimeout {
+			t.Fatalf("limit = %s", limit)
+		}
+	}
+}
