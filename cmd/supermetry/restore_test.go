@@ -1,0 +1,434 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/db"
+	"supermetry/internal/testpg"
+)
+
+// restoreDB is a migrated database of its own, with some data.
+type restoreDB struct {
+	t      *testing.T
+	pool   *pgxpool.Pool
+	schema string
+	name   string
+	dir    string
+	rt     backupRuntime
+}
+
+func newRestoreDB(t *testing.T) *restoreDB {
+	t.Helper()
+	for _, client := range []string{"pg_dump", "pg_restore"} {
+		if _, err := exec.LookPath(client); err != nil {
+			t.Skip(client + " is not installed")
+		}
+	}
+	pool, schema := testpg.New(t)
+	d := &restoreDB{t: t, pool: pool, schema: schema, dir: t.TempDir(), rt: defaultBackupRuntime()}
+	if err := pool.QueryRow(t.Context(), "select current_database()").Scan(&d.name); err != nil {
+		t.Fatal(err)
+	}
+	if d.name != schema {
+		t.Skip("this test needs a database of its own")
+	}
+	if err := db.EnsurePartitions(t.Context(), pool, time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	d.exec(`insert into orgs(id,name,slug) overriding system value values (1,'Backup','backup');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values (7,1,'restoretest1','Old','UTC',30,'app');
+insert into rollup_day(site_id,day,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,scroll_sum,scroll_n) values (7,'2026-11-11',3,4,8,1,12000,0,0,0)`)
+	return d
+}
+
+func (d *restoreDB) exec(sql string) {
+	d.t.Helper()
+	if _, err := d.pool.Exec(d.t.Context(), sql); err != nil {
+		d.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func (d *restoreDB) text(sql string) string {
+	d.t.Helper()
+	var value *string
+	if err := d.pool.QueryRow(d.t.Context(), sql).Scan(&value); err != nil {
+		d.t.Fatalf("%s: %v", sql, err)
+	}
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func (d *restoreDB) getenv(key string) string {
+	if key != "SUPERMETRY_DATABASE_URL" {
+		return os.Getenv(key)
+	}
+	u, err := url.Parse(os.Getenv("SUPERMETRY_TEST_DSN"))
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	u.Path = "/" + d.name
+	query := u.Query()
+	query.Set("search_path", d.schema)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func (d *restoreDB) backup() string {
+	d.t.Helper()
+	archive := filepath.Join(d.t.TempDir(), "backup.tar.gz")
+	if err := backupCommand(d.t.Context(), []string{"--out", archive}, io.Discard, d.getenv); err != nil {
+		d.t.Fatal(err)
+	}
+	return archive
+}
+
+func (d *restoreDB) restore(ctx context.Context, archive string) (string, error) {
+	var output strings.Builder
+	err := restoreCommandWithRuntime(ctx, []string{archive, "--yes"}, &output, d.getenv, d.rt)
+	return output.String(), err
+}
+
+func (d *restoreDB) mustRestore(archive string) string {
+	d.t.Helper()
+	output, err := d.restore(d.t.Context(), archive)
+	if err != nil || !strings.HasSuffix(output, "encrypted TOTP secrets.\n") {
+		d.t.Fatalf("restore: %v\n%s", err, output)
+	}
+	return output
+}
+
+// state changes with every table, right and row that a restore touches.
+func (d *restoreDB) state() string {
+	return d.text(`select md5(string_agg(c.oid || c.relname || coalesce(c.relacl::text,''), ',' order by c.oid)) from pg_class c where relnamespace <> 'pg_toast'::regnamespace and c.oid > 16384`) +
+		d.text(`select string_agg(s::text, ',' order by id) from sites s`) + d.text(`select string_agg(r::text, ',') from rollup_day r`)
+}
+
+// schemaDump leaves out what PostgreSQL writes differently after each restore of
+// a CHECK constraint: the brackets around AND.
+func (d *restoreDB) schemaDump() string {
+	d.t.Helper()
+	out, err := exec.CommandContext(d.t.Context(), "pg_dump", "--schema-only", "--schema", d.schema, strings.Replace(d.getenv("SUPERMETRY_DATABASE_URL"), "search_path=", "application_name=", 1)).Output()
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	var lines []string
+	for line := range strings.Lines(string(out)) {
+		if strings.HasPrefix(line, `\`) {
+			continue
+		}
+		if strings.Contains(line, " CHECK (") {
+			line = strings.NewReplacer("(", "", ")", "").Replace(line)
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "")
+}
+
+func firstDifference(a, b string) string {
+	x, y := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := range min(len(x), len(y)) {
+		if x[i] != y[i] {
+			return fmt.Sprintf("line %d: %q and %q", i, x[i], y[i])
+		}
+	}
+	return fmt.Sprintf("%d and %d lines", len(x), len(y))
+}
+
+func TestBackupRestoreIntegration(t *testing.T) {
+	d := newRestoreDB(t)
+	day := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	if err := errors.Join(db.EnsureAppEventPartitions(t.Context(), d.pool, day, day.AddDate(0, 0, 1)), db.EnsureDailyPartitions(t.Context(), d.pool, "logs", day, day.AddDate(0, 0, 1))); err != nil {
+		t.Fatal(err)
+	}
+	d.exec(`
+insert into app_events(site_id,ts,received_at,event_id,kind,release) values (7,'2026-11-17T10:00:00Z','2026-11-17T10:00:00Z','bk1','error','1.0');
+insert into app_event_bodies(site_id,ts,event_id,body,size) values (7,'2026-11-17T10:00:00Z','bk1','{"message":"tab\tline\n\\. end"}',22);
+insert into logs(site_id,ts,rid,observed_at,severity,body,source) values (7,'2026-11-17T10:00:00Z',1,'2026-11-17T10:00:00Z',9,E'\\.\n' || repeat('long ',400000),'otlp');
+create schema other; create table other.t(value text); insert into other.t values ('old'); create table not_ours(id int primary key)`)
+	before, long := d.schemaDump(), d.text("select md5(body) from logs")
+	archive := d.backup()
+	d.exec(`update other.t set value = 'new'; delete from app_event_bodies; delete from logs; update sites set name = 'New';
+create table rollup_day_later partition of rollup_day for values from ('2030-01-01') to ('2030-02-01')`)
+
+	output := d.mustRestore(archive)
+	for query, want := range map[string]string{
+		"select name from sites":                                          "Old",
+		"select body->>'message' from app_event_bodies":                   "tab\tline\n\\. end",
+		"select md5(body) from logs":                                      long,
+		"select value from other.t":                                       "new",
+		"select to_regclass('not_ours')::text":                            "not_ours",
+		"select to_regclass('rollup_day_later')::text":                    "",
+		"select count(*)::text from rollup_day":                           "1",
+		"select nextval('orgs_id_seq')::text":                             "1",
+		"select count(*)::text from pg_constraint where not convalidated": "0",
+	} {
+		if got := d.text(query); got != want {
+			t.Errorf("%s: %q, want %q", query, got, want)
+		}
+	}
+	if after := d.schemaDump(); after != before {
+		t.Errorf("schema: %s", firstDifference(before, after))
+	}
+	if want := "does not belong to Supermetry: schema other, table not_ours"; strings.Count(output, want) != 2 {
+		t.Errorf("want twice %q:\n%s", want, output)
+	}
+}
+
+// A backup from before an update takes away the tables of the later migrations,
+// so that these migrations can run again.
+func TestRestoreOfAnOlderBackup(t *testing.T) {
+	d := newRestoreDB(t)
+	objects, err := db.OwnObjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest, since := "", 0
+	for table, version := range objects.Tables {
+		if version > since {
+			newest, since = table, version
+		}
+	}
+	d.exec(fmt.Sprintf("alter table %s rename to kept_table; create table kept_migrations as select * from schema_migrations; delete from schema_migrations where version >= %d", newest, since))
+	archive := d.backup()
+	d.exec(fmt.Sprintf("alter table kept_table rename to %s; insert into schema_migrations select * from kept_migrations where version >= %d; drop table kept_migrations; update sites set name = 'New'", newest, since))
+	d.mustRestore(archive)
+	if table, version, name := d.text("select to_regclass('"+newest+"')::text"), d.text("select max(version)::text from schema_migrations"), d.text("select name from sites"); table != "" || version >= fmt.Sprint(since) || name != "Old" {
+		t.Fatalf("table %q, migration %s, site %s", table, version, name)
+	}
+}
+
+func TestRestoreRefusesAndChangesNothing(t *testing.T) {
+	grace := restoreSessionGrace
+	restoreSessionGrace = 300 * time.Millisecond
+	t.Cleanup(func() { restoreSessionGrace = grace })
+	d := newRestoreDB(t)
+	archive := d.backup()
+	d.exec("insert into schema_migrations(version) values (99999)")
+	unknown := d.backup()
+	d.exec("delete from schema_migrations where version = 99999; delete from schema_migrations where version = 1")
+	missing := d.backup()
+	d.exec("insert into schema_migrations(version) values (1); update sites set name = 'New'")
+
+	for _, tt := range []struct {
+		name, archive, before, after string
+		connect                      bool
+		want                         []string
+	}{
+		{name: "newer database", before: "insert into schema_migrations(version) values (99998)", after: "delete from schema_migrations where version = 99998", want: []string{"99998"}},
+		{name: "unknown migration in the backup", archive: unknown, want: []string{"newer than this binary"}},
+		{name: "missing migration in the backup", archive: missing, want: []string{"migration 1 is missing"}},
+		{name: "view", before: "create view other_view as select name from sites", after: "drop view other_view", want: []string{"view other_view depends on table sites"}},
+		{name: "foreign key", before: "create table other_table(id int references sites)", after: "drop table other_table", want: []string{"on table other_table depends on table sites"}},
+		{name: "connected", connect: true, want: []string{"still running", "supermetry from", "pg_terminate_backend"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d.t = t
+			if tt.before != "" {
+				d.exec(tt.before)
+			}
+			if tt.connect {
+				config, err := pgx.ParseConfig(d.getenv("SUPERMETRY_DATABASE_URL"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				config.RuntimeParams["application_name"] = "supermetry/scheduler"
+				conn, err := pgx.ConnectConfig(t.Context(), config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close(context.Background())
+			}
+			if tt.archive == "" {
+				tt.archive = archive
+			}
+			before := d.state()
+			output, err := d.restore(t.Context(), tt.archive)
+			for _, want := range append(tt.want, "\nNothing was changed: the database is as it was before") {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("error %v, want %q\n%s", err, want, output)
+				}
+			}
+			if d.state() != before {
+				t.Error("the database was changed")
+			}
+			if tt.after != "" {
+				d.exec(tt.after)
+			}
+		})
+	}
+	d.t = t
+	d.mustRestore(archive)
+}
+
+func TestInterruptedRestoreChangesNothing(t *testing.T) {
+	d := newRestoreDB(t)
+	archive := d.backup()
+	d.exec("update sites set name = 'New'")
+	before := d.state()
+	for name, script := range map[string]string{
+		"pg_restore ends":                  `pg_restore "$@" | head -c 200000; exit 1`,
+		"pg_restore ends without an error": `pg_restore "$@" | head -c 200000`,
+		"a command fails":                  `pg_restore "$@"; echo 'select 1/0;'`,
+		"Ctrl+C":                           `pg_restore "$@" | head -c 200000; echo; exec sleep 60`,
+		"connection lost":                  `pg_restore "$@" | head -c 200000; echo; echo "select pg_catalog.pg_terminate_backend(pg_catalog.pg_backend_pid());"; pg_restore "$@"`,
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		d.rt.command = func(cmdCtx context.Context, executable string, args ...string) *exec.Cmd {
+			if len(args) > 2 && args[1] == "--use-list" {
+				if name == "Ctrl+C" {
+					time.AfterFunc(2*time.Second, cancel)
+				}
+				cmd := exec.CommandContext(cmdCtx, "sh", append([]string{"-c", script, "sh"}, args...)...)
+				cmd.WaitDelay = time.Second
+				return cmd
+			}
+			return exec.CommandContext(cmdCtx, executable, args...)
+		}
+		output, err := d.restore(ctx, archive)
+		cancel()
+		if err == nil || !strings.HasSuffix(err.Error(), "Nothing was changed: the database is as it was before") || strings.Contains(output, "completed") {
+			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		if d.state() != before {
+			t.Errorf("%s: the database was changed", name)
+		}
+	}
+}
+
+func TestRestoreIntoAnEmptyDatabase(t *testing.T) {
+	d := newRestoreDB(t)
+	archive, want := d.backup(), d.schemaDump()
+	d.exec("drop schema " + pgx.Identifier{d.schema}.Sanitize() + " cascade; drop extension pg_trgm; create schema " + pgx.Identifier{d.schema}.Sanitize())
+	d.exec("create table users(name text); insert into users values ('not ours')")
+	if _, err := d.restore(t.Context(), archive); err == nil || !strings.Contains(err.Error(), "with names that the backup needs: users.") || d.text("select name from users") != "not ours" {
+		t.Fatalf("a table with a needed name: %v", err)
+	}
+	d.exec("drop table users")
+	d.mustRestore(archive)
+	if got := d.schemaDump(); got != want {
+		t.Errorf("schema: %s", firstDifference(want, got))
+	}
+}
+
+// Other roles have the rights that the backup says, no more and no fewer.
+func TestRestoreKeepsTheRightsOfOtherRoles(t *testing.T) {
+	d := newRestoreDB(t)
+	reader, late, gone := d.name+"_reader", d.name+"_late", d.name+"_gone"
+	for _, role := range []string{reader, late, gone} {
+		d.exec("create role " + role)
+		t.Cleanup(func() {
+			_, _ = d.pool.Exec(context.Background(), "drop owned by "+role)
+			_, _ = d.pool.Exec(context.Background(), "drop role if exists "+role)
+		})
+	}
+	d.exec("grant select on sites, events to " + reader + "; grant select (name) on orgs to " + reader + "; grant usage on sequence goals_id_seq to " + reader + "; grant select on goals to " + reader + ", " + gone)
+	want := d.schemaDump()
+	archive := d.backup()
+	d.exec("revoke select on goals from " + reader + ", " + gone + "; drop owned by " + gone + "; drop role " + gone + "; grant insert on users to " + late +
+		"; alter default privileges in schema " + d.schema + " grant select on tables to " + late)
+
+	output := d.mustRestore(archive)
+	for _, line := range []string{
+		"No longer there after the restore; add it again if you still need it:\n  right INSERT on users for role " + late + "\n",
+		"There again from the backup; remove it if it is no longer wanted:\n  right SELECT on goals for role " + reader + "\n",
+		"Rights in the backup that this server could not give:\n  GRANT SELECT ON TABLE " + d.schema + ".goals TO " + gone + ";",
+	} {
+		if !strings.Contains(output, line) {
+			t.Errorf("want %q in:\n%s", line, output)
+		}
+	}
+	d.exec("alter default privileges in schema " + d.schema + " revoke select on tables from " + late + "; create role " + gone + "; grant select on goals to " + gone)
+	if got := d.schemaDump(); got != want {
+		t.Errorf("rights: %s", firstDifference(want, got))
+	}
+}
+
+func TestRestoreRefusesTooFewLocks(t *testing.T) {
+	d := newRestoreDB(t)
+	before := d.state()
+	objects, err := db.OwnObjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := restorePlan{schema: d.schema, objects: objects, locks: 50_000_000}
+	err = replaceDatabase(t.Context(), d.getenv("SUPERMETRY_DATABASE_URL"), plan, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "ALTER SYSTEM SET max_locks_per_transaction = ") || d.state() != before {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// The estimate must be enough, or a restore fails after a long load.
+func TestRestoreLockEstimate(t *testing.T) {
+	d := newRestoreDB(t)
+	pgRestore, err := exec.LookPath("pg_restore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgEnv, err := postgresEnvironment(d.getenv("SUPERMETRY_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, dump, err := extractBackupArchive(d.backup())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(dump)
+	plan, err := readRestorePlan(t.Context(), d.rt, pgRestore, dump, d.schema, pgEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(t.Context(), d.getenv("SUPERMETRY_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	r := &restore{conn: conn, plan: plan, output: io.Discard}
+	if _, err := conn.Exec(t.Context(), "begin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(conn.QueryRow(t.Context(), "select current_setting('server_version_num')::int").Scan(&r.version), r.inspect(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	needed := r.locks
+	if err := errors.Join(r.drop(t.Context()), r.createExtension(t.Context()), plan.load(t.Context(), func(commands io.Reader) error { return r.load(t.Context(), commands) })); err != nil {
+		t.Fatal(err)
+	}
+	var held int
+	if err := conn.QueryRow(t.Context(), `select count(distinct (locktype, database, relation, classid, objid, objsubid, virtualxid, transactionid::text)) from pg_catalog.pg_locks where pid = pg_catalog.pg_backend_pid()`).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if held > needed || needed > held*6/5 {
+		t.Errorf("estimated %d locks, held %d", needed, held)
+	}
+}
+
+func TestCopyRowsEndAtTheEndOfTheirTable(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	rows := &copyRows{lines: bufio.NewReaderSize(strings.NewReader("a\t\\\\.\n"+long+"\\.\n\\.x\n\\.\nSELECT 1;\n"), 16), start: true}
+	got, err := io.ReadAll(rows)
+	if err != nil || string(got) != "a\t\\\\.\n"+long+"\\.\n\\.x\n" {
+		t.Fatalf("rows %q, error %v", got, err)
+	}
+	if rest, _ := io.ReadAll(rows.lines); string(rest) != "SELECT 1;\n" {
+		t.Fatalf("rest %q", rest)
+	}
+	if _, err := io.ReadAll(&copyRows{lines: bufio.NewReader(strings.NewReader("a\n")), start: true}); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("rows without an end: %v", err)
+	}
+}
