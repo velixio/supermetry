@@ -2115,7 +2115,6 @@
   "dataApps.notAvailable": "उपलब्ध नहीं",
   "dataApps.sdk.releaseSentence": "Sentry SDK सेशन तभी भेजते हैं जब `Sentry.init` में `release` सेट हो। इसके बिना क्रैश-फ़्री रेट एरर इवेंट पर आधारित हो जाती है।",
   "dataApps.sdk.labels.browser": "JavaScript (ब्राउज़र)",
-  "dataApps.sdk.labels.browserAndNode": "JavaScript (ब्राउज़र, Node)",
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron चलाएं। init को मुख्य प्रोसेस में, ऐप के ready होने से पहले कॉल करें।",
   "dataApps.sdk.notes.android": "अपनी Gradle डिपेंडेंसी में io.sentry:sentry-android जोड़ें।",

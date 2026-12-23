@@ -206,7 +206,7 @@ If your app already sends these to Sentry, they arrive with the new DSN.
 Sentry.init({
   dsn: "https://<public key>@<your host>/<project id>",
   release: "my-app@1.0.0",
-  integrations: [Sentry.browserTracingIntegration()], // browsers only
+  integrations: [Sentry.browserTracingIntegration()], // browsers only: Node has no such function
   tracesSampleRate: 0.2,
 });
 ```

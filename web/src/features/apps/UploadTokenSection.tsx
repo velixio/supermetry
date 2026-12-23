@@ -35,9 +35,9 @@ export function UploadTokenSection({ org, orgId, siteId, origin = window.locatio
       {token ? (
         <>
           <p className="text-sm">{t.uploadToken.copyNow}</p>
-          <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap select-all" tabIndex={0} aria-label={t.uploadToken.token}><code>{token}</code></pre>
+          <pre dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap select-all" tabIndex={0} aria-label={t.uploadToken.token}><code>{token}</code></pre>
           <CopyButton value={token} label={t.uploadToken.copy} />
-          <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.uploadToken.command}><code>{usage}</code></pre>
+          <pre dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.uploadToken.command}><code>{usage}</code></pre>
         </>
       ) : (
         <div><Button type="button" variant="outline" disabled={create.isPending} onClick={() => create.mutate()}>{t.uploadToken.create}</Button></div>

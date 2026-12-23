@@ -17,7 +17,6 @@ export const dataApps = {
     releaseSentence: 'Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.',
     labels: {
       browser: 'JavaScript (browser)',
-      browserAndNode: 'JavaScript (browser, Node)',
       cocoa: 'Cocoa (iOS, macOS)',
     },
     notes: {
