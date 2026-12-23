@@ -159,9 +159,10 @@ func TestBackupRestoreIntegration(t *testing.T) {
 	d.exec(`
 insert into app_events(site_id,ts,received_at,event_id,kind,release) values (7,'2026-11-17T10:00:00Z','2026-11-17T10:00:00Z','bk1','error','1.0');
 insert into app_event_bodies(site_id,ts,event_id,body,size) values (7,'2026-11-17T10:00:00Z','bk1','{"message":"tab\tline\n\\. end"}',22);
-insert into logs(site_id,ts,rid,observed_at,severity,body,source) values (7,'2026-11-17T10:00:00Z',1,'2026-11-17T10:00:00Z',9,E'\\.\n' || repeat('long ',400000),'otlp');
+insert into logs(site_id,ts,rid,observed_at,severity,body,source) select 7,'2026-11-17T10:00:00Z',n,'2026-11-17T10:00:00Z',9,body,'otlp' from unnest(array[
+  E'\\.\n' || repeat('long ',4000000), E'\\.', E'\n\\.\n', E'\\\\.\r\n\t\\N', E'\\N', '', E'a\\', E'COPY x (y) FROM stdin;\n\\restrict x\n-- Name: y; Type: ACL', E'\x01\x7f\u200b\U0001F600 \u00e4\u4e2d']) with ordinality t(body, n);
 create schema other; create table other.t(value text); insert into other.t values ('old'); create table not_ours(id int primary key)`)
-	before, long := d.schemaDump(), d.text("select md5(body) from logs")
+	before, long := d.schemaDump(), d.text("select string_agg(md5(body), ',' order by rid) from logs")
 	archive := d.backup()
 	d.exec(`update other.t set value = 'new'; delete from app_event_bodies; delete from logs; update sites set name = 'New';
 create table rollup_day_later partition of rollup_day for values from ('2030-01-01') to ('2030-02-01')`)
@@ -170,7 +171,7 @@ create table rollup_day_later partition of rollup_day for values from ('2030-01-
 	for query, want := range map[string]string{
 		"select name from sites":                                          "Old",
 		"select body->>'message' from app_event_bodies":                   "tab\tline\n\\. end",
-		"select md5(body) from logs":                                      long,
+		"select string_agg(md5(body), ',' order by rid) from logs":        long,
 		"select value from other.t":                                       "new",
 		"select to_regclass('not_ours')::text":                            "not_ours",
 		"select to_regclass('rollup_day_later')::text":                    "",
@@ -430,5 +431,48 @@ func TestCopyRowsEndAtTheEndOfTheirTable(t *testing.T) {
 	}
 	if _, err := io.ReadAll(&copyRows{lines: bufio.NewReader(strings.NewReader("a\n")), start: true}); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("rows without an end: %v", err)
+	}
+}
+
+// The rows of a backup are passed on as they are, in the encoding that it names.
+func TestRestoreKeepsTheEncodingOfTheBackup(t *testing.T) {
+	d := newRestoreDB(t)
+	d.exec("update sites set name = 'Zoë – 中'")
+	utf8 := d.backup()
+	d.exec("update sites set name = 'Café Zoë'")
+	encode := func(encoding string) func(context.Context, string, ...string) *exec.Cmd {
+		return func(ctx context.Context, executable string, args ...string) *exec.Cmd {
+			if filepath.Base(executable) == "pg_dump" && args[0] != "--version" {
+				args = append([]string{"--encoding", encoding}, args...)
+			}
+			return exec.CommandContext(ctx, executable, args...)
+		}
+	}
+	archive := filepath.Join(d.dir, "latin1.tar.gz")
+	rt := d.rt
+	rt.command = encode("LATIN1")
+	if err := backupCommandWithRuntime(t.Context(), []string{"--out", archive}, io.Discard, d.getenv, rt); err != nil {
+		t.Fatal(err)
+	}
+	d.exec("update sites set name = 'New'")
+	d.mustRestore(archive)
+	if got := d.text("select name from sites"); got != "Café Zoë" {
+		t.Errorf("from LATIN1: %q", got)
+	}
+	d.mustRestore(utf8)
+	if got := d.text("select name from sites"); got != "Zoë – 中" {
+		t.Errorf("from UTF8: %q", got)
+	}
+
+	// Bytes that are no text in the encoding of the backup.
+	before := d.state()
+	d.rt.command = func(ctx context.Context, executable string, args ...string) *exec.Cmd {
+		if len(args) > 2 && args[1] == "--use-list" {
+			return exec.CommandContext(ctx, "sh", append([]string{"-c", `pg_restore "$@" | LC_ALL=C sed "s/Caf/$(printf '\377\376')/; s/restoretest1/$(printf '\377')estoretest/"`, "sh"}, args...)...)
+		}
+		return exec.CommandContext(ctx, executable, args...)
+	}
+	if _, err := d.restore(t.Context(), utf8); err == nil || !strings.Contains(err.Error(), "invalid byte sequence") || d.state() != before {
+		t.Errorf("broken text: %v", err)
 	}
 }

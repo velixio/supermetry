@@ -101,6 +101,9 @@ func replaceDatabase(ctx context.Context, dsn string, plan restorePlan, output i
 	if err := plan.load(ctx, func(commands io.Reader) error { return r.load(ctx, commands) }); err != nil {
 		return r.explain(ctx, err, "load the backup")
 	}
+	if _, err := conn.Exec(ctx, `set client_encoding = 'UTF8'`); err != nil { // the backup sets its own
+		return fmt.Errorf("finish the restore: %w", err)
+	}
 	var loaded int
 	if err := conn.QueryRow(ctx, `select count(*) from `+pgx.Identifier{plan.schema, "schema_migrations"}.Sanitize()).Scan(&loaded); err != nil || loaded != len(plan.versions) {
 		return errors.Join(errors.New("the backup was not loaded completely"), err)
@@ -269,12 +272,16 @@ select (select count(*) from own), (select count(*) from pg_locks where not fast
 	if needed+used <= perTransaction*transactions {
 		return nil
 	}
-	setting := (needed+used)*11/10/transactions + 1
+	setting := (needed+used)*5/4/transactions + 1 // the database grows until the next restore
 	setting = (setting + 63) / 64 * 64
-	return fmt.Errorf("this PostgreSQL server cannot keep enough locks: the restore needs about %d, and the server has room for %d. "+
-		"As an administrator of PostgreSQL, run this (the value is %d now), restart PostgreSQL and start the restore again:\n  ALTER SYSTEM SET max_locks_per_transaction = %d;\n"+
-		"A restore into an empty database needs only about %d",
-		needed+used, perTransaction*transactions, perTransaction, setting, r.plan.locks+restoreOtherLocks)
+	raise := fmt.Sprintf("raise the setting, which is %d now. As a superuser of PostgreSQL, run this, and then restart PostgreSQL:\n"+
+		"     ALTER SYSTEM SET max_locks_per_transaction = %d;\n     Managed databases have a page for this setting instead", perTransaction, setting)
+	reason := fmt.Sprintf("this PostgreSQL server cannot keep enough locks for the restore: it needs about %d, and there is room for %d", needed+used, perTransaction*transactions)
+	if empty := r.plan.locks + restoreOtherLocks; len(r.tables) > 0 && empty+used <= perTransaction*transactions {
+		return fmt.Errorf("%s. There are two ways, and the deployment guide has the steps:\n"+
+			"  1. Restore into a new, empty database, which needs only about %d, and then use that one.\n  2. Or %s", reason, empty, raise)
+	}
+	return fmt.Errorf("%s. To go on, %s", reason, raise)
 }
 
 // extra is one thing that someone has added, as text before and after the name of

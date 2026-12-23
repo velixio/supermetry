@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -84,6 +85,7 @@ func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName,
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		cmd := postgresCommandWithRuntime(ctx, rt, pgRestore, append(args, dumpName), pgEnv)
+		cmd.WaitDelay = 5 * time.Second
 		var stderr limitedBuffer
 		cmd.Stderr = &stderr
 		stdout, err := cmd.StdoutPipe()
