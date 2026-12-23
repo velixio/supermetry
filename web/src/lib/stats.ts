@@ -110,8 +110,9 @@ function missingResponse(response: Response): ApiProblem {
   return apiProblem(response, { type: 'about:blank', title: dataErrors.common.emptyApiResponse })
 }
 
-function terminalAuthorizationError(error: ApiProblem | null): boolean {
-  return error?.status === 401 || error?.status === 403
+/** Asking again gives the same answer: no access, or a range before the raw data kept. */
+function terminalError(error: ApiProblem | null): boolean {
+  return error?.status === 401 || error?.status === 403 || error?.available_from !== undefined
 }
 
 function useStatsRetry(queryKey: QueryKey) {
@@ -120,7 +121,7 @@ function useStatsRetry(queryKey: QueryKey) {
     ?? client.getDefaultOptions().queries?.retry
     ?? 3) as NonNullable<UseQueryOptions<unknown, ApiProblem>['retry']>
   return (failureCount: number, error: ApiProblem) => {
-    if (terminalAuthorizationError(error)) return false
+    if (terminalError(error)) return false
     if (typeof retry === 'function') return retry(failureCount, error)
     return retry === true || (typeof retry === 'number' && failureCount < retry)
   }
@@ -149,7 +150,7 @@ export function useStats(
     },
     staleTime: current ? 30_000 : 300_000,
     refetchInterval: query.live === true && current
-      ? (state) => terminalAuthorizationError(state.state.error) ? false : 30_000
+      ? (state) => terminalError(state.state.error) ? false : 30_000
       : false,
   })
 }
@@ -181,7 +182,7 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
   const queryKey = ['stats', query.siteId, 'timeseries', params, ...(query.trackingMode ? [query.trackingMode] : [])]
   return queryOptions<QueryResponse, ApiProblem>({
     queryKey,
-    retry: (failureCount, error) => !terminalAuthorizationError(error) && retryQuery(failureCount, error),
+    retry: (failureCount, error) => !terminalError(error) && retryQuery(failureCount, error),
     queryFn: async ({ signal }) => {
       const { data, error, response } = await timeseriesApi.GET(
         '/api/private/stats/timeseries',
@@ -193,7 +194,7 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
     },
     staleTime: current ? 30_000 : 300_000,
     refetchInterval: query.live === true && current
-      ? (state) => terminalAuthorizationError(state.state.error) ? false : 30_000
+      ? (state) => terminalError(state.state.error) ? false : 30_000
       : false,
   })
 }
@@ -248,6 +249,6 @@ export function useRealtime(
       return data
     },
     staleTime: 30_000,
-    refetchInterval: (state) => terminalAuthorizationError(state.state.error) ? false : 30_000,
+    refetchInterval: (state) => terminalError(state.state.error) ? false : 30_000,
   })
 }

@@ -552,23 +552,12 @@ func (e *Engine) reportNow() time.Time {
 	return time.Now()
 }
 
-func validateRawReportRange(siteID int32, dateRange api.DateRange, filters []api.Filter, site sites.Site, now time.Time) error {
+// validateRawReportRange also refuses a start before boundary (see rawStart).
+func validateRawReportRange(siteID int32, dateRange api.DateRange, filters []api.Filter, site sites.Site, boundary time.Time) error {
 	if err := validateReportRange(siteID, dateRange, filters, site); err != nil {
 		return err
 	}
-	from := civilDate(dateRange.From.Time)
-	if site.Retention != db.RetForever {
-		location := site.TZ
-		if location == nil {
-			location = time.UTC
-		}
-		today := civilDate(now.In(location))
-		earliest := today.AddDate(0, 0, -int(site.Retention)+1)
-		if from.Before(earliest) {
-			return inputError("date range must be within the raw retention window")
-		}
-	}
-	return nil
+	return checkRawStart(dateRange.From.Time, boundary)
 }
 
 func validateReportRange(siteID int32, dateRange api.DateRange, filters []api.Filter, site sites.Site) error {

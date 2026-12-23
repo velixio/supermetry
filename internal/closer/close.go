@@ -78,7 +78,7 @@ func CloseDay(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32, day time
 	}
 	day = date(day)
 	windowStart, windowEnd := dayWindow(day)
-	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+	if err := db.EnsureClosedPartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
 		return Stats{}, fmt.Errorf("closer: ensure partitions: %w", err)
 	}
 
@@ -119,7 +119,14 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 		)`, day, windowStart, windowEnd, siteID).Scan(&hasRaw); err != nil {
 			return fmt.Errorf("check raw day source: %w", err)
 		}
-		if !hasRaw {
+		expired := !hasRaw
+		if hasRaw {
+			var err error
+			if expired, err = partlyExpired(ctx, tx, siteID, day); err != nil {
+				return err
+			}
+		}
+		if expired {
 			return rebuildExpiredDay(ctx, tx, day, siteIDs, time.Since(started).Milliseconds())
 		}
 		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs); err != nil {
@@ -195,8 +202,36 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 	return stats, nil
 }
 
+// partlyExpired reports whether a UTC day on which closed visits of the local
+// day started has no raw events of the site left. Retention removes raw data by
+// UTC day, so in most time zones a local day expires in two steps. Closing it
+// again in between would replace its visits with the remaining ones.
+func partlyExpired(ctx context.Context, tx pgx.Tx, siteID int32, day time.Time) (bool, error) {
+	rows, err := tx.Query(ctx, `
+		select distinct (started_at at time zone 'UTC')::date
+		from sessions_closed where site_id=$1 and day=$2 and started_at is not null`, siteID, day)
+	if err != nil {
+		return false, fmt.Errorf("list UTC days of closed visits: %w", err)
+	}
+	utcDays, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return false, fmt.Errorf("read UTC days of closed visits: %w", err)
+	}
+	for _, utcDay := range utcDays {
+		var left bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from events where site_id=$1 and ts >= $2 and ts < $3)`,
+			siteID, utcDay, utcDay.AddDate(0, 0, 1)).Scan(&left); err != nil {
+			return false, fmt.Errorf("check raw events of %s: %w", utcDay.Format(time.DateOnly), err)
+		}
+		if !left {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // rebuildExpiredDay preserves the durable closed tier when retention has
-// already removed its raw source, while replacing every derived aggregate.
+// already removed its raw source or part of it, while replacing every derived aggregate.
 func rebuildExpiredDay(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []int32, elapsedMS int64) error {
 	for _, table := range []string{"cube_day", "visitor_day"} {
 		if _, err := tx.Exec(ctx, `delete from `+table+` where day=$1 and site_id=any($2)`, day, siteIDs); err != nil {

@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmt } from '@/lib/format'
 import { serializeFilters } from '@/lib/search'
 import { en } from '@/messages/en'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 import {
   useCohortEvaluation, useCohorts, useDeleteCohort, useDuplicateCohort, useSaveCohort,
@@ -66,6 +67,7 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
             <p className="text-3xl font-semibold tabular-nums">{fmt.number(evaluation.data.size)}{evaluation.data.size_capped ? '+' : ''}</p>
             {evaluation.data.size_capped ? <p className="text-xs text-muted-foreground">{t.sizeCapped(fmt.number(evaluation.data.size))}</p> : null}
             <p className="text-xs text-muted-foreground">{t.windowText(formatDate(evaluation.data.window_from), formatDate(evaluation.data.window_to))}</p>
+            {evaluation.data.data_available_from ? <p className="text-xs text-muted-foreground">{pagesReportMisc.cohorts.dataFrom(fmt.date(evaluation.data.data_available_from, 'UTC'))}</p> : null}
           </div>
         )}
       </div>

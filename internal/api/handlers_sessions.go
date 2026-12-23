@@ -120,6 +120,10 @@ func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeSessionError(w http.ResponseWriter, r *http.Request, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrSessionNotFound):
 		writeProblem(w, notFound("session not found"))

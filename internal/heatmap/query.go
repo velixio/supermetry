@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 )
 
@@ -22,6 +24,7 @@ const (
 type Service struct {
 	reads    Reader
 	registry sites.Registry
+	now      func() time.Time
 }
 
 // Reader runs a database read with a place and the time limit of the website
@@ -32,7 +35,7 @@ type Reader interface {
 
 // New constructs a heatmap query service.
 func New(reads Reader, registry sites.Registry) *Service {
-	return &Service{reads: reads, registry: registry}
+	return &Service{reads: reads, registry: registry, now: time.Now}
 }
 
 // Query returns click cells and the share of sampled pageviews reaching each
@@ -61,13 +64,13 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 			return fmt.Errorf("resolve heatmap path: %w", err)
 		}
 
-		if err := queryCells(ctx, tx, normalized, pathID, &response); err != nil {
+		if err := queryCells(ctx, tx, normalized, retention.HeatmapStart(s.now()), pathID, &response); err != nil {
 			return err
 		}
 		if err := queryScroll(ctx, tx, normalized, pathID, &response); err != nil {
 			return err
 		}
-		return nil
+		return markMissingClicks(ctx, tx, normalized, s.now(), &response)
 	})
 	if err != nil {
 		return emptyResponse(), err
@@ -123,12 +126,18 @@ func normalize(req api.HeatmapRequest, site sites.Site) (normalizedRequest, erro
 	}, nil
 }
 
-func queryCells(ctx context.Context, tx pgx.Tx, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
+// queryCells counts the clicks from start on, so that what is counted does not
+// depend on whether the retention job has run already.
+func queryCells(ctx context.Context, tx pgx.Tx, req normalizedRequest, start time.Time, pathID int32, response *api.HeatmapResponse) error {
+	from := req.from
+	if from.Before(start) {
+		from = start
+	}
 	if err := tx.QueryRow(ctx, `
 select coalesce(sum(clicks),0)::bigint
 from heatmap_cells
 where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5`,
-		req.siteID, req.from, req.to, pathID, req.device).Scan(&response.Totals.Clicks); err != nil {
+		req.siteID, from, req.to, pathID, req.device).Scan(&response.Totals.Clicks); err != nil {
 		return fmt.Errorf("query heatmap click total: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
@@ -137,7 +146,7 @@ from heatmap_cells
 where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5
 group by gx,gy
 order by gx,gy
-limit $6`, req.siteID, req.from, req.to, pathID, req.device, maxCells)
+limit $6`, req.siteID, from, req.to, pathID, req.device, maxCells)
 	if err != nil {
 		return fmt.Errorf("query heatmap cells: %w", err)
 	}
@@ -152,6 +161,27 @@ limit $6`, req.siteID, req.from, req.to, pathID, req.device, maxCells)
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate heatmap cells: %w", err)
 	}
+	return nil
+}
+
+// markMissingClicks reports the first day with clicks when the range starts
+// before it. Clicks expire on their own schedule while scroll depth is kept
+// with the closed sessions, so the map is answered instead of refused.
+func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, now time.Time, response *api.HeatmapResponse) error {
+	available := retention.HeatmapStart(now)
+	if !req.from.Before(available) {
+		return nil
+	}
+	var createdAt time.Time
+	var timezone string
+	err := tx.QueryRow(ctx, `select created_at, timezone from sites where id=$1`, req.siteID).Scan(&createdAt, &timezone)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("query heatmap site start: %w", err)
+	}
+	if err == nil && !sites.StartDay(createdAt, timezone).Before(available) {
+		return nil
+	}
+	response.ClicksAvailableFrom = &openapi_types.Date{Time: available}
 	return nil
 }
 

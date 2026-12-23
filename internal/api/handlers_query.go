@@ -169,6 +169,10 @@ func writeQueryLimit(w http.ResponseWriter, r *http.Request, err error) bool {
 }
 
 func writeQueryError(w http.ResponseWriter, r *http.Request, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
 		writeCohortError(w, r, err)
 		return
@@ -203,6 +207,10 @@ func queryInputDetail(err error) (string, bool) {
 	var input *QueryInputError
 	if errors.As(err, &input) {
 		return input.Detail, true
+	}
+	var early *RawRangeError
+	if errors.As(err, &early) {
+		return early.Error(), true
 	}
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && refused.Code == "22021" { // character_not_in_repertoire: a NUL byte or broken UTF-8

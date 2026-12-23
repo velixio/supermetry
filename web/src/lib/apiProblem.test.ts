@@ -38,3 +38,11 @@ describe('a query that took too long', () => {
     expect(retryQuery(0, new ApiProblem(500))).toBe(true)
   })
 })
+
+describe('a range before the raw data still kept', () => {
+  it('names the first available date, also without the typed client', async () => {
+    const problem = await readApiProblem(Response.json({ status: 400, detail: 'date range must start on 2026-10-01 or later', available_from: '2026-10-01' }, { status: 400 }))
+    expect(problem.available_from).toBe('2026-10-01')
+    expect(problem.message).toBe('Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.')
+  })
+})

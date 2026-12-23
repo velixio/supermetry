@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
@@ -436,6 +437,17 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 	asOf := e.reportNow().UTC().Truncate(time.Second)
 	from, to := cohortWindow(def, asOf)
 	result := api.CohortEvaluation{WindowFrom: from, WindowTo: to, Sample: []api.CohortMember{}}
+	location := site.TZ
+	if location == nil {
+		location = time.UTC
+	}
+	boundary, err := e.rawStart(ctx, site, from.In(location))
+	if err != nil {
+		return api.CohortEvaluation{}, err
+	}
+	if !boundary.IsZero() {
+		result.DataAvailableFrom = &openapi_types.Date{Time: boundary}
+	}
 
 	b := &sqlBuilder{}
 	siteArg := b.arg(siteID)
@@ -536,6 +548,9 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 	loc := site.TZ
 	if loc == nil {
 		loc = time.UTC
+	}
+	if err := e.requireRawRange(ctx, site, from); err != nil {
+		return api.PowerUsers{}, err
 	}
 	start, end := revenueWindow(from, to, loc)
 	column := "count(distinct e.session_id)"

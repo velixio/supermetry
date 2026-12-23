@@ -519,6 +519,7 @@ func TestHourlyTimeseriesUsesSiteTimezoneWithMinuteOffset(t *testing.T) {
 	engine := identifiedEngine(pool, dictionary, registry{site: sites.Site{
 		ID: 1, PublicID: "tiny", TZ: kolkata, Retention: db.Ret30,
 	}})
+	pinTinyClock(engine)
 	req := queryRequestRange("2026-10-06", "2026-10-06", []string{"hour"}, nil)
 	response := mustQuery(t, engine, req)
 	if len(response.Rows) != 3 {

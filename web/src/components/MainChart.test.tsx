@@ -98,6 +98,30 @@ describe('MainChart', () => {
     expect(screen.getByRole('table', { name: 'visitors over time' })).toBeInTheDocument()
   })
 
+  it('draws an old range by day and says from when hours exist', () => {
+    useTimeseries.mockImplementation((_query: unknown, interval: string) => interval === 'hour'
+      ? { isError: true, error: { detail: 'refused', available_from: '2026-11-01' }, isLoading: false }
+      : result([{ time: '2026-10-01', visitors: 5 }, { time: '2026-10-02', visitors: 7 }]))
+    render(<MainChart query={query} metric="visitors" compare="off" interval="hour" />)
+
+    expect(screen.getByRole('table')).toHaveTextContent('7')
+    expect(screen.getByRole('combobox', { name: 'Chart interval' })).toHaveTextContent('Day')
+    expect(screen.getByText('Shown by day: hourly data starts on Nov 1, 2026')).toBeVisible()
+  })
+
+  it.each(['previous_period', 'previous_year'] as const)('leaves out a %s comparison older than the hourly data', (compare) => {
+    useTimeseries.mockImplementation((asked: StatsQuery) => {
+      if (asked.dateRange.from !== '2026-10-01') return { isError: true, error: { detail: 'refused', available_from: '2026-09-30' }, isLoading: false }
+      const answer = result([{ time: '2026-10-01T00:00:00', visitors: 5 }])
+      return compare === 'previous_period' ? { ...answer, data: { ...answer.data, meta: { ...answer.data.meta, comparison_available_from: '2026-09-30' } } } : answer
+    })
+    render(<MainChart query={query} metric="visitors" compare={compare} interval="hour" />)
+
+    expect(screen.getByRole('table')).toHaveTextContent('5')
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2)
+    expect(screen.getByText('No comparison: hourly data starts on Sep 30, 2026')).toBeVisible()
+  })
+
   it('picks hourly interval for today and daily for 30d', () => {
     expect(autoInterval('2026-10-07', '2026-10-07')).toBe('hour')
     expect(autoInterval('2026-09-08', '2026-10-07')).toBe('day')

@@ -46,11 +46,19 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 	if !req.Interval.Valid() {
 		return api.RetentionResponse{}, inputError("interval must be day, week, or month")
 	}
-	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, e.reportNow()); err != nil {
+	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time)
+	if err != nil {
+		return api.RetentionResponse{}, err
+	}
+	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, boundary); err != nil {
+		return api.RetentionResponse{}, err
+	}
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
 		return api.RetentionResponse{}, err
 	}
 	isApp := site.Kind == sites.KindApp
-	querySQL, args, err := buildRetentionSQLFor(req, site.Retention, postgresLocation(ctx, e.pool, site.TZ), isApp)
+	querySQL, args, err := buildRetentionSQLFor(req, classes, postgresLocation(ctx, e.pool, site.TZ), isApp)
 	if err != nil {
 		return api.RetentionResponse{}, err
 	}
@@ -102,13 +110,14 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 }
 
 func buildRetentionSQL(req api.RetentionRequest, retention db.RetentionClass, location *time.Location) (string, []any, error) {
-	return buildRetentionSQLFor(req, retention, location, false)
+	return buildRetentionSQLFor(req, []int16{int16(retention)}, location, false)
 }
 
 // buildRetentionSQLFor builds the retention query. With app set, days are
 // linked by the stable install visitor id instead of a daily identity.
-func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass, location *time.Location, app bool) (string, []any, error) {
+func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *time.Location, app bool) (string, []any, error) {
 	builder := &sqlBuilder{}
+	siteArg, retentionArg := builder.arg(req.SiteId), builder.arg(classes)
 	filters := filtersFrom(req.Filters)
 	pageFilters, remaining := splitPageFilters(filters)
 	specialFilters, sessionFilters := splitSpecialFilters(remaining)
@@ -123,7 +132,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass,
 		if matchErr != nil {
 			return "", nil, matchErr
 		}
-		conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and pe.retention_class=s.retention_class and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
+		conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and pe.retention_class=any("+retentionArg+") and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
 	}
 	specialConditions, err := hotSpecialConditions(builder, specialFilters)
 	if err != nil {
@@ -136,11 +145,10 @@ func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass,
 	}
 	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
-	siteArg, retentionArg := builder.arg(req.SiteId), builder.arg(retention)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 	conditions = constrainReportEventTimes(conditions, startArg, endArg)
-	where := "s.site_id=" + siteArg + " and s.retention_class=" + retentionArg +
+	where := "s.site_id=" + siteArg + " and s.retention_class=any(" + retentionArg + ")" +
 		" and s.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and s.start >= " + startArg + " and s.start < " + endArg + andSQL(conditions)
 	bucket := "local_day"
@@ -169,7 +177,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass,
 			offset = "((extract(year from o.activity_bucket)::int-extract(year from o.first_bucket)::int)*12+extract(month from o.activity_bucket)::int-extract(month from o.first_bucket)::int)"
 		}
 		return `with matched_sessions as (
-  select s.site_id,s.retention_class,s.local_day,s.session_id
+  select s.site_id,s.local_day,s.session_id
   from sessions s
   where ` + where + `
 ), profile_cohorts as (
@@ -179,7 +187,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, retention db.RetentionClass,
 ), classic_activity as (
   select distinct e.profile_id,` + activityBucket + ` as activity_bucket
   from events e
-  join matched_sessions s on s.site_id=e.site_id and s.retention_class=e.retention_class
+  join matched_sessions s on s.site_id=e.site_id and e.retention_class=any(` + retentionArg + `)
     and s.local_day=e.local_day and s.session_id=e.session_id
   where e.profile_id is not null
 ), observed as (
