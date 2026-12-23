@@ -134,6 +134,23 @@ test('setting up two-factor shows the QR code and the key', async ({ page, owner
   await expect(code).toBeVisible()
   await expect(page.getByLabel('Code from your authenticator app')).toBeVisible()
   await code.screenshot({ path: testInfo.outputPath('two-factor-qr.png') })
+
+  // The recovery codes are shown only once, so they have to be readable on a phone too.
+  const codes = page.getByRole('region', { name: 'Recovery codes' }).getByRole('listitem')
+  await expect(codes).toHaveCount(10)
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    // The sidebar needs a moment to fold away after the change.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `page at ${width} px` }).toBeLessThanOrEqual(width)
+    const boxes = await codes.evaluateAll((items) => items.map((item) => {
+      const { left, right, top, bottom } = item.getBoundingClientRect()
+      return { left, right, top, bottom, cut: item.scrollWidth > item.clientWidth }
+    }))
+    expect(boxes.filter((box) => box.cut), `cut codes at ${width} px`).toEqual([])
+    const overlaps = boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))
+    expect(overlaps, `overlapping codes at ${width} px`).toBe(false)
+    await page.screenshot({ path: testInfo.outputPath(`recovery-codes-${width}.png`), fullPage: true })
+  }
 })
 
 test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {

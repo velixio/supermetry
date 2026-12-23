@@ -158,7 +158,8 @@ function RecoveryCodeList({ codes }: { codes: string[] }) {
   return <section className="flex flex-col gap-2" aria-labelledby="recovery-codes-title">
     <h3 id="recovery-codes-title" className="text-sm font-medium">{uiFlows.totp.recoveryTitle}</h3>
     <p className="text-sm text-muted-foreground">{uiFlows.totp.recoveryNote}</p>
-    <ul className="grid grid-cols-2 gap-1 rounded-md bg-muted p-3 font-mono text-xs">{codes.map((code) => <li key={code}>{code}</li>)}</ul>
+    {/* Two columns only where a whole code fits in each; on narrower screens a code wraps. */}
+    <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,53ch),1fr))] gap-2 rounded-md bg-muted p-3 font-mono text-xs break-all">{codes.map((code) => <li key={code}>{code}</li>)}</ul>
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" onClick={() => copy(text)}>{uiFlows.totp.copyCodes}</Button>
       <Button type="button" variant="outline" size="sm" onClick={download}>{uiFlows.totp.downloadCodes}</Button>
