@@ -302,15 +302,15 @@ func NewRouter(deps Deps) http.Handler {
 		}
 		return response
 	}
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, healthResponse())
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, r, http.StatusOK, healthResponse())
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.Ready != nil && !deps.Ready() {
 			writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/not-ready", "Service unavailable", "the service is not ready"))
 			return
 		}
-		writeJSON(w, http.StatusOK, healthResponse())
+		writeJSON(w, r, http.StatusOK, healthResponse())
 	})
 	mux.HandleFunc("GET /metrics", metricsHandler(deps.Config))
 
@@ -1039,8 +1039,7 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(document)
+	writeJSON(w, r, http.StatusOK, document)
 }
 
 type registryContextKey struct{}

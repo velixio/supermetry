@@ -125,7 +125,7 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 		}
 		out[sum] = resp
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // assembleDIF handles one file of the request. A non-zero status aborts the

@@ -220,7 +220,7 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 			return
 		}
 	}
-	writeJSON(w, status, h.releaseJSON(r.Context(), c, rel))
+	writeJSON(w, r, status, h.releaseJSON(r.Context(), c, rel))
 }
 
 func (h *Handler) getRelease(w http.ResponseWriter, r *http.Request, c *call) {
@@ -237,7 +237,7 @@ func (h *Handler) getRelease(w http.ResponseWriter, r *http.Request, c *call) {
 		notFound(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.releaseJSON(r.Context(), c, rel))
+	writeJSON(w, r, http.StatusOK, h.releaseJSON(r.Context(), c, rel))
 }
 
 func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call) {
@@ -309,7 +309,7 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, h.releaseJSON(r.Context(), c, rel))
+	writeJSON(w, r, http.StatusOK, h.releaseJSON(r.Context(), c, rel))
 }
 
 type deployBody struct {
@@ -399,7 +399,7 @@ func (h *Handler) createDeploy(w http.ResponseWriter, r *http.Request, c *call) 
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, deployJSON(id, body.Environment, body.Name, body.URL, body.DateStarted, body.DateFinished, &created))
+	writeJSON(w, r, http.StatusCreated, deployJSON(id, body.Environment, body.Name, body.URL, body.DateStarted, body.DateFinished, &created))
 }
 
 func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request, c *call) {
@@ -445,5 +445,5 @@ order by d.id desc limit 100`, rel.id, restrict)
 		serverError(w, r, rows.Err())
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, out)
 }

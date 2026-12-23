@@ -73,7 +73,7 @@ func (h exploreHandlers) events(w http.ResponseWriter, r *http.Request) {
 			response.Data[i].HasReplay = false
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func (h exploreHandlers) properties(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +92,7 @@ func (h exploreHandlers) properties(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func (h exploreHandlers) propertyValues(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,7 @@ func (h exploreHandlers) propertyValues(w http.ResponseWriter, r *http.Request) 
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func (h exploreHandlers) suggestions(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +145,7 @@ func (h exploreHandlers) suggestions(w http.ResponseWriter, r *http.Request) {
 		writeQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 // exploreDimensionAllowed mirrors the dimensions the raw events table can

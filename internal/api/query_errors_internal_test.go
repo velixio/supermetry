@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,6 +113,30 @@ func (q *failingQueries) Retention(context.Context, RetentionRequest) (Retention
 
 func (q *failingQueries) Vitals(context.Context, VitalsRequest) (VitalsResponse, error) {
 	return VitalsResponse{}, q.err
+}
+
+type unencodableQueries struct{ queryService }
+
+func (unencodableQueries) Query(context.Context, QueryRequest) (QueryResponse, error) {
+	return QueryResponse{Columns: []string{"visitors"}, Rows: []map[string]any{{"visitors": math.NaN()}}}, nil
+}
+
+// An answer that cannot be encoded must not arrive as 200 with an empty body.
+func TestAnswerThatCannotBeEncodedIsAnInternalError(t *testing.T) {
+	log := captureLog(t)
+	response := serveQuery(unencodableQueries{}, context.Background(), "/api/private/query?secret=visitor")
+	if response.Code != http.StatusInternalServerError || response.Header().Get("Content-Type") != "application/problem+json" || !strings.Contains(response.Body.String(), "the request could not be completed") {
+		t.Fatalf("status=%d type=%q body=%q", response.Code, response.Header().Get("Content-Type"), response.Body)
+	}
+	line := log.String()
+	for _, want := range []string{"unsupported value", `route="POST /api/private/query"`, "request_id=" + response.Header().Get("X-Request-ID")} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log %q does not contain %q", line, want)
+		}
+	}
+	if strings.Contains(line, "visitor") {
+		t.Errorf("log contains the query string: %q", line)
+	}
 }
 
 type failingHeatmaps struct{ err error }

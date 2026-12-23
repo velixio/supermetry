@@ -26,6 +26,7 @@ import (
 	"supermetry/internal/exportschedule"
 	"supermetry/internal/ghstars"
 	"supermetry/internal/ghtrending"
+	"supermetry/internal/httpjson"
 	"supermetry/internal/imports"
 	"supermetry/internal/links"
 	"supermetry/internal/orgbundle"
@@ -1023,10 +1024,11 @@ func writeProblem(w http.ResponseWriter, status int, title, detail string) {
 	})
 }
 
+// writeJSON answers with value, or with a logged 500 if it cannot be encoded.
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	if err := httpjson.Write(w, status, value); err != nil {
+		internalError(w, err)
+	}
 }
 
 // writeQueryLimitProblem answers a read that reached its time limit, or that
