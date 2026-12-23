@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
 )
@@ -121,7 +122,7 @@ func parseTransaction(raw []byte, ctx EventContext, site sites.Site, now time.Ti
 	}
 	seg.Op = clip(str(tr.Op), 64)
 	seg.Status = clip(str(tr.Status), 32)
-	seg.Release = clip(str(p.Release), 64)
+	seg.Release = clip(str(p.Release), apprelease.MaxLength)
 	seg.Environment = clip(str(p.Environment), 32)
 	seg.Platform = clip(str(p.Platform), 32)
 	seg.Attrs = spans.CleanAttrs(tr.Data)

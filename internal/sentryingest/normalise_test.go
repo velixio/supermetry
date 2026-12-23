@@ -582,7 +582,7 @@ func FuzzNormalise(f *testing.F) {
 		if len(body.Breadcrumbs) > 100 || len(ev.Tags) > 20 {
 			t.Fatal("caps")
 		}
-		if len(ev.Release) > 64 || len(ev.Environment) > 32 || len(ev.OSVersion) > 32 || len(ev.Runtime) > 32 || len(ev.ErrorType) > 64 {
+		if len(ev.Release) > 200 || len(ev.Environment) > 32 || len(ev.OSVersion) > 32 || len(ev.Runtime) > 32 || len(ev.ErrorType) > 64 {
 			t.Fatalf("column limits: %+v", ev)
 		}
 		if strings.Contains(string(out), "192.0.2.1\"") {

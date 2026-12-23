@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/spanrollup"
@@ -316,6 +318,13 @@ func TestRegressions(t *testing.T) {
 	}
 	if _, err := e.q.Regressions(context.Background(), e.scope, today(), "1.0", "1.0"); !errors.Is(err, appquery.ErrInvalid) {
 		t.Errorf("same release err = %v", err)
+	}
+	long := strings.Repeat("r", apprelease.MaxLength)
+	if _, err := e.q.Regressions(context.Background(), e.scope, today(), "1.0", long); err != nil {
+		t.Errorf("longest release err = %v", err)
+	}
+	if _, err := e.q.Regressions(context.Background(), e.scope, today(), "1.0", long+"r"); !errors.Is(err, appquery.ErrInvalid) {
+		t.Errorf("too long release err = %v", err)
 	}
 }
 

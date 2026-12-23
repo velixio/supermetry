@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
 	"supermetry/internal/otlpingest/attrs"
@@ -108,7 +109,7 @@ func ParseLogItem(payload []byte, site sites.Site, now time.Time, stats *LogStat
 			case k == "sentry.environment":
 				r.Environment = attrString(v, 64)
 			case k == "sentry.release":
-				r.Release = attrString(v, 128)
+				r.Release = attrString(v, apprelease.MaxLength)
 			case strings.HasPrefix(k, "sentry.sdk."):
 			default:
 				set.Add(k, v)
