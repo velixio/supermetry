@@ -61,7 +61,7 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 			return fmt.Errorf("resolve heatmap path: %w", err)
 		}
 
-		if err := queryCells(ctx, tx, normalized, pathID, &response); err != nil {
+		if err := queryCells(ctx, tx, normalized, retention.HeatmapStart(s.now()), pathID, &response); err != nil {
 			return err
 		}
 		if err := queryScroll(ctx, tx, normalized, pathID, &response); err != nil {
@@ -121,12 +121,18 @@ func normalize(req api.HeatmapRequest, site sites.Site) (normalizedRequest, erro
 	}, nil
 }
 
-func queryCells(ctx context.Context, tx pgx.Tx, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
+// queryCells counts the clicks from start on, so that what is counted does not
+// depend on whether the retention job has run already.
+func queryCells(ctx context.Context, tx pgx.Tx, req normalizedRequest, start time.Time, pathID int32, response *api.HeatmapResponse) error {
+	from := req.from
+	if from.Before(start) {
+		from = start
+	}
 	if err := tx.QueryRow(ctx, `
 select coalesce(sum(clicks),0)::bigint
 from heatmap_cells
 where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5`,
-		req.siteID, req.from, req.to, pathID, req.device).Scan(&response.Totals.Clicks); err != nil {
+		req.siteID, from, req.to, pathID, req.device).Scan(&response.Totals.Clicks); err != nil {
 		return fmt.Errorf("query heatmap click total: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
@@ -135,7 +141,7 @@ from heatmap_cells
 where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5
 group by gx,gy
 order by gx,gy
-limit $6`, req.siteID, req.from, req.to, pathID, req.device, maxCells)
+limit $6`, req.siteID, from, req.to, pathID, req.device, maxCells)
 	if err != nil {
 		return fmt.Errorf("query heatmap cells: %w", err)
 	}
@@ -157,7 +163,7 @@ limit $6`, req.siteID, req.from, req.to, pathID, req.device, maxCells)
 // before it. Clicks expire on their own schedule while scroll depth is kept
 // with the closed sessions, so the map is answered instead of refused.
 func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, now time.Time, response *api.HeatmapResponse) error {
-	available := civilDate(now.UTC()).AddDate(0, 0, -retention.HeatmapDays)
+	available := retention.HeatmapStart(now)
 	if !req.from.Before(available) {
 		return nil
 	}

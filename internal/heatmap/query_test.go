@@ -12,6 +12,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/heatmap"
+	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -47,8 +48,9 @@ func TestService_QueryAggregatesCellsAndScrollBands(t *testing.T) {
 	}
 }
 
-// Clicks are kept for 90 days, scroll depth longer. A range that reaches back
-// further must say so, unless the site itself is younger.
+// Clicks are kept for at least 90 days and dropped by the month, scroll depth is
+// kept longer. A range that reaches back further must say so, unless the site
+// itself is younger, and the retention job must not change the answer.
 func TestService_QuerySaysFromWhenClicksAreAvailable(t *testing.T) {
 	pool, service := setup(t)
 	seed(t, pool)
@@ -58,25 +60,36 @@ func TestService_QuerySaysFromWhenClicksAreAvailable(t *testing.T) {
 		overriding system value select 1,id,'heatmaps0001','Heat','UTC',30,'2025-01-01' from org`); err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct{ now, created, want string }{
-		{"2027-01-04", "2025-01-01", ""},           // the range starts on the first kept day
-		{"2027-01-05", "2025-01-01", "2026-10-07"}, // one day later
-		{"2027-01-05", "2026-10-07", ""},           // nothing before the site existed
+	for _, test := range []struct {
+		now, created, want string
+		clicks             int64
+	}{
+		{"2027-01-29", "2025-01-01", "", 9},           // 31 October is 90 days ago: the month is kept
+		{"2027-01-30", "2025-01-01", "2026-11-01", 0}, // 1 November is: October goes as a whole
+		{"2027-01-30", "2026-11-01", "", 0},           // nothing before the site existed
 	} {
 		if _, err := pool.Exec(context.Background(), `update sites set created_at=$1::text::timestamptz where id=1`, test.created); err != nil {
 			t.Fatal(err)
 		}
 		service.SetNow(func() time.Time { return day(test.now).Add(12 * time.Hour) })
-		response, err := service.Query(context.Background(), request())
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := ""
-		if response.ClicksAvailableFrom != nil {
-			got = response.ClicksAvailableFrom.Format(time.DateOnly)
-		}
-		if got != test.want {
-			t.Errorf("now %s, created %s: clicks available from %q, want %q", test.now, test.created, got, test.want)
+		for _, job := range []string{"before the job", "after the job"} {
+			response, err := service.Query(context.Background(), request())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.Totals.Clicks != test.clicks {
+				t.Errorf("now %s, %s: clicks = %d, want %d", test.now, job, response.Totals.Clicks, test.clicks)
+			}
+			got := ""
+			if response.ClicksAvailableFrom != nil {
+				got = response.ClicksAvailableFrom.Format(time.DateOnly)
+			}
+			if got != test.want {
+				t.Errorf("now %s, created %s, %s: clicks available from %q, want %q", test.now, test.created, job, got, test.want)
+			}
+			if _, err := retention.Run(context.Background(), pool, day(test.now).Add(12*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

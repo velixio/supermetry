@@ -14,7 +14,7 @@ import (
 	"supermetry/internal/db"
 )
 
-// HeatmapDays is how long heatmap clicks are kept, whatever the site's retention.
+// HeatmapDays is how long heatmap clicks are kept at least, whatever the site's retention.
 const HeatmapDays = 90
 
 var eraseTables = []string{
@@ -76,6 +76,15 @@ var eraseTables = []string{
 	"dirty_day",
 }
 
+// HeatmapStart is the first UTC day whose clicks are certain to be kept. Clicks
+// are dropped by whole months, as soon as a month has nothing newer than
+// HeatmapDays.
+func HeatmapStart(now time.Time) time.Time {
+	now = now.UTC()
+	cutoff := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -HeatmapDays)
+	return cutoff.AddDate(0, 0, 1-cutoff.Day())
+}
+
 // Run drops expired hot-tier leaf partitions. A retention class keeps its
 // configured number of days plus one day of closing slack.
 func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, error) {
@@ -117,9 +126,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 		return nil, fmt.Errorf("list heatmap retention partitions: %w", err)
 	}
 	utcNow := now.UTC()
-	heatmapCutoff := time.Date(utcNow.Year(), utcNow.Month(), utcNow.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -HeatmapDays)
+	heatmapStart := HeatmapStart(now)
 	for _, partition := range heatmapPartitions {
-		if !partition.To.After(heatmapCutoff) {
+		if !partition.To.After(heatmapStart) {
 			expired = append(expired, partition)
 		}
 	}
