@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { toastError } from '@/lib/toastError'
 
 export type Pixel = components['schemas']['Pixel']
 export type PixelStats = components['schemas']['PixelStats']
@@ -35,10 +36,10 @@ export function useCreatePixel(siteId: number) {
 
 export function useUpdatePixel(siteId: number) {
   const invalidate = useInvalidate(siteId)
-  return useMutation({ mutationFn: ({ id, ...body }: PixelInput & { id: number }) => privateRequest<Pixel>('PATCH', `/api/private/sites/${siteId}/pixels/${id}`, { body }), onSuccess: invalidate })
+  return useMutation({ mutationFn: ({ id, ...body }: PixelInput & { id: number }) => privateRequest<Pixel>('PATCH', `/api/private/sites/${siteId}/pixels/${id}`, { body }), onSuccess: invalidate, onError: toastError })
 }
 
 export function useDeletePixel(siteId: number) {
   const invalidate = useInvalidate(siteId)
-  return useMutation({ mutationFn: (id: number) => privateRequest<void>('DELETE', `/api/private/sites/${siteId}/pixels/${id}`), onSuccess: invalidate })
+  return useMutation({ mutationFn: (id: number) => privateRequest<void>('DELETE', `/api/private/sites/${siteId}/pixels/${id}`), onSuccess: invalidate, onError: toastError })
 }

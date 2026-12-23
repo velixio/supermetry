@@ -183,7 +183,9 @@ describe('login form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByLabelText('Authentication code')).toHaveFocus()
+    // The focus moves right after the field appears.
+    const codeField = await screen.findByLabelText('Authentication code')
+    await waitFor(() => expect(codeField).toHaveFocus())
     // Only spaces: an error, no request.
     fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '   ' } })
     fireEvent.click(screen.getByRole('button', { name: /verify/i }))

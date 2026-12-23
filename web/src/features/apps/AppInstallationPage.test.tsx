@@ -189,8 +189,10 @@ describe('AppInstallationPage', () => {
     for (const snippet of [sentryLogsSnippet, ...sdkSnippets('https://k@h/1').map((sdk) => sdk.code), ...tracingSnippets().map((item) => item.code)]) expect(snippet).not.toMatch(/enable_?logs/i)
   })
 
-  it('adds the tracing integration that browsers need', () => {
-    expect(tracingSnippets().find((item) => item.value === 'browser')!.code).toContain('integrations: [Sentry.browserTracingIntegration()], // browsers only')
+  it('adds the tracing integration that browsers need and Node does not have', () => {
+    const code = (value: string) => tracingSnippets().find((item) => item.value === value)!.code
+    expect(code('browser')).toContain('integrations: [Sentry.browserTracingIntegration()]')
+    expect(code('node')).not.toContain('browserTracingIntegration')
   })
 
   it('builds the OTLP URL and environment snippet', () => {

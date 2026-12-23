@@ -1,6 +1,6 @@
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheckIcon } from "lucide-react";
 import { SecondFactorField, secondFactorCode } from "@/components/SecondFactorField";
@@ -21,6 +21,9 @@ type Method = "POST" | "PATCH" | "DELETE";
 type Enrollment = { url: string; recovery_codes: string[] };
 type Request = (method: Method, path: string, body: Record<string, string>) => Promise<unknown>;
 type ReauthAction = "setup" | "disable" | "regenerate";
+
+/** Long translations wrap instead of making a narrow page wider. */
+const wrap = "h-auto min-h-9 max-w-full whitespace-normal";
 
 export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (method, path, body) => privateRequest(method, path, { body }) }: { totpEnabled: boolean; request?: Request }) {
   const queryClient = useQueryClient();
@@ -67,6 +70,9 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
     const data = new FormData(event.currentTarget);
     mutation.mutate({ action, body: { current_password: String(data.get("current_password") ?? ""), code: secondFactorCode(event.currentTarget) } });
   };
+  // The buttons that open the dialog are outside of it, so it does not know where the focus belongs.
+  const opener = useRef<HTMLElement | null>(null);
+  const open = (next: ReauthAction, button: HTMLElement) => { opener.current = button; setNotice(""); setRecoveryCodes(null); setAction(next); };
   // Also forgets the error, so the next dialog does not open with it.
   const close = () => { setAction(null); setRecoveryCodes(null); mutation.reset(); };
   const t = routePagesAccount.security;
@@ -96,9 +102,9 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
           </form>
         </div> : null}
       </CardContent>
-      {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button variant="outline" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("regenerate"); }}>{t.regenerateRecoveryCodes}</Button><Button variant="destructive" onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("disable"); }}>{t.disableAuthenticator}</Button></> : <Button onClick={() => { setNotice(""); setRecoveryCodes(null); setAction("setup"); }}>{t.setUpAuthenticator}</Button>}</CardFooter> : null}
+      {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button className={wrap} variant="outline" onClick={(event) => open("regenerate", event.currentTarget)}>{t.regenerateRecoveryCodes}</Button><Button className={wrap} variant="destructive" onClick={(event) => open("disable", event.currentTarget)}>{t.disableAuthenticator}</Button></> : <Button className={wrap} onClick={(event) => open("setup", event.currentTarget)}>{t.setUpAuthenticator}</Button>}</CardFooter> : null}
     </Card>
-    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) close(); }}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={close}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <SecondFactorField onSwitch={() => { if (mutation.isError) mutation.reset(); }} /> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
+    <Dialog open={action !== null} onOpenChange={(next) => { if (!next) close(); }}><DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={close}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <SecondFactorField onSwitch={() => { if (mutation.isError) mutation.reset(); }} /> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" className={wrap} variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
   </PageContainer>;
 }
 

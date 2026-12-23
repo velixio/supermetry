@@ -2115,7 +2115,6 @@
   "dataApps.notAvailable": "н/д",
   "dataApps.sdk.releaseSentence": "SDK Sentry отправляют сессии, только если в `Sentry.init` задан `release`. Без него доля сессий без сбоев считается по событиям ошибок.",
   "dataApps.sdk.labels.browser": "JavaScript (браузер)",
-  "dataApps.sdk.labels.browserAndNode": "JavaScript (браузер, Node)",
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron. Вызовите init в основном процессе, до события app ready.",
   "dataApps.sdk.notes.android": "Добавьте io.sentry:sentry-android в зависимости Gradle.",

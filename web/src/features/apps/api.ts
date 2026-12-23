@@ -4,6 +4,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 
 import { appQuery, type AppSearch, type FeedbackFilter } from './search'
+import { toastError } from '@/lib/toastError'
 
 export type AppOverviewData = components['schemas']['AppOverview']
 export type AppIssueRow = components['schemas']['AppIssueRow']
@@ -201,7 +202,7 @@ export function useSavedViewMutations(siteId: number) {
   const refresh = () => client.invalidateQueries({ queryKey: ['app-views', siteId] })
   return {
     create: useMutation({ mutationFn: (view: { name: string; query: string; shared: boolean }) => privateRequest<AppSavedView>('POST', `${base(siteId)}/views`, { body: view }), onSuccess: refresh }),
-    remove: useMutation({ mutationFn: (id: number) => privateRequest<void>('DELETE', `${base(siteId)}/views/${id}`), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: (id: number) => privateRequest<void>('DELETE', `${base(siteId)}/views/${id}`), onSuccess: refresh, onError: toastError }),
   }
 }
 

@@ -46,6 +46,60 @@ describe('api client', () => {
     expect(nav).toHaveBeenCalledWith(expect.stringContaining('/login?next='))
   })
 
+  describe('a 401 to a form', () => {
+    const unauthorized = () => new Response('{"status":401}', { status: 401, headers: { 'Content-Type': 'application/problem+json' } })
+    const send = async (session: () => Promise<Response>) => {
+      const fetchMock = vi.fn((input: RequestInfo | URL) => (input === '/api/private/me' ? session() : Promise.resolve(unauthorized())))
+      const nav = vi.fn()
+      const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: nav })
+      const result = api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })
+      return { result, nav, fetchMock }
+    }
+
+    it('is a wrong password while the session lives: the form gets the answer', async () => {
+      const { result, nav, fetchMock } = await send(async () => new Response('{}'))
+      expect((await result).response.status).toBe(401)
+      expect(nav).not.toHaveBeenCalled()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['has ended', async () => unauthorized()],
+      ['cannot be read', async () => new Response(null, { status: 503 })],
+      ['cannot be reached', async () => { throw new TypeError('Failed to fetch') }],
+    ])('leaves the page when the session %s', async (_, session) => {
+      const { result, nav } = await send(session)
+      await result
+      expect(nav).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/login?next='))
+    })
+
+    it('asks for the session once when several answers arrive together, and again later', async () => {
+      const session = vi.fn(async () => new Response('{}'))
+      const fetchMock = vi.fn((input: RequestInfo | URL) => (input === '/api/private/me' ? session() : Promise.resolve(unauthorized())))
+      const nav = vi.fn()
+      const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: nav })
+      const post = () => api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })
+      await Promise.all([post(), post(), post(), post()])
+      expect(session).toHaveBeenCalledTimes(1)
+      await post()
+      expect(session).toHaveBeenCalledTimes(2)
+      expect(nav).not.toHaveBeenCalled()
+    })
+
+    it('does not ask for a client without a session of its own', async () => {
+      const fetchMock = vi.fn(async () => unauthorized())
+      const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: null })
+      await api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not interrupt a sign-out that is under way', async () => {
+      const { result, nav } = await send(async () => { throw new DOMException('Session changed', 'AbortError') })
+      await expect(result).rejects.toThrow('Session changed')
+      expect(nav).not.toHaveBeenCalled()
+    })
+  })
+
   it('ignores a malformed CSRF cookie value', async () => {
     document.cookie = 'supermetry_csrf=%'
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }))

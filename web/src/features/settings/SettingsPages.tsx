@@ -75,6 +75,7 @@ import { TimezoneSelect } from '@/features/sites/TimezoneSelect'
 import { nativeSelectClass } from '@/lib/nativeSelect'
 import { AppLinkSetting } from './AppLinkSetting'
 import { uiFlows } from '@/messages/uiFlows'
+import { toastError } from "@/lib/toastError";
 
 type Site = {
   id: number;
@@ -548,6 +549,7 @@ export function SharesPage({
         { orgId },
       ),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   const extend = useMutation({
     mutationFn: (id: number) =>
@@ -557,6 +559,7 @@ export function SharesPage({
         { orgId, body: { expires_in_days: 90 } },
       ),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   const origins = allowedOrigins
     .split(/[\n,]/)
@@ -805,6 +808,7 @@ export function ReportsPage({
         body: { cadence },
       }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   const remove = useMutation({
     mutationFn: (id: number) =>
@@ -814,6 +818,7 @@ export function ReportsPage({
         { orgId },
       ),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   return (
     <Page title={pagesSettingsSite.reports.title}>
