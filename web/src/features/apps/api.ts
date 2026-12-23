@@ -114,6 +114,7 @@ export function useSetIssueStatus(siteId: number, issueId: number) {
       client.setQueriesData<AppIssueDetailData>({ queryKey: detailKey }, (data) => data && {
         ...data,
         status: change.status,
+        ...(change.status === data.status ? {} : { snooze_until: null, snooze_events: null, snooze_users: null }),
         resolved_in_release: change.status === 'resolved' && change.resolved_in_release && change.resolved_in_release !== 'next' ? change.resolved_in_release : null,
         resolved_next: change.status === 'resolved' && change.resolved_in_release === 'next',
       })
@@ -131,7 +132,27 @@ export function useSetIssueStatus(siteId: number, issueId: number) {
   })
 }
 
-/** Assignee, priority, snooze, archive and GitHub link changes; every one adds a timeline row, so the activity refetches. */
+/** The issue as the server will have it after the change. */
+function withChange(data: AppIssueDetailData, change: AppIssueChange, members: AppAssignees['members']): AppIssueDetailData {
+  const next = { ...data }
+  if (change.priority) next.priority = change.priority
+  if (change.assignee !== undefined) {
+    next.assignee_user_id = change.assignee || null
+    next.assignee_name = members.find((member) => member.user_id === change.assignee)?.name ?? ''
+  }
+  if (change.archive !== undefined || change.snooze) {
+    next.status = change.snooze ? 'ignored' : change.archive ? 'archived' : 'open'
+    next.snooze_until = change.snooze?.until ?? null
+    next.snooze_events = change.snooze?.events ?? null
+    next.snooze_users = change.snooze?.users ?? null
+  }
+  return next
+}
+
+/**
+ * Assignee, priority, snooze, archive and GitHub link changes; every one adds a timeline row, so the activity refetches.
+ * The cached detail changes at once: the issue may be on the page as last loaded, while the server refuses the filters.
+ */
 export function useUpdateIssue(siteId: number, issueId: number) {
   const client = useQueryClient()
   const detailKey = ['app-issue', siteId, issueId]
@@ -140,7 +161,8 @@ export function useUpdateIssue(siteId: number, issueId: number) {
     onMutate: async (change) => {
       await client.cancelQueries({ queryKey: detailKey })
       const previous = client.getQueriesData<AppIssueDetailData>({ queryKey: detailKey })
-      if (change.priority) client.setQueriesData<AppIssueDetailData>({ queryKey: detailKey }, (data) => data && { ...data, priority: change.priority! })
+      const members = client.getQueryData<AppAssignees>(['app-assignees', siteId])?.members ?? []
+      client.setQueriesData<AppIssueDetailData>({ queryKey: detailKey }, (data) => data && withChange(data, change, members))
       return { previous }
     },
     onError: (_error, _change, context) => {
@@ -154,8 +176,10 @@ export function useUpdateIssue(siteId: number, issueId: number) {
   })
 }
 
+type AppAssignees = { members: { user_id: number; name: string }[] }
+
 export function useAppAssignees(siteId: number) {
-  return useQuery({ queryKey: ['app-assignees', siteId], queryFn: () => privateRequest<{ members: { user_id: number; name: string }[] }>('GET', `${base(siteId)}/assignees`), staleTime: 60_000 })
+  return useQuery({ queryKey: ['app-assignees', siteId], queryFn: () => privateRequest<AppAssignees>('GET', `${base(siteId)}/assignees`), staleTime: 60_000 })
 }
 
 export function useIssueComments(siteId: number, issueId: number) {

@@ -109,6 +109,29 @@ describe('IssueDetail', () => {
     expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBe(field)
     expect(field).toHaveValue('Half a thought')
   })
+  it('shows every change of the issue at once, also while the filters are refused', async () => {
+    mockApi(() => Promise.resolve({}))
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => path.includes('/issues/11?') && path.includes('platform=linux') ? Promise.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })) : answer(method, path))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const page = (platform?: string) => <QueryClientProvider client={client}><IssueDetail {...props} search={{ period: '30d', platform }} canEdit /></QueryClientProvider>
+    const { rerender } = render(page())
+    await screen.findByRole('option', { name: 'Grace' })
+    rerender(page('linux'))
+    await screen.findByText('This took too long')
+
+    fireEvent.change(screen.getByLabelText('Assignee'), { target: { value: '4' } })
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).toHaveValue('4'))
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).toBeEnabled())
+    expect(screen.getByLabelText('Assignee')).toHaveValue('4')
+    fireEvent.change(screen.getByLabelText('Snooze'), { target: { value: 'e100' } })
+    expect(await screen.findByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive until escalating' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Unarchive' }))
+    expect(await screen.findByRole('button', { name: 'Resolve' })).toBeInTheDocument()
+    expect(screen.getByText('This took too long')).toBeInTheDocument()
+  })
   it('shows the introducing release and suspect commits, and nothing when empty', async () => {
     mockApi(() => Promise.resolve({}))
     const base = detail()
