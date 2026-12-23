@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -357,7 +358,7 @@ func newFixture(t *testing.T, schema release.Schema) (*Backend, *fixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := &fakeRunner{}
+	runner := &fakeRunner{fs: fs}
 	source := &fakeSource{manifest: manifestBytes, signature: signatureBytes, artifact: archive}
 	backup := &fakeBackup{}
 	probe := &fakeProbe{schema: 149, statuses: []HealthStatus{{Version: "v1.2.0", SchemaVersion: schema.Version}}}
@@ -423,7 +424,10 @@ type commandCall struct {
 }
 type fakeRunner struct {
 	calls    []commandCall
-	active   bool // the service runs
+	fs       *rootedFS
+	active   bool   // the service runs
+	program  string // file of the running program, empty for the version behind the link
+	starting bool   // systemd waits before it starts the service again
 	on       func(operation string) error
 	restarts int
 }
@@ -437,14 +441,43 @@ func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ 
 				return updatehelper.RunResult{}, err
 			}
 		}
-		r.active = args[0] == "start"
+		if args[0] == "stop" {
+			r.active, r.program = false, ""
+		} else if !r.active {
+			r.active = true
+			r.run(r.linked())
+		}
 	case "show":
+		if r.active && r.starting {
+			return updatehelper.RunResult{Stdout: []byte("MainPID=0\nNRestarts=1\nActiveState=activating\n")}, nil
+		}
 		if r.active {
-			return updatehelper.RunResult{Stdout: fmt.Appendf(nil, "NRestarts=%d\nActiveState=active\n", r.restarts)}, nil
+			if r.program == "" {
+				r.run(r.linked())
+			}
+			return updatehelper.RunResult{Stdout: fmt.Appendf(nil, "MainPID=4242\nNRestarts=%d\nActiveState=active\n", r.restarts)}, nil
 		}
 		return updatehelper.RunResult{Stdout: []byte("ActiveState=inactive\n")}, nil
 	}
 	return updatehelper.RunResult{}, nil
+}
+
+func (r *fakeRunner) linked() string {
+	link, _ := r.fs.Readlink("/opt/supermetry/current")
+	return link + "/supermetry"
+}
+
+// run makes program the one that the service runs.
+func (r *fakeRunner) run(program string) {
+	r.program = program
+	_ = r.fs.MkdirAll("/proc/4242", 0o755)
+	_ = r.fs.Remove("/proc/4242/exe")
+	_ = r.fs.Symlink(program, "/proc/4242/exe")
+	// The kernel answers for a program whose file is gone, too.
+	if _, err := r.fs.Stat("/proc/4242/exe"); err != nil {
+		_ = r.fs.MkdirAll(filepath.Dir(program), 0o755)
+		_ = r.fs.WriteFile(program, []byte(program), 0o755)
+	}
 }
 
 type fakeBackup struct {
@@ -669,6 +702,7 @@ func TestAnotherVersionDuringTheUpdate(t *testing.T) {
 			if err := errors.Join(fixture.fs.Remove("/opt/supermetry/current"), fixture.fs.Symlink(other, "/opt/supermetry/current")); err != nil {
 				t.Fatal(err)
 			}
+			fixture.runner.program = ""
 			fixture.runner.active, repaired = runs, len(serviceCommands(fixture.runner))
 		}
 		backend.healthTimeout, backend.pollInterval = 30*time.Second, time.Second
@@ -716,6 +750,134 @@ func TestAnotherVersionDuringTheUpdate(t *testing.T) {
 		if job.State != tt.want || link != other || fixture.runner.active != tt.runs || len(commands) != repaired {
 			t.Errorf("%s: job %s, link %s, running %t, commands %v (%v)", tt.when, job.State, link, fixture.runner.active, commands, err)
 		}
+	}
+}
+
+// A person starts the previous version, or something else, during the update. The
+// helper goes by the program that runs, and stops only the new version.
+func TestStartByHandDuringTheUpdate(t *testing.T) {
+	t.Parallel()
+	const old, activated, other = "/opt/supermetry/versions/v1.1.0", "/opt/supermetry/versions/v1.2.0", "/opt/supermetry/versions/v1.1.5"
+	noAnswer, busy := updatehelper.ErrNoAnswer, errors.New("status 503")
+	for _, tt := range []struct {
+		name     string
+		when     string // during the health check, unless given
+		link     string // that the person sets; "gone" removes it
+		program  string // that the person starts
+		stopped  bool   // the person leaves the service stopped
+		starting bool
+		answer   error // of the new version; nil is ready
+		noDB     bool  // the database is away from then on
+		state    updatehelper.State
+		after    string // link; a file name for what runs, empty for nothing
+		runs     string
+		commands string // of the helper, after the person
+	}{
+		{name: "previous", link: old, program: old, answer: noAnswer, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "previous, new one not ready", link: old, program: old, answer: busy, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "previous, no database", link: old, program: old, answer: noAnswer, noDB: true, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "previous, new one not ready, no database", link: old, program: old, answer: busy, noDB: true, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "previous, between two starts", link: old, starting: true, answer: noAnswer, noDB: true, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "previous, file replaced", link: old, program: old + "/supermetry (deleted)", answer: noAnswer, noDB: true, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "only the link", link: old, answer: noAnswer, state: updatehelper.StateFailed, after: old, runs: old, commands: "stop start"},
+		{name: "script and previous link", link: old, program: "/usr/bin/bash", answer: noAnswer, state: updatehelper.StateRecoveryRequired, after: old, runs: "/usr/bin/bash"},
+		{name: "script", link: activated, program: "/usr/bin/bash", answer: busy, state: updatehelper.StateRecoveryRequired, after: activated, runs: "/usr/bin/bash"},
+		{name: "script and ready", when: "start", program: "/usr/bin/bash", state: updatehelper.StateComplete, after: activated, runs: "/usr/bin/bash", commands: "start"},
+		{name: "other program, same link", link: activated, program: other, answer: busy, state: updatehelper.StateRecoveryRequired, after: activated, runs: other},
+		{name: "stops the new one", link: activated, stopped: true, answer: noAnswer, state: updatehelper.StateFailed, after: old, runs: old, commands: "start"},
+
+		{name: "before the switch", when: "stopped", link: old, program: old, state: updatehelper.StateFailed, after: old, runs: old},
+		{name: "before the switch, a script", when: "stopped", link: old, program: "/usr/bin/bash", state: updatehelper.StateRecoveryRequired, after: old, runs: "/usr/bin/bash"},
+		{name: "directly before the start", when: "start", program: old, state: updatehelper.StateFailed, after: old, runs: old, commands: "start"},
+		{name: "link to another one before the start", when: "save", link: other, stopped: true, state: updatehelper.StateRecoveryRequired, after: other},
+		{name: "link gone before the start", when: "save", link: "gone", stopped: true, state: updatehelper.StateRecoveryRequired},
+		{name: "link back before the start", when: "save", link: old, stopped: true, state: updatehelper.StateFailed, after: old, runs: old, commands: "start"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			backend, fixture := newFixture(t, release.Schema{Version: 149}) // no schema change
+			runner := fixture.runner
+			runner.active = true
+			now, calls := time.Unix(0, 0), -1
+			link := func() string { target, _ := fixture.fs.Readlink("/opt/supermetry/current"); return target }
+			byHand := func() {
+				calls = len(serviceCommands(runner))
+				if tt.link != "" && tt.link != link() {
+					_ = fixture.fs.Remove("/opt/supermetry/current")
+					if tt.link != "gone" {
+						_ = fixture.fs.Symlink(tt.link, "/opt/supermetry/current")
+					}
+				}
+				runner.active, runner.starting = !tt.stopped, tt.starting
+				if tt.program != "" {
+					program := tt.program
+					if strings.HasPrefix(filepath.Base(program), "v") {
+						program += "/supermetry"
+					}
+					runner.run(program)
+				}
+				if tt.noDB {
+					fixture.probe.schemaErr = errors.New("the database does not answer")
+				}
+			}
+			backend.healthTimeout, backend.pollInterval = 30*time.Second, time.Second
+			backend.now = func() time.Time { return now }
+			backend.sleep = func(_ context.Context, d time.Duration) error {
+				if now = now.Add(d); tt.when == "" && calls < 0 && now.Sub(time.Unix(0, 0)) > 10*time.Second {
+					byHand()
+				}
+				return nil
+			}
+			runner.on = func(operation string) error {
+				if operation == "start" && tt.when == "start" && calls < 0 {
+					byHand()
+					calls-- // this start
+				}
+				return nil
+			}
+			fixture.probe.check = func() (HealthStatus, error) {
+				switch {
+				case fixture.probe.schemaErr != nil || !runner.active:
+					return HealthStatus{}, updatehelper.ErrNoAnswer
+				case runner.program == activated+"/supermetry" && tt.answer != nil:
+					return HealthStatus{}, tt.answer
+				case runner.program == "/usr/bin/bash" && tt.answer != nil:
+					return HealthStatus{}, tt.answer
+				}
+				return HealthStatus{Version: filepath.Base(link()), SchemaVersion: 149}, nil // as the real one, from the link
+			}
+			store := updatehelper.NewFileStore(t.TempDir())
+			store.InjectFault = func(updatehelper.PersistPoint) error {
+				if calls < 0 && (tt.when == "save" && link() == activated || tt.when == "stopped" && !runner.active) {
+					byHand()
+				}
+				return nil
+			}
+			engine := updatehelper.Engine{Store: store, Backend: backend, Now: backend.now, Sleep: backend.sleep}
+			job, err := engine.Run(context.Background(), updatehelper.Job{ID: "12345686", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
+			if calls < 0 {
+				t.Fatalf("nothing happened by hand: job %s (%v)", job.State, err)
+			}
+			var commands []string
+			for _, call := range serviceCommands(runner)[calls:] {
+				commands = append(commands, call.args[0])
+			}
+			runs := ""
+			if runner.active {
+				runs = runner.program
+				if runner.starting {
+					runs = runner.linked()
+				}
+				runs = strings.TrimSuffix(strings.TrimSuffix(runs, " (deleted)"), "/supermetry")
+			}
+			if job.State != tt.state || link() != tt.after || runs != tt.runs || strings.Join(commands, " ") != tt.commands {
+				t.Errorf("job %s, link %q, runs %q, commands %v (%v)", job.State, link(), runs, commands, err)
+			}
+			// While the new version still runs without an answer, it may be converting the database.
+			patient := errors.Is(tt.answer, updatehelper.ErrNoAnswer) && (tt.program == "" && !tt.starting || tt.program == "/usr/bin/bash")
+			if took := now.Sub(time.Unix(0, 0)); took > 2*time.Minute && !patient {
+				t.Errorf("took %s", took)
+			}
+		})
 	}
 }
 
