@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -120,5 +121,34 @@ func TestAppStoreDedupKeys(t *testing.T) {
 	}
 	if got, _ := store.AppFired(ctx, alertID, []string{"issue:1"}); len(got) != 0 {
 		t.Fatalf("after forget = %v", got)
+	}
+}
+
+// Older versions stored long names cut to 64 bytes, so after the update the full
+// name of an old build is new. It must not count as the latest release.
+func TestLatestReleaseWithLongNamesAfterTheUpdate(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	name := func(n int) string {
+		return fmt.Sprintf("com.example.a-rather-long-application-name-for-the-shop@build-%d-of-the-main-branch-7f3a", n)
+	}
+	if _, err := f.Pool.Exec(ctx, `delete from app_events`); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []struct{ release, at string }{
+		{name(1)[:64], "2026-11-01T10:00:00Z"}, {name(2)[:64], "2026-11-05T10:00:00Z"},
+		{name(2), "2026-11-15T08:00:00Z"}, {name(1), "2026-11-15T09:00:00Z"},
+	} {
+		if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,install_hash) values ($1,$2,$2,$3,'session',$4,$5)`,
+			f.SiteID, e.at, fmt.Sprint("long", i), e.release, []byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release, err := NewAppStore(f.Pool).LatestRelease(ctx, f.SiteID, time.Date(2026, 11, 15, 7, 59, 0, 0, time.UTC), 1)
+	if err != nil || release == nil {
+		t.Fatalf("LatestRelease = %+v, %v", release, err)
+	}
+	if release.Release != name(2) {
+		t.Fatalf("latest release = %q", release.Release)
 	}
 }

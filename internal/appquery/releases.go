@@ -90,7 +90,7 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 	if len(rows) == 0 {
 		return rows, nil
 	}
-	seen, err := q.releaseSpans(ctx, scope, names)
+	seen, err := q.releaseSpans(ctx, scope, apprelease.WithOldNames(names))
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +124,7 @@ select release, count(*) filter (where is_first), count(*) filter (where is_last
 	if err := counts.Err(); err != nil {
 		return nil, err
 	}
+	apprelease.UseOldNames(firstSeen)
 	order := apprelease.SortNewestFirst(names, firstSeen)
 	sorted := make([]ReleaseRow, 0, len(rows))
 	for _, name := range order {

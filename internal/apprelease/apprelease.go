@@ -2,15 +2,84 @@
 package apprelease
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MaxLength is the longest release name in bytes, in uploads, events, filters and
 // the API alike. A name that one of them cuts no longer matches the others.
 const MaxLength = 200
+
+// oldLength is where events, sessions and spans cut a release name up to
+// version 0.1.38. The cut names are still stored.
+const oldLength = 64
+
+// oldName returns the name that older versions stored for a release.
+func oldName(release string) string {
+	if len(release) <= oldLength {
+		return release
+	}
+	cut := oldLength
+	for cut > 0 && !utf8.RuneStart(release[cut]) {
+		cut--
+	}
+	return release[:cut]
+}
+
+// WithOldNames returns releases and the names that older versions stored for
+// them: what UseOldNames needs the times of.
+func WithOldNames(releases []string) []string {
+	out := slices.Clone(releases)
+	for _, r := range releases {
+		if old := oldName(r); old != r {
+			out = append(out, old)
+		}
+	}
+	return out
+}
+
+// UseOldNames dates each release back to when its old name was first seen.
+// Otherwise every old build with a long name would count as new after the update.
+func UseOldNames(firstSeen map[string]time.Time) {
+	for r, seen := range firstSeen {
+		if old, ok := firstSeen[oldName(r)]; ok && old.Before(seen) {
+			firstSeen[r] = old
+		}
+	}
+}
+
+// OldNameOf returns the shorter of the two names if older versions stored it for
+// the other one, and "" otherwise.
+func OldNameOf(a, b string) string {
+	switch {
+	case a != b && oldName(a) == b:
+		return b
+	case a != b && oldName(b) == a:
+		return a
+	}
+	return ""
+}
+
+// CompareToFix is CompareReleases for the release of an event and the one its
+// issue was resolved in. An old name counts as the same release as the long name.
+// known is false if two long names have the same old name and older versions stored
+// it, so that nothing tells which came first. firstSeen must have the names of
+// WithOldNames and the times of UseOldNames.
+func CompareToFix(release, fix string, firstSeen map[string]time.Time) (c int, known bool) {
+	if OldNameOf(release, fix) != "" {
+		return 0, true
+	}
+	c, old := CompareReleases(release, fix, firstSeen), oldName(fix)
+	if release == fix || oldName(release) != old || allSemver([]string{release, fix}) {
+		return c, true
+	}
+	_, stored := firstSeen[old]
+	return c, !stored
+}
 
 type version struct {
 	core [3]uint64

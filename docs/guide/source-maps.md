@@ -67,7 +67,7 @@ names are `sentry sourcemap inject ./dist` and
 
 Debug IDs match a frame to its map exactly. Without them, Supermetry falls back to
 the release and the file URL. Keep `release` in `Sentry.init` identical to the
-release you upload, and at most 200 characters long. A map helps only events that arrive
+release you upload, and at most 200 characters long (200 bytes, so fewer with accents or non-Latin letters). A map helps only events that arrive
 after the upload.
 
 ## Tested versions

@@ -8169,7 +8169,7 @@ components:
         kind: { type: string, enum: [crash, error, hang, install_failed, install_stalled, incompatibility, operation_failed, session] }
         level: { type: string, enum: [fatal, error, warning] }
         handled: { type: boolean }
-        release: { type: string, maxLength: 64 }
+        release: { type: string, maxLength: 200 }
         build: { type: string, maxLength: 64 }
         environment: { type: string, maxLength: 32, description: Stored as "(other)" when the app lists environments and this is not one. }
         platform: { type: string, enum: [windows, macos, linux, ios, android, web, other] }
