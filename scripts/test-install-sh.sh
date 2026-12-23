@@ -186,4 +186,118 @@ for wanted_status in 0 7; do
         fail "temporary download was left behind: $(ls -A "$download_dir")"
 done
 
+# Real downloads from a server that stays silent on the first request for a
+# file, with each download tool this machine has.
+if ! command -v python3 >/dev/null 2>&1; then
+    printf '%s\n' 'install.sh tests passed; python3 is missing, so the download tests did not run'
+    exit 0
+fi
+
+mkdir "$test_root/release"
+printf '#!/bin/sh\necho installed\n' >"$test_root/release/supermetry"
+chmod +x "$test_root/release/supermetry"
+tar -czf "$test_root/release.tar.gz" -C "$test_root/release" supermetry
+: >"$test_root/server.log"
+python3 "$repo_root/scripts/install-test-server.py" "$test_root/release.tar.gz" "$test_root/ports" "$test_root/server.log" &
+server_pid=$!
+trap 'kill "$server_pid" 2>/dev/null; rm -rf "$test_root"' EXIT HUP INT TERM
+waited=0
+until [ -s "$test_root/ports" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -lt 50 ] || fail "the test server did not start"
+    sleep 0.1
+done
+read -r server_port full_port <"$test_root/ports"
+
+# Short waits, so that the test does not take minutes.
+sed -e 's/^connect_timeout=10$/connect_timeout=1/' -e 's/^stall_timeout=20$/stall_timeout=1/' \
+    -e "s#^    latest_url=https://.*#    latest_url=\$TEST_LATEST_URL#" \
+    "$repo_root/deploy/install.sh" >"$test_root/install.sh"
+grep -q '^connect_timeout=1$' "$test_root/install.sh" && grep -q '^stall_timeout=1$' "$test_root/install.sh" ||
+    fail "the waits in install.sh were not shortened"
+grep -q '^    latest_url=$TEST_LATEST_URL$' "$test_root/install.sh" ||
+    fail "the address of the latest version was not replaced"
+
+# A PATH with exactly one download tool.
+tool_path() {
+    tools=$test_root/tools-$1
+    mkdir "$tools"
+    for command in sh uname mktemp rm awk wc tr sha256sum tar gzip sleep cat chmod; do
+        ln -s "$(command -v "$command")" "$tools/$command"
+    done
+    case "$1" in
+        busybox) printf '#!/bin/sh\nexec "%s" wget "$@"\n' "$(command -v busybox)" >"$tools/wget" && chmod +x "$tools/wget" ;;
+        *) ln -s "$(command -v "$1")" "$tools/$1" ;;
+    esac
+}
+
+# network_install TOOL URL [VERSION] sets network_status and network_output.
+network_install() {
+    set +e
+    network_output=$(
+        PATH=$test_root/tools-$1 SUPERMETRY_VERSION=${3:-1.2.3} SUPERMETRY_RELEASE_URL=$2 \
+            TEST_LATEST_URL=$2/latest \
+            "$(command -v timeout)" 45 "$(command -v sh)" "$test_root/install.sh" --yes </dev/null 2>&1
+    )
+    network_status=$?
+    set -e
+}
+
+requests() {
+    grep -c "^[A-Z]* /$1/supermetry" "$test_root/server.log" || :
+}
+
+for tool in curl wget busybox; do
+    command -v "$tool" >/dev/null 2>&1 || {
+        printf '%s\n' "$tool is missing; its download tests did not run"
+        continue
+    }
+    tool_path "$tool"
+    base=http://127.0.0.1:$server_port
+
+    for mode in silent halfway short busy; do
+        # GNU Wget cannot tell "busy" from "missing"; it gives up on both.
+        [ "$tool:$mode" != wget:busy ] || continue
+        network_install "$tool" "$base/$tool-$mode"
+        [ "$network_status" -eq 0 ] || fail "$tool, $mode: exit $network_status: $network_output"
+        case "$network_output" in
+            *"trying again (1 of 3)"*installed*) ;;
+            *) fail "$tool, $mode: unexpected output: $network_output" ;;
+        esac
+    done
+
+    for url in "$base/$tool-dead" "http://127.0.0.1:$full_port"; do
+        network_install "$tool" "$url"
+        [ "$network_status" -eq 1 ] || fail "$tool, $url: exit $network_status: $network_output"
+        case "$network_output" in
+            *installed*) fail "$tool, $url: installed: $network_output" ;;
+            *"trying again (3 of 3)"*"could not download"*) ;;
+            *) fail "$tool, $url: unexpected output: $network_output" ;;
+        esac
+    done
+
+    if [ "$tool" != busybox ]; then
+        network_install "$tool" "$base/$tool-missing"
+        [ "$network_status" -eq 1 ] || fail "$tool, missing file: exit $network_status"
+        [ "$(requests "$tool-missing")" -eq 1 ] || fail "$tool asked $(requests "$tool-missing") times for a missing file"
+    fi
+
+    network_install "$tool" "$base/$tool-badsum"
+    [ "$network_status" -ne 0 ] || fail "$tool: a wrong checksum was accepted"
+    case "$network_output" in *installed*) fail "$tool: ran a file with a wrong checksum" ;; esac
+
+    # The latest version comes from the address that the server redirects to.
+    for mode in good silent; do
+        network_install "$tool" "$base/$tool-latest-$mode" latest
+        [ "$network_status" -eq 0 ] || fail "$tool, latest version, $mode: exit $network_status: $network_output"
+        [ "$(requests "$tool-latest-$mode")" -ge 1 ] && grep -q "/$tool-latest-$mode/supermetry_1.2.3_" "$test_root/server.log" ||
+            fail "$tool, latest version, $mode: asked for the wrong file"
+        case "$mode:$network_output" in
+            good:*"trying again"*) fail "$tool, latest version: unexpected output: $network_output" ;;
+            good:* | silent:*"trying again (1 of 3)"*) ;;
+            *) fail "$tool, latest version, $mode: unexpected output: $network_output" ;;
+        esac
+    done
+done
+
 printf '%s\n' 'install.sh tests passed'

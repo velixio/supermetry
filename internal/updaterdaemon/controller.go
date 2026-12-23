@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -171,15 +172,20 @@ func (c *Controller) launch(ctx context.Context, job updatehelper.Job, recover b
 		}
 		backend, err := c.factory(ctx, job)
 		if err != nil {
+			slog.Error("could not prepare the update", "job", job.ID, "version", job.TargetVersion, "error", err)
 			c.failInitialization(job)
 			return
 		}
 		engine := updatehelper.Engine{Store: c.store, Backend: backend, Now: c.now}
+		// The job itself keeps only a short error code.
 		if recover {
-			_, _ = engine.Recover(ctx, job.ID)
-			return
+			_, err = engine.Recover(ctx, job.ID)
+		} else {
+			_, err = engine.Run(ctx, job)
 		}
-		_, _ = engine.Run(ctx, job)
+		if err != nil {
+			slog.Error("the update did not finish", "job", job.ID, "version", job.TargetVersion, "error", err)
+		}
 	}()
 }
 

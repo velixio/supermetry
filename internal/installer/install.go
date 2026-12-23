@@ -141,6 +141,9 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		if opts.Image != "download" && opts.Image != "build" {
 			return errors.New("--image must be download or build")
 		}
+		if opts.Image == "build" && opts.Version != "" && !safeReleaseVersion.MatchString(opts.Version) {
+			return fmt.Errorf("invalid version %q. Nothing was changed", opts.Version)
+		}
 	}
 	if !opts.DryRun {
 		if err := checkRequirements(ctx, opts, sys); err != nil {

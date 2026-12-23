@@ -8,17 +8,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
 	"golang.org/x/mod/semver"
+
+	"supermetry/internal/download"
 )
 
 const (
-	MaxManifestBytes       = int64(256 << 10)
-	maxSignatureBytes      = int64(8 << 10)
-	clientTimeout          = 15 * time.Second
+	MaxManifestBytes  = int64(256 << 10)
+	maxSignatureBytes = int64(8 << 10)
+	// Limits on the whole time. download.Do notices a dead connection long before;
+	// an artifact is about 20 MB and may come over a slow line.
+	metadataTimeout        = 2 * time.Minute
+	artifactTimeout        = 30 * time.Minute
 	officialReleaseBaseURL = "https://github.com/velixio/supermetry/releases/download/"
 )
 
@@ -31,7 +37,6 @@ func NewClient(httpClient *http.Client) *Client {
 		httpClient = http.DefaultClient
 	}
 	clone := *httpClient
-	clone.Timeout = clientTimeout
 	clone.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 3 {
 			return errors.New("too many GitHub release redirects")
@@ -57,6 +62,8 @@ func (c *Client) FetchArtifact(ctx context.Context, version string, artifact Art
 	if err := validateArtifact(artifact); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, artifactTimeout)
+	defer cancel()
 	endpoint := officialReleaseBaseURL + url.PathEscape(version) + "/" + url.PathEscape(artifact.Name)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -64,7 +71,7 @@ func (c *Client) FetchArtifact(ctx context.Context, version string, artifact Art
 	}
 	request.Header.Set("Accept", "application/octet-stream")
 	request.Header.Set("User-Agent", "supermetry-updater")
-	response, err := c.http.Do(request)
+	response, err := download.Do(c.http, request, logRetry)
 	if err != nil {
 		return fmt.Errorf("request official GitHub release artifact: %w", err)
 	}
@@ -105,13 +112,15 @@ func (c *Client) FetchManifest(ctx context.Context, version string) (manifest, s
 }
 
 func (c *Client) fetch(ctx context.Context, endpoint string, limit int64) (result []byte, resultErr error) {
+	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
+	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 	request.Header.Set("Accept", "application/octet-stream")
 	request.Header.Set("User-Agent", "supermetry-updater")
-	response, err := c.http.Do(request)
+	response, err := download.Do(c.http, request, logRetry)
 	if err != nil {
 		return nil, fmt.Errorf("request official GitHub release: %w", err)
 	}
@@ -130,6 +139,10 @@ func (c *Client) fetch(ctx context.Context, endpoint string, limit int64) (resul
 		return nil, fmt.Errorf("official GitHub release response is too large (limit %s)", byteCount(limit))
 	}
 	return data, nil
+}
+
+func logRetry(attempt, attempts int) {
+	slog.Warn("release download did not work; trying again", "retry", attempt, "of", attempts)
 }
 
 func byteCount(value int64) string {
