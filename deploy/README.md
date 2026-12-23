@@ -387,7 +387,7 @@ change. They also:
 
 ### Docker: update from the dashboard
 
-A Docker install in `/opt/supermetry` can be updated under **Administration → System
+A Docker install in `/opt/supermetry` can be updated under **Instance administration → System
 update**. The installer writes the image by the digest in the signed release manifest,
 and the updater replaces only that `image:` line. It makes a database backup first.
 
