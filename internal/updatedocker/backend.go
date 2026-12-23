@@ -320,6 +320,9 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		if err != nil {
 			return unsafe(err)
 		}
+		if current, err := b.files.ReadFile(ComposeFilePath); err != nil || !bytes.Equal(current, compose) {
+			return unsafe(errComposeChanged)
+		}
 		if err := b.files.AtomicWrite(ComposeFilePath, restored, 0o600); err != nil {
 			return fmt.Errorf("put the previous image back: %w", err)
 		}
@@ -339,33 +342,36 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, err)
 	}
-	compose, err := b.files.ReadFile(ComposeFilePath)
-	if err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, err)
-	}
-	image, err := managedImage(compose)
-	if err != nil {
-		return errors.Join(updatehelper.ErrRecoveryRequired, err)
-	}
-	container, err := b.probe.Container(ctx)
-	if errors.Is(err, ErrSeveralContainers) {
-		return errors.Join(updatehelper.ErrRecoveryRequired, err)
-	}
-	if err != nil {
-		return err
-	}
-	if container.Running && container.Image == oldImage && image == oldImage {
-		return errors.Join(updatehelper.ErrRolledBack, errors.New("the previous version already runs again"))
-	}
-	if image != oldImage && image != b.targetRef || container.Image != "" && container.Image != oldImage && container.Image != b.targetRef {
-		return errors.Join(updatehelper.ErrRecoveryRequired, errors.New("another version was installed since the interruption"))
-	}
 	metadata, err := b.readBackupMetadata(job.ID)
 	if err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, err)
 	}
+	var image string
+	look := func() error {
+		container, err := b.ownContainer(ctx, oldImage)
+		if err != nil {
+			return err
+		}
+		if container.Running && container.Image == oldImage {
+			return errors.Join(updatehelper.ErrRolledBack, errors.New("the previous version already runs again"))
+		}
+		compose, err := b.files.ReadFile(ComposeFilePath)
+		if err != nil {
+			return errors.Join(updatehelper.ErrRecoveryRequired, err)
+		}
+		if image, err = managedImage(compose); err != nil || image != oldImage && image != b.targetRef {
+			return errors.Join(updatehelper.ErrRecoveryRequired, errComposeChanged)
+		}
+		return nil
+	}
+	if err := look(); err != nil {
+		return err
+	}
 	schema, err := b.waitForSchema(ctx)
 	if err != nil {
+		return err
+	}
+	if err := look(); err != nil { // it may have taken a while
 		return err
 	}
 	latest := b.manifest.Schema.Version
@@ -376,6 +382,20 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema %d belongs to another version", schema))
 	}
 	return nil
+}
+
+// ownContainer returns the container of the service, unless a person has replaced
+// it. Every command that stops or replaces it comes directly after this look: only
+// a change within that moment, or while Docker carries out the command, is missed.
+func (b *Backend) ownContainer(ctx context.Context, oldImage string) (Container, error) {
+	container, err := b.probe.Container(ctx)
+	if errors.Is(err, ErrSeveralContainers) {
+		return container, errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	if err == nil && container.Image != "" && container.Image != oldImage && container.Image != b.targetRef {
+		return container, errors.Join(updatehelper.ErrRecoveryRequired, errors.New("another version was installed during the update"))
+	}
+	return container, err
 }
 
 // waitForSchema gives the database time to start with the host.
@@ -518,9 +538,23 @@ func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, healthErr 
 	if ctx.Err() != nil {
 		return healthErr // the helper is stopping; its next start goes on
 	}
-	// Stopped first, the new version cannot change the schema after it was read.
-	if err := b.stop(ctx); err != nil {
-		return errors.Join(fmt.Errorf("stop new version: %w", err), healthErr)
+	snapshot, err := b.verifiedSnapshot(job.ID)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
+	}
+	oldImage, err := managedImage(snapshot)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
+	}
+	container, err := b.ownContainer(ctx, oldImage)
+	if err != nil {
+		return errors.Join(err, healthErr)
+	}
+	if !container.Running || container.Image != oldImage {
+		// Stopped first, the new version cannot change the schema after it was read.
+		if err := b.stop(ctx); err != nil {
+			return errors.Join(fmt.Errorf("stop new version: %w", err), healthErr)
+		}
 	}
 	if err := b.Recover(ctx, updatehelper.RecoveryFailSafely, job); err != nil {
 		return errors.Join(err, healthErr)

@@ -30,6 +30,7 @@ type host struct {
 	saveErr   error
 	ctx       context.Context
 	enter     func(updatehelper.State)
+	tick      func()             // after every wait
 	failFrom  updatehelper.State // saves fail from this state on
 	store     *updatehelper.FileStore
 	engine    updatehelper.Engine
@@ -61,6 +62,16 @@ func newHost() *host {
 		return 0
 	}
 	return h
+}
+
+var newerImage = "ghcr.io/velixio/supermetry@sha256:" + strings.Repeat("9", 64)
+
+// install is what a person does by hand: another image line, then "up".
+func install(image string, schema int64) func(*host) {
+	return func(h *host) {
+		h.fs.files[updatedocker.ComposeFilePath] = []byte(strings.Replace(h.compose(), h.imageOf(updatedocker.ComposeFilePath), image, 1))
+		h.running, h.container, h.started, h.probe.schema = image, image, h.now, schema
+	}
 }
 
 func (h *host) compose() string { return string(h.fs.files[updatedocker.ComposeFilePath]) }
@@ -118,7 +129,13 @@ func (h *host) update(t *testing.T) error {
 	config := h.config()
 	config.HealthTimeout, config.PollInterval = 0, time.Second // production values
 	config.Now = func() time.Time { return h.now }
-	config.Sleep = func(_ context.Context, d time.Duration) error { h.now = h.now.Add(d); return nil }
+	config.Sleep = func(_ context.Context, d time.Duration) error {
+		h.now = h.now.Add(d)
+		if h.tick != nil {
+			h.tick()
+		}
+		return nil
+	}
 	backend, err := updatedocker.New(config)
 	if err != nil {
 		t.Fatal(err)
@@ -364,7 +381,6 @@ func TestFullDiskAfterActivationFinishesTheUpdate(t *testing.T) {
 // newer version by hand. The restart changes nothing either way.
 func TestRestartOfTheHelperWithAnOldState(t *testing.T) {
 	t.Parallel()
-	newerImage := "ghcr.io/velixio/supermetry@sha256:" + strings.Repeat("9", 64)
 	for _, tt := range []struct {
 		failFrom, reported, saved, after updatehelper.State
 	}{
@@ -646,13 +662,6 @@ func TestEditDuringTheBackupIsReportedAtOnce(t *testing.T) {
 // leaves alone what it finds.
 func TestRepairByHandWhileTheHelperWaits(t *testing.T) {
 	t.Parallel()
-	newerImage := "ghcr.io/velixio/supermetry@sha256:" + strings.Repeat("9", 64)
-	install := func(image string, schema int64) func(*host) {
-		return func(h *host) {
-			h.fs.files[updatedocker.ComposeFilePath] = []byte(strings.Replace(h.compose(), h.imageOf(updatedocker.ComposeFilePath), image, 1))
-			h.running, h.container, h.started, h.probe.schema = image, image, h.now, schema
-		}
-	}
 	for _, tt := range []struct {
 		name    string
 		repair  func(*host)
@@ -744,5 +753,96 @@ func TestSeveralContainers(t *testing.T) {
 	h.job, _ = h.engine.Recover(context.Background(), "42")
 	if h.job.State != updatehelper.StateRecoveryRequired || h.now != begin || len(h.commands()) != calls {
 		t.Errorf("job %s after %s, commands %v", h.job.State, h.now.Sub(begin), h.commands()[calls:])
+	}
+}
+
+// The server restarts during the activation and the database is away. A person
+// repairs the host at any moment of the helper's cycle, and the database answers
+// a little later.
+func TestRepairByHandAtAnyMomentAfterARestart(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		saved   updatehelper.State
+		repair  func(*host)
+		state   updatehelper.State
+		running string
+	}{
+		{"another version", updatehelper.StateActivating, install(newerImage, 43), updatehelper.StateRecoveryRequired, newerImage},
+		{"another version", updatehelper.StateRestarting, install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
+		{"another version", updatehelper.StateHealthCheck, install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
+		// The Compose file already names the new version.
+		{"old container started", updatehelper.StateRestarting, func(h *host) { h.running = h.container }, updatehelper.StateFailed, oldImage},
+	} {
+		step := 7
+		if tt.saved == updatehelper.StateHealthCheck {
+			step = 1
+		}
+		for second := 0; second <= 60; second += step {
+			h := newHost()
+			h.failFrom = map[updatehelper.State]updatehelper.State{
+				updatehelper.StateActivating: updatehelper.StateRestarting, updatehelper.StateRestarting: updatehelper.StateHealthCheck, updatehelper.StateHealthCheck: updatehelper.StateComplete,
+			}[tt.saved]
+			_ = h.update(t)
+			h.saveErr, h.failFrom, h.running = nil, "", ""
+			if tt.name == "old container started" {
+				h.container = oldImage
+			}
+			begin, repaired, compose, calls := h.now, time.Time{}, "", 0
+			h.tick = func() {
+				if repaired.IsZero() && h.now.Sub(begin) >= time.Duration(second)*time.Second {
+					tt.repair(h)
+					repaired, compose, calls = h.now, h.compose(), len(h.commands())
+				}
+			}
+			h.tick()
+			h.probe.schemaOf = func() (int64, error) {
+				if repaired.IsZero() || h.now.Sub(repaired) < 3*time.Second {
+					return 0, errors.New("the database does not answer")
+				}
+				return h.probe.schema, nil
+			}
+			h.job, _ = h.engine.Recover(context.Background(), "42")
+			if h.job.State != tt.state || h.running != tt.running || h.compose() != compose || len(h.commands()) != calls {
+				t.Errorf("%s at %s after %d s: job %s, running %q, commands %v", tt.name, tt.saved, second, h.job.State, h.running, h.commands()[calls:])
+			}
+		}
+	}
+}
+
+func TestAnotherVersionDuringTheHealthWait(t *testing.T) {
+	t.Parallel()
+	for _, running := range []bool{true, false} {
+		h := newHost()
+		h.noAnswer = true
+		calls := 0
+		h.tick = func() {
+			if h.container == newImage && h.now.Sub(h.started) >= 5*time.Minute {
+				install(newerImage, 41)(h)
+				if !running {
+					h.running = ""
+				}
+				calls = len(h.commands())
+			}
+		}
+		_ = h.update(t)
+		if h.job.State != updatehelper.StateRecoveryRequired || (h.running != "") != running || h.container != newerImage || len(h.commands()) != calls {
+			t.Errorf("running %t: job %s, running %q, commands %v", running, h.job.State, h.running, h.commands()[calls:])
+		}
+	}
+}
+
+// The previous version is not stopped once more when it already runs.
+func TestInterruptedRollbackKeepsThePreviousVersion(t *testing.T) {
+	t.Parallel()
+	h := newHost()
+	h.failFrom = updatehelper.StateHealthCheck // leaves the state "restarting"
+	_ = h.update(t)
+	h.saveErr, h.failFrom, h.running, h.container, h.probe.schema = nil, "", "", oldImage, 41
+	h.fs.files[updatedocker.ComposeFilePath] = h.fs.files[updatedocker.SnapshotPath("42")]
+	calls := len(h.commands())
+	h.job, _ = h.engine.Recover(context.Background(), "42")
+	if got := h.commands()[calls:]; h.job.State != updatehelper.StateFailed || h.running != oldImage || !slices.Equal(got, []string{"up"}) {
+		t.Errorf("job %s, running %q, commands %v", h.job.State, h.running, got)
 	}
 }
