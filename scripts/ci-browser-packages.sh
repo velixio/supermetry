@@ -3,7 +3,7 @@
 #
 #   scripts/ci-browser-packages.sh <chromium|all> <directory for the downloads>
 #
-# "playwright install --with-deps" would load ten times as much for WebKit, and
+# "playwright install --with-deps" would load three times as much for WebKit, and
 # several fonts nothing here uses. Chromium and Firefox find all their libraries
 # on the image. If a new Playwright version needs another one, its error names it.
 #
