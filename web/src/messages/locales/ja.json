@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "過去1時間",
   "obsLogs.ranges.24h": "過去24時間",
   "obsLogs.ranges.7d": "過去7日間",
-  "obsLogs.emptyNone": "ログはまだありません。OpenTelemetryのエクスポーターを上のOTLP URLに向けるか、Sentry.initで`enableLogs: true`を設定してください。",
+  "obsLogs.emptyNone": "ログはまだありません。OpenTelemetryのエクスポーターを上のOTLP URLに向けるか、Sentry SDKのloggerを呼び出してください（例：`Sentry.logger.info()`）。古いバージョンではオプションも必要です。10.71.0より前のJavaScriptでは`enableLogs: true`、2.68.0より前のPythonでは`enable_logs=True`を設定してください。",
   "obsLogs.emptyFiltered": "選択した範囲に、この検索に一致するログはありません。",
   "obsLogs.loading": "ログを読み込み中…",
   "obsLogs.loadMore": "さらに読み込む",

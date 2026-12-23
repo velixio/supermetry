@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "1 jam terakhir",
   "obsLogs.ranges.24h": "24 jam terakhir",
   "obsLogs.ranges.7d": "7 hari terakhir",
-  "obsLogs.emptyNone": "Belum ada log. Arahkan exporter OpenTelemetry Anda ke URL OTLP di atas, atau atur `enableLogs: true` di Sentry.init.",
+  "obsLogs.emptyNone": "Belum ada log. Arahkan exporter OpenTelemetry Anda ke URL OTLP di atas, atau panggil logger SDK Sentry Anda, misalnya `Sentry.logger.info()`. Versi lama juga memerlukan opsi: `enableLogs: true` di JavaScript sebelum 10.71.0, `enable_logs=True` di Python sebelum 2.68.0.",
   "obsLogs.emptyFiltered": "Tidak ada log yang cocok dengan pencarian ini dalam rentang yang dipilih.",
   "obsLogs.loading": "Memuat log…",
   "obsLogs.loadMore": "Muat lebih banyak",

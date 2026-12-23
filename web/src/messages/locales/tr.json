@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "Son saat",
   "obsLogs.ranges.24h": "Son 24 saat",
   "obsLogs.ranges.7d": "Son 7 gün",
-  "obsLogs.emptyNone": "Henüz günlük yok. OpenTelemetry dışa aktarıcınızı yukarıdaki OTLP URL'sine yönlendirin veya Sentry.init içinde `enableLogs: true` ayarlayın.",
+  "obsLogs.emptyNone": "Henüz günlük yok. OpenTelemetry dışa aktarıcınızı yukarıdaki OTLP URL'sine yönlendirin veya Sentry SDK'nızın logger'ını çağırın, örneğin `Sentry.logger.info()`. Eski sürümlerde bir seçenek de gerekir: 10.71.0 öncesi JavaScript'te `enableLogs: true`, 2.68.0 öncesi Python'da `enable_logs=True`.",
   "obsLogs.emptyFiltered": "Seçilen aralıkta bu aramayla eşleşen günlük yok.",
   "obsLogs.loading": "Günlükler yükleniyor…",
   "obsLogs.loadMore": "Daha fazla yükle",

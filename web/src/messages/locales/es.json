@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "Última hora",
   "obsLogs.ranges.24h": "Últimas 24 horas",
   "obsLogs.ranges.7d": "Últimos 7 días",
-  "obsLogs.emptyNone": "Aún no hay registros. Apunta tu exportador de OpenTelemetry a la URL OTLP de arriba o define `enableLogs: true` en Sentry.init.",
+  "obsLogs.emptyNone": "Aún no hay registros. Apunta tu exportador de OpenTelemetry a la URL OTLP de arriba o llama al logger de tu SDK de Sentry, por ejemplo `Sentry.logger.info()`. Las versiones anteriores también necesitan una opción: `enableLogs: true` en JavaScript anterior a 10.71.0, `enable_logs=True` en Python anterior a 2.68.0.",
   "obsLogs.emptyFiltered": "Ningún registro coincide con esta búsqueda en el rango elegido.",
   "obsLogs.loading": "Cargando registros…",
   "obsLogs.loadMore": "Cargar más",

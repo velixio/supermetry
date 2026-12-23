@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "最近 1 小时",
   "obsLogs.ranges.24h": "最近 24 小时",
   "obsLogs.ranges.7d": "最近 7 天",
-  "obsLogs.emptyNone": "暂无日志。请将 OpenTelemetry 导出器指向上方的 OTLP URL，或在 Sentry.init 中设置 `enableLogs: true`。",
+  "obsLogs.emptyNone": "暂无日志。请将 OpenTelemetry 导出器指向上方的 OTLP URL，或调用 Sentry SDK 的 logger，例如 `Sentry.logger.info()`。较旧的版本还需要一个选项：JavaScript 10.71.0 之前的版本使用 `enableLogs: true`，Python 2.68.0 之前的版本使用 `enable_logs=True`。",
   "obsLogs.emptyFiltered": "在所选范围内没有匹配此搜索的日志。",
   "obsLogs.loading": "正在加载日志…",
   "obsLogs.loadMore": "加载更多",

@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "Последний час",
   "obsLogs.ranges.24h": "Последние 24 часа",
   "obsLogs.ranges.7d": "Последние 7 дней",
-  "obsLogs.emptyNone": "Логов пока нет. Направьте экспортёр OpenTelemetry на OTLP URL выше или укажите `enableLogs: true` в Sentry.init.",
+  "obsLogs.emptyNone": "Логов пока нет. Направьте экспортёр OpenTelemetry на OTLP URL выше или вызовите logger вашего Sentry SDK, например `Sentry.logger.info()`. Более старым версиям также нужен параметр: `enableLogs: true` в JavaScript до 10.71.0, `enable_logs=True` в Python до 2.68.0.",
   "obsLogs.emptyFiltered": "За выбранный период нет логов, подходящих под этот запрос.",
   "obsLogs.loading": "Загрузка логов…",
   "obsLogs.loadMore": "Загрузить ещё",

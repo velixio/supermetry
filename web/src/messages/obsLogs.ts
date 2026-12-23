@@ -8,7 +8,7 @@ export const obsLogs = {
   searchHelp: 'Words match the log text. Filters: severity:, service:, env:, release:, trace:, span:, attr.key:value. Prefix a term with ! to exclude it.',
   range: 'Range',
   ranges: { '1h': 'Last hour', '24h': 'Last 24 hours', '7d': 'Last 7 days' },
-  emptyNone: 'No logs yet. Point your OpenTelemetry exporter at the OTLP URL above, or set `enableLogs: true` in Sentry.init.',
+  emptyNone: 'No logs yet. Point your OpenTelemetry exporter at the OTLP URL above, or call the logger of your Sentry SDK, for example `Sentry.logger.info()`. Older versions also need an option: `enableLogs: true` in JavaScript before 10.71.0, `enable_logs=True` in Python before 2.68.0.',
   emptyFiltered: 'No logs match this search in the chosen range.',
   loading: 'Loading logs…',
   loadMore: 'Load more',

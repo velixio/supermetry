@@ -2511,7 +2511,7 @@
   "obsLogs.ranges.1h": "최근 1시간",
   "obsLogs.ranges.24h": "최근 24시간",
   "obsLogs.ranges.7d": "최근 7일",
-  "obsLogs.emptyNone": "아직 로그가 없습니다. OpenTelemetry 내보내기 도구를 위의 OTLP URL로 지정하거나 Sentry.init에서 `enableLogs: true`를 설정하세요.",
+  "obsLogs.emptyNone": "아직 로그가 없습니다. OpenTelemetry 내보내기 도구를 위의 OTLP URL로 지정하거나 Sentry SDK의 logger를 호출하세요(예: `Sentry.logger.info()`). 이전 버전에서는 옵션도 필요합니다: 10.71.0 이전 JavaScript는 `enableLogs: true`, 2.68.0 이전 Python은 `enable_logs=True`.",
   "obsLogs.emptyFiltered": "선택한 기간에 이 검색과 일치하는 로그가 없습니다.",
   "obsLogs.loading": "로그를 불러오는 중…",
   "obsLogs.loadMore": "더 보기",
