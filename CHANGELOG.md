@@ -26,7 +26,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 - Updates of a Docker install from the dashboard:
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. After 60 seconds without a new step, the update page says what can take long.
-  - Before anything stops, the updater checks that it can read the database and that no other Compose file, such as `docker-compose.override.yml`, is in use, also not through `COMPOSE_FILE` in `.env`. It also refuses when the `supermetry` service has several containers; those left by `docker compose run` do not count. Otherwise it changes nothing.
+  - Before anything stops, the updater checks that it can read the database, that the `supermetry` service has only one container (those left by `docker compose run` do not count), and that no other Compose file, such as `docker-compose.override.yml`, is in use, also not through `COMPOSE_FILE` in `.env`. Otherwise it changes nothing.
   - A change to `docker-compose.yml` during an update stays in the file.
   - When the new version does not start and has not changed the database, the updater starts the previous version again.
   - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
