@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './dialog'
 
@@ -37,4 +38,54 @@ it('brings a control into view when the keyboard moves the focus inside the dial
   act(() => screen.getByRole('button', { name: 'First' }).focus({ preventScroll: true }))
   expect(seen).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
   expect(seen.mock.contexts[0]).toBe(screen.getByRole('button', { name: 'First' }))
+})
+
+describe('a dialog without controls', () => {
+  const resized: (() => void)[] = []
+  let height = 300
+  beforeEach(() => {
+    height = 300
+    resized.length = 0
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized.push(callback) } observe() {} disconnect() {} })
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200)
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => height)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  const text = (children?: ReactNode) => (
+    <Dialog open>
+      <DialogContent>
+        <DialogTitle>Shortcuts</DialogTitle>
+        <DialogDescription>Long text</DialogDescription>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+
+  it('gives the focus to the scrolling area, named like the dialog', async () => {
+    render(text())
+    const area = screen.getByRole('group', { name: 'Shortcuts' })
+    expect(area).toBe(body())
+    expect(area).toHaveAttribute('tabindex', '0')
+    await waitFor(() => expect(area).toHaveFocus())
+  })
+
+  it('is no tab stop when everything fits, and becomes one when the content grows', () => {
+    height = 200
+    render(text())
+    expect(body()).toHaveAttribute('tabindex', '-1')
+    expect(screen.queryByRole('group')).toBeNull()
+    height = 300
+    act(() => resized.forEach((callback) => callback()))
+    expect(screen.getByRole('group', { name: 'Shortcuts' })).toHaveAttribute('tabindex', '0')
+  })
+
+  it('is no tab stop once a control can take the focus, and keeps the focus it has', async () => {
+    const { rerender } = render(text(<button disabled>Save</button>))
+    await waitFor(() => expect(body()).toHaveFocus())
+    rerender(text(<button>Save</button>))
+    await waitFor(() => expect(body()).toHaveAttribute('tabindex', '-1'))
+    expect(body()).toHaveFocus()
+  })
 })

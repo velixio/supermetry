@@ -89,6 +89,45 @@ function look(dialog: Locator): Promise<View> {
   })
 }
 
+/**
+ * The scrolling area is a tab stop exactly when it scrolls and holds no control, and then the keys move it. Runs after
+ * tabThrough, which marked every tab stop.
+ */
+async function scrollByKeys(page: Page, dialog: Locator): Promise<string[]> {
+  const area = dialog.locator('[data-slot=overlay-body]')
+  // The command palette and the replay arrange their own lists.
+  if (await area.count() === 0) return []
+  const { scrolls, stop, control } = await area.evaluate((element) => ({
+    scrolls: element.scrollHeight > element.clientHeight + 1,
+    stop: element.hasAttribute('data-tabbed'),
+    control: element.querySelector('[data-tabbed]') !== null,
+  }))
+  if (stop !== (scrolls && !control)) return [stop ? 'the scrolling area is a needless tab stop' : 'the keyboard cannot scroll: nothing in the scrolling area takes the focus']
+  if (!stop) return []
+  const problems: string[] = []
+  for (let presses = 0; presses < 5 && !await area.evaluate((element) => element === document.activeElement); presses++) await page.keyboard.press('Tab')
+  const { ring, name, role } = await area.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2, name: document.getElementById(element.getAttribute('aria-labelledby') ?? '')?.textContent?.trim(), role: element.getAttribute('role') }
+  })
+  if (!ring) problems.push('the focused scrolling area has no ring')
+  if (!name || !role) problems.push('the focused scrolling area has no name or role')
+  const top = () => area.evaluate((element) => element.scrollTop)
+  const reaches = (key: string, done: () => Promise<boolean>) => expect.poll(done, { timeout: 2_000 }).toBe(true).catch(() => { problems.push(`the key ${key} does not scroll`) })
+  const start = async () => { await page.keyboard.press('Home'); await reaches('Home', async () => await top() < 1) }
+  await start()
+  for (const [down, up] of [['ArrowDown', 'ArrowUp'], ['PageDown', 'PageUp']] as const) {
+    await page.keyboard.press(down)
+    await reaches(down, async () => await top() > 0)
+    for (let presses = 0; presses < 3; presses++) await page.keyboard.press(up)
+    await reaches(up, async () => await top() < 1)
+  }
+  await page.keyboard.press('End')
+  await reaches('End', async () => (await look(dialog)).atEnd)
+  await start()
+  return problems
+}
+
 /** Tabs once through the dialog. Returns what had the focus without being visible. */
 async function tabThrough(page: Page, dialog: Locator): Promise<string[]> {
   const problems: string[] = []
@@ -175,6 +214,7 @@ async function check(page: Page, dialog: Locator, report: (text: string) => void
     await page.mouse.move(1, 1)
     await page.mouse.wheel(0, 500)
     for (const problem of await tabThrough(page, dialog)) say(problem)
+    for (const problem of await scrollByKeys(page, dialog)) say(problem)
     if ((await look(dialog)).page !== start.page) say(`the page behind moved from ${start.page} to ${(await look(dialog)).page}`)
 
     // Lists and menus that open from the dialog fit on the screen.
