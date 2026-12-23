@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	"supermetry/internal/updatebinary"
 	"supermetry/internal/updatehelper"
 	"supermetry/internal/updater/release"
 	"supermetry/internal/updaterdaemon"
@@ -68,7 +69,9 @@ func updaterHelperCommand(ctx context.Context) error {
 		return err
 	}
 	defer listener.Close()
-	controller := updaterdaemon.NewController(updaterdaemon.Config{JobsDir: updatehelper.DefaultJobStoreDir, BackendFactory: factory})
+	controller := updaterdaemon.NewController(updaterdaemon.Config{
+		JobsDir: updatehelper.DefaultJobStoreDir, StagingDir: updatebinary.DefaultStagingDir, BackupDir: descriptor.BackupDir, BackendFactory: factory,
+	})
 	return (&updaterdaemon.Server{Listener: listener, Controller: controller}).Serve(ctx)
 }
 

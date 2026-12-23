@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	defaultStagingDir = "/var/lib/supermetry-updater/staging"
+	DefaultStagingDir = "/var/lib/supermetry-updater/staging"
 	systemctlPath     = "/usr/bin/systemctl"
 	maxBinaryBytes    = int64(512 << 20)
 )
@@ -160,7 +160,7 @@ func New(config Config) (*Backend, error) {
 		return nil, errors.New("binary updater supports Linux only")
 	}
 	if config.StagingDir == "" {
-		config.StagingDir = defaultStagingDir
+		config.StagingDir = DefaultStagingDir
 	}
 	if !filepath.IsAbs(config.StagingDir) || filepath.Clean(config.StagingDir) != config.StagingDir {
 		return nil, errors.New("staging directory must be an absolute clean path")
@@ -216,31 +216,84 @@ func (b *Backend) RunStep(ctx context.Context, step updatehelper.State, job upda
 	}
 }
 
+// Recover starts the previous version again if nothing runs, and the version
+// link and the schema are as the update left them.
 func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryAction, job updatehelper.Job) error {
 	if action != updatehelper.RecoveryFailSafely {
 		return fmt.Errorf("unsupported binary recovery action %q", action)
 	}
 	state, err := b.loadState(job)
 	if err != nil {
+		return errors.Join(ErrRecoveryRequired, err)
+	}
+	unsafe := func(err error) error { return errors.Join(ErrRecoveryRequired, err) }
+	activated := filepath.Join(b.descriptor.VersionsDir, job.TargetVersion)
+	look := func() (running bool, link string, err error) {
+		if link, err = b.currentTarget(); err != nil {
+			return false, "", unsafe(err)
+		}
+		running, err = b.running(ctx)
+		return running, link, err
+	}
+	running, link, err := look()
+	if err == nil && !running {
+		var liveSchema int64
+		if liveSchema, err = b.probe.CurrentSchema(ctx); err != nil {
+			return fmt.Errorf("read current database schema: %w", err)
+		}
+		if liveSchema != state.CurrentSchema && (!state.Manifest.Schema.RollbackCompatible || liveSchema > state.Manifest.Schema.Version) {
+			return unsafe(fmt.Errorf("the schema changed from %d to %d", state.CurrentSchema, liveSchema))
+		}
+		running, link, err = look()
+	}
+	switch {
+	case err != nil:
 		return err
-	}
-	liveSchema, err := b.probe.CurrentSchema(ctx)
-	if err != nil {
-		return fmt.Errorf("read current database schema: %w", err)
-	}
-	if liveSchema != state.CurrentSchema && !state.Manifest.Schema.RollbackCompatible {
-		return ErrRecoveryRequired
-	}
-	if err := b.switchCurrent(job, state.OldTarget); err != nil {
-		return fmt.Errorf("restore previous version: %w", err)
+	case running && link == state.OldTarget:
+		return nil
+	case running:
+		return unsafe(errors.New("another version runs"))
+	case link == activated && job.State != updatehelper.StateStopping:
+		if err := b.switchCurrent(job, state.OldTarget); err != nil {
+			return fmt.Errorf("restore previous version: %w", err)
+		}
+	case link != state.OldTarget:
+		return unsafe(errors.New("the version link points to another version"))
 	}
 	if err := b.service(ctx, "start"); err != nil {
 		return err
 	}
 	if err := b.waitForVersion(ctx, state.CurrentVersion, nil); err != nil {
-		return fmt.Errorf("verify recovered version: %w", err)
+		return unsafe(fmt.Errorf("verify recovered version: %w", err))
 	}
 	return nil
+}
+
+// running reports whether systemd runs the service or is about to.
+func (b *Backend) running(ctx context.Context) (bool, error) {
+	result, err := b.runner.Run(ctx, systemctlPath, []string{"show", "--property=ActiveState", "--value", b.descriptor.ServiceName}, updatehelper.RunOptions{})
+	if err != nil || result.ExitCode != 0 {
+		return false, errors.Join(errors.New("read the state of the service"), err)
+	}
+	switch strings.TrimSpace(string(result.Stdout)) {
+	case "inactive", "failed":
+		return false, nil
+	case "deactivating":
+		return false, errors.New("the service is still stopping")
+	default:
+		return true, nil
+	}
+}
+
+func (b *Backend) currentTarget() (string, error) {
+	target, err := b.fs.Readlink(b.descriptor.CurrentLink)
+	if err != nil {
+		return "", fmt.Errorf("read current version link: %w", err)
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(b.descriptor.CurrentLink), target)
+	}
+	return filepath.Clean(target), nil
 }
 
 type persistedState struct {
@@ -270,14 +323,10 @@ func (b *Backend) preflight(job updatehelper.Job) error {
 	if info.Mode()&os.ModeSymlink == 0 {
 		return errors.New("current version path is not a symlink")
 	}
-	target, err := b.fs.Readlink(b.descriptor.CurrentLink)
+	target, err := b.currentTarget()
 	if err != nil {
-		return fmt.Errorf("read current version link: %w", err)
+		return err
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(b.descriptor.CurrentLink), target)
-	}
-	target = filepath.Clean(target)
 	if !within(b.descriptor.VersionsDir, target) {
 		return errors.New("current version link escapes versions directory")
 	}

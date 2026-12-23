@@ -92,8 +92,15 @@ to `<prefix>/site-<id>/supermetry-site-<id>-<from>-<to>.zip`.
   key, error). A failed schedule retries after six hours; owners and admins get
   one email when it starts failing, when mail is configured. An export that a stop
   of the server cancels is no failure: it is not listed and runs again after the start.
+  The server log has a warning with `schedule_id` each time. If another site of the
+  schedule had failed before the stop, that failure is recorded and sends its email.
+- **Overdue**: Settings, Exports shows a schedule as overdue when its export was due
+  more than an hour ago and is not finished, for example because a very large export
+  is still running or because the server was stopped each time before it was done.
 - **Cancelled uploads**: when the server stops, or the storage accepts no data for
-  15 minutes, the server asks the storage to remove the parts already uploaded.
+  15 minutes, the server asks the storage to remove the parts already uploaded. If the storage
+  refuses, the server log has a warning with the object key; a lifecycle rule for
+  incomplete multipart uploads removes such parts.
 
 Grant the key only `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix.
 The Test action writes and deletes a small `.supermetry-export-check` object.

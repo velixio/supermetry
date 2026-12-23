@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -115,6 +116,7 @@ type Service struct {
 	newS3        func(Destination) (*S3, error)
 	log          *slog.Logger
 	uploadStall  time.Duration
+	mailed       sync.Map // ids of schedules whose failure was mailed but not recorded yet
 }
 
 // Options configure a Service.
@@ -254,13 +256,18 @@ func (s *Service) Update(ctx context.Context, orgID, id int64, p Patch) (Schedul
 	if p.Name != nil {
 		cur.Name = strings.TrimSpace(*p.Name)
 	}
-	if p.Frequency != nil {
+	newFrequency := p.Frequency != nil && *p.Frequency != cur.Frequency // the dashboard always sends it
+	if newFrequency {
 		cur.Frequency = *p.Frequency
 	}
 	if p.Incremental != nil {
 		cur.Incremental = *p.Incremental
 	}
+	next := cur.NextRunAt
 	if p.Enabled != nil {
+		if *p.Enabled && !cur.Enabled && next.Before(s.now()) { // it was not due while it was paused
+			next = s.now()
+		}
 		cur.Enabled = *p.Enabled
 	}
 	if p.Endpoint != nil {
@@ -285,8 +292,7 @@ func (s *Service) Update(ctx context.Context, orgID, id int64, p Patch) (Schedul
 	if err := s.checkInput(cur.Name, cur.Frequency, check); err != nil {
 		return Schedule{}, err
 	}
-	next := cur.NextRunAt
-	if p.Frequency != nil {
+	if newFrequency {
 		next = NextRun(cur.Frequency, s.now())
 	}
 	var secret []byte
@@ -312,9 +318,10 @@ func (s *Service) Delete(ctx context.Context, orgID, id int64) error {
 	return nil
 }
 
-// RunNow makes the schedule due; the scheduler picks it up within a minute.
+// RunNow makes the schedule due; the scheduler picks it up within a minute. One
+// that is due already keeps its time, so that it still shows as overdue.
 func (s *Service) RunNow(ctx context.Context, orgID, id int64) error {
-	tag, err := s.pool.Exec(ctx, `update export_schedules set next_run_at=$3 where id=$1 and org_id=$2 and enabled`, id, orgID, s.now())
+	tag, err := s.pool.Exec(ctx, `update export_schedules set next_run_at=least(next_run_at,$3) where id=$1 and org_id=$2 and enabled`, id, orgID, s.now())
 	if err != nil {
 		return err
 	}

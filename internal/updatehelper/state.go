@@ -103,7 +103,7 @@ type RecoveryAction string
 
 const (
 	RecoveryNone            RecoveryAction = "none"
-	RecoveryResume          RecoveryAction = "resume"
+	RecoveryEnd             RecoveryAction = "end"
 	RecoveryFailSafely      RecoveryAction = "fail_safely"
 	RecoveryRequireOperator RecoveryAction = "require_operator"
 )
@@ -113,8 +113,10 @@ func RecoveryFor(state State) RecoveryAction {
 	if !ordered || state.Terminal() {
 		return RecoveryNone
 	}
-	if rank <= stateRanks[StateArtifactVerified] {
-		return RecoveryResume
+	// Nothing was stopped or changed. Only a person starts an update, so an
+	// interrupted one ends here instead of going on by itself.
+	if rank < stateRanks[StateStopping] {
+		return RecoveryEnd
 	}
 	if rank < stateRanks[StateActivating] {
 		return RecoveryFailSafely
