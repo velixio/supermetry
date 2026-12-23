@@ -350,3 +350,50 @@ func TestWebhookTitleIsCutBetweenCharacters(t *testing.T) {
 		t.Fatalf("subject = %q", snd.sends[0].Subject)
 	}
 }
+
+type failureSender struct {
+	channelSender
+	lost []string
+}
+
+func (f *failureSender) WebhookFailed(_ context.Context, siteID int32, channelID int64, attempts int, cause error, _ time.Time) error {
+	f.lost = append(f.lost, fmt.Sprintf("site %d channel %d after %d: %v", siteID, channelID, attempts, cause))
+	return errors.New("the history is not there") // the delivery goes on
+}
+
+// A lost message is reported once, when it is lost.
+func TestWebhookFailuresAreReported(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	good, refusing, down := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{good, refusing, down}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	snd := &failureSender{channelSender: func(_ context.Context, ch int64, _ appissues.WebhookMessage) error {
+		switch ch {
+		case refusing:
+			return fmt.Errorf("%w: status 400", appissues.ErrRefused)
+		case down:
+			return errors.New("status 503")
+		}
+		return nil
+	}}
+	refused := fmt.Sprintf("site 7 channel %d after 1: message refused: status 400", refusing)
+	for i := range 8 {
+		if err := svc.DeliverWebhooks(ctx, snd, ""); err != nil {
+			t.Fatal(err)
+		}
+		if i < 5 && (len(snd.lost) != 1 || snd.lost[0] != refused) {
+			t.Fatalf("run %d: %q", i, snd.lost)
+		}
+		now = now.Add(time.Hour)
+	}
+	if want := fmt.Sprintf("site 7 channel %d after 6: status 503", down); len(snd.lost) != 2 || snd.lost[1] != want {
+		t.Fatalf("lost = %q", snd.lost)
+	}
+}

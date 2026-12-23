@@ -6,6 +6,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
+	"math/rand/v2"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
 	"supermetry/internal/health"
 	"supermetry/internal/testpg"
@@ -671,6 +676,140 @@ where i.fingerprint='fp-own' and a.kind='assigned' and a.actor_user_id is null`)
 	}
 	if a := assignee("fp-stranger"); a != nil {
 		t.Fatalf("non-member was assigned: %d", *a)
+	}
+}
+
+// The writer reads when releases were first seen only for orders that need it.
+// On random data its decision is the same as with the time of every release, which
+// a second server may have stored.
+func TestRegressionIsTheSameAsWithEveryReleaseTime(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	other := NewWriter(pool, NewIntake(Config{QueueSize: 10}), WriterConfig{}) // a second server
+	ctx := context.Background()
+	names := []string{"1.0.0", "1.2.0", "1.10.0", "2.0.0-rc.1", "app@1.0.0", "app@1.9.0", "app@1.10.0", "app@1.10.0+7", "web@1.0.0", "3f2a9c1", "b81e004", "nightly", "1.2.0-3f2a9c1", "app@1.10.0-5-g3f2a9c1"}
+	random := func() string { return names[rand.IntN(len(names))] }
+	const issues = 60
+	changed, kept, mixed := 0, 0, 0
+	for round := range 8 {
+		var seed []Queued
+		for i := range 40 {
+			q := queued(fmt.Sprintf("s%d-%d", round, i), fmt.Sprintf("fp%d", i%issues), random(), testNow.Add(-time.Duration(1+rand.IntN(20*24))*time.Hour), 1)
+			q.Event.Environment = []string{"production", "staging"}[rand.IntN(2)]
+			seed = append(seed, q)
+		}
+		for i := range issues {
+			seed = append(seed, queued(fmt.Sprintf("i%d-%d", round, i), fmt.Sprintf("fp%d", i), random(), testNow.Add(-time.Hour), 1))
+		}
+		if err := other.flush(ctx, seed); err != nil {
+			t.Fatal(err)
+		}
+		type fix struct {
+			release string
+			next    bool
+		}
+		w.oldBuilds = newOldBuilds() // each round moves the first events, which can turn an answer
+		fixes := map[string]fix{}
+		var batch []Queued
+		sent := map[string][]string{}
+		for i := range issues {
+			fp := fmt.Sprintf("fp%d", i)
+			f := fix{random(), rand.IntN(2) == 0}
+			fixes[fp] = f
+			if _, err := pool.Exec(ctx, `update app_issues set status='resolved', regressed_at=null, resolved_in_release=$2, resolved_next=$3 where fingerprint=$1`, fp, f.release, f.next); err != nil {
+				t.Fatal(err)
+			}
+			for n := range 1 + rand.IntN(2) {
+				release := random()
+				sent[fp] = append(sent[fp], release)
+				batch = append(batch, queued(fmt.Sprintf("b%d-%d-%d", round, i, n), fp, release, testNow.Add(-time.Duration(rand.IntN(25*24*60))*time.Minute), 1))
+			}
+		}
+		if err := w.flush(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]time.Time{}
+		rows, err := pool.Query(ctx, `select release, min(ts) from app_events where site_id=7 group by release`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var name string
+			var at time.Time
+			if err := rows.Scan(&name, &at); err != nil {
+				t.Fatal(err)
+			}
+			seen[name] = at
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		times := releaseTimes{seen: seen, oneOrder: apprelease.OneOrder(slices.Collect(maps.Keys(seen)))}
+		for fp, f := range fixes {
+			want := "resolved"
+			if shouldRegress(sent[fp], &f.release, f.next, times) {
+				want = "regressed"
+				changed++
+			} else {
+				kept++
+			}
+			if shouldRegress(sent[fp], &f.release, f.next, releaseTimes{}) != (want == "regressed") {
+				mixed++
+			}
+			if got := readIssue(t, pool, fp).Status; got != want {
+				t.Fatalf("round %d, %s: resolved in %+v, events from %v: %s, want %s", round, fp, f, sent[fp], got, want)
+			}
+		}
+	}
+	if changed == 0 || kept == 0 || mixed == 0 {
+		t.Fatalf("%d regressed, %d stayed resolved, %d depend on the times", changed, kept, mixed)
+	}
+}
+
+func TestReleasesByTime(t *testing.T) {
+	group := func(site int32, in string, releases ...string) *issueGroup {
+		g := &issueGroup{releases: map[string]struct{}{}}
+		g.siteID = site
+		if in != "" {
+			g.resolvedIn = &in
+		}
+		for _, r := range releases {
+			g.releases[r] = struct{}{}
+		}
+		return g
+	}
+	next := func(g *issueGroup) *issueGroup {
+		g.resolvedNext = true
+		return g
+	}
+	got := releasesByTime([]*issueGroup{
+		group(1, "1.2.0", "1.1.0", "1.3.0"), // versions
+		group(1, "", "nightly"),             // no release to compare with
+		group(2, "nightly", "nightly"),      // the same release
+		group(3, "1.2.0", "1.1.0", "nightly"),
+		group(4, "app@1.2.0", "app@1.1.0", "app@1.3.0"),
+		next(group(5, "app@1.2.0", "app@1.1.0", "app@1.3.0")), // a higher version needs all releases
+		next(group(6, "1.2.0", "1.1.0", "1.3.0")),
+		next(group(7, "1.2.0", "1.1.0")),
+		next(group(8, "b81e004", "3f2a9c1")),
+		next(group(9, "app@1.2.0-3f2a9c1", "app@1.2.0-b81e004", "app@1.2.0-rc.1", "app@1.1.0")), // the same numbers
+		next(group(10, "1.2.0", "1.2.0-rc.1", "v1.2.0")),
+	}, nil)
+	names := func(names ...string) map[string]struct{} {
+		out := map[string]struct{}{}
+		for _, n := range names {
+			out[n] = struct{}{}
+		}
+		return out
+	}
+	want := map[int32]*releaseLookup{
+		3: {names("1.2.0", "nightly"), false},
+		5: {names("app@1.2.0", "app@1.3.0"), true},
+		6: {names("1.2.0", "1.3.0"), true},
+		8: {names("b81e004", "3f2a9c1"), false},
+		9: {names("app@1.2.0-3f2a9c1", "app@1.2.0-b81e004", "app@1.2.0-rc.1"), false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

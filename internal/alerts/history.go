@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -59,12 +60,46 @@ func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, si
 	if filter.Limit <= 0 || filter.Limit > maxHistoryPageSize {
 		filter.Limit = 50
 	}
+	result, err := s.historyRows(ctx, principal.OrgID, siteID, filter, `l.alert_id>=0 and ($5=0 or l.alert_id=$5)`, "l.created_at")
+	if err != nil || !filter.IssueWebhooks {
+		return result, err
+	}
+	for i := range result {
+		result[i].Source = SourceAlert
+	}
+	if filter.AlertID != 0 {
+		return result, nil
+	}
+	webhooks, err := s.historyRows(ctx, principal.OrgID, siteID, filter, `l.alert_id=-$1::bigint and $5=0`, "l.updated_at")
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range webhooks {
+		item.Source, item.AlertID = SourceIssueWebhook, 0
+		if item.LastAttemptAt != nil {
+			item.FiredAt = *item.LastAttemptAt
+		}
+		result = append(result, item)
+	}
+	// A webhook row stands where its last failure belongs.
+	at := func(item DeliveryRecord) time.Time {
+		if item.Source == SourceIssueWebhook {
+			return item.UpdatedAt
+		}
+		return item.CreatedAt
+	}
+	slices.SortStableFunc(result, func(a, b DeliveryRecord) int { return at(b).Compare(at(a)) })
+	return result[:min(len(result), filter.Limit)], nil
+}
+
+func (s *Service) historyRows(ctx context.Context, orgID int64, siteID int32, filter HistoryFilter, which, newest string) ([]DeliveryRecord, error) {
 	rows, err := s.store.Pool.Query(ctx, `select l.id,l.alert_id,l.site_id,l.channel_id,l.channel_kind,l.channel_name,l.status,l.attempts,l.error_text,
-		l.fired_at,l.last_attempt_at,l.delivered_at,l.created_at,l.updated_at
+		l.fired_at,l.last_attempt_at,l.delivered_at,l.created_at,l.updated_at,
+		case when l.alert_id<0 then (l.notification->>'events')::bigint else 0 end
 		from alert_delivery_log l join sites s on s.id=l.site_id
 		where l.site_id=$1 and s.org_id=$2 and s.deleted_at is null
-		and ($3='' or l.status=$3) and ($4='' or l.channel_kind=$4) and ($5=0 or l.alert_id=$5)
-		order by l.created_at desc,l.id desc limit $6`, siteID, principal.OrgID, filter.Status, filter.ChannelKind, filter.AlertID, filter.Limit)
+		and ($3='' or l.status=$3) and ($4='' or l.channel_kind=$4) and `+which+`
+		order by `+newest+` desc,l.id desc limit $6`, siteID, orgID, filter.Status, filter.ChannelKind, filter.AlertID, filter.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list notification history: %w", err)
 	}
@@ -73,7 +108,7 @@ func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, si
 	for rows.Next() {
 		var item DeliveryRecord
 		if err := rows.Scan(&item.ID, &item.AlertID, &item.SiteID, &item.ChannelID, &item.ChannelKind, &item.ChannelName,
-			&item.Status, &item.Attempts, &item.ErrorText, &item.FiredAt, &item.LastAttemptAt, &item.DeliveredAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			&item.Status, &item.Attempts, &item.ErrorText, &item.FiredAt, &item.LastAttemptAt, &item.DeliveredAt, &item.CreatedAt, &item.UpdatedAt, &item.Events); err != nil {
 			return nil, err
 		}
 		result = append(result, item)
@@ -96,7 +131,7 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 			&record.Status, &record.Attempts, &record.ErrorText, &encoded, &record.FiredAt, &record.LastAttemptAt, &record.DeliveredAt, &record.CreatedAt, &record.UpdatedAt); err != nil {
 			return err
 		}
-		if record.Status != DeliveryFailed {
+		if record.Status != DeliveryFailed || record.AlertID < 0 { // an issue webhook has no alert to send again
 			return ErrInvalid
 		}
 		if err := json.Unmarshal(encoded, &record.Notification); err != nil {
