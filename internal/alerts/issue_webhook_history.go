@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // ErrChannelUnreadable stands for every error of loading a channel, such as
@@ -30,24 +28,17 @@ const issueWebhookFiredAt = "1970-01-01T00:00:00Z"
 // RecordIssueWebhookFailure notes that a channel did not get an issue event and will
 // not get it. The cause must not have content of the issue.
 func (s *Service) RecordIssueWebhookFailure(ctx context.Context, siteID int32, channelID int64, attempts int, cause error, at time.Time) error {
-	var channel DeliveryChannel
 	channels, err := s.DeliveryChannels(ctx, []int64{channelID})
-	switch {
-	case err != nil:
-		// Without its settings nothing can be taken out of the cause, so the
-		// fixed text stands for it.
+	if err != nil {
+		return err
+	}
+	if len(channels) == 0 {
+		return nil // deleted meanwhile
+	}
+	channel := channels[0]
+	if channel.Unreadable {
+		// Without its settings no secret can be taken out of the cause.
 		cause = ErrChannelUnreadable
-		err := s.store.Pool.QueryRow(ctx, `select org_id,kind,name from notification_channels where id=$1`, channelID).Scan(&channel.OrgID, &channel.Kind, &channel.Name)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // deleted meanwhile
-		}
-		if err != nil {
-			return fmt.Errorf("read channel name: %w", err)
-		}
-	case len(channels) == 0:
-		return nil
-	default:
-		channel = channels[0]
 	}
 	failure := describeFailure(channel, cause)
 	if _, err := s.store.Pool.Exec(ctx, `insert into alert_delivery_log

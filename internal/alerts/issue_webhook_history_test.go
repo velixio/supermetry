@@ -180,11 +180,10 @@ func TestUnreadableChannelIsInTheHistory(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update notification_channels set config=jsonb_set(config,'{url}','"!"') where id=$1`, hook.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, cause := service.DeliveryChannels(ctx, []int64{hook.ID})
-	if cause == nil {
-		t.Fatal("the channel can still be read")
+	if channels, err := service.DeliveryChannels(ctx, []int64{hook.ID}); err != nil || len(channels) != 1 || !channels[0].Unreadable || channels[0].URL != "" {
+		t.Fatalf("channels = %+v, %v", channels, err)
 	}
-	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 6, cause, now); err != nil {
+	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 6, errors.New("some cause"), now); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})

@@ -57,6 +57,9 @@ func (s *Service) RecordDelivery(ctx context.Context, alertID int64, channel Del
 
 // describeFailure describes err for the history. An email error has no address.
 func describeFailure(channel DeliveryChannel, err error) DeliveryFailure {
+	if errors.Is(err, ErrChannelUnreadable) {
+		return DeliveryFailure{Text: ErrChannelUnreadable.Error()}
+	}
 	var recipients *mail.RecipientsError
 	if errors.As(err, &recipients) {
 		return DeliveryFailure{

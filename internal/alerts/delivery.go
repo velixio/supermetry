@@ -15,6 +15,9 @@ import (
 // subject is used by email only. kind names the source in webhook
 // payloads. Failures are generic strings that never contain secrets.
 func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel, kind, subject, text string) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	subject, text = withoutBidi(subject), withoutBidi(text)
 	switch channel.Kind {
 	case ChannelEmail:
@@ -48,6 +51,9 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 // JSON body (signed like alert webhooks); email, chat and Telegram channels get
 // the plain text.
 func (d *Dispatcher) DeliverEvent(ctx context.Context, channel DeliveryChannel, kind, subject, text string, payload any) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	if channel.Kind == ChannelWebhook {
 		if d.webhooks == nil {
 			return errors.New("webhook delivery is unavailable")
@@ -78,6 +84,9 @@ func NewDispatcher(mailer mail.Sender, webhooks *WebhookClient, telegram Telegra
 }
 
 func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notification Notification) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	notification = withLink(notification, d.baseURL)
 	var message RenderedMessage
 	var err error

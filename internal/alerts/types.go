@@ -103,6 +103,9 @@ type DeliveryChannel struct {
 	RoutingKey string
 	Region     string
 	Template   TemplateInput
+	// Unreadable says that the stored settings cannot be read, for example after a
+	// change of the secret key. Every delivery then fails with ErrChannelUnreadable.
+	Unreadable bool
 	// SentTo remembers who has an email that may be tried again. Without it each
 	// attempt goes to every recipient.
 	SentTo *mail.SentTo

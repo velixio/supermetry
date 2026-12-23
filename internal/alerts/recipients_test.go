@@ -131,3 +131,49 @@ type unreadableMemory struct{ fakeRepository }
 func (*unreadableMemory) SentTo(context.Context, int64, int64, time.Time) (*mail.SentTo, error) {
 	return nil, errors.New("no database")
 }
+
+// A channel whose settings cannot be decrypted must not keep an alert from the others.
+func TestUnreadableChannelDoesNotStopTheOthers(t *testing.T) {
+	mailer := &inboxes{got: map[string]int{}}
+	dispatcher := NewDispatcher(mailer, NewWebhookClient(WebhookOptions{}), nil)
+	service, pool, principal, siteID, _ := newServiceTestWithDeliverer(t, dispatcher)
+	ctx := context.Background()
+	broken, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelSlack, Name: "Broken", URL: "https://hooks.example.test/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelEmail, Name: "Team", Recipients: []string{"a@example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAlert(ctx, principal, siteID, AlertInput{Kind: AlertTrafficSpike, Threshold: 1, ChannelIDs: []int64{broken.ID, team.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update notification_channels set config=jsonb_set(config,'{url}','"!"') where id=$1`, broken.ID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for range maxDeliveryAttempts {
+		_ = NewEvaluator(service, &fakeMetricSource{}, staticRegistry{site: sites.Site{ID: siteID, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, dispatcher, func() time.Time { return now }).Run(ctx)
+		now = now.Add(time.Minute)
+	}
+	rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("history = %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		switch row.ChannelID {
+		case team.ID:
+			if row.Status != DeliverySucceeded {
+				t.Errorf("the good channel: %+v", row)
+			}
+		case broken.ID:
+			if row.Status != DeliveryFailed || row.ChannelName != "Broken" || row.Attempts != maxDeliveryAttempts || row.ErrorText != ErrChannelUnreadable.Error() {
+				t.Errorf("the broken channel: %+v", row)
+			}
+		}
+	}
+	if mailer.got["a@example.test"] != 1 {
+		t.Errorf("sent %v", mailer.got)
+	}
+}
