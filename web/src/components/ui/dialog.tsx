@@ -78,7 +78,8 @@ function DialogContent({
           <OverlayBody
             step={step}
             className={cn(
-              "grid grid-cols-[minmax(0,1fr)] gap-4 p-[min(1.5rem,24px)]",
+              // Rows as high as their content: an inner list would otherwise shrink to nothing before the dialog scrolls.
+              "grid auto-rows-max grid-cols-[minmax(0,1fr)] gap-4 p-[min(1.5rem,24px)]",
               showCloseButton &&
                 "**:data-[slot=dialog-header]:px-4 sm:**:data-[slot=dialog-header]:ps-0"
             )}
@@ -146,7 +147,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      className={cn("text-lg leading-none font-semibold wrap-anywhere", className)}
       {...props}
     />
   )

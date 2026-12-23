@@ -146,7 +146,7 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
               <Button type="button" variant="outline" disabled={mode === 'create'} onClick={() => void testConnection()}>{t.test}</Button>
               {mode === 'create' ? <span className="text-xs text-muted-foreground">{t.testNeedsSave}</span> : null}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button>
               <Button type="submit" disabled={busy} aria-busy={busy}>{busy ? t.saving : t.save}</Button>
             </div>

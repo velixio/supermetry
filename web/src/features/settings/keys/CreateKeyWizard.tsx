@@ -164,7 +164,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                       />
                       <FieldContent>
                         <FieldLabel className="flex-wrap" htmlFor={`wizard-scope-${scope}`}>
-                          {en.apiKeys.scopeLabels[scope]} <code className="text-xs font-normal text-muted-foreground">{scope}</code>
+                          {en.apiKeys.scopeLabels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
                         </FieldLabel>
                         <FieldDescription>{en.apiKeys.scopeDescriptions[scope]}</FieldDescription>
                       </FieldContent>
@@ -197,7 +197,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                 <FieldLabel htmlFor="wizard-expiry">{t.expiry}</FieldLabel>
                 <Select value={expiry} onValueChange={(value) => setExpiry(value as ExpiryChoice)}>
                   <SelectTrigger id="wizard-expiry" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
+                  <SelectContent position="popper">
                     <SelectGroup>
                       {expiryChoices.map((choice) => <SelectItem key={choice} value={choice}>{t.expiryOptions[choice]}</SelectItem>)}
                     </SelectGroup>
