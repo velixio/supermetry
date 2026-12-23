@@ -19,7 +19,7 @@ import (
 // appProductReader is the part of appquery.Querier the MCP product tools use.
 type appProductReader interface {
 	ActiveUsers(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, error)
-	Engagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.Engagement, error)
+	ActiveUsersAndEngagement(ctx context.Context, scope appquery.Scope, f appquery.Filter) (appquery.ActiveUsers, appquery.Engagement, error)
 }
 
 var _ appProductReader = (*appquery.Querier)(nil)
@@ -319,11 +319,7 @@ func (h *mcpHandler) productBreakdown(ctx context.Context, in mcpProductInput, f
 }
 
 func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpProductInput) (any, error) {
-	active, err := h.deps.AppProduct.ActiveUsers(ctx, scope, f)
-	if err != nil {
-		return nil, err
-	}
-	engagement, err := h.deps.AppProduct.Engagement(ctx, scope, f)
+	active, engagement, err := h.deps.AppProduct.ActiveUsersAndEngagement(ctx, scope, f)
 	if err != nil {
 		return nil, err
 	}

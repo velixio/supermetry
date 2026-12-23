@@ -70,13 +70,7 @@ func (h *handler) getAppAdoption(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := h.appQuerier()
-	series, err := q.Adoption(r.Context(), appScope(site), f, by)
-	if err != nil {
-		appProductError(w, r, err)
-		return
-	}
-	totals, err := q.AdoptionTotals(r.Context(), appScope(site), f, by)
+	series, totals, err := h.appQuerier().AdoptionReport(r.Context(), appScope(site), f, by)
 	if err != nil {
 		appProductError(w, r, err)
 		return
