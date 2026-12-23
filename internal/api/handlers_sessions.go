@@ -89,7 +89,7 @@ func (h *handlers) listSessions(w http.ResponseWriter, r *http.Request) {
 	for i := range response.Data {
 		redactSessionMetadata(r, &response.Data[i])
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,7 @@ func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redactSessionMetadata(r, &response.Session)
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 func writeSessionError(w http.ResponseWriter, r *http.Request, err error) {

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/httpjson"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
 	"supermetry/internal/reqlog"
@@ -128,7 +129,7 @@ func (h *Handler) routes() {
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/deploys/{$}", h.org(h.listDeploys))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/previous-with-commits/{$}", h.org(h.previousWithCommits))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{version}/commits/{$}", h.org(h.listCommits))
-	m.HandleFunc("GET /api/0/organizations/{org}/repos/{$}", h.org(func(w http.ResponseWriter, _ *http.Request, _ *call) { writeJSON(w, http.StatusOK, []any{}) }))
+	m.HandleFunc("GET /api/0/organizations/{org}/repos/{$}", h.org(func(w http.ResponseWriter, r *http.Request, _ *call) { writeJSON(w, r, http.StatusOK, []any{}) }))
 	m.HandleFunc("/api/0/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 }
 
@@ -158,7 +159,7 @@ func (h *Handler) root(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, r, http.StatusOK, map[string]any{})
 }
 
 // org authenticates the key, hides organizations the key does not belong to
@@ -323,17 +324,17 @@ func (h *Handler) project(next func(http.ResponseWriter, *http.Request, *call)) 
 
 // projectInfo serves GET /projects/{org}/{project}/, which sentry-cli 4.x
 // reads to turn a project id into a slug.
-func (h *Handler) projectInfo(w http.ResponseWriter, _ *http.Request, c *call) {
+func (h *Handler) projectInfo(w http.ResponseWriter, r *http.Request, c *call) {
 	site, ok := h.deps.Sites.Site(c.site)
 	if !ok {
 		notFound(w)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": strconv.Itoa(int(site.ID)), "slug": site.PublicID, "name": site.PublicID})
+	writeJSON(w, r, http.StatusOK, map[string]any{"id": strconv.Itoa(int(site.ID)), "slug": site.PublicID, "name": site.PublicID})
 }
 
-func (h *Handler) orgInfo(w http.ResponseWriter, _ *http.Request, c *call) {
-	writeJSON(w, http.StatusOK, map[string]any{"slug": c.orgSlug, "name": c.orgName})
+func (h *Handler) orgInfo(w http.ResponseWriter, r *http.Request, c *call) {
+	writeJSON(w, r, http.StatusOK, map[string]any{"slug": c.orgSlug, "name": c.orgName})
 }
 
 // origin is the public base URL: the configured one, else the request's.
@@ -349,7 +350,7 @@ func (h *Handler) origin(r *http.Request) string {
 }
 
 func (h *Handler) chunkOptions(w http.ResponseWriter, r *http.Request, c *call) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, r, http.StatusOK, map[string]any{
 		"url":              h.origin(r) + "/api/0/organizations/" + c.orgSlug + "/chunk-upload/",
 		"chunkSize":        chunkSize,
 		"chunksPerRequest": chunksPerRequest,
@@ -376,14 +377,15 @@ func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) boo
 	return true
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+// writeJSON answers with v, or with a logged 500 if it cannot be encoded.
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
+	if err := httpjson.Write(w, status, v); err != nil {
+		serverError(w, r, err)
+	}
 }
 
 func writeDetail(w http.ResponseWriter, status int, detail string) {
-	writeJSON(w, status, map[string]string{"detail": detail})
+	_ = httpjson.Write(w, status, map[string]string{"detail": detail}) // strings can always be encoded
 }
 
 func notFound(w http.ResponseWriter) { writeDetail(w, http.StatusNotFound, "not found") }
