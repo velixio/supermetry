@@ -96,6 +96,44 @@ func TestCheckPostgresReturnsVersion(t *testing.T) {
 	}
 }
 
+func TestChecksAcceptPoolOptions(t *testing.T) {
+	dsn := os.Getenv("SUPERMETRY_TEST_DSN")
+	if dsn == "" {
+		t.Skip("SUPERMETRY_TEST_DSN is not set")
+	}
+	withOptions := func(options map[string]string) string {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		for name, value := range options {
+			q.Set(name, value)
+		}
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	good := withOptions(map[string]string{
+		"pool_max_conns": "16", "pool_min_conns": "1", "pool_min_idle_conns": "1", "pool_max_conn_lifetime": "1h",
+		"pool_max_conn_lifetime_jitter": "1m", "pool_max_conn_idle_time": "30m", "pool_health_check_period": "1m",
+	})
+	if version, err := CheckPostgres(context.Background(), good); err != nil || version <= 0 {
+		t.Errorf("CheckPostgres = %d, %v", version, err)
+	}
+	if _, err := CheckAdminExists(context.Background(), good); err != nil {
+		t.Errorf("CheckAdminExists: %v", err)
+	}
+	_, err := CheckPostgres(context.Background(), withOptions(map[string]string{"sslmode": "sometimes"}))
+	var checkErr *CheckError
+	if !errors.As(err, &checkErr) || checkErr.Field != "sslmode" {
+		t.Errorf("invalid sslmode: %v", err)
+	}
+	_, err = CheckPostgres(context.Background(), withOptions(map[string]string{"pool_max_conns": "many"}))
+	if err == nil || !strings.Contains(err.Error(), "database URL is not valid") || strings.Contains(err.Error(), "://") {
+		t.Errorf("invalid pool option: %v", err)
+	}
+}
+
 func TestCheckAdminExistsMatchesDatabase(t *testing.T) {
 	dsn := os.Getenv("SUPERMETRY_TEST_DSN")
 	if dsn == "" {

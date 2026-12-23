@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // CheckError describes a PostgreSQL connection failure in terms an installer
@@ -27,12 +28,22 @@ func (e *CheckError) Error() string { return e.Reason }
 
 func (e *CheckError) Unwrap() error { return e.Err }
 
+// connect reads conn as the server does, so that the options of its connection
+// pool, such as pool_max_conns, are not sent to PostgreSQL.
+func connect(ctx context.Context, conn string) (*pgx.Conn, error) {
+	config, err := pgxpool.ParseConfig(conn)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.ConnectConfig(ctx, config.ConnConfig)
+}
+
 // CheckPostgres connects within five seconds and returns server_version_num.
 func CheckPostgres(ctx context.Context, conn string) (int, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	db, err := pgx.Connect(checkCtx, conn)
+	db, err := connect(checkCtx, conn)
 	if err != nil {
 		return 0, classifyCheckError(err)
 	}
@@ -50,7 +61,7 @@ func CheckPostgres(ctx context.Context, conn string) (int, error) {
 func CheckAdminExists(ctx context.Context, conn string) (bool, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	db, err := pgx.Connect(checkCtx, conn)
+	db, err := connect(checkCtx, conn)
 	if err != nil {
 		return false, classifyCheckError(err)
 	}
@@ -99,6 +110,11 @@ func classifyCheckError(err error) error {
 		return &CheckError{Reason: "PostgreSQL TLS certificate could not be verified", Field: "sslmode", Err: err}
 	}
 	lower := strings.ToLower(err.Error())
+	// The text of a parse error contains the URL, and so usually "sslmode".
+	var parseErr *pgconn.ParseConfigError
+	if errors.As(err, &parseErr) && !strings.Contains(lower, "configure tls") {
+		return &CheckError{Reason: "the database URL is not valid; check its options", Field: "host", Err: err}
+	}
 	if strings.Contains(lower, "tls") || strings.Contains(lower, "ssl") {
 		return &CheckError{Reason: "PostgreSQL TLS connection failed", Field: "sslmode", Err: err}
 	}
