@@ -1,7 +1,7 @@
-import type { APIRequestContext } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 
 import { blocking, describeViolations, runAxe } from './axe'
-import { expect, test } from './fixtures'
+import { expect, test, type Owner } from './fixtures'
 
 // The page's CSP blocks the injected axe script; the other axe specs do the same.
 test.use({ bypassCSP: true })
@@ -108,10 +108,10 @@ test('app project: find an issue by tag and user, page through its events and re
   }
 })
 
-test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
+/** Opens the issue page of the first error of a new app project. */
+async function openNewIssue(page: Page, owner: Owner, name: string) {
   await owner.login(page, `/app/${owner.orgSlug}/sites`)
-  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Double click app', kind: 'app', timezone: 'UTC', retention_days: 365 } })
+  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: name, kind: 'app', timezone: 'UTC', retention_days: 365 } })
   expect(created.status(), await created.text()).toBe(201)
   const site = await created.json()
   const { public_key: publicKey } = await (await page.request.post(`/api/private/sites/${site.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })).json()
@@ -122,6 +122,11 @@ test('app project: a double click archives an issue once, and the keyboard keeps
     await expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
   await page.getByRole('link', { name: /TypeError/ }).click()
+}
+
+test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openNewIssue(page, owner, 'Double click app')
 
   const changes: unknown[] = []
   page.on('request', (request) => { if (request.method() === 'PATCH' && /\/app\/issues\/\d+$/.test(new URL(request.url()).pathname)) changes.push(request.postDataJSON()) })
@@ -156,3 +161,51 @@ test('app project: a double click archives an issue once, and the keyboard keeps
   await page.reload()
   await expect(archive).toBeVisible()
 })
+
+for (const pointer of ['mouse', 'touch'] as const) {
+  test(`app project: a double click with the ${pointer} counts once while the browser and the server are slow`, async ({ browser, owner }) => {
+    const context = await browser.newContext({ hasTouch: pointer === 'touch', viewport: { width: 1280, height: 800 } })
+    const page = await context.newPage()
+    await openNewIssue(page, owner, `Slow ${pointer} app`)
+    const changes: unknown[] = []
+    await page.route(/\/app\/issues\/\d+$/, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      changes.push(route.request().postDataJSON())
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+      await route.continue()
+    })
+    // The page shows the new button and then hangs, so the second click waits much longer than a double click takes.
+    await page.evaluate(() => {
+      const clicks: { detail: number; at: number; handled: number; text: string }[] = []
+      Object.assign(window, { clicks })
+      document.addEventListener('click', (event) => {
+        clicks.push({ detail: event.detail, at: event.timeStamp, handled: performance.now(), text: (event.target as Element).textContent ?? '' })
+      }, true)
+      new MutationObserver((_changes, observer) => {
+        if (![...document.querySelectorAll('button')].some((button) => button.textContent === 'Unarchive')) return
+        observer.disconnect()
+        requestAnimationFrame(() => setTimeout(() => { const until = performance.now() + 1_500; while (performance.now() < until) { /* hang */ } }))
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    const box = (await page.getByRole('button', { name: 'Archive until escalating' }).boundingBox())!
+    const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+    // Sent without waiting for the page, as a hand does.
+    const input = await context.newCDPSession(page)
+    const click = (count: number) => pointer === 'mouse'
+      ? [input.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: count }), input.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: count })]
+      : [input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] }), input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })]
+    const sent = click(1)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    await Promise.all([...sent, ...click(2)])
+    await page.waitForTimeout(3_000)
+
+    const clicks = await page.evaluate(() => (window as unknown as { clicks: { detail: number; at: number; handled: number; text: string }[] }).clicks)
+    // The second click did reach the new button, and late.
+    expect(clicks.map((one) => one.text), JSON.stringify(clicks)).toEqual(['Archive until escalating', 'Unarchive'])
+    expect(clicks[1].handled - clicks[0].handled, JSON.stringify(clicks)).toBeGreaterThan(1_000)
+    if (process.env.SHOW_CLICKS) console.log(pointer, JSON.stringify(clicks))
+    expect(changes).toEqual([{ archive: true }])
+    await expect(page.getByRole('button', { name: 'Unarchive' })).toBeVisible()
+    await context.close()
+  })
+}

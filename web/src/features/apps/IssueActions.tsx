@@ -5,7 +5,10 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import type { AppIssueDetailData, StatusChange } from './api'
 
-/** A second click within this time belongs to the first one, also where the browser does not count clicks (touch). */
+/**
+ * For a browser that does not count the taps of a finger. It compares the times of the input, not of the page's work,
+ * so a page that hangs or a slow server does not matter.
+ */
 const DOUBLE_CLICK_MS = 500
 
 type Settled = { onSettled: () => void }
