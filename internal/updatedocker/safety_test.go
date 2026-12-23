@@ -23,6 +23,7 @@ type host struct {
 	now       time.Time
 	migrating time.Duration // how long the new version does not answer
 	crashes   bool
+	restarts  int // before the update looks
 	noAnswer  bool
 	started   time.Time
 	saveErr   error
@@ -45,7 +46,11 @@ func newHost() *host {
 	h.probe.schemaOf = func() (int64, error) { return h.probe.schema, nil }
 	h.probe.readyOf = h.ready
 	h.probe.containerOf = func() updatedocker.Container {
-		return updatedocker.Container{Image: h.container, Running: h.running != "", Restarted: h.crashes, Started: h.started}
+		restarts := 0
+		if h.crashes {
+			restarts = int(h.now.Sub(h.started) / time.Second)
+		}
+		return updatedocker.Container{Image: h.container, Running: h.running != "", Restarts: restarts + h.restarts, Started: h.started}
 	}
 	h.runner.on = h.docker
 	return h
@@ -459,6 +464,7 @@ func TestInterruptedUpdateGoesOn(t *testing.T) {
 		{"at the stop", "stop", false, nil, updatehelper.StateFailed, "interrupted_before_activation", oldImage},
 		{"after the new Compose file", "", true, nil, updatehelper.StateComplete, "", newImage},
 		{"at the start", "up", false, nil, updatehelper.StateComplete, "", newImage},
+		{"new version ended until the database was there, then converts it", "up", false, func(h *host) { h.restarts, h.migrating = 3, 20*time.Minute }, updatehelper.StateComplete, "", newImage},
 		{"during the rollback", "up", false, func(h *host) {
 			h.crashes = true
 			h.fs.files[updatedocker.ComposeFilePath] = h.fs.files[updatedocker.SnapshotPath("42")]

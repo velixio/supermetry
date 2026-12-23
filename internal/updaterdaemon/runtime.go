@@ -343,10 +343,11 @@ func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, er
 		return updatedocker.Container{}, errors.New("inspect the Supermetry container")
 	}
 	started, err := time.Parse(time.RFC3339Nano, fields[4])
-	if err != nil {
-		return updatedocker.Container{}, errors.New("read the start time of the Supermetry container")
+	restarts, countErr := strconv.Atoi(fields[2])
+	if err != nil || countErr != nil {
+		return updatedocker.Container{}, errors.New("read the starts of the Supermetry container")
 	}
-	return updatedocker.Container{Image: fields[3], Started: started, Running: fields[0] == "true", Restarted: fields[1] != "false" || fields[2] != "0"}, nil
+	return updatedocker.Container{Image: fields[3], Started: started, Running: fields[0] == "true" && fields[1] == "false", Restarts: restarts}, nil
 }
 
 func (p *dockerProbe) SchemaVersion(ctx context.Context) (int64, error) {

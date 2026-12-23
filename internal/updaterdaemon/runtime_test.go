@@ -84,8 +84,8 @@ func TestContainer(t *testing.T) {
 		ok        bool
 	}{
 		{"abc\n", "true false 0 image@sha256:1 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image@sha256:1", Running: true, Started: started}, true},
-		{"abc\n", "true false 1 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
-		{"abc\n", "true true 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
+		{"abc\n", "true false 1 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarts: 1, Started: started}, true},
+		{"abc\n", "true true 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Started: started}, true},
 		{"abc\n", "false false 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Started: started}, true},
 		{"", "", updatedocker.Container{}, true},
 		{"abc\ndef\n", "", updatedocker.Container{}, false},

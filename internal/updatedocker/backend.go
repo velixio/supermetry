@@ -90,8 +90,8 @@ type Container struct {
 	Image   string // as in the Compose file it was made from
 	Running bool
 	Started time.Time
-	// Restarted means that Docker had to start it again: the version ended by itself.
-	Restarted bool
+	// Restarts counts how often Docker started it again: the version ended by itself.
+	Restarts int
 }
 
 type Probe interface {
@@ -526,6 +526,9 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 	latest := b.now().Add(max(b.healthTimeout, maxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
+	// With the host, a version may start before the database and end a few times.
+	// Only a restart during this wait says something about the version.
+	first, firstErr := b.probe.Container(ctx)
 	for {
 		version, err := b.probe.ReadyVersion(ctx, b.descriptor.ReadinessURL)
 		if err == nil && version == expected {
@@ -544,7 +547,7 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 			lastErr = fmt.Errorf("running version %q does not match expected %q", version, expected)
 		}
 		if errors.Is(err, ErrNoAnswer) {
-			if container, containerErr := b.probe.Container(ctx); containerErr == nil && container.Running && !container.Restarted {
+			if container, containerErr := b.probe.Container(ctx); containerErr == nil && firstErr == nil && container.Running && container.Restarts == first.Restarts {
 				deadline = b.now().Add(b.healthTimeout)
 			}
 		}
