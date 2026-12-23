@@ -88,4 +88,25 @@ values
 	if got, want := state(custom), "11/11 0/0 13/13"; got != want {
 		t.Errorf("custom events by month = %s, want %s", got, want)
 	}
+
+	// The step for custom events moved the October row before the event step ran.
+	// Run again with only the event's medium missing, so that the event step
+	// meets the rows at the same position too.
+	for _, query := range []string{
+		`update custom_closed set event_raw_utm_medium_id=null where day='2026-10-07'`,
+		`vacuum full custom_closed`,
+	} {
+		if _, err := pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := state(`select count(distinct ctid)::text from custom_closed`); got != "1" {
+		t.Fatalf("custom events at %s positions, want 1", got)
+	}
+	if _, err := closer.BackfillUTMMedium(ctx, pool, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := state(custom), "11/11 0/0 13/13"; got != want {
+		t.Errorf("custom events by month after the event step = %s, want %s", got, want)
+	}
 }
