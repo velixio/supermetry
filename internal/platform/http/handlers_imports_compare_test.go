@@ -3,11 +3,14 @@ package platformhttp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/api"
 	"supermetry/internal/imports"
@@ -27,10 +30,16 @@ func (s *compareStore) ImportedDaily(_ context.Context, siteID int32, _, _ time.
 	return s.days, nil
 }
 
-type compareQuery struct{ request api.QueryRequest }
+type compareQuery struct {
+	request api.QueryRequest
+	err     error
+}
 
 func (q *compareQuery) Query(_ context.Context, request api.QueryRequest) (api.QueryResponse, error) {
 	q.request = request
+	if q.err != nil {
+		return api.QueryResponse{}, q.err
+	}
 	return api.QueryResponse{Rows: []map[string]interface{}{
 		{"time": "2026-03-01", "visitors": float64(95), "visits": float64(100), "pageviews": float64(420)},
 	}}, nil
@@ -98,6 +107,21 @@ func TestCompareImportsValidatesAccessAndInput(t *testing.T) {
 		compareHandler(tt.role, tt.org, newStore(), &compareQuery{}).ServeHTTP(response, httptest.NewRequest("GET", tt.target, nil))
 		if response.Code != tt.want {
 			t.Errorf("%s: status = %d body=%s, want %d", tt.name, response.Code, strings.TrimSpace(response.Body.String()), tt.want)
+		}
+	}
+}
+
+func TestCompareImportsAtTheTimeLimit(t *testing.T) {
+	store := &compareStore{importTestStore: &importTestStore{}}
+	for name, err := range map[string]error{
+		"statement stopped by PostgreSQL": fmt.Errorf("query: %w", &pgconn.PgError{Code: "57014"}),
+		"time of the report used up":      fmt.Errorf("query: %w", context.DeadlineExceeded),
+	} {
+		response := httptest.NewRecorder()
+		compareHandler(authz.RoleOwner, 4, store, &compareQuery{err: err}).ServeHTTP(response,
+			httptest.NewRequest("GET", "/api/private/sites/7/imports/compare?from=2026-03-01&to=2026-03-02", nil))
+		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "problems/query-timeout") {
+			t.Errorf("%s: %d %s", name, response.Code, response.Body.String())
 		}
 	}
 }

@@ -69,7 +69,9 @@ func SetTimeout(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
 const customPlans = "; set local plan_cache_mode = force_custom_plan"
 
 func set(ctx context.Context, tx pgx.Tx, timeout time.Duration, more string) error {
-	ms := max(timeout.Milliseconds(), 1) // 0 would mean no limit
+	// Rounded up: the time of a report must be used up when its last statement
+	// ends at the limit, and 0 would mean no limit.
+	ms := max((timeout + time.Millisecond - 1).Milliseconds(), 1)
 	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"+more); err != nil {
 		return fmt.Errorf("set query statement timeout: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,10 +176,10 @@ func TestSharedWorkEndsWithItsLastClient(t *testing.T) {
 	places := NewPlaces(2)
 	web := places.Website(0)
 	var flights Flights
-	started := 0
+	var started atomic.Int64 // the first run may still be ending when the second starts
 	fn := func(ctx context.Context) (any, error) {
-		started++
-		return started, pgSleep(ctx, web, pool, "0")
+		run := started.Add(1)
+		return run, pgSleep(ctx, web, pool, "0")
 	}
 	_, done := begin(t, places.App(time.Minute), pool, "other")
 	first, leaveFirst := context.WithCancel(context.Background())
@@ -198,7 +199,7 @@ func TestSharedWorkEndsWithItsLastClient(t *testing.T) {
 	late := ask(context.Background(), &flights, web, fn)
 	eventually(t, "the late client waits", func() bool { _, n := places.state(); return n == 1 })
 	done()
-	if got := <-late; got.err != nil || got.value != 2 {
+	if got := <-late; got.err != nil || got.value != int64(2) {
 		t.Fatalf("late client: %v, %v; want the result of a second run", got.value, got.err)
 	}
 	if n := flights.clients(); n != 0 {
