@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/config"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
 	platformhttp "supermetry/internal/platform/http"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/shares"
 	"supermetry/internal/platform/users"
 	coresites "supermetry/internal/sites"
@@ -210,4 +212,18 @@ func TestSignInWithUnreadableTwoFactorSecretIsAServerError(t *testing.T) {
 	if known.Code != http.StatusUnauthorized || known.Code != unknown.Code || known.Body.String() != unknown.Body.String() || known.Body.String() != plain.Body.String() || log.Len() != 0 {
 		t.Errorf("wrong password: %d %s, %d %s, %d %s, log %q", known.Code, known.Body, plain.Code, plain.Body, unknown.Code, unknown.Body, log)
 	}
+}
+
+func TestPasswordResetLogsOnlyTheFailedMailStep(t *testing.T) {
+	_, data, ctx := newSetupTestHandler(t)
+	if _, err := users.New(data).Create(ctx, "owner@example.test", "Owner", "pw-123456789"); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing listens on port 1.
+	mailer := mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: 1, From: "supermetry@example.com"}, nil, nil)
+	handler := platformhttp.New(platformhttp.Deps{Auth: platformauth.New(data, mailer, nil, "https://supermetry.example")})
+	log := captureLog(t)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/auth/password-reset", strings.NewReader(`{"email":"owner@example.test"}`)))
+	checkServerError(t, "password reset", response, log, `error="send password link: connect SMTP"`, "owner@example.test", "127.0.0.1")
 }
