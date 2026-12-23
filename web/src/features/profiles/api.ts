@@ -5,6 +5,7 @@ import { apiProblem } from '@/lib/apiProblem'
 
 import type { ProfileResponse, ProfilesResponse } from './types'
 import { dataErrors } from '@/messages/dataErrors'
+import { toastError } from '@/lib/toastError'
 
 type Method = 'GET' | 'POST' | 'DELETE'
 type ApiResult = { data?: unknown; error?: unknown; response: Response }
@@ -86,6 +87,7 @@ export function useDeleteProfile(siteId: number, orgId: number) {
   const queryClient = useQueryClient()
   return useMutation<ErasureAccepted, Error, number>({
     mutationFn: (profileId) => profilesRequest('DELETE', `/api/private/profiles/${profileId}`, orgId),
+    onError: toastError,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: profileKeys.all(orgId, siteId) })
     },
@@ -108,6 +110,7 @@ export function useRetryProfileErasure(orgId: number) {
   const queryClient = useQueryClient()
   return useMutation<ErasureRequest, Error, number>({
     mutationFn: (erasureId) => profilesRequest('POST', `/api/private/erasures/${erasureId}/retry`, orgId),
+    onError: toastError,
     onSuccess: (request, erasureId) => {
       queryClient.setQueryData(erasureKeys.detail(orgId, erasureId), request)
       void queryClient.invalidateQueries({ queryKey: erasureKeys.detail(orgId, erasureId) })

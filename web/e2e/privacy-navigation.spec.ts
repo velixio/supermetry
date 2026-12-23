@@ -21,10 +21,8 @@ function watchPrivacyRequests(page: Page) {
     if (response.status() === 403 && response.url().includes('/api/')) forbidden.push(response.url())
   })
   page.on('request', (request) => {
-    // In anonymous mode the stream carries only the two counts of the summary, and the setup
-    // checklist reads the definitions of the goals, which hold no visitor data.
-    const goals = request.method() === 'GET' && /^\/api\/private\/sites\/\d+\/goals$/.test(new URL(request.url()).pathname)
-    if (historyAPI.test(request.url()) && !goals && !/\/realtime\/(?:summary|stream)/.test(request.url())) history.push(request.url())
+    // In anonymous mode the stream carries only the two counts of the summary.
+    if (historyAPI.test(request.url()) && !/\/realtime\/(?:summary|stream)/.test(request.url())) history.push(request.url())
   })
   return { forbidden, history }
 }

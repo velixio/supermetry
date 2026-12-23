@@ -13,6 +13,7 @@ import { useStats, type StatsQuery } from '@/lib/stats'
 import { en } from '@/messages/en'
 
 import { buildSummary, type Sentence, type SummaryInput, type SummarySourceRow, type SummaryTotals } from './buildSummary'
+import { toastError } from '@/lib/toastError'
 
 const emphasis = 'font-semibold text-foreground tabular-nums'
 
@@ -173,6 +174,7 @@ export function DashboardSummary(props: DashboardSummaryProps) {
   const [failed, setFailed] = useState(false)
   const preference = useMutation({
     mutationFn: (summaryCollapsed: boolean) => privateRequest('PATCH', '/api/private/me', { body: { preferences: { summary_collapsed: summaryCollapsed } } }),
+    onError: toastError,
     onMutate: (summaryCollapsed) => {
       queryClient.setQueryData<Record<string, unknown>>(['me'], (current) => current ? {
         ...current,

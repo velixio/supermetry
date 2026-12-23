@@ -59,7 +59,9 @@ describe('useReauth', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go' }))
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(await screen.findByLabelText('Authentication code')).toHaveFocus()
+    // The focus moves right after the field appears.
+    const code = await screen.findByLabelText('Authentication code')
+    await waitFor(() => expect(code).toHaveFocus())
     expect(screen.queryByRole('alert')).toBeNull()
     if (label === 'Recovery code') fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
     fireEvent.change(screen.getByLabelText(label), { target: { value: typed } })

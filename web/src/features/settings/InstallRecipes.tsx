@@ -81,7 +81,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   const { copied, copy } = useCopyStatus()
   return (
     <div className="flex items-center gap-3">
-      <Button type="button" variant="outline" className="max-sm:min-h-11" onClick={() => void copy(value)}>
+      <Button type="button" variant="outline" className="h-auto min-h-9 shrink whitespace-normal max-sm:min-h-11" onClick={() => void copy(value)}>
         {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
         {label}
       </Button>

@@ -2116,7 +2116,6 @@
   "dataApps.notAvailable": "해당 없음",
   "dataApps.sdk.releaseSentence": "Sentry SDK는 `Sentry.init`에 `release`가 설정된 경우에만 세션을 전송합니다. 설정하지 않으면 무충돌 비율은 오류 이벤트를 기준으로 계산됩니다.",
   "dataApps.sdk.labels.browser": "JavaScript (브라우저)",
-  "dataApps.sdk.labels.browserAndNode": "JavaScript (브라우저, Node)",
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron을 실행하세요. 앱이 준비되기 전에 메인 프로세스에서 init을 호출하세요.",
   "dataApps.sdk.notes.android": "Gradle 의존성에 io.sentry:sentry-android를 추가하세요.",

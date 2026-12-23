@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 
 import type { Goal, GoalInput } from './types'
 import { dataErrors } from '@/messages/dataErrors'
+import { toastError } from '@/lib/toastError'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -60,5 +61,6 @@ export function useSaveGoal(siteId: number) {
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: goalKeys.all(siteId) })
     },
+    onError: toastError,
   })
 }

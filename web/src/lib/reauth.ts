@@ -1,3 +1,4 @@
+import { leaveIfSessionEnded } from './api'
 import { ApiProblem, readApiProblem } from './apiProblem'
 
 /** Endpoint of the step-up check. Single place to switch if the backend path changes. */
@@ -38,5 +39,6 @@ export const postReauth: ReauthSubmit = async (values) => {
     headers,
     body: JSON.stringify(values),
   })
+  if (response.status === 401) await leaveIfSessionEnded()
   if (!response.ok) throw await readApiProblem(response)
 }

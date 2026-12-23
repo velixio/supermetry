@@ -36,7 +36,7 @@ export function TestReportCheck({ appId, siteId, timezone, origin = window.locat
       <li><strong>{t.testReport.addKey.title}</strong> {t.testReport.addKey.body}</li>
       <li className="flex flex-col gap-2">
         <span><strong>{t.testReport.send.title}</strong> {t.testReport.send.body}</span>
-        <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
+        <pre dir="ltr" className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
         <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(snippet)}>{t.testReport.copyCommand}</Button></div>
       </li>
       <li className="flex flex-wrap items-center gap-2">

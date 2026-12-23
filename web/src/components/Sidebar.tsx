@@ -84,6 +84,7 @@ import { useSidebarPrefs } from '@/lib/shellPrefs'
 import { isOrgScopedPath } from './routeCrumbs'
 import { orgSwitchTarget, siteSwitchTarget, type CurrentRoute } from '@/lib/switchTarget'
 import { shell } from '@/messages/shell'
+import { toastError } from '@/lib/toastError'
 
 export type Role = 'owner' | 'admin' | 'editor' | 'viewer'
 
@@ -831,7 +832,7 @@ export function SupermetrySidebar({
 }
 
 function AddDemoProjectItem({ membership }: { membership: Membership }) {
-  const createDemo = useCreateDemo({ id: membership.org.id, slug: membership.org.slug })
+  const createDemo = useCreateDemo({ id: membership.org.id, slug: membership.org.slug }, toastError)
   return (
     <DropdownMenuItem
       className={switcherActionClass}
