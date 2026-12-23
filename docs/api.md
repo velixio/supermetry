@@ -51,7 +51,7 @@ curl "https://supermetry.com/api/public/v1/stats/breakdown?site_id=1&period=30d&
 }
 ```
 
-Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. These dimensions are hot-tier only, so the whole date range must be inside the site's raw-retention window. The seven-day limit for `interval=hour` time series does not apply. A range that starts outside a 30-day retention window, for example, returns `400` with `Traffic breakdowns are available only within the site's 30-day raw retention window`.
+Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The seven-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
 
 ## Reports
 
@@ -60,7 +60,7 @@ Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0
 | POST | `/funnels/query` | Conversion through a saved or ad-hoc funnel |
 | POST | `/journeys/query` | Page-to-page flow from a start page or into an end page |
 | POST | `/retention/query` | Cohort retention (across days for identified profiles; same-day for anonymous visitors) |
-| POST | `/heatmaps/query` | Click grid and scroll map for a page and device |
+| POST | `/heatmaps/query` | Click grid and scroll map for a page and device. Clicks are kept for 90 days; `clicks_available_from` is set when the range starts earlier |
 | POST | `/vitals/query` | Web Vitals (LCP, CLS, INP) overall/breakdown p75 and ratings plus retained daily p50/p75/p95 trends and sample counts, using site-timezone buckets |
 
 Journeys follow page views in time order within one site-local session; consecutive repeats of a page collapse, and a session that ends before `steps` pages adds an `exit` node. `start_path` anchors at the first visit to a page, `end_path` at the last (steps count backwards). Each step keeps the top `limit` pages and groups the rest as `other`, so node totals match at every step. `visitors` counts distinct visitors per day, not people across days. Ranges up to 366 days read closed days plus recent raw events (not limited to raw retention). Anonymous tracking mode answers `403`; `start_path` and `end_path` are at most 2048 bytes.
@@ -80,7 +80,21 @@ Funnel steps are ordered within one site-local session. Page and custom-event va
 | GET | `/sites/{site_id}/profiles` | Identified profiles (only for sites with profiles turned on) |
 | GET | `/profiles/{profile_id}` | One profile's traits and event timeline |
 
-Raw data (sessions timelines, events, properties) comes from the raw-event store, so it covers the site's raw retention window. Older ranges return `400` with an explanation.
+Some reports read raw data, which is kept only for the site's raw retention: session timelines, events, properties, suggestions, retention, Web Vitals, revenue, power users, and queries by `hour`, `weekday` or `hour_of_day`. The window is today and the days before it, in the site's time zone: with 30 days, today and the 29 days before.
+
+A range that starts earlier returns `400`, never a partial result. `available_from` in the problem is the first date the range may start on:
+
+```json
+{
+  "type": "https://supermetry.com/problems/bad-request",
+  "title": "Bad request",
+  "status": 400,
+  "detail": "date range must start on 2026-10-01 or later: this report reads raw data, which is available only within the site's 30-day raw retention window",
+  "available_from": "2026-10-01"
+}
+```
+
+A site whose data starts inside the window has nothing missing, so any earlier start works there. After the retention is made longer, days that had already expired stay empty.
 
 ## Revenue report
 
@@ -100,7 +114,8 @@ How the numbers are computed:
 - **Cross-day links** exist only through customer profiles. Visitor ids are re-salted daily, so without a profile a visit can match an order only on the same day.
 - **Revenue per visitor** divides by daily visitors in the period (the same person on two days counts twice, as on the dashboard).
 - **Customers** and the repeat rate (customers with two or more orders in the group, as a percentage) appear only in identified mode with profiles enabled.
-- Orders come from retained raw events and sessions, so reports cover the site's retention window and are capped at 20,000 orders (`truncated`).
+- Orders come from raw events and sessions. A range that starts before the raw retention window returns `400` with `available_from`, also for the CSV export and `/revenue/customers`. Reports are capped at 20,000 orders (`truncated`).
+- For first and last click, `visits_available_from` is set when `lookback_days` reaches back further than raw data. Visits before that date are gone, so an order they led to may be credited to a later visit or to direct.
 - The order query uses the partial `(site_id, ts)` index on custom events and the customer-touch query uses the `(site_id, profile_id, ts)` profile index, with partition pruning by time.
 
 ## Manage sites and definitions
@@ -195,7 +210,8 @@ A cohort definition is `match` (`all` or `any`), `window_days` (1 to 90) and 1 t
 
 Rules worth knowing:
 
-- Nothing person-level is stored: a cohort is only its conditions. Membership is computed on demand from retained events and profiles, so it changes with time and never reaches past the raw retention window.
+- Nothing person-level is stored: a cohort is only its conditions. Membership is computed on demand from retained events and profiles, so it changes with time and never reaches past the raw retention window. If `window_days` is longer than that, `data_available_from` gives the first day that is counted.
+- Power users read raw data too: a range that starts too early returns `400` with `available_from`.
 - The window is rolling, in 24-hour days ending at evaluation time, and both edges are inclusive. `first_seen` and `last_seen` compare the profile timestamps with now minus `days`; `within` includes the cutoff instant and `before` excludes it.
 - Counts stop at 100,000 (`size_capped`). Evaluation runs under the statement timeout and the shared query-slot limit; a definition that cannot finish in time answers `503`.
 - The `evaluate` sample (up to 50 profiles with their external ids) is returned only to callers holding `profiles:read`; others get the size and `sample_withheld: true`. Power users always need `profiles:read`.

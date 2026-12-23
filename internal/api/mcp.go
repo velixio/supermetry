@@ -442,6 +442,9 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
+		if problem, ok := rawRangeProblem(err); ok {
+			return nil, invalidMCPParams{detail: *problem.Detail}
+		}
 		if isClientQueryError(err.Error()) {
 			return nil, invalidMCPParams{detail: err.Error()}
 		}

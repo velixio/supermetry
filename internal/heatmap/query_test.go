@@ -47,6 +47,40 @@ func TestService_QueryAggregatesCellsAndScrollBands(t *testing.T) {
 	}
 }
 
+// Clicks are kept for 90 days, scroll depth longer. A range that reaches back
+// further must say so, unless the site itself is younger.
+func TestService_QuerySaysFromWhenClicksAreAvailable(t *testing.T) {
+	pool, service := setup(t)
+	seed(t, pool)
+	if _, err := pool.Exec(context.Background(), `
+		with org as (insert into orgs(name,slug) values ('Heat','heat') returning id)
+		insert into sites(id,org_id,public_id,name,timezone,retention_class,created_at)
+		overriding system value select 1,id,'heatmaps0001','Heat','UTC',30,'2025-01-01' from org`); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ now, created, want string }{
+		{"2027-01-04", "2025-01-01", ""},           // the range starts on the first kept day
+		{"2027-01-05", "2025-01-01", "2026-10-07"}, // one day later
+		{"2027-01-05", "2026-10-07", ""},           // nothing before the site existed
+	} {
+		if _, err := pool.Exec(context.Background(), `update sites set created_at=$1::text::timestamptz where id=1`, test.created); err != nil {
+			t.Fatal(err)
+		}
+		service.SetNow(func() time.Time { return day(test.now).Add(12 * time.Hour) })
+		response, err := service.Query(context.Background(), request())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if response.ClicksAvailableFrom != nil {
+			got = response.ClicksAvailableFrom.Format(time.DateOnly)
+		}
+		if got != test.want {
+			t.Errorf("now %s, created %s: clicks available from %q, want %q", test.now, test.created, got, test.want)
+		}
+	}
+}
+
 func TestService_QueryCapsCellsAtTwentyThousand(t *testing.T) {
 	pool, service := setup(t)
 	_, err := pool.Exec(context.Background(), `

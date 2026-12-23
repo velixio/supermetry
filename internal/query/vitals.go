@@ -419,13 +419,13 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		}
 		name := "matched_filter_0"
 		ctes = append(ctes, name+` as materialized (
-  select distinct s.site_id,s.retention_class,s.session_id
+  select distinct s.site_id,s.session_id
   from sessions s
   where s.site_id=`+siteArg+` and s.retention_class=any(`+retentionArg+`)
     and s.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and s.start>=`+builder.arg(filterFromTimestamp)+`::timestamptz and s.start<`+builder.arg(filterToTimestamp)+`::timestamptz`+andSQL(matches)+`
 )`)
-		conditions = append(conditions, "(e.site_id,e.retention_class,e.session_id) in (select site_id,retention_class,session_id from "+name+")")
+		conditions = append(conditions, "(e.site_id,e.session_id) in (select site_id,session_id from "+name+")")
 	}
 
 	for _, filter := range specialFilters {
@@ -449,14 +449,14 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		}
 		name := fmt.Sprintf("matched_filter_%d", len(ctes))
 		ctes = append(ctes, name+` as materialized (
-  select distinct ce.site_id,ce.retention_class,ce.session_id
+  select distinct ce.site_id,ce.session_id
   from events ce
   where ce.site_id=`+siteArg+` and ce.retention_class=any(`+retentionArg+`)
     and ce.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and ce.ts>=`+builder.arg(filterFromTimestamp)+`::timestamptz and ce.ts<`+builder.arg(filterToTimestamp)+`::timestamptz
     and `+predicate+`
 )`)
-		conditions = append(conditions, "(e.site_id,e.retention_class,e.session_id) in (select site_id,retention_class,session_id from "+name+")")
+		conditions = append(conditions, "(e.site_id,e.session_id) in (select site_id,session_id from "+name+")")
 	}
 	return ctes, conditions, nil
 }

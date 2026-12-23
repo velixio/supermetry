@@ -118,7 +118,7 @@ describe('MainChart', () => {
     render(<MainChart query={query} metric="visitors" compare={compare} interval="hour" />)
 
     expect(screen.getByRole('table')).toHaveTextContent('5')
-    expect(screen.getByRole('table')).not.toHaveTextContent('0')
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2)
     expect(screen.getByText('No comparison: hourly data starts on Sep 30, 2026')).toBeVisible()
   })
 

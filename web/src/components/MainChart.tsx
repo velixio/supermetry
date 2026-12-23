@@ -514,7 +514,7 @@ export function MainChart({
               <YAxis axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} width={44} />
               <Tooltip
                 cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={compare !== 'off'} />}
+                content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={comparing} />}
               />
               <Area
                 type="linear"
@@ -537,7 +537,7 @@ export function MainChart({
                   activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--card)' }}
                 />
               ) : null}
-              {compare === 'off' ? null : (
+              {!comparing ? null : (
                 <Line
                   type="linear"
                   dataKey="comparison"
@@ -559,7 +559,7 @@ export function MainChart({
           <tr>
             <th scope="col">{shellDashboard.chart.timeColumn}</th>
             <th scope="col">{metricLabel(chartMetric)}</th>
-            {compare === 'off' ? null : <th scope="col">{compare}</th>}
+            {!comparing ? null : <th scope="col">{compare}</th>}
           </tr>
         </thead>
         <tbody>
@@ -567,7 +567,7 @@ export function MainChart({
             <tr key={point.time}>
               <th scope="row">{timeBucketLabel(point.time, resolvedInterval, timezone)}</th>
               <td>{point.value === null ? '–' : metricValue(chartMetric, point.value)}</td>
-              {compare === 'off' ? null : (
+              {!comparing ? null : (
                 <td>{metricValue(chartMetric, point.comparison ?? 0)}</td>
               )}
             </tr>
