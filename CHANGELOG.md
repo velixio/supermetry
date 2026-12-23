@@ -40,6 +40,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - The update helper gets these changes when you run the installer again.
 - Updates of a binary install from the dashboard:
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. Before, it went back after 30 seconds, in the middle of the conversion.
+  - When the server restarts after the new version was put in place, the updater finishes the update or goes back. If another version was installed meanwhile, it changes nothing.
   - When the new version does not start, the updater starts the previous version again if the database was not changed. Before, Supermetry stayed stopped.
   - The updater stops the new version before it reads the state of the database. So the previous version never starts on a database that the new version has just converted.
   - When the database does not answer after a failed start, the updater tries for up to 30 minutes before it asks for a manual recovery. Before, one failed attempt was enough.

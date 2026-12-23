@@ -130,21 +130,23 @@ func NewBackendFactory(_ context.Context, config ProductionConfig) (BackendFacto
 		probe := &binaryProbe{runner: config.Runner, http: config.HTTPClient, databaseURL: databaseURL, executable: filepath.Join(config.Descriptor.CurrentLink, "supermetry")}
 		return func(jobContext context.Context, job updatehelper.Job) (updatehelper.Backend, error) {
 			var currentSchema int64
-			if job.State == updatehelper.StateRequested { // later, the job has it
+			var currentVersion string
+			if job.State == updatehelper.StateRequested { // later, the job has them
 				var err error
 				if currentSchema, err = probe.CurrentSchema(jobContext); err != nil {
 					return nil, err
 				}
-			}
-			versionResult, err := config.Runner.Run(jobContext, probe.executable, []string{"version"}, updatehelper.RunOptions{})
-			if err != nil || versionResult.ExitCode != 0 || parseVersion(versionResult.Stdout) == "" {
-				return nil, errors.New("read current binary version")
+				versionResult, err := config.Runner.Run(jobContext, probe.executable, []string{"version"}, updatehelper.RunOptions{})
+				currentVersion = parseVersion(versionResult.Stdout)
+				if err != nil || versionResult.ExitCode != 0 || currentVersion == "" {
+					return nil, errors.New("read current binary version")
+				}
 			}
 			return updatebinary.New(updatebinary.Config{
 				Descriptor: config.Descriptor, Client: releaseClient, Keyring: config.Keyring,
 				Runner: config.Runner, Filesystem: updatebinary.OSFileSystem{},
 				Backup: updatebinary.NewBinaryBackupCreator(config.Runner), Probe: probe,
-				CurrentVersion: parseVersion(versionResult.Stdout), CurrentSchema: currentSchema,
+				CurrentVersion: currentVersion, CurrentSchema: currentSchema,
 				Environment: append([]string(nil), config.Environment...),
 				GOARCH:      config.ArtifactArch, FreeBytes: updatebinary.OSFreeBytes,
 			})

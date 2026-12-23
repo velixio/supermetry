@@ -590,3 +590,56 @@ func TestPreflightChecksFreeDiskSpace(t *testing.T) {
 		})
 	}
 }
+
+// The helper or the whole server ends after activation has begun. With the
+// server, systemd starts the version that the link names.
+func TestInterruptedActivation(t *testing.T) {
+	t.Parallel()
+	const old, activated, other = "/opt/supermetry/versions/v1.1.0", "/opt/supermetry/versions/v1.2.0", "/opt/supermetry/versions/v1.1.5"
+	steps := []updatehelper.State{updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateBackup, updatehelper.StateStopping, updatehelper.StateActivating, updatehelper.StateRestarting, updatehelper.StateHealthCheck}
+	for _, tt := range []struct {
+		name    string
+		saved   updatehelper.State
+		link    string
+		running bool
+		schema  int64
+		want    updatehelper.State
+		after   string
+		runs    bool
+	}{
+		{"before the link", updatehelper.StateActivating, old, false, 149, updatehelper.StateComplete, activated, true},
+		{"before the link, server restarted", updatehelper.StateActivating, old, true, 149, updatehelper.StateFailed, old, true},
+		{"after the link", updatehelper.StateActivating, activated, false, 149, updatehelper.StateComplete, activated, true},
+		{"before the start", updatehelper.StateRestarting, activated, false, 149, updatehelper.StateComplete, activated, true},
+		{"after the start", updatehelper.StateRestarting, activated, true, 150, updatehelper.StateComplete, activated, true},
+		{"during the check", updatehelper.StateHealthCheck, activated, true, 149, updatehelper.StateComplete, activated, true},
+		{"during the check, not running", updatehelper.StateHealthCheck, activated, false, 150, updatehelper.StateComplete, activated, true},
+		{"another version runs", updatehelper.StateHealthCheck, other, true, 149, updatehelper.StateRecoveryRequired, other, true},
+		{"another version is installed", updatehelper.StateActivating, other, false, 149, updatehelper.StateRecoveryRequired, other, false},
+		{"newer schema", updatehelper.StateRestarting, activated, false, 151, updatehelper.StateRecoveryRequired, activated, false},
+		{"old link, converted database", updatehelper.StateActivating, old, false, 150, updatehelper.StateRecoveryRequired, old, false},
+	} {
+		backend, fixture := newFixture(t, release.Schema{Version: 150})
+		store := updatehelper.NewFileStore(t.TempDir())
+		job := updatehelper.Job{ID: "12345684", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+		for _, step := range steps[:slices.Index(steps, updatehelper.StateActivating)] {
+			if err := backend.RunStep(context.Background(), step, job); err != nil {
+				t.Fatal(err)
+			}
+		}
+		job.State = tt.saved
+		if err := store.Save(job); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(fixture.fs.Remove("/opt/supermetry/current"), fixture.fs.Symlink(tt.link, "/opt/supermetry/current")); err != nil {
+			t.Fatal(err)
+		}
+		fixture.runner.active, fixture.probe.schema = tt.running, tt.schema
+		engine := updatehelper.Engine{Store: store, Backend: backend}
+		got, err := engine.Recover(context.Background(), job.ID)
+		link, _ := fixture.fs.Readlink("/opt/supermetry/current")
+		if got.State != tt.want || link != tt.after || fixture.runner.active != tt.runs {
+			t.Errorf("%s: job %s, link %s, running %t (%v)", tt.name, got.State, link, fixture.runner.active, err)
+		}
+	}
+}
