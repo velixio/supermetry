@@ -4726,6 +4726,8 @@
   "uiAlerts.monitors.never": "nooit",
   "uiAlerts.monitors.lastCheckin": "Laatste check-in {last} · volgende verwacht {next}",
   "uiAlerts.monitors.notScheduled": "niet gepland",
+  "uiAlerts.monitors.refused.timezone": "De tijdzone die een check-in stuurde, of die de monitor heeft, kan niet worden gebruikt. De monitor houdt zijn tijdzone.",
+  "uiAlerts.monitors.refused.schedule": "Een check-in stuurde een schema dat niet kan worden gebruikt. De monitor houdt het oude schema.",
   "uiAlerts.monitors.enable": "Inschakelen",
   "uiAlerts.monitors.disable": "Uitschakelen",
   "uiAlerts.accountNotifications.title": "Meldingen",

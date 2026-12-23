@@ -4725,6 +4725,8 @@
   "uiAlerts.monitors.never": "never",
   "uiAlerts.monitors.lastCheckin": "Last check-in {last} · next expected {next}",
   "uiAlerts.monitors.notScheduled": "not scheduled",
+  "uiAlerts.monitors.refused.timezone": "The time zone that a check-in sent, or that the monitor has, cannot be used. The monitor keeps the one it has.",
+  "uiAlerts.monitors.refused.schedule": "A check-in sent a schedule that cannot be used. The monitor keeps its old schedule.",
   "uiAlerts.monitors.enable": "Enable",
   "uiAlerts.monitors.disable": "Disable",
   "uiAlerts.accountNotifications.title": "Notifications",

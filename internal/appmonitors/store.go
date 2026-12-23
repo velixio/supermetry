@@ -1,6 +1,7 @@
 package appmonitors
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,9 +22,9 @@ var (
 	ErrUnknownMonitor = errors.New("unknown monitor")
 	// ErrInvalidConfig: the monitor_config cannot be used.
 	ErrInvalidConfig = errors.New("invalid monitor config")
-	// ErrSettingsRefused: the check-in is stored, but the monitor keeps settings
-	// that its monitor_config would have changed.
-	ErrSettingsRefused = errors.New("the monitor keeps its settings")
+	// ErrSettingsRefused: the check-in is stored, but the monitor does not have
+	// everything that its monitor_config says.
+	ErrSettingsRefused = errors.New("not all settings were taken")
 	// ErrMonitorLimit: the site already has MaxMonitorsPerSite monitors.
 	ErrMonitorLimit = errors.New("monitor limit reached")
 	// ErrNotFound: no such monitor on the site.
@@ -48,15 +49,21 @@ type Monitor struct {
 	OKs               int        `json:"-"`
 	NextExpectedAt    *time.Time `json:"next_expected_at"`
 	LastCheckinAt     *time.Time `json:"last_checkin_at"`
+	// RefusedSettings is what the last settings had wrong: refusedZone or refusedSchedule.
+	// See also withStoredZone.
+	RefusedSettings *string `json:"refused_settings"`
 }
 
+// The time zone comes first if both are wrong: a schedule needs one.
+var refusedZone, refusedSchedule = "timezone", "schedule"
+
 const monitorColumns = `id, site_id, slug, environment, schedule_type, schedule, tz, checkin_margin_minutes, max_runtime_minutes,
-  failure_threshold, recovery_threshold, status, consecutive_failures, consecutive_ok, next_expected_at, last_checkin_at`
+  failure_threshold, recovery_threshold, status, consecutive_failures, consecutive_ok, next_expected_at, last_checkin_at, refused_settings`
 
 func scanMonitor(row pgx.Row) (Monitor, error) {
 	var m Monitor
 	err := row.Scan(&m.ID, &m.SiteID, &m.Slug, &m.Environment, &m.ScheduleType, &m.Schedule, &m.TZ, &m.MarginMinutes, &m.MaxRuntimeMinutes,
-		&m.FailureThreshold, &m.RecoveryThreshold, &m.Status, &m.Failures, &m.OKs, &m.NextExpectedAt, &m.LastCheckinAt)
+		&m.FailureThreshold, &m.RecoveryThreshold, &m.Status, &m.Failures, &m.OKs, &m.NextExpectedAt, &m.LastCheckinAt, &m.RefusedSettings)
 	return m, err
 }
 
@@ -134,20 +141,38 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 		return m, nil, nil
 	}
 	c := *ci.Config
+	refuse := func(why error) {
+		refused = fmt.Errorf("%w: %v", ErrSettingsRefused, why)
+		m.RefusedSettings = &refusedSchedule
+		if c.RefusedZone != "" || c.TZ != "" && c.TZ != m.TZ && !usableZone(c.TZ) {
+			m.RefusedSettings = &refusedZone
+		}
+	}
+	if why := cmp.Or(c.RefusedZone, c.Refused); why != "" {
+		refuse(errors.New(why))
+		return m, refused, nil
+	}
 	typ, value, tz := m.ScheduleType, m.Schedule, m.TZ
 	if c.ScheduleType != "" && c.Schedule != "" {
 		typ, value = c.ScheduleType, c.Schedule
 	}
 	if c.TZ != "" && c.TZ != tz { // a monitor that has the zone of the server already keeps it
 		if err := checkZone(c.TZ); err != nil {
-			refused = fmt.Errorf("%w: %v", ErrSettingsRefused, err)
+			refuse(err)
 		} else {
 			tz = c.TZ
 		}
 	}
 	sched, err := ParseSchedule(typ, value, tz)
 	if err != nil {
-		return m, fmt.Errorf("%w: %v", ErrSettingsRefused, err), nil
+		if tz == m.TZ && !knownZone(tz) { // not what the check-in sent: see withStoredZone
+			return m, cmp.Or(refused, fmt.Errorf("%w: %v", ErrSettingsRefused, err)), nil
+		}
+		refuse(err)
+		return m, refused, nil
+	}
+	if refused == nil && (c.TZ != "" || c.Schedule != "") { // other settings say nothing about these two
+		m.RefusedSettings = nil
 	}
 	changed := typ != m.ScheduleType || sched.Value != m.Schedule || tz != m.TZ
 	m.ScheduleType, m.Schedule, m.TZ = typ, sched.Value, tz
@@ -160,8 +185,8 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 		m.NextExpectedAt = &next
 	}
 	_, err = tx.Exec(ctx, `update app_monitors set schedule_type=$2, schedule=$3, tz=$4, checkin_margin_minutes=$5, max_runtime_minutes=$6,
-  failure_threshold=$7, recovery_threshold=$8, next_expected_at=$9, updated_at=$10 where id=$1`,
-		m.ID, m.ScheduleType, m.Schedule, m.TZ, m.MarginMinutes, m.MaxRuntimeMinutes, m.FailureThreshold, m.RecoveryThreshold, m.NextExpectedAt, ci.At)
+  failure_threshold=$7, recovery_threshold=$8, next_expected_at=$9, updated_at=$10, refused_settings=$11 where id=$1`,
+		m.ID, m.ScheduleType, m.Schedule, m.TZ, m.MarginMinutes, m.MaxRuntimeMinutes, m.FailureThreshold, m.RecoveryThreshold, m.NextExpectedAt, ci.At, m.RefusedSettings)
 	return m, refused, err
 }
 
@@ -175,6 +200,27 @@ func checkZone(tz string) error {
 	return nil
 }
 
+// knownZone reports whether this server has the time zone tz.
+func knownZone(tz string) bool {
+	_, err := time.LoadLocation(tz)
+	return err == nil
+}
+
+// usableZone reports whether a monitor may have the time zone tz.
+func usableZone(tz string) bool {
+	return knownZone(tz) && len(tz) <= 64 && checkZone(tz) == nil
+}
+
+// withStoredZone names the time zone of a monitor also when the server does not know
+// the stored one, for example after a move. That is not saved: it ends by itself when
+// the server knows the zone again.
+func (m Monitor) withStoredZone() Monitor {
+	if !knownZone(m.TZ) {
+		m.RefusedSettings = &refusedZone
+	}
+	return m
+}
+
 // pick returns v when it is set (positive), else the current value.
 func pick(v, current int) int {
 	if v > 0 {
@@ -184,10 +230,16 @@ func pick(v, current int) int {
 }
 
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
-	if ci.Config == nil || ci.Config.Schedule == "" {
+	if ci.Config == nil {
 		return Monitor{}, ErrUnknownMonitor
 	}
 	c := *ci.Config
+	if why := cmp.Or(c.RefusedZone, c.Refused); why != "" {
+		return Monitor{}, fmt.Errorf("%w: %s", ErrInvalidConfig, why)
+	}
+	if c.Schedule == "" {
+		return Monitor{}, ErrUnknownMonitor
+	}
 	if err := checkZone(c.TZ); err != nil {
 		return Monitor{}, err
 	}
@@ -228,7 +280,16 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err != nil {
 		return err
 	}
-	if err := s.apply(ctx, tx, m, ci); err != nil {
+	sched, err := m.schedule()
+	if err != nil {
+		// The server no longer knows the stored time zone. The job ran all the
+		// same, so the check-in counts, but there is no next slot to compute.
+		refused = fmt.Errorf("%w: %v", ErrSettingsRefused, err)
+	}
+	if ci.Config != nil && len(ci.Config.Ignored) > 0 {
+		refused = fmt.Errorf("%w: wrong type of %s", cmp.Or(refused, ErrSettingsRefused), strings.Join(ci.Config.Ignored, ", "))
+	}
+	if err := s.apply(ctx, tx, m, sched, err == nil, ci); err != nil {
 		s.forgetPartitions()
 		return err
 	}
@@ -245,16 +306,13 @@ type checkinRow struct {
 	expects *time.Time
 }
 
-func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn) error {
-	sched, err := m.schedule()
-	if err != nil {
-		return err
-	}
+// apply stores a check-in. Without a usable schedule the next slot stays as it is.
+func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule, usable bool, ci CheckIn) error {
 	lookback := ci.At.Add(-48 * time.Hour)
 
 	// The same check_in_id again: an in-progress, timed-out or missed row is completed.
 	var row checkinRow
-	err = tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at from app_checkins
+	err := tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at from app_checkins
   where site_id=$1 and checkin_id=$2 and ts >= $3 order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
 		Scan(&row.ts, &row.id, &row.status, &row.expects)
 	switch {
@@ -288,14 +346,18 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn) err
 		failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
 		return err
 	}
-	next := sched.AfterCheckIn(ci.At, m.margin())
-	return s.saveMonitor(ctx, tx, m, state, &next, ci.At)
+	var next *time.Time
+	if usable {
+		t := sched.AfterCheckIn(ci.At, m.margin())
+		next = &t
+	}
+	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
 }
 
 func (s *Store) saveMonitor(ctx context.Context, tx pgx.Tx, m Monitor, st State, next *time.Time, lastCheckin time.Time) error {
 	_, err := tx.Exec(ctx, `update app_monitors set status=$2, consecutive_failures=$3, consecutive_ok=$4,
-  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=greatest(last_checkin_at, $6), updated_at=$6 where id=$1`,
-		m.ID, st.Status, st.Failures, st.OKs, next, lastCheckin)
+  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=greatest(last_checkin_at, $6), updated_at=$6, refused_settings=$7 where id=$1`,
+		m.ID, st.Status, st.Failures, st.OKs, next, lastCheckin, m.RefusedSettings)
 	return err
 }
 
@@ -620,7 +682,7 @@ func (s *Store) ListMonitors(ctx context.Context, siteID int32) ([]Monitor, erro
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+		out = append(out, m.withStoredZone())
 	}
 	return out, rows.Err()
 }
@@ -710,12 +772,13 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 			m.Status, m.Failures, m.OKs, m.NextExpectedAt = StatusOK, 0, 0, &next
 		}
 	}
+	m.RefusedSettings = nil // the next check-in sets it again if its settings are still wrong
 	if _, err := tx.Exec(ctx, `update app_monitors set checkin_margin_minutes=$2, max_runtime_minutes=$3, status=$4, consecutive_failures=$5,
-  consecutive_ok=$6, next_expected_at=$7, updated_at=$8 where id=$1`,
+  consecutive_ok=$6, next_expected_at=$7, updated_at=$8, refused_settings=null where id=$1`,
 		m.ID, m.MarginMinutes, m.MaxRuntimeMinutes, m.Status, m.Failures, m.OKs, m.NextExpectedAt, now); err != nil {
 		return Monitor{}, err
 	}
-	return m, tx.Commit(ctx)
+	return m.withStoredZone(), tx.Commit(ctx)
 }
 
 // Delete removes a monitor and its check-ins.

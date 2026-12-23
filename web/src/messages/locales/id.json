@@ -4726,6 +4726,8 @@
   "uiAlerts.monitors.never": "tidak pernah",
   "uiAlerts.monitors.lastCheckin": "Check-in terakhir {last} · berikutnya diharapkan {next}",
   "uiAlerts.monitors.notScheduled": "tidak dijadwalkan",
+  "uiAlerts.monitors.refused.timezone": "Zona waktu yang dikirim check-in, atau yang dimiliki monitor, tidak dapat digunakan. Monitor tetap memakai zona waktunya.",
+  "uiAlerts.monitors.refused.schedule": "Sebuah check-in mengirim jadwal yang tidak dapat digunakan. Monitor tetap memakai jadwal lamanya.",
   "uiAlerts.monitors.enable": "Aktifkan",
   "uiAlerts.monitors.disable": "Nonaktifkan",
   "uiAlerts.accountNotifications.title": "Notifikasi",

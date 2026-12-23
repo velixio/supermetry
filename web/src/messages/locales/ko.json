@@ -4726,6 +4726,8 @@
   "uiAlerts.monitors.never": "없음",
   "uiAlerts.monitors.lastCheckin": "마지막 체크인 {last} · 다음 예상 {next}",
   "uiAlerts.monitors.notScheduled": "예약되지 않음",
+  "uiAlerts.monitors.refused.timezone": "체크인이 보낸 시간대 또는 모니터에 설정된 시간대를 사용할 수 없습니다. 모니터는 자신의 시간대를 유지합니다.",
+  "uiAlerts.monitors.refused.schedule": "체크인이 사용할 수 없는 일정을 보냈습니다. 모니터는 이전 일정을 유지합니다.",
   "uiAlerts.monitors.enable": "활성화",
   "uiAlerts.monitors.disable": "비활성화",
   "uiAlerts.accountNotifications.title": "알림",
