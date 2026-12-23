@@ -192,7 +192,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
             {loadingMore ? t.loadingMore : t.loadMore}
           </Button>
         ) : null}
-        <fieldset aria-describedby={noteId} className="flex flex-col gap-2 pt-3" disabled={!canExport}>
+        <fieldset aria-describedby={noteId} className="flex min-w-0 flex-col gap-2 pt-3" disabled={!canExport}>
           <legend className="sr-only">{t.exportTitle}</legend>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="text-xs font-medium">{t.columnsLegend}</span>

@@ -163,7 +163,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                         onCheckedChange={(checked) => setScopes((current) => (checked === true ? [...current, scope] : current.filter((value) => value !== scope)))}
                       />
                       <FieldContent>
-                        <FieldLabel htmlFor={`wizard-scope-${scope}`}>
+                        <FieldLabel className="flex-wrap" htmlFor={`wizard-scope-${scope}`}>
                           {en.apiKeys.scopeLabels[scope]} <code className="text-xs font-normal text-muted-foreground">{scope}</code>
                         </FieldLabel>
                         <FieldDescription>{en.apiKeys.scopeDescriptions[scope]}</FieldDescription>
@@ -233,8 +233,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             </div>
             <Field>
               <FieldLabel htmlFor="created-api-key">{t.secretLabel}</FieldLabel>
-              <div className="flex gap-2">
-                <Input id="created-api-key" readOnly value={secret} className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
+              <div className="flex flex-wrap gap-2">
+                <Input id="created-api-key" readOnly value={secret} className="min-w-[min(100%,10rem)] flex-1 font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
                 <Button type="button" onClick={() => void copy(secret)}>
                   {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
                   {t.copyKey}
