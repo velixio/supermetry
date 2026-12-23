@@ -14,6 +14,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
@@ -25,7 +26,7 @@ import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, c
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (email: string) => void }) {
+function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (email: string) => void; onCloseAutoFocus: (event: Event) => void }) {
   const create = useCreateAdminUser()
   const [sendReset, setSendReset] = useState(true)
   const [created, setCreated] = useState<AdminUserCreated | null>(null)
@@ -56,7 +57,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent step={created ? 'link' : 'form'}>
+      <DialogContent step={created ? 'link' : 'form'} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
           <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>
@@ -107,7 +108,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
   )
 }
 
-function ImpersonateDialog({ user, adminTotpEnabled, onClose, onClosed, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onClosed: () => void; onSignedIn: () => void }) {
+function ImpersonateDialog({ user, adminTotpEnabled, onClose, onCloseAutoFocus, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onCloseAutoFocus: (event: Event) => void; onSignedIn: () => void }) {
   const impersonate = useImpersonateUser()
   const close = () => {
     if (impersonate.isPending) return
@@ -125,7 +126,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onClosed, onSigned
   }
   return (
     <Dialog open={user !== null} onOpenChange={(open) => { if (!open) close() }}>
-      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); onClosed() }}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{user ? uiFlows.admin.signInAsTitle(user.email) : uiFlows.admin.signInAs}</DialogTitle>
           <DialogDescription>{uiFlows.admin.signInAsBody}</DialogDescription>
@@ -168,10 +169,15 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [pending, setPending] = useState<PendingAction>(null)
   const [creating, setCreating] = useState(false)
   const [impersonating, setImpersonating] = useState<AdminUser | null>(null)
-  // The dialog has no trigger of its own to return the focus to.
-  const impersonateOpener = useRef<HTMLButtonElement | null>(null)
+  // The dialogs have no trigger of their own to return the focus to.
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const toOpener = (event: Event) => returnFocus(event, opener.current)
   const [notice, setNotice] = useState('')
 
+  const ask = (button: HTMLButtonElement, action: PendingAction) => {
+    opener.current = button
+    setPending(action)
+  }
   const act = (user: AdminUser, patch: AdminUserPatch) => {
     setNotice('')
     update.mutate({ id: user.id, patch }, { onSuccess: () => setNotice(uiFlows.admin.actionDone) })
@@ -181,7 +187,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
     <AdminPage title={en.admin.users}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SearchForm onSearch={setSearch} initial={search} />
-        <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>
+        <Button type="button" className="max-sm:min-h-11" onClick={(event) => { opener.current = event.currentTarget; setCreating(true) }}>{uiFlows.admin.addUser}</Button>
       </div>
       <ErrorLine error={users.error ?? (pending ? null : update.error)} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
@@ -215,9 +221,9 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                       <div className="flex flex-wrap gap-1">
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || self}
                           aria-label={user.disabled ? pagesAdmin.users.enableFor(user.email) : pagesAdmin.users.disableFor(user.email)}
-                          onClick={() => user.disabled
+                          onClick={(event) => user.disabled
                             ? act(user, { disabled: false })
-                            : setPending({ user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
+                            : ask(event.currentTarget, { user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
                           {user.disabled ? en.admin.enable : en.admin.disable}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || user.password_reset_required}
@@ -226,14 +232,14 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || (self && user.instance_admin)}
                           aria-label={user.instance_admin ? pagesAdmin.users.demoteFor(user.email) : pagesAdmin.users.promoteFor(user.email)}
-                          onClick={() => user.instance_admin
-                            ? setPending({ user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
+                          onClick={(event) => user.instance_admin
+                            ? ask(event.currentTarget, { user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
                             : act(user, { instance_admin: true })}>
                           {user.instance_admin ? en.admin.demote : en.admin.promote}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11"
                           disabled={self || user.instance_admin || user.disabled || user.password_reset_required}
-                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={(event) => { impersonateOpener.current = event.currentTarget; setImpersonating(user) }}>
+                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={(event) => { opener.current = event.currentTarget; setImpersonating(user) }}>
                           {uiFlows.admin.signInAs}
                         </Button>
                       </div>
@@ -247,7 +253,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
       ) : null}
       <LoadMore query={users} />
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !update.isPending) { update.reset(); setPending(null) } }}>
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={toOpener}>
           <AlertDialogHeader>
             <AlertDialogTitle>{pending?.title}</AlertDialogTitle>
             <AlertDialogDescription>{pending?.body}</AlertDialogDescription>
@@ -265,8 +271,8 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={(email) => setNotice(uiFlows.admin.created(email))} />
-      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onClosed={() => impersonateOpener.current?.focus()} onSignedIn={onImpersonated} />
+      <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={(email) => setNotice(uiFlows.admin.created(email))} onCloseAutoFocus={toOpener} />
+      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onCloseAutoFocus={toOpener} onSignedIn={onImpersonated} />
     </AdminPage>
   )
 }

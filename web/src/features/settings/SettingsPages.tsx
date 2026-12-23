@@ -3,7 +3,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import type { TrackingPolicy } from "@/features/sites/types";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { copyText } from "@/lib/clipboard";
+import { copyWithToast } from "@/lib/copyWithToast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLinkIcon } from "lucide-react";
@@ -666,14 +666,14 @@ export function SharesPage({
             <code className="break-all text-xs">{createdLink}</code>
             <Button
               variant="secondary"
-              onClick={() => void copyText(createdLink)}
+              onClick={() => void copyWithToast(createdLink, m.copyLink)}
             >
               {m.copyLink}
             </Button>
             {embedding ? (
               <Button
                 variant="secondary"
-                onClick={() => void copyText(`<iframe src="${createdLink}" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0" title="Shared analytics dashboard"></iframe>`)}
+                onClick={() => void copyWithToast(`<iframe src="${createdLink}" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0" title="Shared analytics dashboard"></iframe>`, m.copyEmbed)}
               >
                 {m.copyEmbed}
               </Button>

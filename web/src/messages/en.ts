@@ -597,7 +597,7 @@ export const en = {
   },
   notify: {
     historyTitle: 'Notification history',
-    historyDescription: 'Review every alert delivery and retry failures without exposing channel secrets.',
+    historyDescription: 'Review every alert delivery and retry failures without exposing channel secrets. Channels that did not get issue webhooks are listed too.',
     templatesTitle: 'Message templates',
     templatesDescription: 'Shape the plain-text message sent by each channel.',
     variables: 'Available variables',

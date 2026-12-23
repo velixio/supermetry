@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { copyText } from '@/lib/clipboard'
+import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { appsMoreSetup as t } from '@/messages/appsMoreSetup'
+import { uiFlows } from '@/messages/uiFlows'
 
 import { useAppOverview } from './api'
 
@@ -17,6 +18,7 @@ export function testReportSnippet(origin: string, appId: string): string {
 
 /** Three-step setup checklist; the last step polls the overview until the first report arrives. */
 export function TestReportCheck({ appId, siteId, timezone, origin = window.location.origin }: { appId: string; siteId: number; timezone: string; origin?: string }) {
+  const { copied, copy } = useCopyStatus()
   const [attempt, setAttempt] = useState(0)
   const [timedOut, setTimedOut] = useState(false)
   const [received, setReceived] = useState(false)
@@ -37,7 +39,10 @@ export function TestReportCheck({ appId, siteId, timezone, origin = window.locat
       <li className="flex flex-col gap-2">
         <span><strong>{t.testReport.send.title}</strong> {t.testReport.send.body}</span>
         <pre dir="ltr" className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
-        <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(snippet)}>{t.testReport.copyCommand}</Button></div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" size="sm" variant="outline" onClick={() => void copy(snippet)}>{t.testReport.copyCommand}</Button>
+          {copied ? <span role="status" className="text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
+        </div>
       </li>
       <li className="flex flex-wrap items-center gap-2">
         <strong>{t.testReport.check.title}</strong>

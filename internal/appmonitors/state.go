@@ -194,6 +194,13 @@ type Config struct {
 	MaxRuntimeMinutes int
 	FailureThreshold  int
 	RecoveryThreshold int
+	// Refused and RefusedZone say why the schedule and the time zone of the payload
+	// cannot be read at all. A new monitor is not created then; an existing one keeps
+	// its settings.
+	Refused, RefusedZone string
+	// Ignored names the other fields that cannot be read. The monitor keeps their
+	// values; a new one gets the defaults.
+	Ignored []string
 }
 
 // NormalizeUUID returns the canonical lowercase form of a UUID given with or
