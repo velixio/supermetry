@@ -44,9 +44,11 @@ func WithOldNames(releases []string) []string {
 
 // UseOldNames dates each release back to when its old name was first seen.
 // Otherwise every old build with a long name would count as new after the update.
-func UseOldNames(firstSeen map[string]time.Time) {
-	for r, seen := range firstSeen {
-		if old, ok := firstSeen[oldName(r)]; ok && old.Before(seen) {
+// A release that has only been seen with its old name gets that time too.
+func UseOldNames(releases []string, firstSeen map[string]time.Time) {
+	for _, r := range releases {
+		old, stored := firstSeen[oldName(r)]
+		if seen, ok := firstSeen[r]; stored && (!ok || old.Before(seen)) {
 			firstSeen[r] = old
 		}
 	}

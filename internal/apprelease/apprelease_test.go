@@ -78,7 +78,7 @@ func TestOldNames(t *testing.T) {
 		t.Fatalf("WithOldNames = %q", got)
 	}
 	seen := map[string]time.Time{a[:64]: at(1), b[:64]: at(2), b: at(20), a: at(21), b2: at(22), c: at(23)}
-	UseOldNames(seen)
+	UseOldNames([]string{a, b, c, b2}, seen)
 	if !seen[a].Equal(at(1)) || !seen[b].Equal(at(2)) || !seen[c].Equal(at(23)) {
 		t.Fatalf("UseOldNames = %v", seen)
 	}

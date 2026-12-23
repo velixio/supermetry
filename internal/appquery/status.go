@@ -111,6 +111,6 @@ where site_id = $1 and release <> '' and ($2::timestamptz is null or ts >= $2) g
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
-	apprelease.UseOldNames(firstSeen)
+	apprelease.UseOldNames(names, firstSeen)
 	return apprelease.Newest(names, firstSeen), nil
 }
