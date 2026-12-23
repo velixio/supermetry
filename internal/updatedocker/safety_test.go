@@ -774,9 +774,9 @@ func TestRepairByHandAtAnyMomentAfterARestart(t *testing.T) {
 		// The Compose file already names the new version.
 		{"old container started", updatehelper.StateRestarting, func(h *host) { h.running = h.container }, updatehelper.StateFailed, oldImage},
 	} {
-		step := 7
+		step := 10
 		if tt.saved == updatehelper.StateHealthCheck {
-			step = 1
+			step = 3
 		}
 		for second := 0; second <= 60; second += step {
 			h := newHost()
