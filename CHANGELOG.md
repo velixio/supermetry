@@ -24,7 +24,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Leaving an App Monitoring page or changing its filters stops the queries that are still running.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
-- ZIP exports of a project have their own limit: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes.
 - Updates of a Docker install from the dashboard:
   - The updater waits up to 30 minutes for a new version that is still starting, for example while it converts the database. After 60 seconds without a new step, the update page says what can take long.
   - Before anything stops, the updater checks that it can read the database and that no other Compose file, such as `docker-compose.override.yml`, is in use, also not through `COMPOSE_FILE` in `.env`. Otherwise it changes nothing.
@@ -33,6 +32,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When the disk is full after the stop and nothing has changed yet, the updater starts the previous version again, and the update ends as failed.
   - An update that was interrupted before it stopped anything, for example by a restart of the server, ends as failed and changes nothing. Before, it went on by itself when the update helper started again. This also applies to a binary install.
   - The update helper gets these changes when you run the installer again.
+- ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
+- A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded.
 
 ### Fixed
 
@@ -46,6 +47,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: reports no longer become slower after a few calls on projects with many events. PostgreSQL then used one query plan for all projects, periods and filters.
 - App Monitoring: the compatibility report loads faster on projects with many events.
 - App Monitoring: the list of merged issues on an issue page loads fast for issues with hundreds of merges and many events.
+- App Monitoring: an event that happened before you resolved an issue but arrives later no longer reopens the issue and sends no "regressed" alert, email or webhook. This applies to issues resolved without a release. If a client stores a whole request and sends it later with the old sending time in it, Supermetry still takes the time of arrival, and the event can reopen the issue.
 - The query API answers with status 400 and the reason when a query cannot work: revenue for a project without a revenue currency, `goal` together with another dimension, a cursor it does not know, or an hour filter for days that are completed. Before, these were a "500 Internal server error" without a reason. Revenue needs a currency also when other metrics are in the same query, because an empty amount would look like no sales.
 - In anonymous tracking mode, a query for revenue together with other metrics, by a dimension that is not allowed there, names the real reason. Before, it advised to request revenue alone, which was refused too.
 - Shared dashboards, funnels and the summary for API keys answer errors like the rest of the API: 400 with the reason for a query that you can correct, 503 for a timeout, and 500 for an internal error.
@@ -84,6 +86,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
+- A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
 

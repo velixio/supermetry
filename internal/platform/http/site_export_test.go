@@ -194,3 +194,35 @@ func TestSiteExportLimitsEachWrite(t *testing.T) {
 		t.Fatalf("write deadlines %v", d)
 	}
 }
+
+// A client that reads slowly without stopping must not hold the place for hours.
+func TestSiteExportHasATotalTime(t *testing.T) {
+	pool := siteExportPool(t)
+	exporter := newSiteExporter(pool)
+	log := captureLogs(t)
+	defer func(d time.Duration) { exportTotal = d }(exportTotal)
+	exportTotal = 2 * time.Second
+	server := httptest.NewServer(New(siteExportDeps(exporter)))
+	defer server.Close()
+	response, err := server.Client().Get(server.URL + siteExportURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	start := time.Now()
+	for err == nil && time.Since(start) < 20*time.Second {
+		_, err = io.CopyN(io.Discard, response.Body, 4<<10)
+		time.Sleep(20 * time.Millisecond)
+		if time.Since(start) > 3*time.Second { // the rest is what the buffers still hold
+			_, err = io.Copy(io.Discard, response.Body)
+			break
+		}
+	}
+	if err == nil || errors.Is(err, io.EOF) {
+		t.Fatalf("read error %v, want a broken connection", err)
+	}
+	wantFreePlace(t, exporter, pool)
+	if strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), errExportTotal.Error()) {
+		t.Errorf("log %q", log)
+	}
+}
