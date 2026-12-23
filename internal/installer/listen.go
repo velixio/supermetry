@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -100,6 +101,19 @@ func composeAddress(listen string) (host, port string) {
 
 func dockerImage(version string) string { return "ghcr.io/velixio/supermetry:" + version }
 
+// downloadImage returns the image to install. Where the update helper is
+// installed too, it is the signed one: dashboard updates accept no other.
+func downloadImage(ctx context.Context, opts Options, sys System) (string, error) {
+	if sys.SignedImage == nil || !managedDocker(opts, sys.GOOS) {
+		return dockerImage(opts.Version), nil
+	}
+	image, err := sys.SignedImage(ctx, opts.Version)
+	if err != nil {
+		return "", fmt.Errorf("could not check the signature of Supermetry %s. Nothing was changed: %w", opts.Version, err)
+	}
+	return image, nil
+}
+
 // composeImage returns the Supermetry image of an installed Compose file. It is
 // empty for a local build.
 func composeImage(compose []byte) string {
@@ -140,12 +154,12 @@ func composeEdited(installed []byte) bool {
 
 // errComposeEdited stops an upgrade that would drop changes made by hand. It
 // does not suggest an override file, because dashboard updates ignore one.
-func errComposeEdited(path string, installed []byte, opts Options) error {
+func errComposeEdited(path string, installed []byte, image string, opts Options) error {
 	keep := "To keep your changes, do not use the installer for this upgrade: get the new version into your file yourself"
 	if composeImage(installed) != "" {
 		keep = fmt.Sprintf(`To keep your changes, set this line in the file yourself:
     image: %s
-  and then run: sudo docker compose --project-directory %s up -d`, dockerImage(opts.Version), shellQuote(opts.Dir))
+  and then run: sudo docker compose --project-directory %s up -d`, image, shellQuote(opts.Dir))
 	}
 	return fmt.Errorf(`%s was changed by hand, and the installer would replace it. Nothing was changed.
 - %s
