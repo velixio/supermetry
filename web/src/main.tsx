@@ -7,6 +7,7 @@ import { Direction } from 'radix-ui'
 import { queryClient } from './lib/queryClient'
 import { router } from './router'
 import { initI18n, isRightToLeft, syncAccountLocale } from './lib/i18n'
+import { preloadPage } from './lib/preloadPage'
 import { installSessionLifecycle } from './lib/session-lifecycle'
 import './index.css'
 
@@ -21,6 +22,8 @@ queryClient.getQueryCache().subscribe((event) => {
 
 // Load the chosen language's messages before the first render so nothing flashes in English.
 void initI18n().finally(() => {
+  // After the messages, because a few labels are captured when a page's code loads.
+  preloadPage(router)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       {/* Menus, submenus and sliders follow the text direction (Arabic is right to left). */}
