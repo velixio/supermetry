@@ -82,7 +82,7 @@ Funnel steps are ordered within one site-local session. Page and custom-event va
 
 Some reports read raw data, which is deleted when the site's raw data retention is over: session timelines, events, properties, suggestions, retention, Web Vitals, revenue, power users, and queries by `hour`, `weekday` or `hour_of_day`. Their first possible date follows from the data that is really left, not from the setting: it is the day after the last day, in the site's time zone, with visits whose raw data is gone.
 
-A range that starts earlier returns `400` instead of a partial result. `available_from` in the problem is the first date the range may start on:
+A range that starts earlier returns `400` (see the limits below). `available_from` in the problem is the first date the range may start on:
 
 ```json
 {
@@ -97,7 +97,9 @@ A range that starts earlier returns `400` instead of a partial result. `availabl
 - While no raw data of a site has expired, any start date works, also one before its first visit.
 - Raw data is kept a little longer than the setting, by one to two days, because it is deleted by whole UTC day.
 - After the retention is changed, data stored before the change keeps its old lifetime. A longer retention does not bring back what has expired, and the first possible date moves on until the data from before the change is gone. After a shorter one, the older data can still be read, until the first day stored after the change expires: then ranges have to start after that day.
-- The date is looked up from the visits in the closed days, and the result can be up to ten minutes old. Deleted raw data is noticed within seconds.
+- The date is looked up from the visits in the closed days, and the result can be up to ten minutes old. Raw data that expires is noticed within seconds.
+- Known limit: the lookup checks the first and the last visit of a UTC day. If the retention was changed more than once within one UTC day, visits in the middle of that day can have expired unnoticed, and a range with that day returns partial numbers.
+- Known limit: while a data purge or the deletion of a profile is running, `available_from` can be too late for a short time. It is right again when the deletion is finished.
 
 ## Revenue report
 
