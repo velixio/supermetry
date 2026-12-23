@@ -7,7 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"supermetry/internal/dropstats"
 	"supermetry/internal/intakeshare"
+	"supermetry/internal/sites"
 )
 
 const (
@@ -68,8 +70,9 @@ func (h *Handler) WithTrustedProxies(trusted []netip.Prefix) *Handler {
 // a decoding slot until it calls done, which it must do once the parsed request
 // is no longer needed; calling it again does nothing. Otherwise the request has
 // been answered. Requests refused for lack of room or time are counted as
-// queue_full, those that are too heavy to parse as invalid.
-func (h *Handler) receive(w http.ResponseWriter, r *http.Request, kind routeKind, ct, key string, count func(what string)) (body []byte, done func(), ok bool) {
+// queue_full, those that are too heavy to parse as invalid. Both, and bodies
+// over the size limit, count as drops of the site too.
+func (h *Handler) receive(w http.ResponseWriter, r *http.Request, kind routeKind, site sites.Site, now time.Time, ct, key string, count func(what string)) (body []byte, done func(), ok bool) {
 	compressed, known := isGzip(r.Header.Get("Content-Encoding"))
 	if !known {
 		fail(w, http.StatusUnsupportedMediaType, "unsupported content encoding")
@@ -82,16 +85,20 @@ func (h *Handler) receive(w http.ResponseWriter, r *http.Request, kind routeKind
 		return body, done, true
 	case errors.Is(err, errBusy):
 		count("queue_full")
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		w.Header().Set("Retry-After", "5")
 		fail(w, http.StatusServiceUnavailable, "too many requests in flight")
 	case intakeshare.Slow(err):
 		count("queue_full")
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		w.Header().Set("Retry-After", "5")
 		fail(w, http.StatusServiceUnavailable, "request body arrived too slowly")
 	case errors.Is(err, errTooHeavy):
 		count("invalid")
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		fail(w, http.StatusRequestEntityTooLarge, "request too large once parsed: send smaller batches, for example by lowering send_batch_max_size (Collector), OTEL_BSP_MAX_EXPORT_BATCH_SIZE (spans) or OTEL_BLRP_MAX_EXPORT_BATCH_SIZE (logs)")
 	case errors.Is(err, ErrTooLarge), errors.Is(err, intakeshare.ErrTooLarge):
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		fail(w, http.StatusRequestEntityTooLarge, "request too large")
 	default:
 		fail(w, http.StatusBadRequest, "malformed request body")

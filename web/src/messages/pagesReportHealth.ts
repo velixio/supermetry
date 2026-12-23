@@ -46,6 +46,8 @@ export const pagesReportHealth = {
     app_rate_limited_ip: 'App requests over the IP limit',
     app_checkin_invalid: 'Check-in invalid',
     app_checkin_no_schedule: 'Check-in without a schedule',
+    app_request_busy: 'App requests refused: server busy',
+    app_request_too_large: 'App requests too large',
   } as Record<string, string>,
   // Shown after the reason label and a colon, e.g. "Too old: the event's timestamp was…".
   explanations: {
@@ -69,6 +71,8 @@ export const pagesReportHealth = {
     app_rate_limited_ip: 'one IP address sent too many requests to this server. Requests are counted, not events.',
     app_checkin_invalid: 'a cron check-in had an invalid name, status or schedule, or the project has too many monitors.',
     app_checkin_no_schedule: 'a check-in named a monitor that does not exist yet and sent no schedule to create it.',
+    app_request_busy: 'the server had no room for a request, or the request arrived too slowly. Requests are counted, not events, and only if their key was already read. If the number keeps growing, send fewer requests at once or give the server more CPU and memory.',
+    app_request_too_large: 'a request was larger than this server accepts. Requests are counted, not events, and only if their key was already read. Send less data in one request, for example smaller batches.',
   } as Record<string, string>,
   explanationFallback: 'traffic was not accepted for this reason.',
   droppedCard: {

@@ -460,15 +460,24 @@ the project or the key, or dropped by an inbound filter. It also counts:
 - **Check-in invalid:** cron check-ins with a bad name, status or schedule, or for more
   than 200 monitors.
 - **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
+- **App requests refused: server busy:** requests with a valid key that got status 503,
+  because the server had no room for them or they arrived too slowly. If the number keeps
+  growing, send fewer requests at once or give the server more CPU and memory.
+- **App requests too large:** requests with a valid key that got status 413. Send less data
+  in one request, for example smaller batches.
 
-The first three count requests, because a refused request is not read. These requests may
-not come from your app, so a high number does not always mean that it has a problem.
+The first three and the last two count requests, not events. The first three may not come
+from your app, so a high number does not always mean that it has a problem. A request that
+is sent again and refused again counts again. Many SDKs and Collectors repeat a request
+after a 503, so not every one of these means lost data.
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
-exist are not counted. Requests refused for their size, their format or an old protocol
-version are not counted either; for those, see
-[When something is missing](migrate-from-sentry.md#when-something-is-missing). Requests
-that a busy server answers with status 503 are not counted either.
+exist are not counted. Requests refused for their format or an old protocol version are
+not counted either; for those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing). A 503 or 413
+is also not counted when the server refused the request before it had read the key, which
+some SDKs send inside the envelope. When a full queue refuses the events of a request,
+those events count as rate limited and the request is not counted again.
 
 ## Working on an issue
 
