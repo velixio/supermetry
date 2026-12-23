@@ -25,6 +25,7 @@ type host struct {
 	crashes   bool
 	noAnswer  bool
 	started   time.Time
+	invalid   bool // Docker Compose refuses the file
 	saveErr   error
 	enter     func(updatehelper.State)
 	failFrom  updatehelper.State // saves fail from this state on
@@ -47,6 +48,12 @@ func newHost() *host {
 		return updatedocker.Container{Image: h.container, Running: h.running != "", Restarted: h.crashes, Started: h.started}
 	}
 	h.runner.on = h.docker
+	h.runner.exit = func(args []string) int {
+		if args[0] == "compose" && args[5] == "config" && h.invalid {
+			return 14
+		}
+		return 0
+	}
 	return h
 }
 
@@ -142,7 +149,7 @@ func (h *host) want(t *testing.T, err error, state updatehelper.State, code, run
 
 func (h *host) commands() (names []string) {
 	for _, call := range h.runner.calls {
-		if call.args[0] == "compose" {
+		if call.args[0] == "compose" && call.args[5] != "config" {
 			names = append(names, call.args[5])
 		}
 	}
@@ -379,16 +386,16 @@ func TestRestartOfTheHelperWithAnOldState(t *testing.T) {
 				h.running, h.container, h.started, h.probe.schema = newerImage, newerImage, h.now, 43
 				if byHand == "stopped" {
 					h.running = ""
-					if tt.saved == updatehelper.StateStopping {
-						after = updatehelper.StateRecoveryRequired // the updater cannot tell who stopped it
-					}
+				}
+				if tt.saved == updatehelper.StateStopping {
+					after = updatehelper.StateRecoveryRequired // it is not the previous version
 				}
 			}
-			compose, running, calls := h.compose(), h.running, len(h.runner.calls)
+			compose, running, calls := h.compose(), h.running, len(h.commands())
 			h.saveErr, h.failFrom = nil, ""
 			h.job, _ = h.engine.Recover(context.Background(), "42")
-			if h.job.State != after || h.running != running || h.compose() != compose || len(h.runner.calls) != calls {
-				t.Fatalf("saved %s, newer version %q: state %s, running %q, commands %v", tt.saved, byHand, h.job.State, h.running, h.runner.calls[calls:])
+			if h.job.State != after || h.running != running || h.compose() != compose || len(h.commands()) != calls {
+				t.Fatalf("saved %s, newer version %q: state %s, running %q, commands %v", tt.saved, byHand, h.job.State, h.running, h.commands()[calls:])
 			}
 		}
 	}
@@ -530,7 +537,9 @@ func TestNoUpdateEndsStoppedAndForgotten(t *testing.T) {
 			if index >= 6 && h.job.State == updatehelper.StateFailed && h.running != oldImage {
 				t.Errorf("live at %s, %s: failed, but running %q", state, name, h.running)
 			}
-			if index >= 6 && strings.HasSuffix(name, "away") && h.job.State != updatehelper.StateFailed {
+			// Docker did not answer the stop, so the new version still runs.
+			stillRuns := index == 8 && name == "Docker away" && h.running == newImage
+			if index >= 6 && strings.HasSuffix(name, "away") && h.job.State != updatehelper.StateFailed && !stillRuns {
 				t.Errorf("live at %s, %s: job %s, although it could go back later (%v)", state, name, h.job.State, err)
 			}
 			if name == "other schema" && index >= 6 && h.job.State != updatehelper.StateRecoveryRequired {
@@ -554,5 +563,76 @@ func TestEditDuringTheBackupIsReportedAtOnce(t *testing.T) {
 	h.want(t, h.update(t), updatehelper.StateFailed, "compose_changed", oldImage)
 	if took := h.now.Sub(time.Unix(0, 0)); took != 0 || slices.Contains(h.commands(), "stop") {
 		t.Fatalf("took %s, commands %v", took, h.commands())
+	}
+}
+
+// A person repairs the host while the helper waits for the database: after the
+// new version failed, or after a restart of the helper at "stopping". The helper
+// leaves alone what it finds.
+func TestRepairByHandWhileTheHelperWaits(t *testing.T) {
+	t.Parallel()
+	newerImage := "ghcr.io/velixio/supermetry@sha256:" + strings.Repeat("9", 64)
+	install := func(image string, schema int64) func(*host) {
+		return func(h *host) {
+			h.fs.files[updatedocker.ComposeFilePath] = []byte(strings.Replace(h.compose(), h.imageOf(updatedocker.ComposeFilePath), image, 1))
+			h.running, h.container, h.started, h.probe.schema = image, image, h.now, schema
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		repair  func(*host)
+		state   updatehelper.State
+		running string
+	}{
+		{"another version, same schema", install(newerImage, 41), updatehelper.StateRecoveryRequired, newerImage},
+		{"another version, newer schema", install(newerImage, 43), updatehelper.StateRecoveryRequired, newerImage},
+		{"the new version again", install(newImage, 42), updatehelper.StateRecoveryRequired, newImage},
+		{"the old version", install(oldImage, 41), updatehelper.StateFailed, oldImage},
+		{"another version, stopped", func(h *host) { install(newerImage, 41)(h); h.running = "" }, updatehelper.StateRecoveryRequired, ""},
+		{"container removed", func(h *host) { h.container = "" }, updatehelper.StateRecoveryRequired, ""},
+		{"Compose file removed", func(h *host) { delete(h.fs.files, updatedocker.ComposeFilePath) }, updatehelper.StateRecoveryRequired, ""},
+		{"Compose file invalid", func(h *host) { h.invalid = true }, updatehelper.StateRecoveryRequired, ""},
+		{"nothing", func(*host) {}, updatehelper.StateFailed, oldImage},
+	} {
+		for _, restarted := range []bool{false, true} {
+			for _, answers := range []bool{false, true} { // the database, as soon as the repair is done
+				h := newHost()
+				var stopped time.Time
+				repaired, compose, calls := false, "", 0
+				wait := func() (int64, error) {
+					if h.running != "" || h.container == oldImage && !restarted {
+						return h.probe.schema, nil
+					}
+					if stopped.IsZero() {
+						stopped = h.now
+					}
+					if !repaired && h.now.Sub(stopped) >= time.Minute {
+						tt.repair(h)
+						repaired, compose, calls = true, h.compose(), len(h.commands())
+					}
+					if !repaired || !answers && h.now.Sub(stopped) < 5*time.Minute {
+						return 0, errors.New("the database does not answer")
+					}
+					return h.probe.schema, nil
+				}
+				if restarted {
+					h.failFrom = updatehelper.StateActivating
+					_ = h.update(t)
+					h.saveErr, h.failFrom, h.running = nil, "", ""
+					h.probe.schemaOf = wait
+					h.job, _ = h.engine.Recover(context.Background(), "42")
+				} else {
+					h.crashes = true
+					h.probe.schemaOf = wait
+					_ = h.update(t)
+				}
+				if !repaired || h.job.State != tt.state || h.running != tt.running {
+					t.Errorf("%s (restarted %t, answers %t): repaired %t, job %s, running %q", tt.name, restarted, answers, repaired, h.job.State, h.running)
+				}
+				if tt.name != "nothing" && (h.compose() != compose || len(h.commands()) != calls) {
+					t.Errorf("%s (restarted %t, answers %t): commands %v, Compose file:\n%s", tt.name, restarted, answers, h.commands()[calls:], h.compose())
+				}
+			}
+		}
 	}
 }

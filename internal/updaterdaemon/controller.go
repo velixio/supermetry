@@ -207,15 +207,6 @@ func (c *Controller) launch(ctx context.Context, job updatehelper.Job, recover b
 			return
 		}
 		backend, err := c.factory(ctx, job)
-		for recover && errors.Is(err, ErrDatabaseUnavailable) && updatehelper.RecoveryFor(job.State) == updatehelper.RecoveryFailSafely && ctx.Err() == nil {
-			slog.Warn("the recovery of an update waits for the database", "job", job.ID, "error", err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(c.saveInterval):
-			}
-			backend, err = c.factory(ctx, job)
-		}
 		if err != nil {
 			slog.Error("could not prepare the update", "job", job.ID, "version", job.TargetVersion, "error", err)
 			c.failInitialization(ctx, job)
@@ -265,9 +256,6 @@ func (p progress) Save(job updatehelper.Job) error {
 	p.controller.mu.Unlock()
 	return p.FileStore.Save(job)
 }
-
-// ErrDatabaseUnavailable is the error of a BackendFactory that can work later.
-var ErrDatabaseUnavailable = errors.New("the database is not available")
 
 // keepUnsaved remembers the end of a job that is not on disk, and tries to save
 // it until that works, so that the job does not look unfinished.

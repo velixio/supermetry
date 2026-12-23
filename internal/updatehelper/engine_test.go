@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,8 +97,8 @@ func TestEngineClassifiesFailureByActivationBoundary(t *testing.T) {
 		{name: "download fails safely", failAt: StateDownload, want: StateFailed},
 		{name: "backup fails before the service is stopped", failAt: StateBackup, want: StateFailed},
 		{name: "stop restarts old deployment", failAt: StateStopping, want: StateFailed, wantRecovery: true},
-		{name: "activation needs recovery", failAt: StateActivating, want: StateRecoveryRequired},
-		{name: "health needs recovery", failAt: StateHealthCheck, want: StateRecoveryRequired},
+		{name: "activation puts the old deployment back", failAt: StateActivating, want: StateFailed, wantRecovery: true},
+		{name: "health puts the old deployment back", failAt: StateHealthCheck, want: StateFailed, wantRecovery: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -158,17 +159,22 @@ func TestEngineRepeatsARecoveryUntilItWorks(t *testing.T) {
 	t.Parallel()
 	store := &memoryJobStore{job: Job{ID: "42", TargetVersion: "v1.2.3", State: StateStopping}}
 	backend := &fakeBackend{failRecovery: true}
-	waited := time.Duration(0)
-	engine := Engine{Store: store, Backend: backend, Sleep: func(_ context.Context, d time.Duration) error {
+	waited, works := time.Duration(0), 29*time.Minute
+	engine := Engine{Store: store, Backend: backend, Now: func() time.Time { return time.Unix(0, 0).Add(waited) }, Sleep: func(_ context.Context, d time.Duration) error {
 		if store.job.State != StateStopping || store.job.ErrorCode != "recovery_waiting" {
 			t.Fatalf("waiting job = %+v", store.job)
 		}
 		waited += d
-		backend.failRecovery = waited < time.Hour
+		backend.failRecovery = waited < works
 		return nil
 	}}
-	if got, _ := engine.Recover(context.Background(), "42"); got.State != StateFailed || store.job != got || waited != time.Hour {
+	if got, _ := engine.Recover(context.Background(), "42"); got.State != StateFailed || store.job != got || waited != works {
 		t.Fatalf("job = %+v after %s", got, waited)
+	}
+
+	store.job.State, backend.failRecovery, waited, works = StateStopping, true, 0, time.Hour
+	if got, err := engine.Recover(context.Background(), "42"); got.State != StateRecoveryRequired || store.job != got || waited != 30*time.Minute || !strings.Contains(err.Error(), "injected recovery failure") {
+		t.Fatalf("job = %+v after %s: %v", got, waited, err)
 	}
 
 	// Only the end of the helper leaves the job open, for the next one.

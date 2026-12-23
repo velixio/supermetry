@@ -128,10 +128,13 @@ func NewBackendFactory(_ context.Context, config ProductionConfig) (BackendFacto
 			return nil, err
 		}
 		probe := &binaryProbe{runner: config.Runner, http: config.HTTPClient, databaseURL: databaseURL, executable: filepath.Join(config.Descriptor.CurrentLink, "supermetry")}
-		return func(jobContext context.Context, _ updatehelper.Job) (updatehelper.Backend, error) {
-			currentSchema, err := probe.CurrentSchema(jobContext)
-			if err != nil {
-				return nil, errors.Join(ErrDatabaseUnavailable, err)
+		return func(jobContext context.Context, job updatehelper.Job) (updatehelper.Backend, error) {
+			var currentSchema int64
+			if job.State == updatehelper.StateRequested { // later, the job has it
+				var err error
+				if currentSchema, err = probe.CurrentSchema(jobContext); err != nil {
+					return nil, err
+				}
 			}
 			versionResult, err := config.Runner.Run(jobContext, probe.executable, []string{"version"}, updatehelper.RunOptions{})
 			if err != nil || versionResult.ExitCode != 0 || parseVersion(versionResult.Stdout) == "" {

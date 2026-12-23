@@ -19,12 +19,6 @@ var (
 	// ErrNothingStopped means that a step from the stop on failed before it did
 	// anything: the previous deployment still runs.
 	ErrNothingStopped = errors.New("the previous deployment was not stopped")
-	// ErrNotActivated means that activation failed without a change, so that the
-	// stopped previous deployment can go on.
-	ErrNotActivated = errors.New("the new version was not activated")
-	// ErrRollBackLater means that a rollback has begun, but Docker or the
-	// database did not answer.
-	ErrRollBackLater = errors.New("the rollback could not go on")
 )
 
 type codedError struct {
@@ -57,13 +51,17 @@ type Runner interface {
 // codeWaiting is the code of an open job whose recovery is tried again.
 const codeWaiting = "recovery_waiting"
 
-const recoveryInterval = 30 * time.Second
+const (
+	recoveryInterval = 30 * time.Second
+	recoveryLimit    = 30 * time.Minute
+)
 
-// Backend implements one fixed deployment mode. Recover checks before it starts
-// anything, and must leave alone what someone else installed meanwhile. Its result
-// has one of three meanings:
-//   - nil or ErrRolledBack: checked and safe, the previous deployment runs.
-//   - ErrRecoveryRequired: not safe, or not clear.
+// Backend implements one fixed deployment mode. Recover is called after the stop,
+// possibly again and again, while a person may be repairing the same host. So it
+// looks first, stops nothing that runs, and changes only what still is exactly as
+// the helper wrote it. Its result has one of three meanings:
+//   - nil: the previous deployment runs.
+//   - ErrRecoveryRequired: another one runs, or it is not safe or not clear.
 //   - any other error: it cannot be checked or done now. Recover is called again.
 type Backend interface {
 	RunStep(ctx context.Context, step State, job Job) error
@@ -125,12 +123,8 @@ func (e Engine) failStep(ctx context.Context, job Job, step State, stepErr error
 	case errors.Is(stepErr, ErrNothingStopped) || rank < stateRanks[StateStopping]:
 		outcome = nil
 	case errors.Is(stepErr, ErrRecoveryRequired) || errors.Is(stepErr, ErrRolledBack):
-	case errors.Is(stepErr, ErrNotActivated) || rank < stateRanks[StateActivating]:
-		outcome = e.settle(ctx, &job, func() error { return e.Backend.Recover(ctx, RecoveryFailSafely, job) })
-	case errors.Is(stepErr, ErrRollBackLater):
-		outcome = e.settle(ctx, &job, func() error { return e.Backend.Recover(ctx, RecoveryRollBack, job) })
 	default:
-		outcome = ErrRecoveryRequired
+		outcome = e.settle(ctx, &job, func() error { return e.Backend.Recover(ctx, RecoveryFailSafely, job) })
 	}
 	if !settled(outcome) {
 		return job, errors.Join(fmt.Errorf("run %s: %w", step, stepErr), outcome)
@@ -161,20 +155,23 @@ func endOf(outcome error) State {
 	return StateFailed
 }
 
-// settle repeats a recovery until its outcome is clear, however long Docker or
-// the database does not answer: the deployment may be stopped, and nobody else
-// starts it again. It returns another error only when the helper ends; the next
-// helper goes on from the saved state.
+// settle repeats a recovery while Docker or the database does not answer, and
+// asks for an operator after recoveryLimit. It returns another error only when
+// the helper ends; the next helper goes on from the saved state.
 func (e Engine) settle(ctx context.Context, job *Job, recoverOnce func() error) error {
 	reason, saved := "", false
+	deadline := e.now().Add(recoveryLimit)
 	for {
 		err := recoverOnce()
 		if settled(err) || ctx.Err() != nil {
 			return err
 		}
+		if !e.now().Before(deadline) {
+			return errors.Join(ErrRecoveryRequired, err)
+		}
 		if err.Error() != reason {
 			reason = err.Error()
-			slog.Warn("the recovery of an update waits for Docker or the database, and is tried again every 30 seconds", "job", job.ID, "error", err)
+			slog.Warn("the recovery of an update waits for Docker or the database, and is tried again every 30 seconds, for up to 30 minutes", "job", job.ID, "error", err)
 		}
 		job.ErrorCode = codeWaiting
 		if !saved {
@@ -241,11 +238,15 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	return job, errors.Join(errors.New(job.ErrorCode), cause)
 }
 
-func (e Engine) stamp(job *Job) {
-	now := time.Now().UTC()
+func (e Engine) now() time.Time {
 	if e.Now != nil {
-		now = e.Now().UTC()
+		return e.Now().UTC()
 	}
+	return time.Now().UTC()
+}
+
+func (e Engine) stamp(job *Job) {
+	now := e.now()
 	if job.CreatedAt.IsZero() {
 		job.CreatedAt = now
 	}
