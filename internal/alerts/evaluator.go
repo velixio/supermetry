@@ -281,7 +281,7 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 			if err := e.deliverer.Deliver(ctx, channel, state.Notification); err != nil {
 				reportedErr := err
 				status := DeliveryPending
-				if isPermanentDelivery(err) {
+				if IsPermanentDelivery(err) {
 					reportedErr = fmt.Errorf("permanently failed: %w", err)
 					status = DeliveryFailed
 					state.DeliveredChannelIDs = append(state.DeliveredChannelIDs, channel.ID)

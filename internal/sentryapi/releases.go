@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/sites"
 )
@@ -146,7 +147,7 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if body.Version == "" || len(body.Version) > 200 {
+	if body.Version == "" || len(body.Version) > apprelease.MaxLength {
 		writeDetail(w, http.StatusBadRequest, "version is required")
 		return
 	}

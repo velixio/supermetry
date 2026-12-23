@@ -126,8 +126,8 @@ func TestPagerDutyStatusClassification(t *testing.T) {
 		client := NewWebhookClient(WebhookOptions{AllowPrivate: true})
 		err := client.SendPagerDuty(context.Background(), srv.URL, []byte(`{"routing_key":"`+testRoutingKey+`"}`))
 		srv.Close()
-		if (err != nil) != tc.wantErr || (err != nil && isPermanentDelivery(err) != tc.permanent) {
-			t.Fatalf("status %d: err=%v permanent=%v, want err=%v permanent=%v", tc.status, err, err != nil && isPermanentDelivery(err), tc.wantErr, tc.permanent)
+		if (err != nil) != tc.wantErr || (err != nil && IsPermanentDelivery(err) != tc.permanent) {
+			t.Fatalf("status %d: err=%v permanent=%v, want err=%v permanent=%v", tc.status, err, err != nil && IsPermanentDelivery(err), tc.wantErr, tc.permanent)
 		}
 		if err != nil && strings.Contains(err.Error(), testRoutingKey) {
 			t.Fatalf("error leaks the routing key: %v", err)

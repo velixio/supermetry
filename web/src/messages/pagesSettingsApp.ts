@@ -96,7 +96,7 @@ export const pagesSettingsApp = {
   },
   webhooks: {
     title: 'Issue webhooks',
-    description: 'Send issue events to notification channels you already set up. Webhook channels get a signed JSON body; email, chat and Telegram channels get one line of text.',
+    description: 'Send issue events to notification channels you already set up. Webhook channels get a signed JSON body; email, chat and Telegram channels get one line of text. PagerDuty channels get one incident per issue; pick Resolved too, so that it closes.',
     channels: 'Channels',
     noChannels: 'No notification channels yet. Add one under Notifications.',
     events: 'Events',

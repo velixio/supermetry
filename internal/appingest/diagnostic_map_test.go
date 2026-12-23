@@ -131,7 +131,7 @@ func TestMapDiagnosticLimitsTags(t *testing.T) {
 }
 
 func TestMapDiagnosticRejectsOverlongFields(t *testing.T) {
-	props := map[string]string{"category": "app_crash", "app_version": strings.Repeat("1", 65)}
+	props := map[string]string{"category": "app_crash", "app_version": strings.Repeat("1", 201)}
 	if _, err := MapDiagnostic(DiagnosticInput{ID: "x", Props: props}); err == nil {
 		t.Fatal("an over-long release must be invalid, as on the app endpoint")
 	}

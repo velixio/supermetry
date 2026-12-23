@@ -50,8 +50,19 @@ Replace the DSN in the place where your app starts the SDK. Set `release` to the
 version of your app, for example `my-app@1.0.0`. **Without a release you get errors,
 but no crash-free rates by session**, because the SDKs send no sessions.
 
-Keep the release name within 64 characters and the environment within 32. Longer
-names are cut, and then they no longer match the release you upload source maps for.
+Keep the release name within 200 characters (fewer with accents or non-Latin letters,
+because the limit is 200 bytes) and the environment within 32. Longer names are cut,
+and then they no longer match the release you upload source maps for.
+
+Up to version 0.1.38 Supermetry cut release names at 64. Names stored before the update
+stay cut, so a build with a longer name appears twice: its old numbers under the cut
+name, new ones under the full name. An old build does not reopen a resolved issue only
+because its full name is new. If several builds have the same first 64 bytes, a newer
+one of them does not reopen an issue that was resolved in one of these builds. If an
+issue was resolved in a named release under its cut name, and already had events with
+that name, later events with the full name of the release do not reopen it either. This
+can only happen through the API, which takes the name of a release. In both cases,
+resolve the issue again without a release to be told when it comes back.
 
 **Browser** (`npm install @sentry/browser`)
 

@@ -162,10 +162,29 @@ describe('NotificationsPage', () => {
       '/api/private/orgs/3/channels',
       expect.objectContaining({ body: {
         kind: 'pagerduty', name: 'On call', enabled: true,
-        config: { routing_key: 'R0UT1NGKEYabcdefghijklmnopqrstuv' },
+        config: { routing_key: 'R0UT1NGKEYabcdefghijklmnopqrstuv', region: 'us' },
       } }),
     ))
     expect(screen.queryByDisplayValue('R0UT1NGKEYabcdefghijklmnopqrstuv')).not.toBeInTheDocument()
+  })
+
+  it('changes the region of a PagerDuty channel and keeps its key', async () => {
+    get.mockResolvedValue({
+      data: { data: [{ id: 9, org_id: 3, kind: 'pagerduty', name: 'On call', enabled: true, config: { region: 'us', configured: true }, created_at: '2026-10-08T00:00:00Z' }] },
+      response: { ok: true, status: 200 },
+    })
+    renderPage()
+    await screen.findByText('On call')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const region = screen.getByLabelText('Service region')
+    expect(region).toHaveValue('us')
+    expect(region).toHaveAccessibleDescription(/PagerDuty/)
+    fireEvent.change(region, { target: { value: 'eu' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(
+      '/api/private/orgs/3/channels/9',
+      expect.objectContaining({ body: { kind: 'pagerduty', name: 'On call', enabled: true, config: { routing_key: '', region: 'eu' } } }),
+    ))
   })
 
   it('shows a useful test-delivery failure', async () => {

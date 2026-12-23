@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/spanrollup"
 	"supermetry/internal/spans"
 )
@@ -738,7 +739,7 @@ type RegressionRow struct {
 // ones with at least 30 samples on each side and a p95 up by 20 % or more,
 // worst first. The Filter's release is ignored; environment and platform apply.
 func (q *Querier) Regressions(ctx context.Context, scope Scope, f Filter, base, target string) ([]RegressionRow, error) {
-	if base == "" || target == "" || base == target || len(base) > 64 || len(target) > 64 {
+	if base == "" || target == "" || base == target || len(base) > apprelease.MaxLength || len(target) > apprelease.MaxLength {
 		return nil, invalid("base and target must be two different releases")
 	}
 	w, err := q.window(scope, f)
