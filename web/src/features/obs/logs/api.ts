@@ -13,11 +13,11 @@ export function useObsLogSearch(siteId: number, q: string, from: string, to: str
   return useInfiniteQuery({
     queryKey: ['obs-logs', siteId, q, from, to],
     initialPageParam: '',
-    queryFn: ({ pageParam }) => {
+    queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ from, to, limit: '100' })
       if (q.trim()) params.set('q', q.trim())
       if (pageParam) params.set('cursor', pageParam)
-      return privateRequest<ObsLogPage>('GET', `${base(siteId)}/logs?${params}`)
+      return privateRequest<ObsLogPage>('GET', `${base(siteId)}/logs?${params}`, { signal })
     },
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     retry: false,
@@ -28,10 +28,10 @@ export function useObsLogSearch(siteId: number, q: string, from: string, to: str
 export function useTraceLogs(siteId: number, traceId: string, around?: string) {
   return useQuery({
     queryKey: ['obs-trace-logs', siteId, traceId, around ?? ''],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ limit: '200' })
       if (around) params.set('around', around)
-      return (await privateRequest<{ data: ObsLog[] }>('GET', `${base(siteId)}/traces/${encodeURIComponent(traceId)}/logs?${params}`)).data
+      return (await privateRequest<{ data: ObsLog[] }>('GET', `${base(siteId)}/traces/${encodeURIComponent(traceId)}/logs?${params}`, { signal })).data
     },
   })
 }

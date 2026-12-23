@@ -63,6 +63,19 @@ describe('the stack of an event on the issue page', () => {
     expect(screen.queryByRole('group', { name: /Source code/ })).not.toBeInTheDocument()
   })
 
+  it('says that the stack took too long to load instead of showing the fallback', async () => {
+    serve({ exceptions: [{ type: 'TypeError', frames: [cart] }] })
+    const answer = privateRequest.getMockImplementation()!
+    let refuse = true
+    privateRequest.mockImplementation((method: string, path: string) => refuse && path.includes('/app/events/') ? Promise.reject(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })) : answer(method, path))
+    show()
+    expect(await screen.findByText('This took too long')).toBeInTheDocument()
+    expect(screen.queryByText('plain frames of newest')).not.toBeInTheDocument()
+    refuse = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('group', { name: 'Source code at src/cart.js:3:9' })).toBeInTheDocument()
+  })
+
   it('falls back to the stored frame text when the event has no body', async () => {
     serve(null)
     show()

@@ -9,6 +9,7 @@ import (
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 // v2Env builds a UTC app site (id 8) next to the fixture's v1-only site. Now is
@@ -69,7 +70,7 @@ values(8,$1,$1,$2,'error','error',$3,'production','linux',$4,$5)`, start, fmt.Sp
 	if err := approllup.RecomputeDay(ctx, f.Pool, 8, d("2026-11-15")); err != nil {
 		t.Fatal(err)
 	}
-	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }), scope: appquery.Scope{SiteID: 8, RetentionDays: 90}}, f
+	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0)), scope: appquery.Scope{SiteID: 8, RetentionDays: 90}}, f
 }
 
 func releaseByName(t *testing.T, rows []appquery.ReleaseRow, name string) appquery.ReleaseRow {

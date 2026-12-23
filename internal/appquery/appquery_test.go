@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/appfixture"
 	"supermetry/internal/appquery"
 	"supermetry/internal/approllup"
+	"supermetry/internal/querylimit"
 )
 
 func d(s string) time.Time {
@@ -39,7 +40,7 @@ func setup(t *testing.T) env {
 			t.Fatal(err)
 		}
 	}
-	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }), scope: appquery.Scope{SiteID: f.SiteID, TZ: f.Loc, RetentionDays: 90}}
+	return env{f: f, q: appquery.New(f.Pool, func() time.Time { return f.Now }).WithLimit(querylimit.New(4, 0)), scope: appquery.Scope{SiteID: f.SiteID, TZ: f.Loc, RetentionDays: 90}}
 }
 
 func full() appquery.Filter { return appquery.Filter{From: d("2026-11-12"), To: d("2026-11-15")} }

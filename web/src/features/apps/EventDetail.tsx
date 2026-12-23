@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -8,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsCore } from '@/messages/appsCore'
 
 import { Attachments, type AttachmentSource } from './Attachments'
@@ -16,7 +18,7 @@ import { crumbTime, frameLabel, readBody, show, type BodyException, type BodyFra
 export type AppEventBody = components['schemas']['AppEventBody']
 
 export function useAppEvent(siteId: number, eventId: string, options: { retry?: boolean } = {}) {
-  return useQuery({ ...options, queryKey: ['app-event', siteId, eventId], queryFn: () => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`) })
+  return useQuery({ ...options, queryKey: ['app-event', siteId, eventId], queryFn: ({ signal }) => privateRequest<AppEventBody>('GET', `/api/private/sites/${siteId}/app/events/${encodeURIComponent(eventId)}`, { signal }) })
 }
 
 /** The lines around a frame, numbered when the frame's own line is known. */
@@ -183,7 +185,9 @@ export function EventDetail({ org, site, siteId, issueId, eventId }: { org: stri
   if (event.isError) {
     return (
       <PageContainer><PageHeader title={t.title} />{back}
-        <p role="alert" className="text-sm text-destructive">{t.unavailable(event.error.message)}</p>
+        {isQueryTimeout(event.error)
+          ? <ErrorState level="page" detail={event.error.message} onRetry={() => void event.refetch()} />
+          : <p role="alert" className="text-sm text-destructive">{t.unavailable(event.error.message)}</p>}
       </PageContainer>
     )
   }

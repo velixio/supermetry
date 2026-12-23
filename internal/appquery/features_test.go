@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/db"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/testpg"
 )
 
@@ -47,7 +48,7 @@ insert into events (site_id,retention_class,local_day,ts,visitor_id,session_id,k
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
-	return pool, appquery.New(pool, func() time.Time { return now }), appquery.Scope{SiteID: 1, TZ: time.UTC, RetentionDays: 90}
+	return pool, appquery.New(pool, func() time.Time { return now }).WithLimit(querylimit.New(4, 0)), appquery.Scope{SiteID: 1, TZ: time.UTC, RetentionDays: 90}
 }
 
 func TestFeatureAdoptionHandComputed(t *testing.T) {

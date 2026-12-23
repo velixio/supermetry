@@ -2136,6 +2136,7 @@
   "dataErrors.common.invalidAccount": "アカウントのレスポンスが無効でした。",
   "dataErrors.common.authUnavailable": "認証の設定を利用できません",
   "dataErrors.common.secondFactorLocked": "誤ったコードの入力回数が多すぎます。{minutes, plural, other {#分}}後にやり直してください。",
+  "dataErrors.common.queryTimeout": "読み込みに時間がかかりすぎました。期間を短くするかフィルターを追加するか、しばらくしてからもう一度お試しください。",
   "dataErrors.common.requestFailed": "リクエストに失敗しました（{status}）",
   "dataErrors.replay.empty": "リプレイのレスポンスが空でした。",
   "dataErrors.replay.invalidEvent": "{line}行目のリプレイイベントが無効です",

@@ -2,9 +2,9 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSessionLifecycle } from '@/lib/session-lifecycle'
 import { api } from '@/lib/api'
-import { disableTOTP, enrollTOTP, regenerateTOTPRecoveryCodes, uploadSiteImport } from './privateApi'
+import { disableTOTP, enrollTOTP, privateRequest, regenerateTOTPRecoveryCodes, uploadSiteImport } from './privateApi'
 
-vi.mock('@/lib/api', () => ({ api: { POST: vi.fn(), DELETE: vi.fn() } }))
+vi.mock('@/lib/api', () => ({ api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() } }))
 
 class UploadRequest extends EventTarget {
   static latest: UploadRequest
@@ -79,4 +79,11 @@ it('sends TOTP reauthentication only in request bodies', async () => {
   expect(post).toHaveBeenNthCalledWith(1, '/api/private/me/totp', { body, params: undefined })
   expect(post).toHaveBeenNthCalledWith(2, '/api/private/me/totp/recovery-codes', { body, params: undefined })
   expect(remove).toHaveBeenCalledWith('/api/private/me/totp', { body, params: undefined })
+})
+
+it('passes the abort signal on, so that a left page stops its query', async () => {
+  vi.mocked(api.GET).mockResolvedValue({ data: { ok: true }, response: new Response(null, { status: 200 }) } as never)
+  const { signal } = new AbortController()
+  await privateRequest('GET', '/api/private/sites/7/app/overview', { signal })
+  expect(vi.mocked(api.GET).mock.calls[0]?.[1]).toMatchObject({ signal })
 })

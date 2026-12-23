@@ -2136,6 +2136,7 @@
   "dataErrors.common.invalidAccount": "계정 응답이 올바르지 않습니다.",
   "dataErrors.common.authUnavailable": "인증 구성을 사용할 수 없습니다",
   "dataErrors.common.secondFactorLocked": "잘못된 코드를 너무 많이 입력했습니다. {minutes, plural, other {#분}} 후에 다시 시도하세요.",
+  "dataErrors.common.queryTimeout": "불러오는 데 시간이 너무 오래 걸렸습니다. 더 짧은 기간을 선택하거나 필터를 추가하거나, 잠시 후 다시 시도하세요.",
   "dataErrors.common.requestFailed": "요청 실패 ({status})",
   "dataErrors.replay.empty": "리플레이 응답이 비어 있습니다.",
   "dataErrors.replay.invalidEvent": "{line}번째 줄의 리플레이 이벤트가 올바르지 않습니다",

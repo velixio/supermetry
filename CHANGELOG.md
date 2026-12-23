@@ -13,11 +13,16 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
+- App Monitoring: reports now have a time limit and a limit on how many run at once, as website analytics already has. `SUPERMETRY_QUERY_TIMEOUT` (default 10 seconds) applies to both. App Monitoring reports use at most half of the database connections, and one user or API key at most half of these places. A report over the limit is answered with 503 and the problem type `query-timeout`, the MCP tools return the same text as an error, and the dashboard suggests a shorter period or a filter. Before, such a report ran until it was done, and a log search had 5 seconds for each day it searched; now the whole search has 10 seconds.
+- The page of an issue has the period and the filters too. Before, they could only be changed on the list of issues.
+- Leaving an App Monitoring page or changing its filters stops the queries that are still running.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
 
 ### Fixed
 
+- `supermetry install` accepts a database URL with `pool_max_conns` and the other `pool_` options. Before, the check of the connection failed.
+- App Monitoring: the list of merged issues on an issue page loads fast for issues with hundreds of merges and many events.
 - The query API answers with status 400 and the reason when a query cannot work: revenue for a project without a revenue currency, `goal` together with another dimension, a cursor it does not know, or an hour filter for days that are completed. Before, these were a "500 Internal server error" without a reason. Revenue needs a currency also when other metrics are in the same query, because an empty amount would look like no sales.
 - Shared dashboards, funnels and the summary for API keys answer errors like the rest of the API: 400 with the reason for a query that you can correct, 503 for a timeout, and 500 for an internal error.
 - Internal errors of the API have a line in the server log with the cause, the route and the request ID (header `X-Request-ID`). Many had none: failed queries, query timeouts, panics, MCP tools, CSV exports that stop early, the Sentry API for releases and debug files, public star counts, short links and the updates page.

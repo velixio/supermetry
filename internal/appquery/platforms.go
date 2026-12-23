@@ -30,12 +30,17 @@ func (q *Querier) PlatformBreakdown(ctx context.Context, scope Scope, f Filter) 
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	health, err := q.healthBy(ctx, w, "", "platform")
 	if err != nil {
 		return nil, err
 	}
 	sym := map[string][2]int64{}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select platform, count(*) filter (where symbolication = 'ok'), count(*) filter (where symbolication in ('missing', 'partial'))
 from app_events where `+eventWhere+` and kind <> 'session'
 group by platform`, w.evArgs()...)

@@ -11,6 +11,7 @@ import (
 	"supermetry/internal/appattach"
 	"supermetry/internal/appquery"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
@@ -33,7 +34,18 @@ func (h *handler) appHealthSite(w http.ResponseWriter, r *http.Request, action a
 		writeProblem(w, http.StatusNotFound, "Not found", "not an app project")
 		return principal, site, false
 	}
+	// The handler reads with r's context, and the limit shares the places for
+	// expensive reads between callers.
+	*r = *r.WithContext(querylimit.WithCaller(r.Context(), queryCaller(principal)))
 	return principal, site, true
+}
+
+// queryCaller names a principal for the query limit, as the MCP tools do.
+func queryCaller(p authz.Principal) string {
+	if p.UserID != 0 {
+		return "user:" + strconv.FormatInt(p.UserID, 10)
+	}
+	return "key:" + strconv.FormatInt(p.KeyID, 10)
 }
 
 func (h *handler) appReadSite(w http.ResponseWriter, r *http.Request) (coresites.Site, bool) {
@@ -42,7 +54,7 @@ func (h *handler) appReadSite(w http.ResponseWriter, r *http.Request) (coresites
 }
 
 func (h *handler) appQuerier() *appquery.Querier {
-	return appquery.New(h.deps.Store.Pool, h.deps.Now)
+	return appquery.New(h.deps.Store.Pool, h.deps.Now).WithLimit(h.deps.AppReads)
 }
 
 func appScope(site coresites.Site) appquery.Scope {
@@ -83,14 +95,15 @@ func appFilter(w http.ResponseWriter, r *http.Request, site coresites.Site, now 
 }
 
 // appQueryError maps appquery errors onto problem responses.
-func appQueryError(w http.ResponseWriter, err error) {
+func appQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeQueryLimitProblem(w, err):
 	case errors.Is(err, appquery.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "Not found", "issue not found")
 	case errors.Is(err, appquery.ErrRange), errors.Is(err, appquery.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), appquery.ErrInvalid.Error()+": "))
 	default:
-		serviceError(w, err)
+		appServiceError(w, r, err)
 	}
 }
 
@@ -105,7 +118,7 @@ func (h *handler) getAppOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Overview(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -135,7 +148,7 @@ func (h *handler) listAppIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Issues(r.Context(), appScope(site), in)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -157,7 +170,7 @@ func (h *handler) getAppIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Issue(r.Context(), appScope(site), id, f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -196,7 +209,7 @@ func (h *handler) listAppIssueEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().IssueEvents(r.Context(), appScope(site), id, in)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -214,7 +227,7 @@ func (h *handler) getAppEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.appQuerier().Event(r.Context(), appScope(site), id)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -241,7 +254,7 @@ func (h *handler) getAppEventAttachment(w http.ResponseWriter, r *http.Request) 
 			writeProblem(w, http.StatusNotFound, "Not found", "attachment not found")
 			return
 		}
-		serviceError(w, err)
+		appServiceError(w, r, err)
 		return
 	}
 	contentType, disposition := "application/octet-stream", "attachment"
@@ -289,7 +302,7 @@ func (h *handler) getAppCompatibility(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Compatibility(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows})
@@ -306,7 +319,7 @@ func (h *handler) getAppReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.appQuerier().Releases(r.Context(), appScope(site), f)
 	if err != nil {
-		appQueryError(w, err)
+		appQueryError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"releases": rows})

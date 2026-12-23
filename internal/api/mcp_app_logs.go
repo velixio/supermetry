@@ -142,6 +142,9 @@ func scrubMCPLog(row obslogs.LogRow) obslogs.LogRow {
 }
 
 func mcpLogError(err error) error {
+	if limit := queryLimitError(err); limit != nil {
+		return limit
+	}
 	var parse *search.ParseError
 	if errors.As(err, &parse) || errors.Is(err, obslogs.ErrInvalid) {
 		return invalidMCPParams{detail: err.Error()}

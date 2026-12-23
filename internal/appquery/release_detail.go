@@ -47,13 +47,18 @@ func (q *Querier) ReleaseDetail(ctx context.Context, scope Scope, f Filter, rele
 	if err != nil {
 		return ReleaseDetail{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return ReleaseDetail{}, err
+	}
+	defer done()
 	out := ReleaseDetail{Release: release, Status: "open", Rollout: []RolloutPoint{}, Deploys: []Deploy{}, NewIssues: []TopIssue{}, RegressedIssues: []TopIssue{}}
 
 	var created *time.Time
 	var rowID int64
 	var status, ref string
 	hasRow := true
-	if err := q.pool.QueryRow(ctx, `
+	if err := q.db.QueryRow(ctx, `
 select id, date_created, status, ref from app_releases
 where org_id = $1 and version = $2 and (cardinality(site_ids) = 0 or $3 = any(site_ids))`,
 		scope.OrgID, release, scope.SiteID).Scan(&rowID, &created, &status, &ref); err != nil {
@@ -64,7 +69,7 @@ where org_id = $1 and version = $2 and (cardinality(site_ids) = 0 or $3 = any(si
 	}
 	if hasRow {
 		out.Created, out.Status, out.Ref = created, status, ref
-		if err := q.pool.QueryRow(ctx, `select count(*) from app_release_commits where release_id = $1`, rowID).Scan(&out.CommitCount); err != nil {
+		if err := q.db.QueryRow(ctx, `select count(*) from app_release_commits where release_id = $1`, rowID).Scan(&out.CommitCount); err != nil {
 			return out, fmt.Errorf("count release commits: %w", err)
 		}
 	}
@@ -79,7 +84,7 @@ where org_id = $1 and version = $2 and (cardinality(site_ids) = 0 or $3 = any(si
 	}
 	if !hasRow && out.FirstSeen == nil {
 		var data bool
-		if err := q.pool.QueryRow(ctx, `select exists(select 1 from app_session_daily where site_id = $1 and release = $2 and day >= $3)
+		if err := q.db.QueryRow(ctx, `select exists(select 1 from app_session_daily where site_id = $1 and release = $2 and day >= $3)
 or exists(select 1 from app_release_daily where site_id = $1 and release = $2 and day >= $3)`,
 			scope.SiteID, release, w.cutoffDay).Scan(&data); err != nil {
 			return out, fmt.Errorf("check release data: %w", err)
@@ -108,7 +113,7 @@ or exists(select 1 from app_release_daily where site_id = $1 and release = $2 an
 		return out, err
 	}
 	var newCount, regressedCount int64
-	if err := q.pool.QueryRow(ctx, `
+	if err := q.db.QueryRow(ctx, `
 select count(*) filter (where first_release = $2), count(*) filter (where last_release = $2 and status = 'regressed')
 from app_issues where site_id = $1 and merged_into is null and (first_release = $2 or last_release = $2)`,
 		scope.SiteID, release).Scan(&newCount, &regressedCount); err != nil {
@@ -148,7 +153,7 @@ func (q *Querier) releaseHealth(ctx context.Context, w window, scope Scope, rele
 // when any day came from the session rollup, else "events" when any day came
 // from v1, else empty.
 func (q *Querier) rollout(ctx context.Context, w window, release string) ([]RolloutPoint, string, error) {
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select day,
   coalesce(sum(sessions) filter (where release = $6), 0)::bigint,
   sum(sessions)::bigint,
@@ -189,7 +194,7 @@ group by day order by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f
 	if len(points) > 0 {
 		source = HealthSessions
 	}
-	v1, err := q.pool.Query(ctx, `
+	v1, err := q.db.Query(ctx, `
 select day,
   coalesce(sum(sessions) filter (where release = $5), 0)::bigint,
   sum(sessions)::bigint,
@@ -247,7 +252,7 @@ func (q *Querier) releaseIssues(ctx context.Context, siteID int32, release strin
 	if regressed {
 		col, extra = "last_release", " and status = 'regressed'"
 	}
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 select id, title, event_count from app_issues
 where site_id = $1 and merged_into is null and `+col+` = $2`+extra+`
 order by event_count desc, id limit $3`, siteID, release, limit)

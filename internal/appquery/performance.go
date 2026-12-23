@@ -94,7 +94,7 @@ func (w window) hourRange() (time.Time, time.Time) {
 // the open set.
 func (q *Querier) splitHours(ctx context.Context, w window) (done, open []time.Time, err error) {
 	lo, hi := w.hourRange()
-	all, err := spanrollup.OpenHours(ctx, q.pool, w.scope.SiteID, lo, hi)
+	all, err := spanrollup.OpenHours(ctx, q.db, w.scope.SiteID, lo, hi)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -226,7 +226,7 @@ func (q *Querier) loadRollup(ctx context.Context, w window, o loadOpts, lo, hi t
 	where := `h.site_id = $1 and h.local_hour >= $2 and h.local_hour < $3 and h.local_hour = any($4::timestamp[]) and ` + o.rollupCond() + extra
 	const group = `1, 2, 3, 4, 5`
 
-	rows, err := q.pool.Query(ctx, `select `+dayExpr+`, h.name, h.op, h.group_hash, `+relExpr+`, sum(h.count)::bigint, sum(h.errors)::bigint, sum(h.sum_us)::bigint
+	rows, err := q.db.Query(ctx, `select `+dayExpr+`, h.name, h.op, h.group_hash, `+relExpr+`, sum(h.count)::bigint, sum(h.errors)::bigint, sum(h.sum_us)::bigint
 from span_hourly h where `+where+` group by `+group, args...)
 	if err != nil {
 		return fmt.Errorf("read span rollup: %w", err)
@@ -247,7 +247,7 @@ from span_hourly h where `+where+` group by `+group, args...)
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err = q.pool.Query(ctx, `select `+dayExpr+`, h.name, h.op, h.group_hash, `+relExpr+`, u.b, sum(u.c)::bigint
+	rows, err = q.db.Query(ctx, `select `+dayExpr+`, h.name, h.op, h.group_hash, `+relExpr+`, u.b, sum(u.c)::bigint
 from span_hourly h cross join lateral unnest(h.buckets, h.bucket_counts) as u(b, c)
 where `+where+` group by `+group+`, u.b`, args...)
 	if err != nil {
@@ -302,7 +302,7 @@ func (q *Querier) loadRaw(ctx context.Context, w window, o loadOpts, from, to ti
 		args = append(args, o.op)
 		extra += fmt.Sprintf(" and op = $%d", len(args))
 	}
-	rows, err := q.pool.Query(ctx, `select `+dayExpr+`, `+nameE+`, `+opE+`, `+groupE+`, `+relExpr+`, `+bucketE+`, count(*), `+errE+`, sum(`+sumE+`)::bigint
+	rows, err := q.db.Query(ctx, `select `+dayExpr+`, `+nameE+`, `+opE+`, `+groupE+`, `+relExpr+`, `+bucketE+`, count(*), `+errE+`, sum(`+sumE+`)::bigint
 from spans where site_id = $1 and start_ts >= $2 and start_ts < $3 and `+cond+extra+`
 group by 1, 2, 3, 4, 5, 6`, args...)
 	if err != nil {
@@ -442,6 +442,11 @@ func (q *Querier) Transactions(ctx context.Context, scope Scope, f Filter, sortB
 	if sortBy, err = validSort(sortBy); err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if limit < 1 || limit > MaxTransactions {
 		limit = MaxTransactions
 	}
@@ -541,6 +546,11 @@ func (q *Querier) Transaction(ctx context.Context, scope Scope, f Filter, name s
 	if name == "" || len(name) > 200 {
 		return TransactionDetail{}, invalid("name is required and at most 200 bytes")
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return TransactionDetail{}, err
+	}
+	defer done()
 	d := TransactionDetail{Name: name}
 	byDay, err := q.loadHist(ctx, w, loadOpts{kind: kindSegment, name: name, byDay: true, filterDims: true})
 	if err != nil {
@@ -617,7 +627,7 @@ func (q *Querier) transactionChildren(ctx context.Context, w window, name string
 		return out, nil
 	}
 	dims, args := dimConds(w, []any{w.scope.SiteID, name, lo, hi})
-	rows, err := q.pool.Query(ctx, `
+	rows, err := q.db.Query(ctx, `
 with seg as (
     select trace_id, span_id from spans
     where site_id = $1 and is_segment and name = $2 and start_ts >= $3 and start_ts < $4`+dims+`
@@ -692,7 +702,7 @@ func (q *Querier) slowSegments(ctx context.Context, w window, name string) ([]Sl
 		return out, nil
 	}
 	dims, args := dimConds(w, []any{w.scope.SiteID, name, lo, hi})
-	rows, err := q.pool.Query(ctx, `select trace_id, start_ts, duration_us, release from spans
+	rows, err := q.db.Query(ctx, `select trace_id, start_ts, duration_us, release from spans
 where site_id = $1 and is_segment and name = $2 and start_ts >= $3 and start_ts < $4`+dims+`
 order by duration_us desc limit 20`, args...)
 	if err != nil {
@@ -735,6 +745,11 @@ func (q *Querier) Regressions(ctx context.Context, scope Scope, f Filter, base, 
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	w.f.Release = ""
 	m, err := q.loadHist(ctx, w, loadOpts{kind: kindSegment, byRelease: true, filterDims: true, releases: []string{base, target}})
 	if err != nil {
@@ -782,6 +797,11 @@ func (q *Querier) NetworkFailures(ctx context.Context, scope Scope, f Filter) ([
 	if err != nil {
 		return nil, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	m, err := q.loadHist(ctx, w, loadOpts{kind: kindChild, op: "http.client", filterDims: true})
 	if err != nil {
 		return nil, err
@@ -804,7 +824,7 @@ func (q *Querier) NetworkFailures(ctx context.Context, scope Scope, f Filter) ([
 		return out, nil
 	}
 	desc := map[int64]string{}
-	rows, err := q.pool.Query(ctx, `select group_hash, description from span_groups where site_id = $1 and group_hash = any($2)`, scope.SiteID, hashes)
+	rows, err := q.db.Query(ctx, `select group_hash, description from span_groups where site_id = $1 and group_hash = any($2)`, scope.SiteID, hashes)
 	if err != nil {
 		return nil, fmt.Errorf("read span groups: %w", err)
 	}
@@ -876,6 +896,11 @@ func (q *Querier) PerformanceOverview(ctx context.Context, scope Scope, f Filter
 	if err != nil {
 		return PerformanceOverview{}, err
 	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return PerformanceOverview{}, err
+	}
+	defer done()
 	o := PerformanceOverview{Slowest: []TransactionRow{}, MostFailing: []TransactionRow{}, AppStart: []AppStartStat{}}
 	m, err := q.loadHist(ctx, w, loadOpts{kind: kindSegment, filterDims: true})
 	if err != nil {
@@ -920,12 +945,13 @@ func (q *Querier) PerformanceOverview(ctx context.Context, scope Scope, f Filter
 	o.AppStart = appStartStats(start)
 
 	var web int32
-	err = q.pool.QueryRow(ctx, `select id from sites where kind = 'web' and deleted_at is null and org_id = $1 and settings->>'app_link' = $2::text order by id limit 1`,
+	err = q.db.QueryRow(ctx, `select id from sites where kind = 'web' and deleted_at is null and org_id = $1 and settings->>'app_link' = $2::text order by id limit 1`,
 		scope.OrgID, fmt.Sprint(scope.SiteID)).Scan(&web)
 	switch {
 	case err == nil:
 		link := &VitalsLink{SiteID: web}
 		if q.vitals != nil {
+			done() // the website query has its own limit and connection
 			if lcp, inp, cls, verr := q.vitals(ctx, web, f); verr == nil {
 				link.LCPp75, link.INPp75, link.CLSp75 = lcp, inp, cls
 			}

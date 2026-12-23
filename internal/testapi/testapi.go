@@ -44,6 +44,7 @@ import (
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	analyticsquery "supermetry/internal/query"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/routehits"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -153,8 +154,10 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 		Store: data, Secrets: stripeSecrets, Tokens: stripeTokens, Sites: registry, Dictionary: dictionary,
 		Sink: unavailableSink{}, Mode: privacy.Identified, BaseURL: "https://supermetry.example", Now: func() time.Time { return now },
 	})
+	reads := querylimit.New(pool.Config().MaxConns, 0)
 	platform := platformhttp.New(platformhttp.Deps{
-		Now: func() time.Time { return now }, TrackingMode: privacy.Identified,
+		AppReads: reads,
+		Now:      func() time.Time { return now }, TrackingMode: privacy.Identified,
 		BaseURL: "https://supermetry.example", TrackerPath: "/js/script.js",
 		Authenticator: platformAuthenticator, Sites: registry, Store: data, Auth: authService,
 		Orgs: orgService, Keys: keyService, Definitions: definitions,
@@ -163,7 +166,7 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 	})
 	router := api.NewRouter(api.Deps{
 		Config: config.Config{EventPath: "/api/public/v1/events", TrackerPath: "/js/script.js", Tracking: config.TrackingMode{Mode: privacy.Identified}},
-		Query:  engine, SessionExplore: engine, Heatmaps: heatmap.New(pool, registry), AppQuery: appquery.New(pool, func() time.Time { return now }), AppIssues: appissues.New(pool, func() time.Time { return now }), AppLogs: &obslogs.Reader{Pool: pool, Now: func() time.Time { return now }},
+		Query:  engine, SessionExplore: engine, Heatmaps: heatmap.New(pool, registry), AppQuery: appquery.New(pool, func() time.Time { return now }).WithLimit(reads), AppIssues: appissues.New(pool, func() time.Time { return now }).WithLimit(reads), AppLogs: &obslogs.Reader{Pool: pool, Now: func() time.Time { return now }, Limit: reads},
 		PublicAuth: analyticsAuthenticator, PrivateAuth: analyticsAuthenticator, Sites: registry,
 		Platform: platform, Sessions: live, MinuteSource: minutes.NewStore(pool), Dictionary: dictionary,
 		Now: func() time.Time { return now }, RateLimitNow: func() time.Time { return now },

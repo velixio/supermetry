@@ -19,7 +19,7 @@ describe('AppKeyDialog setup check', () => {
     expect(screen.getByText(/Add the key to your build/)).toBeInTheDocument()
     expect(screen.getByText(/Send a test report/)).toBeInTheDocument()
     expect(await screen.findByText('Waiting for first report…')).toBeInTheDocument()
-    expect(privateRequest).toHaveBeenCalledWith('GET', expect.stringContaining('/api/private/sites/7/app/overview?'))
+    expect(privateRequest).toHaveBeenCalledWith('GET', expect.stringContaining('/api/private/sites/7/app/overview?'), { signal: expect.any(AbortSignal) })
   })
   it('omits the checklist without a site id', () => {
     wrap(<AppKeyDialog appId="pub7" ingestKey="smk_x" onClose={() => undefined} />)
