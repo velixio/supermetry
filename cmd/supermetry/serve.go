@@ -284,7 +284,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)
 	engine.SetCache(query.NewCache(0))
-	appReads := querylimit.New(pool.Config().MaxConns, cfg.QueryTimeout)
+	appReads := querylimit.New(pool.Config().MaxConns, cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
 	engine.SetTrackingMode(cfg.Tracking.Mode)
 	engine.SetPathPolicy(cfg.TrackingPaths)
 	profileErasures := profileerasure.New(pool)

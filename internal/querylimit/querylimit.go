@@ -23,9 +23,10 @@ const (
 	DefaultTimeout = 10 * time.Second
 	// maxSlots is the most reads at once, as for website analytics.
 	maxSlots = 16
-	// maxWait bounds the wait for a place. With the default time limit, the wait
-	// and the read together stay below the 60 s the server gives a response.
+	// maxWait bounds the wait for a place; see also Within.
 	maxWait = 30 * time.Second
+	// answerTime is what Within keeps for writing the answer.
+	answerTime = 5 * time.Second
 	// rollbackTimeout bounds the end of a read whose client is gone.
 	rollbackTimeout = 5 * time.Second
 )
@@ -99,6 +100,15 @@ func New(maxConns int32, timeout time.Duration) *Limiter {
 	return &Limiter{timeout: timeout, wait: min(3*timeout, maxWait), slots: semaphore.NewWeighted(slots), share: (slots + 1) / 2, callers: map[string]*caller{}}
 }
 
+// Within makes the wait, the time limit and the answer fit into the time the
+// server gives a response, so that a client gets the 503 and not a closed
+// connection. The wait is at least a second, also when the time limit alone
+// does not fit.
+func (l *Limiter) Within(response time.Duration) *Limiter {
+	l.wait = max(min(l.wait, response-l.timeout-answerTime), time.Second)
+	return l
+}
+
 type callerKey struct{}
 
 // WithCaller names who the reads under ctx are for. Reads without a caller
@@ -110,9 +120,10 @@ func WithCaller(ctx context.Context, name string) context.Context {
 // Begin starts a read. It waits up to three times the time limit, at most 30
 // seconds, for a place and a connection: a page of the dashboard sends several
 // reads at once, and on a small server they run one after the other. After that,
-// all statements of the read together may take the time limit. The caller must call done, which may be called more than once,
-// and must close the rows of one statement before the next. A nil Limiter
-// returns the pool, for background jobs and tests.
+// all statements of the read together may take the time limit. The caller must
+// call done, which may be called more than once, and must close the rows of one
+// statement before the next. A nil Limiter returns the pool, for background
+// jobs and tests.
 func (l *Limiter) Begin(ctx context.Context, pool *pgxpool.Pool) (db DB, done func(), err error) {
 	if l == nil {
 		return pool, func() {}, nil

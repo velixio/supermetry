@@ -264,3 +264,18 @@ func TestReadsLeaveConnectionsForTheIntake(t *testing.T) {
 		t.Fatalf("%d reads run after the writes, want 2", n)
 	}
 }
+
+func TestWaitFitsIntoTheResponse(t *testing.T) {
+	for _, c := range []struct{ limit, response, want time.Duration }{
+		{10 * time.Second, time.Minute, 30 * time.Second}, // the defaults
+		{40 * time.Second, time.Minute, 15 * time.Second},
+		{58 * time.Second, time.Minute, time.Second},
+		{5 * time.Minute, time.Minute, time.Second}, // does not fit at all
+		{5 * time.Minute, 10 * time.Minute, 30 * time.Second},
+		{2 * time.Second, time.Minute, 6 * time.Second},
+	} {
+		if got := New(4, c.limit).Within(c.response).wait; got != c.want {
+			t.Errorf("limit %v, response %v: wait %v, want %v", c.limit, c.response, got, c.want)
+		}
+	}
+}
