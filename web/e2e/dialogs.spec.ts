@@ -20,7 +20,6 @@ const updateStatus = {
   current_version: '1.2.0', latest_version: '1.3.0', update_available: true, release_url: null, published_at: null,
   checked_at: null, check_error: null, update_supported: true, deployment_mode: 'binary', job: null, history: [],
 }
-const target = 'overlay-target@supermetry.test'
 
 function sql(owner: Owner, statement: string): string {
   if (!/^supermetry_e2e_\d+$/.test(owner.schema)) throw new Error('isolated e2e schema required')
@@ -244,36 +243,51 @@ async function check(page: Page, dialog: Locator, report: (text: string) => void
   await page.evaluate(() => { document.documentElement.style.fontSize = '' })
 }
 
-async function prepare(page: Page, owner: Owner): Promise<Dialog[]> {
+type Data = { run: string; target: string; userId: string; app: string; pixels: string; dashboard: number }
+
+let created: Promise<Data> | undefined
+
+/** Creates what the dialogs need, once for all tests. The names are new each time, so a server can be used again. */
+async function create(page: Page, owner: Owner): Promise<Data> {
   const post = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: owner.apiHeaders, data })
     expect(response.ok(), `${url}: ${await response.text()}`).toBe(true)
     return await response.json()
   }
-  const org = `/app/${owner.orgSlug}`
-  const site = `${org}/${owner.siteSlug}`
+  const run = Date.now().toString(36)
+  const target = `overlay-${run}@supermetry.test`
   const orgApi = `/api/private/orgs/${owner.orgId}`
   const siteApi = `/api/private/sites/${owner.siteId}`
   sql(owner, `insert into users(email,name,password_hash) select '${target}','Overlay Target',password_hash from users where email='${owner.email}' on conflict do nothing`)
   const userId = sql(owner, `select id from users where email='${target}'`)
-  await post(`${siteApi}/links`, { slug: 'overlay-link', name: 'Overlay link', destination: 'https://supermetry.com/' })
-  await post(`${orgApi}/api-keys`, { name: 'Overlay key', scopes: ['stats:read'] })
-  const app = await post('/api/private/sites', { name: 'Overlay app', kind: 'app', timezone: 'UTC', retention_days: 365 })
-  const pixels = await post('/api/private/sites', { name: 'Overlay pixels', kind: 'pixel', timezone: 'UTC', retention_days: 365 })
-  await post(`/api/private/sites/${pixels.id}/pixels`, { name: 'Overlay pixel' })
+  await post(`${siteApi}/links`, { slug: `overlay-${run}`, name: `Overlay link ${run}`, destination: 'https://supermetry.com/' })
+  await post(`${orgApi}/api-keys`, { name: `Overlay key ${run}`, scopes: ['stats:read'] })
+  const app = await post('/api/private/sites', { name: `Overlay app ${run}`, kind: 'app', timezone: 'UTC', retention_days: 365 })
+  const pixels = await post('/api/private/sites', { name: `Overlay pixels ${run}`, kind: 'pixel', timezone: 'UTC', retention_days: 365 })
+  await post(`/api/private/sites/${pixels.id}/pixels`, { name: `Overlay pixel ${run}` })
   const dashboard = await post(`${siteApi}/dashboards`, {
-    name: 'Overlay dashboard',
+    name: `Overlay dashboard ${run}`,
     layout: { schema_version: 1, period: '30d', widgets: [{ id: 'kpis', kind: 'kpi_strip', title: 'Headline numbers', x: 0, y: 0, w: 12, h: 2, config: { metrics: ['visitors'] } }] },
   })
+  return { run, target, userId, app: app.slug, pixels: pixels.slug, dashboard: dashboard.id }
+}
+
+type Area = 'navigation and dashboards' | 'project pages' | 'organization settings' | 'account and administration'
+
+async function prepare(page: Page, owner: Owner): Promise<Record<Area, Dialog[]>> {
+  const { run, target, userId, app, pixels, dashboard } = await (created ??= create(page, owner))
+  const org = `/app/${owner.orgSlug}`
+  const site = `${org}/${owner.siteSlug}`
+  await page.context().addCookies(owner.storageState.cookies)
   // The test server has no updater, no storage for exports and no GitHub.
   await page.route('**/api/private/admin/update', (route) => route.fulfill({ json: updateStatus }))
   const schedule = {
     id: 1, name: 'Overlay export', site_id: null, frequency: 'daily', incremental: true, endpoint: 'https://s3.example.com', region: 'eu', bucket: 'overlay',
     prefix: '', access_key_id: 'key', secret_set: true, path_style: false, enabled: true, next_run_at: '2026-10-02T03:00:00Z', last_run_at: null, last_status: null, last_error: null,
   }
-  const run = (id: number) => ({ id, started_at: '2026-10-01T03:00:00Z', finished_at: '2026-10-01T03:01:00Z', status: 'succeeded', from_day: '2026-09-30', to_day: '2026-09-30', bytes: 1000, error: '' })
+  const exportRun = (id: number) => ({ id, started_at: '2026-10-01T03:00:00Z', finished_at: '2026-10-01T03:01:00Z', status: 'succeeded', from_day: '2026-09-30', to_day: '2026-09-30', bytes: 1000, error: '' })
   await page.route('**/export-schedules', (route) => route.fulfill({ json: { schedules: [schedule] } }))
-  await page.route('**/export-schedules/1/runs', (route) => route.fulfill({ json: { runs: Array.from({ length: 20 }, (_, id) => run(id + 1)) } }))
+  await page.route('**/export-schedules/1/runs', (route) => route.fulfill({ json: { runs: Array.from({ length: 20 }, (_, id) => exportRun(id + 1)) } }))
   await page.route('**/github-stars/repos', (route) => route.fulfill({ json: { data: [{
     id: 1, repo: 'acme/overlay', enabled: true, time_zone: 'UTC', has_token: true, public_counter: false, public_count_url: '', webhook_url: 'https://supermetry.test/hook',
     last_webhook_at: null, last_reconcile_at: '2026-10-01T03:00:00Z', last_error: '',
@@ -284,73 +298,80 @@ async function prepare(page: Page, owner: Owner): Promise<Dialog[]> {
   const exports = `${org}/settings/exports`
   const stars = `${org}/github-stars/acme/overlay`
   const editor = async (page: Page) => { await button(page, 'Edit dashboard').click() }
-  return [
-    { name: 'shortcuts', path: org, open: (page) => page.keyboard.press('?') },
-    { name: 'about', path: org, open: fromMenu('Help', 'About Supermetry') },
-    { name: 'command palette', path: site, open: (page) => page.keyboard.press('Control+k') },
-    { name: 'navigation', path: site, open: press(/toggle sidebar/i) },
-    { name: 'page panel', path: `${site}/events`, open: (page) => page.keyboard.press('Control+.') },
-    { name: 'dashboard filters', path: `${site}?${range}`, open: press('Filters') },
-    { name: 'add a filter', path: `${site}?${range}`, open: async (page) => { await press('Filters')(page); await inDialog('Add filter')(page) } },
-    { name: 'save a segment', path: `${site}?${range}&f=${encodeURIComponent('country:is:IN')}`, open: async (page) => { await press('Filters')(page); await inDialog('Segments')(page); await page.getByRole('menuitem', { name: /as segment/i }).click() } },
-    { name: 'annotation', path: `${site}?${range}`, open: press('Add annotation') },
-    { name: 'full report', path: `${site}?${range}`, open: press('View all Location') },
-    { name: 'country', path: `${site}?${range}`, open: async (page) => { const country = page.getByRole('region', { name: 'Where' }).locator('path[role=button][data-country]').first(); await country.focus(); await page.keyboard.press('Enter') } },
-    { name: 'new dashboard', path: `${site}?${range}`, open: fromMenu(/Switch dashboard/, /new dashboard/i) },
-    { name: 'add a widget', path: `${site}?dash=${dashboard.id}`, open: async (page) => { await editor(page); await press('Add widget')(page) } },
-    { name: 'delete a dashboard', path: `${site}?dash=${dashboard.id}`, open: async (page) => { await editor(page); await press('Delete')(page) } },
-    { name: 'session', path: `${site}/sessions?${range}`, open: (page) => page.getByRole('list', { name: /sessions/i }).getByRole('button').first().click() },
-    { name: 'new link', path: `${site}/links`, open: press('Create link') },
-    { name: 'link as QR code', path: `${site}/links`, open: press('QR code Overlay link') },
-    { name: 'delete a link', path: `${site}/links`, open: press('Delete Overlay link') },
-    { name: 'new alert', path: `${site}/settings/alerts`, open: press('Create alert') },
-    { name: 'shorter retention', path: `${site}/settings/general`, open: async (page) => { await page.locator('#site-retention').selectOption('30'); await press('Save changes')(page) } },
-    { name: 'new alert rule', path: `${org}/${app.slug}/settings/alerts`, open: press('Create rule') },
-    { name: 'app key', path: `${org}/${app.slug}/settings/app`, open: async (page) => { await press('Rotate key')(page); await press('Rotate')(page) } },
-    { name: 'erase data', path: `${org}/${app.slug}/settings/app`, open: async (page) => { await page.locator('#erase-user-id').fill('someone'); await press('Erase data')(page) } },
-    { name: 'new pixel', path: `${org}/${pixels.slug}`, open: press('Create pixel') },
-    { name: 'delete a pixel', path: `${org}/${pixels.slug}`, open: press('Delete Overlay pixel') },
-    { name: 'delete a project', path: `${org}/sites`, open: fromMenu('Actions for Overlay app', /delete/i) },
-    { name: 'new notification channel', path: `${org}/settings/notifications`, open: async (page) => { await press('Add channel')(page); await page.locator('#channel-kind').selectOption('telegram') } },
-    {
-      name: 'new API key', path: keys, open: press('Create key'),
-      steps: [
-        { name: 'access', go: inDialog('Next') },
-        { name: 'the key', go: inDialog('Create key') },
-      ],
-    },
-    { name: 'roll an API key', path: keys, open: fromMenu('Actions for Overlay key', 'Roll key'), steps: [{ name: 'the key', go: inDialog('Roll key') }] },
-    { name: 'API key details', path: keys, open: fromMenu('Actions for Overlay key', 'Details') },
-    { name: 'revoke an API key', path: keys, open: fromMenu('Actions for Overlay key', 'Revoke') },
-    { name: 'new export', path: exports, open: press('New schedule') },
-    { name: 'export history', path: exports, open: fromMenu('Actions for Overlay export', 'Run history') },
-    { name: 'delete an export', path: exports, open: fromMenu('Actions for Overlay export', /^delete/i) },
-    { name: 'leave the organization', path: `${org}/settings/members`, open: press('Leave organization') },
-    { name: 'delete the organization', path: `${org}/settings`, open: press('Delete organization') },
-    { name: 'add a repository', path: `${org}/github-stars`, open: press('Add repository') },
-    { name: 'repository settings', path: stars, open: press('Settings') },
-    { name: 'rotate a repository secret', path: stars, open: press('Rotate secret') },
-    { name: 'remove a repository', path: stars, open: press('Remove'), steps: [{ name: 'with its data', go: inDialog('Remove repository and all its data') }] },
-    { name: 'two-factor sign-in', path: '/app/account/security', open: press('Set up authenticator') },
-    { name: 'sign out other sessions', path: '/app/account/sessions', open: press('Sign out others') },
-    { name: 'delete the account', path: '/app/account/profile', open: async (page) => { await page.locator('#delete-password').fill(owner.password); await press('Delete account')(page) } },
-    {
-      name: 'new user', path: '/app/admin/users', open: press('Add user'),
-      steps: [{ name: 'the link', go: async (page) => { await page.locator('#admin-new-email').fill('overlay-new@supermetry.test'); await inDialog('Create user')(page) } }],
-    },
-    { name: 'disable a user', path: '/app/admin/users', open: press(`Disable ${target}`) },
-    { name: 'sign in as a user', path: '/app/admin/users', open: press(`Sign in as user: ${target}`) },
-    { name: 'end the sessions of a user', path: `/app/admin/users/${userId}`, open: press(/revoke|sign out/i) },
-    { name: 'reset the password of a user', path: `/app/admin/users/${userId}`, open: press('Send password reset') },
-    { name: 'update', path: '/app/admin/update', open: press('Update to 1.3.0') },
-  ]
+  return {
+    'navigation and dashboards': [
+      { name: 'shortcuts', path: org, open: (page) => page.keyboard.press('?') },
+      { name: 'about', path: org, open: fromMenu('Help', 'About Supermetry') },
+      { name: 'command palette', path: site, open: (page) => page.keyboard.press('Control+k') },
+      { name: 'navigation', path: site, open: press(/toggle sidebar/i) },
+      { name: 'page panel', path: `${site}/events`, open: (page) => page.keyboard.press('Control+.') },
+      { name: 'dashboard filters', path: `${site}?${range}`, open: press('Filters') },
+      { name: 'add a filter', path: `${site}?${range}`, open: async (page) => { await press('Filters')(page); await inDialog('Add filter')(page) } },
+      { name: 'save a segment', path: `${site}?${range}&f=${encodeURIComponent('country:is:IN')}`, open: async (page) => { await press('Filters')(page); await inDialog('Segments')(page); await page.getByRole('menuitem', { name: /as segment/i }).click() } },
+      { name: 'annotation', path: `${site}?${range}`, open: press('Add annotation') },
+      { name: 'full report', path: `${site}?${range}`, open: press('View all Location') },
+      { name: 'country', path: `${site}?${range}`, open: async (page) => { const country = page.getByRole('region', { name: 'Where' }).locator('path[role=button][data-country]').first(); await country.focus(); await page.keyboard.press('Enter') } },
+      { name: 'new dashboard', path: `${site}?${range}`, open: fromMenu(/Switch dashboard/, /new dashboard/i) },
+      { name: 'add a widget', path: `${site}?dash=${dashboard}`, open: async (page) => { await editor(page); await press('Add widget')(page) } },
+      { name: 'delete a dashboard', path: `${site}?dash=${dashboard}`, open: async (page) => { await editor(page); await press('Delete')(page) } },
+    ],
+    'project pages': [
+      { name: 'session', path: `${site}/sessions?${range}`, open: (page) => page.getByRole('list', { name: /sessions/i }).getByRole('button').first().click() },
+      { name: 'new link', path: `${site}/links`, open: press('Create link') },
+      { name: 'link as QR code', path: `${site}/links`, open: press(`QR code Overlay link ${run}`) },
+      { name: 'delete a link', path: `${site}/links`, open: press(`Delete Overlay link ${run}`) },
+      { name: 'new alert', path: `${site}/settings/alerts`, open: press('Create alert') },
+      { name: 'shorter retention', path: `${site}/settings/general`, open: async (page) => { await page.locator('#site-retention').selectOption('30'); await press('Save changes')(page) } },
+      { name: 'new alert rule', path: `${org}/${app}/settings/alerts`, open: press('Create rule') },
+      { name: 'app key', path: `${org}/${app}/settings/app`, open: async (page) => { await press('Rotate key')(page); await press('Rotate')(page) } },
+      { name: 'erase data', path: `${org}/${app}/settings/app`, open: async (page) => { await page.locator('#erase-user-id').fill('someone'); await press('Erase data')(page) } },
+      { name: 'new pixel', path: `${org}/${pixels}`, open: press('Create pixel') },
+      { name: 'delete a pixel', path: `${org}/${pixels}`, open: press(`Delete Overlay pixel ${run}`) },
+      { name: 'delete a project', path: `${org}/sites`, open: fromMenu(`Actions for Overlay app ${run}`, /delete/i) },
+    ],
+    'organization settings': [
+      { name: 'new notification channel', path: `${org}/settings/notifications`, open: async (page) => { await press('Add channel')(page); await page.locator('#channel-kind').selectOption('telegram') } },
+      {
+        name: 'new API key', path: keys, open: press('Create key'),
+        steps: [
+          { name: 'access', go: inDialog('Next') },
+          { name: 'the key', go: inDialog('Create key') },
+        ],
+      },
+      { name: 'roll an API key', path: keys, open: fromMenu(`Actions for Overlay key ${run}`, 'Roll key'), steps: [{ name: 'the key', go: inDialog('Roll key') }] },
+      { name: 'API key details', path: keys, open: fromMenu(`Actions for Overlay key ${run}`, 'Details') },
+      { name: 'revoke an API key', path: keys, open: fromMenu(`Actions for Overlay key ${run}`, 'Revoke') },
+      { name: 'new export', path: exports, open: press('New schedule') },
+      { name: 'export history', path: exports, open: fromMenu('Actions for Overlay export', 'Run history') },
+      { name: 'delete an export', path: exports, open: fromMenu('Actions for Overlay export', /^delete/i) },
+      { name: 'leave the organization', path: `${org}/settings/members`, open: press('Leave organization') },
+      { name: 'delete the organization', path: `${org}/settings`, open: press('Delete organization') },
+      { name: 'add a repository', path: `${org}/github-stars`, open: press('Add repository') },
+      { name: 'repository settings', path: stars, open: press('Settings') },
+      { name: 'rotate a repository secret', path: stars, open: press('Rotate secret') },
+      { name: 'remove a repository', path: stars, open: press('Remove'), steps: [{ name: 'with its data', go: inDialog('Remove repository and all its data') }] },
+    ],
+    'account and administration': [
+      { name: 'two-factor sign-in', path: '/app/account/security', open: press('Set up authenticator') },
+      { name: 'sign out other sessions', path: '/app/account/sessions', open: press('Sign out others') },
+      { name: 'delete the account', path: '/app/account/profile', open: async (page) => { await page.locator('#delete-password').fill(owner.password); await press('Delete account')(page) } },
+      {
+        name: 'new user', path: '/app/admin/users', open: press('Add user'),
+        steps: [{ name: 'the link', go: async (page) => { await page.locator('#admin-new-email').fill(`overlay-new-${Date.now().toString(36)}@supermetry.test`); await inDialog('Create user')(page) } }],
+      },
+      { name: 'disable a user', path: '/app/admin/users', open: press(`Disable ${target}`) },
+      { name: 'sign in as a user', path: '/app/admin/users', open: press(`Sign in as user: ${target}`) },
+      { name: 'end the sessions of a user', path: `/app/admin/users/${userId}`, open: press(/revoke|sign out/i) },
+      { name: 'reset the password of a user', path: `/app/admin/users/${userId}`, open: press('Send password reset') },
+      { name: 'update', path: '/app/admin/update', open: press('Update to 1.3.0') },
+    ],
+  }
 }
 
-test('every dialog can be used on a small screen and with large text', async ({ page, owner }) => {
-  test.setTimeout(420_000)
+for (const area of ['navigation and dashboards', 'project pages', 'organization settings', 'account and administration'] as const) test(`every dialog can be used on a small screen and with large text: ${area}`, async ({ page, owner }) => {
+  test.setTimeout(240_000)
   page.setDefaultTimeout(10_000)
-  const dialogs = await prepare(page, owner)
-  await page.context().addCookies(owner.storageState.cookies)
+  const dialogs = (await prepare(page, owner))[area]
   const problems: string[] = []
   for (const item of dialogs) {
     await test.step(item.name, async () => {
@@ -376,4 +397,58 @@ test('every dialog can be used on a small screen and with large text', async ({ 
     })
   }
   expect(problems.join('\n')).toBe('')
+})
+
+test('a dialog whose only control is the close button scrolls with the keyboard, also on a desktop', async ({ page, owner }) => {
+  test.setTimeout(120_000)
+  const all = Object.values(await prepare(page, owner)).flat()
+  // A visit with 60 events.
+  await page.route(/\/api\/private\/sessions\/[^/?]+(\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const detail = await response.json() as { timeline: unknown[] }
+    await route.fulfill({ response, json: { ...detail, timeline: Array.from({ length: 60 }, (_, index) => detail.timeline[index % detail.timeline.length]) } })
+  })
+  const problems: string[] = []
+  for (const { name, width, height, text } of [
+    { name: 'session', width: 1280, height: 800, text: 1 },
+    { name: 'session', width: 320, height: 568, text: 1 },
+    { name: 'export history', width: 1280, height: 800, text: 1 },
+    { name: 'export history', width: 320, height: 568, text: 1 },
+    { name: 'shortcuts', width: 667, height: 375, text: 1 },
+    { name: 'shortcuts', width: 320, height: 568, text: 2 },
+    { name: 'API key details', width: 667, height: 375, text: 1 },
+  ]) {
+    await test.step(`${name}, ${width}x${height}, text ${text * 100}%`, async () => {
+      const item = all.find((dialog) => dialog.name === name)!
+      const say = (problem: string) => problems.push(`${name}, ${width}x${height}, text ${text * 100}%: ${problem}`)
+      await page.setViewportSize({ width, height })
+      await page.goto(item.path)
+      await page.locator('main').getByRole('heading').first().waitFor()
+      await page.evaluate((size) => { document.documentElement.style.fontSize = `${size * 100}%` }, text)
+      if (name === 'session') await page.getByRole('button', { name: /^View session/ }).filter({ visible: true }).first().click()
+      else await item.open(page)
+      const dialog = page.locator(overlay).last()
+      const area = dialog.locator('[data-slot=overlay-body]')
+      await expect.poll(() => area.evaluate((element) => element.scrollHeight - element.clientHeight), { message: `${name} has more than fits` }).toBeGreaterThan(5)
+      // Right after opening, wherever the dialog put the focus.
+      await page.keyboard.press('End')
+      await expect.poll(async () => (await look(dialog)).atEnd, { timeout: 2_000 }).toBe(true).catch(() => say('End does not scroll right after opening'))
+      for (const problem of [...await tabThrough(page, dialog), ...await scrollByKeys(page, dialog)]) say(problem)
+    })
+  }
+  expect(problems.join('\n')).toBe('')
+})
+
+test('long German headings of a form stay inside the dialog with large text', async ({ page, owner }) => {
+  const { 'project pages': dialogs } = await prepare(page, owner)
+  await page.addInitScript(() => localStorage.setItem('supermetry.locale', 'de'))
+  for (const [name, opener] of [['new link', 'Link erstellen'], ['new alert', 'Alarm erstellen']] as const) {
+    await page.goto(dialogs.find((dialog) => dialog.name === name)!.path)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de')
+    await page.locator('main').getByRole('button', { name: opener }).first().click()
+    const dialog = page.locator(overlay).last()
+    await dialog.locator('legend').first().waitFor()
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    expect(await dialog.locator('[data-slot=overlay-body]').evaluate((element) => element.scrollWidth - element.clientWidth), name).toBeLessThanOrEqual(1)
+  }
 })
