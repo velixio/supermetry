@@ -129,20 +129,24 @@ func (r *releaseReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.T
 func (*releaseReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // When each release was first seen takes a read of all its events. Late events can
-// come with every batch, so it is only read for an issue that needs it.
+// come with every batch, so it is only read for an issue whose releases need it:
+// versions tell their order themselves.
 func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
-	fix := "2.0.0"
+	version, pkg, hash := "2.0.0", "app@2.0.0", "b81e004"
 	for name, c := range map[string]struct {
 		release *string
+		event   string
 		want    int32
 	}{
-		"resolved without a release": {nil, 0},
-		"resolved in a release":      {&fix, 1},
+		"resolved without a release":           {nil, "3f2a9c1", 0},
+		"resolved in a version":                {&version, "1.0.0", 0},
+		"resolved in a version of the package": {&pkg, "app@1.0.0", 0},
+		"resolved in a commit":                 {&hash, "3f2a9c1", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pool, _, w := writerFixture(t)
 			ctx := context.Background()
-			if err := w.flush(ctx, []Queued{queued("first", "fp", "1.0.0", testNow.Add(-2*time.Hour), 1)}); err != nil {
+			if err := w.flush(ctx, []Queued{queued("first", "fp", c.event, testNow.Add(-2*time.Hour), 1), queued("fix", "other", hash, testNow.Add(-time.Hour), 1)}); err != nil {
 				t.Fatal(err)
 			}
 			resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow.Add(-time.Hour), c.release)
@@ -155,7 +159,7 @@ func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
 			}
 			defer traced.Close()
 			w.pool = traced
-			late := queued("late", "fp", "1.0.0", testNow.Add(-90*time.Minute), 1)
+			late := queued("late", "fp", c.event, testNow.Add(-90*time.Minute), 1)
 			late.ReceivedAt = testNow
 			if err := w.flush(ctx, []Queued{late}); err != nil {
 				t.Fatal(err)
