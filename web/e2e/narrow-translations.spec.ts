@@ -197,6 +197,23 @@ test('pages with long release names fit narrow and middle widths, and the full n
     }
   }
 
+  // A link to the text of a cut name marks it, without moving it or painting the hidden letters.
+  await page.goto('about:blank')
+  await page.goto(`${base}/releases#:~:text=${encodeURIComponent(names[1]!).replaceAll('-', '%2D')}`)
+  const target = page.locator('main table .cut-text').filter({ hasText: names[1]! })
+  await expect(target).toBeVisible()
+  const mark = await target.evaluate((text) => {
+    const { color, backgroundColor } = getComputedStyle(text, '::target-text')
+    return { color, marked: backgroundColor !== 'rgba(0, 0, 0, 0)', scrolled: text.parentElement!.scrollLeft }
+  })
+  expect(mark).toEqual({ color: 'rgba(0, 0, 0, 0)', marked: true, scrolled: 0 })
+  // In forced colours the text itself shows, so that the browser can mark it as selected.
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(target.locator('+ [aria-hidden]')).toBeHidden()
+  await page.emulateMedia({ forcedColors: 'none' })
+  await expect(target.locator('+ [aria-hidden]')).toBeVisible()
+  await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
+
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
   const table = page.getByRole('table', { name: 'Slowest samples' })
   const cut = table.getByRole('button', { name: names[1]! })

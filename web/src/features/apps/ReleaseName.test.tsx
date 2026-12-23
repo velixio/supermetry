@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ReleaseName } from './ReleaseName'
 
 const widths = (text: number, box: number) => {
-  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(text)
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(text)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(box)
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -16,6 +16,12 @@ it.each(['com.example.shop@12.4.0', 'My Shop App 1.2.3 (45)'])('shows %s as one 
   expect(screen.getByText(name, { normalizer: (text) => text }).childNodes).toHaveLength(1)
   expect(container.querySelector('[data-text]')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('measures a short name of wide letters too', () => {
+  widths(210, 176)
+  render(<ReleaseName name={'W'.repeat(16)} />)
+  expect(screen.getByRole('button', { name: 'W'.repeat(16) })).toBeInTheDocument()
 })
 
 it('keeps the whole text of a cut name once, and draws the pieces apart from it', () => {

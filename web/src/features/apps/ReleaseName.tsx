@@ -4,8 +4,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 import { appsCore } from '@/messages/appsCore'
 
-/** Shorter names always fit. */
-const SHORT = 16
+/** Shorter names always fit, also in Chinese or in capital letters. */
+const SHORT = 12
 /** What stays of the end of a cut name: two builds of one version often differ only there. */
 const END = 5
 
@@ -20,7 +20,7 @@ function useCut(name: string) {
   useLayoutEffect(() => {
     const element = full.current
     if (!element || name.length <= SHORT) return setCut(false)
-    const measure = () => setCut(element.offsetWidth > element.parentElement!.clientWidth)
+    const measure = () => setCut(element.scrollWidth > element.parentElement!.clientWidth)
     measure()
     if (typeof ResizeObserver === 'undefined') return
     sizes ??= new ResizeObserver((entries) => entries.forEach((entry) => measures.get(entry.target)?.()))
@@ -50,13 +50,13 @@ function Pieces({ name }: { name: string }) {
 
 /**
  * A release name, such as `package@version+commit`, in a box of limited width. The whole name is always there as one text
- * for copying, search and screen readers. If it is cut, that text is transparent and the pieces are drawn over it.
+ * for copying, search and screen readers. If it is cut, that text is transparent and the pieces are drawn over it (`cut-text` in index.css).
  */
 export function CutName({ name, className, around = (text) => text }: { name: string; className?: string; around?: (text: ReactNode, cut: boolean) => ReactNode }) {
   const { full, cut } = useCut(name)
   return around(
-    <span dir="ltr" className={cn('relative inline-block max-w-44 [text-decoration:inherit] overflow-hidden align-middle whitespace-pre select-text', className)}>
-      <span ref={full} className={cn('inline-block align-top [text-decoration:inherit]', cut && 'text-transparent forced-color-adjust-none')}>{name}</span>
+    <span dir="ltr" className={cn('relative inline-block max-w-44 [text-decoration:inherit] overflow-clip align-middle whitespace-pre select-text', className)}>
+      <span ref={full} className={cn('inline-block align-top [text-decoration:inherit]', cut && 'cut-text')}>{name}</span>
       {cut ? <Pieces name={name} /> : null}
     </span>, cut)
 }
