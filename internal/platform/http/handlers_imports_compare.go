@@ -13,6 +13,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/imports"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/querylimit"
 )
 
 // maxImportCompareDays bounds one comparison: the native side is one query
@@ -77,6 +78,9 @@ func (h *handler) compareImports(w http.ResponseWriter, r *http.Request) {
 	}
 	native, err := h.nativeDailyTotals(r.Context(), site.ID, from, to)
 	if err != nil {
+		if querylimit.IsBusy(err) && writeQueryLimitProblem(w, err) {
+			return
+		}
 		serviceError(w, err)
 		return
 	}

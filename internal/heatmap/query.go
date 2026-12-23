@@ -8,35 +8,38 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
-	analyticsquery "supermetry/internal/query"
 	"supermetry/internal/sites"
 )
 
 const (
-	maxCells     = 20_000
-	queryTimeout = 10 * time.Second
+	maxCells = 20_000
 )
 
 // Service reads heatmap aggregates without exposing raw click coordinates.
 type Service struct {
-	pool     *pgxpool.Pool
+	reads    Reader
 	registry sites.Registry
 }
 
+// Reader runs a database read with a place and the time limit of the website
+// reports. The analytics engine is one.
+type Reader interface {
+	Read(ctx context.Context, fn func(pgx.Tx) error) error
+}
+
 // New constructs a heatmap query service.
-func New(pool *pgxpool.Pool, registry sites.Registry) *Service {
-	return &Service{pool: pool, registry: registry}
+func New(reads Reader, registry sites.Registry) *Service {
+	return &Service{reads: reads, registry: registry}
 }
 
 // Query returns click cells and the share of sampled pageviews reaching each
 // ten-percent scroll band.
 func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.HeatmapResponse, error) {
 	response := emptyResponse()
-	if s == nil || s.pool == nil || s.registry == nil {
+	if s == nil || s.reads == nil || s.registry == nil {
 		return response, errors.New("heatmap query service is not configured")
 	}
 	site, ok := s.registry.Site(req.SiteId)
@@ -48,7 +51,7 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 		return response, err
 	}
 
-	err = analyticsquery.WithStatementTimeout(ctx, s.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = s.reads.Read(ctx, func(tx pgx.Tx) error {
 		var pathID int32
 		err := tx.QueryRow(ctx, `select id from dict where kind=$1 and value=$2`, dict.Path, normalized.path).Scan(&pathID)
 		if errors.Is(err, pgx.ErrNoRows) {

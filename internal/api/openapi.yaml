@@ -1477,6 +1477,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/share/{slug}/query:
     parameters:
       - { name: slug, in: path, required: true, schema: { type: string, minLength: 1 } }
@@ -1493,6 +1494,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site_id}/replays:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1924,6 +1926,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/query:
     post:
       operationId: query
@@ -2130,6 +2133,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/journeys/query:
     post:
       operationId: journeyQuery
@@ -2168,6 +2172,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/retention/query:
     post:
       operationId: retentionQuery
@@ -2207,6 +2212,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/realtime:
     get:
       operationId: realtime
@@ -2530,6 +2536,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/sessions/{session_id}:
     parameters:
       - name: session_id
@@ -2560,6 +2567,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/public/v1/profiles/{profile_id}:
     parameters:
       - name: profile_id
@@ -4735,6 +4743,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: Orders use more than one currency., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/revenue/customers:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -4756,6 +4765,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/cohorts:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }

@@ -52,10 +52,6 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 	if err := validateJourneyRequest(req, site, e.reportNow()); err != nil {
 		return api.JourneyResponse{}, err
 	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.JourneyResponse{}, fmt.Errorf("query journeys: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
 	from, to := civilDate(req.DateRange.From.Time), civilDate(req.DateRange.To.Time)
 	closedThrough, err := e.closedThrough(ctx, req.SiteId, from, to)
 	if err != nil {
@@ -66,9 +62,9 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 		return api.JourneyResponse{}, err
 	}
 	response := api.JourneyResponse{Nodes: []api.JourneyNode{}, Links: []api.JourneyLink{}}
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		// Sorting a month of sessions spills to disk at the default 4MB; the
-		// global query slots bound how many of these run at once.
+		// places for reports bound how many of these run at once.
 		if _, setErr := tx.Exec(ctx, "set local work_mem = '64MB'"); setErr != nil {
 			return setErr
 		}

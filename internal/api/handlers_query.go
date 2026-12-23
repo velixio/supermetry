@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"supermetry/internal/querylimit"
 )
 
 const maxQueryBodyBytes = 1 << 20
@@ -147,9 +149,22 @@ func (h *handlers) currentTime() time.Time {
 	return time.Now()
 }
 
+// writeBusyProblem answers a read that found no place in time. It reports
+// false, and writes nothing, for any other error.
+func writeBusyProblem(w http.ResponseWriter, err error) bool {
+	if !querylimit.IsBusy(err) {
+		return false
+	}
+	writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", querylimit.Detail(err)))
+	return true
+}
+
 func writeQueryError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrCohortsUnavailable) || errors.Is(err, ErrCohortNotFound) || errors.Is(err, ErrCohortInput) {
 		writeCohortError(w, err)
+		return
+	}
+	if writeBusyProblem(w, err) {
 		return
 	}
 	if errors.Is(err, ErrAnonymousHistory) {
@@ -161,7 +176,7 @@ func writeQueryError(w http.ResponseWriter, err error) {
 		writeProblem(w, badRequest(detail))
 		return
 	}
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(detail), "statement timeout") {
+	if querylimit.IsTimeout(err) || strings.Contains(strings.ToLower(detail), "statement timeout") {
 		writeProblem(w, newProblem(http.StatusServiceUnavailable, "https://supermetry.com/problems/query-timeout", "Query timed out", "the query exceeded its execution time limit"))
 		return
 	}

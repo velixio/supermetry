@@ -13,11 +13,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-	"golang.org/x/sync/semaphore"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 )
 
@@ -48,7 +48,6 @@ var (
 		"browser_version": true, "os_version": true,
 		"screen_size": true, "language": true, "hostname": true, "time": true,
 	}
-	globalQuerySlots = semaphore.NewWeighted(16)
 )
 
 // Plan splits an inclusive range at closedThrough and chooses the cheapest
@@ -156,6 +155,7 @@ type Engine struct {
 	closeMemo    *Cache
 	forcedRoute  *Route
 	now          func() time.Time
+	limit        *querylimit.Limiter
 }
 
 // NewEngine constructs a query engine.
@@ -164,7 +164,11 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	if len(definitions) > 0 {
 		lookup = definitions[0]
 	}
-	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now}
+	engine := &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now}
+	if pool != nil {
+		engine.limit = querylimit.NewPlaces(pool.Config().MaxConns).Website()
+	}
+	return engine
 }
 
 // SetTrackingMode configures the restart-boundary policy before serving requests.
@@ -291,7 +295,7 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 		if response, ok := e.cache.Get(cacheKey); ok {
 			return cachedQueryResult{response: response, cached: true}, nil
 		}
-		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), queryTimeout)
+		sharedCtx, cancel := querylimit.WithReport(context.WithoutCancel(ctx), queryTimeout)
 		defer cancel()
 		response, queryErr := e.executeNormalized(sharedCtx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {

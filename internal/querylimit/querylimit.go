@@ -1,7 +1,6 @@
 // Package querylimit bounds database reads that a person can make expensive: a
-// time limit that PostgreSQL enforces, and for App Monitoring also the number
-// of reads that run at once. Website analytics has its own number, in
-// internal/query, so neither can take the places of the other.
+// time limit that PostgreSQL enforces, and the number of reads that run at
+// once. Website analytics and App Monitoring share the places (see Places).
 package querylimit
 
 import (
@@ -21,8 +20,6 @@ import (
 const (
 	// DefaultTimeout is the time limit when none is configured.
 	DefaultTimeout = 10 * time.Second
-	// maxSlots is the most reads at once, as for website analytics.
-	maxSlots = 16
 	// maxWait bounds the wait for a place. With the default time limit, the wait
 	// and the read together stay below the 60 s the server gives a response.
 	maxWait = 30 * time.Second
@@ -39,13 +36,16 @@ var (
 // limit or got no place in time. It is empty for other errors.
 func Detail(err error) string {
 	switch {
-	case errors.Is(err, errBusy):
+	case IsBusy(err):
 		return "too many other queries are running; try again in a moment"
 	case IsTimeout(err):
 		return "the query exceeded its execution time limit; choose a shorter period or add a filter"
 	}
 	return ""
 }
+
+// IsBusy reports whether err means that a query got no place in time.
+func IsBusy(err error) bool { return errors.Is(err, errBusy) }
 
 // IsTimeout reports whether err means that a query reached its time limit.
 func IsTimeout(err error) bool {
@@ -71,13 +71,14 @@ type DB interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Limiter bounds the App Monitoring reads of one process. A read holds one
-// place and one connection from its first statement to its last.
+// Limiter bounds one kind of reads of one process. A read holds one place and
+// one connection from its first statement to its last.
 type Limiter struct {
+	places  *Places
+	kind    kind
 	timeout time.Duration
 	wait    time.Duration
-	slots   *semaphore.Weighted
-	share   int64 // places one caller can hold
+	share   int64 // places one caller can hold; 0 means no share of its own
 
 	mu      sync.Mutex
 	callers map[string]*caller
@@ -88,15 +89,26 @@ type caller struct {
 	reads int // running and waiting
 }
 
-// New returns a Limiter for reads on a pool of maxConns connections. They get
-// at most half of the connections: the intake, alerts and website analytics
-// use the same pool. One caller gets at most half of the places, rounded up.
+// New returns the App limiter of places of its own, for a pool of maxConns
+// connections.
 func New(maxConns int32, timeout time.Duration) *Limiter {
+	return NewPlaces(maxConns).App(timeout)
+}
+
+// App returns the limiter of the App Monitoring reads. One caller gets at most
+// half of the places, rounded up.
+func (p *Places) App(timeout time.Duration) *Limiter {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	slots := min(max(int64(maxConns)/2, 1), maxSlots)
-	return &Limiter{timeout: timeout, wait: min(3*timeout, maxWait), slots: semaphore.NewWeighted(slots), share: (slots + 1) / 2, callers: map[string]*caller{}}
+	return &Limiter{places: p, kind: app, timeout: timeout, wait: min(3*timeout, maxWait),
+		share: (min(p.total, maxPerKind) + 1) / 2, callers: map[string]*caller{}}
+}
+
+// Website returns the limiter of the website analytics reads. Its reads bring
+// their own time limit; see Run.
+func (p *Places) Website() *Limiter {
+	return &Limiter{places: p, kind: website, wait: maxWait}
 }
 
 type callerKey struct{}
@@ -161,6 +173,12 @@ func waitError(ctx context.Context, err error) error {
 // enter takes a place. The caller's own share comes first, so that the reads of
 // one caller wait for each other and not in front of everyone else's.
 func (l *Limiter) enter(ctx context.Context, name string) (leave func(), err error) {
+	if l.share == 0 {
+		if err := l.places.acquire(ctx, l.kind); err != nil {
+			return nil, err
+		}
+		return func() { l.places.release(l.kind) }, nil
+	}
 	l.mu.Lock()
 	c := l.callers[name]
 	if c == nil {
@@ -180,13 +198,13 @@ func (l *Limiter) enter(ctx context.Context, name string) (leave func(), err err
 		forget()
 		return nil, err
 	}
-	if err := l.slots.Acquire(ctx, 1); err != nil {
+	if err := l.places.acquire(ctx, l.kind); err != nil {
 		c.slots.Release(1)
 		forget()
 		return nil, err
 	}
 	return func() {
-		l.slots.Release(1)
+		l.places.release(l.kind)
 		c.slots.Release(1)
 		forget()
 	}, nil

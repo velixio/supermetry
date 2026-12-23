@@ -84,11 +84,7 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 		return api.SessionList{}, err
 	}
 	response := api.SessionList{Data: make([]api.SessionSummary, 0, limit)}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.SessionList{}, fmt.Errorf("query sessions: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.Retention, site.TZ, from, to, filters, params.HasReplay)
 		if countErr != nil {
 			return countErr
@@ -139,13 +135,9 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 	if sessionID <= 0 {
 		return api.SessionDetail{}, api.ErrSessionNotFound
 	}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.SessionDetail{}, fmt.Errorf("query session: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
 
 	detail := api.SessionDetail{Timeline: make([]api.SessionTimelineItem, 0)}
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		var start, last time.Time
 		var localDay time.Time
 		row := tx.QueryRow(ctx, sessionSummarySQL("sessions", site.ProfilesEnabled)+`

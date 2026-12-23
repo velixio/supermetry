@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
@@ -157,31 +159,34 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 func micros(value int64) float64 { return float64(value) / 1_000_000 }
 
 func (e *Engine) loadRevenueOrders(ctx context.Context, siteID int32, retention int16, start, end time.Time, identified bool) ([]RevenueOrder, bool, error) {
-	rows, err := e.pool.Query(ctx, `
+	var orders []RevenueOrder
+	err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
 select e.ts, e.visitor_id, e.session_id, coalesce(e.profile_id,0), e.revenue_micros, coalesce(e.revenue_currency::text,''),
        e.country::text, e.region_id, e.path_id, e.source_id, e.campaign_id, coalesce(e.props->>'product','')
 from events e
 where e.site_id=$1 and e.retention_class=$2 and e.kind=1 and e.revenue_micros>0 and e.ts>=$3 and e.ts<$4
 order by e.ts, e.session_id
 limit $5`, siteID, retention, start, end, maxRevenueOrders+1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var order RevenueOrder
+			if err := rows.Scan(&order.At, &order.Visitor, &order.Session, &order.Customer, &order.Micros, &order.Currency,
+				&order.Country, &order.RegionID, &order.PathID, &order.SourceID, &order.CampaignID, &order.Product); err != nil {
+				return err
+			}
+			if !identified {
+				order.Customer = 0
+			}
+			orders = append(orders, order)
+		}
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("load revenue orders: %w", err)
-	}
-	defer rows.Close()
-	var orders []RevenueOrder
-	for rows.Next() {
-		var order RevenueOrder
-		if err := rows.Scan(&order.At, &order.Visitor, &order.Session, &order.Customer, &order.Micros, &order.Currency,
-			&order.Country, &order.RegionID, &order.PathID, &order.SourceID, &order.CampaignID, &order.Product); err != nil {
-			return nil, false, err
-		}
-		if !identified {
-			order.Customer = 0
-		}
-		orders = append(orders, order)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
 	}
 	if len(orders) > maxRevenueOrders {
 		return orders[:maxRevenueOrders], true, nil
@@ -209,31 +214,37 @@ func (e *Engine) loadRevenueTouches(ctx context.Context, siteID int32, retention
 	from := earliest.Add(-lookback)
 	var touches []RevenueTouch
 	if len(customers) > 0 {
-		rows, err := e.pool.Query(ctx, `
+		err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `
 select s.start, s.session_id, s.visitor_id, s.source_id, s.campaign_id, p.profile_id
 from (select distinct session_id, profile_id from events
       where site_id=$1 and retention_class=$2 and profile_id = any($3) and ts>=$4 and ts<=$5) p
 join sessions s on s.site_id=$1 and s.retention_class=$2 and s.session_id=p.session_id and s.start>=$4 and s.start<=$5
 limit $6`, siteID, retention, int64Keys(customers), from, latest, maxRevenueTouches)
+			if err != nil {
+				return err
+			}
+			touches, err = scanTouches(rows, touches, true)
+			return err
+		})
 		if err != nil {
 			return nil, fmt.Errorf("load customer touches: %w", err)
 		}
-		touches, err = scanTouches(rows, touches, true)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if len(visitors) > 0 {
-		rows, err := e.pool.Query(ctx, `
+		err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `
 select start, session_id, visitor_id, source_id, campaign_id from sessions
 where site_id=$1 and retention_class=$2 and visitor_id = any($3) and start>=$4 and start<=$5
 limit $6`, siteID, retention, int64Keys(visitors), from, latest, maxRevenueTouches)
+			if err != nil {
+				return err
+			}
+			touches, err = scanTouches(rows, touches, false)
+			return err
+		})
 		if err != nil {
 			return nil, fmt.Errorf("load visitor touches: %w", err)
-		}
-		touches, err = scanTouches(rows, touches, false)
-		if err != nil {
-			return nil, err
 		}
 	}
 	return touches, nil
@@ -276,9 +287,11 @@ func int64Keys(set map[int64]struct{}) []int64 {
 // same person on two days counts twice, as on the main dashboard.
 func (e *Engine) revenueVisitors(ctx context.Context, siteID int32, retention int16, start, end time.Time) (int64, error) {
 	var visitors int64
-	err := e.pool.QueryRow(ctx, `
+	err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
 select count(*) from (select distinct local_day, visitor_id from sessions
                       where site_id=$1 and retention_class=$2 and start>=$3 and start<$4) v`, siteID, retention, start, end).Scan(&visitors)
+	})
 	if err != nil {
 		return 0, fmt.Errorf("count revenue visitors: %w", err)
 	}
@@ -322,7 +335,9 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	if search != "" {
 		pattern = "%" + escapeLike(search) + "%"
 	}
-	rows, err := e.pool.Query(ctx, `
+	var customers []api.RevenueCustomer
+	err := e.readUnlimited(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
 select p.id, p.external_id, count(*), coalesce(sum(e.revenue_micros),0), min(e.ts), max(e.ts)
 from events e join profiles p on p.id=e.profile_id and p.site_id=e.site_id
 where e.site_id=$1 and e.retention_class=$2 and e.kind=1 and e.revenue_micros>0 and e.ts>=$3 and e.ts<$4
@@ -330,21 +345,25 @@ where e.site_id=$1 and e.retention_class=$2 and e.kind=1 and e.revenue_micros>0 
 group by p.id, p.external_id
 order by sum(e.revenue_micros) desc, p.id
 limit $6`, siteID, int16(site.Retention), start, end, pattern, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var customer api.RevenueCustomer
+			var total int64
+			if err := rows.Scan(&customer.ProfileId, &customer.ExternalId, &customer.Orders, &total, &customer.FirstOrderAt, &customer.LastOrderAt); err != nil {
+				return err
+			}
+			customer.Revenue = micros(total)
+			customers = append(customers, customer)
+		}
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list revenue customers: %w", err)
 	}
-	defer rows.Close()
-	var customers []api.RevenueCustomer
-	for rows.Next() {
-		var customer api.RevenueCustomer
-		var total int64
-		if err := rows.Scan(&customer.ProfileId, &customer.ExternalId, &customer.Orders, &total, &customer.FirstOrderAt, &customer.LastOrderAt); err != nil {
-			return nil, err
-		}
-		customer.Revenue = micros(total)
-		customers = append(customers, customer)
-	}
-	return customers, rows.Err()
+	return customers, nil
 }
 
 func escapeLike(value string) string {
