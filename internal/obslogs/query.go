@@ -147,6 +147,29 @@ func scanRows(rows pgx.Rows) ([]LogRow, error) {
 	return out, rows.Err()
 }
 
+func checkSearch(from, to time.Time, limit int) error {
+	if limit < 0 || limit > MaxLimit {
+		return invalid("limit must be between 1 and %d", MaxLimit)
+	}
+	if !from.Before(to) {
+		return invalid("from must be before to")
+	}
+	if to.Sub(from) > MaxRange {
+		return invalid("the time range is at most 30 days")
+	}
+	return nil
+}
+
+func checkTrace(traceID []byte, limit int) error {
+	if len(traceID) != 16 {
+		return invalid("trace id must be 32 hex characters")
+	}
+	if limit < 0 || limit > MaxLimit {
+		return invalid("limit must be between 1 and %d", MaxLimit)
+	}
+	return nil
+}
+
 // Search returns the site's logs matching q between from (inclusive) and to
 // (exclusive), newest first, one UTC day at a time: each day is a separate
 // query over one partition that stops at the page size, so a common word is
@@ -154,17 +177,11 @@ func scanRows(rows pgx.Rows) ([]LogRow, error) {
 // is clamped to now minus the site's retention; the window is at most 30 days
 // and the limit at most 200 (0 means 100).
 func Search(ctx context.Context, db querylimit.DB, siteID int32, now time.Time, q search.Query, from, to time.Time, limit int, cursor *Cursor) (Page, error) {
+	if err := checkSearch(from, to, limit); err != nil {
+		return Page{}, err
+	}
 	if limit == 0 {
 		limit = DefaultLimit
-	}
-	if limit < 0 || limit > MaxLimit {
-		return Page{}, invalid("limit must be between 1 and %d", MaxLimit)
-	}
-	if !from.Before(to) {
-		return Page{}, invalid("from must be before to")
-	}
-	if to.Sub(from) > MaxRange {
-		return Page{}, invalid("the time range is at most 30 days")
 	}
 	keep, err := Retention(ctx, db, siteID)
 	if err != nil {
@@ -235,14 +252,11 @@ func dayQuery(ctx context.Context, db querylimit.DB, sql string, params []any) (
 // first, hidden beyond the site's retention. It uses the partial trace index
 // and prunes partitions by the time window.
 func TraceLogs(ctx context.Context, db querylimit.DB, siteID int32, now time.Time, traceID []byte, around time.Time, limit int) ([]LogRow, error) {
-	if len(traceID) != 16 {
-		return nil, invalid("trace id must be 32 hex characters")
+	if err := checkTrace(traceID, limit); err != nil {
+		return nil, err
 	}
 	if limit == 0 {
 		limit = DefaultLimit
-	}
-	if limit < 0 || limit > MaxLimit {
-		return nil, invalid("limit must be between 1 and %d", MaxLimit)
 	}
 	keep, err := Retention(ctx, db, siteID)
 	if err != nil {
@@ -275,6 +289,9 @@ func (r *Reader) now() time.Time {
 
 // Search is the package function with the reader's pool, clock and limit.
 func (r *Reader) Search(ctx context.Context, siteID int32, q search.Query, from, to time.Time, limit int, cursor *Cursor) (Page, error) {
+	if err := checkSearch(from, to, limit); err != nil {
+		return Page{}, err
+	}
 	db, done, err := r.Limit.Begin(ctx, r.Pool)
 	if err != nil {
 		return Page{}, err
@@ -285,6 +302,9 @@ func (r *Reader) Search(ctx context.Context, siteID int32, q search.Query, from,
 
 // TraceLogs is the package function with the reader's pool, clock and limit.
 func (r *Reader) TraceLogs(ctx context.Context, siteID int32, traceID []byte, around time.Time, limit int) ([]LogRow, error) {
+	if err := checkTrace(traceID, limit); err != nil {
+		return nil, err
+	}
 	db, done, err := r.Limit.Begin(ctx, r.Pool)
 	if err != nil {
 		return nil, err

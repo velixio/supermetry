@@ -101,9 +101,28 @@ func TestAppReadsNeedAPlace(t *testing.T) {
 			t.Errorf("GET %s = %d %s", path, res.Code, res.Body)
 		}
 	}
-	// A wrong parameter is answered at once.
-	if res := h.request(t, "viewer", "GET", site+"/app/issues?status=nope", ""); res.Code != http.StatusBadRequest {
-		t.Errorf("wrong status = %d %s", res.Code, res.Body)
+	// A wrong request is answered at once.
+	long := "?from=2020-01-01&to=2026-10-12"
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/app/issues?status=nope", ""},
+		{"GET", "/app/issues?sort=nope", ""},
+		{"GET", fmt.Sprintf("/app/issues/%d/events?limit=1000", f.crashIssue), ""},
+		{"GET", "/app/transactions?sort=bad", ""},
+		{"GET", "/app/transactions/detail", ""},
+		{"GET", "/app/performance/regressions?base=1.0.0", ""},
+		{"GET", "/app/traces/nope", ""},
+		{"GET", "/app/product/adoption?by=nope", ""},
+		{"GET", "/app/product/features/1/adoption" + long, ""},
+		{"GET", "/app/releases/compare" + long + "&a=1.0.0&b=1.1.0", ""},
+		{"GET", "/app/overview" + long, ""},
+		{"GET", "/obs/logs?from=2026-10-12T00:00:00Z&to=2026-10-11T00:00:00Z", ""},
+		{"GET", "/obs/logs?from=2026-01-01T00:00:00Z&to=2026-10-11T00:00:00Z", ""},
+		{"POST", "/obs/metrics/query", strings.Replace(metric, "avg", "nope", 1)},
+		{"POST", "/obs/metrics/query", strings.Replace(metric, "2026-10-12T00", "2026-10-13T00", 1)},
+	} {
+		if res := h.request(t, "viewer", c.method, site+c.path, c.body); res.Code != http.StatusBadRequest {
+			t.Errorf("%s %s = %d %s, want 400", c.path, c.body, res.Code, res.Body)
+		}
 	}
 	done()
 	if res := h.request(t, "viewer", "GET", site+"/app/overview", ""); res.Code != http.StatusOK {

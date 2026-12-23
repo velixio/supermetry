@@ -57,6 +57,10 @@ func (h *handler) queryObsMetrics(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &query) {
 		return
 	}
+	if err := query.Validate(siteLocation(site)); err != nil {
+		obsMetricsError(w, r, err)
+		return
+	}
 	db, done, err := h.deps.AppReads.Begin(r.Context(), h.deps.Store.Pool)
 	if err != nil {
 		obsMetricsError(w, r, err)
