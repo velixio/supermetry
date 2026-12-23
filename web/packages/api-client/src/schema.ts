@@ -1561,7 +1561,7 @@ export interface paths {
         put?: never;
         /**
          * Run an analytics query
-         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows.
+         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file.
          */
         post: operations["query"];
         delete?: never;

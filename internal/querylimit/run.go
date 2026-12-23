@@ -23,8 +23,8 @@ func Background(ctx context.Context) context.Context {
 }
 
 // Patient makes the website reads under ctx wait as long as ctx allows, also in
-// a request. It is for exports, which cannot report an error after their first
-// rows, and whose connection has no write timeout.
+// a request. It is for exports, which can only break off after their first rows,
+// and whose connection has no write timeout.
 func Patient(ctx context.Context) context.Context {
 	ctx = context.WithValue(ctx, scopeKey{}, scope(&request{}))
 	return context.WithValue(ctx, patientKey{}, true)

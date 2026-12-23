@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -339,7 +341,7 @@ func NewRouter(deps Deps) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-	return requestID(recoverProblems(routehits.WrapFile(root, routehits.File(deps.Config.RouteHitsFile))))
+	return requestID(recoverProblems(deps.Config.EventPath, routehits.WrapFile(root, routehits.File(deps.Config.RouteHitsFile))))
 }
 
 // readsReports leaves out the intake, which reads no reports and must stay cheap.
@@ -755,8 +757,17 @@ func requestID(next http.Handler) http.Handler {
 	})
 }
 
-func recoverProblems(next http.Handler) http.Handler {
+// recoverProblems answers 500 after a panic. If the response has started, it
+// breaks off the connection instead, so that the response does not look complete.
+func recoverProblems(eventPath string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The intake streams no responses. It keeps the writer of the server, which
+		// http.MaxBytesReader needs to close the connection after a body that is too large.
+		var started *startedWriter
+		if r.Method == http.MethodGet || readsReports(r.URL.Path, eventPath) {
+			started = &startedWriter{ResponseWriter: w}
+			w = started
+		}
 		defer func() {
 			cause := recover()
 			if cause == nil {
@@ -766,11 +777,49 @@ func recoverProblems(next http.Handler) http.Handler {
 				panic(cause) // a deliberate abort; the server handles it without a log line
 			}
 			slog.Error("request handler panicked", "method", r.Method, "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "panic", cause, "stack", string(debug.Stack()))
+			if started != nil && started.started.Load() {
+				panic(http.ErrAbortHandler)
+			}
 			writeProblem(w, internalProblem())
 		}()
 		next.ServeHTTP(w, r)
 	})
 }
+
+// startedWriter notes whether the response has started.
+type startedWriter struct {
+	http.ResponseWriter
+	started atomic.Bool
+}
+
+func (w *startedWriter) WriteHeader(status int) {
+	if status >= 200 { // an informational answer comes before the response
+		w.started.Store(true)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *startedWriter) Write(p []byte) (int, error) {
+	w.started.Store(true)
+	return w.ResponseWriter.Write(p)
+}
+
+// ReadFrom lets the server send files without copying them through memory.
+func (w *startedWriter) ReadFrom(source io.Reader) (int64, error) {
+	w.started.Store(true)
+	return io.Copy(w.ResponseWriter, source)
+}
+
+func (w *startedWriter) Flush() { _ = w.FlushError() }
+
+// FlushError is what http.ResponseController calls.
+func (w *startedWriter) FlushError() error {
+	w.started.Store(true)
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Unwrap lets http.ResponseController reach the writer of the server.
+func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func authenticate(auth Authenticator, registry sites.Registry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
