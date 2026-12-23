@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	stdlog "log"
 	"log/slog"
 	"math"
 	"net/http"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"supermetry/internal/config"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -204,12 +207,60 @@ func TestClosedConnectionIsNotLoggedAsAFailure(t *testing.T) {
 	}
 }
 
-func TestIncompleteCSVExportIsLogged(t *testing.T) {
-	log := captureLog(t)
-	response := serveQuery(&failingQueries{pages: 1, err: errors.New("connection reset")}, context.Background(), "/api/private/query?format=csv&limit=all")
-	if response.Code != http.StatusOK || !strings.Contains(log.String(), "CSV export stopped early") || !strings.Contains(log.String(), "connection reset") {
-		t.Fatalf("status=%d log=%q", response.Code, log)
+// An export that fails after its first rows must not look complete.
+func TestIncompleteCSVExportBreaksOff(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+		log  string
+	}{
+		{"failed query", errors.New("connection reset"), "connection reset"},
+		{"time limit", fmt.Errorf("query: %w", context.DeadlineExceeded), "deadline exceeded"},
+	} {
+		for _, http2 := range []bool{false, true} {
+			log := captureLog(t)
+			router := NewRouter(Deps{
+				Config: config.Config{AdminAPIKey: "test-key", HTTPWriteTimeout: time.Minute, Tracking: config.TrackingMode{Mode: privacy.Identified}},
+				Query:  &failingQueries{pages: 2, err: tt.err},
+			})
+			server := httptest.NewUnstartedServer(router)
+			serverLog := &bytes.Buffer{}
+			server.Config.ErrorLog = stdlog.New(serverLog, "", 0)
+			server.EnableHTTP2 = http2
+			server.StartTLS()
+			request, err := http.NewRequest(http.MethodPost, server.URL+"/api/public/v1/query?format=csv&limit=all", strings.NewReader(`{"site_id":1,"period":"7d","metrics":["visitors"]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Authorization", "Bearer test-key")
+			request.Header.Set("Content-Type", "application/json")
+			response, err := server.Client().Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(response.Body)
+			response.Body.Close()
+			server.Close()
+			if response.StatusCode != http.StatusOK || (response.ProtoMajor == 2) != http2 || string(body) != "visitors\r\n1\r\n1\r\n" || err == nil {
+				t.Errorf("%s, HTTP/%d: status=%d body=%q read error=%v, want the rows and an error", tt.name, response.ProtoMajor, response.StatusCode, body, err)
+			}
+			if !strings.Contains(log.String(), "CSV export stopped early") || !strings.Contains(log.String(), tt.log) || strings.Contains(log.String(), "panic") || serverLog.Len() != 0 {
+				t.Errorf("%s: log=%q server log=%q", tt.name, log, serverLog)
+			}
+		}
 	}
+}
+
+func TestCSVExportOfAClientThatLeftIsNotLogged(t *testing.T) {
+	log := captureLog(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer func() {
+		if recover() != http.ErrAbortHandler || log.Len() != 0 {
+			t.Errorf("want an abort without a log line, got %q", log)
+		}
+	}()
+	serveQuery(&failingQueries{pages: 1, err: fmt.Errorf("query: %w", context.Canceled)}, ctx, "/api/private/query?format=csv&limit=all")
 }
 
 func TestPanicIsLogged(t *testing.T) {
