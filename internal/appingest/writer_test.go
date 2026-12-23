@@ -793,7 +793,7 @@ func TestReleasesByTime(t *testing.T) {
 		next(group(8, "b81e004", "3f2a9c1")),
 		next(group(9, "app@1.2.0-3f2a9c1", "app@1.2.0-b81e004", "app@1.2.0-rc.1", "app@1.1.0")), // the same numbers
 		next(group(10, "1.2.0", "1.2.0-rc.1", "v1.2.0")),
-	}, newOldBuilds())
+	}, nil)
 	names := func(names ...string) map[string]struct{} {
 		out := map[string]struct{}{}
 		for _, n := range names {

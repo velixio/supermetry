@@ -2,6 +2,7 @@ package appingest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appissues"
@@ -348,9 +350,128 @@ func TestOldBuildsAreLimited(t *testing.T) {
 	fix := "b81e004"
 	for i := range int64(3 * maxOldBuilds) {
 		g := &issueGroup{id: i, resolvedIn: &fix, releases: map[string]struct{}{"3f2a9c1": {}, fix: {}}}
-		old.add(g)
-		if !old.has(g, "3f2a9c1") || old.has(g, fix) || len(old.until) > maxOldBuilds {
-			t.Fatalf("issue %d: %d entries", i, len(old.until))
+		old.add([]oldBuild{oldBuildOf(g, "3f2a9c1")})
+		if known := old.known([]*issueGroup{g, {id: i}}); !known[oldBuildOf(g, "3f2a9c1")] || len(known) != 1 || len(old.until) > maxOldBuilds {
+			t.Fatalf("issue %d: %v, %d entries", i, known, len(old.until))
 		}
+	}
+}
+
+// oldBuildFixture has an issue that is resolved in 3f2a9c1, which came after b81e004.
+// Without the times, the order of the characters would say the opposite.
+func oldBuildFixture(t *testing.T) (*pgxpool.Pool, *Writer) {
+	t.Helper()
+	pool, _, w := writerFixture(t)
+	fix := "3f2a9c1"
+	if err := w.flush(context.Background(), []Queued{queued("old", "fp", "b81e004", testNow.Add(-2*time.Hour), 1), queued("fix", "other", fix, testNow.Add(-time.Hour), 1)}); err != nil {
+		t.Fatal(err)
+	}
+	resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow.Add(-time.Hour), &fix)
+	return pool, w
+}
+
+// The minute can end in the middle of a batch.
+func TestAnOldBuildIsForgottenBetweenBatches(t *testing.T) {
+	pool, w := oldBuildFixture(t)
+	ctx := context.Background()
+	start := time.Now()
+	w.oldBuilds.now = func() time.Time { return start }
+	send := func(id string, releases ...string) {
+		t.Helper()
+		var batch []Queued
+		for _, r := range releases {
+			batch = append(batch, queued(id+r, "fp", r, testNow, 1))
+		}
+		if err := w.flush(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if got := readIssue(t, pool, "fp").Status; got != "resolved" {
+			t.Fatalf("%s: status %q, want resolved", id, got)
+		}
+	}
+	send("looks", "b81e004")
+	calls := 0
+	w.oldBuilds.now = func() time.Time {
+		calls++
+		if calls == 1 {
+			return start.Add(oldBuildsKept - 1)
+		}
+		return start.Add(oldBuildsKept)
+	}
+	send("ends", "b81e004")
+	if calls == 0 {
+		t.Fatal("the clock was not read")
+	}
+	// It was not looked at, so it is not remembered for another minute.
+	fix := "3f2a9c1"
+	g := &issueGroup{id: readIssue(t, pool, "fp").ID, resolvedIn: &fix, releases: map[string]struct{}{"b81e004": {}}}
+	if known := w.oldBuilds.known([]*issueGroup{g}); len(known) != 0 {
+		t.Errorf("still known: %v", known)
+	}
+	send("looks again", "b81e004")
+	if known := w.oldBuilds.known([]*issueGroup{g}); len(known) != 1 {
+		t.Errorf("known after another look: %v", known)
+	}
+}
+
+// failRegressTx fails when an issue is marked as regressed.
+type failRegressTx struct{ pgx.Tx }
+
+func (tx failRegressTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, "'regressed'") {
+		return pgconn.CommandTag{}, errors.New("injected: connection lost")
+	}
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+
+// What a batch saw that was rolled back is not remembered: when it is written again,
+// the answer can be another one.
+func TestARolledBackBatchRemembersNoOldBuild(t *testing.T) {
+	pool, w := oldBuildFixture(t)
+	ctx := context.Background()
+	w.retryDelay = time.Millisecond
+	other := NewWriter(pool, NewIntake(Config{QueueSize: 10}), WriterConfig{}) // a second server
+	// The first attempt looks at the release for one issue and fails at the next one.
+	if err := w.flush(ctx, []Queued{queued("z", "fp-z", "b81e004", testNow.Add(-2*time.Hour), 1)}); err != nil {
+		t.Fatal(err)
+	}
+	resolveIssue(t, w, readIssue(t, pool, "fp-z").ID, testNow.Add(-time.Hour), nil)
+	calls := 0
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		calls++
+		if calls > 1 {
+			return pgx.BeginFunc(ctx, pool, fn)
+		}
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(failRegressTx{tx}) })
+		if len(w.oldBuilds.until) != 0 {
+			t.Errorf("remembered after a rollback: %v", w.oldBuilds.until)
+		}
+		// Meanwhile an older event of the fix arrives, so the new build is the later one.
+		if err := other.flush(ctx, []Queued{queued("early", "other", "3f2a9c1", testNow.Add(-9*time.Hour), 1)}); err != nil {
+			t.Error(err)
+		}
+		return err
+	}
+	if err := w.flushRetry(ctx, []Queued{queued("new", "fp", "c3d4e5f", testNow.Add(-90*time.Minute), 1), queued("new-z", "fp-z", "c3d4e5f", testNow, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readIssue(t, pool, "fp").Status; calls != 2 || got != "regressed" {
+		t.Errorf("after %d attempts: status %q, want regressed", calls, got)
+	}
+
+	// An unknown commit counts as none.
+	fix := "3f2a9c1"
+	resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow, &fix)
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		if err := pgx.BeginFunc(ctx, pool, fn); err != nil {
+			t.Error(err)
+		}
+		return errors.New("injected: reply lost after commit")
+	}
+	if err := w.flushRetry(ctx, []Queued{queued("old build", "fp", "d4e5f6a", testNow.Add(-20*time.Hour), 1)}); err == nil {
+		t.Error("expected an error")
+	}
+	if len(w.oldBuilds.until) != 0 {
+		t.Errorf("remembered after an unknown commit: %v", w.oldBuilds.until)
 	}
 }
