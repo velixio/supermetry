@@ -37,6 +37,7 @@ import { defaultSearch } from '@/lib/search'
 
 export type { OverviewSite } from './api'
 export type { SitesOverviewSort, SitesOverviewView } from './overviewSearch'
+import { toastError } from '@/lib/toastError'
 
 export const sitesOverviewKey = (period: OverviewPeriod) => ['sites', 'overview', { period, limit: 200 }] as const
 
@@ -174,9 +175,10 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   const queryClient = useQueryClient()
   useEffect(() => setEnabled(true), [])
   const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => listSitesOverview(period), enabled })
-  const deletion = useMutation({ mutationFn: (site: OverviewSite) => deleteSite(site.id, site.org_id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }) })
+  const deletion = useMutation({ mutationFn: (site: OverviewSite) => deleteSite(site.id, site.org_id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }), onError: toastError })
   const viewPreference = useMutation({
     mutationFn: (sitesView: SitesOverviewView) => privateRequest('PATCH', '/api/private/me', { body: { preferences: { sites_view: sitesView } } }),
+    onError: toastError,
     onMutate: (sitesView) => {
       onViewChange?.(sitesView)
       queryClient.setQueryData<Record<string, unknown>>(['me'], (current) => current ? {
