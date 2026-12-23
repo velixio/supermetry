@@ -99,7 +99,7 @@ A range that starts earlier returns `400` (see the limits below). `available_fro
 - After the retention is changed, data stored before the change keeps its old lifetime. A longer retention does not bring back what has expired, and the first possible date moves on until the data from before the change is gone. After a shorter one, the older data can still be read, until the first day stored after the change expires: then ranges have to start after that day.
 - The date is looked up from the visits in the closed days, and the result can be up to ten minutes old. Raw data that expires is noticed within seconds.
 - Known limit: the lookup checks the first and the last visit of a UTC day. If the retention was changed more than once within one UTC day, visits in the middle of that day can have expired unnoticed, and a range with that day returns partial numbers.
-- Known limit: if a day expired only in part because the retention was made longer, a data purge, the deletion of a profile or a late event for that day can reduce its daily totals to the visits that are left. Ranges with that day then return partial numbers.
+- Known limit: after the retention was made longer, closing a day again can reduce its daily totals to the visits that are left. This happens when a day expired only in part and is closed again, for example by a data purge, the deletion of a profile or a late event, or when a late app event arrives for a day that had expired completely. If the day had expired only in part, ranges with it can then return partial numbers.
 - Known limit: while a data purge or the deletion of a profile is running, `available_from` can be too late for a short time. It is right again when the deletion is finished.
 
 ## Revenue report
