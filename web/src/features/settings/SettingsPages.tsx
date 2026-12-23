@@ -808,6 +808,7 @@ export function ReportsPage({
         body: { cadence },
       }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   const remove = useMutation({
     mutationFn: (id: number) =>
@@ -817,6 +818,7 @@ export function ReportsPage({
         { orgId },
       ),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   return (
     <Page title={pagesSettingsSite.reports.title}>

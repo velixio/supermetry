@@ -320,12 +320,18 @@ test('several requests after the session ended leave the page once', async ({ pa
   const account = await signedInAdmin(page, owner, 'ended-burst', false)
   await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}`)
   await expect(page.getByRole('button', { name: /^Visitors [\d,.]+/ })).toBeVisible()
+  // The requests wait here until the session has ended, so that they are refused together.
+  const waiting: Route[] = []
+  await page.route((url) => /^\/api\/private\/(query|stats\/)/.test(url.pathname), (route) => { waiting.push(route) })
+  await page.keyboard.press('c')
+  await expect.poll(() => waiting.length).toBeGreaterThan(2)
   const documents = countRequests(page, (request) => request.isNavigationRequest())
   const questions = countRequests(page, isSessionQuestion)
   endSessions(owner, account)
-  await page.getByRole('button', { name: /^Visitors [\d,.]+/ }).press('1')
-  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
-  await page.getByRole('button', { name: /^Pageviews [\d,.]+/ }).click().catch(() => undefined)
+  // Collected before the page sees the first one, because that one closes the page.
+  const answers = await Promise.all(waiting.map(async (route) => ({ route, response: await route.fetch() })))
+  expect(answers.map(({ response }) => response.status())).toEqual(answers.map(() => 401))
+  await Promise.all(answers.map(({ route, response }) => route.fulfill({ response }).catch(() => undefined)))
   await page.waitForURL((url) => url.pathname === '/login')
   await expect(page.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
   await page.waitForTimeout(1_000)
