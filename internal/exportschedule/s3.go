@@ -2,8 +2,10 @@
 package exportschedule
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -117,7 +119,7 @@ func NewS3(dest Destination, opt S3Options) (*S3, error) {
 		Secure:       u.Scheme == "https",
 		Region:       dest.Region,
 		BucketLookup: lookup,
-		Transport:    transport,
+		Transport:    uploadIDs{transport},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDestination, err)
@@ -140,15 +142,53 @@ func (s *S3) Key(name string) string {
 
 // Put streams r to the object. The size is unknown, so minio uploads in
 // multipart parts of partSize (at most one part is buffered per upload
-// thread, one here); objects smaller than a part use a single PUT.
+// thread, one here). An upload that ends early is aborted, so that the storage
+// keeps none of its parts.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
-	info, err := s.client.PutObject(ctx, s.dest.Bucket, key, r, -1, minio.PutObjectOptions{
+	var uploadID string
+	info, err := s.client.PutObject(context.WithValue(ctx, uploadIDKey{}, &uploadID), s.dest.Bucket, key, r, -1, minio.PutObjectOptions{
 		ContentType: "application/zip", PartSize: s.partSize, NumThreads: 1,
 	})
 	if err != nil {
+		// minio aborts a failed upload itself, but with ctx, which must not have ended.
+		if ctx.Err() != nil && uploadID != "" {
+			abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
+			defer cancel()
+			_ = minio.Core{Client: s.client}.AbortMultipartUpload(abortCtx, s.dest.Bucket, key, uploadID)
+		}
 		return 0, fmt.Errorf("upload %s: %w", key, err)
 	}
 	return info.Size, nil
+}
+
+// abortTimeout is short because a server stop waits for the abort.
+const abortTimeout = 5 * time.Second
+
+type uploadIDKey struct{}
+
+// uploadIDs stores the id of a new multipart upload in the *string of the
+// request's context, because minio does not return it.
+type uploadIDs struct{ http.RoundTripper }
+
+func (t uploadIDs) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := t.RoundTripper.RoundTrip(r)
+	id, wanted := r.Context().Value(uploadIDKey{}).(*string)
+	if err != nil || !wanted || r.Method != http.MethodPost || !r.URL.Query().Has("uploads") || response.StatusCode != http.StatusOK {
+		return response, err
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	_ = response.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	response.Body = io.NopCloser(bytes.NewReader(body))
+	var created struct {
+		UploadID string `xml:"UploadId"`
+	}
+	if xml.Unmarshal(body, &created) == nil {
+		*id = created.UploadID
+	}
+	return response, nil
 }
 
 // Check verifies credentials and bucket access by writing and deleting a tiny object.

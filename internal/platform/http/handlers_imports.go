@@ -282,17 +282,23 @@ func (h *handler) exportSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	out.end = time.Now().Add(exportTotal)
+	ctx, cancel := context.WithDeadline(r.Context(), out.end)
+	defer cancel()
 	if err := h.auditMutation(r.Context(), principal, "site.exported", "site", int64(site.ID), site.ID); err != nil {
 		serviceError(w, err)
 		return
 	}
 	out.filename = fmt.Sprintf("supermetry-site-%d-%s-%s.zip", site.ID, from.Format(time.DateOnly), to.Format(time.DateOnly))
-	if err := h.deps.Exporter.Write(r.Context(), out, site.ID, from, to); err != nil {
+	if err := h.deps.Exporter.Write(ctx, out, site.ID, from, to); err != nil {
 		if !out.started {
 			serviceError(w, err)
 			return
 		}
-		if !out.broken { // otherwise the client left or stopped reading
+		if !time.Now().Before(out.end) {
+			err = errExportTotal
+		}
+		if !out.broken || err == errExportTotal { // otherwise the client left or stopped reading
 			reqlog.Failure(w, r, "site export stopped early", err)
 		}
 		// The status is sent, so only a broken connection shows that the file is incomplete.
@@ -307,12 +313,20 @@ const (
 	exportStall = 2 * time.Minute
 )
 
+// exportTotal is how long a download may take after its turn has come. A slow
+// client would otherwise keep the other exports waiting for hours. 1 GB needs
+// about 2.3 Mbit/s. It is a variable for the tests.
+var exportTotal = time.Hour
+
+var errExportTotal = errors.New("the download took too long")
+
 // exportWriter sends the headers with the first bytes, so that an error before
 // them still gets an error status.
 type exportWriter struct {
 	w               http.ResponseWriter
 	control         *http.ResponseController
 	filename        string
+	end             time.Time
 	started, broken bool
 }
 
@@ -322,7 +336,11 @@ func (e *exportWriter) Write(p []byte) (int, error) {
 		e.w.Header().Set("Content-Type", "application/zip")
 		e.w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, e.filename))
 	}
-	_ = e.control.SetWriteDeadline(time.Now().Add(exportStall))
+	deadline := time.Now().Add(exportStall)
+	if e.end.Before(deadline) {
+		deadline = e.end
+	}
+	_ = e.control.SetWriteDeadline(deadline)
 	n, err := e.w.Write(p)
 	_ = e.control.SetWriteDeadline(time.Time{})
 	e.broken = err != nil

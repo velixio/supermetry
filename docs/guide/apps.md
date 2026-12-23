@@ -485,7 +485,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 
 - **Assignee:** pick any member of your organisation who has access to the project, or unassign. Assignment is to people; teams are not supported.
 - **Priority:** high, medium (the default) or low.
-- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue.
+- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue. Without a release, any event that happened after you resolved it does; an event from before that which arrives later is stored but does not reopen the issue. If the request does not say when it was sent, this holds for 24 hours after you resolved the issue, because the clock of the sender may be wrong. If a client stores a whole request and sends it later with the old sending time in it, Supermetry takes the time of arrival, so the event can reopen the issue.
 - **Snooze:** ignores the issue until a time passes, or until it has had a number of more events or affected users. Reopening an issue ends the snooze.
 - **Archive until escalating:** removes the issue from the open list and keeps it out of the way. Unarchive it to return it to open, or let Supermetry do it: see below.
 - **GitHub link:** the API can link an existing GitHub issue (`https://github.com/<owner>/<repo>/issues/<number>`). Supermetry only stores the link and never calls GitHub.
@@ -685,7 +685,7 @@ A report over a limit is answered with 503 and the type `https://supermetry.com/
 
 ## Exporting your data
 
-Exports of a project as ZIP do not use the places of the reports. They run one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
+Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.
 
