@@ -40,7 +40,7 @@ function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['bre
           {rows.map((row) => (
             <li key={row.value} className="relative flex justify-between gap-3 overflow-hidden rounded px-2 py-1 text-sm">
               <span aria-hidden className="absolute inset-y-0 inset-s-0 bg-chart-2/20" style={{ width: `${(row.events / max) * 100}%` }} />
-              <span className="relative truncate">{row.value}</span>
+              <span className="relative min-w-0 wrap-anywhere">{row.value}</span>
               <span className="relative tabular-nums text-muted-foreground">{fmt.number(row.events)}</span>
             </li>
           ))}
@@ -96,7 +96,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
             <span>{data.error_type}</span>
             <span>{t.detail.summary(fmt.number(data.event_count), formatDay(data.first_seen), formatDay(data.last_seen))}</span>
             {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
-            {data.resolved_in_release ? <span>{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
+            {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
           </span>
         }
         actions={canEdit ? (
@@ -133,13 +133,13 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
               )}
             </CardContent>
           </Card>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {breakdowns.map(([title, rows]) => <BarList key={title} title={title} rows={rows} />)}
           </div>
           </>
         )}
       {data.introduced_in ? (
-        <p className="text-sm" data-testid="introduced-in">
+        <p className="text-sm wrap-anywhere" data-testid="introduced-in">
           {t.detail.introduced.beforeRelease}<span className="font-medium">{data.introduced_in.release}</span>{t.detail.introduced.afterRelease}
           {data.introduced_in.deploy_at ? t.detail.deployed(formatDay(data.introduced_in.deploy_at)) : null}
         </p>

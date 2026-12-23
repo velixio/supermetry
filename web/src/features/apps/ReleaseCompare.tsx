@@ -19,7 +19,7 @@ function Column({ org, site, search, data }: { org: string; site: string; search
   return (
     <Card>
       <CardHeader>
-        <CardTitle><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={{ period: search.period }}>{data.release}</Link></CardTitle>
+        <CardTitle className="leading-snug wrap-anywhere"><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={{ period: search.period }}>{data.release}</Link></CardTitle>
         <CardDescription>{data.health_source === 'events' ? t.compare.ratesFromEvents : t.compare.ratesFromSessions}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -54,7 +54,7 @@ export function ReleaseCompare({ org, site, siteId, timezone, search, a, b, onSe
         <Column org={org} site={site} search={search} data={data.a} />
         <Column org={org} site={site} search={search} data={data.b} />
         <Card>
-          <CardHeader><CardTitle>{t.compare.change}</CardTitle><CardDescription>{t.compare.comparedWith(data.b.release, data.a.release)}</CardDescription></CardHeader>
+          <CardHeader><CardTitle>{t.compare.change}</CardTitle><CardDescription className="wrap-anywhere">{t.compare.comparedWith(data.b.release, data.a.release)}</CardDescription></CardHeader>
           <CardContent>
             <dl className="flex flex-col gap-1 text-sm" aria-label={t.compare.delta}>
               <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{t.common.crashFreeSessions}</dt><dd className="tabular-nums">{formatDeltaPp(data.delta.crash_free_sessions)}</dd></div>
