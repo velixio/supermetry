@@ -686,7 +686,7 @@ func TestRegressionIsTheSameAsWithEveryReleaseTime(t *testing.T) {
 	pool, _, w := writerFixture(t)
 	other := NewWriter(pool, NewIntake(Config{QueueSize: 10}), WriterConfig{}) // a second server
 	ctx := context.Background()
-	names := []string{"1.0.0", "1.2.0", "1.10.0", "2.0.0-rc.1", "app@1.0.0", "app@1.9.0", "app@1.10.0", "app@1.10.0+7", "web@1.0.0", "3f2a9c1", "b81e004", "nightly"}
+	names := []string{"1.0.0", "1.2.0", "1.10.0", "2.0.0-rc.1", "app@1.0.0", "app@1.9.0", "app@1.10.0", "app@1.10.0+7", "web@1.0.0", "3f2a9c1", "b81e004", "nightly", "1.2.0-3f2a9c1", "app@1.10.0-5-g3f2a9c1"}
 	random := func() string { return names[rand.IntN(len(names))] }
 	const issues = 60
 	changed, kept, mixed := 0, 0, 0
@@ -707,6 +707,7 @@ func TestRegressionIsTheSameAsWithEveryReleaseTime(t *testing.T) {
 			release string
 			next    bool
 		}
+		w.oldBuilds = newOldBuilds() // each round moves the first events, which can turn an answer
 		fixes := map[string]fix{}
 		var batch []Queued
 		sent := map[string][]string{}
@@ -790,7 +791,9 @@ func TestReleasesByTime(t *testing.T) {
 		next(group(6, "1.2.0", "1.1.0", "1.3.0")),
 		next(group(7, "1.2.0", "1.1.0")),
 		next(group(8, "b81e004", "3f2a9c1")),
-	})
+		next(group(9, "app@1.2.0-3f2a9c1", "app@1.2.0-b81e004", "app@1.2.0-rc.1", "app@1.1.0")), // the same numbers
+		next(group(10, "1.2.0", "1.2.0-rc.1", "v1.2.0")),
+	}, newOldBuilds())
 	names := func(names ...string) map[string]struct{} {
 		out := map[string]struct{}{}
 		for _, n := range names {
@@ -803,6 +806,7 @@ func TestReleasesByTime(t *testing.T) {
 		5: {names("app@1.2.0", "app@1.3.0"), true},
 		6: {names("1.2.0", "1.3.0"), true},
 		8: {names("b81e004", "3f2a9c1"), false},
+		9: {names("app@1.2.0-3f2a9c1", "app@1.2.0-b81e004", "app@1.2.0-rc.1"), false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)

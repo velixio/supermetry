@@ -1,6 +1,7 @@
 package apprelease
 
 import (
+	"cmp"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -21,9 +22,6 @@ func TestCompareReleases(t *testing.T) {
 		{"1.0.0-beta", "1.0.0", -1},
 		{"1.0.0-beta.2", "1.0.0-beta.10", -1},
 		{"1.0.0-alpha", "1.0.0-beta", -1},
-		{"1.2", "1.2.0", 0},
-		{"1.2.3+build5", "1.2.3", 0},
-		{"v1.2.3", "1.2.3", 0},
 		{"nightly-7", "alpha", 1}, // not semver: first seen decides
 		{"nightly-7", "1.0.0", 1}, // a mix falls back to first seen
 		{"1.0.0", "nightly-7", -1},
@@ -53,7 +51,11 @@ func TestNeedsFirstSeen(t *testing.T) {
 		}
 	}
 	// Without the need, the times do not change the result.
-	names := []string{"", "1", "1.0.0", "v1.0.0", "1.0.0+b1", "1.0.0-rc.1", "1.0.0-", "1.10.0", "1.9", "app@1.0.0", "app@1.10.0", "app@1.10.0+7", "@org/app@1.9.0",
+	compareToFix := func(a, b string, seen map[string]time.Time) int {
+		c, _ := CompareToFix(a, b, seen)
+		return c
+	}
+	names := []string{"", "1", "1.0.0", "v1.0.0", "1.0.0+b1", "1.0.0-rc.1", "1.0.0-", "1.0.0-3f2a9c1", "app@1.0.0-5-g3f2a9c1", "app@1.0.0-rc.1", "1.10.0", "1.9", "app@1.0.0", "app@1.10.0", "app@1.10.0+7", "@org/app@1.9.0",
 		"web@1.9.0", "app@20261210", "app@3f2a9c1", "3f2a9c1", "0012345", "1e3", "nightly", " 1.0.0", "1.0.0.0", "1.0.0.7", "app@1.0.0.7", "1.0.0.0.1"}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for range 50_000 {
@@ -64,8 +66,8 @@ func TestNeedsFirstSeen(t *testing.T) {
 			}
 		}
 		a, b := names[rand.IntN(len(names))], names[rand.IntN(len(names))]
-		if with, without := CompareReleases(a, b, seen), CompareReleases(a, b, nil); !NeedsFirstSeen(a, b) && with != without {
-			t.Fatalf("CompareReleases(%q, %q) = %d with times, %d without", a, b, with, without)
+		if with, without := compareToFix(a, b, seen), compareToFix(a, b, nil); !NeedsFirstSeen(a, b) && with != without {
+			t.Fatalf("CompareToFix(%q, %q) = %d with times, %d without", a, b, with, without)
 		}
 		if with, without := CameAfter(a, b, seen, true), CameAfter(a, b, nil, true); !NeedsFirstSeen(a, b) && with != without {
 			t.Fatalf("CameAfter(%q, %q) = %t with times, %t without", a, b, with, without)
@@ -77,6 +79,9 @@ func TestNeedsFirstSeen(t *testing.T) {
 func TestPackageVersions(t *testing.T) {
 	early, late := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC)
 	before := func(a, b string, seen map[string]time.Time) int {
+		if SameVersion(a, b) {
+			return 0
+		}
 		if allSemver([]string{a, b}) {
 			return CompareReleases(a, b, nil)
 		}
@@ -98,7 +103,7 @@ func TestPackageVersions(t *testing.T) {
 		{"commit hash", "app@3f2a9c1", "app@b81e004", 1, 1},
 		{"commit hash of digits", "app@1234567", "app@7654321", 1, 1},
 		{"plain version", "1.2.9", "2.0.0", -1, -1},
-		{"other build of a plain version", "2.0.0+1", "2.0.0+2", 0, 0},
+		{"other build of a plain version", "2.0.0+1", "2.0.0+2", 0, 1},
 	} {
 		seen := map[string]time.Time{c.a: late, c.b: early}
 		if got := before(c.a, c.b, seen); got != c.old {
@@ -147,13 +152,13 @@ func TestFourNumbers(t *testing.T) {
 	for i, a := range sorted {
 		for j, b := range sorted {
 			for _, prefix := range []string{"", "app@"} {
-				if got := CompareReleases(prefix+a, prefix+b, nil); got != cmpInt(i, j) {
-					t.Errorf("CompareReleases(%q, %q) = %d, want %d", prefix+a, prefix+b, got, cmpInt(i, j))
+				if got := CompareReleases(prefix+a, prefix+b, nil); got != cmp.Compare(i, j) {
+					t.Errorf("CompareReleases(%q, %q) = %d, want %d", prefix+a, prefix+b, got, cmp.Compare(i, j))
 				}
 			}
 		}
 	}
-	if CompareReleases("1.2.3", "1.2.3.0", nil) != 0 {
+	if !SameVersion("1.2.3", "1.2.3.0") {
 		t.Error("1.2.3 and 1.2.3.0 are the same version")
 	}
 	if _, ok := parse("1.2.3.4.5"); ok {
@@ -287,5 +292,119 @@ func TestVersionInAnOldName(t *testing.T) {
 	}
 	if c, known := CompareToFix(twenty, ten, map[string]time.Time{name + "@1.2.2": at(1), cut: at(2)}); c != 1 || !known {
 		t.Errorf("full names: %d, %t", c, known)
+	}
+}
+
+// Text after "-" is a pre-release only if it starts with a word for one. A commit has
+// no order, so builds with the same numbers go by time.
+func TestSuffixes(t *testing.T) {
+	early, late := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC)
+	const byTime = 0
+	for _, c := range []struct {
+		a, b string // the versions, with and without a package
+		want int
+	}{
+		{"1.2.3-3f2a9c1", "1.2.3-b81e004", byTime},
+		{"1.2.3-5-g3f2a9c1", "1.2.3", byTime},
+		{"1.2.3-10-gb81e004", "1.2.3-9-g3f2a9c1", byTime},
+		{"1.2.3-41", "1.2.3-42", byTime},
+		{"1.2.3-nightly.7", "1.2.3", byTime},
+		{"1.2.3-hotfix", "1.2.3-rc.1", 1},
+		{"1.2.3-3f2a9c1", "1.2.3-rc.1", 1},
+		{"1.2.3-3f2a9c1", "1.2.4-rc.1", -1},
+		{"1.2.3-9-g3f2a9c1", "1.2.4", -1},
+		{"1.2.3", "1.2.3-rc.1", 1},
+		{"1.2.3", "1.2.3-SNAPSHOT", 1},
+		{"1.2.3-rc.10", "1.2.3-rc.2", 1},
+		{"1.2.3-rc10", "1.2.3-rc2", 1},
+		{"1.2.3-RC.2", "1.2.3-rc.1", 1},
+		{"1.2.3-rc.1", "1.2.3-rc", 1},
+		{"1.2.3-rc.1", "1.2.3-beta.7", 1},
+		{"1.2.3-preview.3.24172.9", "1.2.3-preview.3.24171.11", 1},
+		{"1.2.3-rc.2", "1.2.3-rc.1-5-g3f2a9c1", 1},
+		{"1.2.3-rc.1-5-g3f2a9c1", "1.2.3-rc.1", 1},
+		{"1.2.3-canary.7-3f2a9c1", "1.2.3-canary.7-b81e004", byTime},
+	} {
+		for _, prefix := range []string{"", "app@"} {
+			a, b := prefix+c.a, prefix+c.b
+			for i, seen := range []map[string]time.Time{{a: late, b: early}, {a: early, b: late}} {
+				want := c.want
+				if want == byTime {
+					want = 1 - 2*i
+				}
+				if got := CompareReleases(a, b, seen); got != want {
+					t.Errorf("CompareReleases(%q, %q) = %d, want %d", a, b, got, want)
+				}
+				if got := Newest([]string{b, a}, seen); (got == a) != (want > 0) {
+					t.Errorf("newest of %q and %q = %q", a, b, got)
+				}
+			}
+			if NeedsFirstSeen(a, b) != (c.want == byTime) || HigherVersion(a, b) != (c.want > 0) {
+				t.Errorf("%q, %q: needs times %t, higher %t", a, b, NeedsFirstSeen(a, b), HigherVersion(a, b))
+			}
+		}
+	}
+	for _, c := range []struct {
+		release, fix string
+		want         bool
+	}{
+		{"1.2.3-rc.1", "1.2.3", false}, {"1.2.3-rc.1", "1.2.3-3f2a9c1", true}, {"1.2.3-rc.1", "1.2.4-3f2a9c1", false}, {"1.2.3-rc.1", "1.2.3-rc.2", false},
+		{"1.2.3-3f2a9c1", "1.2.3", true}, {"1.2.4", "1.2.3", true}, {"1.2.3", "1.2.4", false}, {"v1.2.3", "1.2.3", false}, {"1.2.3+1", "1.2.3+2", false},
+	} {
+		if got := MaybeNewer(c.release, c.fix); got != c.want {
+			t.Errorf("MaybeNewer(%q, %q) = %t", c.release, c.fix, got)
+		}
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.2", "1.2.0", true}, {"1.2.3+build5", "1.2.3", true}, {"v1.2.3", "1.2.3", true}, {"1.2.3-rc.1+5", "1.2.3-rc.1", true}, {"app@1.2", "app@1.2", true},
+		{"1.2.3-3f2a9c1", "1.2.3", false}, {"app@1.2.3+1", "app@1.2.3+2", false}, {"app@1.2.3", "1.2.3", false},
+	} {
+		if got := SameVersion(c.a, c.b); got != c.want {
+			t.Errorf("SameVersion(%q, %q) = %t", c.a, c.b, got)
+		}
+		if got, known := CompareToFix(c.a, c.b, map[string]time.Time{c.a: early, c.b: late}); (got == 0) != c.want || !known {
+			t.Errorf("CompareToFix(%q, %q) = %d, %t", c.a, c.b, got, known)
+		}
+	}
+}
+
+// Releases that versions order have no cycles, whatever follows the numbers.
+func TestVersionsHaveNoCycles(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	pick := func(list ...string) string { return list[rand.IntN(len(list))] }
+	name := func(prefix string) string {
+		n := prefix + pick("1.2", "1.2.3", "1.2.3", "1.2.3.0", "1.2.3.4", "1.2.4") +
+			pick("", "", "-rc", "-rc1", "-rc.1", "-RC.1", "-rc.2", "-rc.1-5-g3f2a9c1", "-beta.2", "-beta-2", "-canary.7.3f2a9c1", "-dev", "-3f2a9c1", "-b81e004", "-1234567",
+				"-5-g3f2a9c1", "-10-gb81e004", "-7", "-hotfix", "-"+strings.Repeat("c", 58)+pick("a", "b"), "-rc.99999999999999999999") + pick("", "", "+1", "+2")
+		if prefix == "" {
+			n = pick("", "v") + n
+		}
+		return n
+	}
+	for range 200_000 {
+		prefix := pick("", "app@")
+		names := []string{name(prefix), name(prefix), name(prefix)}
+		if !OneOrder(names) {
+			t.Fatalf("%q are not of one order", names)
+		}
+		seen := map[string]time.Time{}
+		for _, n := range WithOldNames(names) {
+			if d := rand.IntN(4); d > 0 {
+				seen[n] = at.AddDate(0, 0, d)
+			}
+		}
+		a, b, c := names[0], names[1], names[2]
+		ab, bc, ac := CompareReleases(a, b, seen), CompareReleases(b, c, seen), CompareReleases(a, c, seen)
+		if ab != -CompareReleases(b, a, seen) || (ab == 0) != (a == b) || ab >= 0 && bc >= 0 && ac != max(ab, bc) {
+			t.Fatalf("%q, %q, %q: %d, %d, %d with %v", a, b, c, ab, bc, ac, seen)
+		}
+		want := SortNewestFirst(names, seen)
+		rand.Shuffle(3, func(i, j int) { names[i], names[j] = names[j], names[i] })
+		if got := SortNewestFirst(names, seen); !slices.Equal(got, want) {
+			t.Fatalf("%q and %q", got, want)
+		}
 	}
 }

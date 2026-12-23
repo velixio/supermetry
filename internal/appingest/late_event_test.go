@@ -133,7 +133,7 @@ func (*releaseReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEnd
 // come with every batch, so it is only read for an issue whose releases need it:
 // versions tell their order themselves.
 func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
-	version, pkg, hash := "2.0.0", "app@2.0.0", "b81e004"
+	version, pkg, hash, build := "2.0.0", "app@2.0.0", "b81e004", "app@2.0.0-b81e004"
 	for name, c := range map[string]struct {
 		release *string
 		event   string
@@ -143,11 +143,12 @@ func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
 		"resolved in a version":                {&version, "1.0.0", 0},
 		"resolved in a version of the package": {&pkg, "app@1.0.0", 0},
 		"resolved in a commit":                 {&hash, "3f2a9c1", 1},
+		"resolved in a build with a commit":    {&build, "app@2.0.0-3f2a9c1", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pool, _, w := writerFixture(t)
 			ctx := context.Background()
-			if err := w.flush(ctx, []Queued{queued("first", "fp", c.event, testNow.Add(-2*time.Hour), 1), queued("fix", "other", hash, testNow.Add(-time.Hour), 1)}); err != nil {
+			if err := w.flush(ctx, []Queued{queued("first", "fp", c.event, testNow.Add(-2*time.Hour), 1), queued("fix", "other", hash, testNow.Add(-time.Hour), 1), queued("fix2", "other", build, testNow.Add(-time.Hour), 1)}); err != nil {
 				t.Fatal(err)
 			}
 			resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow.Add(-time.Hour), c.release)
@@ -170,6 +171,43 @@ func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
 			}
 			if got := reads.n.Load(); got != c.want {
 				t.Errorf("the releases were read %d times, want %d", got, c.want)
+			}
+			if c.want == 0 {
+				return
+			}
+
+			// The next batches do not read again, for a minute.
+			now := time.Now()
+			w.oldBuilds.now = func() time.Time { return now }
+			send := func(id, release string, want int32) {
+				t.Helper()
+				q := queued(id, "fp", release, testNow, 1)
+				q.ReceivedAt = testNow
+				if err := w.flush(ctx, []Queued{q}); err != nil {
+					t.Fatal(err)
+				}
+				if got := reads.n.Load(); got != want {
+					t.Errorf("%s: the releases were read %d times, want %d", id, got, want)
+				}
+			}
+			send("again", c.event, 1)
+			now = now.Add(2 * oldBuildsKept)
+			send("later", c.event, 2)
+			if got := readIssue(t, pool, "fp").Status; got != "resolved" {
+				t.Errorf("status %q, want resolved", got)
+			}
+			// Another release is looked at, and so is the same one for another fix.
+			first := c.event
+			resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow, &first)
+			send("other fix", c.event, 2)
+			if got := readIssue(t, pool, "fp").Status; got != "regressed" {
+				t.Errorf("status %q after another resolution, want regressed", got)
+			}
+			resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow, c.release)
+			send("resolved again", c.event, 2) // still an old build
+			send("new", c.event+"d", 3)
+			if got := readIssue(t, pool, "fp").Status; got != "regressed" {
+				t.Errorf("status %q after a new release, want regressed", got)
 			}
 		})
 	}
@@ -220,6 +258,21 @@ func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
 		"long names, a new build, the clock is behind":  {[]event{seen(long(1)[:64], 6*day), seen(long(2)[:64], 5*day)}, long(2)[:64], "", event{long(3), 9 * day, -day}, "regressed"},
 		"a version that was cut, an older one":          {[]event{seen(cutInVersion[:63]+"9", 6*day), seen(cutInVersion, 5*day)}, cutInVersion, "", seen(cutInVersion[:63]+"9", -day), "resolved"},
 		"a version that was cut, a newer one":           {[]event{seen(cutInVersion[:63]+"9", 6*day), seen(cutInVersion, 5*day)}, cutInVersion, "", seen(cutInVersion[:61]+"3.0", -day), "regressed"},
+		"commits after the version, a later one":        {[]event{seen("app@1.2.3-b81e004", 5*day)}, "app@1.2.3-b81e004", "", seen("app@1.2.3-3f2a9c1", -day), "regressed"},
+		"commits after the version, an old build":       {[]event{seen("app@1.2.3-3f2a9c1", 6*day), seen("app@1.2.3-b81e004", 5*day)}, "app@1.2.3-b81e004", "", seen("app@1.2.3-3f2a9c1", -day), "resolved"},
+		"commits after the version, the clock behind":   {[]event{seen("app@1.2.3-b81e004", 5*day)}, "app@1.2.3-b81e004", "", event{"app@1.2.3-3f2a9c1", 9 * day, -day}, "regressed"},
+		"commits after a plain version":                 {[]event{seen("1.2.3-b81e004", 5*day)}, "1.2.3-b81e004", "", seen("1.2.3-3f2a9c1", -day), "regressed"},
+		"git describe, the first build after a tag":     {[]event{seen("app@1.2.3", 5*day)}, "app@1.2.3", "", seen("app@1.2.3-5-g3f2a9c1", -day), "regressed"},
+		"git describe, plain, the first after a tag":    {[]event{seen("1.2.3", 5*day)}, "1.2.3", "", seen("1.2.3-5-g3f2a9c1", -day), "regressed"},
+		"git describe, a later build":                   {[]event{seen("app@1.2.3-9-g3f2a9c1", 5*day)}, "app@1.2.3-9-g3f2a9c1", "", seen("app@1.2.3-10-gb81e004", -day), "regressed"},
+		"git describe, an old build":                    {[]event{seen("app@1.2.3-10-gb81e004", 6*day), seen("app@1.2.3-9-g3f2a9c1", 7*day)}, "app@1.2.3-10-gb81e004", "", seen("app@1.2.3-9-g3f2a9c1", -day), "resolved"},
+		"git describe, a build of the version before":   {[]event{seen("app@1.2.3", 5*day)}, "app@1.2.3", "", seen("app@1.2.2-7-g3f2a9c1", -day), "resolved"},
+		"a pre-release after its release":               {[]event{seen("app@1.2.3", 5*day)}, "app@1.2.3", "", seen("app@1.2.3-rc.1", -day), "resolved"},
+		"a pre-release after its plain release":         {[]event{seen("1.2.3", 5*day)}, "1.2.3", "", seen("1.2.3-rc.1", -day), "resolved"},
+		"a pre-release after builds with a commit":      {[]event{seen("app@1.2.3-3f2a9c1", 5*day)}, "app@1.2.3-3f2a9c1", "", seen("app@1.2.3-rc.1", -day), "regressed"},
+		"the release after its pre-release":             {[]event{seen("app@1.2.3-rc.1", 5*day)}, "app@1.2.3-rc.1", "", seen("app@1.2.3", -day), "regressed"},
+		"a later pre-release":                           {[]event{seen("1.2.3-rc2", 5*day)}, "1.2.3-rc2", "", seen("1.2.3-rc10", -day), "regressed"},
+		"another build of a plain version":              {[]event{seen("1.2.3+5", 5*day)}, "1.2.3+5", "", seen("1.2.3+6", -day), "resolved"},
 		"the newest release itself":                     {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", seen("app@1.9.0", -day), "resolved"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,6 +339,18 @@ func TestANewerVersionReopensAfterOldEventsAreGone(t *testing.T) {
 		}
 		if got := readIssue(t, pool, "fp").Status; got != "regressed" {
 			t.Errorf("%s after %s: status %q, want regressed", newer, old, got)
+		}
+	}
+}
+
+func TestOldBuildsAreLimited(t *testing.T) {
+	old := newOldBuilds()
+	fix := "b81e004"
+	for i := range int64(3 * maxOldBuilds) {
+		g := &issueGroup{id: i, resolvedIn: &fix, releases: map[string]struct{}{"3f2a9c1": {}, fix: {}}}
+		old.add(g)
+		if !old.has(g, "3f2a9c1") || old.has(g, fix) || len(old.until) > maxOldBuilds {
+			t.Fatalf("issue %d: %d entries", i, len(old.until))
 		}
 	}
 }

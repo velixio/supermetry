@@ -2,6 +2,7 @@
 package apprelease
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strconv"
@@ -66,11 +67,12 @@ func OldNameOf(a, b string) string {
 }
 
 // CompareToFix is CompareReleases for the release of an event and the one its
-// issue was resolved in. An old name counts as the same release as the long name.
+// issue was resolved in. An old name counts as the same release as the long name,
+// and so do two names of SameVersion.
 // known is false if two long names have the same old name and older versions stored
 // it, so that nothing tells which came first.
 func CompareToFix(release, fix string, firstSeen map[string]time.Time) (c int, known bool) {
-	if OldNameOf(release, fix) != "" {
+	if OldNameOf(release, fix) != "" || SameVersion(release, fix) {
 		return 0, true
 	}
 	c, old := CompareReleases(release, fix, firstSeen), oldName(fix)
@@ -83,7 +85,36 @@ func CompareToFix(release, fix string, firstSeen map[string]time.Time) (c int, k
 
 type version struct {
 	core [4]uint64
-	pre  []string
+	pre  string // the text after "-"
+	// word and nums order pre-releases. The word is one of preWords, or "" if pre is
+	// something else, mostly a commit or the distance to a tag, which has no order.
+	word string
+	nums []uint64
+}
+
+// preWords are the names of pre-releases.
+var preWords = []string{"alpha", "beta", "canary", "dev", "next", "pre", "preview", "rc", "snapshot"}
+
+// preRelease reads a word of preWords and the numbers after it: rc, rc1, rc.1,
+// preview.3.24172. What follows them, such as a commit, does not count.
+func preRelease(pre string) (word string, nums []uint64) {
+	pre = strings.ToLower(pre)
+	end := strings.IndexFunc(pre, func(r rune) bool { return r < 'a' || r > 'z' })
+	if end < 0 {
+		end = len(pre)
+	}
+	word = pre[:end]
+	if !slices.Contains(preWords, word) {
+		return "", nil
+	}
+	for _, id := range strings.FieldsFunc(pre[end:], func(r rune) bool { return r == '.' || r == '-' }) {
+		n, err := strconv.ParseUint(id, 10, 64)
+		if err != nil {
+			break
+		}
+		nums = append(nums, n)
+	}
+	return word, nums
 }
 
 // parse reads a semantic version with an optional leading "v", up to four
@@ -109,70 +140,29 @@ func parse(s string) (version, bool) {
 		v.core[i] = n
 	}
 	if hasPre {
-		if pre == "" {
+		if slices.Contains(strings.Split(pre, "."), "") {
 			return v, false
 		}
-		v.pre = strings.Split(pre, ".")
-		for _, id := range v.pre {
-			if id == "" {
-				return v, false
-			}
-		}
+		v.pre = pre
+		v.word, v.nums = preRelease(pre)
 	}
 	return v, true
 }
 
-func compareSemver(a, b version) int {
-	for i := range a.core {
-		if a.core[i] != b.core[i] {
-			if a.core[i] > b.core[i] {
-				return 1
-			}
-			return -1
-		}
+// compare orders by the numbers. For the same numbers, pre-releases come before
+// everything else and in the order of their words and numbers. 0 means that the
+// versions do not tell more.
+func (a version) compare(b version) int {
+	if c := slices.Compare(a.core[:], b.core[:]); c != 0 {
+		return c
 	}
 	switch {
-	case len(a.pre) == 0 && len(b.pre) == 0:
-		return 0
-	case len(a.pre) == 0:
-		return 1 // a release sorts above its own pre-releases
-	case len(b.pre) == 0:
+	case a.word != "" && b.word != "":
+		return cmp.Or(strings.Compare(a.word, b.word), slices.Compare(a.nums, b.nums))
+	case a.word != "":
 		return -1
-	}
-	for i := 0; i < len(a.pre) && i < len(b.pre); i++ {
-		if c := comparePreID(a.pre[i], b.pre[i]); c != 0 {
-			return c
-		}
-	}
-	return cmpInt(len(a.pre), len(b.pre))
-}
-
-func comparePreID(a, b string) int {
-	an, aerr := strconv.ParseUint(a, 10, 64)
-	bn, berr := strconv.ParseUint(b, 10, 64)
-	switch {
-	case aerr == nil && berr == nil:
-		if an != bn {
-			if an > bn {
-				return 1
-			}
-			return -1
-		}
-		return 0
-	case aerr == nil:
-		return -1 // numeric identifiers sort below alphanumeric ones
-	case berr == nil:
+	case b.word != "":
 		return 1
-	}
-	return strings.Compare(a, b)
-}
-
-func cmpInt(a, b int) int {
-	switch {
-	case a > b:
-		return 1
-	case a < b:
-		return -1
 	}
 	return 0
 }
@@ -191,29 +181,50 @@ func parsePackage(s string) (string, version, bool) {
 	return s[:i], v, ok && strings.Contains(core, ".")
 }
 
-// compareVersions compares two plain versions or two versions of one package. ok
-// is false if a and b are something else, or two builds of one package's version.
-func compareVersions(a, b string) (c int, ok bool) {
+// versionsOf returns the versions in a and b if both are plain ones or both are of
+// one package.
+func versionsOf(a, b string) (va, vb version, ok bool) {
 	if va, ok := parse(a); ok {
 		if vb, ok := parse(b); ok {
-			return compareSemver(va, vb), true
+			return va, vb, true
 		}
 	}
 	pa, va, aok := parsePackage(a)
 	pb, vb, bok := parsePackage(b)
-	if !aok || !bok || pa != pb {
-		return 0, false
+	return va, vb, aok && bok && pa == pb
+}
+
+// compareVersions compares two plain versions or two versions of one package. ok
+// is false if that does not order them: a and b are something else, or two builds
+// with the same numbers, such as 1.2.3 and 1.2.3-3f2a9c1.
+func compareVersions(a, b string) (c int, ok bool) {
+	if a == b {
+		return 0, true
 	}
-	c = compareSemver(va, vb)
-	return c, c != 0 || a == b
+	if va, vb, ok := versionsOf(a, b); ok {
+		c = va.compare(vb)
+	}
+	return c, c != 0
+}
+
+// SameVersion reports whether a and b are one release: the same name, or plain
+// versions that differ only in a "v", in zeros at the end or in the build metadata.
+func SameVersion(a, b string) bool {
+	if a == b {
+		return true
+	}
+	va, aok := parse(a)
+	vb, bok := parse(b)
+	return aok && bok && va.core == vb.core && va.pre == vb.pre
 }
 
 // CompareReleases returns 1, 0 or -1 as a sorts after, with or before b.
 // Plain semantic versions, and versions of the same package (package@version),
-// compare as versions. Any other pair, also two builds of the same version of a
-// package, compares by the time each release was first seen (an unknown release
-// counts as never seen, so it sorts oldest); ties fall back to string order so
-// the result is deterministic. firstSeen needs the names of WithOldNames.
+// compare as versions: by their numbers, then pre-releases such as rc.1 before the
+// rest. Any other pair, also two builds with the same numbers, compares by the time
+// each release was first seen (an unknown release counts as never seen, so it sorts
+// oldest); ties fall back to string order so the result is deterministic. firstSeen
+// needs the names of WithOldNames.
 func CompareReleases(a, b string, firstSeen map[string]time.Time) int {
 	if c, ok := compareVersions(a, b); ok {
 		return c
@@ -234,7 +245,18 @@ func CameAfter(release, newest string, firstSeen map[string]time.Time, oneOrder 
 // NeedsFirstSeen reports whether CompareToFix orders release and fix by time.
 func NeedsFirstSeen(release, fix string) bool {
 	_, ok := compareVersions(release, fix)
-	return release != fix && !ok && OldNameOf(release, fix) == ""
+	return !ok && !SameVersion(release, fix) && OldNameOf(release, fix) == ""
+}
+
+// MaybeNewer reports whether release can be newer than fix by what the names tell.
+// A pre-release after a build that names a commit, 1.2.3-rc.1 after 1.2.3-3f2a9c1,
+// can be, although it sorts before that: such builds come before the release too.
+func MaybeNewer(release, fix string) bool {
+	if HigherVersion(release, fix) || NeedsFirstSeen(release, fix) {
+		return true
+	}
+	r, f, ok := versionsOf(release, fix)
+	return ok && r.core == f.core && r.word != "" && f.word == "" && f.pre != "" && OldNameOf(release, fix) == ""
 }
 
 // HigherVersion reports whether the names alone tell that release is newer than fix.
@@ -290,16 +312,10 @@ func onePackage(releases []string) bool {
 // of one package, first-seen otherwise), so the order stays transitive.
 func SortNewestFirst(releases []string, firstSeen map[string]time.Time) []string {
 	out := append([]string(nil), releases...)
-	plain := allSemver(out)
-	versions := plain || onePackage(out)
+	versions := OneOrder(out)
 	sort.SliceStable(out, func(i, j int) bool {
 		if versions {
-			if c, _ := compareVersions(out[i], out[j]); c != 0 {
-				return c > 0
-			}
-		}
-		if plain {
-			return strings.Compare(out[i], out[j]) > 0
+			return CompareReleases(out[i], out[j], firstSeen) > 0
 		}
 		return compareSeen(out[i], out[j], firstSeen) > 0
 	})
