@@ -489,6 +489,15 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 	issues, capped := logIssueEvents(records, maxLogIssuesPerRequest)
 	f.count("log_issue_capped", capped)
 
+	places, ok := h.reserve(site, now, len(issues))
+	if !ok {
+		h.dedup.release(digest)
+		w.Header().Set("Retry-After", "5")
+		fail(w, http.StatusServiceUnavailable, "ingest queue full")
+		return
+	}
+	defer places.Release()
+
 	msg := warn
 	taken := 0
 	if n := len(records); n > 0 && f.quota != nil {
@@ -526,13 +535,11 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 		// Quota rejections were counted by Take, queue drops above.
 		f.quota.Reject(site.ID, obsquota.ClassLogs, invalid)
 	}
-	if h.intake != nil {
-		// Only on success: on the 503 path the client retries the whole
-		// request, and the intake's dedup by event ID absorbs the repeat.
-		budgetKey := "dsn:" + key.PublicKey
-		for _, ev := range issues {
-			h.intake.Accept(site, budgetKey, now, ev)
-		}
+	// Only on success: on the 503 path the client retries the whole
+	// request, and the intake's dedup by event ID absorbs the repeat.
+	budgetKey := "dsn:" + key.PublicKey
+	for _, ev := range issues {
+		places.Accept(site, budgetKey, now, ev)
 	}
 	h.respondLogs(w, ct, rejected, msg)
 }

@@ -227,3 +227,25 @@ func TestLinkToANonAppSiteIsIgnored(t *testing.T) {
 		t.Fatalf("custom events: %v %d", err, custom)
 	}
 }
+
+func TestLinkedSiteAnswersTryLaterWhenTheAppQueueIsFull(t *testing.T) {
+	f := linkedFixture(t, true, true, 2)
+	app, _ := f.h.Sites.Site(2)
+	free := f.h.AppIntake
+	full := appingest.NewIntake(appingest.Config{QueueSize: 1})
+	if got := full.Accept(app, "other", fakeNow(), appingest.Event{ID: "fill", Kind: "error", TS: fakeNow(), Occurrences: 1}); got.Reason != "" {
+		t.Fatal(got)
+	}
+	f.h.AppIntake = full
+	report := diagReport("f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", fakeNow(), diagFrames())
+	if rr := diagPost(t, f.h, report, diagOrigin, diagUA); rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d %v, want 503", rr.Code, rr.Header())
+	}
+	f.h.AppIntake = free
+	if rr := diagPost(t, f.h, report, diagOrigin, diagUA); rr.Code != http.StatusAccepted {
+		t.Fatalf("retry = %d", rr.Code)
+	}
+	if n := f.appEvents(t); n != 1 {
+		t.Fatalf("app_events = %d, want 1", n)
+	}
+}

@@ -29,8 +29,9 @@ func (h *Handler) linkedApp(site sites.Site, payload Payload, identityAllowed bo
 
 // acceptDiagnostic maps a diagnostic report onto the linked app and queues it.
 // It runs after the allowed-hosts, strict-origin, dedup, exclusion, rate-limit
-// and bot checks, so the legacy trust rules still apply. The reply is always
-// 202: drops are counted on the app project.
+// and bot checks, so the legacy trust rules still apply. The reply is 202, also
+// for drops, which are counted on the app project; only a full queue answers 503,
+// as for any other event, so the sender tries again.
 func (h *Handler) acceptDiagnostic(w http.ResponseWriter, r *http.Request, payload Payload, profileID string, site, app sites.Site, ip netip.Addr, receivedAt, eventTime time.Time) {
 	if reason := h.Enricher.BotWithBlockedReferrers(r.UserAgent(), ip, payload.Referrer, site.BlockedReferrers); reason != enrich.BotNone {
 		Bots[reason].Add(1)
@@ -51,6 +52,10 @@ func (h *Handler) acceptDiagnostic(w http.ResponseWriter, r *http.Request, paylo
 		return
 	}
 	outcome := h.AppIntake.Accept(app, "link:"+site.PublicID, receivedAt, event)
+	if outcome.QueueFull {
+		h.unavailable(w)
+		return
+	}
 	if outcome.Reason == "" {
 		if h.Dedup != nil {
 			h.Dedup.Record(site.ID, payload.ID, receivedAt)

@@ -21,6 +21,7 @@ const (
 	ipRequestsPerMin = 60
 	unauthorizedBody = `{"error":"unauthorized"}` + "\n"
 	badRequestBody   = `{"error":"bad_request"}` + "\n"
+	unavailableBody  = `{"error":"unavailable"}` + "\n"
 	rateLimitedBody  = `{"error":"rate_limited"}` + "\n"
 	allowedHeaders   = "Content-Type, X-Supermetry-Key"
 	preflightMaxAgeS = "86400"
@@ -127,6 +128,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// With no room for the reports the whole request is refused, so the sender
+	// tries it again. Screens and custom events have a queue of their own.
+	reports := 0
+	for _, raw := range events {
+		if object, ok := raw.(map[string]any); ok && object["kind"] != KindScreen && object["kind"] != KindEvent {
+			reports++
+		}
+	}
+	places, ok := h.intake.Reserve(site, now, reports)
+	if !ok {
+		w.Header().Set("Retry-After", "5")
+		h.reply(w, http.StatusServiceUnavailable, unavailableBody)
+		return
+	}
+	defer places.Release()
+
 	out := response{Dropped: []dropped{}, Warnings: []warning{}}
 	budgetKey := string(hash[:])
 	for index, raw := range events {
@@ -149,7 +166,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		outcome := h.intake.Accept(site, budgetKey, now, event)
+		outcome := places.Accept(site, budgetKey, now, event)
 		for _, tag := range outcome.Stripped {
 			out.Warnings = append(out.Warnings, warning{Index: index, Reason: ReasonTagNotAllowed, Tag: tag})
 		}

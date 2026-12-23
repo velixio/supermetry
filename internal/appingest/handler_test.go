@@ -346,3 +346,19 @@ values(7,1,'appsite00001','App','UTC',30,'app'),(8,1,'websit000001','Web','UTC',
 		t.Errorf("key refused %d, ip limit %d; want 3 and 2", got[dropstats.AppKeyRefused], got[dropstats.AppRateLimitedIP])
 	}
 }
+
+func TestHandlerAnswersTryLaterWhenTheQueueIsFull(t *testing.T) {
+	e := newHandlerEnv(t, Config{QueueSize: 2}, nil)
+	if rr := e.post(batch(e.site.PublicID, oneEvent("a")), e.key, "198.51.100.1"); rr.Code != http.StatusAccepted {
+		t.Fatalf("status %d", rr.Code)
+	}
+	two := batch(e.site.PublicID, oneEvent("b"), oneEvent("c"))
+	rr := e.post(two, e.key, "198.51.100.1")
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" || len(e.in.ch) != 1 {
+		t.Fatalf("status %d %v, queued %d; want 503 and nothing of the request queued", rr.Code, rr.Header(), len(e.in.ch))
+	}
+	drain(e.in)
+	if r := decodeReply(t, e.post(two, e.key, "198.51.100.1")); r.Accepted != 2 {
+		t.Fatalf("retry = %+v", r)
+	}
+}
