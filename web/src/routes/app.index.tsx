@@ -17,7 +17,7 @@ export const Route = createFileRoute('/app/')({
 const SitesOverviewLanding = lazy(() => import('@/features/sites/SitesOverviewLanding').then((module) => ({ default: module.SitesOverviewLanding })))
 const Onboarding = lazy(() => import('@/features/sites/Onboarding').then((module) => ({ default: module.Onboarding })))
 
-export function IndexPage() {
+function IndexPage() {
   const me = useMe()
   const router = useRouter()
   const navigate = useCallback(

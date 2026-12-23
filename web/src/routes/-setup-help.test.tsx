@@ -12,7 +12,7 @@ import { en } from '@/messages/en'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 import { routeTree } from '@/routeTree.gen'
 
-import { setupLinkCommands } from './-SetupHelp'
+import { setupLinkCommands } from '@/features/auth/SetupHelp'
 
 const { copyText } = vi.hoisted(() => ({ copyText: vi.fn(async () => true) }))
 vi.mock('@/lib/clipboard', () => ({ copyText }))

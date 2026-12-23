@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { routeTree } from '../routeTree.gen'
-import { InvitationPage, type InvitationPreview } from './invite.$token'
+import { InvitationPage, type InvitationPreview } from '@/features/auth/InvitationPage'
 
 afterEach(() => {
   cleanup()

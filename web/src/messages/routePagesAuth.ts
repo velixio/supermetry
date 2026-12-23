@@ -6,7 +6,7 @@ export const routePagesAuth = {
     haveAccount: 'Already have an account?',
     loadingSettings: 'Loading signup settings…',
   },
-  // Shown while a self-hosted server has no account. Commands stay in routes/-SetupHelp.tsx: they are not translated.
+  // Shown while a self-hosted server has no account. Commands stay in features/auth/SetupHelp.tsx: they are not translated.
   setupHelp: {
     title: 'This server has no account yet',
     intro: 'Create the first account with the one-time setup link. The server wrote it to its log at startup. Run the command for your install on the server, then open the link it prints.',

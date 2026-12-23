@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ForgotPasswordForm } from '@/features/auth/ForgotPasswordForm'
 import { LoginForm } from '@/features/auth/LoginForm'
 import { ApiProblem } from '@/lib/apiProblem'
-import { ResetPasswordForm } from './reset.$token'
-import { SignupPageContent } from './signup'
+import { ResetPasswordForm } from '@/features/auth/ResetPasswordForm'
+import { SignupPageContent } from '@/features/auth/SignupPageContent'
 
 afterEach(() => {
   cleanup()
