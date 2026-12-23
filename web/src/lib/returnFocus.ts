@@ -65,6 +65,8 @@ function takesFocus(element: Focusable): boolean {
 
 const title = () => document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('h1')
 const anyHeading = () => title() ?? document.querySelector<HTMLElement>('main :is(h2,h3)') ?? document.querySelector<HTMLElement>('main')
+/** Does nothing when the page itself is gone by then, as at the end of a unit test. */
+const wait = (run: () => void, ms: number) => setTimeout(() => { if (typeof document !== 'undefined') run() }, ms)
 const lost = () => !document.activeElement || document.activeElement === document.body
 
 /**
@@ -133,7 +135,7 @@ export function keepFocus(points: Focusable[] = []) {
   const end = Date.now() + KEEP_MS
   let since = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  const later = () => { timer ??= setTimeout(check, 100) }
+  const later = () => { timer ??= wait(check, 100) }
   const check = () => {
     timer = undefined
     const over = Date.now() >= end
@@ -158,7 +160,7 @@ export function keepFocus(points: Focusable[] = []) {
     else since = 0
   }
   const watch = new MutationObserver(later)
-  const last = setTimeout(() => check(), KEEP_MS)
+  const last = wait(() => check(), KEEP_MS)
   const stop = () => {
     watch.disconnect()
     clearTimeout(timer)
@@ -209,7 +211,7 @@ function returnFocus(points: Focusable[], again = false): void {
   if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return keepFocus()
   // The end of a request closes the dialog and enables the button again, not always in this order.
   if (!again && points[0]?.matches(':disabled')) {
-    setTimeout(() => returnFocus(points, true), 50)
+    wait(() => returnFocus(points, true), 50)
     return
   }
   if (!points.some(takesFocus)) placeOnTitle()
@@ -256,7 +258,7 @@ function keepFocusInside(content: HTMLElement) {
       content.focus({ preventScroll: true })
     }
   }
-  const watch = new MutationObserver(() => { timer ??= setTimeout(check, 30) })
+  const watch = new MutationObserver(() => { timer ??= wait(check, 30) })
   watch.observe(content, { subtree: true, attributes: true, attributeFilter: ['disabled'] })
   return () => { watch.disconnect(); clearTimeout(timer) }
 }
