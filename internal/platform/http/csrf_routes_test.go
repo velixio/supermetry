@@ -18,8 +18,8 @@ import (
 
 type anyPrivateAuth struct{}
 
-func (anyPrivateAuth) Authenticate(*http.Request) (api.Principal, bool) {
-	return api.Principal{OrgID: 1, AllSites: true}, true
+func (anyPrivateAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
+	return api.Principal{OrgID: 1, AllSites: true}, true, nil
 }
 
 // anonymousPrivateRoutes are the only /api/private mutations that run without a
@@ -84,6 +84,6 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 
 type allowAll struct{}
 
-func (allowAll) Authenticate(*http.Request) (authz.Principal, bool) {
-	return authz.Principal{UserID: 1, OrgID: 1, Role: authz.RoleOwner}, true
+func (allowAll) Authenticate(*http.Request) (authz.Principal, bool, error) {
+	return authz.Principal{UserID: 1, OrgID: 1, Role: authz.RoleOwner}, true, nil
 }

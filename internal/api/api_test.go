@@ -73,22 +73,22 @@ type principalAuth struct {
 	principal api.Principal
 }
 
-func (a principalAuth) Authenticate(*http.Request) (api.Principal, bool) {
-	return a.principal, true
+func (a principalAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
+	return a.principal, true, nil
 }
 
 type rejectingAuth struct{ calls int }
 
-func (a *rejectingAuth) Authenticate(*http.Request) (api.Principal, bool) {
+func (a *rejectingAuth) Authenticate(*http.Request) (api.Principal, bool, error) {
 	a.calls++
-	return api.Principal{}, false
+	return api.Principal{}, false, nil
 }
 
 type bearerAuth map[string]api.Principal
 
-func (a bearerAuth) Authenticate(r *http.Request) (api.Principal, bool) {
+func (a bearerAuth) Authenticate(r *http.Request) (api.Principal, bool, error) {
 	principal, ok := a[r.Header.Get("Authorization")]
-	return principal, ok
+	return principal, ok, nil
 }
 
 type perKeyLimiter struct {

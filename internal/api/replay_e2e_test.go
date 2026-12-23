@@ -43,8 +43,8 @@ func (source replayE2ESalts) For(day time.Time) ([]byte, bool) {
 
 type replayE2EAuth struct{ principal authz.Principal }
 
-func (auth replayE2EAuth) Authenticate(*http.Request) (authz.Principal, bool) {
-	return auth.principal, true
+func (auth replayE2EAuth) Authenticate(*http.Request) (authz.Principal, bool, error) {
+	return auth.principal, true, nil
 }
 
 func TestReplayEndToEnd(t *testing.T) {

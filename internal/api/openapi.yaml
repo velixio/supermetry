@@ -9,6 +9,9 @@ info:
     text/csv, format=csv, or limit=all) additionally requires data:export.
     Sensitive exports also require their corresponding read scopes. Existing
     stats-only keys and shared dashboards receive no sensitive or export grants.
+    When the server cannot check a session, key or shared link, for example because the
+    database does not answer, every route that needs one answers 503 with
+    Retry-After. A 401 means that the session or key is missing or not valid.
 servers:
   - url: /
 security:

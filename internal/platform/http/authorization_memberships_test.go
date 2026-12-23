@@ -197,32 +197,32 @@ func TestMembershipSessionAdaptersReloadRevokedGrants(t *testing.T) {
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/private/stats/summary", nil)
 	r.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: "viewer-session"})
-	p, ok := f.authenticator.Authenticate(r)
+	p, ok, _ := f.authenticator.Authenticate(r)
 	if !ok || !authz.Can(p, authz.ActionProfilesRead, f.siteID) {
 		t.Fatalf("platform grant missing: %+v %t", p, ok)
 	}
-	ap, ok := f.analyticsAuth.Authenticate(r)
+	ap, ok, _ := f.analyticsAuth.Authenticate(r)
 	if !ok || !slices.Contains(ap.Scopes, "profiles:read") || slices.Contains(ap.Scopes, "*") {
 		t.Fatalf("analytics grant missing: %+v %t", ap, ok)
 	}
 	if w := f.request(http.MethodPatch, path, "owner", `{"capabilities":[]}`); w.Code != http.StatusNoContent {
 		t.Fatal(w.Body.String())
 	}
-	p, ok = f.authenticator.Authenticate(r)
+	p, ok, _ = f.authenticator.Authenticate(r)
 	if !ok || authz.Can(p, authz.ActionProfilesRead, f.siteID) || authz.Can(p, authz.ActionReplayRead, f.siteID) {
 		t.Fatalf("platform cached revoked grant: %+v %t", p, ok)
 	}
-	ap, ok = f.analyticsAuth.Authenticate(r)
+	ap, ok, _ = f.analyticsAuth.Authenticate(r)
 	if !ok || slices.Contains(ap.Scopes, "profiles:read") || slices.Contains(ap.Scopes, "data:export") {
 		t.Fatalf("analytics cached revoked grant: %+v %t", ap, ok)
 	}
 	if w := f.request(http.MethodDelete, path, "owner", ""); w.Code != http.StatusNoContent {
 		t.Fatal(w.Body.String())
 	}
-	if _, ok := f.authenticator.Authenticate(r); ok {
+	if _, ok, _ := f.authenticator.Authenticate(r); ok {
 		t.Fatal("removed member retained platform session access")
 	}
-	if _, ok := f.analyticsAuth.Authenticate(r); ok {
+	if _, ok, _ := f.analyticsAuth.Authenticate(r); ok {
 		t.Fatal("removed member retained analytics session access")
 	}
 }
