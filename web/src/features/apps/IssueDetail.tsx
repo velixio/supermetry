@@ -8,13 +8,13 @@ import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { AppFilters } from './AppFilters'
 import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
+import { IssueActions } from './IssueActions'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
 import { IssueEvents } from './IssueEvents'
@@ -80,9 +80,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       </PageContainer>
     )
   }
-  const closed = data.status === 'resolved' || data.status === 'ignored'
-  const archived = data.status === 'archived'
-  const act = (status: 'open' | 'resolved' | 'ignored', resolved_in_release?: string) => setStatus.mutate(resolved_in_release ? { status, resolved_in_release } : { status })
   const breakdowns = [
     ...DIMENSIONS.map((key) => [t.detail.dimensions[key], data.breakdowns[key]] as const),
     [t.detail.process, data.breakdowns[PROCESS_KEY]] as const,
@@ -103,20 +100,11 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
           </span>
         }
         actions={canEdit ? (
-          <div className="flex flex-wrap gap-2">
-            {archived
-              ? <Button variant="outline" onClick={() => archive.mutate({ archive: false })}>{t.detail.unarchive}</Button>
-              : closed
-                ? <Button variant="outline" onClick={() => act('open')}>{t.detail.reopen}</Button>
-                : (
-                  <>
-                    <Button onClick={() => act('resolved')}>{t.detail.resolve}</Button>
-                    <Button variant="outline" onClick={() => act('resolved', 'next')}>{t.detail.resolveNext}</Button>
-                    <Button variant="outline" onClick={() => act('ignored')}>{t.detail.ignore}</Button>
-                    <Button variant="outline" onClick={() => archive.mutate({ archive: true })}>{t.detail.archive}</Button>
-                  </>
-                )}
-          </div>
+          <IssueActions
+            status={data.status}
+            onStatus={(change, options) => setStatus.mutate(change, options)}
+            onArchive={(value, options) => archive.mutate({ archive: value }, options)}
+          />
         ) : undefined}
       />
       {nav}
