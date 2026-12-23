@@ -16,7 +16,8 @@ import (
 // retryAfterFailure is how long a failed schedule waits before trying again.
 const retryAfterFailure = 6 * time.Hour
 
-// runSchedule exports every site of a schedule and records the outcome.
+// runSchedule exports every site of a schedule and records the outcome. When ctx
+// ends first, as at a server stop, the schedule stays due and runs again.
 func (s *Service) runSchedule(ctx context.Context, id int64) {
 	dest, sc, err := s.destination(ctx, id)
 	var errs []string
@@ -28,6 +29,9 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 			var siteIDs []int32
 			siteIDs, err = s.sitesOf(ctx, sc)
 			for _, siteID := range siteIDs {
+				if ctx.Err() != nil {
+					return
+				}
 				status, runErr := s.runSite(ctx, client, sc, siteID)
 				switch {
 				case runErr != nil:
@@ -42,6 +46,9 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 	}
 	if err != nil {
 		errs = append(errs, err.Error())
+	}
+	if len(errs) > 0 && ctx.Err() != nil {
+		return
 	}
 	status, message := "succeeded", ""
 	switch {
@@ -138,6 +145,10 @@ from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
 	}
 	size, err := s.upload(ctx, client, key, siteID, from, to)
 	bg := context.WithoutCancel(ctx)
+	if err != nil && ctx.Err() != nil { // not an attempt: the schedule runs again
+		_, _ = s.pool.Exec(bg, `delete from export_runs where id=$1`, runID)
+		return "", err
+	}
 	if err != nil {
 		_, _ = s.pool.Exec(bg, `update export_runs set status='failed',finished_at=now(),error=$2 where id=$1`, runID, truncate(err.Error(), 1000))
 		return "failed", err

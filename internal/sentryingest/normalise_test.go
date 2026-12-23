@@ -271,6 +271,9 @@ func TestNormaliseTimestamps(t *testing.T) {
 	if !ev.TS.Equal(testNow) {
 		t.Errorf("missing timestamp must be now, got %s", ev.TS)
 	}
+	if ev.ClockChecked {
+		t.Error("the time counts as checked although the request does not say when it was sent")
+	}
 }
 
 func TestNormaliseFutureClampedAndTooOld(t *testing.T) {
@@ -303,6 +306,9 @@ func TestNormaliseClockSkewCorrection(t *testing.T) {
 	want := testNow.Add(-time.Minute)
 	if d := ev.TS.Sub(want); d > time.Second || d < -time.Second {
 		t.Fatalf("skew not corrected: %s want %s", ev.TS, want)
+	}
+	if !ev.ClockChecked {
+		t.Error("the time counts as unchecked although the request says when it was sent")
 	}
 	// small skew is left alone
 	sent = testNow.Add(-time.Minute)

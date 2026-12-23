@@ -358,19 +358,102 @@ func TestScheduledExportWaitsForAPlace(t *testing.T) {
 	release()
 }
 
+// twoPartExporter has the places of the real exporter and writes more than one part.
+type twoPartExporter struct{ *siteexport.Exporter }
+
+func (twoPartExporter) Write(_ context.Context, w io.Writer, _ int32, _, _ time.Time) error {
+	_, err := w.Write(make([]byte, 6<<20))
+	return err
+}
+
+func newTwoPartRig(t *testing.T) (*rig, twoPartExporter) {
+	var e twoPartExporter
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter {
+		e = twoPartExporter{siteexport.New(pool)}
+		return e
+	})
+	return r, e
+}
+
+func (r *rig) wantNoOpenUpload(t *testing.T) {
+	t.Helper()
+	r.s3.mu.Lock()
+	defer r.s3.mu.Unlock()
+	if r.s3.Parts != 1 || r.s3.Aborted != 1 || len(r.s3.uploads) != 0 || len(r.s3.objects) != 0 {
+		t.Fatalf("%d parts stored, %d uploads aborted, %d open, %d objects", r.s3.Parts, r.s3.Aborted, len(r.s3.uploads), len(r.s3.objects))
+	}
+}
+
 func TestStalledUploadGivesThePlaceBack(t *testing.T) {
-	r, e := newExporterRig(t)
-	r.svc.uploadStall = 200 * time.Millisecond
-	r.s3.Hang = true
+	r, e := newTwoPartRig(t)
+	r.svc.uploadStall = 2 * time.Second
+	r.s3.HangPart = 2
 	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
 	r.runNow(t, s.ID)
 	runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
 	if err != nil || len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error != errUploadStalled.Error() {
 		t.Fatalf("runs %+v, error %v", runs, err)
 	}
+	r.wantNoOpenUpload(t)
 	release, err := e.Begin(r.ctx, 10*time.Second)
 	if err != nil {
 		t.Fatalf("the stalled upload kept its place: %v", err)
 	}
 	release()
+}
+
+// A server stop is no failure of the export: it runs again after the start.
+func TestServerStopLeavesTheScheduleDue(t *testing.T) {
+	for _, waiting := range []bool{true, false} {
+		t.Run(fmt.Sprintf("waiting=%t", waiting), func(t *testing.T) {
+			r, e := newTwoPartRig(t)
+			s, _ := r.svc.Create(r.ctx, 1, 11, r.input(nil)) // two sites
+			if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := r.svc.Get(r.ctx, 1, s.ID)
+			release := func() {}
+			if waiting {
+				release, _ = e.Begin(r.ctx, 0)
+			} else {
+				r.s3.HangPart = 2
+			}
+			ctx, stop := context.WithCancel(r.ctx)
+			defer stop()
+			done := make(chan error, 1)
+			go func() { done <- r.svc.RunDue(ctx) }()
+			if waiting {
+				for n := 0; n == 0; time.Sleep(10 * time.Millisecond) {
+					if err := r.pool.QueryRow(r.ctx, `select count(*) from export_runs where status='running'`).Scan(&n); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				<-r.s3.Hanging
+			}
+			stop()
+			<-done
+			release()
+			after, _ := r.svc.Get(r.ctx, 1, s.ID)
+			runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
+			if err != nil || len(runs) != 0 || after.LastStatus != nil || !after.NextRunAt.Equal(before.NextRunAt) || len(r.mail.sent) != 0 {
+				t.Fatalf("after the stop: %+v, runs %+v, %d emails, error %v", after, runs, len(r.mail.sent), err)
+			}
+			if !waiting {
+				r.wantNoOpenUpload(t)
+			}
+
+			// After the start, a real failure is recorded and sends its email.
+			r.s3.mu.Lock()
+			r.s3.HangPart, r.s3.FailPut = 0, true
+			r.s3.mu.Unlock()
+			if err := r.svc.RunDue(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			after, _ = r.svc.Get(r.ctx, 1, s.ID)
+			if after.LastStatus == nil || *after.LastStatus != "failed" || len(r.mail.sent) != 1 {
+				t.Fatalf("after the start: %+v, %d emails", after, len(r.mail.sent))
+			}
+		})
+	}
 }

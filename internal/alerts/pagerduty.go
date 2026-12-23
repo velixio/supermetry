@@ -3,6 +3,8 @@ package alerts
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +53,8 @@ type pagerDutyPayload struct {
 	Source    string `json:"source"`
 	Severity  string `json:"severity"`
 	Timestamp string `json:"timestamp"`
+	// Details is shown below the summary.
+	Details map[string]string `json:"custom_details,omitempty"`
 }
 
 type pagerDutyLink struct {
@@ -98,15 +102,8 @@ func BuildPagerDutyEvent(routingKey string, n Notification, summary, baseURL str
 	if n.App != nil && n.App.AppName != "" {
 		source = n.App.AppName
 	}
-	summary = strings.Join(strings.Fields(summary), " ")
-	if summary == "" {
-		summary = "Supermetry alert"
-	}
-	if runes := []rune(summary); len(runes) > pagerDutySummaryMax {
-		summary = string(runes[:pagerDutySummaryMax-1]) + "…"
-	}
 	event.Payload = &pagerDutyPayload{
-		Summary: summary, Source: source, Severity: pagerDutySeverity(n),
+		Summary: pagerDutySummary(summary), Source: source, Severity: pagerDutySeverity(n),
 		Timestamp: n.FiredAt.UTC().Format(time.RFC3339),
 	}
 	if n.App != nil {
@@ -115,6 +112,70 @@ func BuildPagerDutyEvent(routingKey string, n Notification, summary, baseURL str
 		}
 	}
 	return json.Marshal(event)
+}
+
+// pagerDutySummary is the text of an event in one line, within PagerDuty's limit.
+func pagerDutySummary(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return "Supermetry alert"
+	}
+	if runes := []rune(text); len(runes) > pagerDutySummaryMax {
+		text = string(runes[:pagerDutySummaryMax-1]) + "…"
+	}
+	return text
+}
+
+// PagerDutyMessage is an event that does not come from an alert.
+type PagerDutyMessage struct {
+	Key      string // the events of one incident share it
+	Resolve  bool   // ends the incident; the fields below are not sent
+	Summary  string
+	Severity string // critical, error, warning or info
+	Text     string // details, optional
+	Link     string // absolute, optional
+}
+
+// DeliverPagerDuty sends one such event to a PagerDuty channel.
+func (d *Dispatcher) DeliverPagerDuty(ctx context.Context, channel DeliveryChannel, m PagerDutyMessage) error {
+	m.Summary, m.Text = withoutBidi(m.Summary), withoutBidi(m.Text)
+	event := pagerDutyEvent{RoutingKey: channel.RoutingKey, EventAction: "resolve", DedupKey: m.Key}
+	if !m.Resolve {
+		event.EventAction = "trigger"
+		event.Payload = &pagerDutyPayload{
+			Summary: pagerDutySummary(m.Summary), Source: "Supermetry", Severity: m.Severity,
+			Timestamp: time.Now().UTC().Format(time.RFC3339),
+		}
+		if m.Text != "" {
+			event.Payload.Details = map[string]string{"message": m.Text}
+		}
+		if parsed, err := url.Parse(m.Link); err == nil && parsed.Host != "" {
+			event.Links = []pagerDutyLink{{Href: m.Link}}
+		}
+	}
+	body, err := json.Marshal(event)
+	if err != nil {
+		return errors.New("encode PagerDuty event")
+	}
+	return d.sendPagerDuty(ctx, body)
+}
+
+func (d *Dispatcher) sendPagerDuty(ctx context.Context, body []byte) error {
+	if d.webhooks == nil {
+		return errors.New("PagerDuty delivery is unavailable")
+	}
+	endpoint := d.pagerDutyURL
+	if endpoint == "" {
+		endpoint = PagerDutyEnqueueURL
+	}
+	return d.webhooks.SendPagerDuty(ctx, endpoint, body)
+}
+
+// messageKey makes each message an incident of its own. The same one sent again
+// within the minute is the same incident.
+func messageKey(kind, subject, text string, at time.Time) string {
+	sum := sha256.Sum256([]byte(kind + "\x00" + subject + "\x00" + text))
+	return "supermetry-" + kind + "-" + strconv.FormatInt(at.Unix()/60, 10) + "-" + hex.EncodeToString(sum[:8])
 }
 
 // SendPagerDuty posts one event body to endpoint in a single attempt, through

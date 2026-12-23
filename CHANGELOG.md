@@ -24,7 +24,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Leaving an App Monitoring page or changing its filters stops the queries that are still running.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
-- ZIP exports of a project have their own limit: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes.
+- ZIP exports of a project have their own limit per server: one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds for its turn; then the server answers `503`, and the dashboard shows the reason. Scheduled exports wait until it is their turn. An export stops when its client takes no data for 2 minutes, or the storage of a scheduled export for 15 minutes. A download may take up to 1 hour after its turn has come; a shorter period makes a smaller file.
+- A scheduled export that is cancelled, by a stop of the server or because the storage accepts no data, tells the storage to remove the parts it has already uploaded.
 
 ### Fixed
 
@@ -38,6 +39,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: reports no longer become slower after a few calls on projects with many events. PostgreSQL then used one query plan for all projects, periods and filters.
 - App Monitoring: the compatibility report loads faster on projects with many events.
 - App Monitoring: the list of merged issues on an issue page loads fast for issues with hundreds of merges and many events.
+- App Monitoring: an event that happened before you resolved an issue but arrives later no longer reopens the issue and sends no "regressed" alert, email or webhook. This applies to issues resolved without a release. If a client stores a whole request and sends it later with the old sending time in it, Supermetry still takes the time of arrival, and the event can reopen the issue.
 - The query API answers with status 400 and the reason when a query cannot work: revenue for a project without a revenue currency, `goal` together with another dimension, a cursor it does not know, or an hour filter for days that are completed. Before, these were a "500 Internal server error" without a reason. Revenue needs a currency also when other metrics are in the same query, because an empty amount would look like no sales.
 - In anonymous tracking mode, a query for revenue together with other metrics, by a dimension that is not allowed there, names the real reason. Before, it advised to request revenue alone, which was refused too.
 - Shared dashboards, funnels and the summary for API keys answer errors like the rest of the API: 400 with the reason for a query that you can correct, 503 for a timeout, and 500 for an internal error.
@@ -77,6 +79,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
 - App release names may have up to 200 characters everywhere, as in uploads. Before, events, sessions and spans kept only the first 64, so a longer name did not match its source maps and commits. Names stored before the update stay as they are: a long release appears as a new one, and an issue resolved in the next release may reopen once.
+- PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
+- Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
+- A check-in with a time zone that cannot be used, a wrong cron expression or a wrong unit of the interval no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. A new monitor is not created, and Data health counts the check-in as invalid. In these three cases the server log names the monitor and the reason. Any other invalid schedule still drops the check-in.
+- A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
 

@@ -103,6 +103,10 @@ type Event struct {
 	GroupingAlias string
 	OwnerUserID   int64  // the user ownership rules route a new issue to; 0 for none
 	Title         string // issue title when the normaliser derived one; else built from kind, type and frames
+
+	// ClockChecked: the request said when it was sent, so TS is right within a few
+	// minutes even if the clock of the sender is wrong. In memory only.
+	ClockChecked bool
 }
 
 var errInvalid = errors.New("invalid app event")
