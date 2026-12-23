@@ -86,8 +86,11 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 		s.log.Warn("scheduled export failed", "schedule_id", id, "error", message)
 		// The email goes first: if the server ends before the failure is
 		// recorded, the schedule is still due and the next run sends it.
-		if sc.LastStatus == nil || *sc.LastStatus != "failed" {
-			if err := s.notifyFailure(ctx, sc, message); err != nil && ctx.Err() != nil {
+		_, mailed := s.mailed.Load(id)
+		if !mailed && (sc.LastStatus == nil || *sc.LastStatus != "failed") {
+			if err := s.notifyFailure(ctx, sc, message); err == nil {
+				s.mailed.Store(id, true)
+			} else if ctx.Err() != nil {
 				return
 			}
 		}
@@ -96,7 +99,9 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 		next_run_at=case when $6 then next_run_at else $5 end where id=$1`,
 		id, now, status, message, next, interrupted); execErr != nil {
 		s.log.Error("record export schedule result", "schedule_id", id, "error", execErr)
+		return
 	}
+	s.mailed.Delete(id)
 }
 
 func truncate(v string, n int) string {

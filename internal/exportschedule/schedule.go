@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -115,6 +116,7 @@ type Service struct {
 	newS3        func(Destination) (*S3, error)
 	log          *slog.Logger
 	uploadStall  time.Duration
+	mailed       sync.Map // ids of schedules whose failure was mailed but not recorded yet
 }
 
 // Options configure a Service.
@@ -254,7 +256,8 @@ func (s *Service) Update(ctx context.Context, orgID, id int64, p Patch) (Schedul
 	if p.Name != nil {
 		cur.Name = strings.TrimSpace(*p.Name)
 	}
-	if p.Frequency != nil {
+	newFrequency := p.Frequency != nil && *p.Frequency != cur.Frequency // the dashboard always sends it
+	if newFrequency {
 		cur.Frequency = *p.Frequency
 	}
 	if p.Incremental != nil {
@@ -289,7 +292,7 @@ func (s *Service) Update(ctx context.Context, orgID, id int64, p Patch) (Schedul
 	if err := s.checkInput(cur.Name, cur.Frequency, check); err != nil {
 		return Schedule{}, err
 	}
-	if p.Frequency != nil {
+	if newFrequency {
 		next = NextRun(cur.Frequency, s.now())
 	}
 	var secret []byte

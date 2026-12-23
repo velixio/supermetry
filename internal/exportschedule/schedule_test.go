@@ -556,3 +556,76 @@ func TestNextRunOfADueSchedule(t *testing.T) {
 	_, err = r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &on})
 	next("resumed", err, r.now)
 }
+
+// The edit form of the dashboard sends all its fields on every save.
+func TestSavingTheFormKeepsADueRun(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	due := s.NextRunAt
+	r.now = due.Add(45 * time.Hour)
+	form := struct {
+		name, frequency, key, secret string
+		enabled                      bool
+	}{s.Name, s.Frequency, s.AccessKeyID, "", true}
+	for _, step := range []struct {
+		name   string
+		change func()
+		want   time.Time
+	}{
+		{"rename", func() { form.name = "Renamed" }, due},
+		{"corrected credentials", func() { form.key, form.secret = "AKIB", "other-secret" }, due},
+		{"pause", func() { form.enabled, form.secret = false, "" }, due},
+		{"switch on again", func() { form.enabled = true }, r.now},
+		{"new frequency", func() { form.frequency = Weekly }, NextRun(Weekly, r.now)},
+	} {
+		step.change()
+		p := Patch{Name: &form.name, Frequency: &form.frequency, Incremental: &s.Incremental, Endpoint: &s.Endpoint, Region: &s.Region,
+			Bucket: &s.Bucket, Prefix: &s.Prefix, AccessKeyID: &form.key, PathStyle: &s.PathStyle, Enabled: &form.enabled}
+		if form.secret != "" {
+			p.Secret = &form.secret
+		}
+		got, err := r.svc.Update(r.ctx, 1, s.ID, p)
+		if err != nil || !got.NextRunAt.Equal(step.want) || got.Frequency != form.frequency || got.Enabled != form.enabled || got.Name != form.name || got.AccessKeyID != form.key {
+			t.Fatalf("%s: %+v, error %v, want next run %s", step.name, got, err, step.want)
+		}
+	}
+}
+
+func TestFailureThatCannotBeRecordedIsMailedOnce(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	r.s3.FailPut = true
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := r.pool.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+		create trigger refuse before update on export_schedules for each row execute function refuse()`)
+	for range 3 {
+		if err := r.svc.RunDue(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`drop trigger refuse on export_schedules`)
+	if err := r.svc.RunDue(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := r.svc.Get(r.ctx, 1, s.ID)
+	if len(r.mail.sent) != 1 || got.LastStatus == nil || *got.LastStatus != "failed" {
+		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
+	}
+	// The next failing streak has its own email.
+	for _, fail := range []bool{false, true} {
+		r.s3.FailPut = fail
+		r.now = r.now.Add(48 * time.Hour)
+		r.runNow(t, s.ID)
+	}
+	if len(r.mail.sent) != 2 {
+		t.Fatalf("%d emails after a new streak", len(r.mail.sent))
+	}
+}
