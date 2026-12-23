@@ -2,6 +2,7 @@ package appingest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,7 +121,7 @@ func TestTheLastResolutionDecides(t *testing.T) {
 type releaseReads struct{ n atomic.Int32 }
 
 func (r *releaseReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "min(ts) from app_events") {
+	if strings.Contains(q.SQL, "select release, min(ts)") && strings.Contains(q.SQL, "from app_events where site_id") {
 		r.n.Add(1)
 	}
 	return ctx
@@ -171,5 +172,109 @@ func TestReleasesAreReadOnlyForAFixRelease(t *testing.T) {
 				t.Errorf("the releases were read %d times, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// The decision for an issue that was resolved in the next release, with results
+// that are written down here and not taken from the code.
+func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
+	const day = 24 * time.Hour
+	resolved := testNow.Add(-2 * day)
+	type event struct {
+		release            string
+		happened, received time.Duration // before the resolution
+	}
+	seen := func(release string, before time.Duration) event { return event{release, before, before} }
+	for name, c := range map[string]struct {
+		before []event
+		newest string // what "next release" stores
+		gone   string // a release whose events from before the resolution are dropped
+		in     event
+		want   string
+	}{
+		"one package, a newer version":                  {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", seen("app@2.0.0", -day), "regressed"},
+		"one package, a late patch":                     {[]event{seen("app@1.2.0", 6*day), seen("app@2.0.0", 5*day)}, "app@2.0.0", "", seen("app@1.2.9", -day), "resolved"},
+		"one package, four numbers, a late patch":       {[]event{seen("app@2.0.0.0", 5*day)}, "app@2.0.0.0", "", seen("app@1.2.3.4", -day), "resolved"},
+		"one package, four numbers, a newer one":        {[]event{seen("app@1.2.3.4", 5*day)}, "app@1.2.3.4", "", seen("app@1.2.3.10", -day), "regressed"},
+		"one package, the clock is behind":              {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", event{"app@2.0.0", 9 * day, -day}, "regressed"},
+		"one package, stored after a wait in the queue": {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", event{"app@2.0.0", 9 * day, time.Minute}, "regressed"},
+		"plain versions, the clock is behind":           {[]event{seen("1.9.0", 5*day)}, "1.9.0", "", event{"2.0.0", 9 * day, -day}, "regressed"},
+		"an event without a release is no name":         {[]event{seen("app@1.9.0", 5*day), seen("", 6*day)}, "app@1.9.0", "", event{"app@2.0.0", 9 * day, -day}, "regressed"},
+		"mixed, an old build with a plain version":      {[]event{seen("2.0.0", 7*day), seen("nightly", 6*day), seen("1.2.9", 5*day)}, "1.2.9", "", seen("2.0.0", -day), "resolved"},
+		"mixed, an old build of a package":              {[]event{seen("app@2.0.0", 7*day), seen("web@1.0.0", 6*day), seen("app@1.2.9", 5*day)}, "app@1.2.9", "", seen("app@2.0.0", -day), "resolved"},
+		"mixed, a newer version":                        {[]event{seen("2.0.0", 7*day), seen("nightly", 6*day), seen("1.2.9", 5*day)}, "1.2.9", "", seen("2.0.1", -day), "regressed"},
+		"mixed, a newer version, clock behind":          {[]event{seen("2.0.0", 7*day), seen("nightly", 6*day), seen("1.2.9", 5*day)}, "1.2.9", "", event{"2.0.1", 9 * day, -day}, "regressed"},
+		"mixed, a newer version, old events gone":       {[]event{seen("nightly", 6*day), seen("1.2.9", 5*day)}, "1.2.9", "1.2.9", event{"2.0.0", -day, -day}, "regressed"},
+		"mixed, an old build, its old events gone":      {[]event{seen("2.0.0", 7*day), seen("nightly", 6*day), seen("1.2.9", 5*day)}, "1.2.9", "2.0.0", seen("2.0.0", -day), "regressed"},
+		"other names, a later one":                      {[]event{seen("3f2a9c1", 5*day)}, "3f2a9c1", "", seen("b81e004", -day), "regressed"},
+		"other names, an old build":                     {[]event{seen("b81e004", 6*day), seen("3f2a9c1", 5*day)}, "3f2a9c1", "", seen("b81e004", -day), "resolved"},
+		"other names, the clock is behind":              {[]event{seen("3f2a9c1", 5*day)}, "3f2a9c1", "", event{"b81e004", 9 * day, -day}, "regressed"},
+		"the newest release itself":                     {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", seen("app@1.9.0", -day), "resolved"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _, w := writerFixture(t)
+			ctx := context.Background()
+			at := func(id string, e event) Queued {
+				q := queued(id, "fp", e.release, resolved.Add(-e.happened), 1)
+				q.ReceivedAt = resolved.Add(-e.received)
+				return q
+			}
+			var batch []Queued
+			for i, e := range c.before {
+				batch = append(batch, at(fmt.Sprint("before", i), e))
+			}
+			if err := w.flush(ctx, batch); err != nil {
+				t.Fatal(err)
+			}
+			next := "next"
+			resolveIssue(t, w, readIssue(t, pool, "fp").ID, resolved, &next)
+			if got := readIssue(t, pool, "fp").ResolvedIn; got == nil || *got != c.newest {
+				t.Fatalf("resolved in %v, want %q", got, c.newest)
+			}
+			if c.gone != "" {
+				// Still in use: another issue gets an event right after the resolution.
+				still := queued("still", "other", c.gone, resolved.Add(time.Hour), 1)
+				still.ReceivedAt = still.Event.TS
+				if err := w.flush(ctx, []Queued{still}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := pool.Exec(ctx, `delete from app_events where release = $1 and ts < $2`, c.gone, resolved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.flush(ctx, []Queued{at("in", c.in)}); err != nil {
+				t.Fatal(err)
+			}
+			if got := readIssue(t, pool, "fp").Status; got != c.want {
+				t.Fatalf("status %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Retention can drop the older events of a release that is still in use. Then the
+// newer release seems to be the older one.
+func TestANewerVersionReopensAfterOldEventsAreGone(t *testing.T) {
+	for _, names := range [][2]string{{"app@1.9.0", "app@2.0.0"}, {"1.9.0", "2.0.0"}} {
+		pool, _, w := writerFixture(t)
+		ctx := context.Background()
+		old, newer := names[0], names[1]
+		if err := w.flush(ctx, []Queued{queued("a", "fp", old, testNow.Add(-9*time.Hour), 1)}); err != nil {
+			t.Fatal(err)
+		}
+		next := "next"
+		resolveIssue(t, w, readIssue(t, pool, "fp").ID, testNow.Add(-8*time.Hour), &next)
+		if err := w.flush(ctx, []Queued{queued("b", "other", newer, testNow.Add(-7*time.Hour), 1), queued("c", "other", old, testNow.Add(-6*time.Hour), 1)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `delete from app_events where ts < $1`, testNow.Add(-8*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.flush(ctx, []Queued{queued("d", "fp", newer, testNow.Add(-time.Hour), 1)}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readIssue(t, pool, "fp").Status; got != "regressed" {
+			t.Errorf("%s after %s: status %q, want regressed", newer, old, got)
+		}
 	}
 }

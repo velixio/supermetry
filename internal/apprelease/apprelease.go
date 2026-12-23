@@ -9,12 +9,13 @@ import (
 )
 
 type version struct {
-	core [3]uint64
+	core [4]uint64
 	pre  []string
 }
 
-// parse reads a semantic version with an optional leading "v", up to three
-// numeric core parts and an optional pre-release. Build metadata is ignored.
+// parse reads a semantic version with an optional leading "v", up to four
+// numeric core parts (.NET apps have four) and an optional pre-release. Missing
+// parts are 0. Build metadata is ignored.
 func parse(s string) (version, bool) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "v"), "V")
@@ -24,7 +25,7 @@ func parse(s string) (version, bool) {
 	var v version
 	core, pre, hasPre := strings.Cut(s, "-")
 	parts := strings.Split(core, ".")
-	if len(parts) == 0 || len(parts) > 3 {
+	if len(parts) == 0 || len(parts) > 4 {
 		return v, false
 	}
 	for i, p := range parts {
@@ -147,21 +148,31 @@ func CompareReleases(a, b string, firstSeen map[string]time.Time) int {
 }
 
 // CameAfter reports whether release is later than newest, the newest release of
-// the project when an issue was resolved in its next one. Newest uses versions
-// only if all releases are of one package. If they are not, release can have the
-// higher version and still be older than newest, so it must have come later too.
-func CameAfter(release, newest string, firstSeen map[string]time.Time) bool {
-	if CompareReleases(release, newest, firstSeen) <= 0 {
-		return false
-	}
-	return allSemver([]string{release, newest}) || compareSeen(release, newest, firstSeen) > 0
+// the project when an issue was resolved in its next one. If versions order all
+// releases of the project (oneOrder), the higher version is the later one. If not,
+// newest is the one first seen last, which can be a late patch of an older line. So
+// a higher version alone does not make release later: it must have come later too.
+func CameAfter(release, newest string, firstSeen map[string]time.Time, oneOrder bool) bool {
+	return CompareReleases(release, newest, firstSeen) > 0 && (oneOrder || compareSeen(release, newest, firstSeen) > 0)
 }
 
-// NeedsFirstSeen reports whether CompareReleases reads firstSeen for a and b, or
-// CameAfter with next.
-func NeedsFirstSeen(a, b string, next bool) bool {
+// NeedsFirstSeen reports whether CompareReleases reads firstSeen for a and b.
+func NeedsFirstSeen(a, b string) bool {
+	_, ok := compareVersions(a, b)
+	return a != b && !ok
+}
+
+// HigherVersion reports whether the names alone tell that a is newer than b. For
+// these CameAfter needs to know all releases of the project.
+func HigherVersion(a, b string) bool {
 	c, ok := compareVersions(a, b)
-	return a != b && (!ok || next && c > 0 && !allSemver([]string{a, b}))
+	return ok && c > 0
+}
+
+// OneOrder reports whether versions order all of the releases: each is a plain
+// version, or all are versions of one package.
+func OneOrder(releases []string) bool {
+	return allSemver(releases) || onePackage(releases)
 }
 
 func compareSeen(a, b string, firstSeen map[string]time.Time) int {

@@ -485,7 +485,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 
 - **Assignee:** pick any member of your organisation who has access to the project, or unassign. Assignment is to people; teams are not supported.
 - **Priority:** high, medium (the default) or low.
-- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue. Plain versions such as `1.10.0` are compared as versions, and so are versions of the same package such as `my-app@1.10.0`: a late patch `my-app@1.2.9` is older than `my-app@2.0.0`. All other names, two builds of the same version (`my-app@2.0.0+1` and `my-app@2.0.0+2`) and releases of different packages go by when Supermetry first saw them. The newest release for "next release" and in alert rules follows the same order; if a project has releases of several packages, or other names among them, it is the one first seen last. Without a release, any event that happened after you resolved it does; an event from before that which arrives later is stored but does not reopen the issue. If the request does not say when it was sent, this holds for 24 hours after you resolved the issue, because the clock of the sender may be wrong. If a client stores a whole request and sends it later with the old sending time in it, Supermetry takes the time of arrival, so the event can reopen the issue.
+- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue; [Which release is later](#which-release-is-later) has the rules. Without a release, any event that happened after you resolved it reopens it; an event from before that which arrives later is stored but does not reopen the issue. If the request does not say when it was sent, this holds for 24 hours after you resolved the issue, because the clock of the sender may be wrong. If a client stores a whole request and sends it later with the old sending time in it, Supermetry takes the time of arrival, so the event can reopen the issue.
 - **Snooze:** ignores the issue until a time passes, or until it has had a number of more events or affected users. Reopening an issue ends the snooze.
 - **Archive until escalating:** removes the issue from the open list and keeps it out of the way. Unarchive it to return it to open, or let Supermetry do it: see below.
 - **GitHub link:** the API can link an existing GitHub issue (`https://github.com/<owner>/<repo>/issues/<number>`). Supermetry only stores the link and never calls GitHub.
@@ -493,6 +493,19 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 - **Activity:** a timeline of every change (status, assignee, priority, snooze, archive, comments) plus system rows for the first sighting and for regressions. It records the member who acted, or "System".
 
 Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. `GET .../issues/{issue}/events` pages through the issue's events (`order` is `newest` or `oldest`, `limit` at most 50); continue with `cursor` set to the last page's `next_cursor`. A change that alters nothing writes no activity row.
+
+### Which release is later
+
+- **Versions:** plain versions such as `1.10.0` are compared as versions, and so are versions of the same package such as `my-app@1.10.0`. A late patch `my-app@1.2.9` is older than `my-app@2.0.0`. A version has up to four numbers (`1.2.3.4`); a missing one counts as 0. After a package name it needs at least two, because `my-app@2` could also be a commit or a build number.
+- **All other names** go by when Supermetry first saw them: commit hashes, two builds of the same package version (`my-app@2.0.0+1` and `my-app@2.0.0+2`) and releases of different packages.
+- **The newest release**, for "next release" and in alert rules, is the highest version if all releases of the project are plain versions or versions of one package. If there are other names among them, it is the one first seen last.
+
+After "resolve in the next release", an event reopens the issue if its release is later than the one that was the newest. In a project with other names among the releases, the newest one can be a late patch: after `2.0.0`, `nightly` and then `1.2.9`, it is `1.2.9`. An old build of `2.0.0` then does not reopen the issue. A release that had sent nothing before you resolved the issue does, unless its version is lower than the stored one.
+
+Supermetry cannot always tell a new release from an old build:
+
+- After "resolve in the next release", an old build reopens the issue if it sent its first event only after you resolved the issue, or if its earlier events are already deleted. If its version is lower than the stored one, it does not.
+- If you name the release with the fix yourself, and names go by time, the time comes from the events that are still stored and from the clock of the sender. When older events are deleted or that clock is wrong, an old build can reopen the issue, and a new release can fail to.
 
 ### Snooze, archive and wake-ups
 

@@ -37,21 +37,22 @@ func TestCompareReleases(t *testing.T) {
 
 func TestNeedsFirstSeen(t *testing.T) {
 	for _, c := range []struct {
-		a, b       string
-		want, next bool
+		a, b         string
+		need, higher bool
 	}{
-		{"1.0.0", "2.0.0", false, false}, {"2.0.0", "1.0.0", false, false}, {"nightly", "nightly", false, false},
-		{"nightly", "1.0.0", true, true}, {"", "1.0.0", true, true},
+		{"1.0.0", "2.0.0", false, false}, {"2.0.0", "1.0.0", false, true}, {"nightly", "nightly", false, false},
+		{"nightly", "1.0.0", true, false}, {"", "1.0.0", true, false},
 		{"app@1.0.0", "app@2.0.0", false, false}, {"app@2.0.0", "app@1.0.0", false, true}, {"app@1.0.0", "app@1.0.0", false, false},
-		{"app@1.0.0+1", "app@1.0.0+2", true, true}, {"app@1.0.0", "web@2.0.0", true, true},
+		{"app@1.0.0+1", "app@1.0.0+2", true, false}, {"app@1.0.0", "web@2.0.0", true, false},
+		{"app@2", "app@1.0.0", true, false}, {"app@1.0.0.2", "app@1.0.0.1", false, true},
 	} {
-		if got, next := NeedsFirstSeen(c.a, c.b, false), NeedsFirstSeen(c.a, c.b, true); got != c.want || next != c.next {
-			t.Errorf("NeedsFirstSeen(%q, %q) = %t, next %t, want %t, %t", c.a, c.b, got, next, c.want, c.next)
+		if need, higher := NeedsFirstSeen(c.a, c.b), HigherVersion(c.a, c.b); need != c.need || higher != c.higher {
+			t.Errorf("%q, %q: needs times %t, higher %t, want %t, %t", c.a, c.b, need, higher, c.need, c.higher)
 		}
 	}
 	// Without the need, the times do not change the result.
 	names := []string{"", "1", "1.0.0", "v1.0.0", "1.0.0+b1", "1.0.0-rc.1", "1.0.0-", "1.10.0", "1.9", "app@1.0.0", "app@1.10.0", "app@1.10.0+7", "@org/app@1.9.0",
-		"web@1.9.0", "app@20261210", "app@3f2a9c1", "3f2a9c1", "0012345", "1e3", "nightly", " 1.0.0", "1.0.0.0"}
+		"web@1.9.0", "app@20261210", "app@3f2a9c1", "3f2a9c1", "0012345", "1e3", "nightly", " 1.0.0", "1.0.0.0", "1.0.0.7", "app@1.0.0.7", "1.0.0.0.1"}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for range 50_000 {
 		seen := map[string]time.Time{}
@@ -61,10 +62,10 @@ func TestNeedsFirstSeen(t *testing.T) {
 			}
 		}
 		a, b := names[rand.IntN(len(names))], names[rand.IntN(len(names))]
-		if with, without := CompareReleases(a, b, seen), CompareReleases(a, b, nil); !NeedsFirstSeen(a, b, false) && with != without {
+		if with, without := CompareReleases(a, b, seen), CompareReleases(a, b, nil); !NeedsFirstSeen(a, b) && with != without {
 			t.Fatalf("CompareReleases(%q, %q) = %d with times, %d without", a, b, with, without)
 		}
-		if with, without := CameAfter(a, b, seen), CameAfter(a, b, nil); !NeedsFirstSeen(a, b, true) && with != without {
+		if with, without := CameAfter(a, b, seen, true), CameAfter(a, b, nil, true); !NeedsFirstSeen(a, b) && with != without {
 			t.Fatalf("CameAfter(%q, %q) = %t with times, %t without", a, b, with, without)
 		}
 	}
@@ -115,12 +116,46 @@ func TestPackageVersions(t *testing.T) {
 		t.Errorf("newest of two packages = %q", got)
 	}
 	// 2.0.0 is the higher version, but it was there before the newest release.
-	if CameAfter("app@2.0.0+1", "app@1.2.9", seen) {
+	if CameAfter("app@2.0.0+1", "app@1.2.9", seen, false) {
 		t.Error("an older release came after the newest one")
 	}
+	if !CameAfter("app@2.0.0+1", "app@1.2.9", seen, true) {
+		t.Error("if versions order all releases, the time does not matter")
+	}
 	seen["app@2.0.1"] = late.Add(time.Hour)
-	if !CameAfter("app@2.0.1", "app@1.2.9", seen) || !CameAfter("app@2.0.1", "app@2.0.0+1", seen) || !CameAfter("1.0.1", "1.0.0", nil) {
+	if !CameAfter("app@2.0.1", "app@1.2.9", seen, false) || !CameAfter("app@2.0.1", "app@2.0.0+1", seen, false) {
 		t.Error("a new release did not come after the newest one")
+	}
+	for _, c := range []struct {
+		releases []string
+		want     bool
+	}{
+		{nil, true}, {[]string{"1.0.0", "v2", "1.2.3.4"}, true}, {[]string{"app@1.0.0", "app@1.2.3.4+7"}, true},
+		{[]string{"1.0.0", "nightly"}, false}, {[]string{"app@1.0.0", "web@1.0.0"}, false}, {[]string{"app@1.0.0", "1.0.0"}, false}, {[]string{"app@1.0", "app@2"}, false},
+	} {
+		if got := OneOrder(c.releases); got != c.want {
+			t.Errorf("OneOrder(%q) = %t", c.releases, got)
+		}
+	}
+}
+
+// Four numbers are usual in .NET apps.
+func TestFourNumbers(t *testing.T) {
+	sorted := []string{"1.2.2.9", "1.2.3-rc.1", "1.2.3.0-rc.2", "1.2.3", "1.2.3.4-rc.1", "1.2.3.4", "1.2.3.10", "1.2.4", "1.10.0.0", "2.0.0.0"}
+	for i, a := range sorted {
+		for j, b := range sorted {
+			for _, prefix := range []string{"", "app@"} {
+				if got := CompareReleases(prefix+a, prefix+b, nil); got != cmpInt(i, j) {
+					t.Errorf("CompareReleases(%q, %q) = %d, want %d", prefix+a, prefix+b, got, cmpInt(i, j))
+				}
+			}
+		}
+	}
+	if CompareReleases("1.2.3", "1.2.3.0", nil) != 0 {
+		t.Error("1.2.3 and 1.2.3.0 are the same version")
+	}
+	if _, ok := parse("1.2.3.4.5"); ok {
+		t.Error("five numbers are no version")
 	}
 }
 

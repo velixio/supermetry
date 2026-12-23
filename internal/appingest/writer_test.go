@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
 	"supermetry/internal/health"
 	"supermetry/internal/testpg"
@@ -739,15 +742,16 @@ func TestRegressionIsTheSameAsWithEveryReleaseTime(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
+		times := releaseTimes{seen: seen, oneOrder: apprelease.OneOrder(slices.Collect(maps.Keys(seen)))}
 		for fp, f := range fixes {
 			want := "resolved"
-			if shouldRegress(sent[fp], &f.release, f.next, seen) {
+			if shouldRegress(sent[fp], &f.release, f.next, times) {
 				want = "regressed"
 				changed++
 			} else {
 				kept++
 			}
-			if shouldRegress(sent[fp], &f.release, f.next, nil) != (want == "regressed") {
+			if shouldRegress(sent[fp], &f.release, f.next, releaseTimes{}) != (want == "regressed") {
 				mixed++
 			}
 			if got := readIssue(t, pool, fp).Status; got != want {
@@ -772,17 +776,34 @@ func TestReleasesByTime(t *testing.T) {
 		}
 		return g
 	}
-	next := group(5, "app@1.2.0", "app@1.1.0", "app@1.3.0") // only a later one has to have come later
-	next.resolvedNext = true
+	next := func(g *issueGroup) *issueGroup {
+		g.resolvedNext = true
+		return g
+	}
 	got := releasesByTime([]*issueGroup{
 		group(1, "1.2.0", "1.1.0", "1.3.0"), // versions
 		group(1, "", "nightly"),             // no release to compare with
 		group(2, "nightly", "nightly"),      // the same release
 		group(3, "1.2.0", "1.1.0", "nightly"),
 		group(4, "app@1.2.0", "app@1.1.0", "app@1.3.0"),
-		next,
+		next(group(5, "app@1.2.0", "app@1.1.0", "app@1.3.0")), // a higher version needs all releases
+		next(group(6, "1.2.0", "1.1.0", "1.3.0")),
+		next(group(7, "1.2.0", "1.1.0")),
+		next(group(8, "b81e004", "3f2a9c1")),
 	})
-	want := map[int32]map[string]struct{}{3: {"1.2.0": {}, "nightly": {}}, 5: {"app@1.2.0": {}, "app@1.3.0": {}}}
+	names := func(names ...string) map[string]struct{} {
+		out := map[string]struct{}{}
+		for _, n := range names {
+			out[n] = struct{}{}
+		}
+		return out
+	}
+	want := map[int32]*releaseLookup{
+		3: {names("1.2.0", "nightly"), false},
+		5: {names("app@1.2.0", "app@1.3.0"), true},
+		6: {names("1.2.0", "1.3.0"), true},
+		8: {names("b81e004", "3f2a9c1"), false},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
