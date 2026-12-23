@@ -327,6 +327,77 @@ func TestRestoreIntoAnEmptyDatabase(t *testing.T) {
 	}
 }
 
+// Without enough locks for one transaction, an empty database gets the backup in
+// steps. An unfinished one is named, not taken for a complete one.
+func TestRestoreInSteps(t *testing.T) {
+	d := newRestoreDB(t)
+	reader := d.name + "_reader"
+	d.exec("create role " + reader)
+	t.Cleanup(func() {
+		_, _ = d.pool.Exec(context.Background(), "drop owned by "+reader)
+		_, _ = d.pool.Exec(context.Background(), "drop role if exists "+reader)
+	})
+	d.exec("grant select on sites to " + reader)
+	archive, want := d.backup(), d.schemaDump()
+	empty := func() {
+		schema := pgx.Identifier{d.schema}.Sanitize()
+		d.exec("drop schema " + schema + " cascade; create schema " + schema + "; alter default privileges in schema " + schema + " grant select on tables to " + reader)
+	}
+	d.rt.replace = func(ctx context.Context, dsn string, plan restorePlan, output io.Writer) error {
+		plan.locks = 50_000_000
+		return replaceDatabase(ctx, dsn, plan, output)
+	}
+	command := d.rt.command
+	for name, script := range map[string]string{
+		"pg_restore ends":  `pg_restore "$@" | head -c 400000; exit 1`,
+		"the last command": `pg_restore "$@"; echo 'select 1/0;'`,
+		"Ctrl+C":           `pg_restore "$@" | head -c 400000; echo; exec sleep 60`,
+	} {
+		empty()
+		ctx, cancel := context.WithCancel(t.Context())
+		d.rt.command = func(cmdCtx context.Context, executable string, args ...string) *exec.Cmd {
+			if len(args) > 2 && args[1] == "--use-list" {
+				if name == "Ctrl+C" {
+					time.AfterFunc(3*time.Second, cancel)
+				}
+				cmd := exec.CommandContext(cmdCtx, "sh", append([]string{"-c", script, "sh"}, args...)...)
+				cmd.WaitDelay = time.Second
+				return cmd
+			}
+			return exec.CommandContext(cmdCtx, executable, args...)
+		}
+		output, err := d.restore(ctx, archive)
+		cancel()
+		if err == nil || !strings.HasSuffix(err.Error(), errRestoreIncomplete.Error()) || strings.Contains(err.Error(), "Nothing was changed") || strings.Contains(output, "completed") {
+			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		if rows := d.text("select count(*)::text from schema_migrations"); rows != "0" {
+			t.Errorf("%s: the unfinished database has %s migrations", name, rows)
+		}
+		if readable := d.text("select string_agg(relname, ',') from pg_class where relnamespace = '" + d.schema + "'::regnamespace and relkind in ('r','p') and has_table_privilege('" + reader + "', oid, 'select')"); readable != "" {
+			t.Errorf("%s: the other role can read %s", name, readable)
+		}
+		if err := db.Migrate(t.Context(), d.pool); err == nil {
+			t.Errorf("%s: Supermetry takes the unfinished database", name)
+		}
+		if _, err := d.restore(t.Context(), archive); err == nil || !strings.Contains(err.Error(), "a part of Supermetry's tables") {
+			t.Errorf("%s: a second restore into it: %v", name, err)
+		}
+	}
+	d.rt.command = command
+	empty()
+	if output := d.mustRestore(archive); !strings.Contains(output, "in steps") {
+		t.Errorf("not in steps:\n%s", output)
+	}
+	d.exec("alter default privileges in schema " + d.schema + " revoke select on tables from " + reader)
+	if got := d.schemaDump(); got != want {
+		t.Errorf("schema: %s", firstDifference(want, got))
+	}
+	if name := d.text("select name from sites"); name != "Old" {
+		t.Errorf("site %q", name)
+	}
+}
+
 // Other roles have the rights that the backup says, no more and no fewer.
 func TestRestoreKeepsTheRightsOfOtherRoles(t *testing.T) {
 	d := newRestoreDB(t)

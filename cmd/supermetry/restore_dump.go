@@ -221,7 +221,10 @@ func (p *restorePlan) chooseEntries(ctx context.Context) error {
 		return known && p.versions[version]
 	}
 
-	return p.read(ctx, []string{"--list"}, func(r io.Reader) error {
+	// The table of migrations comes first and its rows last, so that a database with
+	// a part of the backup is always known as one.
+	versions := ""
+	err = p.read(ctx, []string{"--list"}, func(r io.Reader) error {
 		lines := bufio.NewScanner(r)
 		lines.Buffer(nil, 1<<20)
 		for lines.Scan() {
@@ -263,7 +266,15 @@ func (p *restorePlan) chooseEntries(ctx context.Context) error {
 				p.skip(entry, first, owners[first] != "")
 				continue
 			}
-			p.entries = append(p.entries, entry.line)
+			if entry.kind == "TABLE DATA" && first == "schema_migrations" {
+				versions = entry.line
+				continue
+			}
+			if entry.kind == "TABLE" && first == "schema_migrations" {
+				p.entries = slices.Insert(p.entries, 0, entry.line)
+			} else {
+				p.entries = append(p.entries, entry.line)
+			}
 			switch entry.kind {
 			case "TABLE":
 				p.relations = append(p.relations, first)
@@ -278,6 +289,8 @@ func (p *restorePlan) chooseEntries(ctx context.Context) error {
 		}
 		return lines.Err()
 	})
+	p.entries = append(p.entries, versions)
+	return err
 }
 
 func (p *restorePlan) qualifier() string { return quoteIfNeeded(p.schema) + "." }

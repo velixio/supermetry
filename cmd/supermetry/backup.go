@@ -172,9 +172,13 @@ func restoreCommandWithRuntime(ctx context.Context, args []string, output io.Wri
 	}
 	err = restoreArchive(ctx, archiveName, output, getenv, rt)
 	if err != nil && ctx.Err() != nil {
-		err = errors.New("the restore was interrupted")
+		interrupted := errors.New("the restore was interrupted")
+		if errors.Is(err, errRestoreIncomplete) {
+			interrupted = fmt.Errorf("%w\n%w", interrupted, errRestoreIncomplete)
+		}
+		err = interrupted
 	}
-	if err != nil && !errors.Is(err, errRestoreUnclear) {
+	if err != nil && !errors.Is(err, errRestoreUnclear) && !errors.Is(err, errRestoreIncomplete) {
 		err = fmt.Errorf("%w\nNothing was changed: the database is as it was before", err)
 	}
 	return err

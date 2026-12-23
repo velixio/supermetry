@@ -26,7 +26,13 @@ const (
 	restoreCommitCheck     = time.Minute
 	// Locks on catalogs and shared objects, and a margin.
 	restoreOtherLocks = 400
+	// Entries of the backup in one step, if there are not enough locks for all.
+	restoreStep = 200
 )
+
+// errRestoreIncomplete means that a restore in steps has stopped after the first.
+var errRestoreIncomplete = errors.New("the database, which was empty before, now has only a part of the backup. " +
+	"Do not use it: delete it, create a new, empty one and restore again")
 
 // errRestoreUnclear means that the connection was lost while the database
 // finished, and that it does not answer whether it did.
@@ -42,11 +48,14 @@ type restore struct {
 	version  int
 	locks    int      // that the restore needs, at most
 	replaced bool     // the database had tables of Supermetry
+	steps    bool     // the database is empty and gets the backup in more than one transaction
+	partial  bool     // the first of them is in the database
 	lost     []string // rights in the backup that this server cannot give
 }
 
 // replaceDatabase replaces Supermetry's own objects by those of the backup in one
 // transaction. It drops nothing else, and nothing that something else depends on.
+// Only a database without Supermetry's tables may get the backup in steps.
 func replaceDatabase(ctx context.Context, dsn string, plan restorePlan, output io.Writer) (err error) {
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -68,6 +77,11 @@ func replaceDatabase(ctx context.Context, dsn string, plan restorePlan, output i
 		_ = conn.Close(closeCtx)
 	}()
 	r := &restore{conn: conn, plan: plan, output: output}
+	defer func() {
+		if err != nil && r.partial {
+			err = fmt.Errorf("%w\n%w", err, errRestoreIncomplete)
+		}
+	}()
 	if err := conn.QueryRow(ctx, `select current_setting('server_version_num')::int`).Scan(&r.version); err != nil {
 		return fmt.Errorf("read the PostgreSQL version: %w", err)
 	}
@@ -188,6 +202,9 @@ where c.relnamespace = $1::text::regnamespace and c.relname = 'schema_migrations
 			}
 			r.applied[version] = true
 		}
+		if len(versions) == 0 {
+			return errors.New("the database has a part of Supermetry's tables, for example from a restore that did not finish. Delete it, create a new, empty one and restore into that")
+		}
 	}
 	if err := r.findTables(ctx); err != nil {
 		return err
@@ -195,7 +212,7 @@ where c.relnamespace = $1::text::regnamespace and c.relname = 'schema_migrations
 	if err := r.refuseConflicts(ctx); err != nil {
 		return err
 	}
-	return r.refuseTooFewLocks(ctx)
+	return r.checkLocks(ctx)
 }
 
 // findTables lists the tables of the applied migrations and their partitions.
@@ -245,10 +262,11 @@ order by 1`, quoteIfNeeded(r.plan.schema), r.plan.relations, r.tables)
 	return nil
 }
 
-// refuseTooFewLocks compares the locks for the whole restore with those that the
-// server can keep. PostgreSQL locks each object that is dropped or created until
-// the end.
-func (r *restore) refuseTooFewLocks(ctx context.Context) error {
+// checkLocks compares the locks for the whole restore with those that the server
+// can keep. PostgreSQL locks each object that is dropped or created until the end
+// of the transaction. If there are too few, an empty database gets the backup in
+// steps, because it has nothing to lose, and any other is refused.
+func (r *restore) checkLocks(ctx context.Context) error {
 	workers := "autovacuum_max_workers"
 	if r.version >= 180000 {
 		workers = "autovacuum_worker_slots"
@@ -272,16 +290,21 @@ select (select count(*) from own), (select count(*) from pg_locks where not fast
 	if needed+used <= perTransaction*transactions {
 		return nil
 	}
+	if len(r.tables) == 0 {
+		// The lock for the transaction would end with the first step.
+		if _, err := r.conn.Exec(ctx, `select pg_advisory_lock(hashtext('supermetry:migrate:' || current_schema()))`); err != nil {
+			return r.explain(ctx, err, "wait for another Supermetry process that changes the database")
+		}
+		r.steps = true
+		fmt.Fprintln(r.output, "The database is empty and gets the backup in steps, because PostgreSQL cannot keep enough locks for all of it at once. Do not start Supermetry before the end.")
+		return nil
+	}
 	setting := (needed+used)*5/4/transactions + 1 // the database grows until the next restore
 	setting = (setting + 63) / 64 * 64
-	raise := fmt.Sprintf("raise the setting, which is %d now. As a superuser of PostgreSQL, run this, and then restart PostgreSQL:\n"+
-		"     ALTER SYSTEM SET max_locks_per_transaction = %d;\n     Managed databases have a page for this setting instead", perTransaction, setting)
-	reason := fmt.Sprintf("this PostgreSQL server cannot keep enough locks for the restore: it needs about %d, and there is room for %d", needed+used, perTransaction*transactions)
-	if empty := r.plan.locks + restoreOtherLocks; len(r.tables) > 0 && empty+used <= perTransaction*transactions {
-		return fmt.Errorf("%s. There are two ways, and the deployment guide has the steps:\n"+
-			"  1. Restore into a new, empty database, which needs only about %d, and then use that one.\n  2. Or %s", reason, empty, raise)
-	}
-	return fmt.Errorf("%s. To go on, %s", reason, raise)
+	return fmt.Errorf("this PostgreSQL server cannot keep enough locks to replace the data: it needs about %d, and there is room for %d. There are two ways, and the deployment guide has the steps:\n"+
+		"  1. Restore into a new, empty database, which works with the present setting, and then use that one.\n"+
+		"  2. Or raise the setting, which is %d now. As a superuser of PostgreSQL, run this, and then restart PostgreSQL:\n"+
+		"     ALTER SYSTEM SET max_locks_per_transaction = %d;\n     Managed databases have a page for this setting instead", needed+used, perTransaction*transactions, perTransaction, setting)
 }
 
 // extra is one thing that someone has added, as text before and after the name of
@@ -397,7 +420,7 @@ func (r *restore) load(ctx context.Context, commands io.Reader) error {
 	lines := bufio.NewReaderSize(commands, 1<<20)
 	conn := r.conn.PgConn()
 	var sql strings.Builder
-	item, rights, granting := "", false, false // pg_restore writes the rights last
+	item, entries, rights, granting := "", 0, false, false // pg_restore writes the rights last
 	run := func() error {
 		if strings.TrimSpace(sql.String()) == "" {
 			sql.Reset()
@@ -423,6 +446,15 @@ func (r *restore) load(ctx context.Context, commands io.Reader) error {
 			name, kind, _ := strings.Cut(line[strings.Index(line, "Name: ")+len("Name: "):], "; Type: ")
 			kind, _, _ = strings.Cut(kind, ";")
 			item, rights = strings.ToLower(kind)+" "+name, kind == "ACL" || kind == "DEFAULT ACL"
+			// The list of migrations and all that follows belong to the last step:
+			// without it, Supermetry does not take the database for a complete one.
+			last := kind == "TABLE DATA" && name == "schema_migrations"
+			if entries++; r.steps && (last || entries%restoreStep == 0) {
+				if err := r.endStep(ctx); err != nil {
+					return err
+				}
+				r.steps = !last
+			}
 			if rights && !granting {
 				granting = true
 				if err := r.revokeDefaults(ctx); err != nil {
@@ -452,6 +484,24 @@ func (r *restore) load(ctx context.Context, commands io.Reader) error {
 			return r.revokeDefaults(ctx)
 		}
 	}
+}
+
+func (r *restore) endStep(ctx context.Context) error {
+	if err := r.revokeDefaults(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.partial = true // also if the answer gets lost
+	tag, err := r.conn.Exec(ctx, "commit")
+	if err == nil && tag.String() != "COMMIT" {
+		err = errors.New("the database rolled a step of the restore back")
+	}
+	if err == nil {
+		_, err = r.conn.Exec(ctx, "begin")
+	}
+	return err
 }
 
 // revokeDefaults takes back what default privileges of this database have given
@@ -570,7 +620,11 @@ func (r *restore) commit(ctx context.Context, config *pgx.ConnConfig) error {
 		}
 		return fmt.Errorf("finish the restore: %w", err)
 	}
-	return fmt.Errorf("%w. When it does, this tells whether the backup is in place (committed) or nothing was changed (aborted):\n  SELECT pg_xact_status('%s')", errRestoreUnclear, id)
+	otherwise := "nothing was changed"
+	if r.partial {
+		r.partial, otherwise = false, "the database has only a part of it and must not be used"
+	}
+	return fmt.Errorf("%w. When it does, this tells whether the backup is in place (committed) or %s (aborted):\n  SELECT pg_xact_status('%s')", errRestoreUnclear, otherwise, id)
 }
 
 // explain adds what a person can do about an error of the database.
