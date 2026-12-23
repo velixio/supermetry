@@ -78,7 +78,7 @@ func TestParseEventRejects(t *testing.T) {
 		"ts as string":       `{"id":"x","kind":"error","ts":"123"}`,
 		"ts fractional":      `{"id":"x","kind":"error","ts":1.5}`,
 		"handled as string":  `{"id":"x","kind":"error","handled":"yes"}`,
-		"release too long":   `{"id":"x","kind":"error","release":"` + long(65) + `"}`,
+		"release too long":   `{"id":"x","kind":"error","release":"` + long(201) + `"}`,
 		"build too long":     `{"id":"x","kind":"error","build":"` + long(65) + `"}`,
 		"environment long":   `{"id":"x","kind":"error","environment":"` + long(33) + `"}`,
 		"os_version long":    `{"id":"x","kind":"error","os_version":"` + long(33) + `"}`,
@@ -122,7 +122,7 @@ func manyTags(n int) string {
 
 func TestParseEventLimitsAtBoundary(t *testing.T) {
 	long := func(n int) string { return strings.Repeat("a", n) }
-	raw := `{"id":"` + long(64) + `","kind":"error","release":"` + long(64) + `","environment":"` + long(32) +
+	raw := `{"id":"` + long(64) + `","kind":"error","release":"` + long(200) + `","environment":"` + long(32) +
 		`","install_id":"` + long(128) + `","session_id":"` + long(64) + `","tags":{"` + long(64) + `":"` + long(200) + `"}}`
 	if _, err := ParseEvent(decode(t, raw)); err != nil {
 		t.Fatal(err)

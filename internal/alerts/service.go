@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -51,6 +52,7 @@ type storedChannelConfig struct {
 	BotToken   string   `json:"bot_token,omitempty"`
 	ChatID     string   `json:"chat_id,omitempty"`
 	RoutingKey string   `json:"routing_key,omitempty"`
+	Region     string   `json:"region,omitempty"`
 }
 
 func (s *Service) ListChannels(ctx context.Context, principal authz.Principal) ([]Channel, error) {
@@ -437,7 +439,7 @@ func (s *Service) MarkFired(ctx context.Context, id int64, at time.Time) error {
 
 func (s *Service) encodeChannel(input ChannelInput, existing *storedChannelConfig) ([]byte, error) {
 	input.Name = strings.TrimSpace(input.Name)
-	if input.Name == "" || s.box == nil {
+	if input.Name == "" || s.box == nil || input.Region != "" && input.Kind != ChannelPagerDuty {
 		return nil, ErrInvalid
 	}
 	config := storedChannelConfig{}
@@ -495,6 +497,13 @@ func (s *Service) encodeChannel(input ChannelInput, existing *storedChannelConfi
 		default:
 			return nil, ErrInvalid
 		}
+		config.Region = input.Region
+		if config.Region == "" && existing != nil {
+			config.Region = existing.Region
+		}
+		if config.Region != "" && !ValidPagerDutyRegion(config.Region) {
+			return nil, ErrInvalid
+		}
 	default:
 		return nil, ErrInvalid
 	}
@@ -520,6 +529,9 @@ func scanChannel(row rowScanner) (Channel, error) {
 	channel.Config = ChannelConfig{
 		Recipients: append([]string(nil), config.Recipients...), ChatID: config.ChatID,
 		Configured: len(config.Recipients) > 0 || config.URL != "" || (config.BotToken != "" && config.ChatID != "") || config.RoutingKey != "",
+	}
+	if channel.Kind == ChannelPagerDuty {
+		channel.Config.Region = cmp.Or(config.Region, PagerDutyUS)
 	}
 	return channel, nil
 }
@@ -602,7 +614,7 @@ func (s *Service) scanDeliveryChannel(row rowScanner) (DeliveryChannel, error) {
 			return DeliveryChannel{}, err
 		}
 	}
-	channel.ChatID = config.ChatID
+	channel.ChatID, channel.Region = config.ChatID, config.Region
 	if config.RoutingKey != "" {
 		channel.RoutingKey, err = s.openConfig(config.RoutingKey)
 		if err != nil {

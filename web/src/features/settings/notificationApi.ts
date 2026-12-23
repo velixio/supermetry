@@ -4,13 +4,15 @@ import { privateRequest, type ListResponse } from './privateApi'
 
 export type ChannelKind = 'email' | 'webhook' | 'slack' | 'discord' | 'telegram' | 'pagerduty'
 
+export type PagerDutyRegion = 'us' | 'eu'
+
 export type NotificationChannel = {
   id: number
   org_id: number
   kind: ChannelKind
   name: string
   enabled: boolean
-  config: { recipients?: string[]; chat_id?: string; configured?: boolean }
+  config: { recipients?: string[]; chat_id?: string; region?: PagerDutyRegion; configured?: boolean }
   created_at: string
 }
 
@@ -18,7 +20,7 @@ export type ChannelInput = {
   kind: ChannelKind
   name: string
   enabled: boolean
-  config: { recipients?: string[]; url?: string; secret?: string; bot_token?: string; chat_id?: string; routing_key?: string }
+  config: { recipients?: string[]; url?: string; secret?: string; bot_token?: string; chat_id?: string; routing_key?: string; region?: PagerDutyRegion }
 }
 
 export const notificationKeys = {

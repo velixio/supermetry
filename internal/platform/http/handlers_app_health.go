@@ -10,13 +10,14 @@ import (
 
 	"supermetry/internal/appattach"
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
 const (
-	maxReleaseParam     = 64
+	maxReleaseParam     = apprelease.MaxLength
 	maxEnvironmentParam = 32
 	maxPlatformParam    = 32
 	maxIssueQuery       = 100

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -202,5 +203,150 @@ func TestWebhookRetriesWithBackoffThenGivesUp(t *testing.T) {
 	var open int
 	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("undelivered rows = %d %v", open, err)
+	}
+}
+
+type channelSender func(ctx context.Context, channelID int64, m appissues.WebhookMessage) error
+
+func (f channelSender) Send(ctx context.Context, channelID int64, m appissues.WebhookMessage) error {
+	return f(ctx, channelID, m)
+}
+
+// Every channel gets a message once, whatever happens to the others.
+func TestWebhookChannelsAreIndependent(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	service := func() *appissues.Service { return appissues.New(f.pool, func() time.Time { return now }) } // as after a restart
+	good, flaky, refusing, down := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := service().SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{down, good, refusing, flaky}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service().Update(context.Background(), 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	tries := map[int64]int{}
+	send := channelSender(func(_ context.Context, ch int64, _ appissues.WebhookMessage) error {
+		tries[ch]++
+		switch {
+		case ch == down, ch == flaky && tries[ch] < 3:
+			return errors.New("down")
+		case ch == refusing:
+			return fmt.Errorf("%w: status 400", appissues.ErrRefused)
+		}
+		return nil
+	})
+	for range 10 {
+		if err := service().DeliverWebhooks(context.Background(), send, ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
+	if tries[good] != 1 || tries[refusing] != 1 || tries[flaky] != 3 || tries[down] != 6 {
+		t.Fatalf("tries: good %d, refusing %d, flaky %d, down %d; want 1, 1, 3, 6", tries[good], tries[refusing], tries[flaky], tries[down])
+	}
+	var open int
+	if err := f.pool.QueryRow(context.Background(), `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("%d open rows, %v", open, err)
+	}
+}
+
+// What was sent is stored at once, also while the server stops. The next start
+// sends only the rest, and the interrupted try does not count.
+func TestWebhookStopBetweenChannels(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	first, second := f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{first, second}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var got []int64
+	if err := svc.DeliverWebhooks(ctx, channelSender(func(ctx context.Context, ch int64, _ appissues.WebhookMessage) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		got = append(got, ch)
+		stop()
+		return nil
+	}), ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	var attempts int
+	if err := f.pool.QueryRow(context.Background(), `select attempts from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("attempts = %d, %v", attempts, err)
+	}
+	now = now.Add(3 * time.Minute)
+	after := &fakeSender{}
+	if err := svc.DeliverWebhooks(context.Background(), after, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != first || len(after.chans) != 1 || after.chans[0] != second {
+		t.Fatalf("before the stop %v, after it %v; want %d, %d", got, after.chans, first, second)
+	}
+}
+
+// A second server that delivers at the same time does not send a message again,
+// also when the receivers of the messages before it are slow.
+func TestWebhookSlowReceiversKeepTheirLease(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	ch := f.channel(t, 1)
+	other := f.channel(t, 1)
+	if err := svc.SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{ch, other}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), 7, []int64{f.issue, f.other}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]int{}
+	busy := false
+	var send channelSender
+	send = func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
+		if busy {
+			return nil
+		}
+		busy = true // the second server runs while this message is on its way
+		defer func() { busy = false }()
+		now = now.Add(90 * time.Second)
+		return svc.DeliverWebhooks(ctx, send, "")
+	}
+	if err := svc.DeliverWebhooks(context.Background(), send, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 4 {
+		t.Fatalf("sent = %v, want two issues to two channels", sent)
+	}
+	for k, n := range sent {
+		if n != 1 {
+			t.Errorf("%s was sent %d times", k, n)
+		}
+	}
+}
+
+func TestWebhookTitleIsCutBetweenCharacters(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	ch := f.channel(t, 1)
+	if err := f.svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{ch}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_issues set title = 'a' || repeat('é', 150) where id = $1`, f.issue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	snd := &fakeSender{}
+	if err := f.svc.DeliverWebhooks(ctx, snd, ""); err != nil || len(snd.sends) != 1 {
+		t.Fatalf("%d sent, %v", len(snd.sends), err)
+	}
+	if want := "Issue resolved: a" + strings.Repeat("é", 99); snd.sends[0].Subject != want {
+		t.Fatalf("subject = %q", snd.sends[0].Subject)
 	}
 }
