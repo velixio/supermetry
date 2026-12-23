@@ -179,6 +179,8 @@ These limits protect the server from one app that sends too much. See
 
 Leave `SUPERMETRY_SMTP_HOST` empty to configure no mail server in the environment. You can then set email up in the app under Instance admin, Email (SMTP), which stores the settings in the database (the password is encrypted) and applies them without a restart. When `SUPERMETRY_SMTP_HOST` is set, the environment wins entirely and that screen shows the values read-only. The screen also has a Send test email button.
 
+Sending an email ends with an error when the mail server does not answer for 30 seconds, or after 2 minutes in total. After the whole email is sent, only the 2 minutes count, because some servers check it before they answer.
+
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_SMTP_HOST` | SMTP server host. | empty | `smtp.supermetry.com` |
