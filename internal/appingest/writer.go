@@ -151,6 +151,7 @@ func (w *Writer) Run(ctx context.Context) error {
 }
 
 type issueGroup struct {
+	key                        string // see groupKey
 	siteID                     int32
 	fingerprint, kind, errType string
 	title                      string
@@ -237,7 +238,7 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		g := groups[key]
 		if g == nil {
 			g = &issueGroup{
-				siteID: q.SiteID, fingerprint: e.Fingerprint, kind: e.Kind, errType: e.ErrorType,
+				key: key, siteID: q.SiteID, fingerprint: e.Fingerprint, kind: e.Kind, errType: e.ErrorType,
 				title: issueTitle(e), firstSeen: e.TS, lastSeen: e.TS,
 				firstRelease: e.Release, lastRelease: e.Release, releases: map[string]struct{}{},
 				level: e.Level, culprit: e.Culprit, groupingVersion: groupingVersion(e),
@@ -330,7 +331,7 @@ func (w *Writer) flush(ctx context.Context, batch []Queued) error {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"app_events"}, eventColumns, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		if err := regress(ctx, tx, order); err != nil {
+		if err := regress(ctx, tx, order, live); err != nil {
 			return err
 		}
 		committing = true
@@ -441,7 +442,8 @@ select r.*, coalesce((select fingerprint from src), $2), coalesce((select groupi
 from (select * from redirected union all select * from upserted) r`
 
 // shouldRegress applies the regression rule to the releases of a batch's
-// events for a resolved issue. With no recorded release any event regresses.
+// events for a resolved issue. With no recorded release any event from after the
+// resolution regresses; regress compares the times.
 // A release recorded by "resolve in next release" is the newest release that
 // had the bug: events from it or an older build are expected (old builds keep
 // running), so only a strictly later release regresses. An explicit fix
@@ -459,10 +461,47 @@ func shouldRegress(releases []string, resolvedIn *string, next bool, firstSeen m
 	return false
 }
 
+// uncheckedClockLimit is how long after a resolution an event is taken for an
+// older one by a sender's clock that nothing confirms.
+const uncheckedClockLimit = 24 * time.Hour
+
+// happenedBefore reports whether an event is from before its issue was resolved.
+// The time of arrival is our own clock's, so an event received before that is
+// older in any case. The time of the event is the sender's, whose clock can be
+// behind: without a check it counts for a limited time only, so that such a sender
+// cannot keep an issue resolved that is back.
+func happenedBefore(q Queued, resolved time.Time) bool {
+	if q.ReceivedAt.Before(resolved) {
+		return true
+	}
+	return q.Event.TS.Before(resolved) && (q.Event.ClockChecked || q.ReceivedAt.Before(resolved.Add(uncheckedClockLimit)))
+}
+
+// onlyOlderEvents reports whether all events of a resolved issue in the batch are
+// from before it was resolved. The issue's row is locked, so the resolution is the
+// current one.
+func onlyOlderEvents(ctx context.Context, tx pgx.Tx, g *issueGroup, batch []Queued) (bool, error) {
+	var resolved time.Time
+	err := tx.QueryRow(ctx, `select at from app_issue_activity
+where issue_id = $1 and kind = $2 and data->>'to' = 'resolved' order by at desc limit 1`, g.id, appissues.KindStatus).Scan(&resolved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // resolved before there was a timeline
+	}
+	if err != nil {
+		return false, fmt.Errorf("read issue resolution: %w", err)
+	}
+	for _, q := range batch {
+		if q.Event.Kind != "session" && groupKey(q) == g.key && !happenedBefore(q, resolved) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // regress marks resolved issues that received events from a regressing
-// release. It runs after the events are copied, so first-seen times include
-// the batch.
-func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup) error {
+// release, or with no recorded release, events from after the resolution. It runs
+// after the events are copied, so first-seen times include the batch.
+func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queued) error {
 	type site struct{ releases map[string]struct{} }
 	bySite := map[int32]*site{}
 	var resolved []*issueGroup
@@ -520,6 +559,13 @@ func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup) error {
 		sort.Strings(releases)
 		if !shouldRegress(releases, g.resolvedIn, g.resolvedNext, seen[g.siteID]) {
 			continue
+		}
+		if g.resolvedIn == nil {
+			if older, err := onlyOlderEvents(ctx, tx, g, batch); err != nil {
+				return err
+			} else if older {
+				continue
+			}
 		}
 		tag, err := tx.Exec(ctx, `update app_issues set status = 'regressed', regressed_at = now() where id = $1 and status = 'resolved'`, g.id)
 		if err != nil {
