@@ -189,6 +189,12 @@ type WebhookSender interface {
 	Send(ctx context.Context, channelID int64, m WebhookMessage) error
 }
 
+// WebhookFailures is an optional part of a WebhookSender: it hears of each message that
+// a channel did not get and will not get. The cause has no content of the issue.
+type WebhookFailures interface {
+	WebhookFailed(ctx context.Context, siteID int32, channelID int64, attempts int, cause error, at time.Time) error
+}
+
 // ErrRefused marks a message that the receiver will not accept later either.
 var ErrRefused = errors.New("message refused")
 
@@ -248,6 +254,12 @@ returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts`, du
 // deliverWebhook sends one row to the channels that are left in it.
 func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, baseURL string, r outboxRow) error {
 	msg, ok, failed := s.webhookMessage(ctx, r, baseURL)
+	causes := map[int64]error{}
+	if failed != nil {
+		for _, ch := range r.channels {
+			causes[ch] = errors.New("the message could not be built")
+		}
+	}
 	if failed == nil && ok {
 		for _, ch := range r.channels {
 			err := sender.Send(ctx, ch, msg)
@@ -256,10 +268,12 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 			}
 			if err != nil && !errors.Is(err, ErrRefused) {
 				failed = errors.Join(failed, fmt.Errorf("channel %d: %w", ch, err))
+				causes[ch] = err
 				continue
 			}
 			if err != nil {
 				slog.Warn("issue webhook refused", "outbox_id", r.id, "kind", r.kind, "channel_id", ch, "error", err)
+				reportWebhook(ctx, sender, r, ch, err, s.now())
 			}
 			if err := s.saveWebhook(ctx, `update app_issue_webhook_outbox set channel_ids = array_remove(channel_ids, $2), next_at = $3 where id = $1`,
 				r.id, ch, s.now().Add(webhookLease)); err != nil {
@@ -273,8 +287,25 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 	}
 	if failed != nil {
 		slog.Warn("issue webhook dropped", "outbox_id", r.id, "kind", r.kind, "error", failed)
+		for ch, cause := range causes {
+			reportWebhook(ctx, sender, r, ch, cause, now)
+		}
 	}
 	return s.saveWebhook(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1 where id = $1`, r.id, now)
+}
+
+// reportWebhook tells the sender about a message that is lost. The delivery goes on
+// without that: the log has the cause too.
+func reportWebhook(ctx context.Context, sender WebhookSender, r outboxRow, channelID int64, cause error, at time.Time) {
+	failures, ok := sender.(WebhookFailures)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookSaveTimeout)
+	defer cancel()
+	if err := failures.WebhookFailed(ctx, int32(r.siteID), channelID, r.attempts+1, cause, at); err != nil {
+		slog.Warn("issue webhook failure not recorded", "outbox_id", r.id, "channel_id", channelID, "error", err)
+	}
 }
 
 // saveWebhook records what was sent, also when the server is just being stopped.
