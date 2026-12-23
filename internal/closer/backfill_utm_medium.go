@@ -39,19 +39,21 @@ func BackfillUTMMedium(ctx context.Context, pool *pgxpool.Pool, batch int, logge
 		sql   string
 		scan  string
 	}{
+		// Both tables are partitioned by month and a ctid is only unique within
+		// one partition, so the outer update must name the site and day as well.
 		{"sessions_closed", &result.Sessions,
 			`update sessions_closed t set utm_medium_id = t.medium_id
-			 where t.ctid = any(array(select c.ctid from sessions_closed c
+			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from sessions_closed c
 			   where c.site_id=$1 and c.day=$2 and c.utm_source_id<>0 and c.utm_medium_id=0 and c.medium_id<>0 limit $3))`,
 			`select distinct site_id, day from sessions_closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 order by day, site_id`},
 		{"custom_closed", &result.Custom,
 			`update custom_closed t set utm_medium_id = t.medium_id
-			 where t.ctid = any(array(select c.ctid from custom_closed c
+			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from custom_closed c
 			   where c.site_id=$1 and c.day=$2 and c.utm_source_id<>0 and c.utm_medium_id=0 and c.medium_id<>0 limit $3))`,
 			`select distinct site_id, day from custom_closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 order by day, site_id`},
 		{"custom_closed event", &result.CustomEvent,
 			`update custom_closed t set event_raw_utm_medium_id = t.event_utm_medium_id
-			 where t.ctid = any(array(select c.ctid from custom_closed c
+			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from custom_closed c
 			   where c.site_id=$1 and c.day=$2 and c.event_raw_utm_medium_id is null
 			     and c.event_utm_source_id<>0 and c.event_utm_medium_id is not null limit $3))`,
 			`select distinct site_id, day from custom_closed where event_raw_utm_medium_id is null and event_utm_source_id<>0 and event_utm_medium_id is not null order by day, site_id`},
