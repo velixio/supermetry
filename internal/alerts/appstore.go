@@ -220,7 +220,7 @@ group by e.release`, siteID, since)
 		return nil, nil
 	}
 	spans, err := s.pool.Query(ctx, `select release, min(ts) from app_events where site_id = $1 and ts >= $3 and release = any($2) group by release`,
-		siteID, names, since.AddDate(0, 0, -366))
+		siteID, apprelease.WithOldNames(names), since.AddDate(0, 0, -366))
 	if err != nil {
 		return nil, fmt.Errorf("read release first seen: %w", err)
 	}

@@ -136,7 +136,8 @@ allowed-hosts check, and a custom User-Agent is not required.
 | `ts` | integer, ms | Time the event happened. Optional (defaults to receive time). More than 5 minutes ahead is clamped to receive time. |
 | `level` | enum | `fatal`, `error`, `warning`. Defaults to `fatal` for a crash and `error` otherwise. |
 | `handled` | boolean | |
-| `release`, `build` | string, up to 64 | App version and commit or build number. |
+| `release` | string, up to 200 bytes | App version. Must be the same as the release that you upload source maps for. The SDKs of Supermetry cut it at 64, so keep it shorter there. |
+| `build` | string, up to 64 | Commit or build number. |
 | `environment` | string, up to 32 | Stored as `(other)` when the project lists environments and this isn't one. |
 | `platform` | enum | `windows`, `macos`, `linux`, `ios`, `android`, `web`, `other`. |
 | `arch` | enum | `x64`, `arm64`, `x86`, `arm`, `other`. |

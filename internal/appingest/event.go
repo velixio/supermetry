@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 )
 
 const (
@@ -172,7 +173,7 @@ func ParseEvent(m map[string]any) (Event, error) {
 		limit int
 		dst   *string
 	}{
-		{"release", 64, &e.Release}, {"build", 64, &e.Build}, {"environment", 32, &e.Environment},
+		{"release", apprelease.MaxLength, &e.Release}, {"build", 64, &e.Build}, {"environment", 32, &e.Environment},
 		{"os_version", 32, &e.OSVersion}, {"device_class", 32, &e.DeviceClass}, {"runtime", 32, &e.Runtime},
 		{"error_type", 64, &e.ErrorType}, {"install_id", 128, &e.InstallID}, {"session_id", 64, &e.SessionID},
 	} {
