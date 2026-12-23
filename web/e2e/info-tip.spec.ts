@@ -64,6 +64,61 @@ test('an info tip closes on Escape and blur, and stays open on a mouse click', a
   await expect(tip(page)).toHaveCount(0)
 })
 
+test('a tip hides while its button is scrolled out of view', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 1000, height: 320 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`)
+  const button = page.getByRole('button', { name: 'About Revenue currency' })
+  await button.scrollIntoViewIfNeeded()
+  await settle(page)
+  await page.keyboard.press('Tab') // the page is in keyboard use
+  await button.focus()
+  const bubble = page.locator('[data-slot=tooltip-content]')
+  await expect(bubble).toBeVisible()
+  const scrollBy = (distance: number) => button.evaluate((element, top) => {
+    let box = element.parentElement
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    ;(box ?? document.scrollingElement!).scrollBy({ top, behavior: 'instant' })
+  }, distance)
+  await scrollBy(400)
+  await expect(button).not.toBeInViewport()
+  await expect(bubble).toBeHidden()
+  await scrollBy(-400)
+  await expect(button).toBeInViewport()
+  await expect(bubble).toBeVisible()
+})
+
+test('the first Escape closes the mobile menu, also with the focus on an entry', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`)
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  const menu = page.getByRole('dialog')
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Tab')
+  const entry = menu.locator('[data-sidebar=menu-button]').last()
+  await entry.focus()
+  await settle(page)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+})
+
+test('a sidebar entry whose name is visible has no tooltip', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`)
+  const entry = page.locator('[data-sidebar=menu-button]').last()
+  await page.keyboard.press('Tab')
+  await entry.focus()
+  await settle(page)
+  await expect(tip(page)).toHaveCount(0)
+  // The keyboard focus opens the collapsed sidebar, so the name is visible there too.
+  await page.getByRole('button', { name: 'Toggle sidebar' }).first().click()
+  await page.mouse.move(900, 500, { steps: 5 })
+  await page.keyboard.press('Tab')
+  await entry.focus()
+  await expect(page.locator('[data-slot=sidebar][data-peek=true]')).toHaveCount(1)
+  await settle(page)
+  await expect(tip(page)).toHaveCount(0)
+})
+
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
   test('a tap opens an info tip and the next tap closes it', async ({ page, owner }) => {

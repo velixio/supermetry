@@ -15,6 +15,7 @@ export function InfoTip({ children, label = shell.infoTip.moreInfo, className }:
   const [open, setOpen] = useState(false)
   const pressing = useRef(false)
   const wasOpen = useRef(false)
+  const pressType = useRef('')
   // Its own provider, so a tip works in any subtree (and in isolated renders) without app-level setup.
   return (
     <TooltipProvider>
@@ -27,24 +28,28 @@ export function InfoTip({ children, label = shell.infoTip.moreInfo, className }:
           type="button"
           aria-label={label}
           className={cn('inline-flex size-4 shrink-0 items-center justify-center rounded-sm align-middle text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', className)}
-          onPointerDown={() => {
+          onPointerDown={(event) => {
             pressing.current = true
             wasOpen.current = open
+            pressType.current = event.pointerType
             setTimeout(() => { pressing.current = false }) // once every listener has seen the press
           }}
           // Touch screens have no hover: a tap toggles the tip, as do Enter and Space.
           onClick={(event) => {
             event.preventDefault() // otherwise Radix closes it on every click
             // A tap also moves the focus, which opens the tip before the click: what counts is the state before the tap.
-            const { pointerType } = event.nativeEvent as PointerEvent
-            setOpen(pointerType === 'mouse' || !(pointerType ? wasOpen.current : open))
+            // The type comes from the press, because WebKit calls the click of a tap a mouse click, and some browsers
+            // give a click no type. A click by keyboard has no detail.
+            const pointer = event.detail ? pressType.current : ''
+            setOpen(pointer === 'mouse' || !(pointer ? wasOpen.current : open))
           }}
           data-slot="info-tip"
         >
           <InfoIcon aria-hidden="true" className="size-3.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-pretty">{children}</TooltipContent>
+      {/* hideWhenDetached: it does not float over the edge of a box that the button scrolled out of. */}
+      <TooltipContent hideWhenDetached className="max-w-xs text-pretty">{children}</TooltipContent>
     </Tooltip>
     </TooltipProvider>
   )
