@@ -128,7 +128,7 @@ function isCreatedSite(value: unknown): value is CreatedSite {
 export function createShareApi(fetcher?: typeof globalThis.fetch) {
   const taskApi = createApi({
     fetch: fetcher,
-    onUnauthorized: () => undefined,
+    onUnauthorized: null,
   }) as unknown as TaskApi
 
   return {

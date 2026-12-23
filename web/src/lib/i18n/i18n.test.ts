@@ -180,3 +180,16 @@ describe('locale helpers', () => {
     expect(weekStart('es')).toBe(1)
   })
 })
+
+describe('accessible names', () => {
+  it('contain the visible text of the button in every language', () => {
+    const files = import.meta.glob<Record<string, string>>('../../messages/locales/*.json', { eager: true, import: 'default' })
+    const missing = Object.entries(files).flatMap(([file, messages]) => Object.keys(messages)
+      .filter((key) => key.endsWith('Named'))
+      .map((key) => [messages[key.slice(0, -'Named'.length)], messages[key]] as const)
+      .filter(([visible, name]) => visible && !name.toLocaleLowerCase().includes(visible.toLocaleLowerCase()))
+      .map(([visible, name]) => `${file}: "${visible}" is not in "${name}"`))
+    expect(Object.keys(files)).toHaveLength(16)
+    expect(missing).toEqual([])
+  })
+})

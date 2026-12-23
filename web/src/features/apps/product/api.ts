@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 
 import { appQuery, type AppSearch } from '../search'
 import { dataApps } from '@/messages/dataApps'
+import { toastError } from '@/lib/toastError'
 
 export type AppActiveUsersData = components['schemas']['AppActiveUsers']
 export type AppAdoptionData = components['schemas']['AppAdoption']
@@ -52,6 +53,7 @@ export function useDeleteFeatureSet(siteId: number) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => privateRequest<void>('DELETE', `${base(siteId)}/features/${id}`),
+    onError: toastError,
     onSuccess: () => client.invalidateQueries({ queryKey: ['app-product', 'features', siteId] }),
   })
 }

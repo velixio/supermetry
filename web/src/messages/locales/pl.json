@@ -2115,7 +2115,6 @@
   "dataApps.notAvailable": "brak",
   "dataApps.sdk.releaseSentence": "SDK Sentry wysyłają sesje tylko wtedy, gdy `release` jest ustawione w `Sentry.init`. Bez tego wskaźniki braku awarii opierają się na zdarzeniach błędów.",
   "dataApps.sdk.labels.browser": "JavaScript (przeglądarka)",
-  "dataApps.sdk.labels.browserAndNode": "JavaScript (przeglądarka, Node)",
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron. Wywołaj init w procesie głównym, przed app ready.",
   "dataApps.sdk.notes.android": "Dodaj io.sentry:sentry-android do zależności Gradle.",

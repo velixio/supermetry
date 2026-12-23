@@ -2115,7 +2115,6 @@
   "dataApps.notAvailable": "なし",
   "dataApps.sdk.releaseSentence": "Sentry SDKは、`Sentry.init`で`release`を設定した場合にのみセッションを送信します。設定がない場合、クラッシュフリー率はエラーイベントで代用されます。",
   "dataApps.sdk.labels.browser": "JavaScript（ブラウザ）",
-  "dataApps.sdk.labels.browserAndNode": "JavaScript（ブラウザ、Node）",
   "dataApps.sdk.labels.cocoa": "Cocoa（iOS、macOS）",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron を実行します。appのreadyより前に、メインプロセスでinitを呼び出します。",
   "dataApps.sdk.notes.android": "Gradleの依存関係にio.sentry:sentry-androidを追加します。",

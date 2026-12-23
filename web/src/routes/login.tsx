@@ -22,9 +22,12 @@ const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice
 
 type LoginMembership = { org: { slug: string } }
 
+/** Pages under /app that belong to no organization; each checks by itself who may see it. */
+const ownPages = new Set(['account', 'admin', 'github-stars'])
+
 function targetOrganization(target: string): string | undefined {
   const match = /^\/app\/([^/]+)(?:\/|$)/.exec(new URL(target, window.location.origin).pathname)
-  if (!match || match[1] === 'account') return undefined
+  if (!match || ownPages.has(match[1])) return undefined
   try { return decodeURIComponent(match[1]) } catch { return match[1] }
 }
 

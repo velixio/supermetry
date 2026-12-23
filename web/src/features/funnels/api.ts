@@ -5,6 +5,7 @@ import type { components } from '@/lib/api.gen'
 
 import type { FunnelCountBy, FunnelResult, FunnelStep, FunnelWindow, SavedFunnel } from './types'
 import { dataErrors } from '@/messages/dataErrors'
+import { toastError } from '@/lib/toastError'
 
 type Problem = components['schemas']['Problem']
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -66,6 +67,7 @@ export function useCreateFunnel(siteId: number) {
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: funnelKeys.all(siteId) })
     },
+    onError: toastError,
   })
 }
 
@@ -84,6 +86,7 @@ export function useUpdateFunnel(siteId: number) {
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: funnelKeys.all(siteId) })
     },
+    onError: toastError,
   })
 }
 

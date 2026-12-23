@@ -112,7 +112,8 @@ sentry_sdk.logger.info("Order created", attributes={"plan": "pro"})`
 export function tracingSnippets(): { value: string; label: string; code: string }[] {
   const { labels } = dataApps.sdk
   return [
-    { value: 'browser', label: labels.browserAndNode, code: 'Sentry.init({\n  // dsn and release as above\n  integrations: [Sentry.browserTracingIntegration()], // browsers only\n  tracesSampleRate: 1.0,\n});' },
+    { value: 'browser', label: labels.browser, code: 'Sentry.init({\n  // dsn and release as above\n  integrations: [Sentry.browserTracingIntegration()],\n  tracesSampleRate: 1.0,\n});' },
+    { value: 'node', label: 'Node.js', code: 'Sentry.init({\n  // dsn and release as above\n  tracesSampleRate: 1.0,\n});' },
     { value: 'python', label: 'Python', code: 'sentry_sdk.init(\n    # dsn and release as above\n    traces_sample_rate=1.0,\n)' },
     { value: 'go', label: 'Go', code: 'sentry.Init(sentry.ClientOptions{\n    // Dsn and Release as above\n    EnableTracing:    true,\n    TracesSampleRate: 1.0,\n})' },
     { value: 'android', label: 'Android', code: 'options.tracesSampleRate = 1.0' },

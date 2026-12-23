@@ -10,7 +10,7 @@ function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
-export function useCreateDemo(org: DemoOrganization) {
+export function useCreateDemo(org: DemoOrganization, onError?: (error: Error) => void) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   return useMutation({
@@ -23,6 +23,7 @@ export function useCreateDemo(org: DemoOrganization) {
         search: defaultSearch(),
       })
     },
+    onError,
   })
 }
 
