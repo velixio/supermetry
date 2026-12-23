@@ -259,7 +259,10 @@ jobs:
 
   e2e:
     name: End-to-end (Playwright ${{ matrix.group }})
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: scripts/ci-browser-packages.sh names packages of this release.
+    runs-on: ubuntu-26.04
+    # Normally about 10 minutes; the two installation steps may use 18 more.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -331,8 +334,33 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.group }}
 
       - name: Install browser
+        timeout-minutes: 10
         working-directory: web
-        run: bunx playwright install --with-deps chromium ${{ matrix.group == 'b' && 'firefox webkit' || '' }}
+        env:
+          BROWSERS: chromium ${{ matrix.group == 'b' && 'firefox webkit' || '' }}
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            # shellcheck disable=SC2086 # one word for each browser
+            if timeout -k 10 180 bunx playwright install $BROWSERS; then exit 0; fi
+            echo "Try $try to install the browsers failed or took more than 3 minutes."
+          done
+          exit 1
+
+      - name: Resolve runner image version
+        id: image
+        shell: bash
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache browser packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci-browser-packages.sh') }}-${{ matrix.group }}
+
+      - name: Install browser packages
+        timeout-minutes: 8
+        run: scripts/ci-browser-packages.sh ${{ matrix.group == 'b' && 'all' || 'chromium' }} ~/.cache/browser-packages
 
       - name: End-to-end authentication and authorization
         if: matrix.group == 'a'
