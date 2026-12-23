@@ -9,7 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Added
 
 - `SUPERMETRY_DATABASE_MAX_CONNS` sets the number of PostgreSQL connections for receiving data, signing in and reports, from 2 to 200; reports use at most half of them. The default is higher now, so that reports keep as many as before: two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each). Before, it was one for each CPU, but at least 4. Scheduled jobs still have their own pool; with the setting it has at most the same size, so Supermetry can open up to twice the number. If PostgreSQL or the database role allows only a few connections, such as 20 or 25, the server takes fewer on its own, but not fewer than before, and writes a line in the log. Commands such as `supermetry backup` keep the number from before. `pool_max_conns` in `SUPERMETRY_DATABASE_URL` still works, and an explicit number always wins.
-- Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
+- Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, requests that were too large or came while the server was busy, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
 
 ### Changed
 

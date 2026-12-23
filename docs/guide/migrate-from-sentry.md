@@ -320,7 +320,8 @@ see [App Monitoring intake](configuration.md#app-monitoring-intake).
 | Size of an attachment | 1 MiB, 5 MiB for one event | Only the name and size are kept | none |
 | Age of an event | 7 days | 200, and the event is dropped | Project settings, **App** |
 
-**Data health** counts what goes over the limits for requests per IP address and for errors.
+**Data health** counts what goes over the limits for requests per IP address, for errors and
+for the size of a request.
 
 After a 429 the SDK sends no errors for 60 seconds. **Errors from that time are lost.**
 The SDK does not send them later.
@@ -405,8 +406,9 @@ reply and in the `X-Sentry-Error` header.
 as a crawler, so a test event sent with `curl` disappears; use an SDK, or set another
 name with `curl -A my-test`. The switches are in the project settings under **App**,
 **Inbound filters**. **Data health** counts events that were filtered, too old, invalid or
-over a project or key limit, and also refused keys and origins, requests over the IP limit
-and check-ins that were not accepted. See [Checking delivery](apps.md#checking-delivery).
+over a project or key limit, and also refused keys and origins, requests over the IP limit,
+requests that were too large or came while the server was busy, and check-ins that were not
+accepted. See [Checking delivery](apps.md#checking-delivery).
 
 **`sentry-cli`.** These are the messages of version 4. Versions 2 and 3 use the address
 and the organization from the upload token and print a warning.
