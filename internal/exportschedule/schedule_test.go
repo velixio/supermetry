@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,11 +52,19 @@ func (e *recordingExporter) Write(_ context.Context, w io.Writer, siteID int32, 
 }
 
 type fakeMail struct {
-	mu   sync.Mutex
-	sent []mail.Message
+	mu     sync.Mutex
+	sent   []mail.Message
+	err    error
+	onSend func()
 }
 
-func (m *fakeMail) Send(_ context.Context, msg mail.Message) error {
+func (m *fakeMail) Send(ctx context.Context, msg mail.Message) error {
+	if m.onSend != nil {
+		m.onSend()
+	}
+	if err := errors.Join(ctx.Err(), m.err); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	m.sent = append(m.sent, msg)
 	m.mu.Unlock()
@@ -456,4 +466,93 @@ func TestServerStopLeavesTheScheduleDue(t *testing.T) {
 			}
 		})
 	}
+}
+
+// firstSiteFails has the places of the real exporter. The export of site 7
+// fails, the one of site 8 has more than one part.
+type firstSiteFails struct{ twoPartExporter }
+
+func (e firstSiteFails) Write(ctx context.Context, w io.Writer, siteID int32, from, to time.Time) error {
+	if siteID == 7 {
+		return errors.New("site 7 cannot be read")
+	}
+	return e.twoPartExporter.Write(ctx, w, siteID, from, to)
+}
+
+// A failure before a server stop is recorded and sends its email, although the
+// schedule stays due and the next stop may come before it is done again.
+func TestServerStopKeepsAnEarlierFailure(t *testing.T) {
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter { return firstSiteFails{twoPartExporter{siteexport.New(pool)}} })
+	var log bytes.Buffer
+	r.svc.log = slog.New(slog.NewTextHandler(&log, nil))
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(nil)) // two sites
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s3.HangPart = 2
+	r.mail.err = errors.New("connect SMTP: refused")
+	for try, want := range []struct {
+		status string
+		emails int
+	}{{"", 0}, {"failed", 1}, {"failed", 1}} {
+		log.Reset()
+		ctx, stop := context.WithCancel(r.ctx)
+		go func() { <-r.s3.Hanging; stop() }()
+		_ = r.svc.RunDue(ctx)
+		stop()
+		got, err := r.svc.Get(r.ctx, 1, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := ""
+		if got.LastStatus != nil {
+			status = *got.LastStatus
+		}
+		if status != want.status || len(r.mail.sent) != want.emails || !got.NextRunAt.Equal(r.now) || (status == "failed") != strings.Contains(got.LastError, "site 7") {
+			t.Fatalf("stop %d: %+v, %d emails", try, got, len(r.mail.sent))
+		}
+		if n := strings.Count(log.String(), fmt.Sprintf(`interrupted by a server stop; it runs again after the start" schedule_id=%d`, s.ID)); n != 1 {
+			t.Fatalf("stop %d: %d warnings in %q", try, n, log.String())
+		}
+		r.mail.err = nil
+	}
+}
+
+func TestServerStopDoesNotLoseTheFailureEmail(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s3.FailPut = true
+	ctx, stop := context.WithCancel(r.ctx)
+	r.mail.onSend = stop
+	_ = r.svc.RunDue(ctx)
+	got, _ := r.svc.Get(r.ctx, 1, s.ID)
+	if len(r.mail.sent) != 1 || got.LastStatus == nil || *got.LastStatus != "failed" || !got.NextRunAt.Equal(r.now.Add(retryAfterFailure)) {
+		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
+	}
+}
+
+// The dashboard shows a schedule as overdue by its next run.
+func TestNextRunOfADueSchedule(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	due := s.NextRunAt
+	next := func(step string, err error, want time.Time) {
+		t.Helper()
+		got, getErr := r.svc.Get(r.ctx, 1, s.ID)
+		if err != nil || getErr != nil || !got.NextRunAt.Equal(want) {
+			t.Fatalf("%s: next run %s, want %s (errors %v, %v)", step, got.NextRunAt, want, err, getErr)
+		}
+	}
+	r.now = due.Add(5 * time.Hour)
+	next("run now while due", r.svc.RunNow(r.ctx, 1, s.ID), due)
+	on, off := true, false
+	_, err := r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &on})
+	next("saved while due", err, due)
+	_, err = r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &off})
+	next("paused", err, due)
+	_, err = r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &on})
+	next("resumed", err, r.now)
 }
