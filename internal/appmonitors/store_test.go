@@ -3,6 +3,7 @@ package appmonitors
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +139,64 @@ func TestUnknownSlugWithoutConfigIsRejected(t *testing.T) {
 	}
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, &Config{ScheduleType: "interval", Schedule: "nope"}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("err = %v, want ErrInvalidConfig", err)
+	}
+}
+
+// "Local" is the zone of the server, not of the job.
+func TestServerZonesAreRefused(t *testing.T) {
+	f := newFixture(t)
+	cfg := func(tz string) *Config {
+		return &Config{ScheduleType: ScheduleCrontab, Schedule: "0 2 * * *", TZ: tz}
+	}
+	for _, tz := range []string{"Local", "local", "localtime", "./localtime"} {
+		err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, cfg(tz))
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "depends on the server") {
+			t.Errorf("zone %q: %v", tz, err)
+		}
+	}
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, cfg("Europe/Vienna")); err != nil {
+		t.Fatal(err)
+	}
+	// Monitors that an older version stored with it keep working.
+	if _, err := f.pool.Exec(context.Background(), `update app_monitors set tz = 'Local'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checkin(t, "2026-11-20T10:02:00Z", id3, StatusOK, cfg("Local")); err != nil {
+		t.Errorf("a stored monitor: %v", err)
+	}
+}
+
+// The job of an existing monitor ran, whatever its settings say.
+func TestRefusedSettingsKeepTheCheckIn(t *testing.T) {
+	const cron = "0 2 * * *"
+	for name, c := range map[string]struct {
+		cfg    Config
+		margin int
+		reason string
+	}{
+		"zone of the server": {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Local", MarginMinutes: 9}, 9, "depends on the server"},
+		"unknown zone":       {Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Mars/Base", MarginMinutes: 9}, 5, "Mars/Base"},
+		"schedule":           {Config{ScheduleType: ScheduleCrontab, Schedule: "every day", MarginMinutes: 9}, 5, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			first := &Config{ScheduleType: ScheduleCrontab, Schedule: cron, TZ: "Europe/Vienna", MarginMinutes: 5}
+			if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, first); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.checkin(t, "2026-11-20T10:01:00Z", id2, StatusError, &c.cfg); !errors.Is(err, ErrSettingsRefused) || !strings.Contains(err.Error(), c.reason) {
+				t.Errorf("error %v", err)
+			}
+			var status, schedule, tz string
+			var margin, stored int
+			if err := f.pool.QueryRow(context.Background(), `select status, schedule, tz, checkin_margin_minutes,
+  (select count(*) from app_checkins) from app_monitors`).Scan(&status, &schedule, &tz, &margin, &stored); err != nil {
+				t.Fatal(err)
+			}
+			if status != StatusError || schedule != cron || tz != "Europe/Vienna" || margin != c.margin || stored != 2 {
+				t.Errorf("status %s, schedule %s in %s, margin %d, %d check-ins", status, schedule, tz, margin, stored)
+			}
+		})
 	}
 }
 

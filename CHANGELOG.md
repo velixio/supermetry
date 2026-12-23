@@ -80,6 +80,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - A ZIP export of a project that fails partway now breaks off the connection, and the file has no regular end. Before, it opened as a valid archive with files missing. An error before the first data has an error status, and the server log names the cause.
 - When the server stops, requests that still run after 10 seconds, such as a long export, are cancelled. Before, the stop could wait for them.
 - A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start, and the server log has a warning with the ID of the schedule each time. If another project of the same schedule had failed before the stop, that failure is recorded and its email is sent.
+- PagerDuty channels now also receive issue webhooks and GitHub star alerts. Before, these failed with "unknown channel kind". An issue is one incident, which closes when the issue is resolved if the webhook sends `resolved`.
+- Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
+- A check-in with a time zone that cannot be used, a wrong cron expression or a wrong unit of the interval no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. A new monitor is not created, and Data health counts the check-in as invalid. In these three cases the server log names the monitor and the reason. Any other invalid schedule still drops the check-in.
+- A stop of the server while a scheduled export waits or runs no longer counts as a failed export. The export runs again after the start.
 
 ## v0.1.38 (2026-12-22)
 
