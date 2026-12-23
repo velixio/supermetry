@@ -480,6 +480,35 @@ func TestUsedClassesKeepsNoLocks(t *testing.T) {
 	}
 }
 
+// The limit counts for the whole lookup, also when it waits for the partitions of
+// one class and then of the next.
+func TestRawCoverageEndsAtItsLimit(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-10-25", last: "2026-10-31", now: at("2026-10-31 12:00")})
+	site, _ := engine.registry.Site(1)
+	before := queryTimeout
+	t.Cleanup(func() { queryTimeout = before })
+	queryTimeout = 2 * time.Second
+	ctx := context.Background()
+	lock := func(table string) (release func()) {
+		t.Helper()
+		tx, err := engine.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `lock table `+table+` in access exclusive mode`); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = tx.Rollback(ctx) }
+	}
+	defer lock("sessions_r30")()
+	time.AfterFunc(queryTimeout*6/10, lock("sessions_r7"))
+	start := time.Now()
+	_, err := engine.rawCoverage(ctx, site)
+	if took := time.Since(start); !querylimit.IsTimeout(err) || took < queryTimeout*8/10 || took > queryTimeout*13/10 {
+		t.Errorf("the lookup ended after %v with %v, want a timeout at %v", took, err, queryTimeout)
+	}
+}
+
 func TestRawComparisonBeforeRawDataLeavesTheRangeAnswered(t *testing.T) {
 	engine := setupRawSite(t, rawSite{first: "2026-09-20", last: "2026-10-31", now: at("2026-10-31 12:00")})
 	previous := api.PreviousPeriod

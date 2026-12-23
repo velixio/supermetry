@@ -255,16 +255,17 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 // back to the savepoint releases the locks of each lookup, so that the partitions
 // of only one class are locked at a time.
 func usedClasses(ctx context.Context, tx pgx.Tx, siteID int32) ([]int16, error) {
-	if _, err := tx.Exec(ctx, `savepoint class`); err != nil {
-		return nil, err
-	}
 	var classes []int16
 	for _, class := range db.RetentionClasses() {
-		used := false
-		if err := tx.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, int16(class)).Scan(&used); err != nil {
+		savepoint, err := tx.Begin(ctx)
+		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `rollback to savepoint class`); err != nil {
+		used := false
+		if err := savepoint.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, int16(class)).Scan(&used); err != nil {
+			return nil, err
+		}
+		if err := savepoint.Rollback(ctx); err != nil {
 			return nil, err
 		}
 		if used {
