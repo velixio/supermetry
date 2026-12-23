@@ -124,6 +124,18 @@ async function expectNoAxeViolations(page: Page) {
   expect(violations, describeViolations(violations)).toEqual([])
 }
 
+test('setting up two-factor shows the QR code and the key', async ({ page, owner }, testInfo) => {
+  await owner.login(page, '/app/account/security')
+  await page.getByRole('button', { name: 'Set up authenticator' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Current password', { exact: true }).fill(owner.password)
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  const code = page.getByRole('img', { name: 'Authenticator setup QR code' })
+  await expect(code).toBeVisible()
+  await expect(page.getByLabel('Code from your authenticator app')).toBeVisible()
+  await code.screenshot({ path: testInfo.outputPath('two-factor-qr.png') })
+})
+
 test('an account with two-factor signs in with an app code and with a recovery code', async ({ browser, owner, request }) => {
   const headers = owner.apiHeaders
   const enrolled = await request.post('/api/private/me/totp', { headers, data: { current_password: owner.password } })
