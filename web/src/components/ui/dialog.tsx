@@ -7,6 +7,7 @@ import { en } from "@/messages/en"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
+import { OverlayBody } from "@/components/ui/overlay-body"
 
 function Dialog({
   ...props
@@ -52,9 +53,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  scroll = true,
+  step,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** False for a dialog that arranges and scrolls its own content. */
+  scroll?: boolean
+  /** Identifies the step of a dialog with several steps; a new one starts at the top. */
+  step?: React.Key
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -62,16 +69,29 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-32px)] w-full max-w-[calc(100%-32px)] flex-col translate-x-[-50%] translate-y-[-50%] rounded-lg border bg-background shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className
         )}
         {...props}
       >
-        {children}
+        {scroll ? (
+          <OverlayBody
+            step={step}
+            className={cn(
+              "grid grid-cols-[minmax(0,1fr)] gap-4 p-[min(1.5rem,24px)]",
+              showCloseButton &&
+                "**:data-[slot=dialog-header]:px-4 sm:**:data-[slot=dialog-header]:ps-0"
+            )}
+          >
+            {children}
+          </OverlayBody>
+        ) : (
+          children
+        )}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 inset-e-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute top-[12px] inset-e-[12px] rounded-xs bg-background p-1 text-foreground/70 ring-offset-background transition-colors hover:text-foreground focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">{en.common.close}</span>
@@ -104,7 +124,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end [&_button]:h-auto [&_button]:max-w-full [&_button]:shrink [&_button]:whitespace-normal",
         className
       )}
       {...props}

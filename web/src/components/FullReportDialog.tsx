@@ -118,7 +118,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden sm:max-w-4xl"
+        className="sm:max-w-4xl"
         onCloseAutoFocus={(event) => {
           if (returnFocusRef?.current) {
             event.preventDefault()
@@ -144,7 +144,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
             {result.data ? (nextCursor ? t.summaryMore(loaded.length) : t.summary(rows.length, loaded.length)) : ''}
           </p>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto rounded-lg" role="region" aria-label={t.tableLabel(title)} tabIndex={0}>
+        <div className="max-h-[max(12rem,calc(100dvh-24rem))] overflow-auto rounded-lg" role="region" aria-label={t.tableLabel(title)} tabIndex={0}>
           {result.isError ? (
             <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
           ) : result.isPending ? (
@@ -188,7 +188,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
           )}
         </div>
         {nextCursor ? (
-          <Button className="self-start" disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
+          <Button className="justify-self-start" disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
             {loadingMore ? t.loadingMore : t.loadMore}
           </Button>
         ) : null}

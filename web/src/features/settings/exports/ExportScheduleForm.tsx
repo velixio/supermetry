@@ -83,7 +83,7 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
 
   return (
     <>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{mode === 'create' ? t.createTitle : t.editTitle}</DialogTitle>
           <DialogDescription>{uiSettings.exports.description}</DialogDescription>

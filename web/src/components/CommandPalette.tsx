@@ -79,7 +79,7 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[20%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg" showCloseButton={false}
+      <DialogContent scroll={false} className="top-[20%] max-h-[calc(80dvh-16px)] translate-y-0 overflow-hidden sm:max-w-lg" showCloseButton={false}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           // After a command ran, the caller owns focus (navigation moves it with the route, help opens

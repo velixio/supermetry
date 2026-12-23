@@ -109,7 +109,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
   return (
     <>
       <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        step={step}
+        className="sm:max-w-2xl"
         // The secret is shown once: a stray click outside must not dismiss it.
         onInteractOutside={(event) => { if (step === 2) event.preventDefault() }}
         onEscapeKeyDown={(event) => { if (step === 2) event.preventDefault() }}

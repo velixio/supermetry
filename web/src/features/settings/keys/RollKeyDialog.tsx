@@ -54,6 +54,7 @@ function RollBody({ orgId, apiKey, onClose }: { orgId: number; apiKey: { id: num
   return (
     <>
       <DialogContent
+        step={rolled ? 'key' : 'form'}
         onInteractOutside={(event) => { if (rolled) event.preventDefault() }}
         onEscapeKeyDown={(event) => { if (rolled) event.preventDefault() }}
         showCloseButton={!rolled}
