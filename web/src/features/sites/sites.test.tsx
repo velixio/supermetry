@@ -8,15 +8,24 @@ import type { ReactNode } from 'react'
 import { SiteForm } from './SiteForm'
 import { SitesPage, siteActions } from './SitesPage'
 import { renderWithRouter } from '@/test/renderWithRouter'
+import { settle } from '@/test/settle'
+// The form loads the list of time zones when it is opened. Loaded here, it does not count against the first test.
+import './TimezoneList'
+import { timeZones } from './TimezoneSelect'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
-function renderSites(node: ReactNode) {
-  renderWithRouter(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+async function renderSites(node: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { router } = renderWithRouter(
+    <QueryClientProvider client={client}>
       {node}
     </QueryClientProvider>,
   )
+  await settle({ router, client })
 }
 
 describe('SiteForm', () => {
@@ -25,6 +34,9 @@ describe('SiteForm', () => {
   })
 
   it('needs only a domain and a time zone, deriving the name and using the default retention', async () => {
+    expect(timeZones()).toContain('Asia/Tokyo')
+    // The browser knows more than 400 zones, and each of them is a row. A few are enough to search in.
+    vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['America/New_York', 'Asia/Tokyo', 'Europe/Berlin'])
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} retention={{ defaultDays: 90, forever: false }} />)
 
@@ -103,7 +115,7 @@ describe('SitesPage', () => {
 
   it('confirms deletion before calling the private API', async () => {
     const onDelete = vi.fn().mockResolvedValue(undefined)
-    renderSites(<SitesPage org="acme" role="owner" sites={[site]} onDelete={onDelete} />)
+    await renderSites(<SitesPage org="acme" role="owner" sites={[site]} onDelete={onDelete} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Docs' }))
     expect(screen.getByRole('alertdialog')).toBeVisible()
@@ -116,7 +128,7 @@ describe('SitesPage', () => {
     [false, 'The project stops collecting data now. You can restore it for 7 days; after that its data is permanently deleted.'],
     [true, 'The demo project and its data are deleted now.'],
   ])('shows the correct deletion consequence when demo is %s', async (isDemo, copy) => {
-    renderSites(
+    await renderSites(
       <SitesPage org="acme" role="owner" sites={[{ ...site, is_demo: isDemo }]} onDelete={vi.fn()} />,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Docs' }))
@@ -124,7 +136,7 @@ describe('SitesPage', () => {
   })
 
   it('guides an empty organization to add its first site', async () => {
-    renderSites(<SitesPage org="acme" role="owner" sites={[]} onDelete={vi.fn()} />)
+    await renderSites(<SitesPage org="acme" role="owner" sites={[]} onDelete={vi.fn()} />)
     expect(await screen.findByRole('link', { name: 'Add your first project' })).toHaveAttribute(
       'href',
       '/app/acme/sites/new',
@@ -136,7 +148,7 @@ describe('SitesPage', () => {
     ['receiving', '2026-10-12T09:00:00Z', 'Receiving'],
     ['quiet', '2026-10-10T09:00:00Z', 'Quiet'],
   ] as const)('shows %s tracker status', async (installStatus, lastSeenAt, label) => {
-    renderSites(
+    await renderSites(
       <SitesPage
         org="acme"
         role="viewer"

@@ -14,5 +14,5 @@ export function renderWithRouter(children: ReactNode, initialEntry = '/') {
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
-  return render(<RouterProvider router={router} />)
+  return { router, ...render(<RouterProvider router={router} />) }
 }

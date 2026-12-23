@@ -2,11 +2,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
+import { settle } from '@/test/settle'
+
 import type { AppIssueRow } from './api'
 
 export function renderWithQuery(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>)
+}
+
+/** Like renderWithQuery, and waits until the component has its data. */
+export async function renderSettled(children: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const view = render(<QueryClientProvider client={client}>{children}</QueryClientProvider>)
+  await settle({ client })
+  return view
 }
 
 export const issueRow = (over: Partial<AppIssueRow> = {}): AppIssueRow => ({
