@@ -12,7 +12,7 @@ import { MonitorsPage, describeSchedule } from './MonitorsPage'
 const monitor = {
   id: 4, slug: 'nightly', environment: 'production', schedule_type: 'interval', schedule: '2 hour', timezone: 'UTC',
   checkin_margin_minutes: 5, max_runtime_minutes: 30, failure_threshold: 1, recovery_threshold: 1,
-  status: 'missed', next_expected_at: '2026-11-20T12:00:00Z', last_checkin_at: '2026-11-20T10:00:00Z',
+  status: 'missed', next_expected_at: '2026-11-20T12:00:00Z', last_checkin_at: '2026-11-20T10:00:00Z', refused_settings: null as string | null,
 }
 
 function renderPage(canEdit = true) {
@@ -46,6 +46,18 @@ describe('MonitorsPage', () => {
     privateRequest.mockResolvedValue({ monitors: [] })
     renderPage()
     expect(await screen.findByText(/No monitors yet/)).toBeInTheDocument()
+  })
+
+  it('says which sent setting a monitor did not take', async () => {
+    privateRequest.mockResolvedValue({ monitors: [
+      monitor,
+      { ...monitor, id: 5, slug: 'zone', refused_settings: 'timezone' },
+      { ...monitor, id: 6, slug: 'cron', refused_settings: 'schedule' },
+    ] })
+    renderPage(false)
+    expect(await screen.findByRole('region', { name: 'Monitor zone' })).toHaveTextContent('The time zone that a check-in sent, or that the monitor has, cannot be used. The monitor keeps the one it has.')
+    expect(screen.getByRole('region', { name: 'Monitor cron' })).toHaveTextContent('A check-in sent a schedule that cannot be used. The monitor keeps its old schedule.')
+    expect(screen.getByRole('region', { name: 'Monitor nightly' })).not.toHaveTextContent('cannot be used')
   })
 
   it('describes schedules', () => {

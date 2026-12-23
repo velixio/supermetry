@@ -385,6 +385,133 @@ change. They also:
   Going back is not always safe, because the new version may have changed the
   database. Restore the database backup before you start the old version.
 
+### Docker: update from the dashboard
+
+A Docker install in `/opt/supermetry` can be updated under **Instance administration → System
+update**. The installer writes the image by the digest in the signed release manifest,
+and the updater replaces only that `image:` line. It makes a database backup first.
+
+- **Installed with 0.1.38 or older:** run the installer once, as in step 3 above. From
+  then on, dashboard updates work. Your settings and data stay.
+- **Changes to `docker-compose.yml`** are kept. The update stops before any change if
+  the `image:` line has a version instead of a digest, or if there is another Compose
+  file, such as `docker-compose.override.yml` or one named by `COMPOSE_FILE` in `.env`.
+- **The new version does not start:** the previous version starts again, as long as the
+  database has not been changed.
+- **The new version has already changed the database:** the previous version cannot use
+  it safely. The updater leaves Supermetry stopped and keeps the backup. See the next
+  section.
+- **The server restarts during an update:** if Supermetry was still running, the update
+  ends and nothing is changed; start it again. If Supermetry was already stopped, the
+  updater starts the previous version, or the new one if that was already in place.
+- **Docker or the database does not answer after the stop:** the updater tries for up to
+  30 minutes to start the previous version, and says in its log what it waits for. A
+  restart of the server begins the 30 minutes again. The updater leaves alone what you
+  install or start meanwhile.
+- The updater itself is replaced when you run the installer.
+
+The image has a digest instead of a version, so this shows the running version, from
+`/opt/supermetry`:
+
+```sh
+sudo docker compose exec supermetry /supermetry version
+```
+
+### Docker: when an update stops after changing the database
+
+`/readyz` does not answer, and the log of the updater says
+`update requires operator recovery`:
+
+```sh
+sudo journalctl -u supermetry-updater.service
+```
+
+Open a root shell with `sudo -i` and go to the install directory. Look at why the new
+version did not start:
+
+```sh
+cd /opt/supermetry
+docker compose logs --tail 100 supermetry
+```
+
+If you can fix the cause, start the new version with `docker compose up -d supermetry`.
+No data is lost that way.
+
+Otherwise go back to the previous version and the backup. **Everything recorded after
+the backup was made is lost.** Look for the newest file `update-….tar.gz`:
+
+```sh
+ls -lt /var/lib/supermetry-updater/backups
+```
+
+Put its number in place of `NUMBER`, for example `N=7`:
+
+```sh
+N=NUMBER
+```
+
+Stop Supermetry, set the changed database aside under the name `supermetry_failed`, and
+put the previous Compose file back. Each command runs only if the one before it worked:
+
+```sh
+ls "/var/lib/supermetry-updater/backups/update-$N.tar.gz" "/var/lib/supermetry-updater/jobs/$N.compose.previous" &&
+  docker compose stop supermetry &&
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+    -c 'ALTER DATABASE supermetry RENAME TO supermetry_failed' -c 'CREATE DATABASE supermetry' &&
+  cp -p docker-compose.yml docker-compose.yml.failed-update &&
+  cp "/var/lib/supermetry-updater/jobs/$N.compose.previous" docker-compose.yml &&
+  echo 'Ready to restore'
+```
+
+**Go on only if you see `Ready to restore`.** Otherwise nothing is lost; remove the cause
+and run the block again:
+
+- `is being accessed by other users`: something else is still connected, such as a
+  backup, a database tool or an open `psql`. Close it. This lists the connections:
+
+  ```sh
+  docker compose exec -T postgres psql -U supermetry -d postgres \
+    -c "SELECT pid, application_name, client_addr, backend_start FROM pg_stat_activity WHERE datname = 'supermetry'"
+  ```
+
+- `database "supermetry_failed" already exists`: it is left from an earlier recovery and
+  may hold data that you still need. Give it another name:
+
+  ```sh
+  docker compose exec -T postgres psql -U supermetry -d postgres \
+    -c "ALTER DATABASE supermetry_failed RENAME TO supermetry_failed_$(date +%Y%m%d_%H%M%S)"
+  ```
+
+Restore the backup. This runs only if the new database is still empty:
+
+```sh
+tables=$(docker compose exec -T postgres psql -U supermetry -d supermetry -Atc \
+  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+if [ "$tables" = 0 ]; then
+  docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
+    cat > /tmp/backup.tar.gz
+    password=$(printf %s "$POSTGRES_PASSWORD" | od -An -v -tx1 | tr -d "\n" | tr " " %)
+    export SUPERMETRY_DATABASE_URL="postgres://supermetry:$password@postgres:5432/supermetry?sslmode=disable"
+    /supermetry restore /tmp/backup.tar.gz --yes' < "/var/lib/supermetry-updater/backups/update-$N.tar.gz"
+else
+  echo 'Not restored: the database is not empty. Set it aside first, as above.'
+fi
+```
+
+Only if you see `Restore completed`, start Supermetry:
+
+```sh
+docker compose up -d supermetry
+```
+
+When everything works and you need nothing more from the changed database, delete it:
+
+```sh
+docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_failed'
+```
+
+The update page keeps asking for the recovery. Install the next version with the installer.
+
 ### From a checkout
 
 Back up first. Leave out `--profile bundled-db` if you use your own PostgreSQL.

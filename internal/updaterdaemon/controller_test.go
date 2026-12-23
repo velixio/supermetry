@@ -308,9 +308,12 @@ func TestControllerReportsAnEndItCouldNotSave(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	controller.Handle(ctx, startRequest("42", "v1.2.3", 1))
+	status := updatehelper.Request{Version: updatehelper.ProtocolVersion, Operation: updatehelper.OperationStatus, JobID: "42"}
+	for deadline := time.Now().Add(10 * time.Second); controller.Handle(ctx, status).State != updatehelper.StateFailed && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	stop() // ends the attempts to save it
 	controller.Wait()
-	status := updatehelper.Request{Version: updatehelper.ProtocolVersion, Operation: updatehelper.OperationStatus, JobID: "42"}
 	if got := controller.Handle(t.Context(), status); got.State != updatehelper.StateFailed || got.ErrorCode != "step_failed" {
 		t.Fatalf("status = %+v", got)
 	}

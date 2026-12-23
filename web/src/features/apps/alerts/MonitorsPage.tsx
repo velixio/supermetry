@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { TriangleAlertIcon } from 'lucide-react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -72,6 +73,9 @@ export function MonitorsPage({ siteId, canEdit }: { siteId: number; canEdit: boo
               <h2 className="font-medium">{m.slug} <span className="text-sm font-normal text-muted-foreground">{m.environment}</span></h2>
               <p className="text-sm text-muted-foreground">{STATUS_LABEL[m.status]} · {describeSchedule(m)}</p>
               <p className="text-xs text-muted-foreground">{t.monitors.lastCheckin(when(m.last_checkin_at), m.status === 'disabled' ? t.monitors.notScheduled : when(m.next_expected_at))}</p>
+              {m.refused_settings ? (
+                <p className="mt-1 flex items-start gap-1.5 text-sm"><TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{t.monitors.refused[m.refused_settings]}</p>
+              ) : null}
             </div>
             {canEdit ? (
               <div className="flex gap-2">

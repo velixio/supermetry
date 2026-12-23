@@ -38,6 +38,7 @@ var earlierComposeTemplates = []string{composeTemplateV010, composeTemplateV0138
 type ComposeValues struct {
 	Version    string
 	Image      string
+	Ref        string // downloaded image, by default the tag of Version
 	ListenHost string
 	Port       string
 	Updater    bool

@@ -68,6 +68,14 @@ type Backend interface {
 	Recover(ctx context.Context, action RecoveryAction, job Job) error
 }
 
+// ActivationResumer is a backend that can repeat every step from activation on.
+type ActivationResumer interface {
+	// CheckResume returns nil if the job may go on, ErrRolledBack if the previous
+	// deployment already runs again, ErrRecoveryRequired if an operator has to
+	// look, and another error if it cannot be checked now. It changes nothing.
+	CheckResume(ctx context.Context, job Job) error
+}
+
 type Engine struct {
 	Store   JobStore
 	Backend Backend
@@ -117,6 +125,11 @@ func (e Engine) runFollowingSteps(ctx context.Context, job Job, startIndex int) 
 }
 
 func (e Engine) failStep(ctx context.Context, job Job, step State, stepErr error) (Job, error) {
+	if ctx.Err() != nil {
+		// The helper is stopping, as at a shutdown. Its next start goes on from
+		// the saved state.
+		return job, fmt.Errorf("interrupted at %s: %w", step, stepErr)
+	}
 	rank := stateRanks[step]
 	outcome := stepErr
 	switch {
@@ -222,9 +235,29 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 		job.State = endOf(outcome)
 		job.ErrorCode = "interrupted_before_activation"
 	case RecoveryRequireOperator:
-		if err := job.Advance(StateRecoveryRequired); err != nil {
-			return job, err
+		if resumer, ok := e.Backend.(ActivationResumer); ok {
+			cause = e.settle(ctx, &job, func() error { return resumer.CheckResume(ctx, job) })
+			if cause == nil {
+				job.ErrorCode = ""
+				// The saved state was about to start or had not finished.
+				if job.State == StateHealthCheck {
+					// The host may have started without the new version.
+					if err := e.Backend.RunStep(ctx, StateRestarting, job); err != nil {
+						return e.failStep(ctx, job, job.State, err)
+					}
+				}
+				if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
+					return e.failStep(ctx, job, job.State, err)
+				}
+				return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+			}
+			if !settled(cause) {
+				return job, cause
+			}
+		} else {
+			cause = ErrRecoveryRequired
 		}
+		job.State = endOf(cause)
 		job.ErrorCode = "interrupted_during_activation"
 	case RecoveryNone:
 		return job, nil

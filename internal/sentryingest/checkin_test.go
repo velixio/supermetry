@@ -2,6 +2,7 @@ package sentryingest
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +44,7 @@ func TestParseCheckInFixtures(t *testing.T) {
 		t.Fatalf("js check-in: %+v", js)
 	}
 	want := appmonitors.Config{ScheduleType: "crontab", Schedule: "*/5 * * * *", TZ: "Europe/Berlin", MarginMinutes: 2, MaxRuntimeMinutes: 10, FailureThreshold: 2, RecoveryThreshold: 1}
-	if js.Config == nil || *js.Config != want {
+	if js.Config == nil || !reflect.DeepEqual(*js.Config, want) {
 		t.Fatalf("js config: %+v", js.Config)
 	}
 
@@ -55,7 +56,7 @@ func TestParseCheckInFixtures(t *testing.T) {
 		t.Fatalf("python check-in: %+v", py)
 	}
 	want = appmonitors.Config{ScheduleType: "interval", Schedule: "2 hour", MarginMinutes: 5, MaxRuntimeMinutes: 30}
-	if py.Config == nil || *py.Config != want {
+	if py.Config == nil || !reflect.DeepEqual(*py.Config, want) {
 		t.Fatalf("python config: %+v", py.Config)
 	}
 }
@@ -63,19 +64,61 @@ func TestParseCheckInFixtures(t *testing.T) {
 func TestParseCheckInRejects(t *testing.T) {
 	const id = `"check_in_id":"0f1e2d3c4b5a49788796a5b4c3d2e1f0"`
 	cases := map[string]string{
-		"no id":           `{"monitor_slug":"a","status":"ok"}`,
-		"bad id":          `{"check_in_id":"nope","monitor_slug":"a","status":"ok"}`,
-		"bad slug":        `{` + id + `,"monitor_slug":"a b","status":"ok"}`,
-		"no slug":         `{` + id + `,"status":"ok"}`,
-		"bad status":      `{` + id + `,"monitor_slug":"a","status":"missed"}`,
-		"bad schedule":    `{` + id + `,"monitor_slug":"a","status":"ok","monitor_config":{"schedule":{"type":"weekly","value":1}}}`,
-		"fractional ival": `{` + id + `,"monitor_slug":"a","status":"ok","monitor_config":{"schedule":{"type":"interval","value":1.5,"unit":"hour"}}}`,
-		"not json":        `[`,
+		"no id":      `{"monitor_slug":"a","status":"ok"}`,
+		"bad id":     `{"check_in_id":"nope","monitor_slug":"a","status":"ok"}`,
+		"bad slug":   `{` + id + `,"monitor_slug":"a b","status":"ok"}`,
+		"no slug":    `{` + id + `,"status":"ok"}`,
+		"bad status": `{` + id + `,"monitor_slug":"a","status":"missed"}`,
+		"not json":   `[`,
+		// The fields of the check-in itself stay strict.
+		"slug type":        `{` + id + `,"monitor_slug":5,"status":"ok"}`,
+		"status type":      `{` + id + `,"monitor_slug":"a","status":1}`,
+		"id type":          `{"check_in_id":1,"monitor_slug":"a","status":"ok"}`,
+		"duration type":    `{` + id + `,"monitor_slug":"a","status":"ok","duration":"5"}`,
+		"broken in config": `{` + id + `,"monitor_slug":"a","status":"ok","monitor_config":{"schedule":}}`,
 	}
 	for name, payload := range cases {
 		if _, err := ParseCheckIn([]byte(payload)); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+// The job ran, so a schedule that cannot be read must not lose the check-in.
+func TestParseCheckInKeepsRefusedSchedules(t *testing.T) {
+	for schedule, want := range map[string]string{
+		`{"type":"crontab","value":5}`:                    "crontab",
+		`{"type":"crontab"}`:                              "crontab",
+		`{"type":"crontab","value":""}`:                   "crontab",
+		`{"type":"crontab","value":null}`:                 "crontab",
+		`{"type":"interval","value":0,"unit":"hour"}`:     "whole number",
+		`{"type":"interval","value":1.5,"unit":"hour"}`:   "whole number",
+		`{"type":"interval","value":10001,"unit":"hour"}`: "whole number",
+		`{"type":"interval","value":"2","unit":"hour"}`:   "whole number",
+		`{"type":"weekly","value":1}`:                     `unknown schedule type "weekly"`,
+		`{"type":"` + strings.Repeat("x", 500) + `"}`:     "unknown schedule type",
+		`{"type":"interval","value":1,"unit":"hour"}`:     "",
+		`{"type":"interval","value":10000,"unit":"hour"}`: "",
+		`{"type":"crontab","value":"0 2 * * *"}`:          "",
+	} {
+		ci, err := ParseCheckIn([]byte(`{"check_in_id":"0f1e2d3c4b5a49788796a5b4c3d2e1f0","monitor_slug":"a","status":"ok","monitor_config":{"schedule":` + schedule + `,"checkin_margin":7}}`))
+		if err != nil || ci.Config == nil {
+			t.Errorf("%s: %+v, %v", schedule, ci, err)
+			continue
+		}
+		got := ci.Config.Refused
+		if (want == "") != (got == "") || !strings.Contains(got, want) || len(got) > 100 || (got == "") == (ci.Config.Schedule == "") {
+			t.Errorf("%s: refused %q, schedule %q", schedule, got, ci.Config.Schedule)
+		}
+		// The store has the same limit for intervals: what it takes is not refused here.
+		if ci.Config.Schedule != "" {
+			if _, err := appmonitors.ParseSchedule(ci.Config.ScheduleType, ci.Config.Schedule, ""); err != nil {
+				t.Errorf("%s: the store refuses it: %v", schedule, err)
+			}
+		}
+	}
+	if _, err := appmonitors.ParseSchedule(appmonitors.ScheduleInterval, "10001 hour", ""); err == nil {
+		t.Error("the store takes a longer interval than the parser")
 	}
 }
 

@@ -84,11 +84,11 @@ func TestContainer(t *testing.T) {
 		ok        bool
 	}{
 		{"abc\n", "true false 0 image@sha256:1 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image@sha256:1", Running: true, Started: started}, true},
-		{"abc\n", "true false 1 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
-		{"abc\n", "true true 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
+		{"abc\n", "true false 1 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Running: true, Restarts: 1, Started: started}, true},
+		{"abc\n", "true true 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Started: started}, true},
 		{"abc\n", "false false 0 image 2026-12-23T10:00:00.000000005Z\n", updatedocker.Container{Image: "image", Started: started}, true},
 		{"", "", updatedocker.Container{}, true},
-		{"abc\ndef\n", "false false 0 left 2026-12-23T09:00:00Z True\ntrue true 3 image 2026-12-23T10:00:00.000000005Z False\n", updatedocker.Container{Image: "image", Running: true, Restarted: true, Started: started}, true},
+		{"abc\ndef\n", "false false 0 left 2026-12-23T09:00:00Z True\ntrue true 3 image 2026-12-23T10:00:00.000000005Z False\n", updatedocker.Container{Image: "image", Restarts: 3, Started: started}, true},
 		{"abc\n", "false false 0 left 2026-12-23T09:00:00Z True\n", updatedocker.Container{}, true},
 		{"abc\ndef\n", "true false 0 image 2026-12-23T10:00:00Z False\nfalse false 0 image 2026-12-23T10:00:00Z False\n", updatedocker.Container{}, false},
 		{"abc\n", "", updatedocker.Container{}, false},

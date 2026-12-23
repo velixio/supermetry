@@ -103,6 +103,35 @@ describe('AdminUsersPage', () => {
     await waitFor(() => expect(opener).toHaveFocus())
   })
 
+  it('moves the focus to the title when the button of the user is disabled in the meantime', async () => {
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Sign in as user: cara@example.test' })
+    fireEvent.click(opener)
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    opener.setAttribute('disabled', '')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Users' })).toHaveFocus())
+  })
+
+  it.each(['Add user', 'Disable cara@example.test', 'Remove instance admin: root@example.test'])('returns the focus to "%s" after its dialog', async (name) => {
+    renderPage(<AdminUsersPage currentUserId={2} />)
+    const opener = screen.getByRole('button', { name })
+    fireEvent.click(opener)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it('returns the focus after a user was added', async () => {
+    privateRequest.mockResolvedValue({ id: 9, email: 'new@example.test' })
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Add user' })
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'new@example.test' } })
+    fireEvent.submit(dialog.querySelector('form')!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
   it('drops the error after a change to a recovery code', async () => {
     privateRequest.mockRejectedValue(new Error('code is invalid'))
     renderPage(<AdminUsersPage currentUserId={1} adminTotpEnabled onImpersonated={vi.fn()} />)

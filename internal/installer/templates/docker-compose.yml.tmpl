@@ -5,7 +5,7 @@ services:
       dockerfile: deploy/Dockerfile
 {{if ne .Version "latest"}}      args:
         VERSION: "{{.Version}}"
-{{end}}{{else}}    image: ghcr.io/velixio/supermetry:{{.Version}}
+{{end}}{{else}}    image: {{if .Ref}}{{.Ref}}{{else}}ghcr.io/velixio/supermetry:{{.Version}}{{end}}
 {{end}}    restart: unless-stopped
     env_file: .env
     environment:

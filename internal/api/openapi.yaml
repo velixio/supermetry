@@ -5850,7 +5850,7 @@ components:
         filter_localhost_default: { type: boolean, readOnly: true, description: "The server-wide localhost default (SUPERMETRY_SENTRY_FILTER_LOCALHOST); ignored on update." }
     AppMonitor:
       type: object
-      required: [id, slug, environment, schedule_type, schedule, timezone, checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, status, next_expected_at, last_checkin_at]
+      required: [id, slug, environment, schedule_type, schedule, timezone, checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, status, next_expected_at, last_checkin_at, refused_settings]
       additionalProperties: false
       properties:
         id: { type: integer, format: int64 }
@@ -5866,6 +5866,7 @@ components:
         status: { type: string, enum: [ok, missed, error, timeout, disabled] }
         next_expected_at: { type: string, format: date-time, nullable: true }
         last_checkin_at: { type: string, format: date-time, nullable: true }
+        refused_settings: { type: [string, 'null'], enum: [timezone, schedule, null], description: 'What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.' }
     AppMonitorList:
       type: object
       required: [monitors]

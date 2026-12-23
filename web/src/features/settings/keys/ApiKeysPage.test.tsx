@@ -105,6 +105,9 @@ describe('ApiKeysPage', () => {
     // This browser has neither a Clipboard API nor a copy command, so the person has to copy the key.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Copy API key' }))
     expect(await within(dialog).findByText('Select the text and press Ctrl+C to copy')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I have copied the key' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for claude' })).toHaveFocus())
   })
 
   it('opens the wizard when create=1 was requested and reports close', async () => {

@@ -64,7 +64,10 @@ type System struct {
 	SetupRequired func(ctx context.Context, baseURL string) (bool, error)
 	Stat          func(path string) (os.FileInfo, error)
 	PrepareSource func(ctx context.Context, opts Options) error
-	LocalIP       func() (string, error)
+	// SignedImage returns the image of a release by the digest in its signed
+	// manifest. It is nil in a build without release keys.
+	SignedImage func(ctx context.Context, version string) (string, error)
+	LocalIP     func() (string, error)
 }
 
 type commandRunner struct{}
