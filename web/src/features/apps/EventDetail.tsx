@@ -125,7 +125,7 @@ function KeyValues({ entries }: { entries: [string, unknown][] }) {
   return (
     <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
       {entries.map(([key, value]) => (
-        <div key={key} className="contents"><dt className="text-muted-foreground">{key}</dt><dd className="min-w-0 break-words">{show(value)}</dd></div>
+        <div key={key} className="contents"><dt className="min-w-0 wrap-anywhere text-muted-foreground">{key}</dt><dd className="min-w-0 break-words">{show(value)}</dd></div>
       ))}
     </dl>
   )
@@ -167,7 +167,7 @@ export function EventBodyView({ body, source, settings }: { body: unknown; sourc
       {view.tags.length > 0 ? (
         <Card>
           <CardHeader><CardTitle className="text-base">{t.tags}</CardTitle></CardHeader>
-          <CardContent><ul className="flex flex-wrap gap-2" aria-label={t.tags}>{view.tags.map(([key, value]) => <li key={key}><Badge variant="outline">{key}: {show(value)}</Badge></li>)}</ul></CardContent>
+          <CardContent><ul className="flex flex-wrap gap-2" aria-label={t.tags}>{view.tags.map(([key, value]) => <li key={key} className="flex max-w-full"><Badge variant="outline" className="shrink rounded-xl whitespace-normal wrap-anywhere">{key}: {show(value)}</Badge></li>)}</ul></CardContent>
         </Card>
       ) : null}
       <Attachments attachments={view.attachments} source={source} />

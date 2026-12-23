@@ -112,8 +112,8 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
             <SelectTrigger aria-label={t.table.sortBy}><SelectValue /></SelectTrigger>
             <SelectContent>{ISSUE_SORTS.map((sort) => <SelectItem key={sort} value={sort}>{t.table.sort[sort]}</SelectItem>)}</SelectContent>
           </Select>
-          <form role="search" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
-            <Input aria-label={t.table.searchLabel} className="w-48" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <form role="search" className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
+            <Input aria-label={t.table.searchLabel} className="w-48 max-w-full" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
           </form>
         </div>
       </div>
@@ -132,9 +132,9 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data ? <IssueRowsTable org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
       {issues.data ? (
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <span>{issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onSearch({ ...search, offset: Math.max(0, offset - PAGE_SIZE) || undefined })}>{t.table.previous}</Button>
             <Button variant="outline" size="sm" disabled={nextOffset === null} onClick={() => onSearch({ ...search, offset: nextOffset ?? undefined })}>{t.table.next}</Button>
           </div>
