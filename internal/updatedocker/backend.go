@@ -45,7 +45,7 @@ var ErrNoAnswer = errors.New("no answer")
 
 // ErrSeveralContainers means that the updater cannot tell which container of the
 // service is the installed one.
-var ErrSeveralContainers = errors.New("the supermetry service has several containers; keep only one of those that \"docker compose ps --all supermetry\" lists")
+var ErrSeveralContainers = updatehelper.WithCode("several_containers", errors.New("the supermetry service has several containers; keep only the installed one (\"docker compose ps --all supermetry\" lists them, together with those left by \"docker compose run\", which do not count)"))
 
 // Docker Compose reads these files next to docker-compose.yml or instead of it.
 // The updater reads only docker-compose.yml, so their settings would be lost.
@@ -94,8 +94,8 @@ type Container struct {
 	Image   string // as in the Compose file it was made from
 	Running bool
 	Started time.Time
-	// Restarted means that Docker had to start it again: the version ended by itself.
-	Restarted bool
+	// Restarts counts how often Docker started it again: the version ended by itself.
+	Restarts int
 }
 
 type Probe interface {
@@ -320,11 +320,82 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		if err != nil {
 			return unsafe(err)
 		}
+		if current, err := b.files.ReadFile(ComposeFilePath); err != nil || !bytes.Equal(current, compose) {
+			return unsafe(errComposeChanged)
+		}
 		if err := b.files.AtomicWrite(ComposeFilePath, restored, 0o600); err != nil {
 			return fmt.Errorf("put the previous image back: %w", err)
 		}
 	}
 	return b.start(ctx)
+}
+
+// CheckResume lets an interrupted activation go on only if the host is as the
+// updater left it. Then the start and the check of the new version, and a
+// rollback, can be repeated.
+func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
+	snapshot, err := b.verifiedSnapshot(job.ID)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	oldImage, err := managedImage(snapshot)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	metadata, err := b.readBackupMetadata(job.ID)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	var image string
+	look := func() error {
+		container, err := b.ownContainer(ctx, oldImage)
+		if err != nil {
+			return err
+		}
+		if container.Running && container.Image == oldImage {
+			return errors.Join(updatehelper.ErrRolledBack, errors.New("the previous version already runs again"))
+		}
+		compose, err := b.files.ReadFile(ComposeFilePath)
+		if err != nil {
+			return errors.Join(updatehelper.ErrRecoveryRequired, err)
+		}
+		if image, err = managedImage(compose); err != nil || image != oldImage && image != b.targetRef {
+			return errors.Join(updatehelper.ErrRecoveryRequired, errComposeChanged)
+		}
+		return nil
+	}
+	if err := look(); err != nil {
+		return err
+	}
+	schema, err := b.waitForSchema(ctx)
+	if err != nil {
+		return err
+	}
+	if err := look(); err != nil { // it may have taken a while
+		return err
+	}
+	latest := b.manifest.Schema.Version
+	if image == oldImage && !b.manifest.Schema.RollbackCompatible {
+		latest = metadata.SchemaVersion
+	}
+	if schema < metadata.SchemaVersion || schema > latest {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema %d belongs to another version", schema))
+	}
+	return nil
+}
+
+// ownContainer returns the container of the service, unless a person has replaced
+// it. Every command that stops or replaces it comes directly after this look: only
+// a change within that moment, or while Docker carries out the command, is missed.
+func (b *Backend) ownContainer(ctx context.Context, oldImage string) (Container, error) {
+	container, err := b.probe.Container(ctx)
+	if errors.Is(err, ErrSeveralContainers) {
+		return container, errors.Join(updatehelper.ErrRecoveryRequired, err)
+	}
+	if err == nil && container.Image != "" && container.Image != oldImage && container.Image != b.targetRef {
+		return container, errors.Join(updatehelper.ErrRecoveryRequired, errors.New("another version was installed during the update"))
+	}
+	return container, err
 }
 
 // waitForSchema gives the database time to start with the host.
@@ -432,13 +503,20 @@ func (b *Backend) createBackup(ctx context.Context, jobID string) error {
 }
 
 func (b *Backend) activate(ctx context.Context, jobID string) error {
-	compose, err := b.unchangedCompose(jobID)
+	compose, err := b.verifiedSnapshot(jobID)
 	if err != nil {
 		return err
 	}
 	updated, err := replaceManagedImage(compose, b.targetRef)
 	if err != nil {
 		return err
+	}
+	current, err := b.files.ReadFile(ComposeFilePath)
+	if image, imageErr := managedImage(current); err == nil && imageErr == nil && image == b.targetRef {
+		return nil // written before an interruption
+	}
+	if err != nil || !bytes.Equal(current, compose) {
+		return errComposeChanged
 	}
 	if err := b.files.AtomicWrite(ComposeFilePath, updated, 0o600); err != nil {
 		return fmt.Errorf("activate signed Compose image: %w", err)
@@ -457,9 +535,26 @@ func (b *Backend) verifyOrRollback(ctx context.Context, job updatehelper.Job) er
 
 // rollback starts the old version again, unless the new one changed the schema.
 func (b *Backend) rollback(ctx context.Context, job updatehelper.Job, healthErr error) error {
-	// Stopped first, the new version cannot change the schema after it was read.
-	if err := b.stop(ctx); err != nil {
-		return errors.Join(fmt.Errorf("stop new version: %w", err), healthErr)
+	if ctx.Err() != nil {
+		return healthErr // the helper is stopping; its next start goes on
+	}
+	snapshot, err := b.verifiedSnapshot(job.ID)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
+	}
+	oldImage, err := managedImage(snapshot)
+	if err != nil {
+		return errors.Join(updatehelper.ErrRecoveryRequired, err, healthErr)
+	}
+	container, err := b.ownContainer(ctx, oldImage)
+	if err != nil {
+		return errors.Join(err, healthErr)
+	}
+	if !container.Running || container.Image != oldImage {
+		// Stopped first, the new version cannot change the schema after it was read.
+		if err := b.stop(ctx); err != nil {
+			return errors.Join(fmt.Errorf("stop new version: %w", err), healthErr)
+		}
 	}
 	if err := b.Recover(ctx, updatehelper.RecoveryFailSafely, job); err != nil {
 		return errors.Join(err, healthErr)
@@ -474,6 +569,9 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 	latest := b.now().Add(max(b.healthTimeout, maxHealthTimeout))
 	deadline := b.now().Add(b.healthTimeout)
 	var lastErr error
+	// With the host, a version may start before the database and end a few times.
+	// Only a restart during this wait says something about the version.
+	first, firstErr := b.probe.Container(ctx)
 	for {
 		version, err := b.probe.ReadyVersion(ctx, b.descriptor.ReadinessURL)
 		if err == nil && version == expected {
@@ -498,7 +596,9 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 				return errors.Join(updatehelper.ErrRecoveryRequired, err, lastErr)
 			case err != nil:
 				lastErr = errors.Join(lastErr, err)
-			case container.Running && !container.Restarted:
+			case firstErr != nil:
+				first, firstErr = container, nil
+			case container.Running && container.Restarts == first.Restarts:
 				deadline = b.now().Add(b.healthTimeout)
 			}
 		}

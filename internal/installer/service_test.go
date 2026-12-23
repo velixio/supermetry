@@ -127,6 +127,9 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 	if !strings.Contains(helper, "ExecStart=/opt/supermetry/updater/supermetry updater-helper") || !strings.Contains(helper, "ProtectSystem=strict") {
 		t.Fatalf("updater service is not the fixed hardened helper: %q", helper)
 	}
+	if !strings.Contains(helper, "Restart=on-failure") || !strings.Contains(helper, "WantedBy=multi-user.target") {
+		t.Fatalf("updater service does not go on after a crash or a restart of the host: %q", helper)
+	}
 	wantCalls := []string{
 		"id -u supermetry",
 		"useradd --system --home /var/lib/supermetry --shell /usr/sbin/nologin supermetry",
@@ -138,6 +141,7 @@ func TestInstallServiceCreatesUserAndEnablesUnit(t *testing.T) {
 		"mv -Tf /opt/supermetry/current.next /opt/supermetry/current",
 		"chown root:supermetry /etc/supermetry/supermetry.env",
 		"systemctl daemon-reload",
+		"systemctl enable supermetry-updater.service",
 		"systemctl enable --now supermetry-updater.socket",
 		"systemctl enable supermetry",
 		"systemctl restart supermetry",

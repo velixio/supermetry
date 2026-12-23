@@ -256,6 +256,7 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 		t.Fatalf("descriptor = %q", descriptor)
 	}
 	for _, want := range []string{
+		"systemctl enable supermetry-updater.service",
 		"systemctl enable --now supermetry-updater.socket",
 		"docker compose --project-directory /opt/supermetry pull",
 		"docker compose --project-directory /opt/supermetry up -d",

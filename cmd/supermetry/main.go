@@ -200,7 +200,11 @@ Examples:
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
-	return installer.Run(ctx, opts, installer.NewPrompter(in, out), installer.DefaultSystem())
+	sys := installer.DefaultSystem()
+	if releaseTrustedPublicKeys != "" {
+		sys.SignedImage = signedImage
+	}
+	return installer.Run(ctx, opts, installer.NewPrompter(in, out), sys)
 }
 
 func migrate(ctx context.Context) error {
