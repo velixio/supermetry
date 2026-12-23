@@ -138,6 +138,7 @@ type PagerDutyMessage struct {
 
 // DeliverPagerDuty sends one such event to a PagerDuty channel.
 func (d *Dispatcher) DeliverPagerDuty(ctx context.Context, channel DeliveryChannel, m PagerDutyMessage) error {
+	m.Summary, m.Text = withoutBidi(m.Summary), withoutBidi(m.Text)
 	event := pagerDutyEvent{RoutingKey: channel.RoutingKey, EventAction: "resolve", DedupKey: m.Key}
 	if !m.Resolve {
 		event.EventAction = "trigger"

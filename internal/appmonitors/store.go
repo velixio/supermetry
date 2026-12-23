@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,9 @@ var (
 	ErrUnknownMonitor = errors.New("unknown monitor")
 	// ErrInvalidConfig: the monitor_config cannot be used.
 	ErrInvalidConfig = errors.New("invalid monitor config")
+	// ErrSettingsRefused: the check-in is stored, but the monitor keeps settings
+	// that its monitor_config would have changed.
+	ErrSettingsRefused = errors.New("the monitor keeps its settings")
 	// ErrMonitorLimit: the site already has MaxMonitorsPerSite monitors.
 	ErrMonitorLimit = errors.New("monitor limit reached")
 	// ErrNotFound: no such monitor on the site.
@@ -113,18 +117,21 @@ func clampMinutes(v, def int) int {
 }
 
 // loadOrCreate locks the monitor of a check-in, creating it from the config
-// when it does not exist, and applies a changed config to an existing one.
-func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
-	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where site_id=$1 and slug=$2 and environment=$3 for update`,
+// when it does not exist, and applies a changed config to an existing one. An
+// existing monitor keeps what the config sets wrongly, and refused says why: the
+// job ran, so its check-in must not be lost.
+func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Monitor, refused, err error) {
+	m, err = scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where site_id=$1 and slug=$2 and environment=$3 for update`,
 		ci.SiteID, ci.Slug, ci.Environment))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return s.create(ctx, tx, ci)
+		m, err = s.create(ctx, tx, ci)
+		return m, nil, err
 	}
 	if err != nil {
-		return Monitor{}, err
+		return Monitor{}, nil, err
 	}
 	if ci.Config == nil {
-		return m, nil
+		return m, nil, nil
 	}
 	c := *ci.Config
 	typ, value, tz := m.ScheduleType, m.Schedule, m.TZ
@@ -133,13 +140,14 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monito
 	}
 	if c.TZ != "" && c.TZ != tz { // a monitor that has the zone of the server already keeps it
 		if err := checkZone(c.TZ); err != nil {
-			return Monitor{}, err
+			refused = fmt.Errorf("%w: %v", ErrSettingsRefused, err)
+		} else {
+			tz = c.TZ
 		}
-		tz = c.TZ
 	}
 	sched, err := ParseSchedule(typ, value, tz)
 	if err != nil {
-		return Monitor{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+		return m, fmt.Errorf("%w: %v", ErrSettingsRefused, err), nil
 	}
 	changed := typ != m.ScheduleType || sched.Value != m.Schedule || tz != m.TZ
 	m.ScheduleType, m.Schedule, m.TZ = typ, sched.Value, tz
@@ -154,13 +162,13 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monito
 	_, err = tx.Exec(ctx, `update app_monitors set schedule_type=$2, schedule=$3, tz=$4, checkin_margin_minutes=$5, max_runtime_minutes=$6,
   failure_threshold=$7, recovery_threshold=$8, next_expected_at=$9, updated_at=$10 where id=$1`,
 		m.ID, m.ScheduleType, m.Schedule, m.TZ, m.MarginMinutes, m.MaxRuntimeMinutes, m.FailureThreshold, m.RecoveryThreshold, m.NextExpectedAt, ci.At)
-	return m, err
+	return m, refused, err
 }
 
 // checkZone refuses the names that stand for the zone of the server: the same
 // monitor would expect its job at another time on another server.
 func checkZone(tz string) error {
-	switch strings.ToLower(tz) {
+	switch path.Base(strings.ToLower(tz)) { // "./localtime" is the same file
 	case "local", "localtime":
 		return fmt.Errorf("%w: time zone %q depends on the server; use a name such as Europe/Vienna or UTC", ErrInvalidConfig, tz)
 	}
@@ -205,7 +213,8 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 
 // Record stores one check-in and advances its monitor, in one transaction. A
 // check-in carrying the id of an in-progress, timed-out or missed row completes
-// that row; a repeat of a final check-in is ignored.
+// that row; a repeat of a final check-in is ignored. With ErrSettingsRefused the
+// check-in is stored.
 func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err := s.ensurePartition(ctx, ci.At); err != nil {
 		return err
@@ -215,7 +224,7 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	m, err := s.loadOrCreate(ctx, tx, ci)
+	m, refused, err := s.loadOrCreate(ctx, tx, ci)
 	if err != nil {
 		return err
 	}
@@ -223,7 +232,10 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 		s.forgetPartitions()
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return refused
 }
 
 type checkinRow struct {

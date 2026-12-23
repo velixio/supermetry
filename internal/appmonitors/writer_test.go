@@ -138,6 +138,7 @@ func TestCountRejectedReportsEachRefusedCheckInOnce(t *testing.T) {
 		ErrUnknownMonitor:     "[7 app_checkin_no_schedule]",
 		ErrInvalidConfig:      "[7 app_checkin_invalid]",
 		ErrMonitorLimit:       "[7 app_checkin_invalid]",
+		ErrSettingsRefused:    "[]", // the check-in is stored
 		errors.New("db down"): "[]", // retried, not refused
 		nil:                   "[]",
 	} {

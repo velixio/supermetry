@@ -44,7 +44,7 @@ func (c countingRecorder) Record(ctx context.Context, ci CheckIn) error {
 	switch {
 	case errors.Is(err, ErrUnknownMonitor):
 		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInNoSchedule)
-	case isPermanent(err):
+	case isPermanent(err) && !errors.Is(err, ErrSettingsRefused): // that one is stored
 		c.drop(ci.SiteID, ci.At, dropstats.AppCheckInInvalid)
 	}
 	return err
@@ -167,13 +167,15 @@ func (w *Writer) record(ctx context.Context, ci CheckIn) {
 }
 
 func isPermanent(err error) bool {
-	return errors.Is(err, ErrUnknownMonitor) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrMonitorLimit)
+	return errors.Is(err, ErrUnknownMonitor) || errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrMonitorLimit) ||
+		errors.Is(err, ErrSettingsRefused)
 }
 
 func (w *Writer) permanent(ci CheckIn, err error) {
 	// The SDK gets no answer to its settings, so the log says what is wrong with
 	// them. Once a minute is enough: the same job repeats it.
-	if now := time.Now(); errors.Is(err, ErrInvalidConfig) && now.Sub(w.logged) >= time.Minute {
+	settings := errors.Is(err, ErrInvalidConfig) || errors.Is(err, ErrSettingsRefused)
+	if now := time.Now(); settings && now.Sub(w.logged) >= time.Minute {
 		w.logged = now
 		slog.Warn("cron monitor settings refused", "site_id", ci.SiteID, "monitor", ci.Slug, "reason", shorten(err.Error()))
 	}
@@ -182,6 +184,8 @@ func (w *Writer) permanent(ci CheckIn, err error) {
 		w.count("checkin_unknown_monitor")
 	case errors.Is(err, ErrMonitorLimit):
 		w.count("checkin_monitor_limit")
+	case errors.Is(err, ErrSettingsRefused):
+		w.count("checkin_settings_refused")
 	default:
 		w.count("checkin_invalid_config")
 	}

@@ -47,6 +47,13 @@ func TestDeliverMessageToPagerDuty(t *testing.T) {
 	if e.DedupKey == "" || e.DedupKey == got[1].DedupKey {
 		t.Errorf("two messages have the keys %q and %q", e.DedupKey, got[1].DedupKey)
 	}
+	got = nil
+	if err := d.DeliverPagerDuty(context.Background(), channel, PagerDutyMessage{Key: "k", Summary: "a\u202eb", Severity: "error", Text: "c\u2066d"}); err != nil {
+		t.Fatal(err)
+	}
+	if p := got[0].Payload; p.Summary != "ab" || p.Details["message"] != "cd" {
+		t.Errorf("direction marks are sent: %+v", p)
+	}
 	status = http.StatusBadRequest
 	if err := d.DeliverMessage(context.Background(), channel, "x", "s", "t"); err == nil {
 		t.Error("a refused event counts as sent")
