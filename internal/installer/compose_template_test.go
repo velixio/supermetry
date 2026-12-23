@@ -4,16 +4,40 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-// Every release from v0.1.0 to v0.1.37 shipped this exact template:
+// The template of v0.1.0 is the one of every release up to v0.1.37:
 // git rev-parse v0.1.0:internal/installer/templates/docker-compose.yml.tmpl
-func TestEarlierComposeTemplateIsTheReleasedOne(t *testing.T) {
-	blob := fmt.Sprintf("blob %d\x00%s", len(composeTemplateV010), composeTemplateV010)
-	if got := fmt.Sprintf("%x", sha1.Sum([]byte(blob))); got != "8e8067ab08cccddf6367a95f2fa328db0649c92d" {
-		t.Fatalf("the template of v0.1.0 was changed: git blob %s", got)
+func TestEarlierComposeTemplatesAreTheReleasedOnes(t *testing.T) {
+	for release, test := range map[string]struct{ template, want string }{
+		"v0.1.0":  {composeTemplateV010, "8e8067ab08cccddf6367a95f2fa328db0649c92d"},
+		"v0.1.38": {composeTemplateV0138, "131822c55edf7a5a87abb066a8b42dc36777b57c"},
+	} {
+		blob := fmt.Sprintf("blob %d\x00%s", len(test.template), test.template)
+		if got := fmt.Sprintf("%x", sha1.Sum([]byte(blob))); got != test.want {
+			t.Errorf("the template of %s was changed: git blob %s", release, got)
+		}
+	}
+}
+
+// The source archive is the repository, so the Dockerfile is where it is here.
+func TestComposeBuildsFromTheDockerfileInTheSource(t *testing.T) {
+	compose := string(RenderCompose(ComposeValues{Version: "1.2.3", Image: "build", ListenHost: "127.0.0.1", Port: "8787"}))
+	match := regexp.MustCompile(`(?m)^    build:\n      context: \./src\n      dockerfile: (\S+)\n      args:\n        VERSION: "1\.2\.3"$`).FindStringSubmatch(compose)
+	if match == nil {
+		t.Fatalf("no build section:\n%s", compose)
+	}
+	dockerfile, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(match[1])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dockerfile), "\nARG VERSION=") {
+		t.Errorf("%s does not take the version", match[1])
 	}
 }
 
@@ -38,6 +62,12 @@ func TestShippedComposeFilesAreNotEdited(t *testing.T) {
 							} {
 								if edited := bytes.Replace(compose, []byte(edit[0]), []byte(edit[1]), 1); !composeEdited(edited) {
 									t.Fatalf("an edit was missed: %q in %+v", edit[1], values)
+								}
+							}
+							if image == "build" {
+								noted := composeBuild.ReplaceAll(compose, []byte(`        VERSION: "$1" # mine "x"`))
+								if !bytes.Equal(noted, compose) && !composeEdited(noted) {
+									t.Fatalf("a note on the version line was missed in %+v", values)
 								}
 							}
 						}

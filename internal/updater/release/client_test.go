@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"supermetry/internal/updater/release"
 )
@@ -27,6 +28,10 @@ func TestClientFetchArtifactUsesSignedSizeAndDigest(t *testing.T) {
 		if request.URL.String() != "https://github.com/velixio/supermetry/releases/download/v1.2.0/"+artifact.Name {
 			t.Fatalf("artifact URL = %q", request.URL)
 		}
+		deadline, ok := request.Context().Deadline()
+		if left := time.Until(deadline); !ok || left < 29*time.Minute || left > 30*time.Minute {
+			t.Errorf("time left for the artifact = %v, %v, want about 30 minutes", left, ok)
+		}
 		return response(http.StatusOK, payload), nil
 	})})
 	var destination bytes.Buffer
@@ -41,6 +46,12 @@ func TestClientFetchArtifactUsesSignedSizeAndDigest(t *testing.T) {
 	if err := client.FetchArtifact(context.Background(), "v1.2.0", artifact, io.Discard); err == nil || !strings.Contains(err.Error(), "size mismatch") {
 		t.Fatalf("size mismatch error = %v", err)
 	}
+
+	artifact.Size++
+	artifact.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("another release artifact!")))
+	if err := client.FetchArtifact(context.Background(), "v1.2.0", artifact, io.Discard); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("digest mismatch error = %v", err)
+	}
 }
 
 func TestClientFetchManifestUsesOnlyOfficialBoundedEndpoints(t *testing.T) {
@@ -50,8 +61,9 @@ func TestClientFetchManifestUsesOnlyOfficialBoundedEndpoints(t *testing.T) {
 	var mu sync.Mutex
 	var requested []string
 	httpClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if _, ok := request.Context().Deadline(); !ok {
-			t.Error("request context has no deadline")
+		deadline, ok := request.Context().Deadline()
+		if left := time.Until(deadline); !ok || left < time.Minute || left > 2*time.Minute {
+			t.Errorf("time left for the manifest = %v, %v, want about 2 minutes", left, ok)
 		}
 		if request.Method != http.MethodGet || request.Header.Get("User-Agent") != "supermetry-updater" {
 			t.Errorf("request method/header = %s/%q", request.Method, request.Header.Get("User-Agent"))
@@ -167,4 +179,28 @@ func response(status int, body []byte) *http.Response {
 
 func bytesOf(value byte, count int64) []byte {
 	return []byte(strings.Repeat(string(value), int(count)))
+}
+
+func TestClientFetchTriesAgain(t *testing.T) {
+	t.Parallel()
+	payload := []byte("artifact")
+	artifact := release.Artifact{
+		Name: "supermetry_1.2.0_linux_amd64.tar.gz", OS: "linux", Arch: "amd64",
+		Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)),
+	}
+	seen := map[string]int{}
+	client := release.NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		seen[request.URL.Path]++
+		if seen[request.URL.Path] == 1 {
+			return response(http.StatusBadGateway, nil), nil
+		}
+		return response(http.StatusOK, payload), nil
+	})})
+	if _, _, err := client.FetchManifest(context.Background(), "v1.2.0"); err != nil {
+		t.Error(err)
+	}
+	var destination bytes.Buffer
+	if err := client.FetchArtifact(context.Background(), "v1.2.0", artifact, &destination); err != nil || !bytes.Equal(destination.Bytes(), payload) {
+		t.Errorf("artifact = %q, err = %v", destination.Bytes(), err)
+	}
 }

@@ -4,10 +4,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReleaseWorkflowUsesDeploymentDockerfile(t *testing.T) {
@@ -47,7 +50,7 @@ func TestRenderCompose(t *testing.T) {
 		app   string
 	}{
 		{name: "download", image: "download", app: "    image: ghcr.io/velixio/supermetry:v1.2.3\n"},
-		{name: "build", image: "build", app: "    build: ./src\n"},
+		{name: "build", image: "build", app: "    build:\n      context: ./src\n      dockerfile: deploy/Dockerfile\n      args:\n        VERSION: \"v1.2.3\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -172,5 +175,86 @@ func TestExtractSourceArchiveRejectsTraversal(t *testing.T) {
 	err := extractSourceArchive(bytes.NewReader(archive.Bytes()), t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "unsafe source archive path") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestFetchDockerBuildSource(t *testing.T) {
+	t.Parallel()
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "supermetry-1.2.3/go.mod", Mode: 0o644, Size: 6, Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("module")); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	gz.Close()
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if want := "https://github.com/velixio/supermetry/archive/refs/tags/v1.2.3.tar.gz"; request.URL.String() != want {
+			t.Errorf("source URL = %s, want %s", request.URL, want)
+		}
+		deadline, ok := request.Context().Deadline()
+		if left := time.Until(deadline); !ok || left < 29*time.Minute || left > 30*time.Minute {
+			t.Errorf("time left for the source = %v, %v, want about 30 minutes", left, ok)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(&archive)}, nil
+	})}
+	dir := t.TempDir()
+	if err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "src", "go.mod")); err != nil || string(got) != "module" {
+		t.Fatalf("go.mod = %q, %v", got, err)
+	}
+
+	// A server that never stops sending: the download and the unpacked files
+	// have a limit each.
+	for level, wantMax := range map[int]int64{gzip.NoCompression: maxSourceArchive, gzip.BestSpeed: maxSourceArchive / 10} {
+		reader, writer := io.Pipe()
+		go func() {
+			gz, _ := gzip.NewWriterLevel(writer, level)
+			tw := tar.NewWriter(gz)
+			zeros := make([]byte, 1<<20)
+			for tw.WriteHeader(&tar.Header{Name: "endless", Size: int64(len(zeros)), Typeflag: tar.TypeReg}) == nil {
+				if _, err := tw.Write(zeros); err != nil {
+					return
+				}
+			}
+		}()
+		body := &countedBody{ReadCloser: reader}
+		client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		})
+		err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"})
+		if err == nil || !strings.Contains(err.Error(), "too large") || body.read > wantMax+1<<20 {
+			t.Fatalf("level %d: err = %v after %d bytes, want an error after %d", level, err, body.read, wantMax)
+		}
+	}
+}
+
+type countedBody struct {
+	io.ReadCloser
+	read int64
+}
+
+func (b *countedBody) Read(buffer []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buffer)
+	b.read += int64(n)
+	return n, err
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLimitedReader(t *testing.T) {
+	t.Parallel()
+	for limit, tooLarge := range map[int64]bool{3: true, 4: false, 5: false} {
+		got, err := io.ReadAll(&limitedReader{strings.NewReader("four"), limit})
+		if tooLarge != (err != nil) || !tooLarge && string(got) != "four" {
+			t.Errorf("limit %d: %q, %v", limit, got, err)
+		}
 	}
 }

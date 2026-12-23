@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
+	"time"
+
+	"supermetry/internal/download"
 )
 
 //go:embed templates/docker-compose.yml.tmpl
@@ -21,11 +25,14 @@ var composeTemplate string
 //go:embed templates/docker-compose-v0.1.0.yml.tmpl
 var composeTemplateV010 string
 
+//go:embed templates/docker-compose-v0.1.38.yml.tmpl
+var composeTemplateV0138 string
+
 // earlierComposeTemplates holds every template that a release has shipped before
 // the current one, named after its first release. When the template changes
 // after a release, keep the old one here: otherwise the files it wrote look
 // edited and every Docker upgrade stops.
-var earlierComposeTemplates = []string{composeTemplateV010}
+var earlierComposeTemplates = []string{composeTemplateV010, composeTemplateV0138}
 
 // ComposeValues controls the generated Docker Compose file.
 type ComposeValues struct {
@@ -52,13 +59,28 @@ func renderCompose(source string, c ComposeValues) []byte {
 	return out.Bytes()
 }
 
+// Limits on the source of a Docker build, which is about 30 MB, and 60 MB unpacked.
+const (
+	sourceTimeout    = 30 * time.Minute
+	maxSourceArchive = 200 << 20
+	maxSourceTree    = 1 << 30
+)
+
 func prepareDockerBuildSource(ctx context.Context, opts Options) error {
+	return fetchDockerBuildSource(ctx, http.DefaultClient, opts)
+}
+
+func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Options) error {
 	_, sourceURL, sourceDir := dockerSource(opts)
+	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := download.Do(client, req, func(attempt, attempts int) {
+		fmt.Fprintf(os.Stderr, "The download did not work; trying again (%d of %d)\n", attempt, attempts)
+	})
 	if err != nil {
 		return fmt.Errorf("download Docker build source: %w", err)
 	}
@@ -72,7 +94,22 @@ func prepareDockerBuildSource(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(sourceDir, 0o755); err != nil {
 		return fmt.Errorf("create Docker build source directory: %w", err)
 	}
-	return extractSourceArchive(resp.Body, sourceDir)
+	return extractSourceArchive(&limitedReader{resp.Body, maxSourceArchive}, sourceDir)
+}
+
+// limitedReader fails after left bytes, unlike io.LimitedReader, which ends the
+// file there.
+type limitedReader struct {
+	io.Reader
+	left int64
+}
+
+func (r *limitedReader) Read(buffer []byte) (int, error) {
+	n, err := r.Reader.Read(buffer)
+	if r.left -= int64(n); r.left < 0 {
+		return 0, errors.New("the source archive is too large")
+	}
+	return n, err
 }
 
 func dockerSource(opts Options) (archive, sourceURL, sourceDir string) {
@@ -98,7 +135,7 @@ func extractSourceArchive(r io.Reader, destination string) error {
 		return fmt.Errorf("open source archive: %w", err)
 	}
 	defer gz.Close()
-	tree := tar.NewReader(gz)
+	tree := tar.NewReader(&limitedReader{gz, maxSourceTree})
 	for {
 		header, err := tree.Next()
 		if err == io.EOF {

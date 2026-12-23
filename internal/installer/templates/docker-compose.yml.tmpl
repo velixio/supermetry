@@ -1,7 +1,11 @@
 services:
   supermetry:
-{{if eq .Image "build"}}    build: ./src
-{{else}}    image: ghcr.io/velixio/supermetry:{{.Version}}
+{{if eq .Image "build"}}    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile
+{{if ne .Version "latest"}}      args:
+        VERSION: "{{.Version}}"
+{{end}}{{else}}    image: ghcr.io/velixio/supermetry:{{.Version}}
 {{end}}    restart: unless-stopped
     env_file: .env
     environment:
