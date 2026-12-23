@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSessionLifecycle } from '@/lib/session-lifecycle'
 import { api } from '@/lib/api'
-import { disableTOTP, enrollTOTP, privateRequest, regenerateTOTPRecoveryCodes, uploadSiteImport } from './privateApi'
+import { disableTOTP, downloadSiteExport, enrollTOTP, privateRequest, regenerateTOTPRecoveryCodes, uploadSiteImport } from './privateApi'
 
 vi.mock('@/lib/api', () => ({ api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() } }))
 
@@ -86,4 +86,12 @@ it('passes the abort signal on, so that a left page stops its query', async () =
   const { signal } = new AbortController()
   await privateRequest('GET', '/api/private/sites/7/app/overview', { signal })
   expect(vi.mocked(api.GET).mock.calls[0]?.[1]).toMatchObject({ signal })
+})
+
+it.each([
+  ['{"detail":"other exports are running; try again in a few minutes"}', 'other exports are running; try again in a few minutes'],
+  ['<html>', 'Export failed (503)'],
+])('names the reason when an export is refused', async (body, message) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 503 })))
+  await expect(downloadSiteExport(7, 3, '2026-10-01', '2026-10-02')).rejects.toThrow(message)
 })

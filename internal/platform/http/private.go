@@ -173,6 +173,7 @@ type Deps struct {
 	// ImportPulls serves API-based imports (Plausible, Matomo, GA4). Optional.
 	ImportPulls ImportPullService
 	Exporter    interface {
+		Begin(ctx context.Context, wait time.Duration) (release func(), err error)
 		Write(context.Context, io.Writer, int32, time.Time, time.Time) error
 	}
 	ReplayStore replay.BlobStore

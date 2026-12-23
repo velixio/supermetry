@@ -31,6 +31,7 @@ const (
 
 // Exporter writes one site export ZIP. *siteexport.Exporter satisfies it.
 type Exporter interface {
+	Begin(ctx context.Context, wait time.Duration) (release func(), err error)
 	Write(ctx context.Context, w io.Writer, siteID int32, from, to time.Time) error
 }
 
@@ -113,6 +114,7 @@ type Service struct {
 	now          func() time.Time
 	newS3        func(Destination) (*S3, error)
 	log          *slog.Logger
+	uploadStall  time.Duration
 }
 
 // Options configure a Service.
@@ -126,7 +128,7 @@ type Options struct {
 
 func New(pool *pgxpool.Pool, box *crypto.SecretBox, exporter Exporter, opt Options) *Service {
 	s := &Service{pool: pool, box: box, exporter: exporter, mailer: opt.Mailer, baseURL: opt.BaseURL,
-		allowPrivate: opt.AllowPrivate, now: opt.Now, log: slog.Default()}
+		allowPrivate: opt.AllowPrivate, now: opt.Now, log: slog.Default(), uploadStall: 15 * time.Minute}
 	if s.now == nil {
 		s.now = time.Now
 	}
