@@ -141,7 +141,7 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
           </FieldGroup>
           {error ? <FieldError>{error}</FieldError> : null}
           <div role="status" aria-live="polite" className={test?.ok ? 'text-sm text-success' : 'text-sm text-destructive'}>{test?.message ?? ''}</div>
-          <DialogFooter className="sm:justify-between">
+          <DialogFooter className="sm:items-start sm:justify-between">
             <div className="flex flex-col gap-1">
               <Button type="button" variant="outline" disabled={mode === 'create'} onClick={() => void testConnection()}>{t.test}</Button>
               {mode === 'create' ? <span className="text-xs text-muted-foreground">{t.testNeedsSave}</span> : null}

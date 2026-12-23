@@ -52,6 +52,25 @@ function useNeedsFocus(ref: React.RefObject<HTMLDivElement | null>): boolean {
       content.disconnect()
     }
   }, [ref])
+  React.useEffect(() => {
+    const area = ref.current
+    const box = area?.parentElement
+    if (!needed || !area || !box) return
+    // The dialog may have put the focus on the close button before its content was there. The keys scroll from there too.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (area.contains(event.target as Node)) return
+      const page = area.clientHeight * 0.9
+      const distance = {
+        ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page, End: area.scrollHeight, Home: -area.scrollHeight,
+      }[event.key]
+      if (distance === undefined) return
+      event.preventDefault()
+      area.scrollTop += distance
+    }
+    box.addEventListener("keydown", onKeyDown)
+    return () => box.removeEventListener("keydown", onKeyDown)
+  }, [needed, ref])
   return needed
 }
 

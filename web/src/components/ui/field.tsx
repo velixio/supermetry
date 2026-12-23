@@ -31,7 +31,7 @@ function FieldLegend({
       data-slot="field-legend"
       data-variant={variant}
       className={cn(
-        "mb-3 font-medium",
+        "mb-3 font-medium wrap-anywhere hyphens-auto",
         "data-[variant=legend]:text-base",
         "data-[variant=label]:text-sm",
         className

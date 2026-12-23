@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -79,6 +79,16 @@ describe('a dialog without controls', () => {
     height = 300
     act(() => resized.forEach((callback) => callback()))
     expect(screen.getByRole('group', { name: 'Shortcuts' })).toHaveAttribute('tabindex', '0')
+  })
+
+  it('scrolls with the keys while the close button has the focus', () => {
+    render(text())
+    const close = screen.getByRole('button', { name: 'Close' })
+    const press = (key: string) => { fireEvent.keyDown(close, { key }); return body().scrollTop }
+    expect(press('ArrowDown')).toBe(40)
+    expect(press('PageDown')).toBe(220)
+    expect(press('Home')).toBeLessThanOrEqual(0)
+    expect(press('Enter')).toBeLessThanOrEqual(0)
   })
 
   it('is no tab stop once a control can take the focus, and keeps the focus it has', async () => {
