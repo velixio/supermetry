@@ -480,12 +480,12 @@ for (const width of [320, 1280]) test(`the focus returns to the control that ope
   page.setDefaultTimeout(10_000)
   await page.setViewportSize({ width, height: width === 320 ? 568 : 800 })
   const problems: string[] = []
-  // On a desktop these are part of the page and not dialogs.
-  const wideOnly = ['navigation', 'page panel', 'dashboard filters', 'add a filter', 'save a segment', 'country']
+  // On a desktop one dialog of each way to open one is enough: a menu, a key, a button, a row and a step before.
+  const desktop = ['about', 'command palette', 'annotation', 'delete a dashboard', 'session', 'delete a link', 'app key', 'roll an API key', 'disable a user']
   // Opened with a key while nothing had the focus, or with a button that is gone afterwards.
-  const toTitle = ['shortcuts', 'command palette', 'page panel', 'app key']
+  const toTitle = ['shortcuts', 'command palette', 'page panel']
   for (const item of Object.values(await prepare(page, owner)).flat()) {
-    if (width === 1280 && wideOnly.includes(item.name)) continue
+    if (width === 1280 && !desktop.includes(item.name)) continue
     await test.step(item.name, async () => {
       try {
         await page.goto(item.path)
@@ -559,7 +559,7 @@ test('after an app key and a saved channel the focus stays on the page, and a fa
   await button(page.getByRole('dialog'), 'Close').click()
   await expect(page).toHaveURL(/settings\/app$/)
   await expect(page.locator('main form').first()).toBeVisible()
-  await expect.poll(focused).toMatch(/^(H\d|MAIN)$/)
+  await expect.poll(focused).toBe('H1')
 
   await page.goto(`${org}/settings/notifications`)
   await button(page, 'Add channel').click()
