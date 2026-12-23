@@ -916,9 +916,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if realtimeHub != nil {
 		realtimeHub.Close()
 	}
-	shutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), httpShutdownTimeout)
-	httpErr := server.Shutdown(shutdownCtx)
-	cancelHTTP()
+	httpErr := stopHTTP(server, httpShutdownTimeout)
 	if serverDone != nil {
 		cause = errors.Join(cause, <-serverDone)
 	}
@@ -1063,6 +1061,19 @@ func warnLoopbackProxyRisk(logger *slog.Logger, addr net.Addr, trustedProxies []
 		return
 	}
 	logger.Warn("server listens on loopback without SUPERMETRY_TRUSTED_PROXIES; visitors behind a same-host proxy may all share one IP; configure SUPERMETRY_TRUSTED_PROXIES with the proxy address")
+}
+
+// stopHTTP lets running requests end. After the timeout it closes their
+// connections, which cancels them: a long export would otherwise keep its
+// database connection, and the pool waits for that one when it closes.
+func stopHTTP(server *http.Server, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := server.Shutdown(ctx)
+	if err != nil {
+		_ = server.Close()
+	}
+	return err
 }
 
 func newHTTPServer(handler http.Handler, cfg config.Config, sharePolicies ...shareEmbedPolicyResolver) *http.Server {

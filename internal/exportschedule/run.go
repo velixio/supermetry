@@ -160,16 +160,46 @@ from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
 	return "succeeded", nil
 }
 
-// upload streams the site export straight into the object: the ZIP is never
+// upload waits for a place and streams the site export straight into the object: the ZIP is never
 // held in memory or on disk beyond one multipart part.
 func (s *Service) upload(ctx context.Context, client *S3, key string, siteID int32, from, to time.Time) (int64, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	release, err := s.exporter.Begin(ctx, 0)
+	if err != nil {
+		return 0, err
+	}
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(s.exporter.Write(ctx, pw, siteID, from, to)) }()
-	size, err := client.Put(ctx, key, pr)
+	upload := &uploadReader{Reader: pr, stall: s.uploadStall}
+	upload.timer = time.AfterFunc(s.uploadStall, func() { cancel(errUploadStalled) })
+	defer upload.timer.Stop()
+	go func() {
+		defer release()
+		pw.CloseWithError(s.exporter.Write(ctx, pw, siteID, from, to))
+	}()
+	size, err := client.Put(ctx, key, upload)
+	if err != nil && errors.Is(context.Cause(ctx), errUploadStalled) {
+		err = errUploadStalled
+	}
 	pr.CloseWithError(err)
 	return size, err
+}
+
+var errUploadStalled = errors.New("the storage accepted no data for too long")
+
+// uploadReader stops an upload when the storage takes no data for the time
+// stall, because the export holds its place meanwhile. The time in which the
+// upload waits for the export does not count.
+type uploadReader struct {
+	io.Reader
+	timer *time.Timer
+	stall time.Duration
+}
+
+func (r *uploadReader) Read(p []byte) (int, error) {
+	r.timer.Stop()
+	defer r.timer.Reset(r.stall)
+	return r.Reader.Read(p)
 }
 
 // notifyFailure emails the organization's owners and admins once per failing streak.
