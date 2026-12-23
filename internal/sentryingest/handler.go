@@ -569,7 +569,7 @@ func (h *Handler) detachParts(items []Item, lease *bodyLease) error {
 
 type outcome struct {
 	accepted, rateLimited, queueFull int
-	dropped                          int // items of queueFull that the intake has counted as drops
+	dropped                          int // items refused by a full queue that count as drops already
 	spanLimited                      int // items over the span budget (also counted in rateLimited when nothing fit)
 	logLimited                       int // log items over the daily quota
 	eventID                          string
@@ -741,6 +741,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 					h.stats.Add("checkin_queued", 1)
 				} else {
 					h.intake.Drop(site, now, dropstats.AppRateLimited) // the queue is full; it counts its own drops
+					out.dropped++
 				}
 			}
 		case "feedback", "user_report":
