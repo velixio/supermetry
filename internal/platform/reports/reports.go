@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 )
@@ -137,6 +138,7 @@ func (r *Reports) Job() scheduler.Job {
 		if r.mailer == nil || !r.mailer.Enabled() {
 			return nil
 		}
+		ctx = querylimit.Background(ctx)
 		now := r.now()
 		due, err := r.Due(now)
 		if err != nil {

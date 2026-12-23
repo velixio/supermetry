@@ -132,10 +132,10 @@ func TestChangePasswordRevokesOtherSessions(t *testing.T) {
 	if err := env.a.ChangePassword(ctx, userID, "old-password-1", "new-password-1", current); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := env.a.Session(ctx, current); !ok {
+	if _, ok, _ := env.a.Session(ctx, current); !ok {
 		t.Fatal("current session revoked")
 	}
-	if _, ok := env.a.Session(ctx, other); ok {
+	if _, ok, _ := env.a.Session(ctx, other); ok {
 		t.Fatal("other session remains")
 	}
 	if _, err := env.a.Login(ctx, "u@example.test", "new-password-1", "", "new"); err != nil {
@@ -193,7 +193,7 @@ func TestChangePasswordWeakPasswordDoesNotChangeHashOrRevokeSessions(t *testing.
 	if after.PasswordHash != before.PasswordHash {
 		t.Fatal("weak password changed the stored hash")
 	}
-	if _, ok := env.a.Session(ctx, other); !ok {
+	if _, ok, _ := env.a.Session(ctx, other); !ok {
 		t.Fatal("weak password revoked another session")
 	}
 }
@@ -244,7 +244,7 @@ func TestDeleteAccountRequiresSecondFactorAndRefusesLastOwner(t *testing.T) {
 	if err := env.a.DeleteAccount(ctx, user.ID, "pw-123456789", code); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := env.a.Session(ctx, token); ok {
+	if _, ok, _ := env.a.Session(ctx, token); ok {
 		t.Fatal("deleted account session remains")
 	}
 	var deletedAt *time.Time

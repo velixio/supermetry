@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base32"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -39,28 +40,29 @@ type SessionInfo struct {
 	DeviceLabel string
 }
 
-func (a *Auth) Session(ctx context.Context, cookieValue string) (Session, bool) {
+// Session returns the session of the cookie, or false when nobody is signed in
+// with it. An error means that this could not be checked.
+func (a *Auth) Session(ctx context.Context, cookieValue string) (Session, bool, error) {
 	return a.session(ctx, cookieValue, true)
 }
 
 // SessionForRequest excludes known read/poll endpoints from activity updates.
 // Authentication, expiry and revocation checks still run on every request.
-func (a *Auth) SessionForRequest(r *http.Request, cookieValue string) (Session, bool) {
-	session, ok := a.session(r.Context(), cookieValue, sessionRequestIsActive(r))
-	if !ok {
-		return Session{}, false
+func (a *Auth) SessionForRequest(r *http.Request, cookieValue string) (Session, bool, error) {
+	session, ok, err := a.session(r.Context(), cookieValue, sessionRequestIsActive(r))
+	if err != nil || !ok {
+		return Session{}, false, err
 	}
 	if a.policy != nil {
 		setupRequired, graceExpired, err := a.policy.RequiresTwoFactorSetup(r.Context(), session.UserID, a.clock.Now())
 		if err != nil {
-			logLookupFailure("two-factor policy", err)
-			return Session{}, false
+			return Session{}, false, lookupFailed("two-factor policy", err)
 		}
 		if setupRequired && graceExpired && !twoFactorRecoveryRequest(r) {
-			return Session{}, false
+			return Session{}, false, nil
 		}
 	}
-	return session, true
+	return session, true, nil
 }
 
 func twoFactorRecoveryRequest(r *http.Request) bool {
@@ -92,60 +94,59 @@ func sessionRequestIsActive(r *http.Request) bool {
 	return true
 }
 
-func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (Session, bool) {
+func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (Session, bool, error) {
 	hash := platformcrypto.HashToken(cookieValue)
 	record, err := a.store.SessionByHash(ctx, hash)
 	if err != nil {
-		logLookupFailure("session", err)
-		return Session{}, false
+		return Session{}, false, lookupFailed("session", err)
 	}
 	now := a.clock.Now()
 	if !now.Before(record.ExpiresAt) || now.Sub(record.LastSeenAt) >= sessionIdleTimeout {
 		_ = a.store.DeleteSession(ctx, hash)
-		return Session{}, false
+		return Session{}, false, nil
 	}
 	// The hard expiry is independent of expires_at and of activity: nothing
 	// extends it. An impersonation session must carry one.
 	if (record.HardExpiresAt != nil && !now.Before(*record.HardExpiresAt)) || (record.ImpersonatedBy != 0 && record.HardExpiresAt == nil) {
 		_ = a.store.DeleteSession(ctx, hash)
-		return Session{}, false
+		return Session{}, false, nil
 	}
 	if record.ImpersonatedBy != 0 {
 		active, err := a.store.ImpersonatorActive(ctx, record.ImpersonatedBy)
 		if err != nil {
-			logLookupFailure("impersonator", err)
-			return Session{}, false
+			return Session{}, false, lookupFailed("impersonator", err)
 		}
 		if !active {
 			_ = a.store.DeleteSession(ctx, hash)
-			return Session{}, false
+			return Session{}, false, nil
 		}
 	}
 	user, err := a.store.UserByID(ctx, record.UserID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		logLookupFailure("user", err) // the session may be fine, so it stays
-		return Session{}, false
+		return Session{}, false, lookupFailed("user", err) // the session may be fine, so it stays
 	}
 	if err != nil || user.DisabledAt != nil || user.PasswordResetRequired {
 		_ = a.store.DeleteSession(ctx, hash)
-		return Session{}, false
+		return Session{}, false, nil
 	}
 	if activity && now.Sub(record.LastSeenAt) >= time.Minute {
 		if err := a.store.TouchSession(ctx, hash, now); err != nil {
-			logLookupFailure("session activity", err)
-			return Session{}, false
+			return Session{}, false, lookupFailed("session activity", err)
 		}
 	}
-	return Session{UserID: record.UserID, ExpiresAt: record.ExpiresAt, DeviceLabel: record.DeviceLabel, ImpersonatedBy: record.ImpersonatedBy}, true
+	return Session{UserID: record.UserID, ExpiresAt: record.ExpiresAt, DeviceLabel: record.DeviceLabel, ImpersonatedBy: record.ImpersonatedBy}, true, nil
 }
 
-// logLookupFailure logs why a session could not be checked. The caller only
-// learns that it is not signed in, which is also the answer for no session.
-func logLookupFailure(what string, err error) {
-	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, context.Canceled) {
-		return
+// lookupFailed logs why a session could not be checked and returns the error. A
+// missing row is an answer and no error: nobody is signed in.
+func lookupFailed(what string, err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
 	}
-	slog.Error("check session", "lookup", what, "error", err)
+	if !errors.Is(err, context.Canceled) { // the client went away
+		slog.Error("check session", "lookup", what, "error", err)
+	}
+	return fmt.Errorf("check session: %s: %w", what, err)
 }
 
 func (a *Auth) Logout(ctx context.Context, cookieValue string) error {

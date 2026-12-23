@@ -26,7 +26,7 @@ func writeProblemCode(w http.ResponseWriter, status int, title, detail, code str
 // requireRecentAuth gates a sensitive action behind a recent re-authentication
 // of a cookie session (POST /api/private/auth/reauth). API keys are exempt:
 // they hold no password, and what they may do is bounded by their scopes. It
-// writes the 403 itself and reports false when the action must not proceed.
+// writes the answer itself and reports false when the action must not proceed.
 func (h *handler) requireRecentAuth(w http.ResponseWriter, r *http.Request, principal authz.Principal) bool {
 	if principal.Role == authz.RoleKey || principal.UserID == 0 {
 		return true
@@ -43,12 +43,17 @@ func (h *handler) requireRecentAuth(w http.ResponseWriter, r *http.Request, prin
 	if cookie, err := r.Cookie(platformauth.CookieName); err == nil {
 		cookieValue = cookie.Value
 	}
-	if err := checker.RequireRecentAuth(r.Context(), cookieValue); err != nil {
+	err := checker.RequireRecentAuth(r.Context(), cookieValue)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, platformauth.ErrReauthRequired):
 		writeProblemCode(w, http.StatusForbidden, "Re-authentication required",
 			"confirm your password to continue with this action", reauthRequiredCode)
-		return false
+	default:
+		serviceError(w, err)
 	}
-	return true
+	return false
 }
 
 // reauthenticate checks the signed-in user's password (and authentication code

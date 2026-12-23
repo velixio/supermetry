@@ -68,11 +68,11 @@ func TestSessionSurvivesAFailedLookup(t *testing.T) {
 		}
 	}
 	rename("disabled_at", "gone")
-	if _, ok := handler.auth.Session(ctx, token); ok || !strings.Contains(log.String(), "check session") {
+	if _, ok, _ := handler.auth.Session(ctx, token); ok || !strings.Contains(log.String(), "check session") {
 		t.Fatalf("signed in %v while the user cannot be read, log %q", ok, log.String())
 	}
 	rename("gone", "disabled_at")
-	if _, ok := handler.auth.Session(ctx, token); !ok {
+	if _, ok, _ := handler.auth.Session(ctx, token); !ok {
 		t.Fatal("the failed lookup deleted the session")
 	}
 }

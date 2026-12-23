@@ -33,9 +33,9 @@ type TrafficGridProps = {
   timezone: string
   locale?: string
   isLoading?: boolean
-  error?: { detail?: string } | null
+  error?: { detail?: string; available_from?: string } | null
   onRetry?(): void
-  onShorten?(days: number): void
+  onShorten?(from: string): void
   inspect?: InspectControl
 }
 
@@ -61,11 +61,6 @@ function rangeDateLabel(value: string, locale?: string): string {
   }).format(new Date(`${value}T12:00:00Z`))
 }
 
-function retentionDays(detail?: string): number | undefined {
-  const match = detail?.match(/site's (\d+)-day raw retention window/i)
-  return match ? Number(match[1]) : undefined
-}
-
 function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, locale?: string): string {
   return pagesReportMap.weekly.cell(weekday, hourLabel(cell.hour, locale), pagesReportMap.count[metric](fmt.number(cell.value)))
 }
@@ -89,7 +84,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
   const cellRefs = useRef<Array<HTMLButtonElement | null>>([])
   const axisRef = useRef<HTMLDivElement>(null)
   const metricLabel = metric === 'visitors' ? en.map.visitors.toLowerCase() : en.map.pageviews.toLowerCase()
-  const days = retentionDays(error?.detail)
+  const availableFrom = error?.available_from
   const selectedCell = touchedIndex === undefined ? undefined : cells[touchedIndex]
   const quietestName = quietest ? weekdays.find((day) => day.index === quietest.weekday)?.name : undefined
   const total = cells.reduce((sum, cell) => sum + cell.value, 0)
@@ -170,9 +165,9 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
           </div>
         ) : error ? (
           <div className="flex min-h-56 flex-1 flex-col items-start justify-center gap-3" role="alert">
-            <p className="text-sm text-muted-foreground">{days ? en.map.retention.replace('{days}', String(days)) : error.detail || en.map.genericError}</p>
-            <Button size="sm" variant="outline" onClick={days ? () => onShorten?.(days) : onRetry}>
-              {days ? en.map.useLastDays.replace('{days}', String(days)) : en.map.retry}
+            <p className="text-sm text-muted-foreground">{error.detail || en.map.genericError}</p>
+            <Button size="sm" variant="outline" onClick={availableFrom ? () => onShorten?.(availableFrom) : onRetry}>
+              {availableFrom ? en.map.showFrom.replace('{date}', rangeDateLabel(availableFrom, locale)) : en.map.retry}
             </Button>
           </div>
         ) : (

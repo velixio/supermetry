@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -83,6 +84,56 @@ func TestParsePartitionTimeAcceptsMinuteOffsets(t *testing.T) {
 		}
 		if want := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
 			t.Fatalf("parsePartitionTime(%q) = %s, want %s", value, got, want)
+		}
+	}
+}
+
+func TestFillRawPartitionGap(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	days := func(table string, class RetentionClass) (days []string) {
+		t.Helper()
+		partitions, err := ListPartitions(ctx, pool, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, partition := range partitions {
+			if partition.Class == class {
+				days = append(days, partition.From.Format("0102"))
+			}
+		}
+		return days
+	}
+	to := time.Date(2026, 10, 20, 15, 0, 0, 0, time.UTC)
+	if err := FillRawPartitionGap(ctx, pool, to, 30); err != nil {
+		t.Fatal(err)
+	}
+	if got := days("events", Ret30); len(got) != 0 {
+		t.Fatalf("new database: created %v, want nothing", got)
+	}
+	// The server created partitions until 10 October and starts again on the 22nd.
+	if err := EnsurePartitions(ctx, pool, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsurePartitions(ctx, pool, to, to.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := FillRawPartitionGap(ctx, pool, to, 8); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"events", "sessions"} {
+		// Seven days of retention end on the 13th; the others go 8 days back.
+		for class, want := range map[RetentionClass]string{
+			Ret7:       "[1009 1010 1013 1014 1015 1016 1017 1018 1019 1020 1021]",
+			Ret30:      "[1009 1010 1012 1013 1014 1015 1016 1017 1018 1019 1020 1021]",
+			RetForever: "[1001]",
+		} {
+			if got := fmt.Sprint(days(table, class)); got != want {
+				t.Errorf("%s class %d = %s, want %s", table, class, got, want)
+			}
 		}
 	}
 }

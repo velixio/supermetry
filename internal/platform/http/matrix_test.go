@@ -31,9 +31,9 @@ import (
 
 type actorAuthenticator map[string]authz.Principal
 
-func (a actorAuthenticator) Authenticate(r *http.Request) (authz.Principal, bool) {
+func (a actorAuthenticator) Authenticate(r *http.Request) (authz.Principal, bool, error) {
 	p, ok := a[r.Header.Get("X-Test-Actor")]
-	return p, ok
+	return p, ok, nil
 }
 
 type siteRegistry map[int32]coresites.Site

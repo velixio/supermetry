@@ -33,8 +33,8 @@ export type Stream = {
 
 /**
  * Whether asking again is pointless. Only Supermetry itself can say so: a proxy answers 404 or 403
- * too while the server restarts. A 401 is not final either, since the server also gives it when it
- * cannot read the session. A user who is signed out leaves the page as soon as it polls.
+ * too while the server restarts. A 401 is not final either: a user who is signed out leaves the page
+ * as soon as it polls.
  */
 async function isFinal(response: Response): Promise<boolean> {
   if (![400, 403, 404].includes(response.status)) return false

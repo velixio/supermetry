@@ -13,6 +13,12 @@ export function formatDay(iso: string): string {
   return iso.slice(0, 10)
 }
 
+/** Date and minute in UTC, e.g. `2026-11-15 08:30`; the server may send any offset. */
+export function formatMinute(value: string): string {
+  const date = new Date(value)
+  return (Number.isNaN(date.getTime()) ? value : date.toISOString()).slice(0, 16).replace('T', ' ')
+}
+
 /** A signed percentage-point change, e.g. -0.03 -> "−3.0 pp"; "n/a" when either side has no rate. */
 export function formatDeltaPp(delta: number | null | undefined): string {
   if (delta === null || delta === undefined) return dataApps.notAvailable

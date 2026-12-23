@@ -37,7 +37,7 @@ func TestAccountSessionIndependentOfOrganization(t *testing.T) {
 				r := httptest.NewRequest(http.MethodGet, "/api/private/me", nil)
 				r.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: "viewer-session"})
 				r.Header.Set("X-Supermetry-Org", header)
-				p, ok := f.authenticator.Authenticate(r)
+				p, ok, _ := f.authenticator.Authenticate(r)
 				if !ok || p.UserID != f.users["viewer"] || p.OrgID != 0 || p.Role != "" || p.SiteIDs == nil || len(p.SiteIDs) != 0 || len(p.Capabilities) != 0 || p.BillingAdmin {
 					t.Fatalf("account principal: %+v, %t", p, ok)
 				}
@@ -59,7 +59,7 @@ func TestAccountSessionIndependentOfOrganization(t *testing.T) {
 				overview := httptest.NewRequest(http.MethodGet, "/api/private/sites/overview", nil)
 				overview.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: "viewer-session"})
 				overview.Header.Set("X-Supermetry-Org", header)
-				overviewPrincipal, overviewOK := f.authenticator.Authenticate(overview)
+				overviewPrincipal, overviewOK, _ := f.authenticator.Authenticate(overview)
 				if !overviewOK || overviewPrincipal.UserID != f.users["viewer"] || overviewPrincipal.OrgID != 0 {
 					t.Fatalf("overview account principal: %+v, %t", overviewPrincipal, overviewOK)
 				}
@@ -74,15 +74,15 @@ func TestAccountSessionIndependentOfOrganization(t *testing.T) {
 			}
 			r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/private/orgs/%d", f.orgID), nil)
 			r.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: "viewer-session"})
-			if _, ok := f.authenticator.Authenticate(r); ok != (count == 1) {
+			if _, ok, _ := f.authenticator.Authenticate(r); ok != (count == 1) {
 				t.Fatalf("tenant without selection accepted=%t count=%d", ok, count)
 			}
 			r.Header.Set("X-Supermetry-Org", "999999")
-			if _, ok := f.authenticator.Authenticate(r); ok {
+			if _, ok, _ := f.authenticator.Authenticate(r); ok {
 				t.Fatal("foreign tenant authenticated")
 			}
 			r.Header.Set("X-Supermetry-Org", fmt.Sprint(f.orgID))
-			if _, ok := f.authenticator.Authenticate(r); ok != (count > 0) {
+			if _, ok, _ := f.authenticator.Authenticate(r); ok != (count > 0) {
 				t.Fatalf("selected tenant accepted=%t count=%d", ok, count)
 			}
 			if w := f.request(http.MethodGet, "/api/private/me", "unknown", ""); w.Code != http.StatusUnauthorized {

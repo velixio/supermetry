@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
@@ -436,6 +437,17 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 	asOf := e.reportNow().UTC().Truncate(time.Second)
 	from, to := cohortWindow(def, asOf)
 	result := api.CohortEvaluation{WindowFrom: from, WindowTo: to, Sample: []api.CohortMember{}}
+	location := site.TZ
+	if location == nil {
+		location = time.UTC
+	}
+	boundary, err := e.rawStart(ctx, site, from.In(location))
+	if err != nil {
+		return api.CohortEvaluation{}, err
+	}
+	if !boundary.IsZero() {
+		result.DataAvailableFrom = &openapi_types.Date{Time: boundary}
+	}
 
 	b := &sqlBuilder{}
 	siteArg := b.arg(siteID)
@@ -467,11 +479,7 @@ order by p.last_seen_at desc,p.id desc limit ` + sb.arg(sampleLimit)
 		sampleArgs = sb.args
 	}
 
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.CohortEvaluation{}, fmt.Errorf("evaluate cohort: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
-	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, countSQL, b.args...).Scan(&result.Size); err != nil {
 			return err
 		}
@@ -541,6 +549,9 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 	if loc == nil {
 		loc = time.UTC
 	}
+	if err := e.requireRawRange(ctx, site, from); err != nil {
+		return api.PowerUsers{}, err
+	}
 	start, end := revenueWindow(from, to, loc)
 	column := "count(distinct e.session_id)"
 	if metric == "events" {
@@ -552,11 +563,7 @@ where e.site_id=$1 and e.profile_id is not null and e.kind in (0,1) and e.ts>=$2
 group by e.profile_id
 having ` + column + `>=$4`
 	result := api.PowerUsers{Metric: metric, Min: int32(minimum), Data: []api.PowerUser{}}
-	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
-		return api.PowerUsers{}, fmt.Errorf("power users: %w", err)
-	}
-	defer globalQuerySlots.Release(1)
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err := e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `with act as (`+activity+`)
 select p.id,p.external_id,p.first_seen_at,p.last_seen_at,a.sessions,a.events,(select count(*) from (select 1 from act limit $5) c)
 from act a join profiles p on p.id=a.profile_id and p.site_id=$1

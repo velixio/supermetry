@@ -17,5 +17,5 @@ function IssueDetailRoute() {
   const { membership, site } = useSite(org, slug)
   const issueId = Number(issue)
   if (!site || site.kind !== 'app' || !Number.isInteger(issueId)) return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
-  return <IssueDetail org={org} site={slug} siteId={site.id} issueId={issueId} timezone={site.timezone ?? 'UTC'} search={search} onSearch={(next) => void navigate({ search: appSearchInput({ ...next }) })} canEdit={membership?.role !== 'viewer'} />
+  return <IssueDetail key={issueId} org={org} site={slug} siteId={site.id} issueId={issueId} timezone={site.timezone ?? 'UTC'} search={search} onSearch={(next) => void navigate({ search: appSearchInput({ ...next }) })} canEdit={membership?.role !== 'viewer'} />
 }

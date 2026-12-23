@@ -107,6 +107,16 @@ describe('CohortsPage', () => {
     expect(screen.queryByRole('cell', { name: 'alice' })).not.toBeInTheDocument()
   })
 
+  it('says from when activity is counted if the window reaches further back', async () => {
+    await show()
+    mocks.useCohortEvaluation.mockReturnValue({
+      isPending: false, isFetching: false, isError: false,
+      data: { size: 2, size_capped: false, window_from: '2026-07-12T12:00:00Z', window_to: '2026-10-10T12:00:00Z', data_available_from: '2026-09-11', sample_withheld: false, sample: [] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate Pro signups' }))
+    expect(screen.getByText('Activity is available from Sep 11, 2026. Earlier activity in this window is not counted.')).toBeVisible()
+  })
+
   it('builds a cohort with the keyboard-reachable form, validates, then saves the definition', async () => {
     const mutateAsync = vi.fn().mockResolvedValue({ ...saved, id: 9, name: 'Docs readers' })
     mocks.useSaveCohort.mockReturnValue(mutation({ mutateAsync }))

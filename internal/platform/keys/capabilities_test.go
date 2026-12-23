@@ -15,7 +15,7 @@ func TestSensitiveKeyScopesAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, ok := service.Verify(ctx, plain)
+	p, ok, _ := service.Verify(ctx, plain)
 	if !ok {
 		t.Fatal("new key did not verify")
 	}
@@ -27,7 +27,7 @@ func TestSensitiveKeyScopesAndRevocation(t *testing.T) {
 	if err := service.Revoke(ctx, owner, info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.Verify(ctx, plain); ok {
+	if _, ok, _ := service.Verify(ctx, plain); ok {
 		t.Fatal("revoked sensitive key verified")
 	}
 }
@@ -58,7 +58,7 @@ func TestRestrictedKeyManagerCannotRevokeOrListBroaderKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, ok := service.Verify(ctx, plain)
+	manager, ok, _ := service.Verify(ctx, plain)
 	if !ok {
 		t.Fatal("manager key invalid")
 	}
@@ -97,7 +97,7 @@ func TestHistoricalUnknownKeyScopesFailClosed(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update api_keys set scopes=ARRAY['*']::text[] where id=$1`, info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := service.Verify(ctx, plain); ok {
+	if _, ok, _ := service.Verify(ctx, plain); ok {
 		t.Fatal("historical wildcard scope became authority")
 	}
 }

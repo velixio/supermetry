@@ -17,7 +17,10 @@ export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSe
   // so that it does not compete with the page's own reports.
   const [releasesFor, setReleasesFor] = useState<Period>()
   const releases = useAppReleases(siteId, { period: search.period }, timezone, { enabled: releasesFor === search.period })
-  const wantReleases = () => setReleasesFor(search.period)
+  const wantReleases = () => {
+    setReleasesFor(search.period)
+    if (releases.isError) void releases.refetch()
+  }
   const [environment, setEnvironment] = useState(search.environment ?? '')
   // The field follows the address, which Back and Forward also change.
   const [seenEnvironment, setSeenEnvironment] = useState(search.environment)

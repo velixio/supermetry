@@ -62,6 +62,10 @@ func optionalInt(w http.ResponseWriter, r *http.Request, name string) (int, bool
 }
 
 func writeRevenueError(w http.ResponseWriter, r *http.Request, err error) {
+	if problem, ok := rawRangeProblem(err); ok {
+		writeProblem(w, problem)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrRevenueInput):
 		writeProblem(w, badRequest(err.Error()))
@@ -103,7 +107,7 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 		writeRevenueCSV(w, report)
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	writeJSON(w, r, http.StatusOK, report)
 }
 
 func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
@@ -134,12 +138,15 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 	if customers == nil {
 		customers = []RevenueCustomer{}
 	}
-	writeJSON(w, http.StatusOK, RevenueCustomersResponse{Data: customers})
+	writeJSON(w, r, http.StatusOK, RevenueCustomersResponse{Data: customers})
 }
 
 func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="revenue-`+report.Breakdown+`.csv"`)
+	if report.VisitsAvailableFrom != nil {
+		w.Header().Set("X-Supermetry-Visits-Available-From", report.VisitsAvailableFrom.Format(time.DateOnly))
+	}
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{report.Breakdown, "orders", "revenue", "average_order_value", "unique_customers", "repeat_customers", "repeat_rate"})
 	for _, row := range report.Rows {
