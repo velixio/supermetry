@@ -13,7 +13,7 @@ import (
 // NextRelease is the ResolvedInRelease value that means "the next release".
 const NextRelease = "next"
 
-const maxReleaseLen = 64
+const maxReleaseLen = apprelease.MaxLength
 
 // StatusInput is a requested status change.
 type StatusInput struct {

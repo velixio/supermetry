@@ -185,6 +185,11 @@ func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
 		happened, received time.Duration // before the resolution
 	}
 	seen := func(release string, before time.Duration) event { return event{release, before, before} }
+	// Up to version 0.1.38 the names were stored cut to 64 bytes.
+	long := func(n int) string {
+		return fmt.Sprintf("com.example.a-rather-long-application-name-for-the-shop@build-%d-of-the-main-branch-7f3a", n)
+	}
+	cutInVersion := strings.Repeat("a", 58) + "@1.2.1" // of 1.2.10
 	for name, c := range map[string]struct {
 		before []event
 		newest string // what "next release" stores
@@ -209,6 +214,12 @@ func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
 		"other names, a later one":                      {[]event{seen("3f2a9c1", 5*day)}, "3f2a9c1", "", seen("b81e004", -day), "regressed"},
 		"other names, an old build":                     {[]event{seen("b81e004", 6*day), seen("3f2a9c1", 5*day)}, "3f2a9c1", "", seen("b81e004", -day), "resolved"},
 		"other names, the clock is behind":              {[]event{seen("3f2a9c1", 5*day)}, "3f2a9c1", "", event{"b81e004", 9 * day, -day}, "regressed"},
+		"long names, an old build with its full name":   {[]event{seen(long(1)[:64], 6*day), seen(long(2)[:64], 5*day)}, long(2)[:64], "", seen(long(1), -day), "resolved"},
+		"long names, the newest one with its full name": {[]event{seen(long(1)[:64], 6*day), seen(long(2)[:64], 5*day)}, long(2)[:64], "", seen(long(2), -day), "resolved"},
+		"long names, a new build":                       {[]event{seen(long(1)[:64], 6*day), seen(long(2)[:64], 5*day)}, long(2)[:64], "", seen(long(3), -day), "regressed"},
+		"long names, a new build, the clock is behind":  {[]event{seen(long(1)[:64], 6*day), seen(long(2)[:64], 5*day)}, long(2)[:64], "", event{long(3), 9 * day, -day}, "regressed"},
+		"a version that was cut, an older one":          {[]event{seen(cutInVersion[:63]+"9", 6*day), seen(cutInVersion, 5*day)}, cutInVersion, "", seen(cutInVersion[:63]+"9", -day), "resolved"},
+		"a version that was cut, a newer one":           {[]event{seen(cutInVersion[:63]+"9", 6*day), seen(cutInVersion, 5*day)}, cutInVersion, "", seen(cutInVersion[:61]+"3.0", -day), "regressed"},
 		"the newest release itself":                     {[]event{seen("app@1.9.0", 5*day)}, "app@1.9.0", "", seen("app@1.9.0", -day), "resolved"},
 	} {
 		t.Run(name, func(t *testing.T) {

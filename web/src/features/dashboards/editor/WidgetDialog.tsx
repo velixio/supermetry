@@ -99,7 +99,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{mode === 'add' ? t.addTitle : t.editTitle(widgetLabel(widget))}</DialogTitle>
           <DialogDescription>{t.kindNotes[draft.kind]}</DialogDescription>

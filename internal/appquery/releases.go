@@ -90,7 +90,7 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 	if len(rows) == 0 {
 		return rows, nil
 	}
-	seen, err := q.releaseSpans(ctx, scope, names)
+	seen, err := q.releaseSpans(ctx, scope, apprelease.WithOldNames(names))
 	if err != nil {
 		return nil, err
 	}

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
@@ -55,7 +56,7 @@ var logAttrCfg = sentryingest.LogAttrConfig()
 const (
 	maxServiceBytes     = 128
 	maxEnvironmentBytes = 64
-	maxReleaseBytes     = 128
+	maxReleaseBytes     = apprelease.MaxLength
 )
 
 // resourceLogAttrs are the resource attributes kept in a record's attributes;

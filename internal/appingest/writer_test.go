@@ -808,3 +808,83 @@ func TestReleasesByTime(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// Up to version 0.1.38 a release name was cut to 64 bytes. After the update the
+// full names of builds that are still in use arrive for the first time.
+func TestLongReleaseNamesAfterTheUpdate(t *testing.T) {
+	name := func(n int) string {
+		return fmt.Sprintf("com.example.a-rather-long-application-name-for-the-shop@build-%d-of-the-main-branch-7f3a", n)
+	}
+	shared := func(n int) string {
+		return "com.example.a-rather-long-application-name-for-the-shop@main-branch-build-" + fmt.Sprint(n)
+	}
+	for _, tc := range []struct {
+		name          string
+		build         func(int) string
+		next, fullFix bool // resolved in the next release; the fix has its full name
+		fixReopens    bool // an event from the release with the fix
+		newerReopens  bool
+	}{
+		{"next release", name, true, false, false, true},
+		{"named release", name, false, false, true, true},
+		{"named release, full name", name, false, true, true, true},
+		{"next release, same start", shared, true, false, false, false},
+		{"named release, same start", shared, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool, _, w := writerFixture(t)
+			ctx := context.Background()
+			ids := 0
+			send := func(fp, release string, at time.Time) string {
+				t.Helper()
+				ids++
+				if err := w.flush(ctx, []Queued{queued(fmt.Sprint("e", ids), fp, release, at, 1)}); err != nil {
+					t.Fatal(err)
+				}
+				return readIssue(t, pool, fp).Status
+			}
+			// Builds 1 to 5 had the bug. Build 6 has the fix, and only other issues.
+			for n := 1; n <= 5; n++ {
+				send("fp", tc.build(n)[:64], testNow.Add(-time.Duration(100-n)*time.Hour))
+			}
+			fix := tc.build(6)[:64]
+			if tc.build(1)[:64] != fix {
+				send("other", fix, testNow.Add(-90*time.Hour))
+			}
+			if tc.fullFix {
+				fix = tc.build(6)
+			}
+			q := appquery.New(pool, func() time.Time { return testNow })
+			resolve := func() {
+				t.Helper()
+				in := fix
+				if tc.next {
+					in = appquery.NextRelease
+				}
+				if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+					_, err := q.SetStatus(ctx, tx, appquery.Scope{SiteID: 7, RetentionDays: 30}, readIssue(t, pool, "fp").ID, appquery.StatusInput{Status: "resolved", ResolvedInRelease: &in})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resolve()
+			for round := range 2 {
+				for n := 5; n >= 1; n-- {
+					if got := send("fp", tc.build(n), testNow.Add(-time.Duration(50-round*10-n)*time.Hour)); got != "resolved" {
+						t.Fatalf("round %d: build %d reopened the issue", round, n)
+					}
+				}
+				resolve() // also when resolved again after the update
+			}
+			status := map[bool]string{true: "regressed", false: "resolved"}
+			if got := send("fp", tc.build(6), testNow.Add(-2*time.Hour)); got != status[tc.fixReopens] {
+				t.Fatalf("release with the fix: %s", got)
+			}
+			resolve()
+			if got := send("fp", tc.build(7), testNow.Add(-time.Hour)); got != status[tc.newerReopens] {
+				t.Fatalf("newer build: %s", got)
+			}
+		})
+	}
+}

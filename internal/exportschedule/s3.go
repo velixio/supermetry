@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -79,6 +80,7 @@ type S3 struct {
 	client   *minio.Client
 	dest     Destination
 	partSize uint64
+	log      *slog.Logger
 }
 
 // S3Options tune a client; the zero value is production behaviour.
@@ -119,7 +121,7 @@ func NewS3(dest Destination, opt S3Options) (*S3, error) {
 		Secure:       u.Scheme == "https",
 		Region:       dest.Region,
 		BucketLookup: lookup,
-		Transport:    uploadIDs{transport},
+		Transport:    watchUploads{transport},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDestination, err)
@@ -128,7 +130,7 @@ func NewS3(dest Destination, opt S3Options) (*S3, error) {
 	if part == 0 {
 		part = defaultPartSize
 	}
-	return &S3{client: client, dest: dest, partSize: part}, nil
+	return &S3{client: client, dest: dest, partSize: part, log: slog.Default()}, nil
 }
 
 // Key returns the object key under the destination prefix.
@@ -145,16 +147,19 @@ func (s *S3) Key(name string) string {
 // thread, one here). An upload that ends early is aborted, so that the storage
 // keeps none of its parts.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
-	var uploadID string
-	info, err := s.client.PutObject(context.WithValue(ctx, uploadIDKey{}, &uploadID), s.dest.Bucket, key, r, -1, minio.PutObjectOptions{
+	var upload multipartUpload
+	info, err := s.client.PutObject(context.WithValue(ctx, uploadKey{}, &upload), s.dest.Bucket, key, r, -1, minio.PutObjectOptions{
 		ContentType: "application/zip", PartSize: s.partSize, NumThreads: 1,
 	})
 	if err != nil {
 		// minio aborts a failed upload itself, but with ctx, which must not have ended.
-		if ctx.Err() != nil && uploadID != "" {
+		if ctx.Err() != nil && upload.id != "" {
 			abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
 			defer cancel()
-			_ = minio.Core{Client: s.client}.AbortMultipartUpload(abortCtx, s.dest.Bucket, key, uploadID)
+			upload.abortErr = minio.Core{Client: s.client}.AbortMultipartUpload(abortCtx, s.dest.Bucket, key, upload.id)
+		}
+		if upload.abortErr != nil && minio.ToErrorResponse(upload.abortErr).Code != minio.NoSuchUpload {
+			s.log.Warn("could not abort an export upload; the storage may keep its parts", "bucket", s.dest.Bucket, "key", key, "error", upload.abortErr)
 		}
 		return 0, fmt.Errorf("upload %s: %w", key, err)
 	}
@@ -164,16 +169,30 @@ func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 // abortTimeout is short because a server stop waits for the abort.
 const abortTimeout = 5 * time.Second
 
-type uploadIDKey struct{}
+type uploadKey struct{}
 
-// uploadIDs stores the id of a new multipart upload in the *string of the
-// request's context, because minio does not return it.
-type uploadIDs struct{ http.RoundTripper }
+// multipartUpload is what minio does not return about an upload.
+type multipartUpload struct {
+	id       string
+	abortErr error // of the last try
+}
 
-func (t uploadIDs) RoundTrip(r *http.Request) (*http.Response, error) {
+// watchUploads fills in the *multipartUpload of the request's context.
+type watchUploads struct{ http.RoundTripper }
+
+func (t watchUploads) RoundTrip(r *http.Request) (*http.Response, error) {
 	response, err := t.RoundTripper.RoundTrip(r)
-	id, wanted := r.Context().Value(uploadIDKey{}).(*string)
-	if err != nil || !wanted || r.Method != http.MethodPost || !r.URL.Query().Has("uploads") || response.StatusCode != http.StatusOK {
+	upload, wanted := r.Context().Value(uploadKey{}).(*multipartUpload)
+	if !wanted {
+		return response, err
+	}
+	if r.Method == http.MethodDelete && r.URL.Query().Has("uploadId") {
+		upload.abortErr = err
+		if err == nil && response.StatusCode != http.StatusNoContent && response.StatusCode != http.StatusNotFound {
+			upload.abortErr = errors.New(response.Status)
+		}
+	}
+	if err != nil || r.Method != http.MethodPost || !r.URL.Query().Has("uploads") || response.StatusCode != http.StatusOK {
 		return response, err
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
@@ -186,7 +205,7 @@ func (t uploadIDs) RoundTrip(r *http.Request) (*http.Response, error) {
 		UploadID string `xml:"UploadId"`
 	}
 	if xml.Unmarshal(body, &created) == nil {
-		*id = created.UploadID
+		upload.id = created.UploadID
 	}
 	return response, nil
 }

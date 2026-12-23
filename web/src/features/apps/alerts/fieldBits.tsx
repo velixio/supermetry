@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
-export const selectClass = 'h-8 rounded-lg border border-input bg-background px-2 text-sm'
+export const selectClass = 'h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm'
 
 /** A labelled number input that shows the API error found at its path. */
 export function NumberField({ id, label, value, onChange, error, min, step, description, required }: {

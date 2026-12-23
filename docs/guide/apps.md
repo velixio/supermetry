@@ -136,7 +136,8 @@ allowed-hosts check, and a custom User-Agent is not required.
 | `ts` | integer, ms | Time the event happened. Optional (defaults to receive time). More than 5 minutes ahead is clamped to receive time. |
 | `level` | enum | `fatal`, `error`, `warning`. Defaults to `fatal` for a crash and `error` otherwise. |
 | `handled` | boolean | |
-| `release`, `build` | string, up to 64 | App version and commit or build number. |
+| `release` | string, up to 200 bytes | App version. Must be the same as the release that you upload source maps for. The SDKs of Supermetry cut it at 64, so keep it shorter there. |
+| `build` | string, up to 64 | Commit or build number. |
 | `environment` | string, up to 32 | Stored as `(other)` when the project lists environments and this isn't one. |
 | `platform` | enum | `windows`, `macos`, `linux`, `ios`, `android`, `web`, `other`. |
 | `arch` | enum | `x64`, `arm64`, `x86`, `arm`, `other`. |
@@ -698,7 +699,7 @@ A report over a limit is answered with 503 and the type `https://supermetry.com/
 
 ## Exporting your data
 
-Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
+Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. An organization can have one download at a time, running or waiting; another one is answered with `429` at once. That can last up to an hour if the running download is slow; the audit log shows who started it. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.
 
