@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/opencounters"
 	"supermetry/internal/pixels"
 	"supermetry/internal/replay"
+	"supermetry/internal/session"
 	"supermetry/internal/spans"
 	"supermetry/internal/writer"
 )
@@ -97,6 +98,7 @@ type backgroundInput struct {
 	counters *opencounters.Recorder
 	replays  *replay.IndexWriter
 	writer   *writer.Writer
+	sessions session.Store
 	bodies   *appingest.BodyWriter
 	reports  *appingest.ClientReports
 	feedback *appissues.FeedbackWriter

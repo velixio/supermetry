@@ -15,10 +15,12 @@ import (
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appissues"
+	"supermetry/internal/db"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/obsmetrics"
 	"supermetry/internal/pixels"
 	"supermetry/internal/replay"
+	"supermetry/internal/session"
 	"supermetry/internal/spans"
 	"supermetry/internal/writer"
 )
@@ -83,7 +85,7 @@ func (l *databaseLine) setCut(cut bool) {
 }
 
 // No background part may end the server because the database is away, whatever it
-// has to write at that moment. The intervals run at sixty times the speed, so
+// has to write at that moment, and each must write again afterwards. The intervals run at sixty times the speed, so
 // the three seconds here are as many attempts as in three minutes.
 //
 // A new part must be added here, with something for it to write.
@@ -91,6 +93,9 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	pool, dsn := appProjectDatabase(t)
 	ctx := t.Context()
 	if _, err := pool.Exec(ctx, `insert into links(id,site_id,slug,name,destination) overriding system value values(9,42,'away','Away','https://example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into pixels(id,site_id,public_id,name) overriding system value values(1,42,'pabcdefghijk','Away')`); err != nil {
 		t.Fatal(err)
 	}
 	line := newDatabaseLine(t, dsn.Host)
@@ -105,12 +110,17 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	day := now.Truncate(24 * time.Hour)
 	var appEvent func() // sent as a request
 	feed := map[string]func(in backgroundInput, i int){
-		"site events": func(in backgroundInput, _ int) { in.writer.Enqueue(writer.Event{SiteID: 42, TS: now}) },
-		"app events":  func(backgroundInput, int) { appEvent() },
-		"spans":       func(in backgroundInput, _ int) { in.spans.Enqueue([]spans.Span{{SiteID: 42, Start: now}}) },
+		"site events": func(in backgroundInput, i int) {
+			in.writer.Enqueue(writer.Event{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i), SessionID: int64(i)})
+			in.sessions.Touch(session.Hit{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i)})
+			in.writer.EnqueueHeatmap(writer.HeatmapEvent{SiteID: 42, LocalDay: day, PathID: 1, ViewportWidth: 1000, Clicks: [][2]int{{i, i}}})
+		},
+		"app events": func(backgroundInput, int) { appEvent() },
+		"spans":      func(in backgroundInput, _ int) { in.spans.Enqueue([]spans.Span{{SiteID: 42, Start: now}}) },
 		"metrics": func(in backgroundInput, _ int) {
 			value := 1.0
-			in.metrics.Enqueue([]obsmetrics.Point{{SiteID: 42, TS: now, Hash: []byte("h"), Value: &value}})
+			series := obsmetrics.SeriesKey{Name: "m", Kind: "gauge"}
+			in.metrics.Enqueue([]obsmetrics.Point{{SiteID: 42, TS: now, SeriesKey: series, Hash: series.Hash(), Value: &value}})
 		},
 		"app event details": func(in backgroundInput, i int) {
 			in.bodies.Enqueue(appingest.Body{SiteID: 42, TS: now, EventID: fmt.Sprintf("%032d", i)})
@@ -232,6 +242,50 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	}
 	if got := stored(); !slices.Equal(got, want) {
 		t.Errorf("app events, drops, clicks, replays, counter views = %v, want %v\n%s", got, want, logged)
+	}
+
+	// A part with several loops can go on without one of them, so each has to store
+	// something new.
+	rows := map[string]string{
+		"site events": "select count(*) from events", "site sessions": "select count(*) from sessions", "heatmaps": "select coalesce(sum(clicks),0) from heatmap_cells",
+		"app events": "select count(*) from app_events", "spans": "select count(*) from spans", "metrics": "select count(*) from metric_points",
+		"app event details": "select count(*) from app_event_bodies", "client reports": "select coalesce(sum(quantity),0) from app_client_reports",
+		"app feedback": "select count(*) from app_feedback", "drop statistics": "select coalesce(sum(count),0) from site_drop_daily",
+		"link statistics": "select coalesce(sum(clicks),0) from link_clicks_daily", "pixel statistics": "select coalesce(sum(views),0) from pixel_views_daily",
+		"replay index": "select count(*) from replay_sessions", "open counters": "select coalesce(sum(views),0) from open_counter_views_daily",
+	}
+	for name, work := range feed {
+		if work != nil && rows[name] == "" {
+			t.Errorf("background part %q: say in this test where it writes", name)
+		}
+	}
+	count := func(name string) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, rows[name]).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return n
+	}
+	before := map[string]int{}
+	for name := range rows {
+		before[name] = count(name)
+	}
+	deadline = time.Now().Add(20 * time.Second)
+	for i := rounds + 1; len(before) > 0 && time.Now().Before(deadline); i++ {
+		for _, work := range feed {
+			if work != nil {
+				work(in, i)
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+		for name, n := range before {
+			if count(name) > n {
+				delete(before, name)
+			}
+		}
+	}
+	for name := range before {
+		t.Errorf("%s: nothing new is stored after the outage\n%s", name, logged)
 	}
 	stopServer()
 	if err := <-served; err != nil {

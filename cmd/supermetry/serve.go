@@ -278,7 +278,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if _, err := rehydrate.Run(ctx, pool, sessions, now); err != nil {
 		return fmt.Errorf("rehydrate sessions: %w", err)
 	}
-	w := writer.New(pool, sessions, cfg.QueueSize, cfg.FlushEvery, cfg.SessionFlush)
+	w := writer.New(pool, sessions, cfg.QueueSize, settings.every(cfg.FlushEvery), settings.every(cfg.SessionFlush))
 	w.SetClock(settings.clock)
 	profileTombstones := profiletombstone.NewWithPollInterval(pool, settings.clock, cfg.TombstonePoll)
 	profileTombstones.SetSessions(sessions)
@@ -597,11 +597,12 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	appIntake := appingest.NewIntake(appIntakeConfig(cfg, dropRecorder))
 	appProduct := appproduct.New(w, sessions, dictionary, dropRecorder, settings.clock.Now)
-	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{})
-	appBodies := appingest.NewBodyWriter(pool, appingest.BodyWriterConfig{})
-	appReports := appingest.NewClientReports(pool, 0)
+	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{FlushEvery: settings.every(time.Second)})
+	appBodies := appingest.NewBodyWriter(pool, appingest.BodyWriterConfig{FlushEvery: settings.every(time.Second)})
+	appReports := appingest.NewClientReports(pool, settings.every(30*time.Second))
 	appFeedback := appissues.NewFeedbackWriter(pool, 0)
 	spanWriter := spans.NewWriter(pool, spans.WriterConfig{
+		Flush: settings.every(time.Second),
 		Location: func(id int32) *time.Location {
 			if site, ok := registry.Site(id); ok {
 				return site.TZ
@@ -632,7 +633,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		return fmt.Errorf("load metric series: %w", err)
 	}
 	metricRollup := obsmetrics.NewRollup(pool, settings.clock.Now)
-	metricWriter := obsmetrics.NewWriter(pool, metricRegistry, obsmetrics.WriterConfig{OnWritten: metricRollup.NoteLate}, obsmetrics.HealthStats{})
+	metricWriter := obsmetrics.NewWriter(pool, metricRegistry, obsmetrics.WriterConfig{Flush: settings.every(time.Second), OnWritten: metricRollup.NoteLate}, obsmetrics.HealthStats{})
 	var sentryIngest api.SentryIngest
 	var otlpIngest api.SentryIngest
 	var symbolicator *sentryingest.Symbolicator
@@ -833,7 +834,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if settings.running != nil {
 		settings.running(work, backgroundInput{
 			drops: dropRecorder, links: linkRecorder, pixels: pixelRecorder, counters: counterRecorder,
-			replays: replayIndex, writer: w, bodies: appBodies, reports: appReports, feedback: appFeedback,
+			replays: replayIndex, writer: w, sessions: sessions, bodies: appBodies, reports: appReports, feedback: appFeedback,
 			spans: spanWriter, metrics: metricWriter,
 		})
 	}
