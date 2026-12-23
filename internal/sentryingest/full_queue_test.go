@@ -3,6 +3,7 @@ package sentryingest
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"supermetry/internal/appingest"
@@ -68,5 +69,45 @@ func TestAFullEventQueueRefusesTheWholeEnvelope(t *testing.T) {
 	// The refused requests gave their room back.
 	if w := e.do(post(fdPath, fdQuery, eventEnvelope(id), nil)); w.Code != http.StatusOK || len(e.intake.Queue()) != 2 {
 		t.Fatalf("retry = %d, queued %d", w.Code, len(e.intake.Queue()))
+	}
+}
+
+// An envelope with session totals and an event needs room for all of them.
+func TestSessionTotalsAndAnEventAreTakenTogetherOrNotAtAll(t *testing.T) {
+	id := fmt.Sprintf("%032d", 1)
+	totals := `{"type":"sessions"}` + "\n" + `{"aggregates":[{"started":"2026-11-17T13:50:00Z","exited":2,"crashed":1}]}` + "\n"
+	header, event, _ := strings.Cut(eventEnvelope(id), "\n")
+	for name, body := range map[string]string{
+		"totals first": header + "\n" + totals + event,
+		"event first":  header + "\n" + event + totals,
+	} {
+		for size, want := range map[int]struct{ code, queued int }{2: {http.StatusServiceUnavailable, 0}, 3: {http.StatusOK, 3}} {
+			t.Run(fmt.Sprintf("%s, room for %d", name, size), func(t *testing.T) {
+				e := newStubEnv(t)
+				// The queue holds one event more, which is there already: a request
+				// is never refused for needing more than the whole queue.
+				e.intake = appingest.NewIntake(appingest.Config{QueueSize: size + 1})
+				e.h.intake = e.intake
+				site, _ := newRegistry(appSite(fdSite, sites.DSNKey{PublicKey: fdKey})).Site(fdSite)
+				e.intake.Accept(site, "other", fdNow, appingest.Event{ID: "fill", Kind: "error", TS: fdNow, Occurrences: 1})
+				w := e.do(post(fdPath, fdQuery, body, nil))
+				if got := len(e.intake.Queue()) - 1; w.Code != want.code || got != want.queued {
+					t.Fatalf("status %d with %d queued, want %d with %d", w.Code, got, want.code, want.queued)
+				}
+			})
+		}
+	}
+}
+
+func TestSessionEventCountMatchesWhatIsParsed(t *testing.T) {
+	for _, raw := range []string{
+		`{"sid":"6e2b9c7a8f1d4a0b9c3d5e7f12345678","init":true,"started":"2026-11-17T13:50:00Z","status":"ok"}`,
+		`{"sid":"6e2b9c7a8f1d4a0b9c3d5e7f12345678","started":"2026-11-17T13:50:00Z","status":"exited"}`,
+		`{"init":true}`, `{`, `[]`, `{"aggregates":[]}`, `{"aggregates":{}}`, `{"aggregates":[7,{"exited":0},{"exited":2,"errored":1,"abnormal":3,"crashed":1}]}`,
+	} {
+		events, _, _, _ := parseSession([]byte(raw), EventContext{Stats: &Stats{}}, appSite(fdSite), fdNow)
+		if got := sessionEventCount([]byte(raw)); got != len(events) {
+			t.Errorf("%s: %d, parsed %d", raw, got, len(events))
+		}
 	}
 }

@@ -24,25 +24,16 @@ type Places struct {
 // never needs more than the whole queue. Release what was not used.
 func (in *Intake) Reserve(site sites.Site, now time.Time, n int) (p *Places, ok bool) {
 	p = &Places{in: in}
-	return p, p.Grow(site, now, n)
-}
-
-// Grow makes sure that there is room for at least n events, or reports false
-// and counts n events as dropped.
-func (p *Places) Grow(site sites.Site, now time.Time, n int) bool {
-	more := min(n, int(p.in.size)) - p.n
-	if more <= 0 {
-		return true
-	}
-	if !p.in.hold(more) {
+	places := min(n, int(in.size))
+	if places > 0 && !in.hold(places) {
 		health.AppIngestQueueFull.Add(uint64(n))
 		for range n {
-			p.in.Drop(site, now, dropstats.AppRateLimited)
+			in.Drop(site, now, dropstats.AppRateLimited)
 		}
-		return false
+		return p, false
 	}
-	p.n += more
-	return true
+	p.n = max(places, 0)
+	return p, true
 }
 
 // Split moves the room for one event to a Places of its own, for an event that

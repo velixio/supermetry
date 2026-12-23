@@ -580,14 +580,16 @@ type outcome struct {
 	eventID                          string
 }
 
-// reserve holds room in the event queue for the events of a request. A session
-// item counts as one; process asks for more when it holds several.
+// reserve holds room in the event queue for all events of a request, those that
+// session totals become included.
 func (h *Handler) reserve(site sites.Site, env Envelope, csp []appingest.Event, now time.Time) (*appingest.Places, bool) {
 	n := len(csp)
 	for _, it := range env.Items {
 		switch it.Type {
-		case "event", "session", "sessions":
+		case "event":
 			n++
+		case "session", "sessions":
+			n += sessionEventCount(it.Payload)
 		}
 	}
 	return h.intake.Reserve(site, now, n)
@@ -726,10 +728,6 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				continue
 			}
 			var evRes appingest.Outcome
-			if !places.Grow(site, now, len(events)) {
-				out.queueFull += len(events)
-				continue
-			}
 			for _, ev := range events {
 				evRes = places.Accept(site, budgetKey, now, ev)
 				count(evRes)

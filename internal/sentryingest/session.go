@@ -145,6 +145,30 @@ func parseSession(raw []byte, ctx EventContext, site sites.Site, now time.Time) 
 	return events, []appsessions.Update{u}, start, nil
 }
 
+// sessionEventCount is how many events parseSession makes of an item.
+func sessionEventCount(raw []byte) int {
+	m, err := decodeObject(raw)
+	if err != nil {
+		return 0
+	}
+	if m["aggregates"] != nil {
+		n := 0
+		for _, a := range asList(m["aggregates"]) {
+			am := asMap(a)
+			for _, status := range sessionStatuses {
+				if asInt(am[status]) >= 1 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if init, _ := m["init"].(bool); init && str(m["sid"]) != "" {
+		return 1
+	}
+	return 0
+}
+
 // sessionKeyTime is the start time used in the app_sessions key, so every
 // update of one session must produce the same value. The raw `started` is used
 // when it is plausible (within 31 days back and futureSkew ahead). A device
