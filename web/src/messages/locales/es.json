@@ -5209,6 +5209,8 @@
   "uiSettings.exports.status.running": "En curso",
   "uiSettings.exports.status.never": "Sin ejecutar",
   "uiSettings.exports.status.paused": "En pausa",
+  "uiSettings.exports.status.overdue": "Atrasada",
+  "uiSettings.exports.overdueSince": "Prevista: {when}. Aún no ha terminado.",
   "uiSettings.exports.nextRun": "Próxima ejecución {when}",
   "uiSettings.exports.allSites": "Todos los proyectos",
   "uiSettings.exports.runNow": "Ejecutar ahora",

@@ -5209,6 +5209,8 @@
   "uiSettings.exports.status.running": "运行中",
   "uiSettings.exports.status.never": "尚未运行",
   "uiSettings.exports.status.paused": "已暂停",
+  "uiSettings.exports.status.overdue": "已逾期",
+  "uiSettings.exports.overdueSince": "预定时间：{when}。尚未完成。",
   "uiSettings.exports.nextRun": "下次运行 {when}",
   "uiSettings.exports.allSites": "所有项目",
   "uiSettings.exports.runNow": "立即运行",

@@ -5209,6 +5209,8 @@
   "uiSettings.exports.status.running": "قيد التشغيل",
   "uiSettings.exports.status.never": "لم تُشغَّل بعد",
   "uiSettings.exports.status.paused": "متوقفة مؤقتًا",
+  "uiSettings.exports.status.overdue": "متأخرة",
+  "uiSettings.exports.overdueSince": "موعد الاستحقاق: {when}. لم تكتمل بعد.",
   "uiSettings.exports.nextRun": "التشغيل التالي {when}",
   "uiSettings.exports.allSites": "كل المشاريع",
   "uiSettings.exports.runNow": "التشغيل الآن",

@@ -5209,6 +5209,8 @@
   "uiSettings.exports.status.running": "実行中",
   "uiSettings.exports.status.never": "未実行",
   "uiSettings.exports.status.paused": "一時停止中",
+  "uiSettings.exports.status.overdue": "遅延",
+  "uiSettings.exports.overdueSince": "予定：{when}。まだ完了していません。",
   "uiSettings.exports.nextRun": "次回の実行：{when}",
   "uiSettings.exports.allSites": "すべてのプロジェクト",
   "uiSettings.exports.runNow": "今すぐ実行",
