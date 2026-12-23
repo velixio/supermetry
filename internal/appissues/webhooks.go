@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/jackc/pgx/v5/pgconn"
+
 	"supermetry/internal/platform/mail"
 )
 
@@ -186,6 +186,9 @@ type WebhookMessage struct {
 	Payload WebhookPayload
 	// SentTo remembers who of an email channel already has the message.
 	SentTo *mail.SentTo
+	// SkipEmail says that the mail server did not answer a moment ago. The sender
+	// then returns ErrPostponed for an email channel.
+	SkipEmail bool
 }
 
 // WebhookSender delivers a message to one notification channel. The adapter
@@ -200,6 +203,9 @@ type WebhookSender interface {
 type WebhookFailures interface {
 	WebhookFailed(ctx context.Context, siteID int32, channelID int64, attempts int, cause error, at time.Time) error
 }
+
+// ErrPostponed marks a message that was not tried. It uses up no attempt.
+var ErrPostponed = errors.New("message postponed")
 
 // ErrRefused marks a message that the receiver will not accept later either.
 var ErrRefused = errors.New("message refused")
@@ -222,6 +228,7 @@ type outboxRow struct {
 func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, baseURL string) error {
 	now := s.now()
 	var errs []error
+	mailStuck := false // for the rest of this run
 	for range webhookBatch {
 		// One row at a time, so that slow receivers of one do not use up the lease
 		// of the others.
@@ -233,7 +240,7 @@ func (s *Service) DeliverWebhooks(ctx context.Context, sender WebhookSender, bas
 		if !ok {
 			break
 		}
-		if err := s.deliverWebhook(ctx, sender, baseURL, r); err != nil {
+		if err := s.deliverWebhook(ctx, sender, baseURL, r, &mailStuck); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -259,9 +266,10 @@ returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts, coa
 }
 
 // deliverWebhook sends one row to the channels that are left in it.
-func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, baseURL string, r outboxRow) error {
+func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, baseURL string, r outboxRow, mailStuck *bool) error {
 	msg, ok, failed := s.webhookMessage(ctx, r, baseURL)
 	causes := map[int64]error{}
+	postponed := []int64{}
 	if failed != nil {
 		for _, ch := range r.channels {
 			causes[ch] = errors.New("the message could not be built")
@@ -273,7 +281,14 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 				_, err := s.pool.Exec(ctx, `update app_issue_webhook_outbox set sent_to = array_append(sent_to, $2), next_at = $3 where id = $1`, r.id, key, s.now().Add(webhookLease))
 				return err
 			})
+			msg.SkipEmail = *mailStuck
 			err := sender.Send(ctx, ch, msg)
+			if errors.Is(err, ErrPostponed) || mail.GotOn(err) {
+				*mailStuck = true // or it was before
+				postponed = append(postponed, ch)
+				continue
+			}
+			*mailStuck = *mailStuck || mail.TimedOut(err)
 			if err != nil && ctx.Err() != nil {
 				return ctx.Err() // the server stops: the rest is due again after the lease
 			}
@@ -304,6 +319,15 @@ func (s *Service) deliverWebhook(ctx context.Context, sender WebhookSender, base
 		for ch, cause := range causes {
 			reportWebhook(ctx, sender, r, ch, cause, now)
 		}
+	}
+	if len(postponed) > 0 {
+		// Only these are left, because the others have the message or lost it. The
+		// attempts of a lost one do not count for them.
+		attempts := r.attempts
+		if failed != nil {
+			attempts = 0
+		}
+		return s.saveWebhook(ctx, `update app_issue_webhook_outbox set channel_ids = $2, next_at = $3, attempts = $4 where id = $1`, r.id, postponed, now.Add(webhookBackoff), attempts)
 	}
 	return s.saveWebhook(ctx, `update app_issue_webhook_outbox set done_at = $2, attempts = attempts + 1, sent_to = null where id = $1`, r.id, now)
 }

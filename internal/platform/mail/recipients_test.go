@@ -132,6 +132,21 @@ func TestSendToAllHasALimitForAllRecipients(t *testing.T) {
 	if !errors.As(err, &failed) || failed.Total != 50 || failed.Failed != 50-len(saved.keys) || len(saved.keys) == 0 || len(saved.keys) > 5 {
 		t.Fatalf("%v with %d sent", err, len(saved.keys))
 	}
+	if !GotOn(err) {
+		t.Errorf("%v: it reached somebody and ran out of time", err)
+	}
+	// Without a memory the next attempt would start at the first one again.
+	if err := sendToAll(context.Background(), sender, recipients, nil, Message{}, time.Second); err == nil || GotOn(err) {
+		t.Errorf("without a memory: %v", err)
+	}
+	// Nobody was reached, or it was no time-out.
+	if err := sendToAll(context.Background(), sender, recipients, (&savedKeys{}).memory("1"), Message{}, 50*time.Millisecond); err == nil || GotOn(err) {
+		t.Errorf("nobody reached: %v", err)
+	}
+	refused := &answers{results: map[string]error{"r1@x.test": refusal("authenticate SMTP", 535)}}
+	if err := SendToAll(context.Background(), refused, recipients, (&savedKeys{}).memory("1"), Message{}); err == nil || GotOn(err) {
+		t.Errorf("sign-in refused: %v", err)
+	}
 }
 
 func TestSendToAllWhenASuccessCannotBeSaved(t *testing.T) {

@@ -17,6 +17,25 @@ const (
 	maxDeliveryAttempts = 3
 )
 
+// deliveryLimits keep a slow or silent receiver from holding up the other alerts.
+// What a run has no time for stays open and uses up no attempt.
+type deliveryLimits struct {
+	// email is for one email channel, emailRun for all of them in one run: after
+	// it no further one starts.
+	email, emailRun time.Duration
+	// others is for the other channels of one notification, in the same way. Each
+	// of them has a limit of its own.
+	others time.Duration
+	// save is for one result. It is separate, so that a delivery that used up its
+	// time still counts.
+	save time.Duration
+}
+
+var defaultDeliveryLimits = deliveryLimits{email: time.Minute, emailRun: 30 * time.Second, others: 10 * time.Second, save: 5 * time.Second}
+
+// errPostponed means that a channel was not tried in this run.
+var errPostponed = errors.New("delivery waits for the next run")
+
 type MetricSource interface {
 	Visitors(context.Context, sites.Site, time.Time, time.Time) (float64, error)
 	Conversions(context.Context, sites.Site, int64, time.Time, time.Time) (float64, error)
@@ -57,6 +76,10 @@ type Evaluator struct {
 	app        AppSource
 	appDedup   AppDedup
 	rules      RuleRepository
+	limits     deliveryLimits
+	// emailSpent and emailStuck are about the current run.
+	emailSpent time.Duration
+	emailStuck bool
 }
 
 func NewEvaluator(repository Repository, metrics MetricSource, registry sites.Registry, active ActiveVisitorSource, deliverer Deliverer, now func() time.Time, failures ...DeliveryFailureFunc) *Evaluator {
@@ -67,7 +90,32 @@ func NewEvaluator(repository Repository, metrics MetricSource, registry sites.Re
 	if len(failures) > 0 {
 		onFailure = failures[0]
 	}
-	return &Evaluator{repository: repository, metrics: metrics, sites: registry, active: active, deliverer: deliverer, now: now, onFailure: onFailure}
+	return &Evaluator{repository: repository, metrics: metrics, sites: registry, active: active, deliverer: deliverer, now: now, onFailure: onFailure, limits: defaultDeliveryLimits}
+}
+
+func (e *Evaluator) startRun() { e.emailSpent, e.emailStuck = 0, false }
+
+// emailWaits reports whether emails wait for the next run: the mail server did not
+// answer in this one, or it is slow and used up the time.
+func (e *Evaluator) emailWaits() bool { return e.emailStuck || e.emailSpent >= e.limits.emailRun }
+
+// sendEmail runs send with the limit for one email channel.
+func (e *Evaluator) sendEmail(ctx context.Context, send func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, e.limits.email)
+	defer cancel()
+	started := time.Now()
+	err := send(ctx)
+	e.emailSpent += time.Since(started)
+	e.emailStuck = e.emailStuck || mail.TimedOut(err)
+	return err
+}
+
+// save stores a result, also when the time for the delivery is over or the server
+// is being stopped.
+func (e *Evaluator) save(ctx context.Context, store func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.limits.save)
+	defer cancel()
+	return store(ctx)
 }
 
 func (e *Evaluator) Job() scheduler.Job {
@@ -80,9 +128,10 @@ func (e *Evaluator) Run(ctx context.Context) error {
 		return fmt.Errorf("load enabled alerts: %w", err)
 	}
 	now := e.now()
+	e.startRun()
 	var runErr error
 	for _, alert := range alertRules {
-		if err := e.evaluate(ctx, alert, now); err != nil {
+		if err := e.evaluate(ctx, alert, now); err != nil && !errors.Is(err, errPostponed) {
 			runErr = errors.Join(runErr, fmt.Errorf("evaluate alert %d: %w", alert.ID, err))
 		}
 	}
@@ -165,13 +214,24 @@ func (e *Evaluator) fire(ctx context.Context, alert Alert, notification Notifica
 // repository, so a crash can neither lose the notification (key without state)
 // nor repeat it (state without key). An already-recorded key is a no-op.
 func (e *Evaluator) fireWithKey(ctx context.Context, alert Alert, notification Notification, persisted func() error, key string) error {
+	state, err := e.commit(ctx, alert, notification, persisted, key)
+	if err != nil || state == nil {
+		return err
+	}
+	return e.deliver(ctx, alert.ID, *state)
+}
+
+// commit stores what is to be delivered. It returns nil when nothing is.
+func (e *Evaluator) commit(ctx context.Context, alert Alert, notification Notification, persisted func() error, key string) (*DeliveryState, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
+	defer cancel()
 	now := notification.FiredAt
 	channels, err := e.repository.DeliveryChannels(ctx, alert.ChannelIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(channels) != len(alert.ChannelIDs) {
-		return errors.New("one or more notification channels are unavailable")
+		return nil, errors.New("one or more notification channels are unavailable")
 	}
 	if key != "" && notification.Rule != nil {
 		rule := *notification.Rule
@@ -180,7 +240,7 @@ func (e *Evaluator) fireWithKey(ctx context.Context, alert Alert, notification N
 	}
 	channels, err = e.resolveReceivers(ctx, alert.ID, notification, channels)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	enabledChannelIDs := make([]int64, 0, len(channels))
 	for _, channel := range channels {
@@ -191,7 +251,7 @@ func (e *Evaluator) fireWithKey(ctx context.Context, alert Alert, notification N
 	if len(enabledChannelIDs) == 0 {
 		if key != "" {
 			if e.appDedup == nil {
-				return errors.New("rule dedup store is unavailable")
+				return nil, errors.New("rule dedup store is unavailable")
 			}
 			// The key is committed without a delivery: mark it, so a later
 			// "resolved" for this notice is not sent.
@@ -204,47 +264,57 @@ func (e *Evaluator) fireWithKey(ctx context.Context, alert Alert, notification N
 		}
 		if persisted != nil {
 			if err := persisted(); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		return e.repository.MarkFired(ctx, alert.ID, now)
+		return nil, e.repository.MarkFired(ctx, alert.ID, now)
 	}
 	state := DeliveryState{Notification: notification, ChannelIDs: enabledChannelIDs}
 	if key != "" {
 		if e.rules == nil {
-			return errors.New("rule repository is unavailable")
+			return nil, errors.New("rule repository is unavailable")
 		}
 		if err := e.rules.SaveDeliveryStateWithKey(ctx, alert.ID, state, key, now); err != nil {
 			if errors.Is(err, ErrAlreadyFired) {
-				return nil
+				return nil, nil
 			}
-			return err
+			return nil, err
 		}
 	}
 	for _, channel := range channels {
 		if channel.Enabled {
 			if err := e.repository.RecordDelivery(ctx, alert.ID, channel, notification, 0, DeliveryPending, DeliveryFailure{}, now); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	if key == "" {
 		if err := e.repository.SaveDeliveryState(ctx, alert.ID, state); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if persisted != nil {
 		if err := persisted(); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return e.deliver(ctx, alert.ID, state)
+	return &state, nil
 }
 
 func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliveryState) error {
-	channels, err := e.repository.DeliveryChannels(ctx, state.ChannelIDs)
+	loadCtx, cancel := context.WithTimeout(ctx, ruleEvalTimeout)
+	channels, err := e.repository.DeliveryChannels(loadCtx, state.ChannelIDs)
+	cancel()
 	if err != nil {
 		return err
+	}
+	record := func(channel DeliveryChannel, attempts int, status DeliveryStatus, failure DeliveryFailure) error {
+		return e.save(ctx, func(ctx context.Context) error {
+			return e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, attempts, status, failure, e.now())
+		})
+	}
+	saveState := func() error {
+		return e.save(ctx, func(ctx context.Context) error { return e.repository.SaveDeliveryState(ctx, alertID, state) })
 	}
 	channelsByID := make(map[int64]DeliveryChannel, len(channels))
 	for _, channel := range channels {
@@ -258,6 +328,8 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 		state.AttemptCounts = make(map[int64]int)
 	}
 	var deliveryErr error
+	var othersSpent time.Duration
+	postponed := false
 	for _, channelID := range state.ChannelIDs {
 		if delivered[channelID] {
 			continue
@@ -265,7 +337,7 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 		channel, exists := channelsByID[channelID]
 		if !exists {
 			attempts := state.AttemptCounts[channelID]
-			if err := e.repository.RecordDelivery(ctx, alertID, DeliveryChannel{ID: channelID, Kind: ChannelWebhook, Name: "Deleted channel"}, state.Notification, attempts, DeliveryFailed, DeliveryFailure{Text: "delivery channel was deleted"}, e.now()); err != nil {
+			if err := record(DeliveryChannel{ID: channelID, Kind: ChannelWebhook, Name: "Deleted channel"}, attempts, DeliveryFailed, DeliveryFailure{Text: "delivery channel was deleted"}); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 			if e.onFailure != nil {
@@ -273,20 +345,41 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 			}
 			state.DeliveredChannelIDs = append(state.DeliveredChannelIDs, channelID)
 			delivered[channelID] = true
-			if err := e.repository.SaveDeliveryState(ctx, alertID, state); err != nil {
+			if err := saveState(); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 			continue
 		}
 		if channel.Enabled {
-			if channel.Kind == ChannelEmail {
+			email := channel.Kind == ChannelEmail
+			if email && e.emailWaits() || !email && othersSpent >= e.limits.others {
+				postponed = true
+				continue
+			}
+			if email {
 				channel.SentTo, err = e.repository.SentTo(ctx, alertID, channel.ID, state.Notification.FiredAt)
 				if err != nil {
 					return errors.Join(deliveryErr, err)
 				}
 			}
+			send := func(ctx context.Context) error { return e.deliverer.Deliver(ctx, channel, state.Notification) }
+			var err error
+			if email {
+				err = e.sendEmail(ctx, send)
+			} else {
+				started := time.Now()
+				err = send(ctx)
+				othersSpent += time.Since(started)
+			}
+			if err != nil && ctx.Err() != nil {
+				return errors.Join(deliveryErr, ctx.Err()) // the server stops: this attempt does not count
+			}
+			if mail.GotOn(err) {
+				postponed = true
+				continue
+			}
 			state.AttemptCounts[channel.ID]++
-			if err := e.deliverer.Deliver(ctx, channel, state.Notification); err != nil {
+			if err != nil {
 				reportedErr := err
 				status := DeliveryPending
 				if IsPermanentDelivery(err) {
@@ -303,35 +396,40 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 				if e.onFailure != nil { // logs it
 					e.onFailure(alertID, channel.ID, channel.Kind, errors.New(scrubDeliveryError(channel, reportedErr.Error())))
 				}
-				if recordErr := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], status, describeFailure(channel, reportedErr), e.now()); recordErr != nil {
+				if recordErr := record(channel, state.AttemptCounts[channel.ID], status, describeFailure(channel, reportedErr)); recordErr != nil {
 					return errors.Join(deliveryErr, recordErr)
 				}
 				deliveryErr = errors.Join(deliveryErr, fmt.Errorf("deliver channel %d: %w", channel.ID, err))
-				if err := e.repository.SaveDeliveryState(ctx, alertID, state); err != nil {
+				if err := saveState(); err != nil {
 					return errors.Join(deliveryErr, err)
 				}
 				continue
 			}
-			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliverySucceeded, DeliveryFailure{}, e.now()); err != nil {
+			if err := record(channel, state.AttemptCounts[channel.ID], DeliverySucceeded, DeliveryFailure{}); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 		} else {
-			if err := e.repository.RecordDelivery(ctx, alertID, channel, state.Notification, state.AttemptCounts[channel.ID], DeliveryFailed, DeliveryFailure{Text: "delivery channel is disabled"}, e.now()); err != nil {
+			if err := record(channel, state.AttemptCounts[channel.ID], DeliveryFailed, DeliveryFailure{Text: "delivery channel is disabled"}); err != nil {
 				return errors.Join(deliveryErr, err)
 			}
 		}
 		state.DeliveredChannelIDs = append(state.DeliveredChannelIDs, channel.ID)
 		delivered[channel.ID] = true
-		if err := e.repository.SaveDeliveryState(ctx, alertID, state); err != nil {
+		if err := saveState(); err != nil {
 			return errors.Join(deliveryErr, err)
 		}
 	}
 	for _, channelID := range state.ChannelIDs {
 		if !delivered[channelID] {
+			if deliveryErr == nil && postponed {
+				return errPostponed
+			}
 			return deliveryErr
 		}
 	}
-	return errors.Join(deliveryErr, e.repository.MarkFired(ctx, alertID, state.Notification.FiredAt))
+	return errors.Join(deliveryErr, e.save(ctx, func(ctx context.Context) error {
+		return e.repository.MarkFired(ctx, alertID, state.Notification.FiredAt)
+	}))
 }
 
 func withinCooldown(last *time.Time, now time.Time, cooldown time.Duration) bool {

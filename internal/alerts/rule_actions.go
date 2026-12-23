@@ -95,7 +95,14 @@ func (e *RuleEvaluator) runOwnerActions(ctx context.Context, alert Alert, c Cand
 			slog.Warn("alert rule notify_owner action skipped: mailer unavailable", "alert_id", alert.ID)
 			return
 		}
-		if err := e.mailer.MailRuleOwner(ctx, alert.SiteID, c.IssueID, c.AssigneeUserID, alert.Name); err != nil {
+		if e.base.emailWaits() {
+			// The action runs once, so this email is lost.
+			slog.Warn("alert rule notify_owner action skipped: the mail server is slow or does not answer", "alert_id", alert.ID, "issue_id", c.IssueID)
+			return
+		}
+		if err := e.base.sendEmail(ctx, func(ctx context.Context) error {
+			return e.mailer.MailRuleOwner(ctx, alert.SiteID, c.IssueID, c.AssigneeUserID, alert.Name)
+		}); err != nil {
 			slog.Warn("alert rule notify_owner action failed", "alert_id", alert.ID, "issue_id", c.IssueID, "error", err)
 		}
 		return

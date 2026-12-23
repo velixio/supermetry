@@ -76,10 +76,12 @@ func normalAddress(address string) string {
 }
 
 // RecipientsError says how many recipients do not have a message. It wraps the
-// first cause.
+// first cause, or the one that stopped the delivery.
 type RecipientsError struct {
 	Failed, Total int
 	cause         error
+	// sentNow is how many got it in this attempt and are saved.
+	sentNow int
 }
 
 func (e *RecipientsError) Error() string {
@@ -90,6 +92,14 @@ func (e *RecipientsError) Error() string {
 }
 
 func (e *RecipientsError) Unwrap() error { return e.cause }
+
+// GotOn reports whether err is a delivery that only ran out of time and reached
+// somebody. It needs no limit of attempts, because each time fewer are left.
+func GotOn(err error) bool {
+	var recipients *RecipientsError
+	return errors.As(err, &recipients) && recipients.sentNow > 0 &&
+		(TimedOut(recipients.cause) || errors.Is(recipients.cause, context.DeadlineExceeded))
+}
 
 // SendToAll sends a message to each recipient that does not have it yet, once for
 // each address. It goes on when the server refuses one address. After any other
@@ -114,7 +124,7 @@ func sendToAll(ctx context.Context, sender Sender, recipients []string, sent *Se
 			open = append(open, recipient)
 		}
 	}
-	failed := 0
+	failed, sentNow := 0, 0
 	var first error
 	for i, recipient := range open {
 		err := ctx.Err()
@@ -131,11 +141,13 @@ func sendToAll(ctx context.Context, sender Sender, recipients []string, sent *Se
 				}
 				failed += len(open) - 1 - i
 				break
+			} else if err == nil && sent != nil {
+				sentNow++
 			}
 			continue
 		}
-		if first == nil {
-			first = err
+		if first == nil || !recipientRefused(err) {
+			first = err // what stopped it says more than one wrong address
 		}
 		if !recipientRefused(err) {
 			failed += len(open) - i
@@ -146,7 +158,7 @@ func sendToAll(ctx context.Context, sender Sender, recipients []string, sent *Se
 	if failed == 0 {
 		return nil
 	}
-	return &RecipientsError{Failed: failed, Total: len(seen), cause: first}
+	return &RecipientsError{Failed: failed, Total: len(seen), cause: first, sentNow: sentNow}
 }
 
 // recipientRefused reports whether err is about one recipient: the server refused

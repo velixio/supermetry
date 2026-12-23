@@ -181,6 +181,10 @@ Leave `SUPERMETRY_SMTP_HOST` empty to configure no mail server in the environmen
 
 Sending an email ends with an error when the mail server does not answer for 30 seconds, or after 2 minutes in total. After the whole email is sent, only the 2 minutes count, because some servers check it before they answer.
 
+An alert has up to 1 minute for each email channel. When the mail server does not answer, or the emails of one run of the alert rules together take longer than 30 seconds, the other emails wait for the next run, and other channels go on.
+
+Password resets, invitations, changes of the email address and test notifications wait up to 45 seconds for the mail server. Keep `SUPERMETRY_HTTP_WRITE_TIMEOUT` (60 seconds by default) above that, otherwise the browser gets no answer when the mail server is slow.
+
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_SMTP_HOST` | SMTP server host. | empty | `smtp.supermetry.com` |
