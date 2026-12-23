@@ -36,7 +36,7 @@ type Account = { id: string; email: string; password: string; recovery: string[]
 
 /** An own account for each test: failed codes lock an account after a few attempts. */
 async function signedInAdmin(page: Page, owner: Owner, name: string, secondFactor: boolean): Promise<Account> {
-  const email = `dialog-${name}@supermetry.test`
+  const email = `dialog-${name}-${Date.now().toString(36)}@supermetry.test` // new for a repeated test
   const id = sql(owner, `
     with account as (
       insert into users(email,name,password_hash,is_admin)
