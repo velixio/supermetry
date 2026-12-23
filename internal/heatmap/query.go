@@ -185,50 +185,78 @@ func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, no
 	return nil
 }
 
-func queryScroll(ctx context.Context, tx pgx.Tx, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
-	rows, err := tx.Query(ctx, `
+const scrollSQL = `
 with closed_samples as (
   select sequence.scroll_pct
   from sessions_closed s
   cross join lateral unnest(s.seq,s.seq_scroll) as sequence(code,scroll_pct)
   where s.site_id=$1 and s.day between $5 and $6 and s.device=$8
     and sequence.code > 0 and sequence.code >> 2 = $7
-), hot_pageviews as (
-  select e.site_id,e.session_id,e.local_day,e.ts,e.path_id,e.device,
-         lead(e.ts) over (partition by e.site_id,e.session_id order by e.ts,e.path_id) as next_ts
-  from events e
-  where e.site_id=$1 and e.retention_class=$2
-    and e.ts >= $3 and e.ts < $4 and e.local_day between $5 and $6 and e.kind=0
-    and not exists (
-      select 1 from day_close closed
-      where closed.site_id=e.site_id and closed.day=e.local_day and closed.status='done'
-    )
+), hot_pageviews as materialized (
+  select session_id,ts,path_id,device
+  from events
+  where site_id=$1 and retention_class=$2
+    and ts >= $3 and ts < $4 and local_day between $5 and $6 and kind=0
+    and local_day not in (select day from day_close where site_id=$1 and status='done')
+), hot_matches as (
+  select session_id,ts from hot_pageviews where path_id=$7 and device=$8
+), hot_visits as (
+  -- Only visits with the page count, but with all their pageviews: a report can
+  -- belong to another page. One before the first match cannot belong to a match.
+  --
+  -- A scroll report belongs to the last pageview of the visit up to its time.
+  -- Going through the visit in order of time finds it in one pass; a join would
+  -- compare each report with every pageview. Of pageviews at the very same time,
+  -- the one with the highest path ID is the last.
+  select session_id,scroll_pct,
+         max(ts) filter (where kind=0) over visit as last_page,
+         max(ts) filter (where kind=0 and path_id=$7 and device=$8) over visit as last_match,
+         max(ts) filter (where kind=0 and path_id>$7) over visit as last_higher
+  from (
+    select session_id,ts,0::smallint as kind,path_id,device,0::smallint as scroll_pct
+    from hot_pageviews
+    where session_id in (select session_id from hot_matches)
+    union all
+    select session_id,ts,kind,0,0::smallint,scroll_pct
+    from events
+    where site_id=$1 and retention_class=$2 and kind=2
+      and ts >= (select min(ts) from hot_matches)
+      and session_id in (select session_id from hot_matches)
+  ) rows
+  window visit as (partition by session_id order by ts,kind,path_id rows unbounded preceding)
 ), hot_samples as (
-  select coalesce(max(engagement.scroll_pct),0)::smallint as scroll_pct
-  from hot_pageviews pageview
-  left join events engagement
-    on engagement.site_id=pageview.site_id and engagement.session_id=pageview.session_id
-   and engagement.retention_class=$2 and engagement.kind=2
-   and engagement.ts >= pageview.ts
-   and (pageview.next_ts is null or engagement.ts < pageview.next_ts)
-  where pageview.path_id=$7 and pageview.device=$8
-  group by pageview.site_id,pageview.session_id,pageview.ts
+  -- Pageviews of one visit at the very same time count once.
+  select max(scroll_pct) as scroll_pct
+  from hot_visits
+  where last_match=last_page and last_higher is distinct from last_page
+  group by session_id,last_page
 ), sampled as (
-  select scroll_pct from closed_samples
-  union all
-  select scroll_pct from hot_samples
+  select scroll_pct,count(*) as pageviews
+  from (
+    select scroll_pct from closed_samples
+    union all
+    select scroll_pct from hot_samples
+  ) samples
+  group by scroll_pct
 ), totals as (
-  select count(*)::bigint as pageviews from sampled
+  select coalesce(sum(pageviews),0)::bigint as pageviews from sampled
 )
 select band::integer,
        case when totals.pageviews=0 then 0::float8
-            else count(*) filter (where sampled.scroll_pct >= band)::float8 / totals.pageviews end,
+            else coalesce(sum(sampled.pageviews) filter (where sampled.scroll_pct >= band),0)::float8 / totals.pageviews end,
        totals.pageviews
 from generate_series(10,100,10) band
 cross join totals
 left join sampled on true
 group by band,totals.pageviews
-order by band`, req.siteID, req.retentionClass, req.fromTimestamp, req.toTimestamp, req.from, req.to, pathID, req.device)
+order by band`
+
+func queryScroll(ctx context.Context, tx pgx.Tx, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
+	return scanScroll(ctx, tx, scrollSQL, req, pathID, response)
+}
+
+func scanScroll(ctx context.Context, tx pgx.Tx, query string, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
+	rows, err := tx.Query(ctx, query, req.siteID, req.retentionClass, req.fromTimestamp, req.toTimestamp, req.from, req.to, pathID, req.device)
 	if err != nil {
 		return fmt.Errorf("query heatmap scroll bands: %w", err)
 	}

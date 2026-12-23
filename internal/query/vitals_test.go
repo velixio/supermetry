@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -94,6 +95,75 @@ func TestEngine_VitalsComputesP75RatingsAndBreakdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertVitalMetric(t, "shared-filter lcp", shared.Overall.Lcp, 1375, 2, 1, 0, 0)
+}
+
+// Each filter that a query knows either works or is refused with a reason.
+func TestEngine_VitalsAnswersEveryFilter(t *testing.T) {
+	pool, engine := setupVitals(t, db.Ret30)
+	seedVitals(t, pool)
+	names := []string{"goal_id", "cohort", "revenue_currency", "prop:plan"}
+	for name := range validDimensions {
+		names = append(names, name)
+	}
+	refused := map[string]bool{"cohort": true, "goal_id": true, "hour": true, "hour_of_day": true, "prop": true, "revenue_currency": true, "weekday": true}
+	ask := func(filters ...api.Filter) error {
+		dimension := api.VitalsDimensionPage
+		_, err := engine.Vitals(context.Background(), api.VitalsRequest{
+			SiteId:    1,
+			DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay("2026-10-06")}, To: openapi_types.Date{Time: vitalsDay("2026-10-07")}},
+			Dimension: &dimension,
+			Filters:   &filters,
+		})
+		return err
+	}
+	for _, name := range names {
+		if !knownFilterDimension(name) {
+			t.Fatalf("%s is not a filter", name)
+		}
+		for _, operator := range []api.FilterOperator{api.Is, api.IsNot, api.Contains, api.StartsWith} {
+			filters := []api.Filter{{Dimension: name, Operator: operator, Values: []string{"1"}}}
+			if name == "region" || name == "city" {
+				filters = append(filters, api.Filter{Dimension: name, Operator: operator, Values: []string{"1", "US"}})
+			}
+			for _, filter := range filters {
+				var input *api.QueryInputError
+				if err := ask(filter); refused[name] != errors.As(err, &input) || !refused[name] && err != nil {
+					t.Errorf("%s %s %v: error = %v, want refused = %v", name, operator, filter.Values, err, refused[name])
+				}
+			}
+		}
+	}
+}
+
+func TestEngine_VitalsFiltersByScreenSize(t *testing.T) {
+	pool, engine := setupVitals(t, db.Ret30)
+	seedVitals(t, pool)
+	if _, err := pool.Exec(context.Background(), `update sessions set screen_bucket=case when session_id in (1,2) then 1 else 4 end`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		operator api.FilterOperator
+		value    string
+		p75      float64
+		samples  int64
+	}{
+		{api.Is, "mobile", 1750, 2},
+		{api.IsNot, "mobile", 4000, 3},
+		{api.Is, "desktop", 4000, 3},
+	} {
+		filters := []api.Filter{{Dimension: "screen_size", Operator: tt.operator, Values: []string{tt.value}}}
+		response, err := engine.Vitals(context.Background(), api.VitalsRequest{
+			SiteId:    1,
+			DateRange: api.DateRange{From: openapi_types.Date{Time: vitalsDay("2026-10-06")}, To: openapi_types.Date{Time: vitalsDay("2026-10-07")}},
+			Filters:   &filters,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lcp := response.Overall.Lcp; lcp.P75 == nil || *lcp.P75 != tt.p75 || lcp.Samples != tt.samples {
+			t.Errorf("screen_size %s %s: lcp = %+v, want p75 %v of %d", tt.operator, tt.value, lcp, tt.p75, tt.samples)
+		}
+	}
 }
 
 func TestEngine_VitalsIncludesSparseDays(t *testing.T) {

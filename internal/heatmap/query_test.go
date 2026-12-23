@@ -95,6 +95,24 @@ func TestService_QuerySaysFromWhenClicksAreAvailable(t *testing.T) {
 	}
 }
 
+// A heatmap is about one page and one device; it takes no other filter.
+func TestService_QueryAnswersForEveryDevice(t *testing.T) {
+	pool, service := setup(t)
+	seed(t, pool)
+	for device, want := range map[api.HeatmapDevice]api.HeatmapTotals{
+		api.HeatmapDeviceDesktop: {Clicks: 9, PageviewsSampled: 4},
+		api.HeatmapDeviceMobile:  {Clicks: 100},
+		api.HeatmapDeviceTablet:  {},
+	} {
+		req := request()
+		req.Device = device
+		response, err := service.Query(context.Background(), req)
+		if err != nil || response.Totals != want {
+			t.Errorf("%s: totals = %+v, %v; want %+v", device, response.Totals, err, want)
+		}
+	}
+}
+
 func TestService_QueryCapsCellsAtTwentyThousand(t *testing.T) {
 	pool, service := setup(t)
 	_, err := pool.Exec(context.Background(), `
