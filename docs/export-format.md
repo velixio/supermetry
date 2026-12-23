@@ -90,9 +90,12 @@ to `<prefix>/site-<id>/supermetry-site-<id>-<from>-<to>.zip`.
   `SUPERMETRY_ALLOW_PRIVATE_EXPORT_ENDPOINTS=true`, which also allows http.
 - **History and failures**: every attempt is recorded (status, days, bytes, object
   key, error). A failed schedule retries after six hours; owners and admins get
-  one email when it starts failing, when mail is configured.
+  one email when it starts failing, when mail is configured. An export that a stop
+  of the server cancels is no failure: it is not listed and runs again after the start.
+- **Cancelled uploads**: when the server stops, or the storage accepts no data for
+  15 minutes, the server asks the storage to remove the parts already uploaded.
 
-Grant the key only `s3:PutObject` (and `s3:AbortMultipartUpload`) on the prefix.
+Grant the key only `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix.
 The Test action writes and deletes a small `.supermetry-export-check` object.
 
 ## Organization settings bundle
