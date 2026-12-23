@@ -77,6 +77,8 @@ type Queued struct {
 	TZ         *time.Location // the site's, for its drop statistics
 	Secret     []byte
 	Event      Event
+
+	othersStoredAt time.Time // set by the writer while the event waits, see waiting
 }
 
 // Outcome is the result of one event. Reason is empty when accepted; Stripped

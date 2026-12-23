@@ -44,6 +44,7 @@ func (w *Writer) Run(ctx context.Context) error {
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
 	var batch []Queued // grows with traffic, up to batchSize
+	stopping := false
 	for work.Err() == nil {
 		select {
 		case q := <-w.in.ch:
@@ -53,19 +54,29 @@ func (w *Writer) Run(ctx context.Context) error {
 		case <-ticker.C:
 		case <-ctx.Done():
 			w.in.close()
-			if batch = w.fill(batch); len(batch) == 0 {
-				stop() // everything is written
+			if !stopping { // try at once, there is little time left
+				stopping = true
+				w.waiting.next, w.waiting.pause = time.Time{}, firstPause
 			}
+			if batch = w.fill(batch); len(batch) > 0 {
+				break
+			}
+			if w.waiting.count == 0 {
+				stop() // everything is written
+				break
+			}
+			sleep(work, time.Until(w.waiting.next))
 		}
 		if len(batch) == 0 {
 			batch = nil // a quiet interval: give a burst's buffer back
-			continue
+		} else {
+			left := w.deliver(ctx, work, batch)
+			clear(batch)                       // do not keep written events alive
+			batch = append(batch[:0], left...) // some are left only when work ended
 		}
-		left := w.deliver(ctx, work, batch)
-		clear(batch)                       // do not keep written events alive
-		batch = append(batch[:0], left...) // some are left only when work ended
+		w.retryWaiting(work)
 	}
-	w.reportAbandoned(batch)
+	w.reportAbandoned(append(batch, w.waiting.takeAll()...))
 	return nil
 }
 
@@ -96,8 +107,18 @@ func (w *Writer) fill(batch []Queued) []Queued {
 	return batch
 }
 
-// deliver tries a batch until every event is stored or refused for good. It
-// returns events only when work ends first.
+// sleep waits for d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
+
+// deliver tries a batch until every event is stored, refused for good or put
+// among the waiting ones. It returns events only when work ends first.
 func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 	pause, limit := firstPause, w.attemptLimit
 	stopping := ctx.Done()
@@ -144,62 +165,126 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 	}
 }
 
+// maxRefused is how many refused writes one project may cause in a pass while its
+// refused events are searched for. Each costs several round trips, and the events
+// of all projects wait for the search.
+const maxRefused = 64
+
+// refusedPart is a part of one project's events that the database refused.
+type refusedPart struct {
+	events []Queued
+	err    error
+}
+
+// refusedParts hands out refused parts, the projects in turns and the newest part
+// of a project first: a search that ends early has then found some of the events.
+type refusedParts struct {
+	order  []int32
+	bySite map[int32][]refusedPart
+}
+
+func (r *refusedParts) add(events []Queued, err error) {
+	site := events[0].SiteID
+	if len(r.bySite[site]) == 0 {
+		r.order = append(r.order, site)
+	}
+	r.bySite[site] = append(r.bySite[site], refusedPart{events, err})
+}
+
+func (r *refusedParts) next() refusedPart {
+	site := r.order[0]
+	r.order = r.order[1:]
+	parts := r.bySite[site]
+	part := parts[len(parts)-1]
+	r.bySite[site] = parts[:len(parts)-1]
+	if len(parts) > 1 {
+		r.order = append(r.order, site)
+	}
+	return part
+}
+
+// pass is the state of one call of store.
+type pass struct {
+	refusals map[int32]int // refused writes by project
+	healthy  bool          // the last write was of an issue and succeeded
+	doubt    bool          // the database did not take the witness: it may be at fault itself
+	bad      []Queued      // to be given up
+	badErr   error
+}
+
 // store writes a batch. When the database refuses it for something other than
 // its own state, each project's events are written on their own, so that one
 // project does not hold up the others. Only then the refused parts are halved, in
 // turns, until the bad events stand alone. A part that is too slow is halved at
-// once. It returns the events to try again.
+// once. It returns the events to try again; those with an unclear error are put
+// among the waiting ones instead.
+//
+// The search ends for a project after maxRefused refused writes. Parts with a
+// clear data error are then given up as a whole, so good events between more bad
+// ones than that are lost with them. Only a clear data error costs good events;
+// parts with an unclear error wait and are searched further later.
 func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued) ([]Queued, error) {
-	parts := [][]Queued{batch} // to write next, the last one first
-	var refused [][]Queued     // of one project each, to be halved when parts is empty
-	var bad, unsure []Queued
-	var badErr, unsureErr error
-	var witness *Queued // an event the database took in this call
-	again := false      // the unsure events of the first round get their second chance
+	parts := [][]Queued{batch}                                 // to write next, the last one first
+	refused := refusedParts{bySite: map[int32][]refusedPart{}} // to be halved when parts is empty
+	var unsure, unsearched []Queued
+	var unsureErr error
+	p := &pass{refusals: map[int32]int{}}
+	storedBefore := w.storedAt
 	defer func() {
-		if len(bad) > 0 {
-			slog.Error("app events dropped, the database refuses them", "events", len(bad), "error", describe(badErr))
-			w.in.lose(bad, dropstats.AppInvalid)
-			w.in.settle(len(bad))
+		w.giveUp(p.bad, "app events dropped, the database refuses them", p.badErr)
+		w.wait(unsearched, unsure, unsureErr)
+		if w.storedAt.After(storedBefore) {
+			w.noteStored(w.storedAt)
 		}
 	}()
-	for {
-		for len(parts)+len(refused) > 0 {
+	for again := false; ; again = true {
+		for len(parts)+len(refused.order) > 0 {
 			if len(parts) == 0 {
-				parts, refused = halves(refused[0]), refused[1:]
+				next := refused.next()
+				if p.refusals[next.events[0].SiteID] < maxRefused {
+					parts = halves(next.events)
+					continue
+				}
+				if blame(next.err) == faultEvent {
+					p.bad, p.badErr = append(p.bad, next.events...), next.err
+					continue
+				}
+				unsureErr = next.err
+				for _, q := range next.events {
+					if w.waitedEnough(q) {
+						p.bad, p.badErr = append(p.bad, q), next.err
+					} else {
+						unsearched = append(unsearched, q)
+					}
+				}
+				continue
 			}
 			part := parts[len(parts)-1]
 			parts = parts[:len(parts)-1]
-			err := w.attempt(ctx, limit, part)
-			proven := false // refused right after the database took another event
-			if err != nil && len(part) == 1 && blame(err) != faultDatabase {
-				if again && blame(err) == faultUnsure {
-					proven = w.takes(ctx, limit, witness, part[0])
-				}
-				// The failure may come from something the writer remembered, such as a
-				// partition that is gone. It forgot that, so a second try decides.
-				if !again || proven || blame(err) == faultEvent {
-					err = w.attempt(ctx, limit, part)
-				}
+			var err error
+			guilty := false
+			if len(part) == 1 {
+				guilty, err = w.judge(ctx, limit, part, p)
+			} else {
+				err = w.try(ctx, limit, part, p)
 			}
 			fault, slow := blame(err), tooSlow(err, limit)
 			switch {
 			case err == nil:
-				witness = betterWitness(witness, part)
 				w.in.settle(len(part))
 			case errors.Is(err, errUnclear):
 				w.unclear += len(part)
 				w.in.settle(len(part))
 			case fault == faultDatabase && !(slow && len(part) > 1):
-				left := unsure
+				var left []Queued
 				if !slow {
 					left = append(left, part...)
 				}
 				for i := len(parts) - 1; i >= 0; i-- {
 					left = append(left, parts[i]...)
 				}
-				for _, other := range refused {
-					left = append(left, other...)
+				for len(refused.order) > 0 {
+					left = append(left, refused.next().events...)
 				}
 				if slow { // last, so that the others go before it next time
 					left = append(left, part...)
@@ -212,21 +297,77 @@ func (w *Writer) store(ctx context.Context, limit time.Duration, batch []Queued)
 					slices.Reverse(projects)
 					parts = append(parts, projects...)
 				} else {
-					refused = append(refused, part)
+					p.refusals[part[0].SiteID]++
+					refused.add(part, err)
 				}
-			case fault == faultEvent, proven:
-				bad, badErr = append(bad, part[0]), err
+			case guilty, w.waitedEnough(part[0]):
+				p.bad, p.badErr = append(p.bad, part[0]), err
 			default:
 				unsure, unsureErr = append(unsure, part[0]), err
 			}
 		}
-		if again || len(unsure) == 0 || witness == nil {
-			return unsure, unsureErr
+		if again || p.doubt {
+			return nil, unsureErr
 		}
-		// The database took others in this call. It may have recovered only after
-		// it had refused these, so they are at fault only if it refuses them now.
-		again, parts, unsure = true, [][]Queued{unsure}, nil
+		// These were refused before the database took a comparable event.
+		var second []Queued
+		unsure = slices.DeleteFunc(unsure, func(q Queued) bool {
+			if !w.comparable(q) {
+				return false
+			}
+			second = append(second, q)
+			return true
+		})
+		if len(second) == 0 {
+			return nil, unsureErr
+		}
+		parts = [][]Queued{second}
 	}
+}
+
+// try writes part once, and remembers an event the database took.
+func (w *Writer) try(ctx context.Context, limit time.Duration, part []Queued, p *pass) error {
+	err := w.attempt(ctx, limit, part)
+	p.healthy = false
+	if err != nil && len(part) == 1 {
+		p.refusals[part[0].SiteID]++
+	}
+	if err == nil {
+		w.storedAt = time.Now()
+		w.witness = betterWitness(w.witness, part)
+		p.healthy = slices.ContainsFunc(part, hasIssue)
+	}
+	return err
+}
+
+// judge writes a single event. The event is guilty if the database refuses its
+// data, or refuses it for an unclear reason and takes another event right before
+// and right after that.
+func (w *Writer) judge(ctx context.Context, limit time.Duration, one []Queued, p *pass) (guilty bool, err error) {
+	before := p.healthy
+	err = w.try(ctx, limit, one, p)
+	if blame(err) == faultEvent && !refusedForGood(err) {
+		// The failure may come from something the writer remembered, such as a
+		// partition that is gone. It forgot that, so a second try decides.
+		err = w.try(ctx, limit, one, p)
+	}
+	if err == nil || blame(err) != faultUnsure {
+		return blame(err) == faultEvent, err
+	}
+	if p.doubt || !w.comparable(one[0]) {
+		return false, err
+	}
+	if !before {
+		if p.doubt = !w.takesWitness(ctx, limit); p.doubt {
+			return false, err
+		}
+		if err = w.try(ctx, limit, one, p); err == nil || blame(err) != faultUnsure {
+			return blame(err) == faultEvent, err
+		}
+	}
+	p.doubt = !w.takesWitness(ctx, limit)
+	p.healthy = !p.doubt && hasIssue(*w.witness)
+	return !p.doubt, err
 }
 
 // halves splits part in the order in which store takes parts, the last one first.
@@ -251,37 +392,34 @@ func byProject(part []Queued) [][]Queued {
 	return projects
 }
 
-// betterWitness keeps an event of an issue when there is one, because storing
-// it needs more of the database than a session does.
+// betterWitness prefers an event of an issue, because storing it needs more of
+// the database than a session does, and then the newest one.
 func betterWitness(witness *Queued, part []Queued) *Queued {
-	if witness != nil && hasIssue(*witness) {
-		return witness
-	}
-	for i := range part {
-		if hasIssue(part[i]) {
-			one := part[i]
-			return &one
+	i := slices.IndexFunc(part, hasIssue)
+	if i < 0 {
+		if witness != nil && hasIssue(*witness) {
+			return witness
 		}
+		i = 0
 	}
-	if witness == nil {
-		one := part[0]
-		return &one
-	}
-	return witness
+	one := part[i]
+	return &one
 }
 
 func hasIssue(q Queued) bool { return q.Event.Kind != "session" && q.Event.Fingerprint != "" }
 
-// takes reports whether the database takes the witness at this moment, which
-// puts the blame for a failure on the refused event. The witness is stored
-// already, so its write is rolled back.
-func (w *Writer) takes(ctx context.Context, limit time.Duration, witness *Queued, refused Queued) bool {
-	if hasIssue(refused) && !hasIssue(*witness) {
-		return false
-	}
+// comparable reports whether the database has taken an event that says something
+// about this one: a stored session says nothing about an error.
+func (w *Writer) comparable(q Queued) bool {
+	return w.witness != nil && (hasIssue(*w.witness) || !hasIssue(q))
+}
+
+// takesWitness reports whether the database takes the witness at this moment.
+// The witness is stored already, so its write is rolled back.
+func (w *Writer) takesWitness(ctx context.Context, limit time.Duration) bool {
 	one, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	return errors.Is(w.write(one, []Queued{*witness}, true), errRehearsed)
+	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)
 }
 
 // tooSlow reports whether an attempt ran out of time although the database was
@@ -420,6 +558,16 @@ func blame(err error) fault {
 		return faultDatabase
 	}
 	return faultUnsure
+}
+
+// refusedForGood reports whether a refusal is about the data alone. Others can
+// pass: a partition or an issue can be gone, or a row can appear, meanwhile.
+func refusedForGood(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || blame(err) != faultEvent {
+		return false
+	}
+	return pgErr.Code[:2] == "22" || pgErr.Code == "23502" || pgErr.Code == "23514" && pgErr.ConstraintName != ""
 }
 
 // describe names an error for the log. The text of an error about data can quote

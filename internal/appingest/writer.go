@@ -57,6 +57,11 @@ type Writer struct {
 	// writer stopped: they may be stored or not.
 	unclear int
 
+	waiting   waiting
+	waitLimit time.Duration
+	witness   *Queued   // an event the database took, to test the database with
+	storedAt  time.Time // when the database last took events
+
 	mu         sync.Mutex
 	secrets    map[int32][]byte
 	partitions map[time.Time]struct{}
@@ -73,6 +78,7 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 	w := &Writer{
 		pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery,
 		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout, silenceLimit: silenceTimeout,
+		waiting: waiting{bySite: map[int32][]Queued{}}, waitLimit: longestWait,
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
 	}
 	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, w.pool, fn) }
@@ -288,13 +294,12 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 	if err != nil && xid != "" {
 		err = &unclearCommit{xid: xid, sample: live[0], cause: err}
 	}
-	if err != nil {
+	if err != nil && !refusedForGood(err) && !errors.Is(err, errRehearsed) {
 		w.mu.Lock()
 		clear(w.partitions) // a partition may have been dropped by retention
 		w.mu.Unlock()
-		return err
 	}
-	return nil
+	return err
 }
 
 // recordIssueHashes stores each (version, fingerprint hash) to issue pair of

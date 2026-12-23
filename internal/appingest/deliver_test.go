@@ -92,6 +92,20 @@ func runWriter(t *testing.T, w *Writer) (stop func()) {
 	return stop
 }
 
+// deliverAll delivers batch and tries the waiting events until none is left or
+// ctx ends. It returns the events that are not settled.
+func deliverAll(ctx context.Context, w *Writer, batch []Queued) []Queued {
+	var left []Queued
+	if len(batch) > 0 {
+		left = w.deliver(ctx, ctx, batch)
+	}
+	for len(left) == 0 && w.waiting.count > 0 && ctx.Err() == nil {
+		sleep(ctx, time.Until(w.waiting.next))
+		w.retryWaiting(ctx)
+	}
+	return append(left, w.waiting.takeAll()...)
+}
+
 func lostEvents(t *testing.T) func() uint64 {
 	before := health.AppIngestWriteFailed.Load()
 	return func() uint64 { return health.AppIngestWriteFailed.Load() - before }
@@ -221,7 +235,7 @@ func TestOneBadEventLosesOnlyItself(t *testing.T) {
 			}
 			batch := batchOf(ids...)
 			spoil(&batch[37].Event)
-			if left := w.deliver(context.Background(), context.Background(), batch); len(left) != 0 {
+			if left := deliverAll(context.Background(), w, batch); len(left) != 0 {
 				t.Fatalf("%d events left", len(left))
 			}
 			if n := countEvents(t, pool); n != 63 || lost() != 1 {
@@ -283,7 +297,7 @@ values(8,1,'appsite00002','B','UTC',30,'app'),(9,1,'appsite00003','C','UTC',30,'
 		}
 		return err
 	}
-	if left := w.deliver(ctx, ctx, batch); len(left) != 0 {
+	if left := deliverAll(ctx, w, batch); len(left) != 0 {
 		t.Fatalf("%d left", len(left))
 	}
 	// The whole batch, then each of the three projects once.
@@ -318,7 +332,7 @@ func TestARecoveryDuringAPassLosesNothing(t *testing.T) {
 			for i := range 8 {
 				ids = append(ids, fmt.Sprintf("%v-%d-%d", pattern, off, i))
 			}
-			if left := w.deliver(ctx, ctx, batchOf(ids...)); len(left) != 0 {
+			if left := deliverAll(ctx, w, batchOf(ids...)); len(left) != 0 {
 				t.Fatalf("%d left", len(left))
 			}
 			stored += 8
@@ -341,14 +355,14 @@ create trigger refuse before insert on app_issues for each row execute function 
 	}
 	batch := batchOf("a", "b", "session")
 	batch[2].Event.Kind, batch[2].Event.Fingerprint = "session", ""
-	left, err := w.store(ctx, firstAttempt, batch)
-	if len(left) != 2 || err == nil || lost() != 0 || countEvents(t, pool) != 1 {
-		t.Fatalf("%d left, %d lost, %d stored, err %v", len(left), lost(), countEvents(t, pool), err)
+	_, err := w.store(ctx, firstAttempt, batch)
+	if w.waiting.count != 2 || err == nil || lost() != 0 || countEvents(t, pool) != 1 {
+		t.Fatalf("%d wait, %d lost, %d stored, err %v", w.waiting.count, lost(), countEvents(t, pool), err)
 	}
 	if _, err := pool.Exec(ctx, `drop trigger refuse on app_issues`); err != nil {
 		t.Fatal(err)
 	}
-	if left := w.deliver(ctx, ctx, left); len(left) != 0 || countEvents(t, pool) != 3 {
+	if left := deliverAll(ctx, w, nil); len(left) != 0 || countEvents(t, pool) != 3 {
 		t.Fatalf("%d left, %d stored of 3", len(left), countEvents(t, pool))
 	}
 }
@@ -386,7 +400,7 @@ create trigger slow before insert on app_events for each row execute function sl
 			time.Sleep(50 * time.Millisecond)
 		}
 	}()
-	left := w.deliver(ctx, ctx, batchOf(ids...))
+	left := deliverAll(ctx, w, batchOf(ids...))
 	if n := countEvents(t, pool); n != 99 || len(left) != 1 || left[0].Event.ID != "e0" || lost() != 0 {
 		t.Fatalf("stored %d of 99, %d left, %d lost", n, len(left), lost())
 	}
@@ -426,11 +440,11 @@ func TestALoneEventSurvivesADroppedPartition(t *testing.T) {
 	ctx := context.Background()
 	lost := lostEvents(t)
 	old := time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC)
-	w.deliver(ctx, ctx, []Queued{queued("a", "fp", "1", old, 1)})
+	deliverAll(ctx, w, []Queued{queued("a", "fp", "1", old, 1)})
 	if _, err := pool.Exec(ctx, `drop table app_events_202603`); err != nil {
 		t.Fatal(err)
 	}
-	w.deliver(ctx, ctx, []Queued{queued("b", "fp", "1", old, 1)})
+	deliverAll(ctx, w, []Queued{queued("b", "fp", "1", old, 1)})
 	if n := countEvents(t, pool); n != 1 || lost() != 0 {
 		t.Fatalf("stored %d of 1, %d lost", n, lost())
 	}
@@ -480,7 +494,7 @@ func TestAnUnclearCommitStoresNothingTwiceAndLosesNothing(t *testing.T) {
 			lost := lostEvents(t)
 			calls := commitWith(w, 1, commit)
 			batch := batchOf("a", "b", "c")
-			if left := w.deliver(context.Background(), context.Background(), batch); len(left) != 0 {
+			if left := deliverAll(context.Background(), w, batch); len(left) != 0 {
 				t.Fatalf("%d left", len(left))
 			}
 			if n, issue := countEvents(t, pool), readIssue(t, pool, "fp"); n != 3 || issue.EventCount != 3 || lost() != 0 {
@@ -500,7 +514,7 @@ func TestATransactionLeftOpenDoesNotStopTheWriter(t *testing.T) {
 	commitWith(w, 1, func(_ context.Context, tx pgx.Tx) error { open = tx; return io.ErrUnexpectedEOF })
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	left := w.deliver(ctx, ctx, batchOf("a", "b", "c"))
+	left := deliverAll(ctx, w, batchOf("a", "b", "c"))
 	_ = open.Rollback(context.Background())
 	if n, issue := countEvents(t, pool), readIssue(t, pool, "fp"); len(left) != 0 || n != 3 || issue.EventCount != 3 || lost() != 0 {
 		t.Fatalf("%d left, stored %d of 3, issue count %d, %d lost", len(left), n, issue.EventCount, lost())
