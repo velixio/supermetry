@@ -19,7 +19,12 @@ var (
 	// ErrNothingStopped means that a step from the stop on failed before it did
 	// anything: the previous deployment still runs.
 	ErrNothingStopped = errors.New("the previous deployment was not stopped")
+	// ErrNoAnswer means that nothing answers at the readiness address.
+	ErrNoAnswer = errors.New("no answer")
 )
+
+// MaxHealthTimeout ends the wait for a version that runs, but does not answer yet.
+const MaxHealthTimeout = 30 * time.Minute
 
 type codedError struct {
 	code string
