@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { PasswordInput } from '@/features/auth/PasswordInput'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
@@ -25,9 +26,11 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
   const [result, setResult] = useState<AdminPasswordReset | null>(null)
   const [notice, setNotice] = useState('')
   const { copied, copy } = useCopyStatus()
-  // The dialog has no trigger of its own to return the focus to. A new link comes first: it is shown only once.
+  // The dialogs have no trigger of their own to return the focus to. A new link comes first: it is shown only once.
+  const revokeOpener = useRef<HTMLButtonElement>(null)
   const resetOpener = useRef<HTMLButtonElement>(null)
   const copyLink = useRef<HTMLButtonElement>(null)
+  const newLink = useRef(false)
   const u = user.data
   const busy = revoke.isPending || reset.isPending
   const run = () => {
@@ -43,7 +46,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
     const data = new FormData(event.currentTarget)
     reset.mutate(
       { id: userId, password: String(data.get('password') ?? ''), totpCode: secondFactorCode(event.currentTarget) || undefined },
-      { onSuccess: (r) => { setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
+      { onSuccess: (r) => { newLink.current = Boolean(r.reset_url); setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
     )
   }
   return (
@@ -65,8 +68,8 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
             <ul className="text-sm">{u.memberships.map((m) => <li key={m.org_id}>{m.org_name} <span className="text-muted-foreground">{m.role}</span></li>)}</ul>
           </section>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>{pagesAdmin.userDetail.revokeSessions}</Button>
-            <Button ref={resetOpener} type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
+            <Button ref={revokeOpener} type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>{pagesAdmin.userDetail.revokeSessions}</Button>
+            <Button ref={resetOpener} type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); newLink.current = false; setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
@@ -82,7 +85,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
         </div>
       ) : null}
       <AlertDialog open={confirm === 'revoke'} onOpenChange={(open) => { if (!open && !busy) setConfirm(null) }}>
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={(event) => returnFocus(event, revokeOpener.current)}>
           <AlertDialogHeader>
             <AlertDialogTitle>{pagesAdmin.userDetail.revokeTitle}</AlertDialogTitle>
             <AlertDialogDescription>{pagesAdmin.userDetail.revokeBody}</AlertDialogDescription>
@@ -95,7 +98,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
         </AlertDialogContent>
       </AlertDialog>
       <Dialog open={confirm === 'reset'} onOpenChange={(open) => { if (!open) closeReset() }}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); (copyLink.current ?? resetOpener.current)?.focus() }}>
+        <DialogContent onCloseAutoFocus={(event) => returnFocus(event, newLink.current ? copyLink.current : null, resetOpener.current)}>
           <DialogHeader>
             <DialogTitle>{pagesAdmin.userDetail.resetTitle}</DialogTitle>
             <DialogDescription>{pagesAdmin.userDetail.resetBody}</DialogDescription>

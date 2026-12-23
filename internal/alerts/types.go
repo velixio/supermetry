@@ -152,13 +152,19 @@ type DeliveryRecord struct {
 	DeliveredAt   *time.Time     `json:"delivered_at,omitempty"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
+	// Source and Events are set only if the filter asks for issue webhooks. AlertID is
+	// then 0 in their rows, and Events is how many events the channel did not get.
+	Source string `json:"source,omitempty"`
+	Events int64  `json:"events,omitempty"`
 }
 
 type HistoryFilter struct {
-	Status      DeliveryStatus
-	ChannelKind ChannelKind
-	AlertID     int64
-	Limit       int
+	// IssueWebhooks adds failed issue webhooks and says for each row what it is.
+	IssueWebhooks bool
+	Status        DeliveryStatus
+	ChannelKind   ChannelKind
+	AlertID       int64
+	Limit         int
 }
 
 type NotificationSettings struct {

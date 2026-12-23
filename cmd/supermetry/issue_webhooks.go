@@ -20,6 +20,17 @@ type issueWebhookSender struct {
 		DeliveryChannels(context.Context, []int64) ([]alerts.DeliveryChannel, error)
 	}
 	dispatcher *alerts.Dispatcher
+	history    interface {
+		RecordIssueWebhookFailure(context.Context, int32, int64, int, error, time.Time) error
+	}
+}
+
+// WebhookFailed puts a lost message into the notification history.
+func (s issueWebhookSender) WebhookFailed(ctx context.Context, siteID int32, channelID int64, attempts int, cause error, at time.Time) error {
+	if s.history == nil {
+		return nil
+	}
+	return s.history.RecordIssueWebhookFailure(ctx, siteID, channelID, attempts, cause, at)
 }
 
 func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissues.WebhookMessage) error {

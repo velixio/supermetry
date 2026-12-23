@@ -5111,7 +5111,8 @@ paths:
       parameters:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/DeliveryStatus' } }
         - { name: channel, in: query, schema: { $ref: '#/components/schemas/NotificationChannelKind' } }
-        - { name: alert_id, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: alert_id, in: query, schema: { type: integer, format: int64, minimum: 1 }, description: Leaves out issue webhooks. }
+        - { name: include, in: query, schema: { type: string, enum: [issue_webhooks] }, description: 'issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.' }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         '200':
@@ -6189,7 +6190,9 @@ components:
       required: [id, alert_id, site_id, channel_id, channel_kind, channel_name, status, attempts, fired_at, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
-        alert_id: { type: integer, format: int64 }
+        source: { type: string, enum: [alert, issue_webhook], description: 'What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.' }
+        events: { type: integer, format: int64, description: 'Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.' }
+        alert_id: { type: integer, format: int64, description: '0 in an issue_webhook row.' }
         site_id: { type: integer, format: int32 }
         channel_id: { type: integer, format: int64 }
         channel_kind: { $ref: '#/components/schemas/NotificationChannelKind' }
