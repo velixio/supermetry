@@ -125,27 +125,41 @@ function loginURL(): string {
   return `/login?next=${encodeURIComponent(next)}`
 }
 
+const globalFetch: typeof globalThis.fetch = (...args) => globalThis.fetch(...args)
+
 /**
  * The server answers 401 both to an ended session and to a wrong password or code in a protected
  * form. Only the session itself can tell them apart. No clear answer counts as ended, so that
- * private data never stays on screen.
+ * private data never stays on screen. Answers that arrive together share one question.
  */
-async function sessionEnded(fetcher: typeof globalThis.fetch): Promise<boolean> {
-  const signal = AbortSignal.timeout(10_000)
-  try {
-    const response = await fetcher('/api/private/me', { credentials: 'same-origin', cache: 'no-store', signal })
-    return !response.ok
-  } catch (error) {
-    // Aborted by a sign-out that has cleared the page already.
-    if (!signal.aborted && error instanceof DOMException && error.name === 'AbortError') throw error
-    return true
+function createSessionCheck(fetcher: typeof globalThis.fetch): () => Promise<boolean> {
+  let asking: Promise<boolean> | undefined
+  async function ended() {
+    const signal = AbortSignal.timeout(10_000)
+    try {
+      const response = await fetcher('/api/private/me', { credentials: 'same-origin', cache: 'no-store', signal })
+      return !response.ok
+    } catch (error) {
+      // Aborted by a sign-out that has cleared the page already.
+      if (!signal.aborted && error instanceof DOMException && error.name === 'AbortError') throw error
+      return true
+    }
   }
+  return () => (asking ??= ended().finally(() => { asking = undefined }))
+}
+
+const sessionEnded = createSessionCheck(globalFetch)
+
+/** For a protected form that does not use the client: leaves the page if a 401 means the session ended. */
+export async function leaveIfSessionEnded() {
+  if (await sessionEnded()) expireSession(loginURL())
 }
 
 export function createApi(options: ApiOptions = {}) {
-  const fetcher: typeof globalThis.fetch = options.fetch ?? ((...args) => globalThis.fetch(...args))
+  const fetcher = options.fetch ?? globalFetch
+  const ended = options.fetch ? createSessionCheck(options.fetch) : sessionEnded
   const client = createClient<PrivatePaths>({ baseUrl: window.location.origin, fetch: fetcher })
-  const { onUnauthorized = expireSession } = options
+  const { onUnauthorized = (url: string) => expireSession(url) } = options
   const middleware: Middleware = {
     async onRequest({ request }) {
       if (!request.headers.has('X-Supermetry-Org')) {
@@ -165,7 +179,7 @@ export function createApi(options: ApiOptions = {}) {
     },
     async onResponse({ request, response }) {
       // Forms never send a password with GET, so a 401 there is always the session.
-      if (response.status === 401 && onUnauthorized && (request.method === 'GET' || await sessionEnded(fetcher))) {
+      if (response.status === 401 && onUnauthorized && (request.method === 'GET' || await ended())) {
         onUnauthorized(loginURL())
       }
       return response

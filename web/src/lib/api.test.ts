@@ -73,6 +73,26 @@ describe('api client', () => {
       expect(nav).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/login?next='))
     })
 
+    it('asks for the session once when several answers arrive together, and again later', async () => {
+      const session = vi.fn(async () => new Response('{}'))
+      const fetchMock = vi.fn((input: RequestInfo | URL) => (input === '/api/private/me' ? session() : Promise.resolve(unauthorized())))
+      const nav = vi.fn()
+      const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: nav })
+      const post = () => api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })
+      await Promise.all([post(), post(), post(), post()])
+      expect(session).toHaveBeenCalledTimes(1)
+      await post()
+      expect(session).toHaveBeenCalledTimes(2)
+      expect(nav).not.toHaveBeenCalled()
+    })
+
+    it('does not ask for a client without a session of its own', async () => {
+      const fetchMock = vi.fn(async () => unauthorized())
+      const api = createApi({ fetch: fetchMock as typeof fetch, onUnauthorized: null })
+      await api.POST('/api/private/query', { body: { site_id: 1, metrics: ['visitors'], period: '7d' } as never })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
     it('does not interrupt a sign-out that is under way', async () => {
       const { result, nav } = await send(async () => { throw new DOMException('Session changed', 'AbortError') })
       await expect(result).rejects.toThrow('Session changed')

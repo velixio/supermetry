@@ -21,6 +21,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.
 - In anonymous tracking mode the setup checklist no longer suggests adding a goal, because goals are not available there.
+- A wrong password or authentication code in a protected form now shows an error there. Before, the page went to the sign-in page and back, and the form was gone without a word. This was the case for the two-factor settings, organization and account deletion, email and password change, data purge, updates, and for admins signing in as a user or sending a password reset. When the session really has ended, you still go to the sign-in page, now also from the dialog that asks for your password before a change to API keys or members.
+- After your session ended on an administration page, signing in again brings you back to that page instead of the start page.
+- Saves without an error message of their own, such as deleting a project, a pixel, an annotation or a goal change, now show one when they fail.
+- The performance example for JavaScript on the Installation page of an app project is now two examples, because the browser one stopped a Node app with an error.
+- In several languages the Installation page of an app project and the account security page no longer scroll sideways on a narrow phone, and the names of some buttons for screen readers contain the visible text. Code on the Installation page reads left to right in Arabic.
+- The two-factor dialog gives the keyboard focus back to the button that opened it.
 
 ## v0.1.38 (2026-12-22)
 
