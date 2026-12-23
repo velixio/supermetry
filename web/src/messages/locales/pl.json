@@ -3127,7 +3127,7 @@
   "pagesSettings.keys.curlCommand": "polecenie curl",
   "pagesSettings.keys.clientConfiguration": "Konfiguracja: {client}",
   "pagesSettings.totp.qrLabel": "Kod QR konfiguracji aplikacji uwierzytelniającej",
-  "pagesSettings.totp.urlTooLong": "Adres URL aplikacji uwierzytelniającej jest zbyt długi, aby go zakodować",
+  "pagesSettings.totp.urlTooLong": "Adres jest zbyt długi na kod QR. Zamiast tego wpisz poniższy klucz konfiguracyjny w aplikacji uwierzytelniającej.",
   "pagesSettingsApp.settings.tagAllowlist": "Lista dozwolonych tagów",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Oddzielone przecinkami lub wierszami. Raporty mogą zawierać tylko te tagi.",
   "pagesSettingsApp.settings.maxReportAge": "Maks. wiek raportu (dni)",

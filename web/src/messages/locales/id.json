@@ -3127,7 +3127,7 @@
   "pagesSettings.keys.curlCommand": "perintah curl",
   "pagesSettings.keys.clientConfiguration": "Konfigurasi {client}",
   "pagesSettings.totp.qrLabel": "Kode QR penyiapan autentikator",
-  "pagesSettings.totp.urlTooLong": "URL autentikator terlalu panjang untuk dienkode",
+  "pagesSettings.totp.urlTooLong": "Alamat terlalu panjang untuk kode QR. Sebagai gantinya, masukkan kunci penyiapan di bawah ini di aplikasi autentikator Anda.",
   "pagesSettingsApp.settings.tagAllowlist": "Daftar izin tag",
   "pagesSettingsApp.settings.tagAllowlistHelp": "Dipisahkan koma atau baris. Laporan hanya boleh memuat tag ini.",
   "pagesSettingsApp.settings.maxReportAge": "Usia laporan maksimum (hari)",

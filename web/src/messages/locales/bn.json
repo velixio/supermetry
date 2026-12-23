@@ -3127,7 +3127,7 @@
   "pagesSettings.keys.curlCommand": "curl কমান্ড",
   "pagesSettings.keys.clientConfiguration": "{client} কনফিগারেশন",
   "pagesSettings.totp.qrLabel": "অথেন্টিকেটর সেটআপের QR কোড",
-  "pagesSettings.totp.urlTooLong": "অথেন্টিকেটর URL এত লম্বা যে এনকোড করা যায় না",
+  "pagesSettings.totp.urlTooLong": "ঠিকানাটি QR কোডের জন্য খুব লম্বা। এর বদলে নিচের সেটআপ কী আপনার অথেন্টিকেটর অ্যাপে লিখুন।",
   "pagesSettingsApp.settings.tagAllowlist": "অনুমোদিত ট্যাগের তালিকা",
   "pagesSettingsApp.settings.tagAllowlistHelp": "কমা বা নতুন লাইন দিয়ে আলাদা করুন। রিপোর্টে শুধু এই ট্যাগগুলো থাকতে পারে।",
   "pagesSettingsApp.settings.maxReportAge": "রিপোর্টের সর্বোচ্চ বয়স (দিন)",
