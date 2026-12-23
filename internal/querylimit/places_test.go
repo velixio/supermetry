@@ -227,34 +227,18 @@ func TestWebsiteReadGivesItsPlaceBack(t *testing.T) {
 	}
 }
 
-func TestReportTimeDoesNotCountTheWait(t *testing.T) {
-	pool := smallPool(t, 2)
-	places := NewPlaces(2)
-	web := places.Website(0)
-	sleepIn := func(ctx context.Context, seconds string) error {
-		return web.Run(ctx, pool, time.Minute, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "select pg_sleep("+seconds+")")
-			return err
-		})
-	}
-	ctx, cancel := web.WithReport(context.Background(), 600*time.Millisecond)
-	defer cancel()
-	_, done := begin(t, places.App(time.Minute), pool, "a")
-	time.AfterFunc(time.Second, done)
-	if err := sleepIn(ctx, "0.1"); err != nil {
-		t.Fatalf("a read that waited longer than the report may run: %v", err)
-	}
-	// The reads of one report share the time, also those of a report within it.
-	inner, cancelInner := web.WithReport(ctx, time.Minute)
-	defer cancelInner()
-	if err := sleepIn(inner, "0.1"); err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	if err := sleepIn(ctx, "30"); !IsTimeout(err) || time.Since(start) > 5*time.Second {
-		t.Fatalf("err = %v after %v, want a timeout when the time of the report is used up", err, time.Since(start))
-	}
-	if err := sleepIn(ctx, "0"); !IsTimeout(err) {
-		t.Fatalf("next read of the report: %v, want a timeout", err)
+// With one place, background work must not keep the others out.
+func TestOnePlaceIsNotAllForBackgroundReads(t *testing.T) {
+	p := NewPlaces(2)
+	take(t, p, background)
+	alert, alert2, web := queued(t, p, background), queued(t, p, background), queued(t, p, website)
+	for i, step := range []struct {
+		ends kind
+		runs <-chan struct{}
+	}{{background, web}, {website, alert}, {background, alert2}} {
+		p.release(step.ends)
+		if !runs(step.runs) {
+			t.Fatalf("step %d: the place went to another read", i)
+		}
 	}
 }

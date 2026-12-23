@@ -291,34 +291,24 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 		return e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 	}
 
-	result := e.cache.resultSF.DoChan(fmt.Sprintf("%x", cacheKey), func() (any, error) {
+	completed, err := e.cache.results.Do(ctx, e.limit, fmt.Sprintf("%x", cacheKey), queryTimeout, func(ctx context.Context) (any, error) {
 		if response, ok := e.cache.Get(cacheKey); ok {
 			return cachedQueryResult{response: response, cached: true}, nil
 		}
-		sharedCtx, cancel := e.limit.WithReport(context.WithoutCancel(ctx), queryTimeout)
-		defer cancel()
-		response, queryErr := e.executeNormalized(sharedCtx, req, site, normalized, now, metadata, parts)
+		response, queryErr := e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {
 			return cachedQueryResult{}, queryErr
 		}
 		e.cache.Put(cacheKey, response)
 		return cachedQueryResult{response: response}, nil
 	})
-	select {
-	case <-ctx.Done():
-		return api.QueryResponse{}, ctx.Err()
-	case completed := <-result:
-		if err := ctx.Err(); err != nil {
-			return api.QueryResponse{}, err
-		}
-		if completed.Err != nil {
-			return api.QueryResponse{}, completed.Err
-		}
-		cached := completed.Val.(cachedQueryResult)
-		response := cloneResponse(cached.response)
-		response.Meta.Cached = cached.cached
-		return response, nil
+	if err != nil {
+		return api.QueryResponse{}, err
 	}
+	cached := completed.(cachedQueryResult)
+	response := cloneResponse(cached.response)
+	response.Meta.Cached = cached.cached
+	return response, nil
 }
 
 type cachedQueryResult struct {

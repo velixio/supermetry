@@ -31,6 +31,7 @@ import (
 	"supermetry/internal/obslogs"
 	"supermetry/internal/opencounters"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/routehits"
 	"supermetry/internal/session"
@@ -312,7 +313,14 @@ func NewRouter(deps Deps) http.Handler {
 	})
 	mux.HandleFunc("GET /metrics", metricsHandler(deps.Config))
 
-	var root http.Handler = mux
+	reading := querylimit.PerRequest(mux, deps.Config.HTTPWriteTimeout)
+	var root http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if readsReports(r.URL.Path, deps.Config.EventPath) {
+			reading.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	// Platform ingest paths (/api/{id}/...) cannot be registered on the mux next
 	// to the fixed /api/private/ subtree, so each front door is offered the
 	// request first.
@@ -330,6 +338,12 @@ func NewRouter(deps Deps) http.Handler {
 		})
 	}
 	return requestID(recoverProblems(routehits.WrapFile(root, routehits.File(deps.Config.RouteHitsFile))))
+}
+
+// readsReports leaves out the intake, which reads no reports and must stay cheap.
+func readsReports(path, eventPath string) bool {
+	return path != eventPath && path != publicPrefix+"/app-events" &&
+		(strings.HasPrefix(path, privatePrefix+"/") || strings.HasPrefix(path, publicPrefix+"/"))
 }
 
 func trackerCORS(next http.Handler) http.Handler {

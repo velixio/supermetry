@@ -141,7 +141,8 @@ func WithCaller(ctx context.Context, name string) context.Context {
 
 // Begin starts a read. It waits up to three times the time limit, at most 30
 // seconds, for a place and a connection: a page of the dashboard sends several
-// reads at once, and on a small server they run one after the other. After that,
+// reads at once, and on a small server they run one after the other. The reads of
+// one request wait that long together (see PerRequest). After that,
 // all statements of the read together may take the time limit. The caller must
 // call done, which may be called more than once, and must close the rows of one
 // statement before the next. A nil Limiter returns the pool, for background
@@ -150,7 +151,17 @@ func (l *Limiter) Begin(ctx context.Context, pool *pgxpool.Pool) (db DB, done fu
 	if l == nil {
 		return pool, func() {}, nil
 	}
-	wait, cancel := context.WithTimeout(ctx, l.wait)
+	s := scopeOf(ctx)
+	s.wait(1)
+	waiting := true
+	stopWaiting := func() {
+		if waiting {
+			waiting = false
+			s.wait(-1)
+		}
+	}
+	defer stopWaiting()
+	wait, cancel := waitContext(ctx, s, l)
 	defer cancel()
 	name, _ := ctx.Value(callerKey{}).(string)
 	leave, err := l.enter(wait, name)
@@ -162,6 +173,11 @@ func (l *Limiter) Begin(ctx context.Context, pool *pgxpool.Pool) (db DB, done fu
 		leave()
 		return nil, nil, waitError(ctx, err)
 	}
+	stopWaiting()
+	timeout := l.timeout
+	if left, limited := s.left(); limited {
+		timeout = min(timeout, left)
+	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		conn.Release()
@@ -169,7 +185,7 @@ func (l *Limiter) Begin(ctx context.Context, pool *pgxpool.Pool) (db DB, done fu
 		return nil, nil, fmt.Errorf("begin query: %w", err)
 	}
 	var once sync.Once
-	return &read{tx: tx, end: time.Now().Add(l.timeout), slack: l.timeout / 10}, func() {
+	return &read{tx: tx, end: time.Now().Add(timeout), slack: l.timeout / 10}, func() {
 		once.Do(func() {
 			// Also when ctx has ended, so that the connection can be used again.
 			// If ctx ended during a statement, pgx has cancelled the statement and

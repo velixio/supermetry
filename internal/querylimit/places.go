@@ -35,6 +35,8 @@ type Places struct {
 	running [kinds]int64
 	queue   [kinds][]*waiter
 	last    kind // website or app: which of the two got the last place
+	// afterBackground: the last place went to a background read.
+	afterBackground bool
 }
 
 type waiter struct{ granted chan struct{} }
@@ -91,7 +93,7 @@ func (p *Places) grant() {
 		p.queue[k] = p.queue[k][1:]
 		p.free--
 		p.running[k]++
-		if k != background {
+		if p.afterBackground = k == background; !p.afterBackground {
 			p.last = k
 		}
 		close(w.granted)
@@ -100,9 +102,12 @@ func (p *Places) grant() {
 
 // next picks the kind that gets the next free place, or kinds for none.
 // Background reads go first, so that an alert does not wait behind the reports
-// in the queue, but they take at most half of the places.
+// in the queue, but they take at most half of the places. If there is only one
+// place, they get every second turn while others wait.
 func (p *Places) next() kind {
-	if len(p.queue[background]) > 0 && p.running[background] < (p.total+1)/2 {
+	others := len(p.queue[website])+len(p.queue[app]) > 0
+	if len(p.queue[background]) > 0 && p.running[background] < (p.total+1)/2 &&
+		!(p.total == 1 && p.afterBackground && others) {
 		return background
 	}
 	best := kinds

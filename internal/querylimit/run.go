@@ -2,10 +2,10 @@ package querylimit
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -16,56 +16,45 @@ type (
 
 // Background marks the website reads under ctx as work of the server itself,
 // such as alert rules and scheduled reports. They come before the reads of
-// people, and wait as long as ctx allows.
+// people, and wait as long as ctx allows, or until the request that they are a
+// part of must be answered.
 func Background(ctx context.Context) context.Context {
 	return context.WithValue(ctx, backgroundKey{}, true)
 }
 
-// Patient makes the website reads under ctx wait as long as ctx allows. It is
-// for exports, which cannot report an error after their first rows.
+// Patient makes the website reads under ctx wait as long as ctx allows, also in
+// a request. It is for exports, which cannot report an error after their first
+// rows, and whose connection has no write timeout.
 func Patient(ctx context.Context) context.Context {
+	ctx = context.WithValue(ctx, scopeKey{}, scope(&request{}))
 	return context.WithValue(ctx, patientKey{}, true)
 }
 
 // Run runs fn in a transaction whose statements may each take timeout; 0 means
-// no limit. It waits up to 30 seconds for a place and a connection. fn must not
-// start another read. A nil Limiter runs fn at once.
+// no limit. It waits up to 30 seconds for a place and a connection, together
+// with the other reads of the request (see PerRequest). fn must not start
+// another read. A nil Limiter runs fn at once.
 func (l *Limiter) Run(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, fn func(pgx.Tx) error) error {
-	r, _ := ctx.Value(reportKey{}).(*report)
-	conn, leave, err := l.connect(ctx, pool, r)
+	conn, leave, err := l.connect(ctx, pool)
 	if err != nil {
 		return err
 	}
 	defer leave()
-	if r != nil && timeout > 0 {
-		if timeout = min(timeout, r.left()); timeout <= 0 {
-			return errTimeout
-		}
-	}
 	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		if timeout > 0 {
-			if err := SetTimeout(ctx, tx, timeout); err != nil {
-				return err
-			}
-		}
-		return fn(tx)
+		return fn(&boundedTx{Tx: tx, timeout: timeout, scope: scopeOf(ctx)})
 	})
 }
 
-func (l *Limiter) connect(ctx context.Context, pool *pgxpool.Pool, r *report) (*pgxpool.Conn, func(), error) {
-	r.wait(1)
-	defer r.wait(-1)
-	leave, wait := func() {}, ctx
+// connect waits for a place of the limiter's kind and a connection.
+func (l *Limiter) connect(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, func(), error) {
+	s := scopeOf(ctx)
+	s.wait(1)
+	defer s.wait(-1)
+	wait, cancel := waitContext(ctx, s, l)
+	defer cancel()
+	leave := func() {}
 	if l != nil {
-		k := l.kind
-		if ctx.Value(backgroundKey{}) != nil {
-			k = background
-		}
-		if k != background && ctx.Value(patientKey{}) == nil {
-			var cancel context.CancelFunc
-			wait, cancel = context.WithTimeout(ctx, l.wait)
-			defer cancel()
-		}
+		k := l.kindOf(ctx)
 		if err := l.places.acquire(wait, k); err != nil {
 			return nil, nil, waitError(ctx, err)
 		}
@@ -79,50 +68,70 @@ func (l *Limiter) connect(ctx context.Context, pool *pgxpool.Pool, r *report) (*
 	return conn, func() { conn.Release(); leave() }, nil
 }
 
-type reportKey struct{}
-
-// report is the time that all reads of one report may take together. The clock
-// stands still while one of them waits for a place.
-type report struct {
-	parent  *report // the report that this one is a part of, if any
-	mu      sync.Mutex
-	limit   time.Duration
-	since   time.Time
-	waiting int
+// waitContext ends when a read of s that starts to wait now is refused.
+func waitContext(ctx context.Context, s scope, l *Limiter) (context.Context, context.CancelFunc) {
+	if until := s.until(ctx, l); !until.IsZero() {
+		return context.WithDeadline(ctx, until)
+	}
+	return ctx, func() {}
 }
 
-// WithReport gives all reads under ctx together limit, not counting the time
-// they wait. The context itself ends when that and the longest wait are over.
-func (l *Limiter) WithReport(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
-	wait := maxWait
-	if l != nil {
-		wait = l.wait
+// kindOf is the queue in which a read under ctx waits.
+func (l *Limiter) kindOf(ctx context.Context) kind {
+	if ctx.Value(backgroundKey{}) != nil {
+		return background
 	}
-	parent, _ := ctx.Value(reportKey{}).(*report)
-	ctx, cancel := context.WithTimeout(ctx, limit+wait)
-	return context.WithValue(ctx, reportKey{}, &report{parent: parent, limit: limit, since: time.Now()}), cancel
+	if l == nil {
+		return website
+	}
+	return l.kind
 }
 
-func (r *report) wait(change int) {
-	if r == nil {
-		return
-	}
-	r.parent.wait(change)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := time.Now()
-	if r.waiting == 0 {
-		r.limit -= now.Sub(r.since)
-	}
-	r.waiting += change
-	r.since = now
+// boundedTx gives each statement the time limit, and less when the report or
+// the request has less time left.
+type boundedTx struct {
+	pgx.Tx
+	timeout time.Duration // of each statement; 0 for none
+	scope   scope
+	set     time.Duration // the statement_timeout in force; 0 for none
 }
 
-func (r *report) left() time.Duration {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.waiting > 0 {
-		return r.limit
+func (t *boundedTx) arm(ctx context.Context) error {
+	timeout := t.timeout
+	if left, limited := t.scope.left(); limited && (timeout == 0 || left < timeout) {
+		if left <= 0 {
+			return errTimeout
+		}
+		timeout = left
 	}
-	return r.limit - time.Since(r.since)
+	// The round trip is saved while the limit in force is at most a tenth too long.
+	if timeout == 0 || t.set != 0 && t.set-timeout <= t.set/10 {
+		return nil
+	}
+	if err := SetTimeout(ctx, t.Tx, timeout); err != nil {
+		return err
+	}
+	t.set = timeout
+	return nil
+}
+
+func (t *boundedTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if err := t.arm(ctx); err != nil {
+		return nil, err
+	}
+	return t.Tx.Query(ctx, sql, args...)
+}
+
+func (t *boundedTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if err := t.arm(ctx); err != nil {
+		return failedRow{err}
+	}
+	return t.Tx.QueryRow(ctx, sql, args...)
+}
+
+func (t *boundedTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if err := t.arm(ctx); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return t.Tx.Exec(ctx, sql, args...)
 }
