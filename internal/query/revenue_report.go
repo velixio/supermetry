@@ -88,8 +88,8 @@ func revenueWindow(from, to time.Time, loc *time.Location) (time.Time, time.Time
 }
 
 // RevenueReport breaks revenue down by one dimension with an attribution model.
-// Orders and visits come from retained raw events and sessions, so the report
-// covers the site's retention window, and customer figures exist only when the
+// Orders and visits come from retained raw events and sessions, so the range
+// must not start before the raw data that is left, and customer figures exist only when the
 // site is in identified mode with profiles enabled.
 func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueReportRequest) (api.RevenueReport, error) {
 	if e == nil || e.pool == nil || e.registry == nil {
@@ -107,11 +107,10 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 	if loc == nil {
 		loc = time.UTC
 	}
-	now := e.reportNow()
-	if err := e.requireRawRange(ctx, site, req.From, now); err != nil {
+	if err := e.requireRawRange(ctx, site, req.From); err != nil {
 		return api.RevenueReport{}, err
 	}
-	classes, err := e.rawClasses(ctx, site, now)
+	classes, err := e.rawClasses(ctx, site)
 	if err != nil {
 		return api.RevenueReport{}, err
 	}
@@ -138,7 +137,7 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 		// before the first of them may reach further back than the raw data.
 		// Only customers link visits across days.
 		if first := slices.IndexFunc(orders, func(order RevenueOrder) bool { return order.Customer != 0 }); first >= 0 {
-			visitsFrom, err = e.rawStart(ctx, site, orders[first].At.Add(-lookback).In(loc), now)
+			visitsFrom, err = e.rawStart(ctx, site, orders[first].At.Add(-lookback).In(loc))
 			if err != nil {
 				return api.RevenueReport{}, err
 			}
@@ -340,11 +339,10 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	if loc == nil {
 		loc = time.UTC
 	}
-	now := e.reportNow()
-	if err := e.requireRawRange(ctx, site, from, now); err != nil {
+	if err := e.requireRawRange(ctx, site, from); err != nil {
 		return nil, err
 	}
-	classes, err := e.rawClasses(ctx, site, now)
+	classes, err := e.rawClasses(ctx, site)
 	if err != nil {
 		return nil, err
 	}

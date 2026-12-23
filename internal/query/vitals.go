@@ -49,7 +49,7 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	if e.now != nil {
 		now = e.now()
 	}
-	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time, now)
+	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time)
 	if err != nil {
 		return api.VitalsResponse{}, err
 	}
@@ -57,7 +57,7 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	if err != nil {
 		return api.VitalsResponse{}, err
 	}
-	if normalized.retentionClasses, err = e.rawClasses(ctx, site, now); err != nil {
+	if normalized.retentionClasses, err = e.rawClasses(ctx, site); err != nil {
 		return api.VitalsResponse{}, err
 	}
 
@@ -179,7 +179,7 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now, boundary time.
 	if to.After(today) {
 		return normalizedVitals{}, errors.New("date_range.to must not be after today in the site's timezone")
 	}
-	if err := checkRawStart(from, boundary, site); err != nil {
+	if err := checkRawStart(from, boundary); err != nil {
 		return normalizedVitals{}, err
 	}
 	days := int(to.Sub(from)/(24*time.Hour)) + 1

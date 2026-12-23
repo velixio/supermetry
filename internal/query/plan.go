@@ -156,7 +156,7 @@ type Engine struct {
 	closeMemo    *Cache
 	forcedRoute  *Route
 	now          func() time.Time
-	rawClassMemo *rawClassesMemo
+	rawMemo      *rawCoverageMemo
 }
 
 // NewEngine constructs a query engine.
@@ -165,7 +165,7 @@ func NewEngine(pool *pgxpool.Pool, dictionary *dict.Dict, registry sites.Registr
 	if len(definitions) > 0 {
 		lookup = definitions[0]
 	}
-	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawClassMemo: &rawClassesMemo{entries: make(map[int32]rawClassesEntry)}}
+	return &Engine{pool: pool, dict: dictionary, registry: registry, goals: lookup, closeMemo: NewCache(1), now: time.Now, rawMemo: newRawCoverageMemo()}
 }
 
 // SetTrackingMode configures the restart-boundary policy before serving requests.
@@ -197,10 +197,11 @@ func (e *Engine) SetCache(cache *Cache) {
 
 // InvalidateSite forces the next request for siteID to reload close metadata.
 func (e *Engine) InvalidateSite(siteID int32) {
-	if e == nil || e.closeMemo == nil {
+	if e == nil {
 		return
 	}
 	e.closeMemo.InvalidateSite(siteID)
+	e.rawMemo.invalidate(siteID)
 }
 
 // WithForcedRoute returns a shallow test engine that reads the entire range
@@ -266,7 +267,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 }
 
 func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata) (api.QueryResponse, error) {
-	if err := validateTrafficRange(normalized, site, now, metadata); err != nil {
+	if err := e.validateTrafficRange(ctx, normalized, site, now); err != nil {
 		return api.QueryResponse{}, err
 	}
 	closedThrough := metadata.closedThrough(normalized.From, normalized.To)
@@ -491,7 +492,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 // rawOnlyDimensions need the time of day, which only raw rows have.
 var rawOnlyDimensions = []string{"hour", "weekday", "hour_of_day"}
 
-func validateTrafficRange(req Normalized, site sites.Site, now time.Time, metadata closeMetadata) error {
+func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site sites.Site, now time.Time) error {
 	if !containsAny(req.Dimensions, rawOnlyDimensions...) {
 		return nil
 	}
@@ -502,7 +503,7 @@ func validateTrafficRange(req Normalized, site sites.Site, now time.Time, metada
 	if containsAny(req.Dimensions, "weekday", "hour_of_day") && req.To.After(civilDate(now.In(location))) {
 		return errors.New("date_range.to must not be after today in the site's timezone")
 	}
-	return checkRawStart(metadata.dataStart(req.From), rawBoundary(site, now), site)
+	return e.requireRawRange(ctx, site, req.From)
 }
 
 func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {

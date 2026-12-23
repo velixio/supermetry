@@ -54,7 +54,7 @@ func (q refusingQuery) Suggestions(context.Context, api.SuggestionExploreRequest
 // Every report that needs raw data gives the same answer to a range that starts
 // too early: a 400 that names the first usable date.
 func TestRawReportsNameTheFirstAvailableDate(t *testing.T) {
-	refused := fmt.Errorf("load report: %w", &api.RawRangeError{AvailableFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), RetentionDays: 30})
+	refused := fmt.Errorf("load report: %w", &api.RawRangeError{AvailableFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)})
 	principal := api.Principal{OrgID: 7, Scopes: []string{"stats:read", "profiles:read", "data:export"}, SiteIDs: []int32{1}}
 	router := identifiedRouter(api.Deps{
 		Config:      config.Config{},

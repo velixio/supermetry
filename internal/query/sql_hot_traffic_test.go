@@ -131,20 +131,6 @@ func TestTrafficDimensionsReturnNoRowsForEmptySite(t *testing.T) {
 	}
 }
 
-func TestTrafficDimensionsEnforceRawRetentionWindow(t *testing.T) {
-	_, engine := setupTrafficFixture(t)
-	engine.now = func() time.Time { return time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC) }
-
-	if _, err := engine.Query(context.Background(), trafficRequest(7, "2026-10-01", "2026-10-30", nil)); err != nil {
-		t.Fatalf("30-day range inside retention returned %v", err)
-	}
-	_, err := engine.Query(context.Background(), trafficRequest(7, "2026-09-30", "2026-10-29", nil))
-	const want = "date range must start on 2026-10-01 or later: this report reads raw data, which is available only within the site's 30-day raw retention window"
-	if err == nil || err.Error() != want {
-		t.Fatalf("error=%v, want %q", err, want)
-	}
-}
-
 func setupTrafficFixture(t *testing.T) (*pgxpool.Pool, *Engine) {
 	t.Helper()
 	pool, _ := testpg.New(t)

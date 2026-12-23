@@ -561,7 +561,7 @@ func validateRawReportRange(siteID int32, dateRange api.DateRange, filters []api
 	if err := validateReportRange(siteID, dateRange, filters, site); err != nil {
 		return err
 	}
-	return checkRawStart(dateRange.From.Time, boundary, site)
+	return checkRawStart(dateRange.From.Time, boundary)
 }
 
 func validateReportRange(siteID int32, dateRange api.DateRange, filters []api.Filter, site sites.Site) error {

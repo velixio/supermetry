@@ -46,15 +46,14 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 	if !req.Interval.Valid() {
 		return api.RetentionResponse{}, fmt.Errorf("interval must be day, week, or month")
 	}
-	now := e.reportNow()
-	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time, now)
+	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time)
 	if err != nil {
 		return api.RetentionResponse{}, err
 	}
 	if err := validateRawReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site, boundary); err != nil {
 		return api.RetentionResponse{}, err
 	}
-	classes, err := e.rawClasses(ctx, site, now)
+	classes, err := e.rawClasses(ctx, site)
 	if err != nil {
 		return api.RetentionResponse{}, err
 	}
@@ -137,7 +136,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *t
 		if matchErr != nil {
 			return "", nil, matchErr
 		}
-		conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and pe.retention_class=any(" + retentionArg + ") and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
+		conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and pe.retention_class=any("+retentionArg+") and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
 	}
 	specialConditions, err := hotSpecialConditions(builder, specialFilters)
 	if err != nil {

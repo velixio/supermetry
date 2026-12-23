@@ -139,18 +139,26 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 	if sessionID <= 0 {
 		return api.SessionDetail{}, api.ErrSessionNotFound
 	}
+	coverage, err := e.rawCoverage(ctx, site)
+	if err != nil {
+		return api.SessionDetail{}, err
+	}
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.SessionDetail{}, err
+	}
 	if err := globalQuerySlots.Acquire(ctx, 1); err != nil {
 		return api.SessionDetail{}, fmt.Errorf("query session: %w", err)
 	}
 	defer globalQuerySlots.Release(1)
 
 	detail := api.SessionDetail{Timeline: make([]api.SessionTimelineItem, 0)}
-	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
+	err = WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
 		var start, last time.Time
 		var localDay time.Time
 		row := tx.QueryRow(ctx, sessionSummarySQL("sessions", site.ProfilesEnabled)+`
-where s.site_id=$1 and s.retention_class=$2 and s.session_id=$3
-order by s.start desc limit 1`, siteID, site.Retention, sessionID)
+where s.site_id=$1 and s.retention_class=any($2) and s.session_id=$3
+order by s.start desc limit 1`, siteID, classes, sessionID)
 		item, scanErr := scanSessionSummary(row, &start, &last, &localDay)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
 			var closedDay *time.Time
@@ -160,8 +168,8 @@ order by s.start desc limit 1`, siteID, site.Retention, sessionID)
 			if closedDay == nil {
 				return api.ErrSessionNotFound
 			}
-			if boundary := rawBoundary(site, e.reportNow()); closedDay.Before(boundary) {
-				return &api.RawRangeError{AvailableFrom: boundary, RetentionDays: int(site.Retention), Cause: api.ErrSessionRawExpired}
+			if boundary := coverage.availableFrom; closedDay.Before(boundary) {
+				return &api.RawRangeError{AvailableFrom: boundary, Cause: api.ErrSessionRawExpired}
 			}
 			return api.ErrSessionRawExpired
 		}
@@ -175,10 +183,10 @@ select e.ts, e.kind,
        case when e.kind=0 then 'pageview' else coalesce((select d.value from dict d where d.kind=$4 and d.id=e.name_id),'') end,
        coalesce((select d.value from dict d where d.kind=$5 and d.id=e.path_id),''), e.props
 from events e
-where e.site_id=$1 and e.retention_class=$2 and e.session_id=$3 and e.kind in (0,1)
+where e.site_id=$1 and e.retention_class=any($2) and e.session_id=$3 and e.kind in (0,1)
   and e.local_day=$6 and e.ts>=$7 and e.ts<$8
 order by e.ts, e.kind, e.name_id
-limit `+strconv.Itoa(maxSessionEvents), siteID, site.Retention, sessionID, dict.EventName, dict.Path,
+limit `+strconv.Itoa(maxSessionEvents), siteID, classes, sessionID, dict.EventName, dict.Path,
 			dateParam(localDay), start, last.Add(sessionTimelineSlack))
 		if err != nil {
 			return err

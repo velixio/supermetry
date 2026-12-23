@@ -154,7 +154,7 @@ func TestNormalizeEventsExploreRejectsInvalidInput(t *testing.T) {
 	allowed, err := normalizeEventExplore(api.EventExploreRequest{
 		SiteID: 1, From: exploreDay("2026-10-07"), To: exploreDay("2026-10-07"), Limit: 10,
 		Filters: []api.Filter{{Dimension: "utm_content", Operator: api.Is, Values: []string{"hero"}}},
-	}, site, rawBoundary(site, exploreDay("2026-10-08")))
+	}, site, exploreDay("2026-10-02"))
 	if err != nil || len(allowed.filters) != 1 {
 		t.Fatalf("utm_content filter rejected: normalized=%+v err=%v", allowed, err)
 	}
@@ -165,13 +165,13 @@ func TestNormalizeEventsExploreRejectsInvalidInput(t *testing.T) {
 	}{
 		{name: "foreign site", req: api.EventExploreRequest{SiteID: 2, From: exploreDay("2026-10-07"), To: exploreDay("2026-10-07"), Limit: 10}, want: "site_id does not match"},
 		{name: "reverse range", req: api.EventExploreRequest{SiteID: 1, From: exploreDay("2026-10-08"), To: exploreDay("2026-10-07"), Limit: 10}, want: "invalid date range"},
-		{name: "outside retention", req: api.EventExploreRequest{SiteID: 1, From: exploreDay("2026-09-01"), To: exploreDay("2026-09-02"), Limit: 10}, want: "raw retention window"},
+		{name: "outside retention", req: api.EventExploreRequest{SiteID: 1, From: exploreDay("2026-09-01"), To: exploreDay("2026-09-02"), Limit: 10}, want: "date range must start on 2026-10-02 or later"},
 		{name: "limit", req: api.EventExploreRequest{SiteID: 1, From: exploreDay("2026-10-07"), To: exploreDay("2026-10-07"), Limit: 101}, want: "limit must be between 1 and 100"},
 		{name: "cursor", req: api.EventExploreRequest{SiteID: 1, From: exploreDay("2026-10-07"), To: exploreDay("2026-10-07"), Limit: 10, Cursor: stringPointer("bad")}, want: "invalid cursor"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizeEventExplore(tt.req, site, rawBoundary(site, exploreDay("2026-10-08")))
+			_, err := normalizeEventExplore(tt.req, site, exploreDay("2026-10-02"))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("normalizeEventExplore() error = %v, want containing %q", err, tt.want)
 			}

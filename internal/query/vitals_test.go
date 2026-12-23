@@ -155,20 +155,6 @@ func TestEngine_VitalsDecodesDiagnosticBreakdowns(t *testing.T) {
 	}
 }
 
-func TestEngine_VitalsRejectsRangesOutsideRawRetention(t *testing.T) {
-	_, engine := setupVitals(t, db.Ret7)
-	_, err := engine.Vitals(context.Background(), api.VitalsRequest{
-		SiteId: 1,
-		DateRange: api.DateRange{
-			From: openapi_types.Date{Time: vitalsDay("2026-09-01")},
-			To:   openapi_types.Date{Time: vitalsDay("2026-10-07")},
-		},
-	})
-	if err == nil || err.Error() != "date range must start on 2026-10-02 or later: this report reads raw data, which is available only within the site's 7-day raw retention window" {
-		t.Fatalf("Vitals() error = %v", err)
-	}
-}
-
 func TestNormalizeVitalsRejectsInvalidRequests(t *testing.T) {
 	site := sites.Site{ID: 1, TZ: time.UTC, Retention: db.Ret30}
 	invalidDimension := api.VitalsDimension("source")
@@ -185,7 +171,7 @@ func TestNormalizeVitalsRejectsInvalidRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"), rawBoundary(site, vitalsDay("2026-10-08")))
+			_, err := normalizeVitals(tt.req, site, vitalsDay("2026-10-08"), time.Time{})
 			if err == nil || err.Error() != tt.want {
 				t.Fatalf("normalizeVitals() error = %v, want %q", err, tt.want)
 			}
@@ -214,7 +200,7 @@ func TestNormalizeVitalsUsesSiteTimezoneAcrossDST(t *testing.T) {
 		To:   openapi_types.Date{Time: vitalsDay("2026-11-01")},
 	}}
 	site, now := sites.Site{ID: 1, TZ: location, Retention: db.Ret30}, time.Date(2026, 11, 2, 12, 0, 0, 0, location)
-	normalized, err := normalizeVitals(request, site, now, rawBoundary(site, now))
+	normalized, err := normalizeVitals(request, site, now, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +342,7 @@ func TestEngine_VitalsFilteredQueriesMatchLegacyAcrossTiers(t *testing.T) {
 				Filters: &filters,
 			}
 			site := engine.registry.(vitalsRegistry).site
-			normalized, err := normalizeVitals(req, site, engine.now(), rawBoundary(site, engine.now()))
+			normalized, err := normalizeVitals(req, site, engine.now(), time.Time{})
 			if err != nil {
 				t.Fatal(err)
 			}

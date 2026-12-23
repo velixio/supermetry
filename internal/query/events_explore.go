@@ -271,8 +271,7 @@ func (e *Engine) normalizeExploreRange(ctx context.Context, siteID int32, from, 
 // normalizeEvents checks the request against the raw data that is left and
 // reads every retention class that holds rows of the site.
 func (e *Engine) normalizeEvents(ctx context.Context, req api.EventExploreRequest, site sites.Site) (normalizedEventExplore, error) {
-	now := e.reportNow()
-	boundary, err := e.rawStart(ctx, site, req.From, now)
+	boundary, err := e.rawStart(ctx, site, req.From)
 	if err != nil {
 		return normalizedEventExplore{}, err
 	}
@@ -280,7 +279,7 @@ func (e *Engine) normalizeEvents(ctx context.Context, req api.EventExploreReques
 	if err != nil {
 		return normalizedEventExplore{}, err
 	}
-	normalized.retention, err = e.rawClasses(ctx, site, now)
+	normalized.retention, err = e.rawClasses(ctx, site)
 	return normalized, err
 }
 

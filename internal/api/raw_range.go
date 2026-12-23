@@ -15,7 +15,6 @@ import (
 type RawRangeError struct {
 	// AvailableFrom is the first civil date, in the site's time zone, a range may start on.
 	AvailableFrom time.Time
-	RetentionDays int
 	// Cause is set when the refusal has its own sentinel, such as ErrSessionRawExpired.
 	Cause error
 }
@@ -24,8 +23,8 @@ func (e *RawRangeError) Error() string {
 	if e.Cause != nil {
 		return fmt.Sprintf("%s: raw data is available from %s", e.Cause, e.AvailableFrom.Format(time.DateOnly))
 	}
-	return fmt.Sprintf("date range must start on %s or later: this report reads raw data, which is available only within the site's %d-day raw retention window",
-		e.AvailableFrom.Format(time.DateOnly), e.RetentionDays)
+	return fmt.Sprintf("date range must start on %s or later: this report reads raw data, and raw data of earlier visits has expired",
+		e.AvailableFrom.Format(time.DateOnly))
 }
 
 func (e *RawRangeError) Unwrap() error { return e.Cause }
