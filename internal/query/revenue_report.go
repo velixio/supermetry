@@ -73,6 +73,10 @@ func normalizeRevenueRequest(req RevenueReportRequest) (RevenueReportRequest, er
 	if req.LookbackDays < 1 || req.LookbackDays > MaxRevenueLookbackDays {
 		return req, fmt.Errorf("%w: lookback_days must be between 1 and %d", ErrRevenueInput, MaxRevenueLookbackDays)
 	}
+	if req.AllRows { // at most one for each of maxRevenueOrders
+		req.Limit = 0
+		return req, nil
+	}
 	if req.Limit == 0 {
 		req.Limit = defaultRevenueRows
 	}

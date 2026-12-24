@@ -31,6 +31,7 @@ type RevenueReportRequest struct {
 	Attribution  string
 	LookbackDays int
 	Limit        int
+	AllRows      bool // instead of Limit
 }
 
 func parseSiteAndRange(w http.ResponseWriter, r *http.Request) (int32, time.Time, time.Time, bool) {
@@ -95,6 +96,8 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 	}
 	report, err := h.revenue.RevenueReport(r.Context(), siteID, RevenueReportRequest{
 		From: from, To: to, Dimension: r.URL.Query().Get("breakdown"), Attribution: r.URL.Query().Get("attribution"), LookbackDays: lookback, Limit: limit,
+		// A file does not say that it leaves rows out.
+		AllRows: limit == 0 && wantsCSV(r),
 	})
 	if err != nil {
 		writeRevenueError(w, r, err)

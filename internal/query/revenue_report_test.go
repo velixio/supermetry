@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
@@ -25,6 +27,12 @@ import (
 // Totals: 4 orders, 65 USD, average order 16.25, 2 customers (1 repeat, 50%),
 // 5 daily visitors, 13 USD per visitor.
 func setupRevenueReportFixture(t *testing.T, mode privacy.Mode, extraEUR bool) *query.Engine {
+	t.Helper()
+	engine, _ := setupRevenueReport(t, mode, extraEUR)
+	return engine
+}
+
+func setupRevenueReport(t *testing.T, mode privacy.Mode, extraEUR bool) (*query.Engine, *pgxpool.Pool) {
 	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
@@ -73,7 +81,29 @@ func setupRevenueReportFixture(t *testing.T, mode privacy.Mode, extraEUR bool) *
 	site := sites.Site{ID: 1, PublicID: "revreport001", TZ: time.UTC, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD"}
 	engine := query.NewEngine(pool, dictionary, registry{site: site})
 	engine.SetTrackingMode(mode)
-	return engine
+	return engine, pool
+}
+
+func TestRevenueReportWithAllRows(t *testing.T) {
+	engine, pool := setupRevenueReport(t, privacy.Identified, false)
+	ctx := context.Background()
+	// 600 more products than the fixture has.
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,country,props,revenue_micros,revenue_currency)
+		select 1,30,'2026-10-05','2026-10-05 12:20+00',31,5,1,'DE',jsonb_build_object('product','item '||n),1000000,'USD' from generate_series(1,600) n`); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		limit int
+		all   bool
+		want  int
+	}{"default": {0, false, 50}, "largest limit": {500, false, 500}, "all": {0, true, 602}} {
+		req := revenueRequest("product", "", 0)
+		req.Limit, req.AllRows = tt.limit, tt.all
+		report, err := engine.RevenueReport(ctx, 1, req)
+		if err != nil || len(report.Rows) != tt.want || report.Orders != 604 {
+			t.Errorf("%s: %d rows of %d orders, %v; want %d of 604", name, len(report.Rows), report.Orders, err, tt.want)
+		}
+	}
 }
 
 func revenueRequest(dimension, attribution string, lookbackDays int) query.RevenueReportRequest {

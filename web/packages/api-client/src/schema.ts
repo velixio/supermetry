@@ -4155,7 +4155,7 @@ export interface paths {
          *     `lookback_days` before the order; visits link across days only through customer profiles, because visitor ids are re-salted daily. Visits without
          *     a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
          *     currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
-         *     which needs the `data:export` scope.
+         *     which needs the `data:export` scope. An export without `limit` has every row.
          */
         get: operations["getRevenueReport"];
         put?: never;

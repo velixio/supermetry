@@ -66,7 +66,7 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"unique_customers":2`) {
 			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 		}
-		if got := stub.lastRequest; got.Dimension != "source" || got.Attribution != "last_click" || got.LookbackDays != 14 || got.Limit != 5 {
+		if got := stub.lastRequest; got.Dimension != "source" || got.Attribution != "last_click" || got.LookbackDays != 14 || got.Limit != 5 || got.AllRows {
 			t.Fatalf("request = %+v", got)
 		}
 	})
@@ -80,6 +80,17 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/csv") ||
 			!strings.HasPrefix(body, "source,orders,revenue,average_order_value,unique_customers,repeat_customers,repeat_rate\n") || strings.Contains(body, "\n=HYPERLINK") {
 			t.Fatalf("status=%d type=%q body=%q", response.Code, response.Header().Get("Content-Type"), body)
+		}
+		if !stub.lastRequest.AllRows {
+			t.Error("export without a limit does not ask for all rows")
+		}
+		revenueRequest(t, stub, exporter, revenueQuery+"&limit=5", "Accept", "text/csv")
+		if got := stub.lastRequest; got.AllRows || got.Limit != 5 {
+			t.Errorf("export with a limit: request = %+v", got)
+		}
+		revenueRequest(t, stub, reader, revenueQuery)
+		if stub.lastRequest.AllRows {
+			t.Error("the JSON report asks for all rows")
 		}
 		const header = "X-Supermetry-Visits-Available-From"
 		if got := response.Header().Values(header); len(got) != 0 {
