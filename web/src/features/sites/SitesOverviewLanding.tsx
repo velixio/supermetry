@@ -5,6 +5,7 @@ import { canCreateSites } from '@/components/Sidebar'
 import { en } from '@/messages/en'
 import type { Me } from '@/routes/app.$org'
 
+import { landingTarget } from './landingTarget'
 import { SitesOverview } from './SitesOverview'
 
 const route = getRouteApi('/app/')
@@ -36,11 +37,4 @@ export function SitesOverviewLanding({ me }: { me: Me }) {
       onSortChange={(sort) => void navigate({ search: { ...search, sort } })}
     />
   )
-}
-
-export function landingTarget(me: Me): string | undefined {
-  const sites = me.memberships.flatMap((membership) => membership.sites.map((site) => ({ membership, site })))
-  if (sites.length === 0 || (me.preferences?.landing_page ?? 'last_site') === 'overview') return undefined
-  const selected = sites.find(({ site }) => site.id === me.preferences?.last_site_id) ?? sites[0]
-  return selected ? `/app/${selected.membership.org.slug}/${selected.site.slug ?? selected.site.public_id ?? String(selected.site.id)}` : undefined
 }
