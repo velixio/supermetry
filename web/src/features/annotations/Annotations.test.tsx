@@ -111,6 +111,9 @@ describe('AnnotationManager', () => {
     ))
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete existing' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Delete this annotation?' })).toHaveTextContent('"Original note" disappears')
+    expect(del).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete annotation' }))
     await waitFor(() => expect(del).toHaveBeenCalledWith(
       '/api/private/annotations/{id}',
       { params: { path: { id: 8 } } },

@@ -15,7 +15,9 @@ import express from "express";
 import { supermetry } from "@supermetry/express";
 
 const app = express();
-app.set("trust proxy", true); // so req.ip / req.protocol reflect the real visitor behind your proxy
+// Your own proxy, here on this machine or in a private network, so that req.ip and req.protocol are those of the visitor.
+// With `true`, Express would believe any address that a visitor writes into X-Forwarded-For.
+app.set("trust proxy", "loopback, linklocal, uniquelocal");
 
 app.use(
   supermetry({

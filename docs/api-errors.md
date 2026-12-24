@@ -39,6 +39,8 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `authorization_expired` | authorization state is invalid or expired |
 | `cannot_impersonate` | this user cannot be signed in as |
 | `channel_in_use` | notification channel is used by one or more alerts |
+| `channel_in_use_issues` | notification channel is used by the issue webhooks of one or more app projects |
+| `channel_in_use_stars` | notification channel is used by the star alerts of one or more GitHub repositories |
 | `channel_invalid` | notification channel fields are invalid |
 | `channel_not_found` | notification channel not found |
 | `channel_test_failed` | test notification could not be delivered; verify the channel credentials and destination |

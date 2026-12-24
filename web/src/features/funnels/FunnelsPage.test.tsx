@@ -9,6 +9,7 @@ vi.mock('./api', () => ({
   useFunnels: () => ({ data: [] }),
   useCreateFunnel: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useUpdateFunnel: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteFunnel: () => ({ mutateAsync: vi.fn() }),
   useFunnelResult,
 }))
 

@@ -5,7 +5,6 @@ import { apiProblem } from '@/lib/apiProblem'
 
 import type { Annotation, AnnotationInput } from './types'
 import { dataErrors } from '@/messages/dataErrors'
-import { toastError } from '@/lib/toastError'
 
 type Problem = { detail?: string }
 type ApiResult<T> = Promise<{ data?: T; error?: Problem; response: Response }>
@@ -96,7 +95,6 @@ export function useDeleteAnnotation(siteId: number) {
       })
       if (result.error) throw apiProblem(result.response, result.error, dataErrors.annotations.remove)
     },
-    onError: toastError,
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(siteId) })
     },

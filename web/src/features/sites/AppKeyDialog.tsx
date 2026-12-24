@@ -28,7 +28,7 @@ export function AppKeyDialog({ appId, ingestKey, siteId, timezone = 'UTC', onClo
           <FieldLabel htmlFor="app-ingest-key">{t.ingestKey}</FieldLabel>
           <Input id="app-ingest-key" readOnly value={ingestKey} onFocus={(event) => event.currentTarget.select()} />
         </Field>
-        <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
+        <pre dir="ltr" className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
         {siteId ? <TestReportCheck appId={appId} siteId={siteId} timezone={timezone} /> : null}
         </div>
         {copied ? <p role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</p> : null}

@@ -17,6 +17,11 @@ export const pagesReportFunnels = {
     windows: { session: 'Same session', hour: '1 hour', day: '24 hours', week: '7 days' },
     name: 'Funnel name',
     untitled: 'Untitled funnel',
+    create: 'New funnel',
+    deleteNamed: fmt('Delete {name}', (name: string) => ({ name })),
+    deleteTitle: fmt('Delete the funnel "{name}"?', (name: string) => ({ name })),
+    deleteBody: 'Only the saved steps are deleted. Visits and events stay: a new funnel with the same steps shows the same numbers again.',
+    deleteConfirm: 'Delete funnel',
     stepFallback: fmt('Step {step}', (step: number) => ({ step })),
   },
   builder: {
@@ -34,6 +39,7 @@ export const pagesReportFunnels = {
     matches: { exact: 'Exact', prefix: 'Prefix', wildcard: 'Wildcard' },
     addStep: 'Add step',
     save: 'Save funnel',
+    saveChanges: 'Save changes',
   },
   chart: {
     label: 'Funnel results',

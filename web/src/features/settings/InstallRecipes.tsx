@@ -130,7 +130,7 @@ export function AiInstallPrompt({ publicId, snippet }: { publicId: string; snipp
     <section aria-labelledby="ai-install-title" className="flex min-w-0 flex-col gap-3">
       <h2 id="ai-install-title" className="flex items-center gap-2 text-lg font-semibold"><SparklesIcon aria-hidden="true" className="size-4" />{pagesSettingsInstall.aiPrompt.title}</h2>
       <p className="text-sm text-muted-foreground">{pagesSettingsInstall.aiPrompt.description}</p>
-      <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap select-all" tabIndex={0} aria-label={pagesSettingsInstall.aiPrompt.label}><code>{prompt}</code></pre>
+      <pre dir="ltr" className="max-h-64 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap select-all" tabIndex={0} aria-label={pagesSettingsInstall.aiPrompt.label}><code>{prompt}</code></pre>
       <CopyButton value={prompt} label={pagesSettingsInstall.aiPrompt.copy} />
     </section>
   )
@@ -145,12 +145,12 @@ function RecipePanel({ recipe }: { recipe: Recipe }) {
       {recipe.install ? (
         <div className="flex min-w-0 flex-col gap-2">
           <p className="text-sm font-medium">{m.installStep}</p>
-          <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.installCommandLabel(recipe.label)}><code>{recipe.install}</code></pre>
+          <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.installCommandLabel(recipe.label)}><code>{recipe.install}</code></pre>
           <CopyButton value={recipe.install} label={m.copyInstallCommand(recipe.label)} />
           <p className="text-sm font-medium">{m.addStep(recipe.where)}</p>
         </div>
       ) : null}
-      <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.snippetLabel(recipe.label)}><code>{recipe.code}</code></pre>
+      <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.snippetLabel(recipe.label)}><code>{recipe.code}</code></pre>
       <CopyButton value={recipe.code} label={m.copySnippet(recipe.label)} />
     </div>
   )
@@ -229,7 +229,7 @@ export function AdBlockerSetup({ publicId, snippet, managed }: { publicId: strin
         <li className="flex min-w-0 flex-col gap-2 text-sm">
           <p className="font-medium">{m.stepReplaceSnippet(++step)}</p>
           <p className="text-muted-foreground">{m.replaceSnippetBody.beforeCode} <code>host=&quot;&quot;</code> {m.replaceSnippetBody.afterCode}</p>
-          <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.firstPartyLabel}><code>{tag}</code></pre>
+          <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={m.firstPartyLabel}><code>{tag}</code></pre>
           <CopyButton value={tag} label={m.copyFirstParty} />
         </li>
       </ol>

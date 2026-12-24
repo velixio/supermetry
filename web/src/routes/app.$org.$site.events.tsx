@@ -70,6 +70,7 @@ function EventsRoute() {
         onRemove={(index) => void navigate({ search: firstPage({ ...search, f: removeFilter(search, index).f }) })}
       />
       <DatePicker
+        timezone={site.timezone || 'UTC'}
         labels={en.dashboard}
         search={search}
         onChange={(next) => void navigate({ search: firstPage({ ...search, ...next }) })}

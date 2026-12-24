@@ -54,6 +54,7 @@ function JourneysRoute() {
         onApply={(segmentFilters) => void navigate({ search: { ...search, ...replaceFilters(search, segmentFilters) } })}
       />
       <DatePicker
+        timezone={timezone}
         labels={en.dashboard}
         search={search}
         onChange={(next) => updateDashboardSearch({ ...search, ...next })}

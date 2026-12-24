@@ -150,7 +150,7 @@ export const pagesSiteSites = {
       description: 'Open a ready-to-use analytics project while you set up your own project.',
       creating: 'Creating demo project…',
       explore: 'Explore with demo data',
-      skip: 'Skip for now',
+      skip: 'No demo data',
       failed: 'The request failed.',
     },
     removeBanner: {

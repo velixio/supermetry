@@ -157,7 +157,7 @@ function FeatureSetup({ currency }: { currency?: string }) {
             <span className="font-medium">{pagesSettingsTracking.featureSetup.items[item.id].feature}</span>
             <span className="text-muted-foreground">{pagesSettingsTracking.featureSetup.items[item.id].needs}</span>
             {item.code ? (
-              <pre className="overflow-x-auto rounded-md bg-muted p-2 text-xs select-all" tabIndex={0}>
+              <pre dir="ltr" className="overflow-x-auto rounded-md bg-muted p-2 text-xs select-all" tabIndex={0}>
                 <code>{item.id === 'revenue' && currency ? item.code.replace("'USD'", `'${currency}'`) : item.code}</code>
               </pre>
             ) : null}
@@ -196,7 +196,7 @@ export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, ins
       <aside className="rounded-md bg-muted/50 p-3 text-sm">
         <p className="font-medium">{pagesSettingsTracking.customClicks.title}</p>
         <p className="text-muted-foreground">{pagesSettingsTracking.customClicks.body}</p>
-        <pre className="mt-2 overflow-x-auto rounded-md bg-background p-3 text-xs select-all" tabIndex={0}><code>{'<button data-supermetry-event="Signup" data-supermetry-prop-plan="pro">Start free trial</button>'}</code></pre>
+        <pre dir="ltr" className="mt-2 overflow-x-auto rounded-md bg-background p-3 text-xs select-all" tabIndex={0}><code>{'<button data-supermetry-event="Signup" data-supermetry-prop-plan="pro">Start free trial</button>'}</code></pre>
       </aside>
       <AdBlockerSetup publicId={publicId} snippet={snippet} managed={managed} />
     </div>

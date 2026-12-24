@@ -73,6 +73,7 @@ test('account sessions show real sign-in metadata, legacy fallbacks, local times
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   const revoked = page.waitForResponse(response => response.request().method() === 'DELETE' && response.url().includes('/api/private/me/sessions/'))
   await synthetic.getByRole('button', { name: `Revoke Firefox session at ${syntheticIP}` }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke session', exact: true }).click()
   expect((await revoked).ok()).toBe(true)
   await expect(synthetic).toHaveCount(0)
   await expect(currentRow).toHaveCount(1)
@@ -100,6 +101,7 @@ test('account sessions show real sign-in metadata, legacy fallbacks, local times
 
   const currentRevoked = page.waitForResponse(response => response.request().method() === 'DELETE' && response.url().includes('/api/private/me/sessions/'))
   await currentRow.getByRole('button', { name: 'Revoke current session', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke session', exact: true }).click()
   expect((await currentRevoked).ok()).toBe(true)
   await expect(page).toHaveURL(url => url.pathname === '/login')
   await expect(page.getByRole('heading', { name: 'Sign in to Supermetry', exact: true })).toBeVisible()

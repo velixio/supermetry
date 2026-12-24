@@ -11,7 +11,7 @@ export function CopyBlock({ value, what, className }: { value: string; what: str
   return (
     <div className={className}>
       <div className="relative">
-        <pre className="overflow-x-auto rounded-lg bg-muted p-3 pe-24 text-xs"><code>{value}</code></pre>
+        <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 pe-24 text-xs"><code>{value}</code></pre>
         <Button type="button" size="sm" variant="outline" className="absolute top-2 inset-e-2 min-h-8" aria-label={t.blockLabel(what)} onClick={() => void copy(value)}>
           {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
           {t.copy}

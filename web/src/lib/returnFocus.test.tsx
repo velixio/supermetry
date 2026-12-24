@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { keepFocus, pageChanged } from '@/lib/returnFocus'
+import { keepFocus, keepFocusInCard, pageChanged } from '@/lib/returnFocus'
 import { useReauth } from '@/lib/useReauth'
 
 afterEach(async () => { cleanup(); await settled(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body); fireEvent.pointerDown(document.body) })
@@ -379,4 +379,19 @@ it('returns past a dialog that is replaced by the next one', async () => {
   await settled()
   escape()
   await waitFor(() => expect(button('Open')).toHaveFocus())
+})
+
+it('keeps a card that has the focus focusable while the window loses the focus', async () => {
+  render(<main><h1>Page</h1><section aria-label="Card"><p>Text</p><button>Retry</button></section></main>)
+  const card = screen.getByRole('region', { name: 'Card' })
+  act(() => button('Retry').focus())
+  keepFocusInCard(button('Retry'))
+  button('Retry').remove()
+  await waitFor(() => expect(card).toHaveFocus())
+  // What a browser does when the person goes to another window: the card stays the active element.
+  fireEvent.blur(card)
+  expect(card).toHaveAttribute('tabindex', '-1')
+  // Later the focus really goes elsewhere.
+  act(() => card.blur())
+  expect(card).not.toHaveAttribute('tabindex')
 })

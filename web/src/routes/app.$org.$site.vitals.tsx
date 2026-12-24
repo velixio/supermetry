@@ -49,7 +49,7 @@ function VitalsRoute() {
         onApply={(nextFilters) => updateSearch(replaceFilters(search, nextFilters))}
         onRemove={(index) => updateSearch(removeFilter(search, index))}
       />
-      <DatePicker search={search} labels={en.dashboard} onChange={updateSearch} />
+      <DatePicker timezone={site.timezone || 'UTC'} search={search} labels={en.dashboard} onChange={updateSearch} />
     </>
   )
 

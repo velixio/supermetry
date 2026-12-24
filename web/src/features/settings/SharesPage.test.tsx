@@ -110,6 +110,35 @@ describe('share settings expiry', () => {
     ))
   })
 
+  it('revokes a link only after a question, and then marks it and takes its address away', async () => {
+    let revoked: string | undefined
+    vi.mocked(privateRequest).mockImplementation(async (method) => {
+      if (method === 'GET') return { data: [
+        { id: 7, password_protected: false, expires_at: '2026-11-09T12:00:00Z', created_at: '2026-10-08T12:00:00Z', revoked_at: revoked },
+        { id: 6, password_protected: false, created_at: '2026-10-01T12:00:00Z' },
+      ] } as never
+      if (method === 'DELETE') revoked = '2026-10-10T12:00:00Z'
+      return { slug: 'shr_created', share: { id: 7, password_protected: false } } as never
+    })
+    renderPage()
+    expect(await screen.findByText('Created Oct 8, 2026')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
+    expect(await screen.findByText(/\/share\/shr_created/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke link 7' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Revoke link 7?' })).toHaveTextContent('for everyone')
+    expect(privateRequest).not.toHaveBeenCalledWith('DELETE', expect.anything(), expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke link' }))
+    expect(await screen.findByText('Revoked')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.queryByText(/\/share\/shr_created/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Expires Nov 9, 2026')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Revoke link 7' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Extend 90 days: link 7' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revoke link 6' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
+  })
+
   it('shows expired and dated expiry badges', async () => {
     renderPage()
 

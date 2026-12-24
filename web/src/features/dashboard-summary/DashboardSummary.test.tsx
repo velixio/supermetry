@@ -75,6 +75,18 @@ describe('DashboardSummary', () => {
     expect(screen.getByTestId('dashboard-summary-text')).toHaveTextContent('18.1% more than the same dates last year.')
   })
 
+  it('does not compare today before it is over, and says so', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-18T07:00:00Z'), toFake: ['Date'] })
+    try {
+      useStats.mockReturnValue(ok({ visitors: 65, bounce_rate: 50, visit_duration: 100 }))
+      const range = { from: '2026-11-18', to: '2026-11-18' }
+      renderSummary({ period: 'today', range, query: { ...query, dateRange: range } })
+      expect(screen.getByTestId('dashboard-summary-text')).toHaveTextContent(/^65 people visited today\. The comparison follows when the day is over\.$/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('adds the biggest source mover and the top page from the cards queries', () => {
     serve({
       sources: ok({}, [{ source: 'google.com', visitors: 400 }], [{ source: 'google.com', visitors: 300 }]),

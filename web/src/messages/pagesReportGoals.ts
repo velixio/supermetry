@@ -19,6 +19,12 @@ export const pagesReportGoals = {
     scrollDescription: fmt('Scroll ≥ {threshold}% on {page}', (threshold: string, page: string) => ({ threshold, page })),
     revenueUnavailable: 'Revenue unavailable for this goal',
     edit: 'Edit',
+    editNamed: fmt('Edit {name}', (name: string) => ({ name })),
+    delete: 'Delete',
+    deleteNamed: fmt('Delete {name}', (name: string) => ({ name })),
+    deleteTitle: fmt('Delete the goal "{name}"?', (name: string) => ({ name })),
+    deleteBody: 'Its conversions disappear from all reports, and alerts for this goal are deleted. Visits and events stay: a new goal with the same rule shows the same numbers again.',
+    deleteConfirm: 'Delete goal',
     retry: 'Retry',
   },
   // One set of cell messages per metric, so each sentence stays whole.

@@ -80,7 +80,7 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
           {installer ? (
             <>
               <p id="update-installer">{en.admin.updateWithInstaller}</p>
-              <pre className="max-w-full rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap text-foreground select-all" tabIndex={0} aria-labelledby="update-installer"><code>{installerCommand}</code></pre>
+              <pre dir="ltr" className="max-w-full rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap text-foreground select-all" tabIndex={0} aria-labelledby="update-installer"><code>{installerCommand}</code></pre>
             </>
           ) : null}
         </AlertDescription>

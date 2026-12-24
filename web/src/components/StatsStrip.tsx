@@ -7,7 +7,7 @@ import { rangeLengthDays } from '@/lib/chart'
 import { dashboardView } from '@/messages/dashboardView'
 
 import { fmt } from '../lib/format'
-import type { Compare } from '../lib/search'
+import { resolveRange, type Compare } from '../lib/search'
 import { useStats, type StatsQuery } from '../lib/stats'
 
 export const statMetrics = [
@@ -151,10 +151,10 @@ function Delta({ metric, value, reference }: { metric: StatMetric; value?: numbe
  * It starts with the exact text the card shows (label, value, signed change), so the accessible name contains the
  * visible text (WCAG 2.5.3, axe label-content-name-mismatch).
  */
-export function cardAriaLabel(metric: StatMetric, valueText: string, delta: number | undefined, reference: string): string {
+export function cardAriaLabel(metric: StatMetric, valueText: string, delta: number | undefined, reference: string, dayOpen = false): string {
   const t = dashboardView.kpi
   const label = metricLabel(metric)
-  if (delta === undefined) return t.ariaFlat(label, `${valueText} \u2014`, t.deltaNone)
+  if (delta === undefined) return t.ariaFlat(label, `${valueText} \u2014`, dayOpen ? t.dayOpen : t.deltaNone)
   if (delta === 0) return t.ariaFlat(label, `${valueText} ${formatDelta(0)}`, `${t.deltaUnchanged} ${reference}`)
   return t.ariaDelta(label, `${valueText} ${formatDelta(delta)}`, delta > 0 ? t.up : t.down, fmt.percent(Math.abs(delta)), reference)
 }
@@ -167,6 +167,8 @@ export function cardAriaLabel(metric: StatMetric, valueText: string, delta: numb
 export function statsStripQueries(query: StatsQuery, compare: Compare): {
   currentQuery: StatsQuery
   comparisonQuery: StatsQuery
+  /** The range is just today: a part of a day says nothing next to a whole one, so there is no change to show. */
+  dayOpen: boolean
   reference: 'previous_year' | 'previous_period'
 } {
   const currentQuery: StatsQuery = {
@@ -176,11 +178,14 @@ export function statsStripQueries(query: StatsQuery, compare: Compare): {
     compare: undefined,
   }
   const reference = compare === 'previous_year' ? 'previous_year' : 'previous_period'
-  const comparisonQuery: StatsQuery = {
+  const today = resolveRange('today', query.timezone || 'UTC', new Date()).to
+  const dayOpen = query.dateRange.from === today && query.dateRange.to === today
+  // The same query again costs no request; its answer is not used.
+  const comparisonQuery: StatsQuery = dayOpen ? currentQuery : {
     ...currentQuery,
     dateRange: comparisonRange(query.dateRange, reference),
   }
-  return { currentQuery, comparisonQuery, reference }
+  return { currentQuery, comparisonQuery, dayOpen, reference }
 }
 
 const primaryMetrics: readonly StatMetric[] = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration']
@@ -201,20 +206,20 @@ export function StatsStrip({
   useEffect(() => {
     if (selectedSecondary) setExpanded(true)
   }, [selectedSecondary])
-  const { currentQuery, comparisonQuery, reference } = statsStripQueries(query, compare)
+  const { currentQuery, comparisonQuery, dayOpen, reference } = statsStripQueries(query, compare)
   const current = useStats(currentQuery)
   const comparison = useStats(comparisonQuery)
   const importedIncluded = current.data?.meta.imported_included
   if (current.isError) {
     return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
   }
-  const referenceText = referenceLabel(query.dateRange, reference)
+  const referenceText = dayOpen ? dashboardView.kpi.dayOpen : referenceLabel(query.dateRange, reference)
 
   const card = (metric: StatMetric) => {
     const primary = primaryMetrics.includes(metric)
     const value = current.data?.totals[metric] ?? 0
     const valueText = current.isLoading ? '\u2014' : metricValue(metric, value)
-    const delta = comparison.data && current.data ? deltaValue(value, comparison.data.totals[metric] ?? 0) : undefined
+    const delta = !dayOpen && comparison.data && current.data ? deltaValue(value, comparison.data.totals[metric] ?? 0) : undefined
     const isSelected = selected === metric
     const className = tabs
       ? 'relative flex h-full min-w-0 flex-col items-start gap-1 px-4 py-3 text-start text-card-foreground'
@@ -235,7 +240,7 @@ export function StatsStrip({
     return (
       <button
         key={metric}
-        aria-label={cardAriaLabel(metric, valueText, delta, referenceText)}
+        aria-label={cardAriaLabel(metric, valueText, delta, referenceText, dayOpen)}
         aria-pressed={isSelected}
         className={tabs
                     ? `${className} outline-none transition-colors hover:bg-accent/40 focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-accent/60`
@@ -288,7 +293,7 @@ export function StatsStrip({
           {footnote ?? <span className="flex-1" />}
           <span className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground" data-testid="kpi-reference">
             {importedIncluded ? <span className="rounded-sm bg-muted px-2 py-0.5">{dashboardView.importedChip}</span> : null}
-            {dashboardView.kpi.changesVs(referenceText)}
+            {dayOpen ? referenceText : dashboardView.kpi.changesVs(referenceText)}
           </span>
         </div>
       </div>
@@ -303,6 +308,7 @@ export function StatsStrip({
       <section aria-busy={current.isLoading || comparison.isLoading} className={grid}>
         {shown.map(card)}
       </section>
+      {dayOpen ? <p className="text-xs text-muted-foreground" data-testid="kpi-reference">{referenceText}</p> : null}
       {toggle}
       {moreGrid}
     </div>

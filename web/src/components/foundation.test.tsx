@@ -94,4 +94,28 @@ describe('ConfirmDangerDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
+
+  it('confirms once when the second press of a double click hits the dialog as it fades out', async () => {
+    // jsdom has no animations; with one, the closed dialog stays in the page until it ends.
+    const styles = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      return new Proxy(styles(element, pseudo), {
+        get: (style, key) => {
+          if (key === 'animationName') return `fade-${element.getAttribute('data-state')}`
+          const value = Reflect.get(style, key) as unknown
+          return typeof value === 'function' ? value.bind(style) as unknown : value
+        },
+      })
+    })
+    const onConfirm = vi.fn().mockResolvedValue(undefined)
+    render(<ConfirmDangerDialog trigger={<button>Remove</button>} title="Remove?" description="d" confirmLabel="Remove member" onConfirm={onConfirm} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    const confirm = screen.getByRole('button', { name: 'Remove member' })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(screen.getByText('Remove?').closest('[role=alertdialog]')).toHaveAttribute('data-state', 'closed'))
+    expect(confirm).toBeInTheDocument()
+    fireEvent.click(confirm)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    vi.restoreAllMocks()
+  })
 })

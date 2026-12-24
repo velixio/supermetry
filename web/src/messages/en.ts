@@ -361,7 +361,7 @@ export const en = {
   // F04 design polish.
   polish: {
     filters: 'Filters',
-    filtersDescription: 'Adjust the date range, comparison, and data filters.',
+    filtersDescription: 'Adjust the date range and the filters.',
     chooseRange: 'Choose date range',
     chooseRangeDescription: 'Choose a preset or select a start and end date.',
     preset: 'Preset',
@@ -386,6 +386,7 @@ export const en = {
     headlineLess: '{people} visited {period}{scope}, {percent} fewer than {reference}.',
     headlineSame: '{people} visited {period}{scope}, about the same as {reference}.',
     headlineOnly: '{people} visited {period}{scope}.',
+    dayOpen: 'The comparison follows when the day is over.',
     few: 'Not much traffic yet: {visitors} in this period.',
     moverUp: 'Much of the growth came from {source} ({change} visitors).',
     moverDown: 'Much of the drop came from {source} ({change} visitors).',

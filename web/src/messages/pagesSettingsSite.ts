@@ -78,6 +78,14 @@ export const pagesSettingsSite = {
     neverExpires: 'Never expires',
     extend: 'Extend 90 days',
     revoke: 'Revoke',
+    revoked: 'Revoked',
+    created: fmt('Created {date}', (date: string) => ({ date })),
+    // Read aloud for "Extend 90 days" and "Revoke": start with the text of that button.
+    extendNamed: fmt('Extend 90 days: link {id}', (id: number) => ({ id })),
+    revokeNamed: fmt('Revoke link {id}', (id: number) => ({ id })),
+    revokeTitle: fmt('Revoke link {id}?', (id: number) => ({ id })),
+    revokeBody: 'The link and every page that embeds it stop working at once, for everyone. You cannot turn it on again, only create a new link.',
+    revokeConfirm: 'Revoke link',
     preview: {
       readOnly: 'Read-only',
       lastDays: fmt('Last {days} days', (days: number) => ({ days })),

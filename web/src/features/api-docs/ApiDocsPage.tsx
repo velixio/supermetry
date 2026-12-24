@@ -129,7 +129,7 @@ function CodeExamples({
       </TabsList>
       {Object.entries(samples).map(([language, source]) => (
         <TabsContent key={language} value={language}>
-          <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">
+          <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">
             <code>{source}</code>
           </pre>
         </TabsContent>
@@ -281,7 +281,7 @@ function TryRequest({
         {pending ? pagesReportApiDocs.tryRequest.sending : pagesReportApiDocs.tryRequest.send}
       </Button>
       {result ? (
-        <pre
+        <pre dir="ltr"
           aria-label={pagesReportApiDocs.tryRequest.response}
           className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs"
         >
@@ -359,7 +359,7 @@ function OperationReference({
           operation.responseExamples.map((response) => (
             <div className="flex flex-col gap-1" key={response.status}>
               <code className="text-xs">HTTP {response.status}</code>
-              <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">
+              <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">
                 <code>{JSON.stringify(response.value, null, 2)}</code>
               </pre>
             </div>
@@ -378,7 +378,7 @@ function OperationReference({
               <summary className="cursor-pointer font-mono text-sm">
                 {name}
               </summary>
-              <pre className="mt-3 overflow-x-auto text-xs">
+              <pre dir="ltr" className="mt-3 overflow-x-auto text-xs">
                 <code>{JSON.stringify(schemas[name], null, 2)}</code>
               </pre>
             </details>

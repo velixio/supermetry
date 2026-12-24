@@ -114,6 +114,8 @@ export const serverErrors = {
   alert_template_invalid: 'The template of the notification is not valid.',
   channel_invalid: 'Check the fields of the notification channel.',
   channel_in_use: 'At least one alert uses this notification channel. Change the alert first.',
+  channel_in_use_issues: 'The issue webhooks of at least one app project use this notification channel. Change them first.',
+  channel_in_use_stars: 'The star alerts of at least one GitHub repository use this notification channel. Change them first.',
   channel_test_failed: 'The test notification could not be delivered. Check the credentials and the destination of the channel.',
   channel_test_rate_limited: 'Too many test notifications. Wait a minute and try again.',
   goal_currency_mismatch: 'The currency of the goal must be the revenue currency of the project.',

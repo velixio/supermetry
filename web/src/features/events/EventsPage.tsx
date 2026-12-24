@@ -147,7 +147,10 @@ export function EventsPage({
             <TableBody>{(events.data.data as EventRow[]).map((event, index) => (
               <TableRow key={`${event.ts}:${event.name}:${event.page}:${index}`}>
                 <TableCell className="whitespace-nowrap">{new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.ts))}</TableCell>
-                <TableCell>{event.kind}</TableCell><TableCell>{event.name}</TableCell><TableCell>{event.page || '—'}</TableCell>
+                <TableCell>{event.kind}</TableCell>
+                {/* The signal of the tracker for how long a page was open. It has no name of its own. */}
+                <TableCell>{event.name || (event.kind === 'event' ? <span className="text-muted-foreground">{t.timeOnPage}</span> : null)}</TableCell>
+                <TableCell>{event.page || '—'}</TableCell>
                 {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={event.has_replay} org={org} site={site} sessionId={event.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
                 <TableCell>{event.props ? Object.entries(event.props).map(([key, value]) => <span className="me-2 whitespace-nowrap" key={key}>{key}: {value}</span>) : '—'}</TableCell>
                 <TableCell><Location city={event.city} country={event.country} /></TableCell>

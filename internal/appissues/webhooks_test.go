@@ -67,6 +67,26 @@ func TestWebhookSettingsValidation(t *testing.T) {
 	}
 }
 
+// A setting with a channel that is gone can be opened and saved again.
+func TestWebhookSettingsLeaveOutDeletedChannels(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	gone, first, second := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := f.svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{second, gone, first}, Kinds: []string{"created"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `delete from notification_channels where id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.WebhookSettings(ctx, 7)
+	if err != nil || !slices.Equal(got.ChannelIDs, []int64{second, first}) {
+		t.Fatalf("settings = %+v %v, want the channels %d and %d", got, err, second, first)
+	}
+	if err := f.svc.SetWebhookSettings(ctx, 1, 7, got); err != nil {
+		t.Errorf("save again: %v", err)
+	}
+}
+
 func TestWebhookFiresOncePerSubscribedKindWithCleanPayload(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

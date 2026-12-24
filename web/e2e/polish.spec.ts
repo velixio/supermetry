@@ -61,6 +61,7 @@ test('Sessions exposes the same single mobile Filters sheet', async ({ page, own
   await page.getByRole('button', { name: 'Filters' }).click()
   const sheet = page.getByRole('dialog', { name: 'Filters' })
   await expect(sheet.getByRole('button', { name: /date range/i })).toBeVisible()
-  await expect(sheet.getByRole('combobox', { name: 'Compare' })).toBeVisible()
+  // This page does not use a comparison.
+  await expect(sheet.getByRole('combobox', { name: 'Compare' })).toHaveCount(0)
   await noHorizontalOverflow(page)
 })

@@ -16,6 +16,8 @@ type FunnelBuilderProps = {
   initialSteps?: FunnelStep[]
   onSubmit: (steps: FunnelStep[]) => void | Promise<void>
   pending?: boolean
+  /** The label of the button that saves; for a new funnel "Save funnel". */
+  saveLabel?: string
   /** When set, page paths and event names already seen are offered for each step. */
   suggest?: SuggestSource
 }
@@ -24,6 +26,7 @@ export function FunnelBuilder({
   initialSteps = defaultSteps,
   onSubmit,
   pending = false,
+  saveLabel,
   suggest,
 }: FunnelBuilderProps) {
   const [steps, setSteps] = useState<FunnelStep[]>(initialSteps)
@@ -159,7 +162,7 @@ export function FunnelBuilder({
           {pagesReportFunnels.builder.addStep}
         </Button>
         <Button disabled={pending} type="submit">
-          {pagesReportFunnels.builder.save}
+          {saveLabel ?? pagesReportFunnels.builder.save}
         </Button>
       </div>
     </form>

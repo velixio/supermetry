@@ -24,6 +24,8 @@ export const dashboardView = {
       engagement_time: 'Engagement time',
     } as Record<string, string>,
     deltaNone: 'no previous data to compare',
+    /** Today alone is not compared: it is not over. */
+    dayOpen: 'Compared when the day is over',
     deltaUnchanged: 'unchanged',
     up: 'up',
     down: 'down',

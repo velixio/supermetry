@@ -86,7 +86,7 @@ describe('demo onboarding and project switcher', () => {
 
   it('dismisses the onboarding choice and hides an already dismissed prompt', async () => {
     renderOnboarding()
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'No demo data' }))
     await waitFor(() => expect(dismissDemoPrompt).toHaveBeenCalledOnce())
     // Only the offer goes: the project form stays.
     expect(navigate).not.toHaveBeenCalled()

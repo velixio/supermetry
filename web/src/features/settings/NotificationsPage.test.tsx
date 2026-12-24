@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { del, get, patch, post } = vi.hoisted(() => ({
@@ -75,6 +75,20 @@ describe('NotificationsPage', () => {
     expect(screen.queryByDisplayValue('secret-value')).not.toBeInTheDocument()
   })
 
+  it('deletes a channel only after a question, which also shows why it was refused', async () => {
+    del.mockResolvedValueOnce({ error: { detail: 'This channel is used by an alert' }, response: { ok: false, status: 409 } })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Operations' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the channel "Operations"?' })
+    expect(del).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This channel is used by an alert')
+    get.mockResolvedValue({ data: { data: [] }, response: { ok: true, status: 200 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
+    await waitFor(() => expect(screen.queryByText('Operations')).not.toBeInTheDocument())
+    expect(del).toHaveBeenLastCalledWith('/api/private/orgs/3/channels/8', expect.anything())
+  })
+
   it('sends a test notification and reports success', async () => {
     renderPage()
     await screen.findByText('Operations')
@@ -98,7 +112,7 @@ describe('NotificationsPage', () => {
     })
     renderPage()
     await screen.findByText('Deploy hook')
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument()
   })
 
   it('creates a disabled Telegram channel with a write-only bot token', async () => {
@@ -133,7 +147,7 @@ describe('NotificationsPage', () => {
     renderPage()
     await screen.findByText('Telegram ops')
     expect(screen.getByText(/Disabled/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Edit / }))
     expect(screen.getByLabelText('Bot token')).toHaveValue('')
     expect(screen.getByLabelText('Chat ID or channel username')).toHaveValue('-1001234567890')
     fireEvent.change(screen.getByLabelText('Chat ID or channel username'), { target: { value: '@supermetry_alerts' } })
@@ -175,7 +189,7 @@ describe('NotificationsPage', () => {
     })
     renderPage()
     await screen.findByText('On call')
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Edit / }))
     const region = screen.getByLabelText('Service region')
     expect(region).toHaveValue('us')
     expect(region).toHaveAccessibleDescription(/PagerDuty/)

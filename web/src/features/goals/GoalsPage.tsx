@@ -3,11 +3,12 @@ import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { Button } from '@/components/ui/button'
 import { fmt } from '@/lib/format'
 import { useStats, type StatsQuery } from '@/lib/stats'
 
-import { useGoals, useSaveGoal } from './api'
+import { useDeleteGoal, useGoals, useSaveGoal } from './api'
 import { GoalEditor } from './GoalEditor'
 import type { Goal } from './types'
 import { activeLocale } from '@/lib/i18n/intl'
@@ -26,6 +27,7 @@ type GoalsPageProps = {
 export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueCurrency, revenueCurrencyState }: GoalsPageProps) {
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
+  const remove = useDeleteGoal(siteId)
   const [editing, setEditing] = useState<Goal>()
   const conversions = useStats({
     siteId,
@@ -58,6 +60,10 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
                 timezone={timezone}
                 visits={visits}
                 onEdit={() => setEditing(goal)}
+                onDelete={async () => {
+                  await remove.mutateAsync(goal.id)
+                  setEditing((current) => current?.id === goal.id ? undefined : current)
+                }}
               />)}
             </tbody>
           </table>
@@ -82,7 +88,7 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   )
 }
 
-function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversions, visits, onEdit }: {
+function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversions, visits, onEdit, onDelete }: {
   goal: Goal
   siteId: number
   dateRange: GoalsPageProps['dateRange']
@@ -91,6 +97,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
   conversions: number | undefined
   visits: number | undefined
   onEdit: () => void
+  onDelete: () => Promise<void>
 }) {
   const rate = conversions === undefined || visits === undefined || !Number.isFinite(conversions) || !Number.isFinite(visits)
     ? undefined : visits > 0 ? (conversions / visits) * 100 : 0
@@ -107,7 +114,16 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
         ? <RevenueCells currency={goal.currency} dateRange={dateRange} goal={goal} siteId={siteId} timezone={timezone} />
         : <td colSpan={2} className="px-4 py-3 text-end text-muted-foreground">{pagesReportGoals.page.revenueUnavailable}</td>
         : <><td className="px-4 py-3 text-end text-muted-foreground">—</td><td className="px-4 py-3 text-end text-muted-foreground">—</td></>}
-      <td className="px-4 py-2 text-end"><Button size="sm" type="button" variant="ghost" onClick={onEdit}>{pagesReportGoals.page.edit}</Button></td>
+      <td className="px-4 py-2 text-end whitespace-nowrap">
+        <Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.editNamed(goal.name)} onClick={onEdit}>{pagesReportGoals.page.edit}</Button>
+        <ConfirmDangerDialog
+          trigger={<Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.deleteNamed(goal.name)}>{pagesReportGoals.page.delete}</Button>}
+          title={pagesReportGoals.page.deleteTitle(goal.name)}
+          description={pagesReportGoals.page.deleteBody}
+          confirmLabel={pagesReportGoals.page.deleteConfirm}
+          onConfirm={onDelete}
+        />
+      </td>
     </tr>
   )
 }
