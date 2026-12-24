@@ -23,7 +23,7 @@ Not every SDK sends sessions by itself, which crash-free rates by session need:
 | JavaScript (browser), React, Electron, Android, Cocoa | Sent automatically |
 | Node | Sent automatically, for the process or for each HTTP request |
 | Python, Ruby | Sent automatically for the requests of supported web frameworks, not by a script |
-| .NET | Only with `options.AutoSessionTracking = true`, one session from start to shutdown; meant for client apps, not for web servers |
+| .NET | On by default in Android and iOS apps, while the app is in the foreground. Elsewhere only with `options.AutoSessionTracking = true`, one session from start to shutdown; meant for client apps, not for web servers |
 | Java | Only where your code calls `Sentry.startSession()` and `Sentry.endSession()` |
 | Go, PHP | None |
 
