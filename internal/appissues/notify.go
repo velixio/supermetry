@@ -124,6 +124,8 @@ limit $1`, notifyBatch)
 
 func (n *Notifier) handle(ctx context.Context, p pending, now time.Time) (bool, error) {
 	mark := func() error {
+		ctx, cancel := mail.SaveContext(ctx)
+		defer cancel()
 		_, err := n.pool.Exec(ctx, `update app_issue_activity set notified_at = $2 where id = $1 and notified_at is null`, p.id, now)
 		return err
 	}
