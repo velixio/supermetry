@@ -8893,6 +8893,12 @@ export interface components {
             title: string;
             status: number;
             detail?: string;
+            /** @description A stable name of the reason, for example `issue_not_found`. Some problems have none. The detail can change, the code does not. */
+            code?: string;
+            /** @description The values in the detail of a problem with a code, for example the `count` of a limit. */
+            params?: {
+                [key: string]: string;
+            };
             /** @description For a rejected search, the character offset of the problem. */
             position?: number;
             /**

@@ -12,6 +12,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - PagerDuty channels have a service region, the United States or the European Union. Existing channels stay with the United States; edit a channel to change it.
 - `SUPERMETRY_DATABASE_MAX_CONNS` sets the number of PostgreSQL connections for receiving data, signing in and reports, from 2 to 200; reports use at most half of them. The default is higher now, so that reports keep as many as before: two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each). Before, it was one for each CPU, but at least 4. Scheduled jobs still have their own pool; with the setting it has at most the same size, so Supermetry can open up to twice the number. If PostgreSQL or the database role allows only a few connections, such as 20 or 25, the server takes fewer on its own, but not fewer than before, and writes a line in the log. Commands such as `supermetry backup` keep the number from before. `pool_max_conns` in `SUPERMETRY_DATABASE_URL` still works, and an explicit number always wins.
 - Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, requests that were too large or came while the server was busy, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
+- The dashboard shows errors of the server in your language, for example when a name is already in use, a limit is reached or an item was deleted. Before, most of them were in English. An error that the dashboard does not know yet is still shown in English.
+- Errors of the API have a stable `code`, for example `cohort_name_taken`, and where useful `params`, for example `{"count":"50"}`. The English `detail` stays as it was, so API clients need no change. `docs/api-errors.md` lists the codes.
 
 ### Changed
 
@@ -207,6 +209,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 - App Monitoring: source maps that were uploaded for one project now also work in a second project when the same bundle is uploaded for it. Before, the second upload was reported as done, but the project did not get the files. Upload the bundle again for a project that is missing them.
+- App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this.
 

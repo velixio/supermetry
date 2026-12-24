@@ -81,6 +81,8 @@ export function authProblemMessage(problem?: ApiProblem): string {
   const type = problem?.type?.split('/').pop()?.toLowerCase() ?? ''
   const description = `${problem?.title ?? ''} ${problem?.detail ?? ''}`.toLowerCase()
   if (type.includes('password-policy')) return en.auth.passwordPolicy
+  if (problem?.code === 'invitation_invalid') return en.auth.invalidToken
+  if (problem?.code === 'origin_not_allowed') return en.auth.originMismatch
   if (/(setup|invite|reset).*(invalid|expired|used)|(invalid|expired|used).*(setup|invite|reset)/.test(type) || /(?:invitation|setup|reset) (?:is )?invalid|token is invalid|token is expired/.test(description)) return en.auth.invalidToken
   if (problem?.code === 'second_factor_locked') return problem.message
   if (problem?.status === 429) return en.auth.rateLimited

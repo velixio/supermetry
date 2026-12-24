@@ -306,7 +306,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 - [Instance admin API](docs/guide/instance-admin-api.md)
 - [Changelog](CHANGELOG.md) and the [full feature list](docs/features.md)
 - [Tracking and privacy](docs/tracking-privacy.md)
-- [API](docs/api.md) and [API authentication](docs/api-auth.md)
+- [API](docs/api.md) and [API authentication](docs/api-auth.md), with its [error codes](docs/api-errors.md)
 - [Authorization](docs/authorization.md)
 - [Notifications](docs/guide/notifications.md)
 - [Stripe revenue](docs/guide/stripe.md)
