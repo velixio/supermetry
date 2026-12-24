@@ -4214,6 +4214,8 @@
   "serverErrors.alert_template_invalid": "Bildirimin şablonu geçerli değil.",
   "serverErrors.channel_invalid": "Bildirim kanalının alanlarını kontrol edin.",
   "serverErrors.channel_in_use": "En az bir uyarı bu bildirim kanalını kullanıyor. Önce uyarıyı değiştirin.",
+  "serverErrors.channel_in_use_issues": "En az bir uygulama projesinin sorun webhook'ları bu bildirim kanalını kullanıyor. Önce onları değiştirin.",
+  "serverErrors.channel_in_use_stars": "En az bir GitHub deposunun yıldız uyarıları bu bildirim kanalını kullanıyor. Önce onları değiştirin.",
   "serverErrors.channel_test_failed": "Test bildirimi teslim edilemedi. Kanalın kimlik bilgilerini ve hedefini kontrol edin.",
   "serverErrors.channel_test_rate_limited": "Çok fazla test bildirimi gönderildi. Bir dakika bekleyip tekrar deneyin.",
   "serverErrors.goal_currency_mismatch": "Hedefin para birimi, projenin gelir para birimi olmalıdır.",

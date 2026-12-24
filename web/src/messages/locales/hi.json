@@ -4214,6 +4214,8 @@
   "serverErrors.alert_template_invalid": "सूचना का टेम्प्लेट मान्य नहीं है।",
   "serverErrors.channel_invalid": "सूचना चैनल के फ़ील्ड जाँचें।",
   "serverErrors.channel_in_use": "कम से कम एक अलर्ट इस सूचना चैनल का इस्तेमाल करता है। पहले अलर्ट बदलें।",
+  "serverErrors.channel_in_use_issues": "कम से कम एक ऐप प्रोजेक्ट के इश्यू वेबहुक इस सूचना चैनल का इस्तेमाल करते हैं। पहले उन्हें बदलें।",
+  "serverErrors.channel_in_use_stars": "कम से कम एक GitHub रिपॉज़िटरी के स्टार अलर्ट इस सूचना चैनल का इस्तेमाल करते हैं। पहले उन्हें बदलें।",
   "serverErrors.channel_test_failed": "टेस्ट सूचना डिलीवर नहीं हो सकी। चैनल के क्रेडेंशियल और गंतव्य जाँचें।",
   "serverErrors.channel_test_rate_limited": "बहुत ज़्यादा टेस्ट सूचनाएँ भेजी गईं। एक मिनट रुककर फिर कोशिश करें।",
   "serverErrors.goal_currency_mismatch": "लक्ष्य की मुद्रा प्रोजेक्ट के रेवेन्यू की मुद्रा ही होनी चाहिए।",

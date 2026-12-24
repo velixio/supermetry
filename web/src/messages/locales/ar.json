@@ -4214,6 +4214,8 @@
   "serverErrors.alert_template_invalid": "قالب الإشعار غير صالح.",
   "serverErrors.channel_invalid": "تحقق من حقول قناة الإشعارات.",
   "serverErrors.channel_in_use": "يستخدم تنبيه واحد على الأقل قناة الإشعارات هذه. غيّر التنبيه أولًا.",
+  "serverErrors.channel_in_use_issues": "تستخدم Webhooks المشكلات في مشروع تطبيق واحد على الأقل قناة الإشعارات هذه. غيّرها أولًا.",
+  "serverErrors.channel_in_use_stars": "تستخدم تنبيهات النجوم لمستودع GitHub واحد على الأقل قناة الإشعارات هذه. غيّرها أولًا.",
   "serverErrors.channel_test_failed": "تعذّر تسليم الإشعار التجريبي. تحقق من بيانات اعتماد القناة ووجهتها.",
   "serverErrors.channel_test_rate_limited": "إشعارات تجريبية كثيرة جدًا. انتظر دقيقة ثم حاول مرة أخرى.",
   "serverErrors.goal_currency_mismatch": "يجب أن تكون عملة الهدف هي عملة إيرادات المشروع.",

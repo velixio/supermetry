@@ -60,6 +60,8 @@ export function ConfirmDangerDialog({
   }
 
   async function confirm() {
+    // The button can still be pressed while the closed dialog fades out: a double click must not confirm twice.
+    if (busy || !open) return
     setBusy(true)
     setError('')
     try {

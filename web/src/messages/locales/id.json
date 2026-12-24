@@ -4214,6 +4214,8 @@
   "serverErrors.alert_template_invalid": "Templat notifikasi tidak valid.",
   "serverErrors.channel_invalid": "Periksa kolom isian saluran notifikasi.",
   "serverErrors.channel_in_use": "Setidaknya satu peringatan menggunakan saluran notifikasi ini. Ubah peringatan itu terlebih dahulu.",
+  "serverErrors.channel_in_use_issues": "Webhook masalah dari setidaknya satu proyek aplikasi menggunakan saluran notifikasi ini. Ubah webhook itu terlebih dahulu.",
+  "serverErrors.channel_in_use_stars": "Peringatan bintang dari setidaknya satu repositori GitHub menggunakan saluran notifikasi ini. Ubah peringatan itu terlebih dahulu.",
   "serverErrors.channel_test_failed": "Notifikasi uji tidak dapat dikirim. Periksa kredensial dan tujuan saluran.",
   "serverErrors.channel_test_rate_limited": "Terlalu banyak notifikasi uji. Tunggu satu menit lalu coba lagi.",
   "serverErrors.goal_currency_mismatch": "Mata uang sasaran harus sama dengan mata uang pendapatan proyek.",

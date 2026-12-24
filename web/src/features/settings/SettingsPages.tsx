@@ -500,7 +500,6 @@ export function SharesPage({
       if (id === createdId) setCreatedLink("");
       return queryClient.invalidateQueries({ queryKey: key });
     },
-    onError: toastError,
   });
   const extend = useMutation({
     mutationFn: (id: number) =>
@@ -717,6 +716,7 @@ export function SharesPage({
                     title={m.revokeTitle(share.id)}
                     description={m.revokeBody}
                     confirmLabel={m.revokeConfirm}
+                    showError
                     onConfirm={() => revoke.mutateAsync(share.id)}
                   />
                 )}

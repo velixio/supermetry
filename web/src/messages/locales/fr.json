@@ -4214,6 +4214,8 @@
   "serverErrors.alert_template_invalid": "Le modèle de la notification n’est pas valide.",
   "serverErrors.channel_invalid": "Vérifiez les champs du canal de notification.",
   "serverErrors.channel_in_use": "Au moins une alerte utilise ce canal de notification. Modifiez d’abord l’alerte.",
+  "serverErrors.channel_in_use_issues": "Les webhooks de problèmes d’au moins un projet d’application utilisent ce canal de notification. Modifiez-les d’abord.",
+  "serverErrors.channel_in_use_stars": "Les alertes d’étoiles d’au moins un dépôt GitHub utilisent ce canal de notification. Modifiez-les d’abord.",
   "serverErrors.channel_test_failed": "La notification de test n’a pas pu être envoyée. Vérifiez les identifiants et la destination du canal.",
   "serverErrors.channel_test_rate_limited": "Trop de notifications de test. Patientez une minute, puis réessayez.",
   "serverErrors.goal_currency_mismatch": "La devise de l’objectif doit être la devise des revenus du projet.",
