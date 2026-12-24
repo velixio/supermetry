@@ -69,7 +69,7 @@ func TestTelegramSendMessageUsesFixedEndpointPlainTextAndBoundsRunes(t *testing.
 	})})
 	text := strings.Repeat("界", 5000)
 
-	if err := client.SendMessage(context.Background(), token, "@supermetry_alerts", text); err != nil {
+	if err := client.SendMessage(context.Background(), token, "@supermetry_alerts", text, true); err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != "/bot"+token+"/sendMessage" {
@@ -100,7 +100,7 @@ func TestTelegramRetriesOnlyExplicitBoundedRateLimit(t *testing.T) {
 			return nil
 		},
 	})
-	if err := client.SendMessage(context.Background(), "123456:fake-token-value-for-tests", "-1001", "test"); err != nil {
+	if err := client.SendMessage(context.Background(), "123456:fake-token-value-for-tests", "-1001", "test", true); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 2 || len(sleeps) != 1 || sleeps[0] != 2*time.Second {
@@ -121,7 +121,7 @@ func TestTelegramRateLimitRetriesAreBounded(t *testing.T) {
 			return nil
 		},
 	})
-	err := client.SendMessage(context.Background(), "123456:fake-token-value-for-tests", "-1001", "test")
+	err := client.SendMessage(context.Background(), "123456:fake-token-value-for-tests", "-1001", "test", true)
 	if err == nil || attempts != telegramAttempts || sleeps != telegramAttempts-1 {
 		t.Fatalf("error=%v attempts=%d sleeps=%d", err, attempts, sleeps)
 	}
@@ -151,7 +151,7 @@ func TestTelegramDoesNotRetryAmbiguousFailureOrLeakToken(t *testing.T) {
 				t.Fatal("ambiguous failure must not be retried")
 				return nil
 			}})
-			err := client.SendMessage(context.Background(), token, "-1001", "test")
+			err := client.SendMessage(context.Background(), token, "-1001", "test", true)
 			if err == nil || attempts != 1 || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "/bot") {
 				t.Fatalf("error=%v attempts=%d", err, attempts)
 			}
@@ -175,7 +175,7 @@ type fakeTelegramSender struct {
 	text   string
 }
 
-func (f *fakeTelegramSender) SendMessage(_ context.Context, token, chatID, text string) error {
+func (f *fakeTelegramSender) SendMessage(_ context.Context, token, chatID, text string, _ bool) error {
 	f.calls++
 	f.token, f.chatID, f.text = token, chatID, text
 	return nil
@@ -241,13 +241,22 @@ func TestWebhookSlackAndDiscordBodies(t *testing.T) {
 				if parse, ok := body["allowed_mentions"].(map[string]any)["parse"].([]any); !ok || len(parse) != 0 {
 					t.Fatalf("allowed_mentions = %+v", body["allowed_mentions"])
 				}
+				if body["flags"] != float64(4) {
+					t.Fatalf("flags = %v", body["flags"])
+				}
 				delete(body, "allowed_mentions")
+				delete(body, "flags")
 			}
 			if tt.kind == ChannelSlack {
 				if body["mrkdwn"] != false {
 					t.Fatalf("mrkdwn = %v", body["mrkdwn"])
 				}
+				if body["unfurl_links"] != false || body["unfurl_media"] != false {
+					t.Fatalf("link previews = %v, %v", body["unfurl_links"], body["unfurl_media"])
+				}
 				delete(body, "mrkdwn")
+				delete(body, "unfurl_links")
+				delete(body, "unfurl_media")
 			}
 			if len(body) != 1 || !strings.Contains(body[tt.key].(string), "120") {
 				t.Fatalf("body = %+v", body)

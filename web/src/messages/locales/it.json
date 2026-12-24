@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 caratteri",
   "uiAlerts.templates.save": "Salva modello",
   "uiAlerts.templates.reset": "Ripristina predefinito",
+  "uiAlerts.templates.standardNote": "Senza un messaggio qui, ogni avviso invia il proprio testo, come quello dell’anteprima. Il messaggio che scrivi lo sostituisce per tutti gli avvisi di questo tipo di canale.",
   "uiAlerts.templates.previewNote": "Generato con dati di esempio.",
   "uiAlerts.templates.previewEmpty": "Inserisci un modello valido per vedere l’anteprima.",
   "uiAlerts.templates.keepHistory": "Conserva la cronologia dei recapiti",
