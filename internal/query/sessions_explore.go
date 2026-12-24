@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/api"
-	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
 )
@@ -83,13 +82,13 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 	if err != nil {
 		return api.SessionList{}, err
 	}
-	querySQL, args, err := buildSessionsSQL(siteID, site.Retention, site.TZ, site.ProfilesEnabled, from, to, filters, params.HasReplay, cursor, limit+1, classes...)
+	querySQL, args, err := buildSessionsSQL(siteID, site.TZ, site.ProfilesEnabled, from, to, filters, params.HasReplay, cursor, limit+1, classes)
 	if err != nil {
 		return api.SessionList{}, err
 	}
 	response := api.SessionList{Data: make([]api.SessionSummary, 0, limit)}
 	err = e.read(ctx, func(tx pgx.Tx) error {
-		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.Retention, site.TZ, from, to, filters, params.HasReplay, classes...)
+		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.TZ, from, to, filters, params.HasReplay, classes)
 		if countErr != nil {
 			return countErr
 		}
@@ -152,9 +151,7 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 	err = e.read(ctx, func(tx pgx.Tx) error {
 		var start, last time.Time
 		var localDay time.Time
-		row := tx.QueryRow(ctx, sessionSummarySQL("sessions", site.ProfilesEnabled)+`
-where s.site_id=$1 and s.retention_class=any($2) and s.session_id=$3
-order by s.start desc limit 1`, siteID, classes, sessionID)
+		row := tx.QueryRow(ctx, sessionSummarySQL(site.ProfilesEnabled), siteID, classes, sessionID)
 		item, scanErr := scanSessionSummary(row, &start, &last, &localDay)
 		if errors.Is(scanErr, pgx.ErrNoRows) {
 			var closedDay *time.Time
@@ -217,8 +214,8 @@ limit `+strconv.Itoa(maxSessionEvents), siteID, classes, sessionID, dict.EventNa
 	return detail, nil
 }
 
-func buildSessionsSQL(siteID int32, retention db.RetentionClass, location *time.Location, profilesEnabled bool, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, limit int, classes ...int16) (string, []any, error) {
-	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, cursor, classes)
+func buildSessionsSQL(siteID int32, location *time.Location, profilesEnabled bool, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, limit int, classes []int16) (string, []any, error) {
+	parts, err := buildSessionExploreSources(siteID, location, from, to, filters, hasReplay, cursor, classes)
 	if err != nil {
 		return "", nil, err
 	}
@@ -250,7 +247,7 @@ func buildSessionsSQL(siteID int32, retention db.RetentionClass, location *time.
   from events e
   join limited c on c.hot and c.session_id=e.session_id and c.local_day=e.local_day
     and e.ts>=c.started_at and e.ts<c.last+interval '30 minutes'
-  where ` + profilesArg + ` and e.site_id=` + parts.siteArg + ` and e.retention_class=` + parts.retentionArg + `
+  where ` + profilesArg + ` and e.site_id=` + parts.siteArg + ` and ` + builder.inClasses("e") + `
     and e.ts>=` + parts.startArg + ` and e.ts<` + parts.endArg + ` and e.profile_id is not null
   order by e.session_id,e.ts
 )
@@ -273,20 +270,20 @@ order by c.started_at desc,c.session_id desc`
 }
 
 type sessionExploreSources struct {
-	builder               *sqlBuilder
-	siteArg, retentionArg string
-	startArg, endArg      string
-	closedFrom, hotFrom   string
+	builder             *sqlBuilder
+	siteArg             string
+	startArg, endArg    string
+	closedFrom, hotFrom string
 }
 
-func buildSessionExploreSources(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, classes []int16) (sessionExploreSources, error) {
+func buildSessionExploreSources(siteID int32, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, classes []int16) (sessionExploreSources, error) {
 	if location == nil {
 		location = time.UTC
 	}
 	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
 	builder := &sqlBuilder{classes: classes}
-	siteArg, retentionArg := builder.arg(siteID), builder.arg(retention)
+	siteArg := builder.arg(siteID)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 	closedConditions, err := sessionExploreConditions(builder, filters, true, Part{From: from, To: to})
@@ -315,18 +312,18 @@ func buildSessionExploreSources(siteID int32, retention db.RetentionClass, locat
     and s.started_at is not null
 	and exists (select 1 from day_close dc where dc.site_id=s.site_id and dc.day=s.day and dc.status='done')` + andSQL(closedConditions)
 	hotFrom := `from sessions s
-  where s.site_id=` + siteArg + ` and s.retention_class=` + retentionArg + `
+  where s.site_id=` + siteArg + ` and ` + builder.inClasses("s") + `
     and s.local_day between ` + fromArg + `::date and ` + toArg + `::date
     and s.start>=` + startArg + ` and s.start<` + endArg + `
 	and not exists (select 1 from day_close dc where dc.site_id=s.site_id and dc.day=s.local_day and dc.status='done')` + andSQL(hotConditions)
 	return sessionExploreSources{
-		builder: builder, siteArg: siteArg, retentionArg: retentionArg, startArg: startArg, endArg: endArg,
+		builder: builder, siteArg: siteArg, startArg: startArg, endArg: endArg,
 		closedFrom: closedFrom, hotFrom: hotFrom,
 	}, nil
 }
 
-func buildSessionsCountSQL(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, classes ...int16) (string, []any, error) {
-	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, nil, classes)
+func buildSessionsCountSQL(siteID int32, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, classes []int16) (string, []any, error) {
+	parts, err := buildSessionExploreSources(siteID, location, from, to, filters, hasReplay, nil, classes)
 	if err != nil {
 		return "", nil, err
 	}
@@ -370,7 +367,7 @@ func sessionExploreConditions(builder *sqlBuilder, filters []api.Filter, closed 
 		if closed {
 			conditions = append(conditions, "exists (select 1 from unnest(s.seq) u(code) where u.code>0 and "+matches[0]+")")
 		} else {
-			conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.retention_class=s.retention_class and pe.local_day=s.local_day and pe.session_id=s.session_id and pe.kind=0 and "+matches[0]+")")
+			conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and "+builder.inClasses("pe")+" and pe.local_day=s.local_day and pe.session_id=s.session_id and pe.kind=0 and "+matches[0]+")")
 		}
 	}
 	var specialConditions []string
@@ -386,7 +383,9 @@ func sessionExploreConditions(builder *sqlBuilder, filters []api.Filter, closed 
 	return append(conditions, specialConditions...), nil
 }
 
-func sessionSummarySQL(table string, profilesEnabled bool) string {
+// sessionSummarySQL reads visit $3 of site $1 in the retention classes $2. A
+// visit keeps the class it began with, but its later events can have another.
+func sessionSummarySQL(profilesEnabled bool) string {
 	profileExpr := "false"
 	if profilesEnabled {
 		profileExpr = "true"
@@ -401,11 +400,13 @@ func sessionSummarySQL(table string, profilesEnabled bool) string {
        coalesce((select value from dict where kind=` + strconv.Itoa(int(dict.Browser)) + ` and id=s.browser_id),''),
        coalesce((select value from dict where kind=` + strconv.Itoa(int(dict.OS)) + ` and id=s.os_id),''),
        case when ` + profileExpr + ` then (select p.external_id from events e join profiles p on p.site_id=e.site_id and p.id=e.profile_id
-         where e.site_id=s.site_id and e.retention_class=s.retention_class and e.local_day=s.local_day and e.session_id=s.session_id
+         where e.site_id=s.site_id and e.retention_class=any($2) and e.local_day=s.local_day and e.session_id=s.session_id
            and e.ts>=s.start and e.ts<s.last+interval '30 minutes' and e.profile_id is not null order by e.ts limit 1) end,
        exists (select 1 from replay_sessions rr where rr.site_id=s.site_id and rr.session_id=s.session_id),
        s.start,s.last,s.local_day
-from ` + table + ` s`
+from sessions s
+where s.site_id=$1 and s.retention_class=any($2) and s.session_id=$3
+order by s.start desc limit 1`
 }
 
 type sessionSummaryScanner interface {

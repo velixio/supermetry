@@ -61,6 +61,11 @@ func (e *Engine) rawClasses(ctx context.Context, site sites.Site) ([]int16, erro
 	return rawclass.For(e.pool).Classes(ctx, site.ID, site.Retention)
 }
 
+// RawClasses is rawClasses for reports outside this package.
+func (e *Engine) RawClasses(ctx context.Context, site sites.Site) ([]int16, error) {
+	return e.rawClasses(ctx, site)
+}
+
 // rawCoverage says which raw rows of a site are left.
 type rawCoverage struct {
 	// availableFrom is the civil date after the last one with a closed visit
