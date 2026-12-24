@@ -272,7 +272,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if _, err := rehydrate.Run(ctx, pool, sessions, now); err != nil {
 		return fmt.Errorf("rehydrate sessions: %w", err)
 	}
-	w := writer.New(pool, sessions, cfg.QueueSize, cfg.FlushEvery, cfg.SessionFlush)
+	w := writer.New(pool, sessions, raiseQueueSize(slog.Default(), cfg.QueueSize), cfg.FlushEvery, cfg.SessionFlush)
 	w.SetClock(settings.clock)
 	profileTombstones := profiletombstone.NewWithPollInterval(pool, settings.clock, cfg.TombstonePoll)
 	profileTombstones.SetSessions(sessions)
@@ -1052,6 +1052,16 @@ func clampIngestRates(logger *slog.Logger, ipRate, siteRate, globalRate int) (in
 			"effective_ip", ipRate, "effective_site", siteRate, "effective_global", globalRate)
 	}
 	return ipRate, siteRate, globalRate
+}
+
+// raiseQueueSize makes room for the largest request of an app: with less, such a
+// request could never be stored.
+func raiseQueueSize(logger *slog.Logger, configured int) int {
+	size := max(configured, appingest.MaxEventsPerRequest)
+	if size != configured {
+		logger.Warn("SUPERMETRY_QUEUE_SIZE was raised to the minimum", "configured", configured, "effective", size)
+	}
+	return size
 }
 
 func warnLoopbackProxyRisk(logger *slog.Logger, addr net.Addr, trustedProxies []netip.Prefix) {

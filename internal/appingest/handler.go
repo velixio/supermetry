@@ -2,7 +2,6 @@ package appingest
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -44,7 +43,7 @@ type Handler struct {
 // kinds are dropped as invalid.
 type ProductSink interface {
 	// Prepare must be followed by Cancel; only Commit stores or counts the hit.
-	Prepare(ctx context.Context, site sites.Site, hit appproduct.Hit) *appproduct.Prepared
+	Prepare(site sites.Site, hit appproduct.Hit) *appproduct.Prepared
 }
 
 // WithProduct routes the screen and event kinds to the product adapter.
@@ -133,9 +132,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parsed := parseEvents(events)
 	// Without room for a screen or custom event the whole request is refused before
 	// anything of it is taken, so the sender can try all of it again.
-	products, ok := h.prepareProducts(r.Context(), site, budgetKey, now, parsed)
+	products := h.newProducts(site, budgetKey, now, len(parsed))
 	defer products.cancel()
-	if !ok {
+	if !products.prepare(r.Context(), parsed) {
 		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		w.Header().Set("Retry-After", "5")
 		h.reply(w, http.StatusServiceUnavailable, unavailableBody)
@@ -151,7 +150,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if event.IsProduct() {
-			if reason := h.acceptProduct(site, budgetKey, now, event, products[index]); reason != "" {
+			if reason := products.accept(index); reason != "" {
 				out.Dropped = append(out.Dropped, dropped{Index: index, Reason: reason})
 			} else {
 				out.Accepted++
@@ -192,64 +191,6 @@ func parseEvents(raw []any) []parsedEvent {
 	return out
 }
 
-// preparedProducts holds the screens and custom events of a request by their index.
-type preparedProducts map[int]*appproduct.Prepared
-
-func (p preparedProducts) cancel() {
-	for _, one := range p {
-		one.Cancel()
-	}
-}
-
-// prepareProducts is not ok when a screen or custom event cannot be stored now but
-// could be later. A key without budget is left to acceptProduct: its events must not
-// cost a database read.
-func (h *Handler) prepareProducts(ctx context.Context, site sites.Site, budgetKey string, now time.Time, events []parsedEvent) (preparedProducts, bool) {
-	out := preparedProducts{}
-	if h.product == nil {
-		return out, true
-	}
-	for i, ev := range events {
-		if !ev.ok || !ev.IsProduct() {
-			continue
-		}
-		if len(out) == 0 && !h.intake.budgets.has(budgetKey, now) {
-			return out, true
-		}
-		out[i] = h.product.Prepare(ctx, site, appproduct.Hit{
-			SiteID: site.ID, TS: ev.TS, InstallID: ev.InstallID, Screen: ev.Screen, Name: ev.Name, Props: ev.Props,
-			Release: ev.Release, Platform: ev.Platform, OSVersion: ev.OSVersion, DeviceClass: ev.DeviceClass,
-		})
-		if out[i].QueueFull() {
-			return out, false
-		}
-	}
-	return out, true
-}
-
-// acceptProduct stores one prepared screen or event report and returns the wire
-// drop reason, or "" when it was accepted.
-func (h *Handler) acceptProduct(site sites.Site, budgetKey string, now time.Time, ev Event, prepared *appproduct.Prepared) string {
-	if h.product == nil {
-		h.intake.Drop(site, now, dropstats.AppInvalid)
-		return ReasonInvalid
-	}
-	gate, release := h.intake.Gate(site, budgetKey, now, ev.ID)
-	if gate.Reason != "" {
-		return gate.Reason
-	}
-	if prepared == nil { // the budget was used up a moment ago
-		release()
-		h.intake.Drop(site, now, dropstats.AppRateLimited)
-		return ReasonRateLimited
-	}
-	if outcome := prepared.Commit(); outcome.Dropped {
-		release()
-		return WireReason(outcome.Reason)
-	}
-	return ""
-}
-
 func (h *Handler) reply(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -277,7 +218,7 @@ func decodeRequest(body []byte) (site string, events []any, ok bool) {
 	}
 	site, isString := request.Site.(string)
 	events, isArray := request.Events.([]any)
-	if !isString || site == "" || !isArray || len(events) < 1 || len(events) > maxEventsPerRequest {
+	if !isString || site == "" || !isArray || len(events) < 1 || len(events) > MaxEventsPerRequest {
 		return "", nil, false
 	}
 	return site, events, true

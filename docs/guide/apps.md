@@ -165,7 +165,8 @@ missing, malformed, wrong or expired key (every cause gives the same response),
 `429` when one client address sends more than 60 requests a minute, and `503` when
 the server has no room for the screens and custom events in it. After a `503`, send
 the whole request again when the time in `Retry-After` has passed; nothing of it was
-taken. The TypeScript and Python clients do this.
+taken. The TypeScript and Python clients do this. A client of your own must do it too,
+or the errors in the request are lost with the rest.
 
 Otherwise the reply is `202`, and says what happened to each event:
 

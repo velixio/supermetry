@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/dropstats"
+	"supermetry/internal/platform/appkeys"
 	"supermetry/internal/privacy"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -85,6 +87,48 @@ values(7,1,'appsite00001','App','UTC',30,'app')`); err != nil {
 	}
 	t.Cleanup(stop)
 	return &productEnv{handlerEnv: env, pool: pool, web: w, stop: stop}
+}
+
+// fillQueue takes every place in the web writer's queue, until the end of the test:
+// the writer does not stop while a place is held.
+func (e *productEnv) fillQueue(t *testing.T) []*writer.EventReservation {
+	var held []*writer.EventReservation
+	t.Cleanup(func() {
+		for _, place := range held {
+			place.Cancel()
+		}
+	})
+	for {
+		place, ok := e.web.ReserveEvent()
+		if !ok {
+			return held
+		}
+		held = append(held, place)
+	}
+}
+
+func (e *productEnv) budgetLeft() float64 { return e.in.budgets.left(e.budgetKey(), testNow) }
+
+func (e *productEnv) budgetKey() string {
+	hash := appkeys.Hash(e.key)
+	return string(hash[:])
+}
+
+// screens is a request with one screen for each id; the screens are named after it.
+func (e *productEnv) screens(name string, ids ...string) string {
+	events := make([]string, len(ids))
+	for i, id := range ids {
+		events[i] = productJSON(id, "screen", fmt.Sprintf(`,"screen":"%s %d"`, name, i))
+	}
+	return batch(e.site.PublicID, events...)
+}
+
+func manyIDs(prefix string) []string {
+	ids := make([]string, MaxEventsPerRequest)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("%s%d", prefix, i)
+	}
+	return ids
 }
 
 func productJSON(id, kind, extra string) string {
@@ -228,14 +272,7 @@ func TestHandlerRefusesAProductRequestWithoutRoom(t *testing.T) {
 		productJSON("s1", "screen", `,"screen":"home"`),
 		productJSON("p1", "event", `,"name":"purchase"`),
 	)
-	var held []*writer.EventReservation
-	for {
-		place, ok := env.web.ReserveEvent()
-		if !ok {
-			break
-		}
-		held = append(held, place)
-	}
+	held := env.fillQueue(t)
 	refused := func(why string) {
 		t.Helper()
 		rr := env.post(body, env.key, "203.0.113.1")
@@ -278,5 +315,218 @@ func TestHandlerRefusesAProductRequestWithoutRoom(t *testing.T) {
 	}
 	if got := rows[0].Today; got[dropstats.AppRequestBusy] != 3 || got[dropstats.AppRateLimited] != 0 {
 		t.Errorf("busy %d, rate limited %d; want 3 and 0", got[dropstats.AppRequestBusy], got[dropstats.AppRateLimited])
+	}
+}
+
+const countNames = `select count(*) from dict where value like '%name %'`
+
+func TestProductNamesAreOnlyStoredForNewEventsWithinTheBudget(t *testing.T) {
+	env := newProductEnv(t)
+	ids := manyIDs("s")
+	if r := decodeReply(t, env.post(env.screens("first name", ids...), env.key, "203.0.113.1")); r.Accepted != len(ids) {
+		t.Fatalf("first request = %+v", r)
+	}
+	before := scalar(t, env.pool, countNames)
+	if before != len(ids) {
+		t.Fatalf("names = %d, want %d", before, len(ids))
+	}
+	left := env.budgetLeft()
+	if r := decodeReply(t, env.post(env.screens("second name", ids...), env.key, "203.0.113.1")); r.Accepted != 0 || len(r.Dropped) != len(ids) || r.Dropped[0].Reason != ReasonDuplicate {
+		t.Fatalf("repeat = %+v", r)
+	}
+	if n := scalar(t, env.pool, countNames); n != before || env.budgetLeft() != left {
+		t.Errorf("a repeat left %d names and a budget of %v, want %d and %v", n, env.budgetLeft(), before, left)
+	}
+
+	for env.budgetLeft() >= 2 {
+		env.in.budgets.take(env.budgetKey(), testNow)
+	}
+	r := decodeReply(t, env.post(env.screens("third name", manyIDs("t")...), env.key, "203.0.113.1"))
+	if r.Accepted != 1 || len(r.Dropped) != MaxEventsPerRequest-1 || r.Dropped[0].Index != 1 || r.Dropped[0].Reason != ReasonRateLimited {
+		t.Fatalf("budget of one = %+v", r)
+	}
+	if n := scalar(t, env.pool, countNames); n != before+1 {
+		t.Errorf("a budget of one stored %d names", n-before)
+	}
+}
+
+func TestErrorsBeforeAScreenKeepTheirBudget(t *testing.T) {
+	env := newProductEnv(t)
+	for env.budgetLeft() >= 2 {
+		env.in.budgets.take(env.budgetKey(), testNow)
+	}
+	r := decodeReply(t, env.post(batch(env.site.PublicID,
+		productJSON("e1", "error", `,"error_type":"Boom","frames":"a.go:1 f"`), productJSON("s1", "screen", `,"screen":"home"`),
+	), env.key, "203.0.113.1"))
+	if r.Accepted != 1 || len(r.Dropped) != 1 || r.Dropped[0].Index != 1 || r.Dropped[0].Reason != ReasonRateLimited {
+		t.Fatalf("reply = %+v, want the error and no screen", r)
+	}
+}
+
+func TestAStoredProductRequestIsADuplicateWhileTheQueueIsFull(t *testing.T) {
+	env := newProductEnv(t)
+	body := batch(env.site.PublicID, productJSON("e1", "error", `,"error_type":"Boom","frames":"a.go:1 f"`), productJSON("s1", "screen", `,"screen":"home"`))
+	if r := decodeReply(t, env.post(body, env.key, "203.0.113.1")); r.Accepted != 2 {
+		t.Fatalf("first = %+v", r)
+	}
+	env.fillQueue(t)
+	rr := env.post(body, env.key, "203.0.113.1")
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("repeat: status %d: %s", rr.Code, rr.Body)
+	}
+	if r := decodeReply(t, rr); r.Accepted != 0 || len(r.Dropped) != 2 || r.Dropped[0].Reason != ReasonDuplicate || r.Dropped[1].Reason != ReasonDuplicate {
+		t.Fatalf("repeat = %+v", r)
+	}
+}
+
+func TestARefusedProductRequestGivesEverythingBack(t *testing.T) {
+	env := newProductEnv(t)
+	ids := manyIDs("s")
+	body := env.screens("some name", ids...)
+	left := env.budgetLeft()
+	free := func(want int) {
+		t.Helper()
+		held := env.fillQueue(t)
+		for _, place := range held {
+			place.Cancel()
+		}
+		if len(held) != want || env.budgetLeft() != left || len(env.in.dedup.claims) != 0 {
+			t.Fatalf("free places %d, budget %v, held ids %d; want %d, %v, 0", len(held), env.budgetLeft(), len(env.in.dedup.claims), want, left)
+		}
+	}
+	held := env.fillQueue(t)
+	all := len(held)
+	for _, place := range held[:len(ids)-1] {
+		place.Cancel()
+	}
+	if rr := env.post(body, env.key, "203.0.113.1"); rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d: %s", rr.Code, rr.Body)
+	}
+	free(len(ids) - 1)
+	if n := scalar(t, env.pool, countNames); n != 0 {
+		t.Errorf("a request without room stored %d names", n)
+	}
+	for _, place := range held[len(ids)-1:] {
+		place.Cancel()
+	}
+
+	env.h.product = panicSink{env.h.product, new(int)}
+	func() {
+		defer func() { _ = recover() }()
+		env.post(body, env.key, "203.0.113.1")
+		t.Error("no panic")
+	}()
+	free(all)
+	env.h.product = env.h.product.(panicSink).ProductSink
+	if r := decodeReply(t, env.post(body, env.key, "203.0.113.1")); r.Accepted != len(ids) {
+		t.Fatalf("again = %+v", r)
+	}
+}
+
+// panicSink panics for the second event.
+type panicSink struct {
+	ProductSink
+	calls *int
+}
+
+func (s panicSink) Prepare(site sites.Site, hit appproduct.Hit) *appproduct.Prepared {
+	if *s.calls++; *s.calls == 2 {
+		panic("test")
+	}
+	return s.ProductSink.Prepare(site, hit)
+}
+
+// blockingSink holds a request between taking its ids and its places.
+type blockingSink struct {
+	ProductSink
+	reached, goOn chan struct{}
+}
+
+func (s blockingSink) Prepare(site sites.Site, hit appproduct.Hit) *appproduct.Prepared {
+	s.reached <- struct{}{}
+	<-s.goOn
+	return s.ProductSink.Prepare(site, hit)
+}
+
+// While a request can still be refused, its repeat must not hear "duplicate": the
+// sender would drop events that are then not stored.
+func TestAParallelRepeatWaitsForTheFirstRequest(t *testing.T) {
+	for _, full := range []bool{true, false} {
+		env := newProductEnv(t)
+		body := env.screens("home", "s1")
+		var held []*writer.EventReservation
+		if full {
+			held = env.fillQueue(t)
+		}
+		sink := env.h.product
+		block := blockingSink{sink, make(chan struct{}), make(chan struct{})}
+		env.h.product = block
+		first := make(chan int)
+		go func() { first <- env.post(body, env.key, "203.0.113.1").Code }()
+		<-block.reached
+		if rr := env.post(body, env.key, "203.0.113.2"); rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("repeat during the first: status %d: %s", rr.Code, rr.Body)
+		}
+		close(block.goOn)
+		wantFirst, wantAfter := http.StatusAccepted, 0
+		if full {
+			wantFirst, wantAfter = http.StatusServiceUnavailable, 1
+		}
+		if code := <-first; code != wantFirst {
+			t.Fatalf("first: status %d, want %d", code, wantFirst)
+		}
+		for _, place := range held {
+			place.Cancel()
+		}
+		env.h.product = sink
+		if r := decodeReply(t, env.post(body, env.key, "203.0.113.2")); r.Accepted != wantAfter {
+			t.Fatalf("after the first (%d) = %+v, want %d accepted", wantFirst, r, wantAfter)
+		}
+		env.stop()
+		if n := scalar(t, env.pool, `select count(*) from events where site_id=7`); n != 1 {
+			t.Errorf("events = %d, want 1", n)
+		}
+	}
+}
+
+func TestParallelRepeatsAreStoredOnce(t *testing.T) {
+	env := newProductEnv(t)
+	body := env.screens("some name", manyIDs("s")...)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for try := range 200 {
+				if env.post(body, env.key, fmt.Sprintf("10.0.%d.%d", i, try)).Code == http.StatusAccepted {
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+			t.Error("never accepted")
+		}()
+	}
+	wg.Wait()
+	env.stop()
+	if n := scalar(t, env.pool, `select count(*) from events where site_id=7`); n != MaxEventsPerRequest {
+		t.Errorf("events = %d, want %d", n, MaxEventsPerRequest)
+	}
+}
+
+func TestAProductRequestThatItsSenderGaveUpUsesItsBudget(t *testing.T) {
+	env := newProductEnv(t)
+	body := env.screens("some name", "s1", "s2")
+	left := env.budgetLeft()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/public/v1/app-events", strings.NewReader(body))
+	req.Header.Set("X-Supermetry-Key", env.key)
+	rr := httptest.NewRecorder()
+	env.h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusServiceUnavailable || env.budgetLeft() != left-2 {
+		t.Fatalf("status %d, budget %v, want 503 and %v", rr.Code, env.budgetLeft(), left-2)
+	}
+	if r := decodeReply(t, env.post(body, env.key, "203.0.113.1")); r.Accepted != 2 {
+		t.Fatalf("again = %+v", r)
 	}
 }
