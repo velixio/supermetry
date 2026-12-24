@@ -10,13 +10,13 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminUser, useRevokeUserSessions, useSendPasswordReset, type AdminPasswordReset } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
+import { OneTimeLink } from './OneTimeLink'
 
 export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { userId: number; adminTotpEnabled?: boolean }) {
   const user = useAdminUser(userId)
@@ -25,7 +25,6 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
   const [confirm, setConfirm] = useState<'revoke' | 'reset' | null>(null)
   const [result, setResult] = useState<AdminPasswordReset | null>(null)
   const [notice, setNotice] = useState('')
-  const { copied, copy } = useCopyStatus()
   // The dialogs have no trigger of their own to return the focus to. A new link comes first: it is shown only once.
   const revokeOpener = useRef<HTMLButtonElement>(null)
   const resetOpener = useRef<HTMLButtonElement>(null)
@@ -73,14 +72,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm text-muted-foreground">{uiFlows.admin.linkHint}</p>
-              <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{result.reset_url}</code>
-              <div className="flex items-center gap-3">
-                <Button ref={copyLink} type="button" variant="outline" onClick={() => void copy(result.reset_url ?? '')}>{uiFlows.common.copy}</Button>
-                {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
-              </div>
-            </div>
+            <OneTimeLink key={result.reset_url} userId={userId} url={result.reset_url} resetId={result.reset_id} hint={uiFlows.admin.linkHint} copyRef={copyLink} />
           ) : null}
         </div>
       ) : null}

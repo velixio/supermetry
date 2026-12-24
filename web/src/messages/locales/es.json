@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "Usuario {email} creado.",
   "uiFlows.admin.linkTitle": "Enlace de contraseña de un solo uso",
   "uiFlows.admin.linkHint": "El correo está desactivado. Comparte este enlace de un solo uso.",
+  "uiFlows.admin.linkUsed": "Este enlace ya se ha usado. La contraseña está establecida.",
+  "uiFlows.admin.linkExpired": "Este enlace ya no funciona. Envía un restablecimiento de contraseña para obtener uno nuevo.",
   "uiFlows.admin.signInAs": "Iniciar sesión como el usuario",
   "uiFlows.admin.signInAsAria": "Iniciar sesión como el usuario: {email}",
   "uiFlows.admin.signInAsTitle": "¿Iniciar sesión como {email}?",

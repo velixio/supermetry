@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "Pengguna {email} dibuat.",
   "uiFlows.admin.linkTitle": "Tautan kata sandi sekali pakai",
   "uiFlows.admin.linkHint": "Email nonaktif. Bagikan tautan sekali pakai ini.",
+  "uiFlows.admin.linkUsed": "Tautan ini sudah digunakan. Kata sandi sudah diatur.",
+  "uiFlows.admin.linkExpired": "Tautan ini tidak berfungsi lagi. Kirim atur ulang kata sandi untuk mendapatkan yang baru.",
   "uiFlows.admin.signInAs": "Masuk sebagai pengguna",
   "uiFlows.admin.signInAsAria": "Masuk sebagai pengguna: {email}",
   "uiFlows.admin.signInAsTitle": "Masuk sebagai {email}?",

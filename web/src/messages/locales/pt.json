@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "Usuário {email} criado.",
   "uiFlows.admin.linkTitle": "Link de senha de uso único",
   "uiFlows.admin.linkHint": "O e-mail está desativado. Compartilhe este link de uso único.",
+  "uiFlows.admin.linkUsed": "Este link foi usado. A senha está definida.",
+  "uiFlows.admin.linkExpired": "Este link não funciona mais. Envie uma redefinição de senha para obter um novo.",
   "uiFlows.admin.signInAs": "Entrar como usuário",
   "uiFlows.admin.signInAsAria": "Entrar como usuário: {email}",
   "uiFlows.admin.signInAsTitle": "Entrar como {email}?",

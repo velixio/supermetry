@@ -200,6 +200,8 @@ export const uiFlows = {
     created: fmt('User {email} created.', (email: string) => ({ email })),
     linkTitle: 'One-time password link',
     linkHint: 'Email is off. Share this one-time link.',
+    linkUsed: 'This link was used. The password is set.',
+    linkExpired: 'This link no longer works. Send a password reset to get a new one.',
     signInAs: 'Sign in as user',
     signInAsAria: fmt('Sign in as user: {email}', (email: string) => ({ email })),
     signInAsTitle: fmt('Sign in as {email}?', (email: string) => ({ email })),

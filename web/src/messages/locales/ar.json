@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "تم إنشاء المستخدم {email}.",
   "uiFlows.admin.linkTitle": "رابط كلمة المرور لمرة واحدة",
   "uiFlows.admin.linkHint": "البريد الإلكتروني معطّل. شارك هذا الرابط لمرة واحدة.",
+  "uiFlows.admin.linkUsed": "استُخدم هذا الرابط وتم تعيين كلمة المرور.",
+  "uiFlows.admin.linkExpired": "لم يعد هذا الرابط يعمل. أرسل إعادة تعيين كلمة المرور للحصول على رابط جديد.",
   "uiFlows.admin.signInAs": "تسجيل الدخول كمستخدم",
   "uiFlows.admin.signInAsAria": "تسجيل الدخول كمستخدم: {email}",
   "uiFlows.admin.signInAsTitle": "تسجيل الدخول باسم {email}؟",

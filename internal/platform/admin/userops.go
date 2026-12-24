@@ -2,13 +2,19 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/store"
 )
 
@@ -148,6 +154,44 @@ func (s *Service) RevokeUserSessions(ctx context.Context, actorID, userID int64)
 type PasswordReset struct {
 	Sent     bool   `json:"sent"`
 	ResetURL string `json:"reset_url,omitempty"`
+	// ResetID names the link of ResetURL for PasswordLinkState. It does not
+	// open the link.
+	ResetID string `json:"reset_id,omitempty"`
+}
+
+// The states of a one-time password link. A link that no longer exists counts
+// as expired.
+const (
+	PasswordLinkOpen    = "open"
+	PasswordLinkUsed    = "used"
+	PasswordLinkExpired = "expired"
+)
+
+// passwordLinkID is the hash under which the link's token is stored.
+func passwordLinkID(link string) string {
+	parsed, err := url.Parse(link)
+	if link == "" || err != nil {
+		return ""
+	}
+	return hex.EncodeToString(platformcrypto.HashToken(path.Base(parsed.Path)))
+}
+
+// PasswordLinkState tells whether a password link handed to an administrator
+// still works.
+func (s *Service) PasswordLinkState(ctx context.Context, userID int64, resetID string) (string, error) {
+	hash, err := hex.DecodeString(resetID)
+	if err != nil || len(hash) != sha256.Size {
+		return "", ErrInvalid
+	}
+	var state string
+	err = s.store.Pool.QueryRow(ctx, `
+		select case when r.used_at is not null then 'used' when r.expires_at>now() then 'open' else 'expired' end
+		from users u left join password_resets r on r.user_id=u.id and r.token_hash=$2
+		where u.id=$1 and u.deleted_at is null and not u.is_system`, userID, hash).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return state, err
 }
 
 // SetPasswordResetStarter wires the sender used by StartPasswordReset. Call it
@@ -189,7 +233,7 @@ func (s *Service) StartPasswordReset(ctx context.Context, actorID, userID int64)
 	if err != nil {
 		return PasswordReset{}, err
 	}
-	return PasswordReset{Sent: link == "", ResetURL: link}, nil
+	return PasswordReset{Sent: link == "", ResetURL: link, ResetID: passwordLinkID(link)}, nil
 }
 
 func requireVisibleUser(ctx context.Context, tx pgx.Tx, userID int64) error {

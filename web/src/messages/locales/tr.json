@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "{email} kullanıcısı oluşturuldu.",
   "uiFlows.admin.linkTitle": "Tek kullanımlık parola bağlantısı",
   "uiFlows.admin.linkHint": "E-posta kapalı. Bu tek kullanımlık bağlantıyı paylaşın.",
+  "uiFlows.admin.linkUsed": "Bu bağlantı kullanıldı. Parola ayarlandı.",
+  "uiFlows.admin.linkExpired": "Bu bağlantı artık çalışmıyor. Yeni bir bağlantı almak için parola sıfırlama gönderin.",
   "uiFlows.admin.signInAs": "Kullanıcı olarak giriş yap",
   "uiFlows.admin.signInAsAria": "Kullanıcı olarak giriş yap: {email}",
   "uiFlows.admin.signInAsTitle": "{email} olarak giriş yapılsın mı?",

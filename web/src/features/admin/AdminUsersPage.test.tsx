@@ -75,6 +75,26 @@ describe('AdminUsersPage', () => {
     expect(screen.getByText('User new@example.test created.')).toHaveAttribute('role', 'status')
   })
 
+  it('keeps the one-time link open on Escape and takes it away once it was used', async () => {
+    let state = 'open'
+    privateRequest.mockImplementation((method: string) => Promise.resolve(method === 'GET' ? { state } : { id: 9, email: 'new@example.test', reset_url: 'https://supermetry.example/reset/abc', reset_id: 'f00d' }))
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><AdminUsersPage currentUserId={1} /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Add user' }))
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'new@example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'One-time password link' })
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/admin/users/9/password-reset/f00d'))
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(dialog).toHaveTextContent('https://supermetry.example/reset/abc')
+    state = 'used'
+    await client.invalidateQueries({ queryKey: ['admin', 'password-link'] })
+    expect(await within(dialog).findByText('This link was used. The password is set.')).toBeVisible()
+    expect(dialog).not.toHaveTextContent('https://supermetry.example/reset/abc')
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('signs in as a user after re-entering the admin password and the %s', async (label, typed, sent) => {
     privateRequest.mockResolvedValue(undefined)
     const onImpersonated = vi.fn()

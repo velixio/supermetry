@@ -346,6 +346,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/private/admin/users/{user}", h.adminUpdateUser)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/sessions/revoke", h.adminRevokeUserSessions)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/password-reset", h.adminStartPasswordReset)
+	mux.HandleFunc("GET /api/private/admin/users/{user}/password-reset/{reset}", h.adminPasswordLinkState)
 	mux.HandleFunc("GET /api/private/admin/system", h.adminSystem)
 	mux.HandleFunc("DELETE /api/private/admin/users/{user}", h.adminDeleteUser)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/impersonate", h.adminImpersonateUser)

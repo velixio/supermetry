@@ -61,7 +61,7 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 
 ## Create a user
 
-`POST /api/private/admin/users` with `email`, and optionally `name`, `org_name` and `send_reset`. The user gets an unusable password; with `org_name` they own a new organization. It returns `201`, or `409` if the email exists. With `send_reset` the user is emailed a password-set link; when mail is not configured the response carries a one-time `reset_url` instead.
+`POST /api/private/admin/users` with `email`, and optionally `name`, `org_name` and `send_reset`. The user gets an unusable password; with `org_name` they own a new organization. It returns `201`, or `409` if the email exists. With `send_reset` the user is emailed a password-set link; when mail is not configured the response carries a one-time `reset_url` instead, with a `reset_id`. `GET /api/private/admin/users/{user}/password-reset/{reset_id}` tells whether that link is still `open`, was `used` or is `expired`.
 
 ## Sign in as a user
 

@@ -87,6 +87,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/admin/users/{user}/password-reset/{reset}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell whether a one-time password link still works
+         * @description For a link returned by creating a user or by a password reset. A link that no longer exists counts as expired.
+         */
+        get: operations["adminPasswordLinkState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/admin/system": {
         parameters: {
             query?: never;
@@ -5438,6 +5458,8 @@ export interface components {
             memberships: components["schemas"]["AdminMembership"][];
             /** @description One-time password-set link; present only when send_reset was set and mail is not configured. */
             reset_url?: string;
+            /** @description Names the link of reset_url when asking for its state; it does not open the link. */
+            reset_id?: string;
         };
         AdminUserDetail: components["schemas"]["AdminUser"] & {
             /** @description Unexpired sessions. */
@@ -5449,6 +5471,12 @@ export interface components {
             sent: boolean;
             /** @description One-time link */
             reset_url?: string;
+            /** @description Names the link of reset_url when asking for its state; it does not open the link. */
+            reset_id?: string;
+        };
+        AdminPasswordLinkState: {
+            /** @enum {string} */
+            state: "open" | "used" | "expired";
         };
         AdminSystemDisk: {
             path: string;
@@ -9160,6 +9188,35 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["Busy"];
+        };
+    };
+    adminPasswordLinkState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: components["parameters"]["AdminUserID"];
+                /** @description The reset_id returned with the link. */
+                reset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State of the link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasswordLinkState"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     adminSystem: {

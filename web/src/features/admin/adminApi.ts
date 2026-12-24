@@ -20,6 +20,7 @@ export type AdminTwoFactorPolicy = Schemas['AdminTwoFactorPolicy']
 export type AdminTwoFactorExemption = Schemas['AdminTwoFactorExemption']
 export type AdminUserDetail = Schemas['AdminUserDetail']
 export type AdminPasswordReset = Schemas['AdminPasswordReset']
+export type AdminPasswordLinkState = Schemas['AdminPasswordLinkState']
 export type AdminSystem = Schemas['AdminSystem']
 export type AdminAuditEntry = Schemas['AdminAuditEntry']
 export type AdminUpdateStatus = Schemas['AdminUpdateStatus']
@@ -216,6 +217,16 @@ export function useSendPasswordReset() {
   return useMutation({
     mutationFn: ({ id, password, totpCode }: { id: number; password: string; totpCode?: string }) =>
       privateRequest<AdminPasswordReset>('POST', `${base}/users/${id}/password-reset`, { body: { password, ...(totpCode ? { totp_code: totpCode } : {}) } }),
+  })
+}
+
+/** Whether a one-time password link still works, asked again until it does not. */
+export function usePasswordLinkState(userId: number, resetId: string | undefined) {
+  return useQuery({
+    queryKey: ['admin', 'password-link', userId, resetId ?? ''] as const,
+    enabled: Boolean(resetId),
+    queryFn: () => privateRequest<AdminPasswordLinkState>('GET', `${base}/users/${userId}/password-reset/${resetId}`),
+    refetchInterval: (query) => (query.state.data && query.state.data.state !== 'open' ? false : 15_000),
   })
 }
 

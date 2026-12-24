@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "已创建用户 {email}。",
   "uiFlows.admin.linkTitle": "一次性密码链接",
   "uiFlows.admin.linkHint": "邮件功能未开启。请分享这个一次性链接。",
+  "uiFlows.admin.linkUsed": "此链接已被使用，密码已设置。",
+  "uiFlows.admin.linkExpired": "此链接已失效。请发送密码重置以获取新链接。",
   "uiFlows.admin.signInAs": "以该用户身份登录",
   "uiFlows.admin.signInAsAria": "以该用户身份登录：{email}",
   "uiFlows.admin.signInAsTitle": "以 {email} 的身份登录？",

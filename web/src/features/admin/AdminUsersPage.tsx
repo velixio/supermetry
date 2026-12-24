@@ -13,7 +13,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
@@ -23,6 +22,7 @@ import {
   type AdminUser, type AdminUserCreated, type AdminUserPatch,
 } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { OneTimeLink } from './OneTimeLink'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -30,7 +30,6 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   const create = useCreateAdminUser()
   const [sendReset, setSendReset] = useState(true)
   const [created, setCreated] = useState<AdminUserCreated | null>(null)
-  const { copied, copy } = useCopyStatus()
   const close = (next: boolean) => {
     if (create.isPending) return
     if (!next) {
@@ -57,18 +56,20 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent step={created ? 'link' : 'form'} onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        step={created ? 'link' : 'form'}
+        // The link is shown only once, so a stray key or click must not close it.
+        onEscapeKeyDown={(event) => { if (created) event.preventDefault() }}
+        onInteractOutside={(event) => { if (created) event.preventDefault() }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
           <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>
         </DialogHeader>
         {created?.reset_url ? (
           <div className="flex flex-col gap-3">
-            <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{created.reset_url}</code>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" onClick={() => void copy(created.reset_url ?? '')}>{uiFlows.common.copy}</Button>
-              {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
-            </div>
+            <OneTimeLink userId={created.id} url={created.reset_url} resetId={created.reset_id} />
             <DialogFooter><Button type="button" onClick={() => close(false)}>{uiFlows.common.close}</Button></DialogFooter>
           </div>
         ) : (

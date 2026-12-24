@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "Utilisateur {email} créé.",
   "uiFlows.admin.linkTitle": "Lien de mot de passe à usage unique",
   "uiFlows.admin.linkHint": "L’envoi d’e-mails est désactivé. Partagez ce lien à usage unique.",
+  "uiFlows.admin.linkUsed": "Ce lien a été utilisé. Le mot de passe est défini.",
+  "uiFlows.admin.linkExpired": "Ce lien ne fonctionne plus. Envoyez une réinitialisation du mot de passe pour en obtenir un nouveau.",
   "uiFlows.admin.signInAs": "Se connecter en tant qu’utilisateur",
   "uiFlows.admin.signInAsAria": "Se connecter en tant que {email}",
   "uiFlows.admin.signInAsTitle": "Se connecter en tant que {email} ?",

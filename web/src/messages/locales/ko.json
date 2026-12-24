@@ -4932,6 +4932,8 @@
   "uiFlows.admin.created": "사용자 {email}을(를) 만들었습니다.",
   "uiFlows.admin.linkTitle": "일회용 비밀번호 링크",
   "uiFlows.admin.linkHint": "이메일이 꺼져 있습니다. 이 일회용 링크를 공유하세요.",
+  "uiFlows.admin.linkUsed": "이 링크는 사용되었습니다. 비밀번호가 설정되었습니다.",
+  "uiFlows.admin.linkExpired": "이 링크는 더 이상 작동하지 않습니다. 새 링크를 받으려면 비밀번호 재설정을 보내세요.",
   "uiFlows.admin.signInAs": "사용자로 로그인",
   "uiFlows.admin.signInAsAria": "사용자로 로그인: {email}",
   "uiFlows.admin.signInAsTitle": "{email}(으)로 로그인할까요?",

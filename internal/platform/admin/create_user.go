@@ -37,6 +37,8 @@ type CreateUserInput struct {
 type CreatedUser struct {
 	User
 	ResetURL string `json:"reset_url,omitempty"`
+	// ResetID names the link of ResetURL for PasswordLinkState.
+	ResetID string `json:"reset_id,omitempty"`
 }
 
 // ResetStarter emails a password-set link to the address, or returns the link
@@ -113,7 +115,7 @@ func (s *Service) CreateUser(ctx context.Context, actorUserID int64, in CreateUs
 			slog.Warn("admin-created user: password reset not sent", "user_id", created.ID, "error", err)
 		} else {
 			// A link is returned only when no mail transport is configured.
-			result.ResetURL = link
+			result.ResetURL, result.ResetID = link, passwordLinkID(link)
 		}
 	}
 	return result, nil

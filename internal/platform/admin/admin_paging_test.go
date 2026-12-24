@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/store"
 )
 
@@ -442,6 +443,47 @@ func TestStartPasswordResetAudited(t *testing.T) {
 	}
 	if _, err := s.StartPasswordReset(ctx, actorID, 999999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing user error = %v", err)
+	}
+}
+
+func TestPasswordLinkState(t *testing.T) {
+	s, data, actorID, memberID := newFixture(t)
+	ctx := context.Background()
+	const token = "abc"
+	s.SetPasswordResetStarter(func(context.Context, string) (string, error) {
+		_, err := data.Pool.Exec(ctx, `insert into password_resets(token_hash,user_id,expires_at) values ($1,$2,now()+interval '1 hour')`, platformcrypto.HashToken(token), memberID)
+		return "https://example.test/reset/" + token + "?setup=1", err
+	})
+	res, err := s.StartPasswordReset(ctx, actorID, memberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ change, want string }{
+		{`select 1`, PasswordLinkOpen},
+		{`update password_resets set used_at=now()`, PasswordLinkUsed},
+		{`update password_resets set used_at=null,expires_at=now()-interval '1 second'`, PasswordLinkExpired},
+		{`delete from password_resets`, PasswordLinkExpired},
+	} {
+		if _, err := data.Pool.Exec(ctx, step.change); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.PasswordLinkState(ctx, memberID, res.ResetID); err != nil || got != step.want {
+			t.Fatalf("after %q: state = %q, error %v, want %q", step.change, got, err, step.want)
+		}
+	}
+	if _, err := data.Pool.Exec(ctx, `insert into password_resets(token_hash,user_id,expires_at) values ($1,$2,now()+interval '1 hour')`, platformcrypto.HashToken(token), memberID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.PasswordLinkState(ctx, actorID, res.ResetID); err != nil || got != PasswordLinkExpired {
+		t.Fatalf("link of another user: state = %q, error %v", got, err)
+	}
+	if _, err := s.PasswordLinkState(ctx, 999999, res.ResetID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown user error = %v", err)
+	}
+	for _, id := range []string{token, "zz", ""} {
+		if _, err := s.PasswordLinkState(ctx, memberID, id); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("id %q error = %v, want ErrInvalid", id, err)
+		}
 	}
 }
 

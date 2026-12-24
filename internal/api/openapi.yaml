@@ -138,6 +138,22 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Busy' }
+  /api/private/admin/users/{user}/password-reset/{reset}:
+    get:
+      operationId: adminPasswordLinkState
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Tell whether a one-time password link still works
+      description: For a link returned by creating a user or by a password reset. A link that no longer exists counts as expired.
+      parameters:
+        - { $ref: '#/components/parameters/AdminUserID' }
+        - { name: reset, in: path, required: true, description: The reset_id returned with the link., schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200': { description: State of the link., content: { application/json: { schema: { $ref: '#/components/schemas/AdminPasswordLinkState' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/private/admin/system:
     get:
       operationId: adminSystem
@@ -6290,6 +6306,7 @@ components:
         last_login_at: { type: string, format: date-time }
         memberships: { type: array, items: { $ref: '#/components/schemas/AdminMembership' } }
         reset_url: { type: string, description: One-time password-set link; present only when send_reset was set and mail is not configured. }
+        reset_id: { type: string, description: 'Names the link of reset_url when asking for its state; it does not open the link.' }
     AdminUserDetail:
       allOf:
         - { $ref: '#/components/schemas/AdminUser' }
@@ -6305,6 +6322,13 @@ components:
       properties:
         sent: { type: boolean, description: True when the link was emailed. }
         reset_url: { type: string, description: One-time link, only when mail is not configured. }
+        reset_id: { type: string, description: 'Names the link of reset_url when asking for its state; it does not open the link.' }
+    AdminPasswordLinkState:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [open, used, expired] }
     AdminSystemDisk:
       type: object
       additionalProperties: false
