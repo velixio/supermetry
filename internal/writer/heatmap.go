@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -75,13 +76,12 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 		if len(pending) == 0 {
 			return nil
 		}
-		if err := retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, pending) }); err != nil {
+		if err := writeHeatmaps(waitCtx, attemptCtx, pending, write); err != nil {
 			return err
 		}
 		for range events {
 			<-w.heatmapSlots
 		}
-		clear(pending)
 		events = 0
 		return nil
 	}
@@ -125,15 +125,44 @@ func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, wri
 		if len(pending) == 0 {
 			return nil
 		}
-		if err := retryOperation(shutdownCtx, shutdownCtx, func(ctx context.Context) error { return write(ctx, pending) }); err != nil {
+		if err := writeHeatmaps(shutdownCtx, shutdownCtx, pending, write); err != nil {
 			return fmt.Errorf("flush heatmaps at shutdown: %w", err)
 		}
 		for range events {
 			<-w.heatmapSlots
 		}
-		clear(pending)
 		events = 0
 	}
+}
+
+// writeHeatmaps writes the cells and removes those that are done, so that nobody
+// adds their clicks a second time. An invalid cell is left out alone.
+func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]int32, write func(context.Context, map[heatmapCell]int32) error) error {
+	err := retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, cells) })
+	if err != nil && !isPermanentWriteError(err) {
+		return err
+	}
+	if err == nil || len(cells) == 1 {
+		if err != nil {
+			countInvalid(1, "heatmap cells")
+		}
+		clear(cells)
+		return nil
+	}
+	size := len(cells) / 2
+	part := make(map[heatmapCell]int32, size)
+	for cell, clicks := range cells {
+		if len(part) == size {
+			break
+		}
+		part[cell] = clicks
+		delete(cells, cell)
+	}
+	if err := writeHeatmaps(waitCtx, attemptCtx, part, write); err != nil {
+		maps.Copy(cells, part)
+		return err
+	}
+	return writeHeatmaps(waitCtx, attemptCtx, cells, write)
 }
 
 func aggregateHeatmaps(events []HeatmapEvent) map[heatmapCell]int32 {

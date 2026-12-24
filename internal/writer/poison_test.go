@@ -35,7 +35,7 @@ func TestWriteEventsBisectedAroundPoisonRow(t *testing.T) {
 		return nil
 	}
 	before := PoisonDropped.Load()
-	if err := w.retryEvents(context.Background(), context.Background(), []Event{{}, {SessionID: 2}, {}}, write); err != nil {
+	if _, err := w.retryEvents(context.Background(), context.Background(), []Event{{}, {SessionID: 2}, {}}, write); err != nil {
 		t.Fatal(err)
 	}
 	if seen != 2 || PoisonDropped.Load()-before != 1 {
