@@ -172,6 +172,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: new errors from a server no longer show the name of the SDK as the browser.
 - App Monitoring: an event no longer asks for source maps when its frames already show readable source lines.
 - The heading of the first column of many tables stands over the start of its values instead of in the middle, also in languages written from right to left.
+- The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 
 ## v0.1.38 (2026-12-22)
 

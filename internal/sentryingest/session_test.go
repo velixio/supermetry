@@ -177,6 +177,7 @@ func TestParseSessionFixtures(t *testing.T) {
 	want := map[string][2]int{ // rows, total occurrences
 		"node/session-aggregates": {1, 3},
 		"python/wsgi-sessions":    {1, 3},
+		"python3/wsgi-sessions":   {1, 3},
 		"browser/session":         {1, 1},
 		"android/session-update":  {0, 0},
 		"cocoa/session-update":    {0, 0},

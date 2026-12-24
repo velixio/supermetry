@@ -100,6 +100,8 @@ func TestNormaliseFixtures(t *testing.T) {
 		"browser/breadcrumbs":         {"error", "web", false},
 		"python/unhandled-exception":  {"error", "other", false},
 		"python/logging-error":        {"error", "other", true},
+		"python3/unhandled-exception": {"error", "other", false},
+		"python3/logging-error":       {"error", "other", true},
 		"go/captured-exception":       {"error", "linux", true},
 		"go/recovered-panic":          {"crash", "linux", false},
 		"android/jvm-crash":           {"crash", "android", false},
