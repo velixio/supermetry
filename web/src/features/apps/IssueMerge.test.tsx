@@ -15,6 +15,7 @@ const merged = [{ issue_id: 5, hash, title: 'Old crash', kind: 'crash', events: 
 describe('parseIssueIds', () => {
   it('accepts comma and space separated positive ids and rejects anything else', () => {
     expect(parseIssueIds('12, #15 16')).toEqual([12, 15, 16])
+    for (const text of ['12، #15', '12，15', '12、15']) expect(parseIssueIds(text)).toEqual([12, 15])
     expect(parseIssueIds('')).toBeNull()
     expect(parseIssueIds('1#2')).toBeNull()
     expect(parseIssueIds('12,x')).toBeNull()

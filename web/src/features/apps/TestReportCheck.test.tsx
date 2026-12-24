@@ -44,6 +44,20 @@ describe('TestReportCheck', () => {
     expect(steps).not.toHaveTextContent('<your key>')
   })
 
+  it('gives each copied command an event ID of its own, so that a second run is not dropped as a repetition', async () => {
+    copyText.mockResolvedValue(true)
+    privateRequest.mockResolvedValue(overview(0))
+    renderWithQuery(<TestReportCheck appId="pub7" siteId={7} timezone="UTC" dsn="https://abc123@sm.example/7" />)
+    for (let round = 0; round < 2; round++) {
+      fireEvent.click(screen.getByRole('button', { name: /copy/i }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    }
+    const ids = copyText.mock.calls.map(([text]) => /"event_id":"([0-9a-f]{32})"/.exec(text)?.[1])
+    expect(ids[0]).toBeTruthy()
+    expect(ids[1]).toBeTruthy()
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
   it('lists the three steps and polls every 5 seconds until a report arrives', async () => {
     privateRequest.mockResolvedValue(overview(0))
     renderWithQuery(<TestReportCheck appId="pub7" siteId={7} timezone="UTC" origin="https://sm.example" />)

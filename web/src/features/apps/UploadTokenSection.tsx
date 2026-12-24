@@ -16,7 +16,7 @@ export function formatUploadToken(key: string, org: string, url: string, issuedA
   return `sntrys_${encoded}_${key.replace(/^pnl_/, '').replace('_', '')}`
 }
 
-/** The steps of docs/guide/source-maps.md; without the debug IDs of `inject`, a map does not find its events. */
+/** The steps of docs/guide/source-maps.md; without the debug IDs of `inject`, the server matches a map only by release and file address. */
 export function uploadCommands(token: string, siteId: number): string {
   return `npm install --save-dev @sentry/cli
 export SENTRY_AUTH_TOKEN="${token}"

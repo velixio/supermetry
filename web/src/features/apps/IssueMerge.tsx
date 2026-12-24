@@ -9,9 +9,9 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useMergedIssues, useMergeMutations } from './api'
 
-/** Parses "12, #15 16" into issue ids; null when any part is not a positive whole number. */
+/** Parses "12, #15 16" into issue ids, also with the commas of Arabic, Chinese and Japanese; null when any part is not a positive whole number. */
 export function parseIssueIds(text: string): number[] | null {
-  const parts = text.split(/[\s,]+/).filter(Boolean)
+  const parts = text.split(/[\s,،，、]+/).filter(Boolean)
   if (parts.length === 0) return null
   const ids = parts.map((part) => (/^#?[1-9][0-9]{0,15}$/.test(part) ? Number(part.replace('#', '')) : NaN))
   return ids.some((id) => !Number.isSafeInteger(id)) ? null : ids
