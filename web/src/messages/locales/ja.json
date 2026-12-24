@@ -2154,7 +2154,7 @@
   "dataApps.sdk.labels.cocoa": "Cocoa（iOS、macOS）",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron を実行します。appのreadyより前に、メインプロセスでinitを呼び出します。",
   "dataApps.sdk.notes.android": "Gradleの依存関係にio.sentry:sentry-androidを追加します。",
-  "dataApps.sdk.notes.java": "GradleまたはMavenの依存関係にio.sentry:sentryのバージョン8.69.1以降を追加します。",
+  "dataApps.sdk.notes.java": "Maven Centralにあるio.sentry:sentryの最新バージョンをGradleまたはMavenの依存関係に追加します。",
   "dataApps.sdk.notes.cocoa": "Swift Package ManagerまたはCocoaPodsでSentryパッケージを追加します。",
   "dataApps.featureSets.noNames": "イベント名を1つ以上入力してください。",
   "dataApps.featureSets.tooManyNames": "機能セットに含められるイベント名は最大20個です。",

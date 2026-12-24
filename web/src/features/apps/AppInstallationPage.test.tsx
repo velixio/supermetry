@@ -227,6 +227,9 @@ describe('AppInstallationPage', () => {
   it('writes the names of PHP with single backslashes and ends the server languages with a test error', () => {
     const code = (value: string) => sdkSnippets('https://k@h/1').find((sdk) => sdk.value === value)!.code
     expect(code('php')).toContain("\\Sentry\\init([\n    'dsn' => 'https://k@h/1',")
-    for (const value of ['react', 'php', 'java', 'dotnet', 'ruby']) expect(code(value).split('\n').at(-1)).toMatch(/capture_?exception.*Test error/i)
+    for (const value of ['react', 'php', 'java', 'dotnet']) expect(code(value).split('\n').at(-1)).toMatch(/captureException.*Test error/i)
+    // PHP prints a file without the tag; Ruby records a stack only for an error that was raised.
+    expect(code('php')).toMatch(/^<\?php\n/)
+    expect(code('ruby')).toContain("raise 'Test error'\nrescue => error\n  Sentry.capture_exception(error)")
   })
 })

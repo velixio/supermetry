@@ -12,9 +12,23 @@ DSN, which looks like `https://<public key>@<your host>/<project id>`, with a
 copy button and a snippet per SDK: JavaScript (browser), React, Node, Electron,
 Python, Go, PHP, Java, .NET, Ruby, Android and Cocoa. Every snippet sets only two
 options, `dsn` and `release`. The snippets for React, PHP, Java, .NET and Ruby end
-with a line that sends a test error; remove it once the error has arrived.
-Keep the SDK's default settings; its automatic capture of errors, breadcrumbs
-and sessions works as is.
+with a test error; remove it once it has arrived.
+Keep the SDK's default settings; its automatic capture of errors and breadcrumbs
+works as is.
+
+Not every SDK sends sessions by itself, which crash-free rates by session need:
+
+| SDK | Sessions |
+|---|---|
+| JavaScript (browser), React, Electron, Android, Cocoa | Sent automatically |
+| Node | Sent automatically, for the process or for each HTTP request |
+| Python, Ruby | Sent automatically for the requests of supported web frameworks, not by a script |
+| .NET | Only with `options.AutoSessionTracking = true`, one session from start to shutdown; meant for client apps, not for web servers |
+| Java | Only where your code calls `Sentry.startSession()` and `Sentry.endSession()` |
+| Go, PHP | None |
+
+A Ruby script that ends right after an error waits only one second for it to be sent; in
+short scripts on a slow connection, set `config.background_worker_threads = 0` to send at once.
 
 ```js
 Sentry.init({
@@ -27,7 +41,7 @@ In React, an error boundary keeps the errors it catches to itself. To report the
 use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
 `onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
 
-**Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.**
+**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, crash-free rates fall back to error events.**
 
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 

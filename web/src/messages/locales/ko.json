@@ -2154,7 +2154,7 @@
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron을 실행하세요. 앱이 준비되기 전에 메인 프로세스에서 init을 호출하세요.",
   "dataApps.sdk.notes.android": "Gradle 의존성에 io.sentry:sentry-android를 추가하세요.",
-  "dataApps.sdk.notes.java": "Gradle 또는 Maven 의존성에 io.sentry:sentry 8.69.1 이상 버전을 추가하세요.",
+  "dataApps.sdk.notes.java": "Maven Central의 최신 io.sentry:sentry 버전을 Gradle 또는 Maven 의존성에 추가하세요.",
   "dataApps.sdk.notes.cocoa": "Swift Package Manager 또는 CocoaPods로 Sentry 패키지를 추가하세요.",
   "dataApps.featureSets.noNames": "이벤트 이름을 하나 이상 입력하세요.",
   "dataApps.featureSets.tooManyNames": "기능 세트에는 이벤트 이름을 최대 20개까지 넣을 수 있습니다.",

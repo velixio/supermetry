@@ -2154,7 +2154,7 @@
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron. init işlevini ana işlemde, uygulama hazır olmadan önce çağırın.",
   "dataApps.sdk.notes.android": "Gradle bağımlılıklarınıza io.sentry:sentry-android ekleyin.",
-  "dataApps.sdk.notes.java": "Gradle veya Maven bağımlılıklarınıza io.sentry:sentry 8.69.1 veya daha yeni bir sürümünü ekleyin.",
+  "dataApps.sdk.notes.java": "Maven Central’daki en yeni io.sentry:sentry sürümünü Gradle veya Maven bağımlılıklarınıza ekleyin.",
   "dataApps.sdk.notes.cocoa": "Sentry paketini Swift Package Manager veya CocoaPods ile ekleyin.",
   "dataApps.featureSets.noNames": "En az bir olay adı girin.",
   "dataApps.featureSets.tooManyNames": "Bir özellik kümesi en fazla 20 olay adı tutar.",

@@ -2154,7 +2154,7 @@
   "dataApps.sdk.labels.cocoa": "Cocoa (iOS, macOS)",
   "dataApps.sdk.notes.electron": "npm install @sentry/electron. Call init in the main process, before app ready.",
   "dataApps.sdk.notes.android": "Add io.sentry:sentry-android to your Gradle dependencies.",
-  "dataApps.sdk.notes.java": "Add io.sentry:sentry, version 8.69.1 or newer, to your Gradle or Maven dependencies.",
+  "dataApps.sdk.notes.java": "Add the newest version of io.sentry:sentry from Maven Central to your Gradle or Maven dependencies.",
   "dataApps.sdk.notes.cocoa": "Add the Sentry package with Swift Package Manager or CocoaPods.",
   "dataApps.featureSets.noNames": "Enter at least one event name.",
   "dataApps.featureSets.tooManyNames": "A feature set holds at most 20 event names.",

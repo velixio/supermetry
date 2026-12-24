@@ -67,7 +67,9 @@ sentry_sdk.init(
     },
     {
       value: 'php', label: 'PHP', note: 'composer require sentry/sentry',
-      code: `require_once __DIR__ . '/vendor/autoload.php';
+      code: `<?php
+
+require_once __DIR__ . '/vendor/autoload.php';
 
 \\Sentry\\init([
     'dsn' => '${dsn}',
@@ -89,7 +91,8 @@ Sentry.captureException(new Exception("Test error")); // sends a test error; rem
     },
     {
       value: 'dotnet', label: '.NET', note: 'dotnet add package Sentry',
-      code: `using Sentry;
+      code: `using System;
+using Sentry;
 
 SentrySdk.Init(options =>
 {
@@ -108,7 +111,12 @@ Sentry.init do |config|
   config.release = 'my-app@1.0.0' # your app's version
 end
 
-Sentry.capture_exception(StandardError.new('Test error')) # sends a test error; remove it afterwards`,
+# sends a test error; remove it afterwards
+begin
+  raise 'Test error'
+rescue => error
+  Sentry.capture_exception(error)
+end`,
     },
     {
       value: 'android', label: 'Android', note: notes.android,
