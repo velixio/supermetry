@@ -3,11 +3,14 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
 	"supermetry/internal/db"
@@ -78,6 +81,10 @@ func classReports(t *testing.T, engine *Engine, siteID int32, from, to string) m
 				answer, err := engine.Retention(ctx, api.RetentionRequest{SiteId: 1, DateRange: rawRange(from, to), Interval: api.RetentionDay, Filters: &filter})
 				add("retention "+name, answer, err)
 			}
+			if name != "cohort" && !strings.HasSuffix(name, "goal") { // the visit list has no such filters
+				answer, err := engine.Sessions(ctx, 1, api.ListSessionsParams{From: openapi_types.Date{Time: start}, To: openapi_types.Date{Time: end}}, filter)
+				add("visits "+name, answer, err)
+			}
 		}
 	}
 	steps := []api.FunnelStep{{Type: api.Page, Match: "exact", Value: "/"}, {Type: api.Event, Match: "exact", Value: "purchase"}}
@@ -85,6 +92,8 @@ func classReports(t *testing.T, engine *Engine, siteID int32, from, to string) m
 		answer, err := engine.Funnel(ctx, api.FunnelRequest{SiteId: siteID, DateRange: rawRange(from, to), Steps: steps, Window: &window})
 		add("funnel "+string(window), answer, err)
 	}
+	journey, err := engine.Journey(ctx, api.JourneyRequest{SiteId: siteID, DateRange: rawRange(from, to), Steps: 3, Limit: 10})
+	add("journey", journey, err)
 	vitals, err := engine.Vitals(ctx, api.VitalsRequest{SiteId: siteID, DateRange: rawRange(from, to)})
 	add("vitals", vitals, err)
 	events, err := engine.Events(ctx, api.EventExploreRequest{SiteID: siteID, From: start, To: end, Limit: 100})
@@ -248,6 +257,74 @@ func TestReportsSeeTheRowsOfAChangeOfRetention(t *testing.T) {
 	stop()
 	if err := <-done; err != nil {
 		t.Error(err)
+	}
+}
+
+// Rows of the open day from before a change of the retention stay in the visit
+// list, in a visit and in the journeys, in both directions. The visit of 06:00
+// began before the change; its events came after it.
+func TestVisitsAndJourneysAfterAChangeOfRetention(t *testing.T) {
+	const from, to = "2026-10-30", "2026-10-31"
+	for name, tt := range map[string]struct{ before, after db.RetentionClass }{
+		"longer":  {db.Ret30, db.Ret365},
+		"shorter": {db.Ret365, db.Ret30},
+		"forever": {db.Ret7, db.RetForever},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			current := tt.after
+			if current == db.RetForever {
+				current = -1
+			}
+			engine := setupRawSite(t, rawSite{first: from, last: to, current: current, now: at("2026-10-31 12:45"), skipJobs: true,
+				classes: fmt.Sprintf("case when ts<'2026-10-31 07:00Z' then %d else %d end", tt.before, tt.after)})
+			var id int64
+			if err := engine.pool.QueryRow(ctx, `select session_id from sessions where start='2026-10-31 06:00Z'`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := engine.pool.Exec(ctx, `update events set retention_class=$2, props='{"plan":"pro"}' where session_id=$1`, id, int16(tt.after)); err != nil {
+				t.Fatal(err)
+			}
+			day := openapi_types.Date{Time: dateForTest(to)}
+			for name, filters := range map[string][]api.Filter{
+				"all":      nil,
+				"page":     {{Dimension: "page", Operator: api.Is, Values: []string{"/"}}},
+				"event":    {{Dimension: "event", Operator: api.Is, Values: []string{"purchase"}}},
+				"property": {{Dimension: "prop:plan", Operator: api.Is, Values: []string{"pro"}}}, // only the visit of 06:00
+			} {
+				want := 3
+				if name == "property" {
+					want = 1
+				}
+				list, err := engine.Sessions(ctx, 1, api.ListSessionsParams{From: day, To: day}, filters)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if list.Total != want || len(list.Data) != want {
+					t.Errorf("%s: %d visits, total %d, want %d", name, len(list.Data), list.Total, want)
+				}
+			}
+			var ids []int64
+			if err := engine.pool.QueryRow(ctx, `select array_agg(session_id) from sessions where local_day=$1`, dateForTest(to)).Scan(&ids); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range ids {
+				visit, err := engine.Session(ctx, 1, id)
+				if err != nil {
+					t.Fatalf("visit %d: %v", id, err)
+				}
+				if len(visit.Timeline) != 2 {
+					t.Errorf("visit %d has %d events, want 2", id, len(visit.Timeline))
+				}
+			}
+			journey, err := engine.Journey(ctx, api.JourneyRequest{SiteId: 1, DateRange: rawRange(to, to), Steps: 3, Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(journey.Nodes) != 2 || journey.Nodes[0].Visitors != 3 {
+				t.Errorf("journey = %+v, want 3 visitors", journey.Nodes)
+			}
+		})
 	}
 }
 

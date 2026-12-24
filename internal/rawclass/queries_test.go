@@ -34,12 +34,13 @@ var allowed = map[string]string{
 var (
 	readsTable = regexp.MustCompile(`(?i)\b(?:from|join)\s+(?:sessions|events)(?:\s+(?:as\s+)?([a-z]\w*))?(?:$|[^\w])`)
 	startsWith = regexp.MustCompile(`^(?:sessions|events) ([a-z]{1,2})\b`) // a "from" put together in Go
-	filters    = regexp.MustCompile(`(?:\b(\w+)\.|(^|[^.\w]))retention_class\s*=`)
+	filters    = regexp.MustCompile(`(?:\b(\w+)\.|(^|[^.\w]))retention_class\s*=\s*any\(`)
 	notAlias   = regexp.MustCompile(`(?i)^(where|join|left|cross|on|group|order|limit|using|union|set)$`)
 )
 
 // unfiltered lists the tables that a declaration reads without naming the
-// retention class of each. It counts per alias, because one function can build
+// retention classes of each. One class is not enough, not even that of the visit:
+// after a change of the retention, a site has rows of several. It counts per alias, because one function can build
 // several queries.
 func unfiltered(decl ast.Node) (missing []string) {
 	reads, named := map[string]int{}, map[string]int{}
@@ -163,17 +164,18 @@ func TestReportsNameTheRetentionClass(t *testing.T) {
 
 func TestUnfilteredFindsQueries(t *testing.T) {
 	for source, want := range map[string]bool{
-		"\"select 1 from events where site_id=$1\"":                                                       true,
-		"\"select 1 from events where site_id=$1 and retention_class=any($2)\"":                           false,
-		"\"select 1 from sessions s join events e on e.id=s.id where s.retention_class=1\"":               true,
-		"\"from sessions s join events e on e.retention_class=s.retention_class\"":                        true,
-		"\"from sessions s where \" + b.inClasses(\"s\")":                                                 false,
-		"\"from events e where e.retention_class=$1 and exists (select 1 from events e where e.x=1)\"":    true,
-		"add(\"events e\", \"e.site_id=$1\")":                                                             true,
-		"\"from sessions_closed s join app_events a on true\"":                                            false,
-		"\"SELECT 1\\nFROM\\n  events AS x\"":                                                             true,
-		"\"from events e \" + exploreBaseSQL(b)":                                                          false,
-		"\"insert into events(site_id,retention_class) values (1,2)\" + \"delete from events where x=1\"": true,
+		"\"select 1 from events where site_id=$1\"":                                                                true,
+		"\"select 1 from events where site_id=$1 and retention_class=any($2)\"":                                    false,
+		"\"select 1 from events where site_id=$1 and retention_class=$2\"":                                         true,
+		"\"select 1 from sessions s join events e on e.id=s.id where s.retention_class=any($1)\"":                  true,
+		"\"from sessions s join events e on e.retention_class=s.retention_class where s.retention_class=any($1)\"": true,
+		"\"from sessions s where \" + b.inClasses(\"s\")":                                                          false,
+		"\"from events e where e.retention_class=any($1) and exists (select 1 from events e where e.x=1)\"":        true,
+		"add(\"events e\", \"e.site_id=$1\")":                                                                      true,
+		"\"from sessions_closed s join app_events a on true\"":                                                     false,
+		"\"SELECT 1\\nFROM\\n  events AS x\"":                                                                      true,
+		"\"from events e \" + exploreBaseSQL(b)":                                                                   false,
+		"\"insert into events(site_id,retention_class) values (1,2)\" + \"delete from events where x=1\"":          true,
 	} {
 		expression, err := parser.ParseExpr(source)
 		if err != nil {
