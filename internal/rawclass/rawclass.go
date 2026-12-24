@@ -186,8 +186,8 @@ func (f *Finder) storedClasses(ctx context.Context) (set, error) {
 		}
 	}
 	var found set
-	err := f.read(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
+	err := f.apart(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		rows, err := conn.Query(ctx, `
 select distinct parent.class
 from unnest($1::text[], $2::int2[]) parent(name, class)
 left join pg_inherits i on i.inhparent=to_regclass(parent.name)
@@ -206,28 +206,39 @@ where pg_relation_size(i.inhrelid)>0 or to_regclass(parent.name) is null`, paren
 }
 
 // siteClasses lists those of the classes that hold rows of the site.
-func (f *Finder) siteClasses(ctx context.Context, siteID int32, among set) (found set, err error) {
-	for _, class := range among.classes() {
-		// One read for each class, so that only its partitions are locked at a time.
-		// The class is part of the text, so that PostgreSQL plans for it alone.
-		number := strconv.Itoa(int(class))
-		err := f.read(ctx, func(tx pgx.Tx) error {
+func (f *Finder) siteClasses(ctx context.Context, siteID int32, among set) (set, error) {
+	var found set
+	err := f.apart(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		for _, class := range among.classes() {
+			// One statement for each class, so that only its partitions are locked at
+			// a time.
 			var used bool
-			err := tx.QueryRow(ctx, `select exists (select 1 from sessions where site_id=$1 and retention_class=`+number+`)
-				or exists (select 1 from events where site_id=$1 and retention_class=`+number+`)`, siteID).Scan(&used)
+			if err := conn.QueryRow(ctx, `select exists (select 1 from sessions where site_id=$1 and retention_class=$2)
+				or exists (select 1 from events where site_id=$1 and retention_class=$2)`, siteID, class).Scan(&used); err != nil {
+				return err
+			}
 			if used {
 				found |= bit(db.RetentionClass(class))
 			}
-			return err
-		})
-		if err != nil {
-			return 0, err
 		}
-	}
-	return found, nil
+		return nil
+	})
+	return found, err
 }
 
-func (f *Finder) read(ctx context.Context, fn func(pgx.Tx) error) error {
-	var none *querylimit.Limiter
-	return none.Run(ctx, f.pool, timeout, fn)
+// apart runs a lookup on a connection that is closed afterwards. A lookup opens
+// every partition of a class, and a connection keeps what it learned about each
+// of them in memory. The pool opens another one when it needs it.
+func (f *Finder) apart(ctx context.Context, fn func(context.Context, *pgx.Conn) error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := f.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = conn.Conn().Close(context.WithoutCancel(ctx))
+		conn.Release()
+	}()
+	return fn(ctx, conn.Conn())
 }
