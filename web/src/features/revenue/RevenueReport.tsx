@@ -5,6 +5,7 @@ import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { currentBucketKey } from '@/lib/chart'
 import { fmt } from '@/lib/format'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
@@ -13,6 +14,7 @@ import { revenueDays } from './days'
 import { RevenueBreakdown } from './RevenueBreakdown'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { dashboardView } from '@/messages/dashboardView'
 import { pagesReportRevenue } from '@/messages/pagesReportRevenue'
 
 type RevenueReportProps = {
@@ -53,20 +55,23 @@ function comparisonText(current: number, previous: number, compare: Compare): st
 }
 
 function MetricCard({
-  label, value, previous, formatter, compare,
+  label, value, previous, formatter, compare, note,
 }: {
   label: string
   value: number
   previous: number
   formatter: Intl.NumberFormat
   compare: Compare
+  /** Shown in place of the change. */
+  note?: string
 }) {
+  const change = note ?? comparisonText(value, previous, compare)
   return <Card>
     <CardHeader>
       <CardDescription>{label}</CardDescription>
       <p className="text-2xl font-semibold tabular-nums">{formatter.format(value)}</p>
     </CardHeader>
-    {comparisonText(value, previous, compare) ? <CardContent className="text-xs text-muted-foreground">{comparisonText(value, previous, compare)}</CardContent> : null}
+    {change ? <CardContent className="text-xs text-muted-foreground">{change}</CardContent> : null}
   </Card>
 }
 
@@ -151,13 +156,18 @@ function Breakdown({
 }
 
 export function RevenueReport(props: RevenueReportProps) {
+  // A part of a day says nothing next to a whole one, as on the dashboard.
+  const today = currentBucketKey('day', new Date(), props.timezone)
+  const dayOpen = props.compare !== 'off' && props.dateRange.from === today && props.dateRange.to === today
+  const compare = dayOpen ? 'off' : props.compare
+  const note = dayOpen ? dashboardView.kpi.dayOpen : undefined
   const base: StatsQuery = {
     siteId: props.siteId,
     trackingMode: 'identified',
     dateRange: props.dateRange,
     metrics: ['total_revenue', 'average_revenue'],
     filters: props.filters,
-    compare: props.compare,
+    compare,
     timezone: props.timezone,
     includeImported: props.includeImported,
   }
@@ -189,8 +199,8 @@ export function RevenueReport(props: RevenueReportProps) {
     {trendLimited ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
     {trend.data && trend.data.rows.length === 0 && props.filters.length === 0 ? <FeatureEmptyState kind="revenue" /> : <>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <MetricCard label={pagesReportRevenue.metrics.total} value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={props.compare} />
-      <MetricCard label={pagesReportRevenue.metrics.average} value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={props.compare} />
+      <MetricCard label={pagesReportRevenue.metrics.total} value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={compare} note={note} />
+      <MetricCard label={pagesReportRevenue.metrics.average} value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={compare} note={note} />
     </div>
     <Trend query={trend} currency={props.currency} dateRange={props.dateRange} timezone={props.timezone} />
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
