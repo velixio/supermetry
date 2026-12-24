@@ -9,8 +9,10 @@ DSN), with the Supermetry client kits, or over plain HTTP.
 
 Create an app project (**Add project**, **App**). **Settings, Installation** shows your
 DSN, which looks like `https://<public key>@<your host>/<project id>`, with a
-copy button and a snippet per SDK: JavaScript (browser), Node, Electron, Python,
-Go, Android and Cocoa. Every snippet sets only two options, `dsn` and `release`.
+copy button and a snippet per SDK: JavaScript (browser), React, Node, Electron,
+Python, Go, PHP, Java, .NET, Ruby, Android and Cocoa. Every snippet sets only two
+options, `dsn` and `release`. The snippets for React, PHP, Java, .NET and Ruby end
+with a line that sends a test error; remove it once the error has arrived.
 Keep the SDK's default settings; its automatic capture of errors, breadcrumbs
 and sessions works as is.
 
@@ -20,6 +22,10 @@ Sentry.init({
   release: "my-app@1.0.0",
 });
 ```
+
+In React, an error boundary keeps the errors it catches to itself. To report these too,
+use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
+`onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
 
 **Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.**
 

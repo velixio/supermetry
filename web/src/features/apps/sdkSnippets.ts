@@ -21,6 +21,17 @@ Sentry.init({
 });`,
     },
     {
+      value: 'react', label: 'React', note: 'npm install @sentry/react',
+      code: `import * as Sentry from "@sentry/react";
+
+Sentry.init({
+  dsn: "${dsn}",
+  release: "my-app@1.0.0", // your app's version
+});
+
+Sentry.captureException(new Error("Test error")); // sends a test error; remove it afterwards`,
+    },
+    {
       value: 'node', label: 'Node', note: 'npm install @sentry/node',
       code: `const Sentry = require("@sentry/node");
 
@@ -53,6 +64,51 @@ sentry_sdk.init(
     Dsn:     "${dsn}",
     Release: "my-app@1.0.0", // your app's version
 })`,
+    },
+    {
+      value: 'php', label: 'PHP', note: 'composer require sentry/sentry',
+      code: `require_once __DIR__ . '/vendor/autoload.php';
+
+\\Sentry\\init([
+    'dsn' => '${dsn}',
+    'release' => 'my-app@1.0.0', // your app's version
+]);
+
+\\Sentry\\captureException(new \\Exception('Test error')); // sends a test error; remove it afterwards`,
+    },
+    {
+      value: 'java', label: 'Java', note: notes.java,
+      code: `import io.sentry.Sentry;
+
+Sentry.init(options -> {
+  options.setDsn("${dsn}");
+  options.setRelease("my-app@1.0.0"); // your app's version
+});
+
+Sentry.captureException(new Exception("Test error")); // sends a test error; remove it afterwards`,
+    },
+    {
+      value: 'dotnet', label: '.NET', note: 'dotnet add package Sentry',
+      code: `using Sentry;
+
+SentrySdk.Init(options =>
+{
+    options.Dsn = "${dsn}";
+    options.Release = "my-app@1.0.0"; // your app's version
+});
+
+SentrySdk.CaptureException(new Exception("Test error")); // sends a test error; remove it afterwards`,
+    },
+    {
+      value: 'ruby', label: 'Ruby', note: 'bundle add sentry-ruby',
+      code: `require 'sentry-ruby'
+
+Sentry.init do |config|
+  config.dsn = '${dsn}'
+  config.release = 'my-app@1.0.0' # your app's version
+end
+
+Sentry.capture_exception(StandardError.new('Test error')) # sends a test error; remove it afterwards`,
     },
     {
       value: 'android', label: 'Android', note: notes.android,
