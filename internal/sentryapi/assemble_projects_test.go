@@ -156,64 +156,75 @@ func TestBundleOfASecondProject(t *testing.T) {
 	})
 }
 
-// A full queue leaves nothing of a bundle that was to be assembled again, also if the
-// client is gone or the storage fails.
+// A bundle that is to be assembled again but finds no place in the queue counts as failed,
+// also if the client is gone. The next call assembles it. A new one leaves nothing.
 func TestBundleWithoutAPlaceInTheQueue(t *testing.T) {
 	b := fixtureBundle(t)
 	request := func(project string) map[string]any {
 		return map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}, "projects": []string{project}}
 	}
 	ctx := context.Background()
-	setup := func(t *testing.T) (*env, string, *failingDelete) {
-		blobs := &failingDelete{}
-		e := newEnv(t, func(d *Deps) { blobs.BlobStore, d.Blobs = d.Blobs, blobs })
+	setup := func(t *testing.T) (*env, string) {
+		e := newEnv(t, nil)
 		token := e.svc(t, e.owner, []string{Scope}, nil)
 		e.upload(t, token, "file", sha(b), b)
 		if resp := e.waitState(t, token, request("appsite00010")); resp["state"] != "ok" {
 			t.Fatalf("first upload = %v", resp)
 		}
 		e.eraseProject(t, 10)
-		return e, token, blobs
+		return e, token
 	}
-	left := func(t *testing.T, e *env) (rows, files int) {
+	const state = `select coalesce(string_agg(state || ' ' || site_ids::text, ', '), '') from app_artifact_bundles`
+	read := func(t *testing.T, e *env) (got string) {
 		t.Helper()
-		list, err := e.blobs.List(ctx, "bundles/")
-		if err != nil {
+		if err := e.deps.Pool.QueryRow(ctx, state).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
-		return e.countOf(t, `select count(*) from app_artifact_bundles`), len(list)
+		return got
 	}
 	t.Run("full queue", func(t *testing.T) {
-		e, token, _ := setup(t)
+		e, token := setup(t)
 		e.h.Close() // nothing takes from the queue
 		for range assembleQueue {
 			e.h.queue <- 0
 		}
-		if s, _ := e.json(t, "POST", assemblePath, token, request("appsite00020")); s != 503 {
-			t.Fatalf("assemble = %d, want 503", s)
+		send := func(want int) {
+			t.Helper()
+			if s, resp := e.json(t, "POST", assemblePath, token, request("appsite00020")); s != want || (want == 200 && resp["state"] != "created") {
+				t.Fatalf("assemble = %d %v, want %d", s, resp, want)
+			}
 		}
-		if rows, files := left(t, e); rows != 0 || files != 0 {
-			t.Errorf("%d rows and %d files are left", rows, files)
+		for range 2 {
+			send(503)
+			if got := read(t, e); got != "error {20}" {
+				t.Fatalf("bundle = %q", got)
+			}
+		}
+		<-e.h.queue
+		send(200)
+		if got := read(t, e); got != "created {20}" {
+			t.Errorf("bundle = %q", got)
 		}
 	})
-	for name, failure := range map[string]error{"the client is gone": nil, "the storage fails": errors.New("no storage")} {
-		t.Run(name, func(t *testing.T) {
-			e, _, blobs := setup(t)
-			blobs.err = failure
-			gone, cancel := context.WithCancel(ctx)
-			cancel()
-			var id int64
-			if err := e.deps.Pool.QueryRow(ctx, `select id from app_artifact_bundles`).Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			e.h.dropQueued(gone, id, e.owner.OrgID, sha(b), true)
-			if rows, files := left(t, e); rows != 0 || (files == 0) != (failure == nil) {
-				t.Errorf("%d rows and %d files are left", rows, files)
-			}
-		})
-	}
+	t.Run("the client is gone", func(t *testing.T) {
+		e, _ := setup(t)
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		var id int64
+		if err := e.deps.Pool.QueryRow(ctx, `update app_artifact_bundles set state='created', site_ids='{20}' returning id`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		e.h.dropQueued(gone, id, true)
+		if got := read(t, e); got != "error {20}" {
+			t.Errorf("a bundle that was there before = %q", got)
+		}
+		e.h.dropQueued(gone, id, false)
+		if got := read(t, e); got != "" {
+			t.Errorf("a new bundle = %q", got)
+		}
+	})
 	t.Run("a chunk is missing", func(t *testing.T) {
-		e, token, _ := setup(t)
+		e, token := setup(t)
 		if _, err := e.blobs.Delete(ctx, chunkKey(sha(b))); err != nil {
 			t.Fatal(err)
 		}
@@ -230,18 +241,6 @@ func TestBundleWithoutAPlaceInTheQueue(t *testing.T) {
 		}
 		e.checkBundleBlobs(t)
 	})
-}
-
-type failingDelete struct {
-	replay.BlobStore
-	err error
-}
-
-func (b *failingDelete) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
-	if err := errors.Join(b.err, ctx.Err()); err != nil {
-		return 0, err
-	}
-	return b.BlobStore.DeletePrefix(ctx, prefix)
 }
 
 // A bundle that failed answers with its error for a minute; then an upload assembles it
@@ -282,6 +281,58 @@ func TestFailedBundleIsUploadedAgain(t *testing.T) {
 	e.h.fail(context.Background(), id, "again")
 	if s, resp := e.json(t, "POST", assemblePath, all, request); s != 200 || resp["state"] != "error" {
 		t.Errorf("a call after a late failure = %d %v", s, resp)
+	}
+	// Two clients at the same moment: one assembly, and both projects get the files once.
+	project := func(name string) map[string]any {
+		return map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}, "projects": []string{name}}
+	}
+	for range 10 {
+		fail("{10}", "2 minutes")
+		start := make(chan struct{})
+		var clients sync.WaitGroup
+		for _, name := range []string{"appsite00010", "appsite00020"} {
+			clients.Go(func() {
+				<-start
+				if s, resp := e.json(t, "POST", assemblePath, all, project(name)); s != 200 || resp["state"] == "error" || resp["state"] == "not_found" {
+					t.Errorf("one of two clients = %d %v", s, resp)
+				}
+			})
+		}
+		close(start)
+		clients.Wait()
+		if resp := e.waitState(t, all, project("appsite00020")); resp["state"] != "ok" {
+			t.Fatalf("upload = %v", resp)
+		}
+		got := strings.Fields(e.bundleFiles(t))
+		if len(got) != 3 || got[0] != "{10,20}" {
+			t.Fatalf("files = %v", got)
+		}
+		for _, files := range got[1:] {
+			_, files, _ = strings.Cut(files, ":")
+			if n, different, _ := strings.Cut(files, "/"); n != different || n == "0" {
+				t.Errorf("files = %v", got)
+			}
+		}
+	}
+	// A project that was erased meanwhile gets no files, and they do not go to all projects.
+	fail("{10,20}", "2 minutes")
+	e.eraseProject(t, 10)
+	if resp := e.waitState(t, all, project("appsite00020")); resp["state"] != "ok" {
+		t.Fatalf("upload = %v", resp)
+	}
+	if got := strings.Fields(e.bundleFiles(t)); len(got) != 2 || !strings.HasPrefix(got[1], "20:") {
+		t.Errorf("files = %v, want them for the living project", got)
+	}
+	e.mustExec(t, `update sites set deleted_at=now(), erasure_started_at=now() where id=20`)
+	e.mustExec(t, `delete from app_artifact_files`)
+	if err := e.deps.Pool.QueryRow(context.Background(), `update app_artifact_bundles set state='assembling' returning id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.h.saveBundle(context.Background(), id, e.owner.OrgID, 1, "", "", []storedFile{{key: "k"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.countOf(t, `select count(*) from app_artifact_files`); n != 0 {
+		t.Errorf("%d files without a living project", n)
 	}
 }
 

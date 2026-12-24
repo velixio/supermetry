@@ -63,7 +63,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	// A key without a named project can be limited to projects that are deleted.
-	if len(siteIDs) > 0 && !slices.ContainsFunc(siteIDs, func(id int32) bool { _, ok := h.deps.Sites.Site(id); return ok }) {
+	if len(siteIDs) > 0 && h.deps.Sites != nil && !slices.ContainsFunc(siteIDs, func(id int32) bool { _, ok := h.deps.Sites.Site(id); return ok }) {
 		writeDetail(w, http.StatusNotFound, "project not found")
 		return
 	}
@@ -124,7 +124,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	case h.queue <- id:
 		writeJSON(w, r, http.StatusOK, assembleResponse{State: "created", MissingChunks: []string{}})
 	default:
-		h.dropQueued(ctx, id, c.orgID, req.Checksum, again)
+		h.dropQueued(ctx, id, again)
 		w.Header().Set("Retry-After", "30")
 		writeDetail(w, http.StatusServiceUnavailable, "assembly queue is full, retry shortly")
 	}
@@ -135,29 +135,19 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 // later call is a new upload.
 const failedBundle = `(b.state = 'error' and b.created_at < now() - interval '1 minute')`
 
-// dropQueued removes a bundle that found no place in the queue. One that was assembled
-// before has stored files too. A client that hangs up does not stop it, and neither does an
-// error of the storage: the row would wait for a restart.
-func (h *Handler) dropQueued(ctx context.Context, id, orgID int64, checksum string, stored bool) {
+// dropQueued takes back a bundle that found no place in the queue: a new one goes, and one
+// that was there before counts as failed, so the next call assembles it. It keeps its
+// projects and files. A client that hangs up does not stop this: the row would wait for a
+// restart.
+func (h *Handler) dropQueued(ctx context.Context, id int64, again bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	err := pgx.BeginFunc(ctx, h.deps.Pool, func(tx pgx.Tx) error {
-		// An upload of the same bundle waits until the files are gone.
-		if _, err := tx.Exec(ctx, `select id from app_artifact_bundles where id=$1 for update`, id); err != nil {
-			return err
-		}
-		if stored {
-			files, stop := context.WithTimeout(ctx, 20*time.Second)
-			defer stop()
-			if _, err := h.deps.Blobs.DeletePrefix(files, bundlePrefix(orgID, checksum)); err != nil {
-				slog.Error("sentryapi: delete the files of a bundle without a place in the queue", "bundle", id, "err", err)
-			}
-		}
-		_, err := tx.Exec(ctx, `delete from app_artifact_bundles where id=$1`, id)
-		return err
-	})
-	if err != nil {
-		slog.Error("sentryapi: remove a bundle without a place in the queue", "bundle", id, "err", err)
+	statement := `delete from app_artifact_bundles where id=$1`
+	if again {
+		statement = `update app_artifact_bundles set state='error', detail='the assembly queue was full, upload the bundle again', created_at=now()-interval '2 minutes' where id=$1 and state='created'`
+	}
+	if _, err := h.deps.Pool.Exec(ctx, statement, id); err != nil {
+		slog.Error("sentryapi: take back a bundle without a place in the queue", "bundle", id, "err", err)
 	}
 }
 
@@ -392,11 +382,15 @@ func (h *Handler) saveBundle(ctx context.Context, id, orgID, size int64, release
 	if state == "ok" {
 		return nil
 	}
-	targets := []*int32{nil}
+	targets := []*int32{nil} // all projects
 	if len(siteIDs) > 0 {
-		targets = targets[:0]
-		for i := range siteIDs {
-			targets = append(targets, &siteIDs[i])
+		// Projects that are deleted for good get no rows, also if no other one is left.
+		rows, err := tx.Query(ctx, `select id from sites where id=any($1) and erased_at is null and erasure_started_at is null order by id`, siteIDs)
+		if err != nil {
+			return err
+		}
+		if targets, err = pgx.CollectRows(rows, pgx.RowTo[*int32]); err != nil {
+			return err
 		}
 	}
 	batch := &pgx.Batch{}
