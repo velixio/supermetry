@@ -134,6 +134,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the settings of one notification channel cannot be read, for example after `SUPERMETRY_SECRET_KEY` was changed, the other channels of an alert get it all the same, and the notification history names the broken one, also for issue webhooks.
 - The notification history shows since when the failures of a channel for issue webhooks are counted, and keeps them until the last one is older than the retention.
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
+- On a narrow phone, Sessions & users, an event with long tags or breadcrumbs, Realtime, Goals and, in German, Session replays no longer scroll sideways as a whole page; the goals table scrolls by itself. The filters of the Issues page also fit with text twice as large.
+- In the charts of App Monitoring, the label of a deploy shows the version without the package name and no longer lies over the numbers of the axis, in Arabic too. The list below the chart has the full names.
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
 - Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
