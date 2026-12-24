@@ -217,14 +217,18 @@ export function loadPage(url: string): void {
   window.location.assign(url)
 }
 
-function returnFocus(points: Focusable[], again = false): void {
+/** How often, 50 ms apart, to look whether the control is enabled again. Counted, so that a page that hangs meanwhile does not use up the time. */
+const ENABLED_TRIES = 12
+
+function returnFocus(points: Focusable[], tries = ENABLED_TRIES): void {
   if (!document.hasFocus()) return keepFocus(points)
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
   if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return keepFocus()
-  // The end of a request closes the dialog and enables the button again, not always in this order.
-  if (!again && points[0]?.matches(':disabled')) {
-    wait(() => returnFocus(points, true), 50)
+  // The end of a request closes the dialog and enables the button again, not always in this order, and on a slow
+  // device with a while between them.
+  if (tries > 0 && points[0]?.matches(':disabled')) {
+    wait(() => returnFocus(points, tries - 1), 50)
     return
   }
   if (!points.some(takesFocus)) placeOnTitle()

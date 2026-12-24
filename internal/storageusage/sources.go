@@ -73,6 +73,7 @@ var sourceRegistry = []Source{
 	{Table: "app_events", Category: CategoryAuxiliary, Partitioned: true},
 	{Table: "app_checkins", Category: CategoryAuxiliary, Partitioned: true},
 	{Table: "app_monitors", Category: CategoryAuxiliary},
+	{Table: "app_monitor_events", Category: CategoryAuxiliary},
 	{Table: "app_hash_secrets", Category: CategoryAuxiliary},
 	{Table: "app_ingest_keys", Category: CategoryAuxiliary},
 	{Table: "app_feedback", Category: CategoryAuxiliary},

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithRouter } from '@/features/onboarding/testUtils'
 import { Onboarding } from '@/features/sites/Onboarding'
-import { landingTarget } from '@/features/sites/SitesOverviewLanding'
+import { landingTarget } from '@/features/sites/landingTarget'
 
 afterEach(cleanup)
 
@@ -30,6 +30,14 @@ describe('onboarding', () => {
     }
     expect(landingTarget({ ...me, preferences: { landing_page: 'overview', sites_view: 'cards' } })).toBeUndefined()
     expect(landingTarget({ ...me, preferences: { landing_page: 'last_site', sites_view: 'cards', last_site_id: 8 } })).toBe('/app/acme/shop-public')
+  })
+
+  it('sends members without projects to the organization, and keeps those who can add one', () => {
+    const user = { id: 1, name: 'Member', email: 'member@example.com' }
+    const acme = { org: { id: 1, name: 'Acme', slug: 'acme' }, role: 'viewer' as const, sites: [] }
+    expect(landingTarget({ user, memberships: [acme] })).toBe('/app/acme/settings')
+    expect(landingTarget({ user, memberships: [acme, { ...acme, org: { id: 2, name: 'Own', slug: 'own' }, role: 'owner' }] })).toBeUndefined()
+    expect(landingTarget({ user, memberships: [] })).toBeUndefined()
   })
 
   it('creates a first site from a domain and opens Installation', async () => {
