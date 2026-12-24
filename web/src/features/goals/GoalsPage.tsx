@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -22,9 +22,11 @@ type GoalsPageProps = {
   timezone?: string
   revenueCurrency?: string
   revenueCurrencyState?: 'unconfigured' | 'configured' | 'conflict'
+  /** Date control, placed in the page header row. */
+  toolbar?: ReactNode
 }
 
-export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueCurrency, revenueCurrencyState }: GoalsPageProps) {
+export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueCurrency, revenueCurrencyState, toolbar }: GoalsPageProps) {
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
   const remove = useDeleteGoal(siteId)
@@ -44,7 +46,7 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
 
   return (
     <PageContainer>
-      <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} />
+      <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} actions={toolbar} />
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <section aria-label={pagesReportGoals.page.title} className="relative overflow-x-auto rounded-lg bg-card focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
           <table className="w-full text-sm">

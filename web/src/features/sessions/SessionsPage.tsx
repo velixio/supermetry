@@ -4,6 +4,7 @@ import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ListPager } from '@/components/ListPager'
+import { TimesIn } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -32,13 +33,9 @@ import { PlayIcon } from 'lucide-react'
 import { useSession, useSessions } from './api'
 import { TimelineItem } from './TimelineItem'
 import type { SessionSummary } from './types'
-import { activeLocale } from '@/lib/i18n/intl'
+import { fmt } from '@/lib/format'
 
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 
 function formatDuration(milliseconds: number): string {
   if (milliseconds < 1000) return '<1s'
@@ -51,6 +48,7 @@ function formatDuration(milliseconds: number): string {
 
 function SessionCard({
   session,
+  timeZone,
   canReadProfiles,
   canReplay,
   org,
@@ -59,6 +57,7 @@ function SessionCard({
   onSelect,
 }: {
   session: SessionSummary
+  timeZone: string
   canReadProfiles: boolean
   canReplay: boolean
   org?: string
@@ -67,7 +66,7 @@ function SessionCard({
   onSelect: (sessionId?: string) => void
 }) {
   const t = pagesSiteProfiles.sessions
-  const started = formatDate(session.started_at)
+  const started = fmt.dateTime(session.started_at, timeZone)
   const hasReplay = (session as SessionSummary & { has_replay?: boolean }).has_replay
 
   return (
@@ -124,6 +123,7 @@ function SessionCard({
 export function SessionsPage({
   siteId,
   dateRange,
+  timeZone,
   filters,
   cursor,
   page,
@@ -141,6 +141,8 @@ export function SessionsPage({
 }: {
   siteId: number
   dateRange: { from: string; to: string }
+  /** Zone of the project. */
+  timeZone: string
   filters: Filter[]
   cursor?: string
   page: number
@@ -198,7 +200,8 @@ export function SessionsPage({
           </EmptyHeader>
         </Empty>
       ) : (
-        <section className="flex min-w-0 max-w-full flex-col gap-4">
+        <section className="flex min-w-0 max-w-full flex-col gap-2">
+          <TimesIn timeZone={timeZone} />
           <ol aria-label={t.listLabel} className="flex flex-col gap-3 md:hidden">
             {sessions.data.data.map((session) => (
               <SessionCard
@@ -210,6 +213,7 @@ export function SessionsPage({
                 org={org}
                 session={session}
                 site={site}
+                timeZone={timeZone}
               />
             ))}
           </ol>
@@ -235,7 +239,7 @@ export function SessionsPage({
                   <TableRow key={`${session.started_at}:${session.id}`}>
                     <TableCell className="sticky inset-s-0 bg-card">
                       <Button aria-label={t.viewSession(session.id)} className="h-auto p-0" variant="link" onClick={() => onSelect(session.id)}>
-                        <time dateTime={session.started_at}>{formatDate(session.started_at)}</time>
+                        <time dateTime={session.started_at}>{fmt.dateTime(session.started_at, timeZone)}</time>
                       </Button>
                     </TableCell>
                     {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={(session as SessionSummary & { has_replay?: boolean }).has_replay} org={org} site={site} sessionId={session.id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
@@ -276,6 +280,7 @@ export function SessionsPage({
           <SheetHeader>
             <SheetTitle>{t.timelineTitle}</SheetTitle>
             <SheetDescription>{t.timelineDescription}</SheetDescription>
+            <TimesIn timeZone={timeZone} />
           </SheetHeader>
           {detail.isError ? (
             <div className="px-4"><ErrorState detail={detail.error?.detail} onRetry={() => void detail.refetch()} /></div>
@@ -286,7 +291,7 @@ export function SessionsPage({
             </div>
           ) : detail.data ? (
             <ol className="flex flex-col gap-4 px-4 pb-6">
-              {detail.data.timeline.map((item, index) => <TimelineItem item={item} key={`${item.ts}:${index}`} />)}
+              {detail.data.timeline.map((item, index) => <TimelineItem item={item} timeZone={timeZone} key={`${item.ts}:${index}`} />)}
             </ol>
           ) : null}
         </SheetContent>
@@ -299,6 +304,7 @@ export function SessionsPage({
           sessionId={replayId}
           site={site}
           siteId={siteId}
+          timeZone={timeZone}
           onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })}
           onSessionChange={(id) => onReplayChange(id, { replace: true })}
         />

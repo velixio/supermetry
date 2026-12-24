@@ -36,6 +36,7 @@ import { CohortMenuItems, isCohortFilter, useCohortFilterName } from '@/features
 import { useDeleteSegment, useSaveSegment, useSegments } from '@/features/segments/api'
 import type { Segment } from '@/features/segments/types'
 import { useCapability } from '@/lib/authorization'
+import { filterText, removeFilterText } from '@/lib/filterText'
 import { serializeFilters, type Filter } from '@/lib/search'
 
 import { Flag } from './Flag'
@@ -51,8 +52,6 @@ type FilterBarProps = {
   filters: Filter[]
   dropped: string[]
   invalidNotice: string
-  filterLabel: (filter: Filter) => string
-  removeLabel: (filter: Filter) => string
   onApply: (filters: Filter[]) => void
   onRemove: (index: number) => void
   dateRange?: { from: string; to: string }
@@ -79,8 +78,6 @@ export function FilterBar({
   filters,
   dropped,
   invalidNotice,
-  filterLabel,
-  removeLabel,
   onApply,
   onRemove,
   dateRange,
@@ -213,7 +210,7 @@ export function FilterBar({
       {filters.map((filter, index) => (
         <Button
           key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
-          aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeLabel(filter)}
+          aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeFilterText(filter)}
           type="button"
           variant="secondary"
           onClick={() => onRemove(index)}
@@ -223,7 +220,7 @@ export function FilterBar({
               {filter.values.map((code) => <Flag key={code} code={code} />)}
             </span>
           ) : null}
-          {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterLabel(filter)}
+          {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterText(filter)}
           <span aria-hidden="true" className="text-muted-foreground">×</span>
         </Button>
       ))}

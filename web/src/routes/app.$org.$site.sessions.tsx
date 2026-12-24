@@ -7,12 +7,10 @@ import { ResponsiveFilters } from '@/components/ResponsiveFilters'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { SessionsPage } from '@/features/sessions/SessionsPage'
-import { countryName } from '@/lib/country'
 import { currentCursor, firstPage, nextPage, parseDashboardSearch, parseFilters, parsePaginationSearch, positiveSearchID, previousPage, removeFilter, replaceFilters, resolveRange, searchBoolean } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
-import { interpolate } from '@/lib/i18n'
 import { routePagesSite } from '@/messages/routePagesSite'
 
 // metric, include_imported, and live are deliberate compatibility no-ops here.
@@ -54,10 +52,8 @@ function SessionsRoute() {
           <ResponsiveFilters>
           <FilterBar
             dropped={dropped}
-            filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
             filters={filters}
             invalidNotice={en.dashboard.invalidFilter}
-            removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
             onRemove={(index) => void navigate({ search: firstPage({ ...search, ...removeFilter(search, index) }) })}
             siteId={site.id}
             canEdit={membership?.role !== 'viewer'}
@@ -81,6 +77,7 @@ function SessionsRoute() {
         toolbar={toolbar}
         cursor={currentCursor(search)}
         dateRange={resolveRange(search.period, timezone, new Date(), search.from, search.to)}
+        timeZone={timezone}
         filters={filters}
         hasReplayOnly={canReplay && search.has_replay}
         org={org}

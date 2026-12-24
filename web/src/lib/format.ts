@@ -104,4 +104,9 @@ function date(value: string, timeZone: string): string {
   }
 }
 
-export const fmt = { number, full, percent, bytes, duration, date }
+/** The moment as day and time in the given zone, normally that of the project. */
+function dateTime(value: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: knownZone(timeZone) }).format(new Date(value))
+}
+
+export const fmt = { number, full, percent, bytes, duration, date, dateTime }

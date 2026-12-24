@@ -28,7 +28,7 @@ const range = { from: '2026-10-01', to: '2026-10-10' }
 async function show(capabilities: string[] = ['profiles.read'], props: Partial<Parameters<typeof CohortsPage>[0]> = {}) {
   const view = renderWithRouter(
     <AuthorizationProvider membership={{ effective_capabilities: capabilities }}>
-      <CohortsPage canEdit dateRange={range} orgSlug="acme" siteId={7} siteSlug="docs" {...props} />
+      <CohortsPage canEdit dateRange={range} orgSlug="acme" siteId={7} siteSlug="docs" timeZone="UTC" {...props} />
     </AuthorizationProvider>,
   )
   await screen.findByRole('heading', { level: 1 })

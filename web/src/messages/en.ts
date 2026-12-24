@@ -199,7 +199,6 @@ export const en = {
       previous_year: 'Previous year',
     },
     invalidFilter: 'Some invalid filters were removed.',
-    filterLabel: 'Remove {dimension} filter {value}',
     metrics: {
       timeOnPage: 'Time on page',
       exitRate: 'Exit rate',

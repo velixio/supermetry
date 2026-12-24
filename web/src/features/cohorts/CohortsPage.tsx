@@ -4,6 +4,7 @@ import { CopyIcon, FilterIcon, PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from
 import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { PageContainer } from '@/components/PageContainer'
+import { TimesIn } from '@/components/TimesIn'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import {
@@ -29,7 +30,6 @@ import {
 } from './conditions'
 import { PowerUsersPanel } from './PowerUsersPanel'
 import type { Cohort, CohortDefinition } from './types'
-import { activeLocale } from '@/lib/i18n/intl'
 
 const t = en.cohorts
 
@@ -39,6 +39,8 @@ type CohortsPageProps = {
   siteSlug: string
   canEdit: boolean
   dateRange: { from: string; to: string }
+  /** Zone of the project. */
+  timeZone: string
   // policy is why cohorts cannot run, or undefined when they can.
   policy?: 'anonymous' | 'profiles_disabled'
   /** Filter and date controls, placed in the page header row. */
@@ -47,11 +49,11 @@ type CohortsPageProps = {
 
 type Builder = { id?: number; draft: DraftCohort }
 
-function formatDate(value: string): string {
-  return value ? new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—'
+function formatDate(value: string, timeZone: string): string {
+  return value ? fmt.dateTime(value, timeZone) : '—'
 }
 
-function ResultPanel({ siteId, subject, title }: { siteId: number; subject: EvaluationSubject; title: string }) {
+function ResultPanel({ siteId, timeZone, subject, title }: { siteId: number; timeZone: string; subject: EvaluationSubject; title: string }) {
   const evaluation = useCohortEvaluation(siteId, subject)
   return (
     <section aria-labelledby="cohort-result-title" className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
@@ -66,7 +68,8 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
             <p className="text-sm text-muted-foreground">{t.sizeLabel}</p>
             <p className="text-3xl font-semibold tabular-nums">{fmt.number(evaluation.data.size)}{evaluation.data.size_capped ? '+' : ''}</p>
             {evaluation.data.size_capped ? <p className="text-xs text-muted-foreground">{t.sizeCapped(fmt.number(evaluation.data.size))}</p> : null}
-            <p className="text-xs text-muted-foreground">{t.windowText(formatDate(evaluation.data.window_from), formatDate(evaluation.data.window_to))}</p>
+            <p className="text-xs text-muted-foreground">{t.windowText(formatDate(evaluation.data.window_from, timeZone), formatDate(evaluation.data.window_to, timeZone))}</p>
+            <TimesIn timeZone={timeZone} />
             {evaluation.data.data_available_from ? <p className="text-xs text-muted-foreground">{pagesReportMisc.cohorts.dataFrom(fmt.date(evaluation.data.data_available_from, 'UTC'))}</p> : null}
           </div>
         )}
@@ -91,7 +94,7 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
                 {evaluation.data.sample.map((member) => (
                   <TableRow key={member.id}>
                     <TableCell className="font-medium">{member.external_id}</TableCell>
-                    <TableCell>{formatDate(member.last_seen_at)}</TableCell>
+                    <TableCell>{formatDate(member.last_seen_at, timeZone)}</TableCell>
                     <TableCell className="text-end tabular-nums">{member.sessions}</TableCell>
                     <TableCell className="text-end tabular-nums">{member.events}</TableCell>
                   </TableRow>
@@ -106,8 +109,8 @@ function ResultPanel({ siteId, subject, title }: { siteId: number; subject: Eval
 }
 
 function CohortsTab({
-  siteId, orgSlug, siteSlug, canEdit, seed,
-}: Pick<CohortsPageProps, 'siteId' | 'orgSlug' | 'siteSlug' | 'canEdit'> & { seed?: DraftCohort }) {
+  siteId, timeZone, orgSlug, siteSlug, canEdit, seed,
+}: Pick<CohortsPageProps, 'siteId' | 'orgSlug' | 'siteSlug' | 'canEdit' | 'timeZone'> & { seed?: DraftCohort }) {
   const cohorts = useCohorts(siteId)
   const save = useSaveCohort(siteId)
   const duplicate = useDuplicateCohort(siteId)
@@ -201,7 +204,7 @@ function CohortsTab({
         </form>
       ) : null}
 
-      {subject ? <ResultPanel siteId={siteId} subject={subject.value} title={subject.title} /> : null}
+      {subject ? <ResultPanel siteId={siteId} timeZone={timeZone} subject={subject.value} title={subject.title} /> : null}
 
       {cohorts.isError ? (
         <ErrorState level="page" detail={cohorts.error.message} onRetry={() => void cohorts.refetch()} />
@@ -285,7 +288,7 @@ function CohortsTab({
   )
 }
 
-export function CohortsPage({ siteId, orgSlug, siteSlug, canEdit, dateRange, policy, toolbar }: CohortsPageProps) {
+export function CohortsPage({ siteId, orgSlug, siteSlug, canEdit, dateRange, timeZone, policy, toolbar }: CohortsPageProps) {
   const [tab, setTab] = useState<'cohorts' | 'power'>('cohorts')
   const [seed, setSeed] = useState<DraftCohort>()
 
@@ -309,7 +312,7 @@ export function CohortsPage({ siteId, orgSlug, siteSlug, canEdit, dateRange, pol
           <TabsTrigger className="h-9 px-4 md:h-7" value="power">{t.tabPower}</TabsTrigger>
         </TabsList>
         <TabsContent className="mt-4" value="cohorts">
-          <CohortsTab canEdit={canEdit} orgSlug={orgSlug} seed={seed} siteId={siteId} siteSlug={siteSlug} />
+          <CohortsTab canEdit={canEdit} orgSlug={orgSlug} seed={seed} siteId={siteId} siteSlug={siteSlug} timeZone={timeZone} />
         </TabsContent>
         <TabsContent className="mt-4" value="power">
           <PowerUsersPanel

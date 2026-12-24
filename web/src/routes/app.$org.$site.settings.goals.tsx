@@ -1,10 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { SiteLinksPage } from "@/features/settings/SettingsPages";
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-export const Route = createFileRoute("/app/$org/$site/settings/goals")({
-  component: GoalsSettingsRoute,
-});
-function GoalsSettingsRoute() {
-  const { org, site } = Route.useParams();
-  return <SiteLinksPage org={org} site={site} kind="goals" />;
-}
+import { navigationSearch } from '@/components/Sidebar'
+
+// Goals once had a tab here that only linked to their page. Old links still lead there.
+export const Route = createFileRoute('/app/$org/$site/settings/goals')({
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/app/$org/$site/goals', params, search: navigationSearch('/goals'), replace: true })
+  },
+})

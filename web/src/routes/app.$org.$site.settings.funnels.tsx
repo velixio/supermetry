@@ -1,10 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { SiteLinksPage } from "@/features/settings/SettingsPages";
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-export const Route = createFileRoute("/app/$org/$site/settings/funnels")({
-  component: FunnelsSettingsRoute,
-});
-function FunnelsSettingsRoute() {
-  const { org, site } = Route.useParams();
-  return <SiteLinksPage org={org} site={site} kind="funnels" />;
-}
+import { navigationSearch } from '@/components/Sidebar'
+
+// Funnels once had a tab here that only linked to their page. Old links still lead there.
+export const Route = createFileRoute('/app/$org/$site/settings/funnels')({
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/app/$org/$site/funnels', params, search: navigationSearch('/funnels'), replace: true })
+  },
+})

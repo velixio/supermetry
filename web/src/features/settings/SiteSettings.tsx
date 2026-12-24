@@ -94,8 +94,6 @@ const settingsTabs = [
   ['integrations', '/app/$org/$site/settings/integrations'],
   ['tracking', '/app/$org/$site/settings/tracking'],
   ['replay', '/app/$org/$site/settings/replay'],
-  ['goals', '/app/$org/$site/settings/goals'],
-  ['funnels', '/app/$org/$site/settings/funnels'],
   ['shares', '/app/$org/$site/settings/shares'],
   ['reports', '/app/$org/$site/settings/reports'],
   ['alerts', '/app/$org/$site/settings/alerts'],
@@ -113,7 +111,7 @@ export function SiteSettingsTabs({ org, site, current, showReplay = false, track
   return (
     <nav aria-label={pagesSettingsTracking.tabs.label} className="overflow-x-auto">
       <div className="flex min-w-max gap-1">
-        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || !['imports', 'goals', 'funnels'].includes(value))).map(([value, to]) => (
+        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || value !== 'imports')).map(([value, to]) => (
           <Link
             key={value}
             aria-current={current === value ? 'page' : undefined}

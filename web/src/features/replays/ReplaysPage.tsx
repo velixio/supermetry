@@ -6,6 +6,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { ListPager } from '@/components/ListPager'
+import { TimesIn } from '@/components/TimesIn'
 import { ReplayLink } from '@/components/replay/ReplayLink'
 import { ReplayOverlay, type ReplayOverlayRow } from '@/components/replay/ReplayOverlay'
 import { BrowserLabel } from '@/components/visitor/BrowserLabel'
@@ -26,7 +27,7 @@ import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { useReplays, useSetReplaySaved } from './api'
 import type { ReplayLayout } from './search'
-import { activeLocale } from '@/lib/i18n/intl'
+import { fmt } from '@/lib/format'
 
 type ReplayFilters = Pick<ReplayListQuery, 'q' | 'min_duration' | 'max_duration' | 'has_events' | 'saved'>
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
@@ -34,10 +35,6 @@ type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
 function formatDuration(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)}s`
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
 function SavedButton({ replay, pending, onChange }: { replay: ReplayListItem; pending: boolean; onChange: (saved: boolean) => void }) {
@@ -49,15 +46,16 @@ function SavedButton({ replay, pending, onChange }: { replay: ReplayListItem; pe
   )
 }
 
-function ReplayCard({ replay, org, site, saving, onReplayChange, onSavedChange }: {
+function ReplayCard({ replay, timeZone, org, site, saving, onReplayChange, onSavedChange }: {
   replay: ReplayListItem
+  timeZone: string
   org: string
   site: string
   saving: boolean
   onReplayChange?: (sessionId?: string, options?: { replace?: boolean }) => void
   onSavedChange: (saved: boolean) => void
 }) {
-  const started = formatDate(replay.started_at)
+  const started = fmt.dateTime(replay.started_at, timeZone)
   return (
     <li aria-label={pagesSiteReplay.list.startedAt(started)}>
       <Card className="gap-3 py-3">
@@ -85,8 +83,10 @@ function ReplayCard({ replay, org, site, saving, onReplayChange, onSavedChange }
   )
 }
 
-function ReplaysPageContent({ siteId, org, site, from, to, cursor, page, replayId, filters, layout, onFirst, onPrevious, onNext, onFiltersChange, onLayoutChange, onReplayChange, toolbar }: {
+function ReplaysPageContent({ siteId, timeZone, org, site, from, to, cursor, page, replayId, filters, layout, onFirst, onPrevious, onNext, onFiltersChange, onLayoutChange, onReplayChange, toolbar }: {
   toolbar?: ReactNode
+  /** Zone of the project. */
+  timeZone: string
   siteId: number; org: string; site: string; from: string; to: string; cursor?: string; page: number; replayId?: string
   filters: ReplayFilters; layout: ReplayLayout
   onFirst: () => void; onPrevious: () => void; onNext: (cursor: string) => void
@@ -140,17 +140,18 @@ function ReplaysPageContent({ siteId, org, site, from, to, cursor, page, replayI
       ) : replays.data.items.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{filters.saved ? en.replays.noSaved : en.replays.noResults}</EmptyTitle><EmptyDescription>{filters.saved ? en.replays.noSavedDescription : hasFilters ? en.replays.noResultsFiltered : en.replays.noResultsDescription}</EmptyDescription></EmptyHeader>{hasFilters ? <Button type="button" variant="outline" onClick={() => onFiltersChange(filters.saved ? { saved: undefined } : { q: undefined, min_duration: undefined, max_duration: undefined, has_events: undefined, saved: undefined })}>{filters.saved ? en.replays.showAll : en.replays.clearFilters}</Button> : null}</Empty>
       ) : (
-        <section className="flex min-w-0 max-w-full flex-col gap-4">
-          <ol aria-label={en.replays.cardsLabel} className={layout === 'cards' ? 'flex flex-col gap-3 sm:grid sm:grid-cols-2' : 'flex flex-col gap-3 md:hidden'}>{replays.data.items.map((item) => <ReplayCard key={`${item.started_at}:${item.session_id}`} org={org} replay={item} saving={saved.isPending} site={site} onReplayChange={onReplayChange} onSavedChange={(next) => changeSaved(item, next)} />)}</ol>
+        <section className="flex min-w-0 max-w-full flex-col gap-2">
+          <TimesIn timeZone={timeZone} />
+          <ol aria-label={en.replays.cardsLabel} className={layout === 'cards' ? 'flex flex-col gap-3 sm:grid sm:grid-cols-2' : 'flex flex-col gap-3 md:hidden'}>{replays.data.items.map((item) => <ReplayCard key={`${item.started_at}:${item.session_id}`} org={org} timeZone={timeZone} replay={item} saving={saved.isPending} site={site} onReplayChange={onReplayChange} onSavedChange={(next) => changeSaved(item, next)} />)}</ol>
           <div className={layout === 'table' ? 'hidden min-w-0 max-w-full overflow-hidden rounded-lg bg-card md:block' : 'hidden'}>
             <Table aria-label={en.replays.tableLabel} className="min-w-[980px]"><TableHeader><TableRow><TableHead>{en.replays.saved}</TableHead><TableHead aria-label={en.replays.play}><span aria-hidden="true">▶</span></TableHead><TableHead>{en.replays.started}</TableHead><TableHead>{en.replays.location}</TableHead><TableHead>{en.replays.browser}</TableHead><TableHead>{en.replays.os}</TableHead><TableHead>{en.replays.device}</TableHead><TableHead>{en.replays.actions}</TableHead><TableHead>{en.replays.duration}</TableHead><TableHead>{en.replays.pages}</TableHead><TableHead>{en.replays.trigger}</TableHead></TableRow></TableHeader>
-              <TableBody>{replays.data.items.map((item) => <TableRow key={`${item.started_at}:${item.session_id}`}><TableCell><SavedButton onChange={(next) => changeSaved(item, next)} pending={saved.isPending} replay={item} /></TableCell><TableCell><ReplayLink hasReplay org={org} site={site} sessionId={item.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /></TableCell><TableCell><time dateTime={item.started_at}>{formatDate(item.started_at)}</time></TableCell><TableCell><Location city={item.city} country={item.country} /></TableCell><TableCell><BrowserLabel value={item.browser} /></TableCell><TableCell><OsLabel value={item.os} /></TableCell><TableCell><DeviceLabel value={item.device} /></TableCell><TableCell className="tabular-nums">{item.actions}</TableCell><TableCell className="tabular-nums">{formatDuration(item.duration_s)}</TableCell><TableCell className="tabular-nums">{item.pages}</TableCell><TableCell>{item.trigger}</TableCell></TableRow>)}</TableBody>
+              <TableBody>{replays.data.items.map((item) => <TableRow key={`${item.started_at}:${item.session_id}`}><TableCell><SavedButton onChange={(next) => changeSaved(item, next)} pending={saved.isPending} replay={item} /></TableCell><TableCell><ReplayLink hasReplay org={org} site={site} sessionId={item.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /></TableCell><TableCell><time dateTime={item.started_at}>{fmt.dateTime(item.started_at, timeZone)}</time></TableCell><TableCell><Location city={item.city} country={item.country} /></TableCell><TableCell><BrowserLabel value={item.browser} /></TableCell><TableCell><OsLabel value={item.os} /></TableCell><TableCell><DeviceLabel value={item.device} /></TableCell><TableCell className="tabular-nums">{item.actions}</TableCell><TableCell className="tabular-nums">{formatDuration(item.duration_s)}</TableCell><TableCell className="tabular-nums">{item.pages}</TableCell><TableCell>{item.trigger}</TableCell></TableRow>)}</TableBody>
             </Table>
           </div>
         </section>
       )}
       {!replays.isPending && !replays.isError ? <ListPager fetching={replays.isFetching} hasNext={Boolean(data?.next_cursor)} page={page} pageSize={50} rowCount={data?.items.length ?? 0} total={data?.total} totalCapped={data?.total_capped} onFirst={onFirst} onNext={() => data?.next_cursor && onNext(data.next_cursor)} onPrevious={onPrevious} /> : null}
-      {onReplayChange ? <ReplayOverlay open={Boolean(replayId)} org={org} rows={replayRows} sessionId={replayId} site={site} siteId={siteId} onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })} onSessionChange={(id) => onReplayChange(id, { replace: true })} /> : null}
+      {onReplayChange ? <ReplayOverlay open={Boolean(replayId)} org={org} rows={replayRows} sessionId={replayId} site={site} siteId={siteId} timeZone={timeZone} onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })} onSessionChange={(id) => onReplayChange(id, { replace: true })} /> : null}
     </PageContainer>
   )
 }

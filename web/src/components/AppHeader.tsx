@@ -114,7 +114,7 @@ export function AppHeader({
           `relative` keeps its sr-only text inside the scroll box, or that text widens the page. */}
       <div
         ref={toolbarRef}
-        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [&>:first-child]:ms-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
+        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scroll-pe-64 [&>:first-child]:ms-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
         data-slot="header-toolbar"
         role="group"
         aria-label={ui.appShell.pageControls}

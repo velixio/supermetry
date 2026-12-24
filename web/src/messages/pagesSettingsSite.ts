@@ -26,12 +26,6 @@ export const pagesSettingsSite = {
     demoTitle: 'Demo project',
     demoBody: "Demo projects don't accept real traffic.",
   },
-  links: {
-    goalsTitle: 'Goals settings',
-    funnelsTitle: 'Funnels settings',
-    openGoals: 'Open goals',
-    openFunnels: 'Open funnels',
-  },
   shares: {
     title: 'Shared dashboards',
     sections: {

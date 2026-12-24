@@ -23,8 +23,6 @@ export const pagesSettingsTracking = {
     integrations: 'Integrations',
     tracking: 'Tracking',
     replay: 'Replay',
-    goals: 'Goals',
-    funnels: 'Funnels',
     shares: 'Shares',
     reports: 'Reports',
     alerts: 'Alerts',

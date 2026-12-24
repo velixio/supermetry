@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
@@ -26,9 +26,11 @@ type FunnelsPageProps = {
   funnelId?: number
   /** App project: installs instead of visitors. */
   app?: boolean
+  /** Date control, placed in the page header row. */
+  toolbar?: ReactNode
 }
 
-export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }: FunnelsPageProps) {
+export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, toolbar }: FunnelsPageProps) {
   const funnels = useFunnels(siteId)
   const create = useCreateFunnel(siteId)
   const update = useUpdateFunnel(siteId)
@@ -57,7 +59,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
 
   return (
     <PageContainer>
-      <PageHeader title={pagesReportFunnels.page.title} description={app ? pagesReportFunnels.page.descriptionApp : pagesReportFunnels.page.description} />
+      <PageHeader title={pagesReportFunnels.page.title} description={app ? pagesReportFunnels.page.descriptionApp : pagesReportFunnels.page.description} actions={toolbar} />
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.5fr)]">
         <section className="flex flex-col gap-4 rounded-lg bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

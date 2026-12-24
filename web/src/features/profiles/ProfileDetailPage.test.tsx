@@ -34,7 +34,7 @@ function profileFixture() {
 function renderPage(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner') {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <ProfileDetailPage
+      <ProfileDetailPage timeZone="UTC"
         onDeleted={() => undefined}
         onFirst={() => undefined}
         onNext={() => undefined}

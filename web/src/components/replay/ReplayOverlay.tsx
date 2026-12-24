@@ -17,6 +17,7 @@ import { BrowserLabel } from '@/components/visitor/BrowserLabel'
 import { DeviceLabel } from '@/components/visitor/DeviceLabel'
 import { Location } from '@/components/visitor/Location'
 import { OsLabel } from '@/components/visitor/OsLabel'
+import { TimesIn } from '@/components/TimesIn'
 import { TimelineItem } from '@/features/sessions/TimelineItem'
 import { useSession } from '@/features/sessions/api'
 import { getReplayCSS, getReplayData } from '@/lib/replay-api'
@@ -24,7 +25,7 @@ import { en } from '@/messages/en'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { ReplayPlayer, type MountPlayer, type ReplayPlayerHandle } from './ReplayPlayer'
-import { activeLocale } from '@/lib/i18n/intl'
+import { fmt } from '@/lib/format'
 
 export type ReplayOverlayRow = {
   sessionId: string
@@ -37,11 +38,6 @@ export type ReplayOverlayRow = {
   durationMs?: number
   actions?: number
   pages?: number
-}
-
-function formatDate(value?: string): string {
-  if (!value) return pagesSiteReplay.overlay.noStartTime
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
 function formatDuration(milliseconds?: number): string {
@@ -58,6 +54,7 @@ function ReplayOverlayContent({
   sessionId,
   site,
   siteId,
+  timeZone,
   mountPlayer,
   onOpenChange,
   onSessionChange,
@@ -68,6 +65,8 @@ function ReplayOverlayContent({
   sessionId?: string
   site: string
   siteId: number
+  /** Zone of the project. */
+  timeZone: string
   mountPlayer?: MountPlayer
   onOpenChange: (open: boolean) => void
   onSessionChange: (sessionId: string) => void
@@ -104,7 +103,8 @@ function ReplayOverlayContent({
       <DialogContent scroll={false} className="h-dvh max-h-none w-screen max-w-none overflow-hidden rounded-none sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-lg">
         <DialogHeader className="shrink-0 px-5 py-4 pe-12">
           <DialogTitle>{t.title}</DialogTitle>
-          <DialogDescription>{formatDate(startedAt)}</DialogDescription>
+          <DialogDescription>{startedAt ? fmt.dateTime(startedAt, timeZone) : t.noStartTime}</DialogDescription>
+          <TimesIn timeZone={timeZone} />
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -147,6 +147,7 @@ function ReplayOverlayContent({
                   {timeline.map((item, index) => (
                     <TimelineItem
                       item={item}
+                      timeZone={timeZone}
                       key={`${item.ts}:${index}`}
                       onClick={() => {
                         const timestamp = new Date(item.ts).getTime()

@@ -431,33 +431,6 @@ export function InstallationPage({
   );
 }
 
-export function SiteLinksPage({
-  org,
-  site,
-  kind,
-}: {
-  org: string;
-  site: string;
-  kind: "goals" | "funnels";
-}) {
-  const m = pagesSettingsSite.links;
-  return (
-    <Page title={kind === "goals" ? m.goalsTitle : m.funnelsTitle}>
-      <Surface>
-        <Button asChild className="self-start">
-          <Link
-            to={kind === "goals" ? "/app/$org/$site/goals" : "/app/$org/$site/funnels"}
-            params={{ org, site }}
-          >
-            {kind === "goals" ? m.openGoals : m.openFunnels}
-            <ExternalLinkIcon data-icon="inline-end" />
-          </Link>
-        </Button>
-      </Surface>
-    </Page>
-  );
-}
-
 export function SharesPage({
   siteId,
   orgId,

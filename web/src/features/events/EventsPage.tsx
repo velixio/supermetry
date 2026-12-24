@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { ListPager } from '@/components/ListPager'
 import { ReplayLink } from '@/components/replay/ReplayLink'
+import { TimesIn } from '@/components/TimesIn'
 import { ReplayOverlay, type ReplayOverlayRow } from '@/components/replay/ReplayOverlay'
 import { BrowserLabel } from '@/components/visitor/BrowserLabel'
 import { DeviceLabel } from '@/components/visitor/DeviceLabel'
@@ -22,7 +23,7 @@ import type { Filter } from '@/lib/search'
 
 import { useEvents, useProperties, usePropertyValues } from './api'
 import type { EventExploreItem } from './types'
-import { activeLocale } from '@/lib/i18n/intl'
+import { fmt } from '@/lib/format'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 type EventRow = EventExploreItem & Partial<{ city: string; os: string }>
@@ -32,6 +33,8 @@ type EventsPageProps = {
   siteId: number
   orgId: number
   dateRange: { from: string; to: string }
+  /** Zone of the project. */
+  timeZone: string
   filters: Filter[]
   name: string
   propertyKey: string
@@ -53,7 +56,7 @@ type EventsPageProps = {
 }
 
 export function EventsPage({
-  siteId, orgId, dateRange, filters, name, propertyKey, cursor, page,
+  siteId, orgId, dateRange, timeZone, filters, name, propertyKey, cursor, page,
   onNameChange, onPropertyChange, onFirst, onNext, onPrevious, org, site, replayId, onReplayChange, app = false, toolbar,
 }: EventsPageProps) {
   const t = pagesSiteProfiles.events
@@ -137,6 +140,8 @@ export function EventsPage({
       ) : events.data.data.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{t.noneTitle}</EmptyTitle><EmptyDescription>{t.noneDescription}</EmptyDescription></EmptyHeader></Empty>
       ) : (
+        <section className="flex min-w-0 flex-col gap-2">
+        <TimesIn timeZone={timeZone} />
         <div className="overflow-x-auto rounded-lg bg-card">
           <Table aria-label={t.tableLabel}>
             <TableHeader><TableRow>
@@ -146,7 +151,7 @@ export function EventsPage({
             </TableRow></TableHeader>
             <TableBody>{(events.data.data as EventRow[]).map((event, index) => (
               <TableRow key={`${event.ts}:${event.name}:${event.page}:${index}`}>
-                <TableCell className="whitespace-nowrap">{new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(event.ts))}</TableCell>
+                <TableCell className="whitespace-nowrap">{fmt.dateTime(event.ts, timeZone)}</TableCell>
                 <TableCell>{event.kind}</TableCell>
                 {/* The signal of the tracker for how long a page was open. It has no name of its own. */}
                 <TableCell>{event.name || (event.kind === 'event' ? <span className="text-muted-foreground">{t.timeOnPage}</span> : null)}</TableCell>
@@ -162,6 +167,7 @@ export function EventsPage({
             ))}</TableBody>
           </Table>
         </div>
+        </section>
       )}
       {!events.isPending && !events.isError ? (
         <ListPager
@@ -185,6 +191,7 @@ export function EventsPage({
           sessionId={replayId}
           site={site}
           siteId={siteId}
+          timeZone={timeZone}
           onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })}
           onSessionChange={(id) => onReplayChange(id, { replace: true })}
         />

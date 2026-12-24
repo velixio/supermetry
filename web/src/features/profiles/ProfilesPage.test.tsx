@@ -20,7 +20,7 @@ describe('ProfilesPage', () => {
       isError: false,
     })
 
-    render(<ProfilesPage orgId={1} orgSlug="acme" page={1} search="" siteId={7} siteSlug="docs" onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSearchChange={() => undefined} />)
+    render(<ProfilesPage timeZone="UTC" orgId={1} orgSlug="acme" page={1} search="" siteId={7} siteSlug="docs" onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSearchChange={() => undefined} />)
 
     expect(screen.queryByRole('main')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Profiles are disabled' })).toBeVisible()
@@ -54,7 +54,7 @@ describe('ProfilesPage', () => {
       isFetching: false,
     }))
 
-    renderWithRouter(<ProfilesPage orgId={1} orgSlug="acme" page={1} search="ada" siteId={7} siteSlug="docs" onFirst={() => undefined} onNext={onNext} onPrevious={() => undefined} onSearchChange={onSearchChange} />)
+    renderWithRouter(<ProfilesPage timeZone="UTC" orgId={1} orgSlug="acme" page={1} search="ada" siteId={7} siteSlug="docs" onFirst={() => undefined} onNext={onNext} onPrevious={() => undefined} onSearchChange={onSearchChange} />)
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Search profiles' }), { target: { value: 'grace' } })
     expect(onSearchChange).toHaveBeenCalledWith('grace')
 

@@ -44,8 +44,6 @@ function renderBar({ canEdit = true, current = [] as Filter[] } = {}) {
         filters={current}
         dropped={[]}
         invalidNotice="Invalid filters"
-        filterLabel={(filter) => filter.dimension}
-        removeLabel={(filter) => `Remove ${filter.dimension}`}
         dateRange={{ from: '2026-10-01', to: '2026-10-08' }}
         onAdd={onAdd}
         onApply={onApply}
@@ -72,11 +70,11 @@ describe('saved segments', () => {
 
   afterEach(cleanup)
 
-  it('shows country flags in active country filter chips while keeping raw accessible labels', async () => {
+  it('shows country flags in active country filter chips and names the filter in words', async () => {
     renderBar({ current: filters })
 
-    const chip = await screen.findByRole('button', { name: 'Remove country' })
-    expect(chip).toHaveTextContent('country')
+    const chip = await screen.findByRole('button', { name: 'Remove filter: Country is India' })
+    expect(chip).toHaveTextContent('Country is India')
     expect(chip.querySelector('img')).toHaveAttribute('src', '/flags/in.svg')
   })
 

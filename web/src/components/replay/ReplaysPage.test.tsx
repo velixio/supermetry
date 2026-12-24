@@ -42,7 +42,7 @@ describe('ReplaysPage', () => {
     })
     useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })
 
-    render(<ReplaysPage {...props()} />)
+    render(<ReplaysPage timeZone="UTC" {...props()} />)
 
     for (const name of ['Saved', 'Play', 'Started', 'Location', 'Browser', 'OS', 'Device', 'Actions', 'Duration', 'Pages', 'Trigger']) {
       expect(screen.getByRole('columnheader', { name })).toBeVisible()
@@ -63,7 +63,7 @@ describe('ReplaysPage', () => {
     useReplays.mockReturnValue({ data: { items: [replay], total: 1, total_capped: false }, isPending: false, isError: false, isFetching: false })
     useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })
     const onFiltersChange = vi.fn()
-    render(<ReplaysPage {...props({ onFiltersChange })} />)
+    render(<ReplaysPage timeZone="UTC" {...props({ onFiltersChange })} />)
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search replays' }), { target: { value: 'checkout' } })
     act(() => vi.advanceTimersByTime(299))
@@ -80,13 +80,13 @@ describe('ReplaysPage', () => {
     const refetch = vi.fn()
     useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })
     useReplays.mockReturnValueOnce({ data: { items: [], total: 0, total_capped: false }, isPending: false, isError: false, isFetching: false })
-    const view = render(<ReplaysPage {...props({ filters: { saved: true }, onFiltersChange })} />)
+    const view = render(<ReplaysPage timeZone="UTC" {...props({ filters: { saved: true }, onFiltersChange })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Show all replays' }))
     expect(onFiltersChange).toHaveBeenCalledWith({ saved: undefined })
 
     view.unmount()
     useReplays.mockReturnValue({ error: { message: 'Replay list unavailable' }, isPending: false, isError: true, isFetching: false, refetch })
-    render(<ReplaysPage {...props()} />)
+    render(<ReplaysPage timeZone="UTC" {...props()} />)
     expect(screen.getByRole('alert')).toHaveTextContent('Replay list unavailable')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(refetch).toHaveBeenCalled()

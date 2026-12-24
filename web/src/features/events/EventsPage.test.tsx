@@ -20,6 +20,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof EventsPage>> = {}) 
     siteId: 7,
     orgId: 3,
     dateRange: { from: '2026-10-01', to: '2026-10-08' },
+    timeZone: 'Asia/Tokyo',
     filters: [],
     name: '',
     propertyKey: '',
@@ -52,6 +53,12 @@ describe('EventsPage', () => {
   })
 
   afterEach(cleanup)
+
+  it('shows times in the zone of the project and names it', async () => {
+    renderPage()
+    expect(await screen.findByRole('cell', { name: 'Oct 8, 2026, 9:00 PM' })).toBeVisible()
+    expect(screen.getByText('Times in Asia/Tokyo')).toBeVisible()
+  })
 
   it('names the time-on-page signal of the tracker', async () => {
     get.mockImplementation((path: string) => Promise.resolve(response(path.endsWith('/properties') ? [] : {

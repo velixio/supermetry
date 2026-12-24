@@ -183,6 +183,8 @@ const navigationSearches = {
   '/heatmaps': () => ({ ...defaultSearch(), path: '', device: 'desktop' as const }),
   '/vitals': () => defaultSearch(),
   '/revenue': () => defaultSearch(),
+  '/funnels': () => defaultSearch(),
+  '/goals': () => defaultSearch(),
 } as const
 
 export function navigationSearch<S extends keyof typeof navigationSearches>(suffix: S): ReturnType<(typeof navigationSearches)[S]> {
@@ -286,7 +288,7 @@ function navigationLink(
         </Link>
       )
     case '/funnels':
-      return <Link to="/app/$org/$site/funnels" params={{ org, site }} {...props}>{content}</Link>
+      return <Link to="/app/$org/$site/funnels" params={{ org, site }} search={navigationSearch('/funnels')} {...props}>{content}</Link>
     case '/events':
       return <Link to="/app/$org/$site/events" params={{ org, site }} search={navigationSearch('/events')} {...props}>{content}</Link>
     case '/sessions':
@@ -331,7 +333,7 @@ function navigationLink(
     case '/realtime':
       return <Link to="/app/$org/$site/realtime" params={{ org, site }} {...props}>{content}</Link>
     case '/goals':
-      return <Link to="/app/$org/$site/goals" params={{ org, site }} {...props}>{content}</Link>
+      return <Link to="/app/$org/$site/goals" params={{ org, site }} search={navigationSearch('/goals')} {...props}>{content}</Link>
     case '/revenue':
       return <Link to="/app/$org/$site/revenue" params={{ org, site }} search={navigationSearch('/revenue')} {...props}>{content}</Link>
     case '/sites':

@@ -19,7 +19,7 @@ import { Button } from '../components/ui/button'
 import { ViewOptionsMenu } from '../components/ViewOptionsMenu'
 import { Skeleton } from '../components/ui/skeleton'
 import { useShortcuts } from '../lib/shortcuts'
-import { countryName } from '../lib/country'
+import { filterText, removeFilterText } from '../lib/filterText'
 import { type StatsQuery } from '../lib/stats'
 import {
   addFilter,
@@ -46,7 +46,6 @@ import type { Dashboard } from '../features/dashboards/api'
 import { dashKey, parseDashKey } from '../features/dashboards/layout'
 import type { TemplateKey } from '../features/dashboards/editor/model'
 import { useMe } from './app.$org'
-import { interpolate } from '@/lib/i18n'
 import { routePagesDashboard } from '@/messages/routePagesDashboard'
 
 const loadDashboardBelowFold = () => import('@/components/DashboardBelowFold')
@@ -265,7 +264,7 @@ function WebDashboardStateRoute() {
       >
         {anonymous ? <div className="flex flex-wrap items-center gap-2 text-sm">
           <p className="text-muted-foreground">{routePagesDashboard.anonymousFilters.hint}</p>
-          {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={interpolate(routePagesDashboard.anonymousFilters.remove, { dimension: filter.dimension })}>{filter.dimension} {filter.operator} {filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')} ×</Button>)}
+          {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)}
           {dropped.length > 0 ? <p role="status">{en.dashboard.invalidFilter}</p> : null}
         </div> : <FilterBar
           siteId={site.id}
@@ -275,12 +274,6 @@ function WebDashboardStateRoute() {
           filters={filters}
           dropped={dropped}
           invalidNotice={en.dashboard.invalidFilter}
-          filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
-          removeLabel={(filter) =>
-            en.dashboard.filterLabel
-              .replace('{dimension}', filter.dimension)
-              .replace('{value}', filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', '))
-          }
           onApply={(segmentFilters) =>
             updateSearch(replaceFilters(search, segmentFilters))
           }

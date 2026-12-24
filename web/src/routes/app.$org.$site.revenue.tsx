@@ -6,12 +6,10 @@ import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
 import { Button } from '@/components/ui/button'
 import { RevenueReport } from '@/features/revenue/RevenueReport'
-import { countryName } from '@/lib/country'
 import { dashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
-import { interpolate } from '@/lib/i18n'
 import { routePagesSite } from '@/messages/routePagesSite'
 
 export const Route = createFileRoute('/app/$org/$site/revenue')({
@@ -48,10 +46,8 @@ function RevenueRoute() {
     <>
       <FilterBar
         dropped={dropped}
-        filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
-        removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
         onRemove={(index) => void navigate({ search: { ...search, ...removeFilter(search, index) } })}
         siteId={site.id}
         canEdit={membership?.role !== 'viewer'}

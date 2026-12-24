@@ -4,6 +4,7 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // instance-admin flows. Read them when rendering, never at module scope.
 export const uiFlows = {
   common: {
+    timesIn: fmt('Times in {zone}', (zone: string) => ({ zone })),
     byteUnit: { b: 'B', kib: 'KiB', mib: 'MiB', gib: 'GiB', tib: 'TiB', pib: 'PiB' },
     cancel: 'Cancel',
     close: 'Close',

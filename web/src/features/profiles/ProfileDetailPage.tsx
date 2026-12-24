@@ -5,6 +5,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { ListPager } from '@/components/ListPager'
+import { TimesIn } from '@/components/TimesIn'
 import { ReplayLink } from '@/components/replay/ReplayLink'
 import { ReplayOverlay, type ReplayOverlayRow } from '@/components/replay/ReplayOverlay'
 import {
@@ -25,6 +26,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Role } from '@/components/Sidebar'
+import { fmt } from '@/lib/format'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureRequest, type ErasureStatus } from './api'
@@ -83,6 +85,7 @@ function ProfileErasureState({
 
 function ProfileDetailPageContent({
   profileId,
+  timeZone,
   siteId,
   orgId,
   role,
@@ -98,6 +101,8 @@ function ProfileDetailPageContent({
   onReplayChange,
 }: {
   profileId: number
+  /** Zone of the project. */
+  timeZone: string
   siteId: number
   orgId: number
   role: Role
@@ -202,6 +207,7 @@ function ProfileDetailPageContent({
         <header className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold">{t.recentEvents}</h2>
           <p className="text-sm text-muted-foreground">{t.recentEventsDescription}</p>
+          <TimesIn timeZone={timeZone} />
         </header>
         {profile.data.timeline.length === 0 ? (
           <Empty><EmptyHeader><EmptyTitle>{t.noEventsTitle}</EmptyTitle><EmptyDescription>{t.noEventsDescription}</EmptyDescription></EmptyHeader></Empty>
@@ -212,7 +218,7 @@ function ProfileDetailPageContent({
               <TableBody>
                 {profile.data.timeline.map((event, index) => (
                   <TableRow key={`${event.ts}-${event.name}-${index}`}>
-                    <TableCell>{new Date(event.ts).toLocaleString()}</TableCell>
+                    <TableCell>{fmt.dateTime(event.ts, timeZone)}</TableCell>
                     <TableCell className="font-medium">{event.name || event.kind}</TableCell>
                     <TableCell>{event.path || '—'}</TableCell>
                     {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={event.has_replay} org={org} site={site} sessionId={event.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
@@ -243,6 +249,7 @@ function ProfileDetailPageContent({
           sessionId={replayId}
           site={site}
           siteId={siteId}
+          timeZone={timeZone}
           onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })}
           onSessionChange={(id) => onReplayChange(id, { replace: true })}
         />

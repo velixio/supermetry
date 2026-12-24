@@ -123,7 +123,7 @@ describe('AddFilterPicker', () => {
     ]))
   })
 
-  it.each(['region', 'city'])('requires a country code for a %s filter', (dimension) => {
+  it.each(['region', 'city'])('takes the country of a %s filter from a list of names', (dimension) => {
     const onAdd = vi.fn()
     render(
       <AddFilterPicker
@@ -138,9 +138,9 @@ describe('AddFilterPicker', () => {
     fireEvent.change(screen.getByLabelText('Dimension'), { target: { value: dimension } })
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 'Springfield' } })
 
-    expect(screen.getByLabelText('Country code')).toBeRequired()
+    expect(screen.getByLabelText('Country')).toBeRequired()
     expect(screen.getByRole('button', { name: 'Apply filter' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Country code'), { target: { value: 'us' } })
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }))
 
     expect(onAdd).toHaveBeenCalledWith({
@@ -148,6 +148,28 @@ describe('AddFilterPicker', () => {
       operator: 'is',
       values: ['Springfield', 'US'],
     })
+  })
+
+  it('chooses a country by its name and suggests the ones with visitors', async () => {
+    useSuggestions.mockReturnValue({ data: [{ value: 'DE', count: 4 }] } as never)
+    const onAdd = vi.fn()
+    render(<AddFilterPicker siteId={7} orgId={3} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} onAdd={onAdd} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.change(screen.getByLabelText('Dimension'), { target: { value: 'country' } })
+    const names = within(screen.getByLabelText('Value')).getAllByRole('option').map((option) => option.textContent)
+    expect(names[0]).toBe('Choose a country')
+    expect(names.slice(1, 3)).toEqual(['Afghanistan', 'Åland Islands'])
+    expect(names).not.toContain('Unknown')
+    expect(new Set(names).size).toBe(251)
+    expect(within(screen.getByLabelText('Operator')).getAllByRole('option').map((option) => option.textContent)).toEqual(['is', 'is not'])
+    expect(screen.getByRole('button', { name: 'Apply filter' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Germany, 4 events' }))
+    expect(screen.getByLabelText('Value')).toHaveDisplayValue('Germany')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }))
+    expect(onAdd).toHaveBeenCalledWith({ dimension: 'country', operator: 'is', values: ['DE'] })
+    useSuggestions.mockReturnValue({ data: [] })
   })
 
   it('offers fixed screen-size buckets and adds the selected bucket', async () => {

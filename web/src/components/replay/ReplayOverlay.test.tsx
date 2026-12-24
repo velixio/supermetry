@@ -40,7 +40,7 @@ describe('ReplayOverlay', () => {
     })
 
     renderWithRouter(
-      <ReplayOverlay
+      <ReplayOverlay timeZone="UTC"
         open
         mountPlayer={mountPlayer}
         org="acme"
