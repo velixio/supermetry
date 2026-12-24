@@ -70,6 +70,15 @@ func RevokeInvitation(ctx context.Context, tx pgx.Tx, orgID, invitationID int64,
 		returning id`, orgID, invitationID, now).Scan(&id)
 }
 
+// OpenInvitation reports whether an invitation that can still be accepted makes a
+// Billing Admin. It returns pgx.ErrNoRows for any other invitation.
+func OpenInvitation(ctx context.Context, tx pgx.Tx, invitationID int64, now time.Time) (billingAdmin bool, err error) {
+	err = tx.QueryRow(ctx, `
+		select billing_admin from invitations
+		where id=$1 and accepted_at is null and revoked_at is null and expires_at>$2`, invitationID, now).Scan(&billingAdmin)
+	return billingAdmin, err
+}
+
 // RevokeOlderInvitations revokes the invitations to the same address that were
 // still open when the given one was created, and returns their ids.
 func RevokeOlderInvitations(ctx context.Context, tx pgx.Tx, orgID, invitationID int64, email string, now time.Time) ([]int64, error) {

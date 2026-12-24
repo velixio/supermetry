@@ -173,13 +173,28 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 
 // replaceOlder revokes the open invitations to the same address in the
 // organization, so that only the newest one can be accepted. It runs after the
-// new one was sent: a failed email leaves the person with the older link. The
-// new invitation is out by then, so an error here is only logged, and a caller
-// that has gone away does not stop it.
+// new one was sent: a failed email leaves the person with the older link, and so
+// does a new one that can no longer be accepted. The new invitation is out by
+// then, so an error here is only logged, and a caller that has gone away does not
+// stop it.
 func (i *Invites) replaceOlder(ctx context.Context, principal authz.Principal, invitationID int64, email string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	err := i.store.Tx(ctx, func(tx pgx.Tx) error {
+		role, err := invitationManager(ctx, tx, principal.OrgID, principal.UserID)
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrInvalid) {
+			return nil // the inviter or the organization is gone
+		}
+		if err != nil {
+			return err
+		}
+		billingAdmin, err := store.OpenInvitation(ctx, tx, invitationID, i.clock.Now())
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && billingAdmin && role != authz.RoleOwner {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		ids, err := store.RevokeOlderInvitations(ctx, tx, principal.OrgID, invitationID, email, i.clock.Now())
 		if err != nil {
 			return err

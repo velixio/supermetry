@@ -3,6 +3,7 @@ package invites_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -311,6 +312,88 @@ func TestNewInvitationReplacesTheOpenOne(t *testing.T) {
 				t.Fatalf("audit rows = %d, error %v, want 1", audits, err)
 			}
 		})
+	}
+}
+
+// callingMail runs during while the email is being sent.
+type callingMail struct {
+	mail.Fake
+	during func()
+}
+
+func (m *callingMail) Send(ctx context.Context, message mail.Message) error {
+	if m.during != nil {
+		m.during()
+	}
+	return m.Fake.Send(ctx, message)
+}
+
+// When the new invitation stops working while its email is being sent, the person
+// keeps the older one.
+func TestInvitationThatNoLongerWorksReplacesNothing(t *testing.T) {
+	ctx := context.Background()
+	for name, change := range map[string]string{
+		"revoked":            `update invitations set revoked_at=now() where id=(select max(id) from invitations)`,
+		"inviter is viewer":  `update memberships set role='viewer' where user_id=$1`,
+		"inviter is removed": `delete from memberships where user_id=$1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			sender := &callingMail{}
+			env := newInviteEnv(t, sender)
+			older, err := env.service.Create(ctx, env.owner, "invitee@example.test", authz.RoleViewer, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sender.during = func() {
+				var args []any
+				if strings.Contains(change, "$1") {
+					args = append(args, env.admin.UserID)
+				}
+				if _, err := env.pool.Exec(ctx, change, args...); err != nil {
+					t.Error(err)
+				}
+			}
+			if _, err := env.service.Create(ctx, env.admin, "invitee@example.test", authz.RoleViewer, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := env.service.Preview(ctx, tokenFromLink(t, older)); err != nil {
+				t.Fatalf("the older invitation no longer works: %v", err)
+			}
+		})
+	}
+}
+
+// Accepting an invitation while it is being replaced ends one way or the other, not
+// in an error of the database.
+func TestReplaceAndAcceptAtTheSameTime(t *testing.T) {
+	ctx := context.Background()
+	env := newInviteEnv(t, &mail.Fake{})
+	quiet := invites.New(&store.Store{Pool: env.pool}, users.New(&store.Store{Pool: env.pool}), &disabledMail{}, "https://supermetry.example", invites.WithClock(env.clock))
+	for round := range 30 {
+		email := fmt.Sprintf("invitee%d@example.test", round)
+		var userID int64
+		if err := env.pool.QueryRow(ctx, `insert into users(email,name,password_hash) values ($1,'Invitee','hash') returning id`, email).Scan(&userID); err != nil {
+			t.Fatal(err)
+		}
+		link, err := quiet.Create(ctx, env.owner, email, authz.RoleViewer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		accepted := make(chan error, 1)
+		go func() {
+			_, err := quiet.Accept(ctx, tokenFromLink(t, link), userID, "", "")
+			accepted <- err
+		}()
+		if _, err := quiet.Create(ctx, env.owner, email, authz.RoleViewer, nil); err != nil {
+			t.Errorf("round %d: create: %v", round, err)
+		}
+		if err := <-accepted; err != nil && !errors.Is(err, invites.ErrInvalid) {
+			t.Errorf("round %d: accept: %v", round, err)
+		}
+		var joined, open int
+		if err := env.pool.QueryRow(ctx, `select (select count(*) from memberships where user_id=$1), (select count(*) from invitations where email=$2 and accepted_at is null and revoked_at is null)`, userID, email).Scan(&joined, &open); err != nil || open != 1 {
+			t.Errorf("round %d: %d open invitations, joined %d, %v", round, open, joined, err)
+		}
 	}
 }
 
