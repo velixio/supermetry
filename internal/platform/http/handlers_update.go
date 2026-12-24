@@ -1,11 +1,13 @@
 package platformhttp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
@@ -64,24 +66,10 @@ func (h *handler) writeUpdateStatus(w http.ResponseWriter, r *http.Request, prin
 		DeploymentMode:  string(h.deps.UpdateMode),
 	}
 	if h.deps.Admin != nil {
-		job, err := h.deps.Admin.LatestUpdateJob(r.Context())
+		job, err := h.currentUpdateJob(r.Context(), principal.UserID)
 		if err != nil {
 			serviceError(w, err)
 			return
-		}
-		if job != nil && h.deps.UpdateStarter != nil && !terminalUpdateStatus(job.Status) {
-			helperStatus, statusErr := h.deps.UpdateStarter.Status(r.Context(), strconv.FormatInt(job.ID, 10))
-			if statusErr == nil {
-				if err := h.deps.Admin.SyncUpdateJob(r.Context(), principal.UserID, job.ID, helperStatus.State, helperStatus.ErrorCode); err != nil {
-					serviceError(w, err)
-					return
-				}
-				job, err = h.deps.Admin.LatestUpdateJob(r.Context())
-				if err != nil {
-					serviceError(w, err)
-					return
-				}
-			}
 		}
 		response.Job = job
 		history, err := h.deps.Admin.RecentUpdateJobs(r.Context(), updateHistoryLimit)
@@ -97,13 +85,39 @@ func (h *handler) writeUpdateStatus(w http.ResponseWriter, r *http.Request, prin
 	writeJSON(w, http.StatusOK, response)
 }
 
+// currentUpdateJob returns the latest job after asking the helper how far it is.
+// While an update is being started its number can still belong to an old job of the
+// helper, so the database alone answers then, and nobody waits.
+func (h *handler) currentUpdateJob(ctx context.Context, actorID int64) (*admin.UpdateJob, error) {
+	if !h.updateMu.TryLock() {
+		return h.deps.Admin.LatestUpdateJob(ctx)
+	}
+	defer h.updateMu.Unlock()
+	job, err := h.deps.Admin.LatestUpdateJob(ctx)
+	if err != nil || job == nil || h.deps.UpdateStarter == nil || terminalUpdateStatus(job.Status) {
+		return job, err
+	}
+	status, err := h.deps.UpdateStarter.Status(ctx, strconv.FormatInt(job.ID, 10))
+	if err != nil {
+		return job, nil
+	}
+	if err := h.deps.Admin.SyncUpdateJob(ctx, actorID, job.ID, status.State, status.ErrorCode); err != nil {
+		return nil, err
+	}
+	return h.deps.Admin.LatestUpdateJob(ctx)
+}
+
 func terminalUpdateStatus(status string) bool {
 	return status == string(updatehelper.StateComplete) || status == string(updatehelper.StateFailed) || status == string(updatehelper.StateRecoveryRequired)
 }
 
-// maxUpdateRenumbers is far above the number of updates between a backup and its
-// restore.
-const maxUpdateRenumbers = 1000
+const (
+	// maxUpdateRenumbers is far above the number of updates between a backup and
+	// its restore.
+	maxUpdateRenumbers = 1000
+	// updateStartTimeout limits how long one start keeps others waiting.
+	updateStartTimeout = 30 * time.Second
+)
 
 func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.adminPrincipal(w, r)
@@ -143,10 +157,21 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	h.startUpdate(w, r, principal, request.IdempotencyKey, request.TargetVersion)
+}
+
+// startUpdate holds the lock until the helper has answered. A second request with
+// the same key then finds the job known to the helper, instead of starting it too.
+func (h *handler) startUpdate(w http.ResponseWriter, r *http.Request, principal authz.Principal, key, target string) {
+	h.updateMu.Lock()
+	defer h.updateMu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), updateStartTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	job, created, err := h.deps.Admin.RequestUpdate(r.Context(), principal.UserID, admin.UpdateRequest{
-		IdempotencyKey: request.IdempotencyKey,
+		IdempotencyKey: key,
 		FromVersion:    h.deps.Version,
-		TargetVersion:  request.TargetVersion,
+		TargetVersion:  target,
 		DeploymentMode: string(h.deps.UpdateMode),
 	})
 	if err != nil {
@@ -177,6 +202,7 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
+	first := job.ID
 	for renumbered := 0; ; renumbered++ {
 		var answer updatehelper.Response
 		answer, err = h.deps.UpdateStarter.Start(r.Context(), updatehelper.Request{
@@ -192,6 +218,11 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		job.ID = next
+	}
+	if job.ID != first {
+		if auditErr := h.deps.Admin.AuditRenumberedUpdate(r.Context(), principal.UserID, first, job.ID); auditErr != nil {
+			reqlog.Failure(w, r, "write the audit entry of a renumbered update", auditErr, "job_id", job.ID)
+		}
 	}
 	if err != nil {
 		if errors.Is(err, updateclient.ErrUnavailable) {

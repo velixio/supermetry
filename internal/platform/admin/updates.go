@@ -152,6 +152,17 @@ func (s *Service) RenumberUndispatchedUpdate(ctx context.Context, actorID, jobID
 	return next, err
 }
 
+// AuditRenumberedUpdate connects the entry of the request, which has the first
+// number, with the later entries of the update.
+func (s *Service) AuditRenumberedUpdate(ctx context.Context, actorID, first, jobID int64) error {
+	return s.store.Tx(ctx, func(tx pgx.Tx) error {
+		return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{
+			ActorUserID: actorID, Action: "instance.update.renumbered", TargetType: "update_job", TargetID: jobID,
+			Metadata: map[string]any{"previous_job_id": first},
+		})
+	})
+}
+
 func (s *Service) FailUndispatchedUpdate(ctx context.Context, actorID, jobID int64, code string) error {
 	if !errorCodePattern.MatchString(code) {
 		return ErrInvalid

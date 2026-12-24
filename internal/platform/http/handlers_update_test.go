@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -114,8 +116,9 @@ func TestAdminCheckUpdateForcesRefresh(t *testing.T) {
 	}
 }
 
-// updateRequests returns a function that asks for an update as an admin.
-func updateRequests(t *testing.T, starter *fakeUpdateStarter) (*pgxpool.Pool, func(body string) *httptest.ResponseRecorder) {
+// updateRequests returns a function that asks for an update as an admin, or with an
+// empty body for the status.
+func updateRequests(t *testing.T, starter platformhttp.UpdateStarter) (*pgxpool.Pool, func(body string) *httptest.ResponseRecorder) {
 	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
@@ -138,13 +141,16 @@ func updateRequests(t *testing.T, starter *fakeUpdateStarter) (*pgxpool.Pool, fu
 	handler := platformhttp.New(platformhttp.Deps{
 		Version: "v1.2.0", Auth: authService, Store: data, Admin: admin.New(data),
 		Authenticator: actorAuthenticator{"admin": {UserID: userID}},
-		UpdateMode:    updatehelper.DeploymentBinary, UpdateStarter: starter,
+		UpdateMode:    updatehelper.DeploymentBinary, UpdateStarter: starter, UpdateChecker: &fakeUpdateChecker{},
 		UpdateNonce: func() (string, error) { return "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", nil },
 	})
 
 	return pool, func(body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/api/private/admin/update/apply", strings.NewReader(body))
+		if body == "" {
+			r = httptest.NewRequest(http.MethodGet, "/api/private/admin/update", nil)
+		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Test-Actor", "admin")
 		r.Header.Set("X-CSRF-Token", "token")
@@ -195,6 +201,93 @@ func TestAdminApplyUpdateAfterARestoreTakesAFreeNumber(t *testing.T) {
 	var jobs int
 	if err := pool.QueryRow(t.Context(), `select count(*) from instance_update_jobs`).Scan(&jobs); err != nil || jobs != 1 {
 		t.Fatalf("%d jobs, %v; want 1", jobs, err)
+	}
+}
+
+// fakeHelper knows jobs like the real helper, and can hold a start.
+type fakeHelper struct {
+	mu      sync.Mutex
+	jobs    map[string]updatehelper.State
+	started []string
+	arrived chan string   // gets each number that a start asks for
+	proceed chan struct{} // lets one start go on
+}
+
+func (f *fakeHelper) Start(_ context.Context, request updatehelper.Request) (updatehelper.Response, error) {
+	f.arrived <- request.JobID
+	<-f.proceed
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if state, known := f.jobs[request.JobID]; known {
+		return updatehelper.Response{JobID: request.JobID, State: state, ErrorCode: "job_conflict"}, fmt.Errorf("%w: job_conflict", updateclient.ErrRejected)
+	}
+	f.jobs[request.JobID] = updatehelper.StateDownload
+	f.started = append(f.started, request.JobID)
+	return updatehelper.Response{JobID: request.JobID, State: updatehelper.StateRequested}, nil
+}
+
+func (f *fakeHelper) Status(_ context.Context, jobID string) (updatehelper.Response, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if state, known := f.jobs[jobID]; known {
+		return updatehelper.Response{JobID: jobID, State: state}, nil
+	}
+	return updatehelper.Response{JobID: jobID, State: updatehelper.StateFailed, ErrorCode: "job_not_found"}, nil
+}
+
+const updateBody = `{"target_version":"v1.3.0","idempotency_key":"update-2026-12-23","password":"pw-123456789"}`
+
+func TestTwoEqualUpdateRequestsStartOneUpdate(t *testing.T) {
+	helper := &fakeHelper{jobs: map[string]updatehelper.State{}, arrived: make(chan string, 10), proceed: make(chan struct{}, 10)}
+	pool, request := updateRequests(t, helper)
+	answers := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { answers <- request(updateBody) }()
+	}
+	<-helper.arrived
+	select { // the second must not get here, too
+	case <-helper.arrived:
+	case <-time.After(500 * time.Millisecond):
+	}
+	for range 10 {
+		helper.proceed <- struct{}{}
+	}
+	for range 2 {
+		if answer := <-answers; answer.Code != http.StatusAccepted {
+			t.Errorf("status=%d body=%s", answer.Code, answer.Body.String())
+		}
+	}
+	var id int64
+	if err := pool.QueryRow(t.Context(), `select id from instance_update_jobs`).Scan(&id); err != nil || id != 1 || !slices.Equal(helper.started, []string{"1"}) {
+		t.Fatalf("job %d in the database, started %v, err=%v", id, helper.started, err)
+	}
+}
+
+// The number of an update that is being started can belong to an old one.
+func TestStatusDuringAStartDoesNotTakeAnOldResult(t *testing.T) {
+	helper := &fakeHelper{jobs: map[string]updatehelper.State{"1": updatehelper.StateComplete, "2": updatehelper.StateComplete}, arrived: make(chan string, 10), proceed: make(chan struct{}, 10)}
+	pool, request := updateRequests(t, helper)
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answer <- request(updateBody) }()
+	for number := 1; number <= 3; number++ {
+		if got := <-helper.arrived; got != strconv.Itoa(number) {
+			t.Fatalf("start of job %s, want %d", got, number)
+		}
+		// The start hangs. The page answers all the same.
+		asked := time.Now()
+		var status struct{ Job admin.UpdateJob }
+		if got := request(""); got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &status) != nil || status.Job.Status != "requested" || time.Since(asked) > 3*time.Second {
+			t.Fatalf("status=%d body=%s after %s", got.Code, got.Body.String(), time.Since(asked))
+		}
+		helper.proceed <- struct{}{}
+	}
+	var job admin.UpdateJob
+	if got := <-answer; got.Code != http.StatusAccepted || json.Unmarshal(got.Body.Bytes(), &job) != nil || job.ID != 3 {
+		t.Fatalf("status=%d body=%s", got.Code, got.Body.String())
+	}
+	var previous int64
+	if err := pool.QueryRow(t.Context(), `select (metadata->>'previous_job_id')::bigint from audit_log where action='instance.update.renumbered' and target_id='3'`).Scan(&previous); err != nil || previous != 1 {
+		t.Fatalf("audit entry: previous number %d, err=%v", previous, err)
 	}
 }
 
