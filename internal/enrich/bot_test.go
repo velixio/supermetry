@@ -4,7 +4,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/maxmind/mmdbwriter/mmdbtype"
 
@@ -242,6 +244,75 @@ func TestIsCrawlerUA(t *testing.T) {
 		if got := enrich.IsCrawlerUA(ua); got != want {
 			t.Errorf("IsCrawlerUA(%q) = %v, want %v", ua, got, want)
 		}
+	}
+}
+
+func TestSpamReferrerHasTheLengthOfAHostname(t *testing.T) {
+	e, err := enrich.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	host := func(length int, domain string) string {
+		return strings.Repeat("a", length-len(domain)-1) + "." + domain
+	}
+	started := time.Now()
+	for name, test := range map[string]struct {
+		host string
+		want enrich.BotReason
+	}{
+		"listed":                   {"semalt.com", enrich.BotSpamReferrer},
+		"blocked by the site":      {"www.blocked.example", enrich.BotSpamReferrer},
+		"longest name":             {host(253, "semalt.com"), enrich.BotSpamReferrer},
+		"longest name with a dot":  {host(253, "semalt.com") + ".", enrich.BotSpamReferrer},
+		"longest, blocked by site": {host(253, "blocked.example"), enrich.BotSpamReferrer},
+		"longer than a name":       {host(254, "semalt.com"), enrich.BotNone},
+		"only dots":                {strings.Repeat(".", 1<<20), enrich.BotNone},
+		"many labels":              {strings.Repeat("a.", 1<<19) + "semalt.com", enrich.BotNone},
+	} {
+		if got := e.BotWithBlockedReferrers(desktopUserAgent(), netip.Addr{}, "https://"+test.host+"/", []string{"blocked.example"}); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+func TestBotFilterReadsTheBeginningOfAUserAgent(t *testing.T) {
+	e, err := enrich.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	const bot = "Googlebot/2.1"
+	started := time.Now()
+	for name, test := range map[string]struct {
+		ua   string
+		want enrich.BotReason
+	}{
+		"bot first":            {bot + strings.Repeat("x", 1<<20), enrich.BotUserAgent},
+		"bot up to the limit":  {strings.Repeat("x", 512-len(bot)) + bot + strings.Repeat("x", 1<<20), enrich.BotUserAgent},
+		"bot after the limit":  {strings.Repeat("x", 1<<20) + bot, enrich.BotNone},
+		"headless first":       {"HeadlessChrome/120.0" + strings.Repeat("x", 1<<20), enrich.BotHeadless},
+		"wide characters":      {bot + strings.Repeat("\u00e9", 1<<19), enrich.BotUserAgent},
+		"no valid characters":  {strings.Repeat("\x80", 1<<20), enrich.BotNone},
+		"exactly at the limit": {strings.Repeat("x", 512), enrich.BotNone},
+	} {
+		if got := e.Bot(test.ua, netip.Addr{}, ""); got != test.want {
+			t.Errorf("%s: Bot() = %v, want %v", name, got, test.want)
+		}
+		if got := enrich.IsCrawlerUA(test.ua); got != (test.want == enrich.BotUserAgent) {
+			t.Errorf("%s: IsCrawlerUA() = %v", name, got)
+		}
+		if test.want == enrich.BotUserAgent {
+			if got := e.BotRule(test.ua, "", test.want); got == "crawler_list" || got == "" {
+				t.Errorf("%s: BotRule() = %q, want the name of a rule", name, got)
+			}
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
 	}
 }
 

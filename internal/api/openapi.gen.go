@@ -5033,16 +5033,28 @@ type ErasureAcceptedStatus string
 
 // ErasureRequest defines model for ErasureRequest.
 type ErasureRequest struct {
-	Attempts    int                  `json:"attempts"`
-	CompletedAt *time.Time           `json:"completed_at,omitempty"`
-	CreatedAt   time.Time            `json:"created_at"`
-	Id          int64                `json:"id"`
-	LastError   *string              `json:"last_error,omitempty"`
-	ProfileId   int64                `json:"profile_id"`
-	SettleAfter *time.Time           `json:"settle_after,omitempty"`
-	SiteId      int32                `json:"site_id"`
-	Status      ErasureRequestStatus `json:"status"`
-	UpdatedAt   time.Time            `json:"updated_at"`
+	Attempts    int        `json:"attempts"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// CustomEventsKept Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+	CustomEventsKept *int64  `json:"custom_events_kept,omitempty"`
+	Id               int64   `json:"id"`
+	LastError        *string `json:"last_error,omitempty"`
+
+	// LinkedAppEventsAnonymized Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized,omitempty"`
+
+	// LinkedAppRecordsKept Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+	LinkedAppRecordsKept *int64     `json:"linked_app_records_kept,omitempty"`
+	ProfileId            int64      `json:"profile_id"`
+	SettleAfter          *time.Time `json:"settle_after,omitempty"`
+
+	// SharedSessionsKept Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+	SharedSessionsKept *int64               `json:"shared_sessions_kept,omitempty"`
+	SiteId             int32                `json:"site_id"`
+	Status             ErasureRequestStatus `json:"status"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
 // ErasureRequestStatus defines model for ErasureRequest.Status.

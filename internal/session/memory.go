@@ -3,6 +3,7 @@ package session
 import (
 	cryptorand "crypto/rand"
 	"encoding/binary"
+	"math"
 	mathrand "math/rand/v2"
 	"slices"
 	"sort"
@@ -538,7 +539,7 @@ func (m *Memory) apply(sh *memoryShard, s *memorySession, h Hit) {
 			s.exit = h.PathID
 		}
 	case 2:
-		s.engagementMS += h.EngagementMS
+		s.engagementMS = int32(min(int64(s.engagementMS)+int64(h.EngagementMS), math.MaxInt32))
 	default:
 		m.incrementEvents(sh, s)
 	}

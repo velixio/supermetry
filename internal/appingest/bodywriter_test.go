@@ -196,3 +196,22 @@ func TestBodyWriterQueuedAttachmentBytesAreBounded(t *testing.T) {
 		t.Fatalf("budget not released: %d", got)
 	}
 }
+
+func TestBodyWriterKeepsOtherBodiesWhenOneIsRefused(t *testing.T) {
+	pool, _, _ := writerFixture(t)
+	w := NewBodyWriter(pool, BodyWriterConfig{})
+	w.retryDelay = time.Millisecond
+	before := health.AppBodyWriteFailed.Load()
+	w.flushRetry(context.Background(), []bodyRow{
+		{siteID: 7, ts: testNow, eventID: "a", json: []byte(`{}`)},
+		{siteID: 7, ts: testNow, eventID: "b", json: []byte(`{"m":"\u0000"}`)},
+		{siteID: 7, ts: testNow, eventID: "c", json: []byte(`{}`)},
+	})
+	var ids string
+	if err := pool.QueryRow(context.Background(), `select string_agg(event_id, ',' order by event_id) from app_event_bodies`).Scan(&ids); err != nil || ids != "a,c" {
+		t.Fatalf("stored %q %v", ids, err)
+	}
+	if d := health.AppBodyWriteFailed.Load() - before; d != 1 {
+		t.Fatalf("write-failed count = %d", d)
+	}
+}

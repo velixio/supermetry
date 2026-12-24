@@ -11,9 +11,11 @@ import (
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/apprelease"
+	textattrs "supermetry/internal/otlpingest/attrs"
 	"supermetry/internal/sentryingest"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
+	"supermetry/internal/textcut"
 )
 
 const (
@@ -58,7 +60,7 @@ func indexAttrs(in []*commonpb.KeyValue) attrs {
 	return m
 }
 
-// str returns the first present key as a string; numbers are formatted.
+// str returns the first present key as a storable string; numbers are formatted.
 func (a attrs) str(keys ...string) string {
 	for _, k := range keys {
 		v, ok := a[k]
@@ -67,8 +69,8 @@ func (a attrs) str(keys ...string) string {
 		}
 		switch x := v.Value.(type) {
 		case *commonpb.AnyValue_StringValue:
-			if x.StringValue != "" {
-				return x.StringValue
+			if s := textattrs.CleanText(x.StringValue); s != "" {
+				return s
 			}
 		case *commonpb.AnyValue_IntValue:
 			return strconv.FormatInt(x.IntValue, 10)
@@ -271,7 +273,7 @@ func convertSpan(sp *tracepb.Span, res resourceInfo, site sites.Site, oldest, ne
 		s.Op = "default"
 	}
 
-	name := parameteriseName(sp.Name)
+	name := parameteriseName(textattrs.CleanText(sp.Name))
 	if route != "" {
 		name = clip(strings.TrimSpace(method+" "+clip(route, maxInput)), maxName)
 	} else if server && method != "" && rawURL == "" {
@@ -346,14 +348,15 @@ func allowlist(a attrs, method, dbSystem, msgSystem, rawURL string) map[string]s
 }
 
 // hostOnly drops any userinfo, port-less path or query from a host value.
-func hostOnly(h string) string {
+func hostOnly(host string) string {
+	h := host
 	if i := strings.LastIndexByte(h, '@'); i >= 0 {
 		h = h[i+1:]
 	}
 	if i := strings.IndexAny(h, "/?#"); i >= 0 {
 		h = h[:i]
 	}
-	return h
+	return textcut.Own(h, host)
 }
 
 func allZero(b []byte) bool {

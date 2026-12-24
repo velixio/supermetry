@@ -86,6 +86,8 @@ export const serverErrors = {
   update_starting: 'Another update is already running.',
   updater_no_answer: 'The update helper on the server did not answer. Look at its log.',
   replay_storage_locked: 'A storage setting for recordings is set by an environment variable and cannot be changed here.',
+  replay_same_place: 'The recordings cannot be moved: the new place is the same as the old one, or one is inside the other.',
+  replay_place_unknown: 'The recordings cannot be moved: the server cannot tell whether the new place is a different one. Check the folder or the address.',
   replay_needs_account: 'You need an account to save recordings.',
   address_taken: 'This short name is already in use.',
   project_not_web: 'This is only available for websites.',

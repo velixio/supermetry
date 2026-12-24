@@ -184,3 +184,17 @@ func TestWriterDropsPointsWithoutPartition(t *testing.T) {
 		t.Fatalf("stats %v", st.m)
 	}
 }
+
+func TestWriterKeepsOtherPointsWhenOneIsRefused(t *testing.T) {
+	pool := fixture(t)
+	st := &countStats{}
+	w := newWriter(t, pool, WriterConfig{RetryDelay: time.Millisecond}, st)
+	points := []Point{gaugePoint("a", 1, 1), gaugePoint("b\x00", 2, 1), gaugePoint("c", 3, 1)}
+	if _, ok := w.Enqueue(points); !ok {
+		t.Fatal("enqueue refused")
+	}
+	w.Flush(context.Background())
+	if n := count(t, pool, `select count(*) from metric_points`); n != 2 || st.m["metric_write_failed"] != 1 {
+		t.Fatalf("stored %d, failed %d", n, st.m["metric_write_failed"])
+	}
+}

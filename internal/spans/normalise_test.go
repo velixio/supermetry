@@ -116,3 +116,18 @@ func FuzzParameteriseURL(f *testing.F) {
 		}
 	})
 }
+
+func TestTextIsStorableAndHidesNoValue(t *testing.T) {
+	for got, want := range map[string]string{
+		TransactionName("GET /a\x00b", "route"):                                        "GET /ab",
+		TransactionName("/users/12\x0034", "url"):                                      "/users/*",
+		ParameteriseSQL("select \"a\x00\" where id = 4"):                               "select \"a\" where id = ?",
+		ParameteriseURL("GET", "https://h\x00/items/1\x00"):                            "GET https://h/items/*",
+		CleanAttrs(map[string]any{"http.method": "G\x00ET"})["http.method"]:            "GET",
+		CleanAttrs(map[string]any{"server.address": "ho\x00st\xff"})["server.address"]: "host\uFFFD",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

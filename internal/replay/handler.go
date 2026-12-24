@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"supermetry/internal/clientip"
 	"supermetry/internal/config"
@@ -253,7 +254,8 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 	sequence, sequenceErr := strconv.ParseUint(query.Get("q"), 10, 64)
 	page := query.Get("p")
 	trigger := query.Get("t")
-	if query.Get("s") == "" || sequenceErr != nil || (page != "0" && page != "1") || len(trigger) > 64 {
+	if query.Get("s") == "" || sequenceErr != nil || (page != "0" && page != "1") ||
+		len(trigger) > 64 || !utf8.ValidString(trigger) || strings.ContainsRune(trigger, 0) {
 		h.reject(w, http.StatusBadRequest)
 		return
 	}

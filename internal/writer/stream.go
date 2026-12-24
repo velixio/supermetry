@@ -84,9 +84,12 @@ type stream[T any] struct {
 	create func(context.Context, partition) error
 
 	held    []T // the oldest first
+	ready   []T // those of held that are being stored
+	rows    []T // the other rows that are being stored
 	absent  map[partition]bool
 	tried   map[partition]time.Time // when a partition was made or turned out to be impossible
 	changed bool                    // some of the held rows can be tried again
+	pause   time.Time               // they are not tried before, because a day was being closed
 	round   *round
 	next    time.Time // no round starts before
 	last    string    // the partition that failed last; the next round starts after it
@@ -98,7 +101,8 @@ type stream[T any] struct {
 	unplaced map[string]int // rows left out because of their partition
 
 	storing, making trouble
-	overflow        func() int // limits what collects elsewhere while nothing can be stored
+	retry           time.Duration // the pause after errDayClosing for the held rows
+	overflow        func() int    // limits what collects elsewhere while nothing can be stored
 }
 
 // round is one attempt to make partitions.
@@ -113,7 +117,7 @@ type round struct {
 
 func newStream[T any](w *Writer, what string, limit int, place func(*T) partition) *stream[T] {
 	return &stream[T]{
-		what: what, place: place, limit: limit, now: w.now,
+		what: what, place: place, limit: limit, now: w.now, retry: lateRetryPause,
 		absent: map[partition]bool{}, tried: map[partition]time.Time{}, unplaced: map[string]int{},
 		storing: trouble{key: what, texts: [3]string{"writer cannot store rows and keeps trying", "writer still cannot store rows", "writer can store rows again"}},
 		making: trouble{key: what + " without a partition", texts: [3]string{"writer cannot make a partition for now; its rows wait",
@@ -130,12 +134,18 @@ func newStream[T any](w *Writer, what string, limit int, place func(*T) partitio
 
 // flush stores the held rows that can be stored now, and then rows. The first
 // done rows are written, left out, or held; after an error, the caller must not
-// pass those again.
+// pass those again. Held rows that need the lock of a day close do not stop it.
 func (s *stream[T]) flush(waitCtx, attemptCtx context.Context, rows []T, write func(context.Context, []T) error) (done int, err error) {
 	defer s.report()
+	s.rows = rows
+	defer func() { s.rows = nil }()
 	s.advance()
-	if err := s.flushHeld(waitCtx, attemptCtx, write); err != nil {
-		return 0, err
+	if !time.Now().Before(s.pause) {
+		if err := s.flushHeld(waitCtx, attemptCtx, write); errors.Is(err, errDayClosing) {
+			s.pause = time.Now().Add(s.retry)
+		} else if err != nil {
+			return 0, err
+		}
 	}
 	done, err = s.store(waitCtx, attemptCtx, rows, write)
 	s.advance()
@@ -157,7 +167,9 @@ func (s *stream[T]) flushHeld(waitCtx, attemptCtx context.Context, write func(co
 		}
 	}
 	s.held = held
+	defer func() { s.ready = nil }()
 	for len(ready) > 0 {
+		s.ready = ready
 		part := ready[:min(len(ready), batchSize)]
 		done, err := s.store(waitCtx, attemptCtx, part, write)
 		ready = ready[done:]
@@ -187,7 +199,11 @@ func (s *stream[T]) finish(ctx context.Context, write func(context.Context, []T)
 		if !s.changed {
 			break
 		}
-		if err := s.flushHeld(ctx, ctx, write); err != nil {
+		err := s.flushHeld(ctx, ctx, write)
+		if errors.Is(err, errDayClosing) {
+			err = waitBackoff(ctx, initialBackoff)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -300,12 +316,16 @@ func (s *stream[T]) hold(rows []T) {
 
 // join makes one row of the held rows with the same key.
 func (s *stream[T]) join() {
+	s.held = s.joined(s.held)
+}
+
+func (s *stream[T]) joined(rows []T) []T {
 	if s.key == nil {
-		return
+		return rows
 	}
-	at := make(map[any]int, len(s.held))
-	joined := s.held[:0]
-	for _, row := range s.held {
+	at := make(map[any]int, len(rows))
+	joined := rows[:0]
+	for _, row := range rows {
 		key := s.key(&row)
 		if i, ok := at[key]; ok {
 			s.merge(&joined[i], row)
@@ -314,8 +334,8 @@ func (s *stream[T]) join() {
 		at[key] = len(joined)
 		joined = append(joined, row)
 	}
-	clear(s.held[len(joined):])
-	s.held = joined
+	clear(rows[len(joined):])
+	return joined
 }
 
 // advance takes the result of a round of making partitions and starts the next.
@@ -402,13 +422,19 @@ func (s *stream[T]) take(r *round) {
 	s.making.goesOn(problem, r.err, "partition", r.failed.String(), "waiting", len(s.held))
 }
 
-// try repeats operation until it works, the rows are at fault, or waitCtx ends.
+// try repeats operation until it works, the rows are at fault, or waitCtx ends. A
+// day that is being closed is no trouble: that is left to the caller, which goes on
+// with other rows.
 func (s *stream[T]) try(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
 	backoff := initialBackoff
 	for {
 		err := operation(attemptCtx)
 		if err == nil || isPermanentWriteError(err) {
 			s.storing.ends() // the database answers
+			return err
+		}
+		if errors.Is(err, errDayClosing) {
+			s.storing.ends()
 			return err
 		}
 		if attemptCtx.Err() != nil {

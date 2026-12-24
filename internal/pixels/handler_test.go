@@ -114,6 +114,23 @@ func TestDirectViewGetsCountryAndGIF(t *testing.T) {
 	}
 }
 
+func TestLongUserAgents(t *testing.T) {
+	f := newPxFixture(t)
+	long := strings.Repeat("x", 1<<20)
+	started := time.Now()
+	for _, tc := range []struct {
+		ua    string
+		total int64
+	}{{botUA + long, 0}, {chromeUA + long + botUA, 1}} {
+		if res := f.get(t, http.MethodGet, "/px/pAAAAAAAAAAA.gif", tc.ua); res.Code != http.StatusOK || f.total() != tc.total {
+			t.Errorf("status %d, %d views, want %d", res.Code, f.total(), tc.total)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
 func TestNotCountedButImageServed(t *testing.T) {
 	f := newPxFixture(t)
 	for _, tc := range []struct {

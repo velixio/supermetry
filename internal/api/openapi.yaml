@@ -3289,7 +3289,8 @@ paths:
         it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
         request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
         running returns the same request; after it is done a repeat is a new request that reports zeros.
-        Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes.
+        Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes, or as
+        app.user_erase_failed when it ran out of attempts.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/AppUserErase' } } }
@@ -9794,6 +9795,26 @@ components:
         updated_at: { type: string, format: date-time }
         settle_after: { type: [string, 'null'], format: date-time }
         completed_at: { type: string, format: date-time, nullable: true }
+        custom_events_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+        shared_sessions_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+        linked_app_events_anonymized:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+        linked_app_records_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
     EventExploreItem:
       type: object
       additionalProperties: false
@@ -10122,7 +10143,7 @@ components:
     DataHealthResponse:
       type: object
       additionalProperties: false
-      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
+      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, failed_app_user_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
       properties:
         ingest_rate:
           type: number
@@ -10155,6 +10176,11 @@ components:
           type: integer
           format: int64
           minimum: 0
+        failed_app_user_erasures:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Erasures of one user's data in an app project that ran out of attempts.
         rollup_backfill:
           $ref: '#/components/schemas/RollupBackfillProgress'
         site_drops:

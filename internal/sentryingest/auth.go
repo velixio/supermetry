@@ -24,14 +24,14 @@ const maxProtocolVersion = 7
 
 // authParams is what the request and envelope say about credentials.
 type authParams struct {
-	keys    []string
+	keys    []string // at most two: a second one is an error already
 	version string
 	client  string
 }
 
 func (p *authParams) addKey(k string) {
 	k = strings.TrimSpace(k)
-	if k == "" {
+	if k == "" || len(p.keys) > 1 {
 		return
 	}
 	for _, have := range p.keys {

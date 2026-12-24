@@ -121,6 +121,40 @@ values (7,'2026-11-17T10:00:00Z','2026-11-17T10:00:00Z',$1,'session','1.0',$2)`,
 	}
 }
 
+func TestAppWorkerClearsTheInstallHashOfErrorEvents(t *testing.T) {
+	f := newAppFixture(t)
+	ctx := context.Background()
+	// Sentry events carry the user's id as both hashes; a report passed on by a
+	// linked website only as the install's.
+	if _, err := f.pool.Exec(ctx, `update app_events set install_hash=user_hash where site_id=7`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"alice", "bob"} {
+		if _, err := f.pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,install_hash)
+values (7,'2026-11-17T10:00:00Z','2026-11-17T10:00:00Z',$1,'crash',$2)`, "fwd-"+id, appHashOf(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := f.create(t, 7, "alice")
+	w := NewAppWorker(f.pool, f.store)
+	w.batch = 1
+	if err := w.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var alice, bob int
+	if err := f.pool.QueryRow(ctx, `select count(*) filter (where $1 in (user_hash,install_hash)), count(*) filter (where install_hash=$2)
+from app_events where site_id=7`, appHashOf("alice"), appHashOf("bob")).Scan(&alice, &bob); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.GetForSite(ctx, r.ID, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice != 0 || bob != 2 || got.EventsAnonymized != 4 {
+		t.Fatalf("alice=%d bob=%d anonymized=%d, want 0, 2 and 4", alice, bob, got.EventsAnonymized)
+	}
+}
+
 func (f appFixture) counts(t *testing.T) (bodies, hashed int) {
 	t.Helper()
 	if err := f.pool.QueryRow(context.Background(), `select (select count(*) from app_event_bodies where site_id=7),
@@ -357,6 +391,14 @@ func TestAppWorkerRetriesWithBackoffThenFails(t *testing.T) {
 	}
 	if got, _ = f.store.GetForSite(ctx, r.ID, 7); got.Status != StatusFailed {
 		t.Fatalf("want failed, got %+v", got)
+	}
+	var audits int
+	var metadata string
+	if err := f.pool.QueryRow(ctx, `select count(*),coalesce(max(metadata::text),'') from audit_log where action='app.user_erase_failed' and target_id=7`).Scan(&audits, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 || strings.Contains(metadata, "alice") {
+		t.Fatalf("%d audit entries for the failure (%s), want one without the user", audits, metadata)
 	}
 	// A repeat request revives the failed one rather than queueing a second.
 	if again := f.create(t, 7, "alice"); again.ID != r.ID || again.Status != StatusPending || again.Attempts != 0 {

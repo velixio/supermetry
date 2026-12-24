@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -354,5 +355,31 @@ func TestOnlyAllowlistedAttrsAndBounds(t *testing.T) {
 	}
 	if fmt.Sprint(sp.Attrs) == "" || strings.Contains(fmt.Sprint(sp.Attrs), "a@b.c") || strings.Contains(fmt.Sprint(sp.Attrs), "sid=1") {
 		t.Fatalf("leak: %v", sp.Attrs)
+	}
+}
+
+func TestTextIsStorableAndHidesNoValue(t *testing.T) {
+	resource := []*commonpb.KeyValue{kvStr("service.version", "1\x00.0"), kvStr("deployment.environment", "pr\x00od"), kvStr("telemetry.sdk.language", "g\x00o")}
+	db := mkSpan(2, 2, 0, "GET /items/12\x0034", tracepb.Span_SPAN_KIND_CLIENT, time.Minute, time.Second,
+		kvStr("db.system", "post\x00gres"), kvStr("db.statement", "select \x00a where id = 1\x002"), kvStr("server.address", "d\x00b"))
+	db.Events = []*tracepb.Span_Event{{Name: "exception", Attributes: []*commonpb.KeyValue{
+		kvStr("exception.type", "E\x00rr"), kvStr("exception.message", "b\x00ad"), kvStr("exception.stacktrace", "at a\x00b")}}}
+	call := mkSpan(3, 3, 0, "GET", tracepb.Span_SPAN_KIND_CLIENT, time.Minute, time.Second,
+		kvStr("http.request.method", "GET"), kvStr("url.full", "https://h%FF/a"))
+	got, events, _ := Convert(request(resource, db, call), testSite(), testNow)
+	if len(got) != 2 || len(events) != 1 {
+		t.Fatalf("spans %d, events %d", len(got), len(events))
+	}
+	if s := got[0]; s.Name != "GET /items/*" || s.Description != "select a where id = ?" || s.Release != "1.0" || s.Environment != "prod" ||
+		s.Platform != "go" || s.Attrs["db.system"] != "postgres" || s.Attrs["server.address"] != "db" {
+		t.Errorf("span %+v", s)
+	}
+	if e := events[0]; e.ErrorType != "Err" || e.Title != "Err: bad" || strings.ContainsRune(e.Frames, 0) {
+		t.Errorf("event %+v", e)
+	}
+	for _, s := range []string{got[1].Description, got[1].Attrs["server.address"]} {
+		if !utf8.ValidString(s) {
+			t.Errorf("not storable: %q", s)
+		}
 	}
 }

@@ -110,6 +110,9 @@ func (s *DiskStore) PutIfAbsent(ctx context.Context, key string, r io.Reader) (b
 		return false, fmt.Errorf("create replay blob: %w", err)
 	}
 	_, copyErr := io.Copy(file, contextReader{ctx: ctx, reader: r})
+	if copyErr == nil {
+		copyErr = file.Sync() // a move deletes the other copy after this
+	}
 	closeErr := file.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = root.Remove(name)
@@ -186,6 +189,24 @@ func (s *DiskStore) Delete(ctx context.Context, key string) (int64, error) {
 	}
 	if err := root.Remove(name); err != nil {
 		return 0, fmt.Errorf("delete replay blob: %w", err)
+	}
+	return info.Size(), nil
+}
+
+// Size returns the current size of a file.
+func (s *DiskStore) Size(_ context.Context, key string) (int64, error) {
+	name, err := validateBlobPath(key)
+	if err != nil {
+		return 0, err
+	}
+	root, err := s.openRoot()
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	info, err := root.Stat(name)
+	if err != nil {
+		return 0, fmt.Errorf("stat replay blob: %w", err)
 	}
 	return info.Size(), nil
 }

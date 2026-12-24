@@ -416,3 +416,12 @@ func TestParsePayloadHeatmapRejectsMoreThanTwoHundredClicks(t *testing.T) {
 		t.Fatal("201 heatmap clicks were accepted")
 	}
 }
+
+func TestParsePayloadLimitsTimeOnPage(t *testing.T) {
+	for sent, want := range map[string]int{"9000": 9000, "86400000": 86_400_000, "86400001": 86_400_000, "2147483647": 86_400_000} {
+		payload, err := ingest.ParsePayload([]byte(`{"site":"abc123","name":"engagement","url":"https://supermetry.com/","engagement_ms":` + sent + `}`))
+		if err != nil || payload.EngagementMS != want {
+			t.Errorf("%s ms: got %d, %v, want %d", sent, payload.EngagementMS, err, want)
+		}
+	}
+}

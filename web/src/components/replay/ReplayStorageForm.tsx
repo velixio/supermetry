@@ -22,6 +22,12 @@ function EnvironmentNote({ locked }: { locked: boolean }) {
   return locked ? <FieldDescription>{pagesSiteReplay.storage.environmentLocked}</FieldDescription> : null
 }
 
+function samePlace(a: ReplayStorageSettings, b: ReplayStorageSettings) {
+  if (a.backend.value !== b.backend.value) return false
+  if (a.backend.value === 'disk') return a.dir.value === b.dir.value
+  return (['endpoint', 'bucket', 'prefix'] as const).every((key) => a.s3.value[key] === b.s3.value[key])
+}
+
 export function ReplayStorageForm({
   settings,
   saving,
@@ -38,7 +44,8 @@ export function ReplayStorageForm({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    setConfirming(true)
+    if (samePlace(settings, draft)) onSave(draft, false)
+    else setConfirming(true)
   }
 
   function save(migrate: boolean) {

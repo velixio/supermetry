@@ -233,3 +233,25 @@ func TestWriterDropsRepeatedSpansInABatch(t *testing.T) {
 		t.Errorf("span_duplicate = %d, want 3", st.get("span_duplicate"))
 	}
 }
+
+func TestWriterKeepsOtherSpansWhenOneIsRefused(t *testing.T) {
+	pool := fixture(t, "UTC")
+	if _, err := pool.Exec(context.Background(), `insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(8,1,'appsite00099','Other','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	st := &countStats{}
+	w := newTestWriter(pool, WriterConfig{RetryDelay: time.Millisecond}, st, nil)
+	batch := make([]Span, 1000)
+	for i := range batch {
+		batch[i] = mkSpan(i, testNow)
+		batch[i].SiteID = int32(7 + i%2)
+	}
+	batch[500].Name = "a\x00b"
+	if !w.Enqueue(batch) {
+		t.Fatal("enqueue refused")
+	}
+	w.flushAll(context.Background())
+	if n := count(t, pool); n != 999 || st.get("span_write_failed") != 1 {
+		t.Fatalf("stored %d, failed %d", n, st.get("span_write_failed"))
+	}
+}

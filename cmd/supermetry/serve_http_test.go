@@ -132,6 +132,28 @@ func TestStopHTTPCancelsRequestsThatDoNotEnd(t *testing.T) {
 	}
 }
 
+func TestLargeRequestHeadersAreRefused(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	server.Config = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), config.Config{})
+	server.Start()
+	t.Cleanup(server.Close)
+	for size, want := range map[int]int{1 << 10: http.StatusNoContent, 60 << 10: http.StatusNoContent, 80 << 10: http.StatusRequestHeaderFieldsTooLarge} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("User-Agent", strings.Repeat("x", size))
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatalf("%d bytes: %v", size, err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("%d bytes: status %d, want %d", size, response.StatusCode, want)
+		}
+	}
+}
+
 func TestPostgresReady(t *testing.T) {
 	pool, _ := testpg.New(t)
 	if !postgresReady(pool) {

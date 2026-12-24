@@ -284,14 +284,28 @@ type erasureResponse struct {
 	UpdatedAt   time.Time             `json:"updated_at"`
 	SettleAfter *time.Time            `json:"settle_after"`
 	CompletedAt *time.Time            `json:"completed_at"`
+
+	CustomEventsKept   *int64 `json:"custom_events_kept"`
+	SharedSessionsKept *int64 `json:"shared_sessions_kept"`
+
+	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized"`
+	LinkedAppRecordsKept      *int64 `json:"linked_app_records_kept"`
 }
 
-func newErasureResponse(request profileerasure.Request) erasureResponse {
-	return erasureResponse{
+func newErasureResponse(principal authz.Principal, request profileerasure.Request) erasureResponse {
+	response := erasureResponse{
 		ID: request.ID, SiteID: request.SiteID, ProfileID: request.ProfileID, Status: request.Status,
 		Attempts: request.Attempts, LastError: request.LastError, CreatedAt: request.CreatedAt,
 		UpdatedAt: request.UpdatedAt, SettleAfter: request.SettleAfter, CompletedAt: request.CompletedAt,
+		CustomEventsKept: request.CustomEventsKept, SharedSessionsKept: request.SharedSessionsKept,
 	}
+	// The counts describe a person in another project, so they take the same
+	// permission there.
+	if request.LinkedAppID != nil && authz.Can(principal, authz.ActionProfilesRead, *request.LinkedAppID) {
+		response.LinkedAppEventsAnonymized = request.LinkedAppEventsAnonymized
+		response.LinkedAppRecordsKept = request.LinkedAppRecordsKept
+	}
+	return response
 }
 
 func (h *handler) getPrivateErasure(w http.ResponseWriter, r *http.Request) {
@@ -303,15 +317,15 @@ func (h *handler) getPublicErasure(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getErasure(w http.ResponseWriter, r *http.Request, ownersOnly bool) {
-	_, request, ok := h.erasurePrincipal(w, r, ownersOnly)
+	principal, request, ok := h.erasurePrincipal(w, r, ownersOnly)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, newErasureResponse(request))
+	writeJSON(w, http.StatusOK, newErasureResponse(principal, request))
 }
 
 func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
-	_, request, ok := h.erasurePrincipal(w, r, true)
+	principal, request, ok := h.erasurePrincipal(w, r, true)
 	if !ok {
 		return
 	}
@@ -328,7 +342,7 @@ func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newErasureResponse(request))
+	writeJSON(w, http.StatusOK, newErasureResponse(principal, request))
 }
 
 func (h *handler) erasurePrincipal(w http.ResponseWriter, r *http.Request, ownersOnly bool) (authz.Principal, profileerasure.Request, bool) {

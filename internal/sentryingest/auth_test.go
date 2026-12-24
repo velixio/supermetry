@@ -2,8 +2,10 @@ package sentryingest
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +86,30 @@ func TestAuthenticateCarriers(t *testing.T) {
 		site, key, err := Authenticate(authRequest(c.query, c.headers), c.hdr, fdSite, reg, fdNow)
 		if err != nil || site.ID != fdSite || key.PublicKey != fdKey {
 			t.Errorf("%s: site=%d err=%v", name, site.ID, err)
+		}
+	}
+}
+
+func TestAuthenticateWithManyKeys(t *testing.T) {
+	var other, same strings.Builder
+	for i := range 40_000 {
+		fmt.Fprintf(&other, ",sentry_key=%032x", i)
+		same.WriteString(",sentry_key=" + fdKey)
+	}
+	reg := newRegistry(appSite(fdSite, sites.DSNKey{PublicKey: fdKey}))
+	for _, header := range []string{"X-Sentry-Auth", "Authorization"} {
+		for name, test := range map[string]struct {
+			keys string
+			want error
+		}{"different keys": {other.String(), ErrAuthMultiple}, "the same key": {same.String(), nil}} {
+			r := httptest.NewRequest(http.MethodPost, fdPath, http.NoBody)
+			r.Header.Set(header, "Sentry sentry_version=7"+test.keys)
+			if p := collectAuth(r, EnvelopeHeader{}); len(p.keys) > 2 {
+				t.Errorf("%s, %s: %d keys are kept", header, name, len(p.keys))
+			}
+			if _, _, err := Authenticate(r, EnvelopeHeader{}, fdSite, reg, fdNow); !errors.Is(err, test.want) {
+				t.Errorf("%s, %s: %v, want %v", header, name, err, test.want)
+			}
 		}
 	}
 }

@@ -318,6 +318,7 @@ func (w *Worker) collect(ctx context.Context, request claimed) error {
 }
 
 func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
+	const closedSessions = "closed sessions"
 	deletes := []struct{ name, sql string }{
 		{"events", `with target as (
 				select e.tableoid,e.ctid from events e
@@ -332,12 +333,13 @@ func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
 					and s.start between k.first_ts-interval '1 day' and k.last_ts)
 				limit $3
 			) delete from sessions s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid`},
-		{"closed sessions", `with target as (
+		{closedSessions, `with target as (
 				select s.tableoid,s.ctid from sessions_closed s where s.site_id=$1 and exists (
 					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
 					and s.day between k.local_day-1 and k.local_day+1)
 				limit $3
-			) delete from sessions_closed s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid`},
+			) delete from sessions_closed s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid
+			returning s.day,s.visitor_id`},
 		{"verified sessions", `with target as (
 				select s.tableoid,s.ctid from verified_page_sessions s where s.site_id=$1 and exists (
 					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
@@ -357,6 +359,13 @@ func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
 			err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 				if err := closer.LockRollupRefresh(ctx, tx); err != nil {
 					return fmt.Errorf("lock rollup refresh: %w", err)
+				}
+				if deletion.name == closedSessions {
+					var err error
+					if deleted, err = closer.DeleteClosedSessions(ctx, tx, request.siteID, deletion.sql, request.siteID, request.id, batchSize); err != nil {
+						return fmt.Errorf("delete %s: %w", deletion.name, err)
+					}
+					return nil
 				}
 				tag, err := tx.Exec(ctx, deletion.sql, request.siteID, request.id, batchSize)
 				if err != nil {

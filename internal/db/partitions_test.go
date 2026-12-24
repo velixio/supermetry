@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/testpg"
 )
 
@@ -135,5 +137,44 @@ func TestFillRawPartitionGap(t *testing.T) {
 				t.Errorf("%s class %d = %s, want %s", table, class, got, want)
 			}
 		}
+	}
+}
+
+// The hourly jobs list partitions while others drop them. The dropped one is
+// still in the transaction's snapshot, but its bounds are already gone.
+func TestListPartitionsSkipsDroppedPartition(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if err := EnsurePartitions(ctx, pool, from, from.AddDate(0, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var seen int
+	if err := tx.QueryRow(ctx, `select count(*) from pg_class`).Scan(&seen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `drop table events_r30_20261001, heatmap_cells_202610`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `select count(*) from pg_class where relname in ('events_r30_20261001','heatmap_cells_202610')`).Scan(&seen); err != nil || seen != 2 {
+		t.Fatalf("%d dropped partitions in the snapshot, %v; want 2", seen, err)
+	}
+	partitions, err := listPartitions(ctx, tx, "events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partitions) != 4*2+1-1 {
+		t.Errorf("%d partitions, want the 8 that are left", len(partitions))
+	}
+	if monthly, err := listMonthlyPartitions(ctx, tx, "heatmap_cells"); err != nil || len(monthly) != 0 {
+		t.Errorf("monthly partitions = %v %v, want none", monthly, err)
 	}
 }

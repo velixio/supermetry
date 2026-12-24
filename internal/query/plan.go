@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -863,6 +864,15 @@ func metricNames(metrics []api.Metric) []string {
 	return result
 }
 
+// addMicros adds two amounts of at least zero, up to the largest number that
+// fits. The SQL limits its sums in the same way.
+func addMicros(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
 func (s *Sums) add(other Sums) {
 	s.Visitors += other.Visitors
 	s.Visits += other.Visits
@@ -876,7 +886,7 @@ func (s *Sums) add(other Sums) {
 	s.ScrollN += other.ScrollN
 	s.Events += other.Events
 	s.Converted += other.Converted
-	s.RevenueMicros += other.RevenueMicros
+	s.RevenueMicros = addMicros(s.RevenueMicros, other.RevenueMicros)
 	s.RevenueEvents += other.RevenueEvents
 }
 

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -194,5 +195,38 @@ func TestLoginLimiterRefundNeverExceedsTheCapacity(t *testing.T) {
 	}
 	if allowed != accountClientCapacity {
 		t.Fatalf("%d attempts, want %d", allowed, accountClientCapacity)
+	}
+}
+
+func TestLoginLimiterKeepsShortKeysAndSeparateAccounts(t *testing.T) {
+	now := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	long := strings.Repeat("a", 1<<20)
+	for name, allow := range map[string]func(*loginLimiter, string, string, time.Time) bool{
+		"login": (*loginLimiter).allow, "password reset": (*loginLimiter).allowReset,
+	} {
+		t.Run(name, func(t *testing.T) {
+			limiter := newLoginLimiter()
+			for _, account := range []string{long + "1", long + "2"} { // differ in the last character only
+				for i := range accountClientCapacity + 1 {
+					if got, want := allow(limiter, account, "client", now), i < accountClientCapacity; got != want {
+						t.Fatalf("attempt %d: %v, want %v", i+1, got, want)
+					}
+				}
+			}
+			for _, accounts := range []map[string]bucket{limiter.account, limiter.resetAccount} {
+				for key := range accounts {
+					if len(key) > 64 {
+						t.Errorf("an account key has %d bytes", len(key))
+					}
+				}
+			}
+			for _, pairs := range []map[accountClientKey]bucket{limiter.accountClient, limiter.resetAccountClient} {
+				for key := range pairs {
+					if len(key.account) > 64 {
+						t.Errorf("a pair key has %d bytes", len(key.account))
+					}
+				}
+			}
+		})
 	}
 }

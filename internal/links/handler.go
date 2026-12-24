@@ -142,7 +142,7 @@ func (h *Handler) resolve(w http.ResponseWriter, r *http.Request, slug, key stri
 	if h.cache == nil || len(h.cache) >= maxCacheItems {
 		h.cache = make(map[string]*cacheEntry)
 	}
-	h.cache[slug] = fresh
+	h.cache[strings.Clone(slug)] = fresh // slug is a part of the whole request address
 	h.mu.Unlock()
 	return fresh, 0
 }
@@ -332,7 +332,8 @@ func referrerHost(raw string) string {
 	}
 	// Truncation or hostile input must never produce bytes PostgreSQL rejects,
 	// which would fail the whole batch.
-	return strings.ReplaceAll(strings.ToValidUTF8(host, ""), "\x00", "")
+	// A copy: host is a part of the whole header.
+	return strings.Clone(strings.ReplaceAll(strings.ToValidUTF8(host, ""), "\x00", ""))
 }
 
 func deviceName(device int16) string {

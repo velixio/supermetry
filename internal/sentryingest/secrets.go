@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/textcut"
 )
 
 // This file masks the values that stand next to a secret-looking name, as they
@@ -782,5 +783,5 @@ func ScrubStackText(s string) string {
 		}
 		lines[i] = source.scrub(appingest.ScrubFrames(l))
 	}
-	return appingest.ScrubFrames(strings.Join(lines, "\n"))
+	return textcut.Own(appingest.ScrubFrames(strings.Join(lines, "\n")), s)
 }
