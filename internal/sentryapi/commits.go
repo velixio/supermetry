@@ -17,9 +17,7 @@ import (
 )
 
 const (
-	// Release PUT only. sentry-cli sends every file of a commit, and the oldest commit of a
-	// repository has all its files: at about 80 bytes each this is enough for 400,000.
-	maxReleaseBody    = 32 << 20
+	maxReleaseBody    = 8 << 20 // release PUT only; patch sets are large
 	maxCommitsPerPut  = 5000
 	maxPathsPerCommit = 1000   // further ones are left out; suspect commits read no more
 	maxPathsPerPut    = 100000 // the same for all commits together, which start with the newest
@@ -43,8 +41,9 @@ type patchEntry struct {
 }
 
 // patchSet is the list of files a commit changed. A list that is too long must not make
-// the whole request fail, so it keeps the first maxPathsPerCommit files that can be stored,
-// each path once. A path that is too long is left out, not cut: a cut one names another file.
+// the whole request fail, so it keeps the first files that can be stored, each path once:
+// up to maxPathsPerCommit and one more, which tells normalizeCommits that there are too
+// many. A path that is too long is left out, not cut: a cut one names another file.
 type patchSet []patchEntry
 
 func (s *patchSet) UnmarshalJSON(b []byte) error {
@@ -56,7 +55,7 @@ func (s *patchSet) UnmarshalJSON(b []byte) error {
 		return errors.New("patch_set is not a list")
 	}
 	seen := map[string]bool{}
-	for dec.More() && len(*s) < maxPathsPerCommit {
+	for dec.More() && len(*s) <= maxPathsPerCommit {
 		var p patchEntry
 		if err := dec.Decode(&p); err != nil {
 			return err
@@ -114,7 +113,7 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 	seen := make(map[key]bool, len(in))
 	out := make([]commitBody, 0, len(in))
 	room := maxPathsPerPut
-	for _, c := range in {
+	for i, c := range in {
 		c.ID = strings.ToLower(strings.TrimSpace(c.ID))
 		if !shaRE.MatchString(c.ID) {
 			return nil, "invalid commit id"
@@ -134,7 +133,12 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 			continue
 		}
 		seen[k] = true
-		c.PatchSet = c.PatchSet[:min(len(c.PatchSet), room)]
+		// Without a commit before it, the oldest one of a list can come with every file of the
+		// repository. It did not change them, so it must not become a suspect for them.
+		if len(c.PatchSet) > maxPathsPerCommit && i == len(in)-1 {
+			c.PatchSet = nil
+		}
+		c.PatchSet = c.PatchSet[:min(len(c.PatchSet), maxPathsPerCommit, room)]
 		room -= len(c.PatchSet)
 		out = append(out, c)
 	}

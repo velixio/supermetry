@@ -893,8 +893,8 @@ selected, but never installs proxy packages.
 
 ### Request size
 
-A proxy must let request bodies of 33 MB through. Source map uploads and commit
-lists of `sentry-cli` take up to that much, error reports up to 20 MB.
+A proxy must let request bodies of 33 MB through. Source map uploads take up to
+that much, error reports up to 20 MB.
 
 - **nginx:** its default is 1 MB, and larger requests get a 413 that Supermetry never
   sees. The example sets `client_max_body_size 33m`. To import a file of up to
