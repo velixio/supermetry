@@ -5,7 +5,7 @@
 -- monitor_id is not a foreign key: the last row outlives a deleted monitor.
 CREATE TABLE app_monitor_events (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    site_id     integer     NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+    site_id     integer     NOT NULL,
     monitor_id  bigint      NOT NULL,
     slug        text        NOT NULL,
     environment text        NOT NULL,
@@ -51,3 +51,6 @@ SELECT site_id, monitor_id, slug, environment, status, at, expected_at, release,
     SELECT site_id, monitor_id, slug, environment, 'ok', expected_at, release, recovery_at, recovery_at, false
     FROM ranked WHERE recovery_at IS NOT NULL
 ) e ORDER BY is_last, at, status = 'ok';
+
+-- Last, because it keeps other writes to sites waiting until the migration ends.
+ALTER TABLE app_monitor_events ADD CONSTRAINT app_monitor_events_site_id_fkey FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE;

@@ -517,6 +517,7 @@ func (p *monitorPlay) storeAsBefore(t *testing.T, reported []time.Duration, oldK
 		t.Fatal(err)
 	}
 	_, insert, ok := strings.Cut(string(file), "\nWITH ")
+	insert, _, _ = strings.Cut(insert, "\nALTER TABLE") // the table has its foreign key already
 	if !ok {
 		t.Fatal("the migration copies nothing")
 	}
