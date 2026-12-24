@@ -4540,6 +4540,8 @@
   "uiAlerts.history.retry": "Riprova il recapito",
   "uiAlerts.history.issueWebhook": "Webhook dei problemi",
   "uiAlerts.history.notDelivered": "{count, plural, one {# evento non consegnato} other {# eventi non consegnati}}",
+  "uiAlerts.history.since": "Dal: {when}",
+  "uiAlerts.history.recipientsFailed": "Invio non riuscito a {failed} destinatari su {total}",
   "uiAlerts.history.lastFailure": "Ultimo: {when}",
   "uiAlerts.incidents.list": "Incidenti",
   "uiAlerts.incidents.empty": "Nessun incidente per questa regola finora.",

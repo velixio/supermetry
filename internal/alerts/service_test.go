@@ -13,6 +13,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
+	platformmail "supermetry/internal/platform/mail"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/testpg"
 )
@@ -429,7 +430,7 @@ func TestServiceRetryDeliveryTransitionsFailedToSucceeded(t *testing.T) {
 	}
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	notification := Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, Value: 4, Threshold: 20, FiredAt: now}
-	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, "provider failed", now); err != nil {
+	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, DeliveryFailure{Text: "provider failed"}, now); err != nil {
 		t.Fatal(err)
 	}
 	var id int64
@@ -463,7 +464,7 @@ func TestServicePurgeHistoryUsesOrganizationRetention(t *testing.T) {
 	for index, age := range []time.Duration{8 * 24 * time.Hour, 6 * 24 * time.Hour} {
 		fired := now.Add(-age)
 		notification := Notification{AlertID: int64(50 + index), SiteID: siteID, Kind: AlertTrafficSpike, FiredAt: fired}
-		if err := service.RecordDelivery(ctx, notification.AlertID, channels[0], notification, 1, DeliverySucceeded, "", fired); err != nil {
+		if err := service.RecordDelivery(ctx, notification.AlertID, channels[0], notification, 1, DeliverySucceeded, DeliveryFailure{}, fired); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `update alert_delivery_log set created_at=$2 where alert_id=$1`, notification.AlertID, fired); err != nil {
@@ -540,4 +541,68 @@ func newServiceTestWithDeliverer(t *testing.T, deliverer Deliverer) (*Service, *
 	}
 	service := New(&store.Store{Pool: pool}, box, deliverer)
 	return service, pool, authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}, siteID, goalID
+}
+
+// leavingDeliverer fails like a stuck mail server while the person who asked
+// leaves the page.
+type leavingDeliverer struct {
+	leave context.CancelFunc
+	limit time.Duration
+}
+
+func (d *leavingDeliverer) Deliver(ctx context.Context, _ DeliveryChannel, _ Notification) error {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("no limit")
+	}
+	d.limit = time.Until(end)
+	if d.leave != nil {
+		d.leave()
+	}
+	return context.DeadlineExceeded
+}
+
+func TestRetryOnAStuckMailServerCanBeRepeated(t *testing.T) {
+	deliverer := &leavingDeliverer{}
+	service, pool, principal, siteID, _ := newServiceTestWithDeliverer(t, deliverer)
+	ctx := context.Background()
+	created, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelEmail, Name: "Owners", Recipients: []string{"owner@example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.TestChannel(ctx, principal, created.ID); !errors.Is(err, ErrTestDelivery) {
+		t.Fatalf("test = %v", err)
+	}
+	if deliverer.limit <= 0 || deliverer.limit > platformmail.RequestTimeout {
+		t.Fatalf("limit of the test = %s", deliverer.limit)
+	}
+	channels, err := service.DeliveryChannels(ctx, []int64{created.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+	notification := Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, Value: 4, Threshold: 20, FiredAt: now}
+	if err := service.RecordDelivery(ctx, 44, channels[0], notification, 3, DeliveryFailed, DeliveryFailure{Text: "provider failed"}, now); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := pool.QueryRow(ctx, `select id from alert_delivery_log where alert_id=44`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 4; attempt <= 5; attempt++ {
+		request, leave := context.WithCancel(ctx)
+		deliverer.leave, deliverer.limit = leave, 0
+		got, err := service.RetryDelivery(request, principal, siteID, id)
+		leave()
+		if err != nil || got.Status != DeliveryFailed || got.Attempts != attempt {
+			t.Fatalf("retry = %+v, %v", got, err)
+		}
+		if deliverer.limit <= 0 || deliverer.limit > platformmail.RequestTimeout {
+			t.Fatalf("limit of the retry = %s", deliverer.limit)
+		}
+		var status DeliveryStatus
+		if err := pool.QueryRow(ctx, `select status from alert_delivery_log where id=$1`, id).Scan(&status); err != nil || status != DeliveryFailed {
+			t.Fatalf("saved status = %q, %v", status, err)
+		}
+	}
 }

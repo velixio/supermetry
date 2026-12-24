@@ -161,7 +161,7 @@ func (s *fakeSMTP) received() (bool, string) {
 func testSender(cfg config.SMTP, roots *x509.CertPool) *smtpSender {
 	cfg.Host = "127.0.0.1"
 	cfg.From = "Supermetry <supermetry@example.com>"
-	return &smtpSender{config: cfg, rootCAs: roots}
+	return newSMTPSender(cfg, roots)
 }
 
 func TestSMTPStartTLSPathWithAuth(t *testing.T) {

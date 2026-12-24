@@ -15,16 +15,17 @@ import (
 // subject is used by email only. kind names the source in webhook
 // payloads. Failures are generic strings that never contain secrets.
 func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel, kind, subject, text string) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	subject, text = withoutBidi(subject), withoutBidi(text)
 	switch channel.Kind {
 	case ChannelEmail:
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		for _, recipient := range channel.Recipients {
-			if err := d.mailer.Send(ctx, mail.Message{To: recipient, Subject: subject, Text: text}); err != nil {
-				return fmt.Errorf("send email: %w", err)
-			}
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, channel.Allowance, mail.Message{Subject: subject, Text: text}); err != nil {
+			return fmt.Errorf("send email: %w", err)
 		}
 		return nil
 	case ChannelWebhook, ChannelSlack, ChannelDiscord:
@@ -50,6 +51,9 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 // JSON body (signed like alert webhooks); email, chat and Telegram channels get
 // the plain text.
 func (d *Dispatcher) DeliverEvent(ctx context.Context, channel DeliveryChannel, kind, subject, text string, payload any) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	if channel.Kind == ChannelWebhook {
 		if d.webhooks == nil {
 			return errors.New("webhook delivery is unavailable")
@@ -80,6 +84,9 @@ func NewDispatcher(mailer mail.Sender, webhooks *WebhookClient, telegram Telegra
 }
 
 func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notification Notification) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	notification = withLink(notification, d.baseURL)
 	var message RenderedMessage
 	var err error
@@ -96,12 +103,8 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if d.mailer == nil || !d.mailer.Enabled() {
 			return errors.New("email delivery is disabled")
 		}
-		for _, recipient := range channel.Recipients {
-			if err := d.mailer.Send(ctx, mail.Message{
-				To: recipient, Subject: message.Subject, Text: message.Body,
-			}); err != nil {
-				return fmt.Errorf("send alert email: %w", err)
-			}
+		if err := mail.SendToAll(ctx, d.mailer, channel.Recipients, channel.SentTo, channel.Allowance, mail.Message{Subject: message.Subject, Text: message.Body}); err != nil {
+			return fmt.Errorf("send alert email: %w", err)
 		}
 		return nil
 	case ChannelWebhook, ChannelSlack, ChannelDiscord:
