@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/approllup"
+	"supermetry/internal/db"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/rawclass"
 )
 
 // MaxRangeDays is the longest from-to span a read accepts.
@@ -102,6 +104,12 @@ func (q *Querier) begin(ctx context.Context) (*Querier, func(), error) {
 	c := *q
 	c.db, c.limit = db, nil
 	return &c, done, nil
+}
+
+// rawClasses lists the retention classes to read (see rawclass). Call it before
+// begin: it may need a connection.
+func (q *Querier) rawClasses(ctx context.Context, scope Scope) ([]int16, error) {
+	return rawclass.For(q.pool).Classes(ctx, scope.SiteID, db.RetentionClass(scope.RetentionDays))
 }
 
 // window is a resolved Filter: the UTC interval to read from raw events, with

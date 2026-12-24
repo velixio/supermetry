@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"supermetry/internal/api"
+	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	platformgoals "supermetry/internal/platform/goals"
 )
@@ -20,12 +21,33 @@ import (
 var queryTimeout = 10 * time.Second
 
 type sqlBuilder struct {
-	args []any
+	args     []any
+	classes  []int16 // the retention classes to read (see Engine.rawClasses)
+	classArg string
+}
+
+// inClasses limits a table of raw rows, events or sessions, to the retention
+// classes of the site. A builder without classes reads all of them.
+func (b *sqlBuilder) inClasses(alias string) string {
+	if b.classArg == "" {
+		if len(b.classes) == 0 {
+			b.classes = allClasses()
+		}
+		b.classArg = b.arg(b.classes)
+	}
+	return alias + ".retention_class=any(" + b.classArg + ")"
 }
 
 func (b *sqlBuilder) arg(value any) string {
 	b.args = append(b.args, value)
 	return "$" + strconv.Itoa(len(b.args))
+}
+
+func allClasses() (classes []int16) {
+	for _, class := range db.RetentionClasses() {
+		classes = append(classes, int16(class))
+	}
+	return classes
 }
 
 func dateParam(value time.Time) pgtype.Date {

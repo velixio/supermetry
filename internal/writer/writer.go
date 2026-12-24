@@ -22,6 +22,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
@@ -194,6 +195,7 @@ func (r *EventReservation) Commit(e Event) bool {
 	r.once.Do(func() {
 		w := r.w
 		defer w.inflight.Done()
+		rawclass.Note(e.SiteID, e.Retention)
 		copyEventMaps(&e)
 		sanitizeEvent(&e)
 		// ReserveEvent guarantees queue capacity. A blocking send avoids a

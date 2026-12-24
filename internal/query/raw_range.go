@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/sites"
 )
 
@@ -49,23 +50,15 @@ func (e *Engine) requireRawRange(ctx context.Context, site sites.Site, from time
 	return checkRawStart(from, boundary)
 }
 
-// rawClasses lists the retention classes that hold raw rows of the site. Rows
-// keep the class they were written with, so after the site's retention changes
-// the days before the change stay under the old class. Only classes in use are
-// listed: naming all five would make a year-long report open five times as many
-// partitions. It may read the database, so do not call it inside another read.
+// rawClasses lists the retention classes that hold raw rows of the site. Every
+// query on events or sessions names them (see sqlBuilder.inClasses): otherwise
+// it opens the partitions of all five classes, which for a year are thousands.
+// It may read the database, so do not call it inside another read.
 func (e *Engine) rawClasses(ctx context.Context, site sites.Site) ([]int16, error) {
-	coverage, err := e.rawCoverage(ctx, site)
-	if err != nil {
-		return nil, err
+	if e.allClasses {
+		return allClasses(), nil
 	}
-	classes := []int16{int16(site.Retention)}
-	for _, class := range coverage.classes {
-		if class != int16(site.Retention) {
-			classes = append(classes, class)
-		}
-	}
-	return classes, nil
+	return rawclass.For(e.pool).Classes(ctx, site.ID, site.Retention)
 }
 
 // rawCoverage says which raw rows of a site are left.
@@ -73,7 +66,6 @@ type rawCoverage struct {
 	// availableFrom is the civil date after the last one with a closed visit
 	// whose raw rows are gone. It is zero when none is missing.
 	availableFrom time.Time
-	classes       []int16
 }
 
 // rawCoverageTTL bounds how long another process's changes to closed visits
@@ -264,23 +256,6 @@ func lookUp(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) error {
 	return savepoint.Rollback(ctx)
 }
 
-// usedClasses lists the retention classes that hold raw rows of the site.
-func usedClasses(ctx context.Context, tx pgx.Tx, siteID int32) ([]int16, error) {
-	var classes []int16
-	for _, class := range db.RetentionClasses() {
-		used := false
-		if err := lookUp(ctx, tx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, int16(class)).Scan(&used)
-		}); err != nil {
-			return nil, err
-		}
-		if used {
-			classes = append(classes, int16(class))
-		}
-	}
-	return classes, nil
-}
-
 // rawSampleDays is how many UTC days one lookup covers. The constant range
 // keeps PostgreSQL from opening the raw partitions of a whole year.
 const rawSampleDays = 31
@@ -294,9 +269,6 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 	var coverage rawCoverage
 	// All lookups take one place together, so that they wait in the queue once.
 	err = e.read(ctx, func(tx pgx.Tx) (err error) {
-		if coverage.classes, err = usedClasses(ctx, tx, site.ID); err != nil {
-			return err
-		}
 		lost, err := lastLostActivity(ctx, tx, site.ID, days, partitions)
 		if err != nil || lost.IsZero() {
 			return err

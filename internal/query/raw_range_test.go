@@ -474,13 +474,6 @@ func TestRawLookupsKeepNoLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = engine.read(context.Background(), func(tx pgx.Tx) error {
-		classes, err := usedClasses(context.Background(), tx, 1)
-		if err != nil {
-			return err
-		}
-		if fmt.Sprint(classes) != "[30 90]" {
-			t.Errorf("classes = %v, want 30 and 90", classes)
-		}
 		days := []time.Time{dateForTest("2026-10-28"), dateForTest("2026-10-27")}
 		if lost, err := lastLostActivity(context.Background(), tx, 1, days, partitions); err != nil || !lost.IsZero() {
 			t.Errorf("lost activity = %v, %v; want none", lost, err)

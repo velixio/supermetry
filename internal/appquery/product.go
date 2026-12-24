@@ -293,6 +293,10 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 	if _, err := q.window(scope, f); err != nil {
 		return active, engagement, err
 	}
+	classes, err := q.rawClasses(ctx, scope)
+	if err != nil {
+		return active, engagement, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return active, engagement, err
@@ -301,7 +305,7 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 	if active, err = q.ActiveUsers(ctx, scope, f); err != nil {
 		return active, engagement, err
 	}
-	engagement, err = q.Engagement(ctx, scope, f)
+	engagement, err = q.engagement(ctx, scope, f, classes)
 	return active, engagement, err
 }
 
@@ -310,6 +314,14 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 // platform filter applies; the release filter does not (sessions carry no
 // release).
 func (q *Querier) Engagement(ctx context.Context, scope Scope, f Filter) (Engagement, error) {
+	classes, err := q.rawClasses(ctx, scope)
+	if err != nil {
+		return Engagement{}, err
+	}
+	return q.engagement(ctx, scope, f, classes)
+}
+
+func (q *Querier) engagement(ctx context.Context, scope Scope, f Filter, classes []int16) (Engagement, error) {
 	w, err := q.window(scope, f)
 	if err != nil {
 		return Engagement{}, err
@@ -327,8 +339,8 @@ select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        percentile_cont(0.5) within group (order by extract(epoch from s.last - s.start)),
        sum(s.pageviews)::float8 / nullif(count(*), 0)
 from sessions s left join dict h on h.kind = $4 and h.id = s.hostname_id
-where s.site_id = $1 and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
-		w.scope.SiteID, w.start, w.end, int16(dict.Hostname), f.Platform).Scan(&out.Sessions, &perUser, &mean, &median, &screens)
+where s.site_id = $1 and s.retention_class = any($6) and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
+		w.scope.SiteID, w.start, w.end, int16(dict.Hostname), f.Platform, classes).Scan(&out.Sessions, &perUser, &mean, &median, &screens)
 	if err != nil {
 		return Engagement{}, fmt.Errorf("read engagement: %w", err)
 	}
