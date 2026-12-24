@@ -57,7 +57,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
         <CardHeader><CardTitle>{t.activeUsers.activeInstalls} <InfoTip label={t.activeUsers.aboutActiveInstalls}>{t.activeUsers.activeInstallsTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {chart.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.activeUsers.empty}</p> : (
-            <div className="h-64" role="img" aria-label={t.activeUsers.chart}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.activeUsers.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />

@@ -69,7 +69,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
         <CardHeader><CardTitle>{t.transaction.latency} <InfoTip label={t.transaction.aboutLatency}>{t.transaction.latencyTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.transaction.noSamples}</p> : (
-            <div className="h-64" role="img" aria-label={t.transaction.latencyChart}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.transaction.latencyChart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />

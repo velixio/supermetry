@@ -44,7 +44,7 @@ export function TraceWaterfall({ org, site, timezone, trace }: { org: string; si
           const label = span.name || span.description || span.op || span.span_id
           return (
             <li key={span.span_id} data-failed={failed ? 'true' : 'false'} className="grid min-w-0 grid-cols-[minmax(10rem,2fr)_3fr] items-center gap-3 px-3 py-1.5 text-sm">
-              <div className="min-w-0" style={{ paddingLeft: `${Math.min(span.depth, 12) * 12}px` }}>
+              <div className="min-w-0" style={{ paddingInlineStart: `${Math.min(span.depth, 12) * 12}px` }}>
                 <div className="flex min-w-0 items-center gap-2">
                   {span.op ? <span className="shrink-0 text-xs text-muted-foreground">{span.op}</span> : null}
                   <CutText className="font-medium" text={label} />
@@ -52,7 +52,7 @@ export function TraceWaterfall({ org, site, timezone, trace }: { org: string; si
                 </div>
                 {span.description && span.description !== label ? <CutText className="font-mono text-xs text-muted-foreground" text={span.description} /> : null}
               </div>
-              <div className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
+              <div dir="ltr" className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
                 <div
                   data-testid="span-bar"
                   data-left={left.toFixed(1)}

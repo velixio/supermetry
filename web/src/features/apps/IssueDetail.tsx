@@ -122,7 +122,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
             <CardHeader><CardTitle>{t.detail.eventsPerDay} <InfoTip label={t.detail.aboutEventsPerDay}>{t.detail.eventsPerDayTip}</InfoTip></CardTitle></CardHeader>
             <CardContent>
               {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.detail.noEvents}</p> : (
-                <div className="h-56" role="img" aria-label={t.detail.chartLabel}>
+                <div dir="ltr" className="h-56" role="img" aria-label={t.detail.chartLabel}>
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart accessibilityLayer data={data.series}>
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />

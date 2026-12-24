@@ -27,6 +27,15 @@ describe('TraceWaterfall', () => {
     expect(bars.map((bar) => bar.style.width)).toEqual(['100%', '20%', '50%'])
   })
 
+  it('indents from the side the language starts on, while time always runs from left to right', () => {
+    const trace = trace3()
+    trace.spans[1].depth = 2
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
+    const item = screen.getAllByRole('listitem')[1]
+    expect(item.firstElementChild).toHaveStyle({ paddingInlineStart: '24px' })
+    expect(within(item).getByRole('img')).toHaveAttribute('dir', 'ltr')
+  })
+
   it('marks failing spans and links the errors of the trace to their issue', () => {
     render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace3()} />)
     const items = within(screen.getByRole('list', { name: 'Spans' })).getAllByRole('listitem')
