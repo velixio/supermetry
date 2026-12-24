@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,7 +33,10 @@ const partitionAttempts = 6
 // advisory lock, so partition creation never holds a lock on one parent while
 // waiting for another. Lock timeouts and deadlocks are retried with backoff;
 // every statement is idempotent (IF NOT EXISTS).
-type stepwise struct{ pool *pgxpool.Pool }
+type stepwise struct {
+	pool     *pgxpool.Pool
+	attempts int // partitionAttempts if 0
+}
 
 func (s stepwise) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	return s.pool.QueryRow(ctx, sql, args...)
@@ -41,9 +45,10 @@ func (s stepwise) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 func (s stepwise) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	var tag pgconn.CommandTag
 	var err error
-	for attempt := 1; attempt <= partitionAttempts; attempt++ {
+	attempts := cmp.Or(s.attempts, partitionAttempts)
+	for attempt := 1; attempt <= attempts; attempt++ {
 		tag, err = s.execOnce(ctx, sql, args...)
-		if err == nil || !retryableLockError(err) || attempt == partitionAttempts {
+		if err == nil || !retryableLockError(err) || attempt == attempts {
 			return tag, err
 		}
 		select {
@@ -61,11 +66,11 @@ func (s stepwise) execOnce(ctx context.Context, sql string, args ...any) (pgconn
 		return pgconn.CommandTag{}, fmt.Errorf("begin partition creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return pgconn.CommandTag{}, fmt.Errorf("lock partition creation: %w", err)
-	}
 	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, partitionLockTimeout); err != nil {
 		return pgconn.CommandTag{}, fmt.Errorf("set partition lock timeout: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+		return pgconn.CommandTag{}, fmt.Errorf("lock partition creation: %w", err)
 	}
 	tag, err := tx.Exec(ctx, sql, args...)
 	if err != nil {
@@ -175,15 +180,26 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 	return nil
 }
 
-// EnsureRawPartition creates the events and sessions partitions of one class that
-// hold the UTC day.
-func EnsureRawPartition(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, day time.Time) error {
+// EnsureClassPartitions creates the events and sessions partitions of one class
+// covering [from, to).
+func EnsureClassPartitions(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, from, to time.Time) error {
+	return ensureClassPartitions(ctx, stepwise{pool: pool}, class, from, to)
+}
+
+func ensureClassPartitions(ctx context.Context, tx stepwise, class RetentionClass, from, to time.Time) error {
 	for _, table := range []string{"events", "sessions"} {
-		if err := ensureTablePartitions(ctx, stepwise{pool: pool}, table, class, day, day.Add(time.Nanosecond)); err != nil {
+		if err := ensureTablePartitions(ctx, tx, table, class, from, to); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// EnsureRawPartition creates the events and sessions partitions of one class that
+// hold the UTC day. It tries once: the writer comes back later, so that readers
+// do not wait behind it again and again.
+func EnsureRawPartition(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, day time.Time) error {
+	return ensureClassPartitions(ctx, stepwise{pool: pool, attempts: 1}, class, day, day.Add(time.Nanosecond))
 }
 
 // RawPartitionName is the name of the partition of table that holds the UTC day.
@@ -196,8 +212,9 @@ func RawPartitionName(table string, class RetentionClass, day time.Time) string 
 }
 
 // EnsureHeatmapPartition creates the heatmap_cells partition of the day's month.
+// It tries once.
 func EnsureHeatmapPartition(ctx context.Context, pool *pgxpool.Pool, day time.Time) error {
-	return ensureMonthlyDayPartitions(ctx, stepwise{pool: pool}, "heatmap_cells", day, day.Add(time.Nanosecond))
+	return ensureMonthlyDayPartitions(ctx, stepwise{pool: pool, attempts: 1}, "heatmap_cells", day, day.Add(time.Nanosecond))
 }
 
 // EnsureClosedPartitions creates the monthly partitions of the closed tier

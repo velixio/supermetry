@@ -11,7 +11,7 @@ export const pagesReportHealth = {
     writerTitle: 'New statistics are not being stored',
     writerProblems: {
       permission: 'PostgreSQL refuses access because a permission is missing. The server log names it. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
-      partition: 'A table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
+      partition: 'Only some days are affected: their table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses these statistics when too many wait or when it is restarted.',
       database: 'The database does not accept new data at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
     },
     counters: {

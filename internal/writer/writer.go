@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
@@ -30,9 +31,12 @@ const (
 	batchSize        = 5_000
 	sessionBatchSize = 20_000
 	shutdownTimeout  = 10 * time.Second
-	initialBackoff   = 100 * time.Millisecond
-	maximumBackoff   = 5 * time.Second
-	dayCloseLockID   = 7469002
+	// maxWaitingSessions limits the sessions that wait for a partition, and the
+	// ended ones that collect while none can be stored.
+	maxWaitingSessions = 50_000
+	initialBackoff     = 100 * time.Millisecond
+	maximumBackoff     = 5 * time.Second
+	dayCloseLockID     = 7469002
 )
 
 // Dropped counts events rejected because the writer has no remaining
@@ -107,7 +111,9 @@ type Writer struct {
 	inflight  sync.WaitGroup
 	started   atomic.Bool
 
-	eventRows, sessionRows, heatmapRows *stream
+	eventRows   *stream[Event]
+	sessionRows *stream[session.Snapshot]
+	heatmapRows *stream[cellClicks]
 }
 
 // New constructs a writer. Run must be called exactly once to consume queued
@@ -135,9 +141,18 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		clock:        wallClock{},
 		accepting:    true,
 	}
-	w.eventRows = w.newStream("event rows")
-	w.sessionRows = w.newStream("session snapshots")
-	w.heatmapRows = w.newStream("heatmap cells")
+	// Events that wait for a partition keep their places in the queue. Half of the
+	// places stay free of them.
+	w.eventRows = newStream(w, "event rows", size/2, eventPartition)
+	w.sessionRows = newStream(w, "session snapshots", maxWaitingSessions, sessionPartition)
+	w.sessionRows.key = func(s *session.Snapshot) any {
+		return sessionID{s.SiteID, s.Start.UnixNano(), s.SessionID, s.Retention}
+	}
+	w.sessionRows.merge = func(old *session.Snapshot, new session.Snapshot) { *old = new }
+	w.sessionRows.overflow = w.dropEndedSessions
+	w.heatmapRows = newStream(w, "heatmap cells", heatmapMaxCells, func(c *cellClicks) partition { return heatmapPartition(c.cell.day) })
+	w.heatmapRows.key = func(c *cellClicks) any { return c.cell }
+	w.heatmapRows.merge = func(old *cellClicks, new cellClicks) { old.clicks += new.clicks }
 	return w
 }
 
@@ -323,6 +338,7 @@ func (w *Writer) take(batch []Event, queued *Event) []Event {
 }
 
 func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Event) error) error {
+	defer w.eventRows.stop()
 	timer := time.NewTimer(w.flushEvery)
 	defer timer.Stop()
 	var batch []Event // grows with traffic, up to batchSize
@@ -332,8 +348,7 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 		case event := <-w.ch:
 			batch = w.take(batch, event)
 			if len(batch) == batchSize {
-				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				w.release(batch[:done])
+				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
 				if err != nil {
 					return w.shutdownEvents(batch[done:], write)
 				}
@@ -341,9 +356,8 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
-			if len(batch) != 0 {
-				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				w.release(batch[:done])
+			if len(batch)+len(w.eventRows.held) != 0 {
+				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
 				if err != nil {
 					return w.shutdownEvents(batch[done:], write)
 				}
@@ -365,14 +379,9 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 
 	for {
 		if len(batch) != 0 {
-			done, err := w.retryEvents(shutdownCtx, shutdownCtx, batch, write)
-			w.release(batch[:done])
+			done, err := w.flushEvents(shutdownCtx, shutdownCtx, batch, write)
 			if err != nil {
-				abandoned := int64(len(batch) - done + len(w.ch))
-				ShutdownAbandoned.Add(abandoned)
-				health.WriterShutdownAbandoned.Add(uint64(abandoned))
-				slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
-				return fmt.Errorf("flush events at shutdown: %w", err)
+				return w.abandonEvents(len(batch)-done+len(w.ch), err)
 			}
 			batch = batch[:0]
 		}
@@ -383,7 +392,7 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 				batch = w.take(batch, event)
 			default:
 				if len(batch) == 0 {
-					return nil
+					return w.finishEvents(shutdownCtx, write)
 				}
 				break
 			}
@@ -394,12 +403,42 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 	}
 }
 
-func (w *Writer) release(batch []Event) {
-	Written.Add(int64(len(batch)))
-	for range batch {
+// finishEvents stores the events that wait for a partition, or gives them up.
+func (w *Writer) finishEvents(ctx context.Context, write func(context.Context, []Event) error) error {
+	held := len(w.eventRows.held)
+	err := w.eventRows.finish(ctx, w.checked(write))
+	w.release(held - len(w.eventRows.held))
+	if err != nil {
+		return w.abandonEvents(0, err)
+	}
+	return nil
+}
+
+// abandonEvents counts events that are lost at the stop: count, and those that
+// wait for a partition.
+func (w *Writer) abandonEvents(count int, err error) error {
+	abandoned := count + len(w.eventRows.held)
+	ShutdownAbandoned.Add(int64(abandoned))
+	health.WriterShutdownAbandoned.Add(uint64(abandoned))
+	slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
+	return fmt.Errorf("flush events at shutdown: %w", err)
+}
+
+// flushEvents is retryEvents for queued events: it gives back the places of those
+// that are written or left out.
+func (w *Writer) flushEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
+	held := len(w.eventRows.held)
+	done, err := w.retryEvents(waitCtx, attemptCtx, batch, write)
+	w.release(held + done - len(w.eventRows.held))
+	clear(batch[:done])
+	return done, err
+}
+
+func (w *Writer) release(count int) {
+	Written.Add(int64(count))
+	for range count {
 		<-w.slots
 	}
-	clear(batch)
 }
 
 func (w *Writer) stopAccepting() {
@@ -412,12 +451,15 @@ func (w *Writer) stopAccepting() {
 // retryEvents returns how many events from the start of the batch are done. After
 // an error the caller must not write those again.
 func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
-	done, invalid, err := writeRows(waitCtx, attemptCtx, w.eventRows, batch, eventPartition, func(ctx context.Context, rows []Event) error {
+	return w.eventRows.flush(waitCtx, attemptCtx, batch, w.checked(write))
+}
+
+// checked applies the privacy settings of the moment before each write.
+func (w *Writer) checked(write func(context.Context, []Event) error) func(context.Context, []Event) error {
+	return func(ctx context.Context, rows []Event) error {
 		w.suppressRestrictedIdentity(rows)
 		return write(ctx, rows)
-	})
-	w.eventRows.countInvalid(invalid)
-	return done, err
+	}
 }
 
 func eventPartition(event *Event) partition { return rawPartition(event.Retention, event.TS) }
@@ -426,44 +468,21 @@ func sessionPartition(snapshot *session.Snapshot) partition {
 	return rawPartition(snapshot.Retention, snapshot.Start)
 }
 
-// writeRows writes rows in one piece, and in ever smaller parts if one of them is
-// invalid, which it leaves out. The rows are done from the start: after an error,
-// the first done rows are written or left out, and none of the others is.
-func writeRows[T any](waitCtx, attemptCtx context.Context, s *stream, rows []T, place func(*T) partition, write func(context.Context, []T) error) (done, invalid int, err error) {
-	needs := func() []partition {
-		var found []partition
-		seen := map[partition]bool{}
-		for i := range rows {
-			if p := place(&rows[i]); !seen[p] {
-				seen[p] = true
-				found = append(found, p)
-			}
-		}
-		return found
+// sessionID names one row of sessions.
+type sessionID struct {
+	site  int32
+	start int64
+	id    int64
+	class db.RetentionClass
+}
+
+// dropEndedSessions limits the ended sessions that collect in memory while none
+// can be stored.
+func (w *Writer) dropEndedSessions() int {
+	if memory, ok := w.sess.(interface{ DropEnded(keep int) int }); ok {
+		return memory.DropEnded(maxWaitingSessions)
 	}
-	err = s.try(waitCtx, attemptCtx, needs, func(ctx context.Context) error { return write(ctx, rows) })
-	switch {
-	case err == nil:
-		return len(rows), 0, nil
-	case !isPermanentWriteError(err):
-		return 0, 0, err
-	case len(rows) == 1:
-		s.leaveOut(err, needs())
-		return 1, 1, nil
-	}
-	mid := len(rows) / 2
-	for _, part := range [][]T{rows[:mid], rows[mid:]} {
-		// Many invalid rows take long. After a stop, the caller goes on with a limit.
-		if err := waitCtx.Err(); err != nil {
-			return done, invalid, err
-		}
-		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, s, part, place, write)
-		done, invalid = done+partDone, invalid+partInvalid
-		if err != nil {
-			return done, invalid, err
-		}
-	}
-	return done, invalid, nil
+	return 0
 }
 
 func (w *Writer) runSessions(ctx context.Context) error {
@@ -471,6 +490,7 @@ func (w *Writer) runSessions(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
+	defer w.sessionRows.stop()
 	ticker := time.NewTicker(w.sessionFlush)
 	defer ticker.Stop()
 	var pending []session.Snapshot
@@ -494,8 +514,11 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	pending, err := w.flushSessions(shutdownCtx, pending)
+	if err == nil {
+		err = w.sessionRows.finish(shutdownCtx, w.upsertSessions)
+	}
 	if err != nil {
-		abandoned := int64(len(pending))
+		abandoned := int64(len(pending) + len(w.sessionRows.held))
 		ShutdownAbandoned.Add(abandoned)
 		health.WriterShutdownAbandoned.Add(uint64(abandoned))
 		slog.Error("writer abandoned session rows during shutdown", "count", abandoned, "error", err)
@@ -508,14 +531,14 @@ func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) 
 	for {
 		if len(pending) == 0 {
 			pending = w.sess.Dirty(sessionBatchSize)
-			if len(pending) == 0 {
-				return nil, nil
-			}
 		}
-		done, invalid, err := writeRows(ctx, ctx, w.sessionRows, pending, sessionPartition, w.upsertSessions)
-		w.sessionRows.countInvalid(invalid)
+		empty := len(pending) == 0 // then only for the sessions that wait for a partition
+		done, err := w.sessionRows.flush(ctx, ctx, pending, w.upsertSessions)
 		if err != nil {
 			return pending[done:], err
+		}
+		if empty {
+			return nil, nil
 		}
 		clear(pending)
 		pending = nil

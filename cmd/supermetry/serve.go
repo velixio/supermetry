@@ -1851,14 +1851,44 @@ func ensureSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time
 	return db.EnsureDailyPartitions(ctx, pool, "metric_points", from, to)
 }
 
-// ensureEventPartitions creates the event partitions of the days around now, and
-// those missed while the server was down or its machine was suspended.
+// ensureEventPartitions creates the event partitions of the days around now, those
+// missed while the server was down or its machine was suspended, and those before
+// the first start from which apps may still send events.
 func ensureEventPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
 	from := now.AddDate(0, 0, -2)
 	if err := db.EnsurePartitions(ctx, pool, from, now.Add(partitionLookahead)); err != nil {
 		return err
 	}
-	return db.FillRawPartitionGap(ctx, pool, from, lateEventDays)
+	if err := db.FillRawPartitionGap(ctx, pool, from, lateEventDays); err != nil {
+		return err
+	}
+	rows, err := pool.Query(ctx, `select retention_class, settings->'app' from sites where kind='app' and deleted_at is null`)
+	if err != nil {
+		return fmt.Errorf("list apps for their partitions: %w", err)
+	}
+	days := map[db.RetentionClass]int{}
+	var class db.RetentionClass
+	var raw []byte
+	if _, err := pgx.ForEachRow(rows, []any{&class, &raw}, func() error {
+		settings, err := sites.ParseAppSettings(raw)
+		if err != nil {
+			return nil // the project list reports it
+		}
+		age := settings.MaxReportAgeDays
+		if class != db.RetForever {
+			age = min(age, int(class))
+		}
+		days[class] = max(days[class], age)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("read apps for their partitions: %w", err)
+	}
+	for class, age := range days {
+		if err := db.EnsureClassPartitions(ctx, pool, class, now.AddDate(0, 0, -age), from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ensureLogPartitions pre-creates the daily logs partitions from yesterday to

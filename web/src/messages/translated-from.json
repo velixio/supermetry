@@ -2794,7 +2794,7 @@
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# profile erasure request needs attention.} other {# profile erasure requests need attention.}}",
   "pagesReportHealth.page.writerTitle": "New statistics are not being stored",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL refuses access because a permission is missing. The server log names it. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.",
-  "pagesReportHealth.page.writerProblems.partition": "A table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.",
+  "pagesReportHealth.page.writerProblems.partition": "Only some days are affected: their table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses these statistics when too many wait or when it is restarted.",
   "pagesReportHealth.page.writerProblems.database": "The database does not accept new data at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.",
   "pagesReportHealth.page.counters.ingest_rate": "Events per second",
   "pagesReportHealth.page.counters.drops_503": "Events rejected",

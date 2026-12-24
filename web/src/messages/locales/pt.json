@@ -2794,7 +2794,7 @@
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# solicitação de exclusão de perfil precisa de atenção.} other {# solicitações de exclusão de perfil precisam de atenção.}}",
   "pagesReportHealth.page.writerTitle": "As novas estatísticas não estão sendo salvas",
   "pagesReportHealth.page.writerProblems.permission": "O PostgreSQL nega o acesso porque falta uma permissão. O log do servidor informa qual. O Supermetry continua tentando, mas perde novos eventos quando a fila está cheia ou quando o servidor é reiniciado.",
-  "pagesReportHealth.page.writerProblems.partition": "Falta uma partição de uma tabela e não é possível criá-la no momento. O log do servidor informa o motivo. O Supermetry continua tentando, mas perde novos eventos quando a fila está cheia ou quando o servidor é reiniciado.",
+  "pagesReportHealth.page.writerProblems.partition": "Apenas alguns dias são afetados: a partição de tabela deles está ausente e não pode ser criada no momento. O log do servidor informa o motivo. O Supermetry continua tentando, mas perde essas estatísticas se houver muitas em espera ou se o servidor for reiniciado.",
   "pagesReportHealth.page.writerProblems.database": "O banco de dados não aceita novos dados no momento. O log do servidor informa o motivo. O Supermetry continua tentando, mas perde novos eventos quando a fila está cheia ou quando o servidor é reiniciado.",
   "pagesReportHealth.page.counters.ingest_rate": "Eventos por segundo",
   "pagesReportHealth.page.counters.drops_503": "Eventos rejeitados",

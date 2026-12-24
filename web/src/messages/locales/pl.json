@@ -2794,7 +2794,7 @@
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# prośba o usunięcie profilu wymaga uwagi.} few {# prośby o usunięcie profilu wymagają uwagi.} many {# próśb o usunięcie profilu wymaga uwagi.} other {# prośby o usunięcie profilu wymaga uwagi.}}",
   "pagesReportHealth.page.writerTitle": "Nowe statystyki nie są zapisywane",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL odmawia dostępu, ponieważ brakuje uprawnienia. Logi serwera podają, którego. Supermetry ponawia próby, ale traci nowe zdarzenia, gdy kolejka jest pełna lub gdy serwer zostanie uruchomiony ponownie.",
-  "pagesReportHealth.page.writerProblems.partition": "Brakuje partycji tabeli i w tej chwili nie można jej utworzyć. Logi serwera podają przyczynę. Supermetry ponawia próby, ale traci nowe zdarzenia, gdy kolejka jest pełna lub gdy serwer zostanie uruchomiony ponownie.",
+  "pagesReportHealth.page.writerProblems.partition": "Dotyczy to tylko niektórych dni: brakuje ich partycji tabeli i w tej chwili nie można jej utworzyć. Przyczynę podaje dziennik serwera. Supermetry nadal próbuje, ale traci te statystyki, gdy czeka ich zbyt wiele lub gdy serwer zostanie uruchomiony ponownie.",
   "pagesReportHealth.page.writerProblems.database": "Baza danych nie przyjmuje w tej chwili nowych danych. Logi serwera podają przyczynę. Supermetry ponawia próby, ale traci nowe zdarzenia, gdy kolejka jest pełna lub gdy serwer zostanie uruchomiony ponownie.",
   "pagesReportHealth.page.counters.ingest_rate": "Zdarzenia na sekundę",
   "pagesReportHealth.page.counters.drops_503": "Odrzucone zdarzenia",

@@ -2794,7 +2794,7 @@
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# verzoek tot verwijdering van een profiel vraagt aandacht.} other {# verzoeken tot verwijdering van profielen vragen aandacht.}}",
   "pagesReportHealth.page.writerTitle": "Nieuwe statistieken worden niet opgeslagen",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL weigert de toegang omdat een recht ontbreekt. De serverlogs noemen welk recht. Supermetry blijft het proberen, maar verliest nieuwe gebeurtenissen als de wachtrij vol is of als de server opnieuw wordt gestart.",
-  "pagesReportHealth.page.writerProblems.partition": "Er ontbreekt een tabelpartitie en die kan op dit moment niet worden aangemaakt. De serverlogs noemen de reden. Supermetry blijft het proberen, maar verliest nieuwe gebeurtenissen als de wachtrij vol is of als de server opnieuw wordt gestart.",
+  "pagesReportHealth.page.writerProblems.partition": "Alleen sommige dagen zijn getroffen: hun tabelpartitie ontbreekt en kan op dit moment niet worden aangemaakt. Het serverlogboek geeft de reden. Supermetry blijft het proberen, maar verliest deze statistieken als er te veel wachten of als de server opnieuw wordt gestart.",
   "pagesReportHealth.page.writerProblems.database": "De database accepteert op dit moment geen nieuwe gegevens. De serverlogs noemen de reden. Supermetry blijft het proberen, maar verliest nieuwe gebeurtenissen als de wachtrij vol is of als de server opnieuw wordt gestart.",
   "pagesReportHealth.page.counters.ingest_rate": "Gebeurtenissen per seconde",
   "pagesReportHealth.page.counters.drops_503": "Geweigerde gebeurtenissen",
