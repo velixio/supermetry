@@ -4933,6 +4933,8 @@
   "uiFlows.admin.created": "User {email} created.",
   "uiFlows.admin.linkTitle": "One-time password link",
   "uiFlows.admin.linkHint": "Email is off. Share this one-time link.",
+  "uiFlows.admin.linkUsed": "This link was used. The password is set.",
+  "uiFlows.admin.linkExpired": "This link no longer works. Send a password reset to get a new one.",
   "uiFlows.admin.signInAs": "Sign in as user",
   "uiFlows.admin.signInAsAria": "Sign in as user: {email}",
   "uiFlows.admin.signInAsTitle": "Sign in as {email}?",

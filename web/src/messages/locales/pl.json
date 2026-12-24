@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "Utworzono użytkownika {email}.",
   "uiFlows.admin.linkTitle": "Jednorazowy link do hasła",
   "uiFlows.admin.linkHint": "E-mail jest wyłączony. Przekaż ten jednorazowy link.",
+  "uiFlows.admin.linkUsed": "Ten link został użyty. Hasło jest ustawione.",
+  "uiFlows.admin.linkExpired": "Ten link już nie działa. Wyślij reset hasła, aby otrzymać nowy.",
   "uiFlows.admin.signInAs": "Zaloguj się jako użytkownik",
   "uiFlows.admin.signInAsAria": "Zaloguj się jako użytkownik: {email}",
   "uiFlows.admin.signInAsTitle": "Zalogować się jako {email}?",

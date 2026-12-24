@@ -424,6 +424,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"GET " + privatePrefix + "/admin/users/{user}",
 		"POST " + privatePrefix + "/admin/users/{user}/sessions/revoke",
 		"POST " + privatePrefix + "/admin/users/{user}/password-reset",
+		"GET " + privatePrefix + "/admin/users/{user}/password-reset/{reset}",
 		"GET " + privatePrefix + "/admin/system",
 		"GET " + privatePrefix + "/admin/organizations",
 		"GET " + privatePrefix + "/admin/organizations/{org}",

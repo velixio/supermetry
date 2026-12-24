@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "Utente {email} creato.",
   "uiFlows.admin.linkTitle": "Link password monouso",
   "uiFlows.admin.linkHint": "L’email è disattivata. Condividi questo link monouso.",
+  "uiFlows.admin.linkUsed": "Questo link è stato usato. La password è impostata.",
+  "uiFlows.admin.linkExpired": "Questo link non funziona più. Invia una reimpostazione della password per ottenerne uno nuovo.",
   "uiFlows.admin.signInAs": "Accedi come utente",
   "uiFlows.admin.signInAsAria": "Accedi come utente: {email}",
   "uiFlows.admin.signInAsTitle": "Accedere come {email}?",

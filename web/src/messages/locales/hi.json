@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "यूज़र {email} बन गया।",
   "uiFlows.admin.linkTitle": "एक बार इस्तेमाल होने वाला पासवर्ड लिंक",
   "uiFlows.admin.linkHint": "ईमेल बंद है। यह एक बार इस्तेमाल होने वाला लिंक शेयर करें।",
+  "uiFlows.admin.linkUsed": "यह लिंक इस्तेमाल हो चुका है। पासवर्ड सेट हो गया है।",
+  "uiFlows.admin.linkExpired": "यह लिंक अब काम नहीं करता। नया लिंक पाने के लिए पासवर्ड रीसेट भेजें।",
   "uiFlows.admin.signInAs": "यूज़र के रूप में साइन इन करें",
   "uiFlows.admin.signInAsAria": "यूज़र के रूप में साइन इन करें: {email}",
   "uiFlows.admin.signInAsTitle": "{email} के रूप में साइन इन करें?",

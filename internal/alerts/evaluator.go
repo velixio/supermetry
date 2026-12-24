@@ -106,6 +106,7 @@ type Evaluator struct {
 	// wait. Until then a run only delivers what is pending.
 	evaluateAt time.Time
 	pause      time.Duration // the last one that nextRun asked for
+	retry      time.Duration // the last one after an error
 }
 
 func NewEvaluator(repository Repository, metrics MetricSource, registry sites.Registry, active ActiveVisitorSource, deliverer Deliverer, now func() time.Time, failures ...DeliveryFailureFunc) *Evaluator {
@@ -141,7 +142,15 @@ func (e *Evaluator) nextRun(started time.Time, every time.Duration, err error) e
 	}
 	if e.evaluateAt.IsZero() {
 		if !e.postponed {
-			return err
+			if err == nil {
+				e.retry = 0
+				return nil
+			}
+			// One alert with a steady error must not make the others wait longer
+			// than usual.
+			e.retry = min(max(2*e.retry, time.Second), every)
+			e.pause = e.retry
+			return scheduler.Again(e.retry, err)
 		}
 		e.evaluateAt = started.Add(every)
 	}
@@ -424,6 +433,13 @@ func (e *Evaluator) deliver(ctx context.Context, alertID int64, state DeliverySt
 				continue
 			}
 			if email {
+				if state.AttemptCounts[channel.ID] == 0 {
+					// The server can have stopped between saving the alert and this
+					// row, which remembers who has the email.
+					if err := record(channel, 0, DeliveryPending, DeliveryFailure{}); err != nil {
+						return errors.Join(deliveryErr, err)
+					}
+				}
 				if !emailTried {
 					emailTried = true
 					if err := e.repository.EmailTried(ctx, alertID); err != nil {

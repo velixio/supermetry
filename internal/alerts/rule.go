@@ -526,6 +526,9 @@ type RuleNotification struct {
 	// Key is the dedup key the notification was fired under; PagerDuty events
 	// of one keyed candidate share a dedup key derived from it.
 	Key string `json:"key,omitempty"`
+	// OpenedBy is the Key of the failure that a recovery ends. Both belong to one
+	// PagerDuty incident.
+	OpenedBy string `json:"opened_by,omitempty"`
 }
 
 // Incident is one firing group of a metric or monitor rule.

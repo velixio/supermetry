@@ -58,6 +58,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Installer, Docker install with `--image build`: the installer of a release compares the downloaded source with that release and stops before any change if it differs. For another version, for unreleased code and in a build of your own it says that the source was not checked. The source of the last build stays until the new one is complete.
 - Update logs and installer errors no longer show the signed part of a download address.
 - After an older backup was restored, an update from the dashboard could be refused, and the page showed the result of an earlier update with the same number. The update now gets a number that the updater does not know.
+- Without email, the admin pages show a one-time password link only while it works; then they say that it was used or has expired. The "Add user" dialog no longer closes on Escape or a click beside it while it shows the link.
+- A new invitation replaces an open one to the same address in the same organization, once its email was sent. The audit log has an entry for the replaced one.
 
 ### Fixed
 
@@ -135,6 +137,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the settings of one notification channel cannot be read, for example after `SUPERMETRY_SECRET_KEY` was changed, the other channels of an alert get it all the same, and the notification history names the broken one, also for issue webhooks.
 - The notification history shows since when the failures of a channel for issue webhooks are counted, and keeps them until the last one is older than the retention.
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
+- PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
+- Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
+- An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 
 ## v0.1.38 (2026-12-22)
 

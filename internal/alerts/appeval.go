@@ -144,6 +144,8 @@ type AppDedup interface {
 	ForgetAppFired(ctx context.Context, alertID int64, key string) error
 	// LastFired returns when the newest key starting with prefix fired.
 	LastFired(ctx context.Context, alertID int64, prefix string) (time.Time, bool, error)
+	// LastFiredKey returns that key, or "" when none fired.
+	LastFiredKey(ctx context.Context, alertID int64, prefix string) (key, openedBy string, err error)
 }
 
 // WithApp enables the app alert kinds.

@@ -80,3 +80,15 @@ it('keeps the link shown before when a second password reset is cancelled', asyn
   await waitFor(() => expect(opener).toHaveFocus())
   expect(screen.getByText('https://supermetry.example/reset/abc')).toBeVisible()
 })
+
+it('takes an expired link away and puts the focus on the message', async () => {
+  privateRequest.mockReset().mockImplementation((method: string) => Promise.resolve(method === 'GET' ? { state: 'expired' } : { sent: false, reset_url: 'https://supermetry.example/reset/abc', reset_id: 'f00d' }))
+  render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Send password reset' }))
+  fireEvent.change(await screen.findByLabelText('Your password'), { target: { value: 'pw' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(await screen.findByText(/This link no longer works/)).toHaveAttribute('role', 'status')
+  expect(screen.queryByText('https://supermetry.example/reset/abc')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+  await waitFor(() => expect(document.body).not.toHaveFocus())
+})
