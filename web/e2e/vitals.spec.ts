@@ -45,6 +45,23 @@ test('Web Vitals diagnostic breakdowns work at desktop and mobile widths', async
 
   const trend = page.getByRole('region', { name: 'Web Vitals trend' })
   await expect(trend.getByRole('img', { name: 'Largest Contentful Paint daily percentiles' })).toBeVisible()
+  // The numbers of the y axis are inside the chart, one for each grid line, and "Good" has the colour of its line.
+  const chart = trend.locator('svg.recharts-surface').first()
+  const numbers = chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick-value')
+  await expect(numbers.first()).toHaveText('0 ms')
+  const left = (await chart.boundingBox())!.x
+  for (const number of await numbers.all()) expect((await number.boundingBox())!.x).toBeGreaterThanOrEqual(left)
+  await expect(chart.locator('.recharts-cartesian-grid-horizontal line')).toHaveCount(await numbers.count())
+  const good = trend.getByText('Good', { exact: true })
+  const colours = await good.evaluate((element) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--success)'
+    element.append(probe)
+    const success = getComputedStyle(probe).color
+    probe.remove()
+    return { success, legend: getComputedStyle(element).color }
+  })
+  expect(colours.legend).toBe(colours.success)
   await trend.getByRole('tab', { name: 'CLS' }).click()
   await expect(trend.getByRole('img', { name: 'Cumulative Layout Shift daily percentiles' })).toBeVisible()
   await expect(trend.getByText('18 samples shown')).toBeVisible()

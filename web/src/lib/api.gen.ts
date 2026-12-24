@@ -7975,8 +7975,12 @@ export interface components {
         QueryEventAttribution: {
             /** @enum {string} */
             basis: "event";
-            /** @enum {string} */
+            /**
+             * @description available_only when legacy_excluded is true, otherwise exact.
+             * @enum {string}
+             */
             coverage: "exact" | "available_only";
+            /** @description True when the answer leaves out events of closed days that were stored before events kept their own source. For a request about revenue alone, only events with revenue count. */
             legacy_excluded: boolean;
         };
         /**

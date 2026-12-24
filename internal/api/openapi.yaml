@@ -9083,8 +9083,15 @@ components:
       required: [basis, coverage, legacy_excluded]
       properties:
         basis: { type: string, enum: [event] }
-        coverage: { type: string, enum: [exact, available_only] }
-        legacy_excluded: { type: boolean }
+        coverage:
+          type: string
+          enum: [exact, available_only]
+          description: available_only when legacy_excluded is true, otherwise exact.
+        legacy_excluded:
+          type: boolean
+          description: >-
+            True when the answer leaves out events of closed days that were stored before events kept their own
+            source. For a request about revenue alone, only events with revenue count.
     QueryResponse:
       type: object
       additionalProperties: false

@@ -45,10 +45,26 @@ export function frameLabel(frame: BodyFrame): string {
   return `${where}${position}`
 }
 
-export function crumbTime(value: string | number | undefined): string {
+/** The server cuts a source line at 200 characters, so a line this long is minified code or too long to read. */
+const CUT_LINE = 200
+
+/** The SDKs mark a line they cut with "{snip}", which bundled code has nearly always. */
+const isReadableLine = (line: unknown) => typeof line === 'string' && line.trim() !== '' && line.length < CUT_LINE && !line.includes('{snip}')
+
+/** True when the app's own frames, or all frames if none is marked so, already show readable source: source maps would add nothing. */
+export function hasReadableSource(exceptions: BodyException[]): boolean {
+  const frames = exceptions.flatMap((exception) => exception.frames ?? [])
+  const own = frames.filter((frame) => frame.in_app === true)
+  const relevant = own.length > 0 ? own : frames
+  return relevant.length > 0 && relevant.every((frame) => isReadableLine(frame.context_line))
+}
+
+/** Clock time in the project's time zone, like the event's own time, which the server sends in that zone. */
+export function crumbTime(value: string | number | undefined, timeZone: string): string {
   if (value === undefined || value === '') return ''
   const date = new Date(typeof value === 'number' ? value * 1000 : value)
-  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(11, 19)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone }).format(date)
 }
 
 export function show(value: unknown): string {

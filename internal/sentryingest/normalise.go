@@ -107,7 +107,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	}
 	client := parseUA(ua)
 	if client != nil {
-		if _, ok := body.Contexts["browser"]; !ok && client.Name != "" {
+		if _, ok := body.Contexts["browser"]; !ok && client.Name != "" && isBrowserUA(ua) {
 			body.Contexts["browser"] = map[string]any{"name": client.Name, "version": client.VersionNoFull()}
 		}
 		if _, ok := body.Contexts["os"]; !ok && client.OS != "" {
@@ -424,6 +424,13 @@ func parseUA(ua string) *useragent.UserAgent {
 		return nil
 	}
 	return &p
+}
+
+// isBrowserUA tells a browser from an SDK's HTTP client such as
+// "sentry.python/2.20.0": every current browser starts with "Mozilla/", and old
+// Opera versions with their own name.
+func isBrowserUA(ua string) bool {
+	return strings.HasPrefix(ua, "Mozilla/") || strings.HasPrefix(ua, "Opera/")
 }
 
 // classify decides the event kind. Hangs (ANR, app hang) come first. Then the

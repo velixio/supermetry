@@ -31,6 +31,9 @@ const body = {
 
 afterEach(cleanup)
 
+// As minified code arrives: no source lines.
+const minified = { ...body, exceptions: [{ type: 'TypeError', frames: [{ filename: 'app.min.js', lineno: 1, colno: 4242, in_app: true }] }] }
+
 describe('EventBodyView', () => {
   it('renders the exception chain with in-app frames highlighted, breadcrumbs, contexts and tags', () => {
     render(<EventBodyView body={body} />)
@@ -52,19 +55,35 @@ describe('EventBodyView', () => {
   })
 
   it('warns when source maps are missing for the release and links to the upload guide', () => {
-    render(<EventBodyView body={{ ...body, release: '1.4.2', symbolication: 'missing' }} />)
+    render(<EventBodyView body={{ ...minified, release: '1.4.2', symbolication: 'missing' }} />)
     const banner = screen.getByRole('status', { name: 'Source maps' })
     expect(banner).toHaveTextContent('Source maps missing for release 1.4.2')
     expect(within(banner).getByRole('link', { name: /upload source maps/i })).toHaveAttribute('href', expect.stringContaining('docs/guide/source-maps.md'))
     cleanup()
-    render(<EventBodyView body={{ ...body, release: '1.4.2', symbolication: 'partial' }} />)
+    render(<EventBodyView body={{ ...minified, release: '1.4.2', symbolication: 'partial' }} />)
     expect(screen.getByRole('status', { name: 'Source maps' })).toHaveTextContent('Some frames could not be resolved')
     cleanup()
-    render(<EventBodyView body={{ ...body, release: '1.4.2', symbolication: 'ok' }} />)
+    render(<EventBodyView body={{ ...minified, release: '1.4.2', symbolication: 'ok' }} />)
     expect(screen.queryByRole('status', { name: 'Source maps' })).not.toBeInTheDocument()
     cleanup()
-    render(<EventBodyView body={{ ...body, symbolication: 'missing' }} />)
+    render(<EventBodyView body={{ ...minified, symbolication: 'missing' }} />)
     expect(screen.getByRole('status', { name: 'Source maps' })).toHaveTextContent('Source maps missing for this release')
+  })
+
+  it('does not ask for source maps when the frames already show their source', () => {
+    const banner = (contextLine: string, symbolication = 'missing') => {
+      cleanup()
+      render(<EventBodyView body={{ symbolication, exceptions: [{ type: 'Error', frames: [{ filename: 'node_modules/lib.js', lineno: 1, in_app: false }, { filename: 'src/cart.js', lineno: 3, in_app: true, context_line: contextLine }] }] }} />)
+      return screen.queryByRole('status', { name: 'Source maps' })
+    }
+    expect(banner('  return cart.total.value()')).not.toBeInTheDocument()
+    expect(banner('  return cart.total.value()', 'partial')).not.toBeInTheDocument()
+    // A minified line is cut by the server or by the SDK: it is there, but nobody can read it.
+    expect(banner('a'.repeat(200))).toBeInTheDocument()
+    expect(banner('{snip} e.exports=function(t){return t.total.value()} {snip}')).toBeInTheDocument()
+    cleanup()
+    render(<EventBodyView body={{ symbolication: 'partial', exceptions: [{ frames: [{ in_app: true, context_line: 'pay()' }, { in_app: true, filename: 'app.min.js', lineno: 1 }] }] }} />)
+    expect(screen.getByRole('status', { name: 'Source maps' })).toBeInTheDocument()
   })
 
   it('shows the stack of a message without calling it an error with no message', () => {
@@ -90,19 +109,28 @@ describe('EventBodyView', () => {
 describe('EventDetail', () => {
   it('loads the body from the private API', async () => {
     privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', body })
-    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="abc123" />)
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="abc123" />)
     expect(await screen.findByText('checkout failed')).toBeInTheDocument()
     expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/sites/7/app/events/abc123', { signal: expect.any(AbortSignal) })
   })
 
+  it('shows breadcrumbs in the time zone of the project, like the event itself', async () => {
+    privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T05:00:02-05:00', body: { breadcrumbs: [{ timestamp: 1794650401, message: 'to /cart' }, { timestamp: 1794632400, message: 'midnight' }] } })
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="abc123" />)
+    const crumbs = within(await screen.findByLabelText('Breadcrumbs')).getAllByRole('listitem')
+    expect(screen.getByText(/2026-11-14 05:00:02/)).toBeInTheDocument()
+    expect(crumbs[0]).toHaveTextContent('05:00:01')
+    expect(crumbs[1]).toHaveTextContent('00:00:00')
+  })
+
   it('offers "View trace" only when the event has a trace id', async () => {
     privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', trace_id: 'a'.repeat(32), body })
-    const first = renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="abc123" />)
+    const first = renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="abc123" />)
     expect(await screen.findByRole('link', { name: 'View trace' })).toHaveAttribute('href', '/app/$org/$site/traces/$trace')
     expect(screen.getByRole('link', { name: 'View logs' })).toHaveAttribute('href', '/app/$org/$site/obs/logs')
     first.unmount()
     privateRequest.mockResolvedValue({ event_id: 'def456', ts: '2026-11-14T10:00:00Z', body })
-    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="def456" />)
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="def456" />)
     expect(await screen.findByText('checkout failed')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View trace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View logs' })).not.toBeInTheDocument()
@@ -110,7 +138,7 @@ describe('EventDetail', () => {
 
   it('does not call an event missing when loading it took too long', async () => {
     privateRequest.mockRejectedValueOnce(new ApiProblem(503, { type: 'https://supermetry.com/problems/query-timeout', detail: 'This took too long' })).mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', body })
-    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="abc123" />)
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="abc123" />)
     expect((await screen.findByRole('alert')).querySelector('p')?.textContent).toBe('This took too long')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('checkout failed')).toBeInTheDocument()
@@ -118,7 +146,7 @@ describe('EventDetail', () => {
 
   it('explains an event whose body has aged out', async () => {
     privateRequest.mockRejectedValue(new Error('event not found'))
-    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} eventId="old" />)
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="old" />)
     expect(await screen.findByRole('alert')).toHaveTextContent('kept for 30 days')
   })
 })

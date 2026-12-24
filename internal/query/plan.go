@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
@@ -438,7 +439,10 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		Meta:       api.QueryMeta{SourcesUsed: sources, Cached: false, ImportedIncluded: importedIncluded},
 		NextCursor: nextCursor,
 	}
-	response.Meta.EventAttribution = eventAttributionMeta(normalized, parts)
+	response.Meta.EventAttribution, err = e.eventAttributionMeta(ctx, normalized, parts)
+	if err != nil {
+		return api.QueryResponse{}, err
+	}
 	for _, row := range rows {
 		item := make(map[string]interface{}, len(normalized.Dimensions)+len(normalized.Metrics))
 		for i, dimension := range normalized.Dimensions {
@@ -508,24 +512,37 @@ func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site 
 	return e.requireRawRange(ctx, site, req.From)
 }
 
-func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {
+// eventAttributionMeta says whether the answer leaves out events of closed days
+// that were stored before events kept their own source.
+func (e *Engine) eventAttributionMeta(ctx context.Context, req Normalized, parts []Part) (*api.QueryEventAttribution, error) {
 	if !req.EventAttribution {
-		return nil
+		return nil, nil
 	}
-	coverage := api.QueryEventAttributionCoverageExact
-	legacyExcluded := false
+	meta := &api.QueryEventAttribution{
+		Basis:    api.QueryEventAttributionBasisEvent,
+		Coverage: api.QueryEventAttributionCoverageExact,
+	}
 	for _, part := range parts {
-		if part.Route != RouteHot {
-			coverage = api.QueryEventAttributionCoverageAvailableOnly
-			legacyExcluded = true
+		if part.Route == RouteHot {
+			continue
+		}
+		querySQL, args, err := buildUnattributedSQL(req, part)
+		if err != nil {
+			return nil, err
+		}
+		leftOut := false
+		if err := e.read(ctx, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, querySQL, args...).Scan(&leftOut)
+		}); err != nil {
+			return nil, fmt.Errorf("query events without attribution: %w", err)
+		}
+		if leftOut {
+			meta.Coverage = api.QueryEventAttributionCoverageAvailableOnly
+			meta.LegacyExcluded = true
 			break
 		}
 	}
-	return &api.QueryEventAttribution{
-		Basis:          api.QueryEventAttributionBasisEvent,
-		Coverage:       coverage,
-		LegacyExcluded: legacyExcluded,
-	}
+	return meta, nil
 }
 
 func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata closeMetadata) bool {
