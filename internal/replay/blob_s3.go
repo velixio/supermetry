@@ -293,9 +293,7 @@ func (s *S3Store) closeSpill(ctx context.Context, spill *spillFile) error {
 	if err == nil {
 		err = s.spills.remove(spill)
 	}
-	if err != nil {
-		spill.sealed = false
-	}
+	spill.sealed, spill.uploaded = err == nil, err == nil
 	return err
 }
 

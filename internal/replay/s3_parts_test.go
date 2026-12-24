@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,6 +232,38 @@ func TestAStorageWithoutConditionsKeepsBothPartsToo(t *testing.T) {
 	if refused != 1 {
 		t.Errorf("the condition was tried %d times, want once", refused)
 	}
+}
+
+func TestAPartThatArrivesDuringAnUploadIsKept(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.add(t, f.S3Store, "one ")
+	added := make(chan error, 1)
+	var once sync.Once
+	f.fake.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodPut {
+			once.Do(func() {
+				go func() {
+					_, err := f.Append(context.Background(), f.key, strings.NewReader("two "))
+					added <- err
+				}()
+				select {
+				case err := <-added:
+					t.Errorf("the part did not wait for the upload: %v", err)
+					added <- err
+				case <-time.After(100 * time.Millisecond):
+				}
+			})
+		}
+		return false
+	})
+	f.upload(t, f.S3Store)
+	if err := <-added; err != nil {
+		t.Fatalf("the part was refused: %v", err)
+	}
+	f.want(t, f.S3Store, "one two ", "one ")
+	f.upload(t, f.S3Store)
+	f.want(t, f.S3Store, "one two ", "one two ")
 }
 
 func TestAStopThatRunsOutOfTimeLeavesTheSpills(t *testing.T) {
