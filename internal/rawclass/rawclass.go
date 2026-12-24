@@ -9,6 +9,7 @@ package rawclass
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -26,9 +27,17 @@ import (
 // (see Note), so only rows of another process, for example of a server that is
 // just being replaced, can go unseen, and at most for ttl.
 const (
-	ttl     = 10 * time.Minute
-	timeout = 30 * time.Second // for all statements of one lookup
+	ttl = 10 * time.Minute
+	// A lookup that finds no answer within lookLimit gives all classes, and
+	// another one follows after retry.
+	lookLimit = 2 * time.Second
+	retry     = time.Minute
+	// eventsLimit bounds the search in events. That table has no index on the
+	// site: without a row of the site, all rows of a class are read.
+	eventsLimit = time.Second
 )
+
+const allClasses = set(1<<31 - 1)
 
 // set is a set of retention classes, one bit for each.
 type set uint32
@@ -81,11 +90,16 @@ func notedOf(siteID int32) set {
 type Finder struct {
 	pool    *pgxpool.Pool
 	flights querylimit.Flights
+	places  chan struct{} // lookups at a time, of all sites
 
-	mu         sync.Mutex
-	generation uint64
-	entries    map[string]entry
+	lookLimit, eventsLimit time.Duration
+
+	mu        sync.Mutex
+	entries   map[string]entry
+	forgotten map[string]uint64 // how often the entry was cleared
 }
+
+const storedKey = "stored"
 
 type entry struct {
 	classes set
@@ -99,24 +113,36 @@ func For(pool *pgxpool.Pool) *Finder {
 	if found, ok := finders.Load(pool); ok {
 		return found.(*Finder)
 	}
-	found, _ := finders.LoadOrStore(pool, &Finder{pool: pool, entries: make(map[string]entry)})
+	places := 1
+	if pool != nil && pool.Config().MaxConns >= 8 {
+		places = 2 // most connections stay free for the writer
+	}
+	found, _ := finders.LoadOrStore(pool, &Finder{
+		pool: pool, places: make(chan struct{}, places), lookLimit: lookLimit, eventsLimit: eventsLimit,
+		entries: make(map[string]entry), forgotten: make(map[string]uint64),
+	})
 	return found.(*Finder)
 }
 
-// Forget makes the next call look again.
-func (f *Finder) Forget() {
+// ForgetSite makes the next call for the site look again.
+func (f *Finder) ForgetSite(siteID int32) {
 	f.mu.Lock()
-	f.generation++
-	clear(f.entries)
-	f.mu.Unlock()
+	defer f.mu.Unlock()
+	for _, key := range []string{storedKey, siteKey(siteID)} {
+		f.forgotten[key]++
+		delete(f.entries, key)
+	}
 }
+
+func siteKey(siteID int32) string { return strconv.Itoa(int(siteID)) }
 
 // Classes lists the classes to read for a site whose setting is current. It is
 // never empty. When no site has rows of another class, which is the normal
-// case, it does not look for rows of the site. It may need a connection, so do
-// not call it inside another read.
+// case, it does not look for rows of the site. A lookup that is slow or fails
+// gives classes too many, so the only error is the end of ctx. It may need a
+// connection, so do not call it inside another read.
 func (f *Finder) Classes(ctx context.Context, siteID int32, current db.RetentionClass) ([]int16, error) {
-	stored, err := f.remembered(ctx, "stored", f.storedClasses)
+	stored, err := f.remembered(ctx, storedKey, f.storedClasses)
 	if err != nil {
 		return nil, fmt.Errorf("find retention classes with data: %w", err)
 	}
@@ -124,44 +150,55 @@ func (f *Finder) Classes(ctx context.Context, siteID int32, current db.Retention
 	if stored&^known == 0 {
 		return known.classes(), nil
 	}
-	used, err := f.remembered(ctx, strconv.Itoa(int(siteID)), func(ctx context.Context) (set, error) {
-		return f.siteClasses(ctx, siteID, stored)
+	used, err := f.remembered(ctx, siteKey(siteID), func(ctx context.Context) (set, error) {
+		// What is known needs no lookup, but it is remembered: current can change.
+		used, err := f.siteClasses(ctx, siteID, stored&^known)
+		return known | used, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find retention classes of the site: %w", err)
 	}
 	// Rows may have been written during the lookup.
-	return (known | used | notedOf(siteID)).classes(), nil
+	return ((known | used | notedOf(siteID)) & (stored | known | notedOf(siteID))).classes(), nil
+}
+
+// peek returns the remembered answer, if it is valid, and how often it was
+// cleared.
+func (f *Finder) peek(key string) (set, uint64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	found := f.entries[key]
+	return found.classes, f.forgotten[key], time.Now().Before(found.until)
 }
 
 // remembered returns the answer for key while it is valid, or looks it up once
-// for all callers.
+// for all callers. A failed lookup counts as all classes.
 func (f *Finder) remembered(ctx context.Context, key string, look func(context.Context) (set, error)) (set, error) {
-	valid := func() (set, uint64, bool) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		found := f.entries[key]
-		return found.classes, f.generation, time.Now().Before(found.until)
-	}
-	classes, generation, ok := valid()
+	classes, forgotten, ok := f.peek(key)
 	if ok {
 		return classes, nil
 	}
 	// A lookup takes no place among the reports: it is short, and all of them
-	// share it. With the generation in the key, nobody joins one from before a
-	// change.
+	// share it. With the count in the key, nobody joins one from before a change.
 	var none *querylimit.Limiter
-	loaded, err := f.flights.Do(ctx, none, fmt.Sprintf("%s/%d", key, generation), timeout, func(ctx context.Context) (any, error) {
-		if classes, _, ok := valid(); ok {
+	loaded, err := f.flights.Do(ctx, none, fmt.Sprintf("%s/%d", key, forgotten), 2*f.lookLimit, func(ctx context.Context) (any, error) {
+		if classes, _, ok := f.peek(key); ok {
 			return classes, nil
 		}
 		classes, err := look(ctx)
+		valid := ttl
 		if err != nil {
-			return set(0), err
+			if ctx.Err() != nil { // nobody waits any more
+				return set(0), err
+			}
+			if !querylimit.IsTimeout(err) {
+				slog.WarnContext(ctx, "find retention classes failed, reports read all", "error", err)
+			}
+			classes, valid = allClasses, retry
 		}
 		f.mu.Lock()
-		if f.generation == generation {
-			f.entries[key] = entry{classes: classes, until: time.Now().Add(ttl)}
+		if f.forgotten[key] == forgotten {
+			f.entries[key] = entry{classes: classes, until: time.Now().Add(valid)}
 		}
 		f.mu.Unlock()
 		return classes, nil
@@ -209,12 +246,30 @@ where pg_relation_size(i.inhrelid)>0 or to_regclass(parent.name) is null`, paren
 func (f *Finder) siteClasses(ctx context.Context, siteID int32, among set) (set, error) {
 	var found set
 	err := f.apart(ctx, func(ctx context.Context, conn *pgx.Conn) error {
+		// One statement for each class, so that only its partitions are locked at
+		// a time. Nearly every event has a visit of its class, and sessions has an
+		// index on the site.
 		for _, class := range among.classes() {
-			// One statement for each class, so that only its partitions are locked at
-			// a time.
 			var used bool
-			if err := conn.QueryRow(ctx, `select exists (select 1 from sessions where site_id=$1 and retention_class=$2)
-				or exists (select 1 from events where site_id=$1 and retention_class=$2)`, siteID, class).Scan(&used); err != nil {
+			if err := conn.QueryRow(ctx, `select exists (select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, class).Scan(&used); err != nil {
+				return err
+			}
+			if used {
+				found |= bit(db.RetentionClass(class))
+			}
+		}
+		end := time.Now().Add(f.eventsLimit)
+		for _, class := range (among &^ found).classes() {
+			var used bool
+			_, err := conn.Exec(ctx, `select set_config('statement_timeout',$1,false)`, strconv.FormatInt(max(1, time.Until(end).Milliseconds()), 10))
+			if err == nil {
+				err = conn.QueryRow(ctx, `select exists (select 1 from events where site_id=$1 and retention_class=$2)`, siteID, class).Scan(&used)
+			}
+			if querylimit.IsTimeout(err) && ctx.Err() == nil {
+				found |= among // it stays unknown, which is as good as an answer
+				return nil
+			}
+			if err != nil {
 				return err
 			}
 			if used {
@@ -230,15 +285,28 @@ func (f *Finder) siteClasses(ctx context.Context, siteID int32, among set) (set,
 // every partition of a class, and a connection keeps what it learned about each
 // of them in memory. The pool opens another one when it needs it.
 func (f *Finder) apart(ctx context.Context, fn func(context.Context, *pgx.Conn) error) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, f.lookLimit)
 	defer cancel()
+	select {
+	case f.places <- struct{}{}:
+		defer func() { <-f.places }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	conn, err := f.pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		_ = conn.Conn().Close(context.WithoutCancel(ctx))
+		// After the limit the connection is closed already.
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		_ = conn.Conn().Close(closing)
+		cancel()
 		conn.Release()
 	}()
+	// The server stops by itself, also when nobody listens any more.
+	if _, err := conn.Exec(ctx, `select set_config('statement_timeout',$1,false)`, strconv.FormatInt(f.lookLimit.Milliseconds(), 10)); err != nil {
+		return err
+	}
 	return fn(ctx, conn.Conn())
 }

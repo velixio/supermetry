@@ -33,6 +33,8 @@ var allowed = map[string]string{
 
 var (
 	readsTable = regexp.MustCompile(`(?i)\b(?:from|join)\s+(?:sessions|events)(?:\s+(?:as\s+)?([a-z]\w*))?(?:$|[^\w])`)
+	fromList   = regexp.MustCompile(`(?i)\bfrom\s+[a-z_]\w*(?:\s+(?:as\s+)?[a-z]\w*)?(?:\s*,\s*[a-z_]\w*(?:\s+(?:as\s+)?[a-z]\w*)?)+`)
+	inList     = regexp.MustCompile(`(?i),\s*(?:sessions|events)\b(?:\s+(?:as\s+)?([a-z]\w*))?`)
 	startsWith = regexp.MustCompile(`^(?:sessions|events) ([a-z]{1,2})\b`) // a "from" put together in Go
 	filters    = regexp.MustCompile(`(?:\b(\w+)\.|(^|[^.\w]))retention_class\s*=`)
 	notAlias   = regexp.MustCompile(`(?i)^(where|join|left|cross|on|group|order|limit|using|union|set)$`)
@@ -70,7 +72,11 @@ func unfiltered(decl ast.Node) (missing []string) {
 			if err != nil {
 				return true
 			}
-			for _, match := range readsTable.FindAllStringSubmatch(text, -1) {
+			tables := readsTable.FindAllStringSubmatch(text, -1)
+			for _, list := range fromList.FindAllString(text, -1) {
+				tables = append(tables, inList.FindAllStringSubmatch(list, -1)...)
+			}
+			for _, match := range tables {
 				alias := match[1]
 				if notAlias.MatchString(alias) {
 					alias = ""
@@ -169,6 +175,9 @@ func TestUnfilteredFindsQueries(t *testing.T) {
 		"\"from sessions s join events e on e.retention_class=s.retention_class\"":                        true,
 		"\"from sessions s where \" + b.inClasses(\"s\")":                                                 false,
 		"\"from events e where e.retention_class=$1 and exists (select 1 from events e where e.x=1)\"":    true,
+		"\"from sessions s, events e where s.retention_class=1\"":                                         true,
+		"\"from sites x, sessions, events e where e.retention_class=1 and retention_class=1\"":            false,
+		"\"from sites x,\\n events where x.id=1\"":                                                        true,
 		"add(\"events e\", \"e.site_id=$1\")":                                                             true,
 		"\"from sessions_closed s join app_events a on true\"":                                            false,
 		"\"SELECT 1\\nFROM\\n  events AS x\"":                                                             true,
