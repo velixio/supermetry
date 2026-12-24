@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,6 +96,31 @@ func TestDoAsksOnceWhenAnotherAttemptCannotHelp(t *testing.T) {
 			t.Fatalf("err=%v requests=%d", err, requests.Load())
 		}
 	})
+}
+
+// GitHub sends a download on to an address that is signed.
+func TestAnErrorDoesNotShowASignedAddress(t *testing.T) {
+	stopped := httptest.NewServer(http.NotFoundHandler())
+	stopped.Close()
+	for name, target := range map[string]string{
+		"not reachable":  stopped.URL + "/file?sig=SECRET#SECRET",
+		"not an address": "https://files.example/%zz?sig=SECRET",
+		"with a sign-in": strings.Replace(stopped.URL, "//", "//user:SECRET@", 1) + "/file",
+	} {
+		t.Run(name, func(t *testing.T) {
+			request, _ := serve(t, func(w http.ResponseWriter, _ *http.Request, _ int32) {
+				w.Header().Set("Location", target)
+				w.WriteHeader(http.StatusFound)
+			})
+			_, err := quick.do(http.DefaultClient, request, nil)
+			if err == nil || strings.Contains(err.Error(), "SECRET") {
+				t.Fatalf("err = %v", err)
+			}
+			if name == "not reachable" && !strings.Contains(err.Error(), stopped.URL+"/file") {
+				t.Fatalf("the address is missing: %v", err)
+			}
+		})
+	}
 }
 
 // The whole download may take long, but not a single silence in it.
