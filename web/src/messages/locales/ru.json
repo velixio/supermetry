@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "Пользователь {email} создан.",
   "uiFlows.admin.linkTitle": "Одноразовая ссылка для пароля",
   "uiFlows.admin.linkHint": "Почта выключена. Передайте эту одноразовую ссылку.",
+  "uiFlows.admin.linkUsed": "Эта ссылка использована. Пароль задан.",
+  "uiFlows.admin.linkExpired": "Эта ссылка больше не работает. Отправьте сброс пароля, чтобы получить новую.",
   "uiFlows.admin.signInAs": "Войти как пользователь",
   "uiFlows.admin.signInAsAria": "Войти как пользователь: {email}",
   "uiFlows.admin.signInAsTitle": "Войти как {email}?",

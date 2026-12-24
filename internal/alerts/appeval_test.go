@@ -92,6 +92,9 @@ func (f *fakeAppDedup) RecordAppFired(_ context.Context, alertID int64, key stri
 func (f *fakeAppDedup) LastFired(context.Context, int64, string) (time.Time, bool, error) {
 	return time.Time{}, false, nil
 }
+func (f *fakeAppDedup) LastFiredKey(context.Context, int64, string) (string, string, error) {
+	return "", "", nil
+}
 func (f *fakeAppDedup) ForgetAppFired(_ context.Context, alertID int64, key string) error {
 	delete(f.fired, strconv.FormatInt(alertID, 10)+"/"+key)
 	return nil

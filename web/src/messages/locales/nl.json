@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "Gebruiker {email} gemaakt.",
   "uiFlows.admin.linkTitle": "Eenmalige wachtwoordlink",
   "uiFlows.admin.linkHint": "E-mail staat uit. Deel deze eenmalige link.",
+  "uiFlows.admin.linkUsed": "Deze link is gebruikt. Het wachtwoord is ingesteld.",
+  "uiFlows.admin.linkExpired": "Deze link werkt niet meer. Verzend een wachtwoordherstel om een nieuwe te krijgen.",
   "uiFlows.admin.signInAs": "Inloggen als gebruiker",
   "uiFlows.admin.signInAsAria": "Inloggen als gebruiker: {email}",
   "uiFlows.admin.signInAsTitle": "Inloggen als {email}?",
