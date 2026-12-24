@@ -18,7 +18,14 @@ import (
 // are stored sooner by itself.
 const lateAfter = time.Minute
 
-var errDeleted = errors.New("writer: a deletion covers some of the rows")
+// lateRowsLockID is held by a transaction with late rows until it has committed.
+// Without it, the event and the visit of a deletion could each miss the other.
+const lateRowsLockID = 7469006
+
+var (
+	errDeleted  = errors.New("writer: a deletion covers some of the rows")
+	errTurnLate = errors.New("writer: rows became late while they were stored")
+)
 
 // lateRow is an event or a visit that is stored long after its arrival.
 type lateRow struct {
@@ -43,12 +50,27 @@ type deletedRow struct {
 
 // storeUndeleted stores rows with write in one transaction, without those that a
 // deletion covers: a data purge, the erasure of a profile or that of a site. The
-// check comes last, because write can wait for a lock.
+// check comes last, because write can wait for a lock. Transactions with late rows
+// run one after the other.
 func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, rows []T, late func(*T) (lateRow, bool), write func(pgx.Tx, []T) error) error {
 	var deleted []deletedRow
+	alone := false
+	for i := range rows {
+		if _, ok := late(&rows[i]); ok {
+			alone = true
+			break
+		}
+	}
 	for {
 		covered := map[int]bool{}
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			// Before any other lock: a transaction that waits here must not hold one
+			// that the transaction in front of it, or the job that closes days, needs.
+			if alone {
+				if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, lateRowsLockID); err != nil {
+					return fmt.Errorf("lock late rows: %w", err)
+				}
+			}
 			if len(deleted) > 0 {
 				if err := lockDayClose(ctx, tx); err != nil {
 					return err
@@ -69,6 +91,9 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, rows []T, la
 					old, index = append(old, row), append(index, i)
 				}
 			}
+			if len(old) > 0 && !alone {
+				return errTurnLate
+			}
 			found, err := findDeleted(ctx, tx, old, func(i int) { covered[index[i]] = true })
 			if err != nil || len(found) == 0 {
 				return err
@@ -76,6 +101,10 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, rows []T, la
 			deleted = append(deleted, found...)
 			return errDeleted
 		})
+		if errors.Is(err, errTurnLate) {
+			alone = true
+			continue
+		}
 		if !errors.Is(err, errDeleted) {
 			if err == nil && len(deleted) > 0 {
 				slog.Info("writer left out rows that a deletion covers", "count", len(deleted))
@@ -105,6 +134,13 @@ func lockDayClose(ctx context.Context, tx pgx.Tx) error {
 // all their events. A purge selects by the source and the country of the visit, so
 // an event alone does not tell.
 const findDeletedSQL = `
+with purges as materialized (
+  select * from data_purge_requests
+  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from unnest($5::timestamptz[]) received)
+), erasures as materialized (
+  select * from profile_erasure_requests
+  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from unnest($5::timestamptz[]) received)
+)
 select late.n, hit.visits, hit.request, hit.known
 from unnest($1::int[], $2::bigint[], $3::date[], $4::timestamptz[], $5::timestamptz[], $6::bytea[], $7::bool[], $8::int[], $9::text[])
   with ordinality as late(site_id, session_id, day, at, received, profile, visit, source_id, country, n)
@@ -113,21 +149,21 @@ cross join lateral (
   from sites where id=late.site_id and (erasure_started_at is not null or erased_at is not null)
   union all
   select 'data_purge_sessions', r.id, visit.known
-  from data_purge_requests r
+  from purges r
   cross join lateral (select exists (
     select 1 from data_purge_sessions k where k.request_id=r.id and k.session_id=late.session_id
       and late.at between k.first_ts-interval '1 day' and k.last_ts+interval '1 day') as known) visit
-  where r.site_id=late.site_id and r.status<>'failed' and late.received<=coalesce(r.completed_at,now())
+  where r.site_id=late.site_id and late.received<=coalesce(r.completed_at,now())
     and (visit.known or late.visit and late.day between r.from_day and r.to_day
       and (r.country='' or r.country=late.country)
       and (r.source='' or exists (select 1 from dict d where d.kind=$10 and d.id=late.source_id and lower(d.value)=lower(r.source))))
   union all
   select 'profile_erasure_sessions', r.id, visit.known
-  from profile_erasure_requests r
+  from erasures r
   cross join lateral (select exists (
     select 1 from profile_erasure_sessions k where k.request_id=r.id and k.session_id=late.session_id
       and late.at between k.first_ts-interval '1 day' and k.last_ts+interval '1 day') as known) visit
-  where r.site_id=late.site_id and r.status<>'failed' and late.received<=coalesce(r.completed_at,now())
+  where r.site_id=late.site_id and late.received<=coalesce(r.completed_at,now())
     and (visit.known or r.external_hash=late.profile)
 ) hit`
 
@@ -209,6 +245,13 @@ set first_ts=least(known.first_ts,excluded.first_ts), last_ts=greatest(known.las
 		} {
 			if _, err := tx.Exec(ctx, sql, row.site, row.session, from, to); err != nil {
 				return fmt.Errorf("delete the stored rows of a late visit: %w", err)
+			}
+		}
+		// A day without other raw events keeps its closed rows when it is closed again.
+		for _, table := range []string{"sessions_closed", "verified_page_sessions", "custom_closed"} {
+			if _, err := tx.Exec(ctx, `delete from `+table+` where site_id=$1 and session_id=$2 and day between $3::date-1 and $3::date+1`,
+				row.site, row.session, row.day); err != nil {
+				return fmt.Errorf("delete the closed rows of a late visit: %w", err)
 			}
 		}
 		if err := markClosedDays(ctx, tx, []siteDay{{row.site, row.day.AddDate(0, 0, -1)}, {row.site, row.day}, {row.site, row.day.AddDate(0, 0, 1)}}); err != nil {

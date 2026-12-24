@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"crypto/sha256"
+	"strconv"
 	"testing"
 	"time"
 
@@ -198,5 +199,166 @@ func TestRowsThatWaitFollowDeletions(t *testing.T) {
 				t.Errorf("closed visits = %q, %v; want %q", closed, err, c.sessions)
 			}
 		})
+	}
+}
+
+// Nothing else of the site is left of that day, so closing it again keeps the
+// closed rows that it finds.
+func TestALateEventRemovesTheClosedRowsOfItsVisit(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	at := day.Add(9 * time.Hour)
+	hash := sha256.Sum256([]byte("customer-1"))
+	event := Event{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: 1}, SessionID: 1}
+	if err := w.copyEvents(ctx, []Event{event}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.upsertSessions(ctx, []session.Snapshot{{SiteID: 1, SessionID: 1, VisitorID: 1, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`insert into custom_closed(site_id,day,session_id,visitor_id,name_id,path_id) values (1,$1,1,1,1,1)`,
+		`insert into verified_page_sessions(site_id,day,session_id,visitor_id,path_id,path_policy_id,path_sanitizer_version,pageviews) values (1,$1,1,1,1,'policy',1,1)`,
+	} {
+		if _, err := pool.Exec(ctx, sql, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at) values (1,7,$1,'done','user:1',now()-interval '10 minutes')`, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	event.ProfileExternalID, event.received = "customer-1", time.Now().Add(-time.Hour)
+	if err := w.copyEvents(ctx, []Event{event}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"events", "sessions", "sessions_closed", "custom_closed", "verified_page_sessions", "dirty_day"} {
+		var left int
+		if err := pool.QueryRow(ctx, `select count(*) from `+table).Scan(&left); err != nil || left != 0 {
+			t.Errorf("%s has %d rows, %v; want none", table, left, err)
+		}
+	}
+}
+
+// The commits are slow, so that an event and its visit are stored at the same time.
+func TestLateRowsOfOneVisitDoNotMissEachOther(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	at, received := day.Add(9*time.Hour), time.Now().Add(-time.Hour)
+	for _, sql := range []string{
+		`insert into dict(id,kind,value) overriding system value values (101,` + strconv.Itoa(int(dict.Source)) + `,'spam.test')`,
+		`create function slow_commit() returns trigger language plpgsql as $$ begin perform pg_sleep(0.02); return null; end $$`,
+		`create constraint trigger slow_events after insert on events deferrable initially deferred for each row execute function slow_commit()`,
+		`create constraint trigger slow_sessions after insert on sessions deferrable initially deferred for each row execute function slow_commit()`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `insert into data_purge_requests(site_id,from_day,to_day,source,status,requested_by,completed_at) values (1,$1,$1,'spam.test','done','user:1',now()-interval '10 minutes')`, day); err != nil {
+		t.Fatal(err)
+	}
+	for id := int64(1); id <= 60; id++ {
+		stored := make(chan error, 2)
+		go func() {
+			time.Sleep(time.Duration(id%6) * 5 * time.Millisecond)
+			stored <- w.copyEvents(ctx, []Event{{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: id}, SessionID: id, received: received}})
+		}()
+		go func() {
+			time.Sleep(time.Duration(id/6%6) * 5 * time.Millisecond)
+			stored <- w.upsertSessions(ctx, []session.Snapshot{{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Source: 101, Pageviews: 1, Received: received}})
+		}()
+		for range 2 {
+			if err := <-stored; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var events, visits int
+	if err := pool.QueryRow(ctx, `select (select count(*) from events), (select count(*) from sessions)`).Scan(&events, &visits); err != nil || events != 0 || visits != 0 {
+		t.Errorf("%d events and %d visits are left, %v; want none", events, visits, err)
+	}
+}
+
+func TestRowsThatBecomeLateWhileTheyWaitFollowDeletions(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	hash := sha256.Sum256([]byte("customer-1"))
+	if _, err := pool.Exec(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at) values (1,7,$1,'done','user:1',now())`, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	closing, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closing.Rollback(ctx)
+	if _, err := closing.Exec(ctx, `select pg_advisory_xact_lock($1)`, dayCloseLockID); err != nil {
+		t.Fatal(err)
+	}
+	received := time.Now().Add(2*time.Second - lateAfter)
+	stored := make(chan error, 1)
+	go func() {
+		stored <- w.copyEvents(ctx, []Event{{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: day.Add(9 * time.Hour), VisitorID: 1}, SessionID: 1, ProfileExternalID: "customer-1", received: received}})
+	}()
+	time.Sleep(3 * time.Second)
+	if err := closing.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stored; err != nil {
+		t.Fatal(err)
+	}
+	var events int
+	if err := pool.QueryRow(ctx, `select count(*) from events`).Scan(&events); err != nil || events != 0 {
+		t.Errorf("%d events are left, %v; want none", events, err)
+	}
+}
+
+func TestALongVisitDoesNotCloseItsDayAgainAndAgain(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	at := day.Add(23 * time.Hour)
+	visit := func(id int64, minutes int) session.Snapshot {
+		return session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at.Add(time.Duration(minutes) * time.Minute), LocalDay: day, Pageviews: 1}
+	}
+	closed := 0
+	store := func(visits ...session.Snapshot) {
+		t.Helper()
+		if err := w.upsertSessions(ctx, visits); err != nil {
+			t.Fatal(err)
+		}
+		var dirty int
+		if err := pool.QueryRow(ctx, `select count(*) from dirty_day`).Scan(&dirty); err != nil {
+			t.Fatal(err)
+		}
+		if dirty != 0 {
+			closed++
+			if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.copyEvents(ctx, []Event{{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: 1}, SessionID: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	for minutes := range 8 {
+		store(visit(1, minutes))
+	}
+	if closed != 1 {
+		t.Errorf("one visit closed its day %d times, want once", closed)
+	}
+	store(visit(1, 9), visit(2, 9)) // another visit is new to the day
+	waited := visit(1, 10)
+	waited.Received = time.Now().Add(-time.Hour)
+	store(waited)
+	if closed != 3 {
+		t.Errorf("the day was closed %d times, want 3", closed)
 	}
 }

@@ -958,6 +958,20 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"sessions_stage"}, sessionColumns, &sessionSource{snapshots: snapshots}); err != nil {
 			return err
 		}
+		// Only a visit that is new to its day, or that had to wait, has the day closed
+		// again. One that goes on for hours would do so with each update.
+		markDays := lateDays
+		if len(lateDays) != 0 {
+			var err error
+			if markDays, err = newVisitDays(ctx, tx, lateDays); err != nil {
+				return err
+			}
+			for i := range snapshots {
+				if _, waited := lateVisit(&snapshots[i]); waited {
+					markDays = append(markDays, siteDay{snapshots[i].SiteID, snapshots[i].LocalDay})
+				}
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
 			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
@@ -971,11 +985,39 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			where excluded.last >= sessions.last`); err != nil {
 			return err
 		}
-		if len(lateDays) != 0 {
-			return markClosedDays(ctx, tx, lateDays)
+		if len(markDays) != 0 {
+			return markClosedDays(ctx, tx, markDays)
 		}
 		return nil
 	})
+}
+
+// newVisitDays returns those of the days for which sessions_stage has a visit that
+// is not stored yet. The subquery keeps to the index of the stored visits.
+func newVisitDays(ctx context.Context, tx pgx.Tx, days []siteDay) ([]siteDay, error) {
+	siteIDs := make([]int32, len(days))
+	dates := make([]time.Time, len(days))
+	for i, key := range days {
+		siteIDs[i], dates[i] = key.site, key.day
+	}
+	rows, err := tx.Query(ctx, `
+select distinct s.site_id, s.local_day
+from sessions_stage s join unnest($1::integer[], $2::date[]) as late(site_id, day) on late.site_id=s.site_id and late.day=s.local_day
+where (select true from sessions stored
+  where stored.site_id=s.site_id and stored.start=s.start and stored.session_id=s.session_id and stored.retention_class=s.retention_class
+  limit 1) is null`, siteIDs, dates)
+	if err != nil {
+		return nil, fmt.Errorf("find new visits of earlier days: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (siteDay, error) {
+		var key siteDay
+		err := row.Scan(&key.site, &key.day)
+		return key, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find new visits of earlier days: %w", err)
+	}
+	return found, nil
 }
 
 type sessionSource struct {
