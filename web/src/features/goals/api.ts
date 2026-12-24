@@ -22,6 +22,10 @@ type GoalApi = {
     path: '/api/private/goals/{goal_id}',
     options: { params: { path: { goal_id: number } }; body: GoalInput },
   ) => ApiResult<Goal>
+  DELETE: (
+    path: '/api/private/goals/{goal_id}',
+    options: { params: { path: { goal_id: number } } },
+  ) => ApiResult<never>
 }
 
 const goalApi = api as unknown as GoalApi
@@ -57,6 +61,20 @@ export function useSaveGoal(siteId: number) {
       if (result.error) throw result.error
       if (!result.data) throw new Error(dataErrors.goals.empty)
       return result.data
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: goalKeys.all(siteId) })
+    },
+    onError: toastError,
+  })
+}
+
+export function useDeleteGoal(siteId: number) {
+  const client = useQueryClient()
+  return useMutation<void, Problem, number>({
+    mutationFn: async (id) => {
+      const { error } = await goalApi.DELETE('/api/private/goals/{goal_id}', { params: { path: { goal_id: id } } })
+      if (error) throw error
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: goalKeys.all(siteId) })

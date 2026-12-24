@@ -53,6 +53,15 @@ describe('EventsPage', () => {
 
   afterEach(cleanup)
 
+  it('names the time-on-page signal of the tracker', async () => {
+    get.mockImplementation((path: string) => Promise.resolve(response(path.endsWith('/properties') ? [] : {
+      data: ['pageview', 'event'].map((kind) => ({ ts: '2026-10-08T12:00:00Z', kind, name: kind === 'pageview' ? 'pageview' : '', page: '/pricing', device: 'desktop' })),
+    })))
+    renderPage()
+    expect(await screen.findByRole('cell', { name: 'Time on page' })).toBeVisible()
+    expect(screen.getAllByRole('cell', { name: '/pricing' })).toHaveLength(2)
+  })
+
   it('renders raw events without sensitive identity fields', async () => {
     renderPage()
 

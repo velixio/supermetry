@@ -109,6 +109,8 @@ export const pagesSiteProfiles = {
     topValuesFor: fmt('Top values for {key}', (key: string) => ({ key })),
     valueEvents: fmt('{events} events', (events: number) => ({ events })),
     loading: 'Loading events',
+    // The nameless signal of the tracker, sent when a page is left.
+    timeOnPage: 'Time on page',
     noneTitle: 'No events found',
     noneDescription: 'Try another date range, event name, or filter.',
     tableLabel: 'Events',

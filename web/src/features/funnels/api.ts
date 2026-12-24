@@ -29,6 +29,10 @@ type FunnelApi = {
     path: '/api/private/funnels/{funnel_id}',
     options: { params: { path: { funnel_id: number } }; body: { name: string; steps: FunnelStep[] } },
   ) => ApiResult<SavedFunnel>
+  DELETE: (
+    path: '/api/private/funnels/{funnel_id}',
+    options: { params: { path: { funnel_id: number } } },
+  ) => ApiResult<never>
 }
 
 const funnelApi = api as unknown as FunnelApi
@@ -83,6 +87,20 @@ export function useUpdateFunnel(siteId: number) {
       if (error) throw apiProblem(response, error)
       if (!data) throw new Error(dataErrors.funnels.empty)
       return data
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: funnelKeys.all(siteId) })
+    },
+    onError: toastError,
+  })
+}
+
+export function useDeleteFunnel(siteId: number) {
+  const client = useQueryClient()
+  return useMutation<void, ApiProblem, number>({
+    mutationFn: async (id) => {
+      const { error, response } = await funnelApi.DELETE('/api/private/funnels/{funnel_id}', { params: { path: { funnel_id: id } } })
+      if (error) throw apiProblem(response, error)
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: funnelKeys.all(siteId) })

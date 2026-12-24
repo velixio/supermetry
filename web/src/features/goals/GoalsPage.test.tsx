@@ -3,13 +3,14 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { get, post, useStats } = vi.hoisted(() => ({
+const { del, get, post, useStats } = vi.hoisted(() => ({
+  del: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
   useStats: vi.fn(),
 }))
 
-vi.mock('@/lib/api', () => ({ api: { GET: get, POST: post } }))
+vi.mock('@/lib/api', () => ({ api: { DELETE: del, GET: get, POST: post } }))
 vi.mock('@/lib/stats', () => ({ useStats }))
 
 import { GoalsPage } from './GoalsPage'
@@ -119,6 +120,30 @@ describe('GoalsPage', () => {
       filters: [],
       timezone: 'Asia/Kolkata',
     })
+  })
+
+  it('deletes a goal after a question that names it and says what stays', async () => {
+    const goals = [
+      { id: 4, site_id: 7, kind: 'page', match: 'exact', value: '/thanks', name: 'Signup complete' },
+      { id: 5, site_id: 7, kind: 'page', match: 'exact', value: '/paid', name: 'Paid' },
+    ]
+    get.mockReset().mockImplementation(async () => ({ data: [...goals], response: { status: 200 } }))
+    del.mockImplementation(async () => { goals.shift(); return { response: { status: 204 } } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Signup complete' }))
+    expect(screen.getByRole('heading', { name: 'Edit goal' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Signup complete' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the goal "Signup complete"?' })
+    expect(dialog).toHaveTextContent(/alerts for this goal are deleted.*Visits and events stay/)
+    expect(del).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete goal' }))
+    await waitFor(() => expect(screen.queryByText('Signup complete')).not.toBeInTheDocument())
+    expect(del).toHaveBeenCalledExactlyOnceWith('/api/private/goals/{goal_id}', { params: { path: { goal_id: 4 } } })
+    // The form no longer edits the goal that is gone.
+    expect(await screen.findByRole('heading', { name: 'Create a goal' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
   })
 
   it('describes scroll-depth goals in the goals list', async () => {
