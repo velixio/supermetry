@@ -286,11 +286,12 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		"pg_restore ends":                  `pg_restore "$@" | head -c 200000; exit 1`,
 		"pg_restore ends without an error": `pg_restore "$@" | head -c 200000`,
 		"a command fails":                  `pg_restore "$@"; echo 'select 1/0;'`,
-		"an early command fails":           `echo 'select 1/0;'; exec sleep 60`,
+		"an early command fails":           `echo 'select 1/0;'; echo '-- Name: x; Type: TABLE'; exec sleep 60`,
 		"pg_restore is killed":             `pg_restore "$@" | head -c 200000; kill -9 $$`,
 		"Ctrl+C":                           `pg_restore "$@" | head -c 200000; echo; exec sleep 60`,
 		"connection lost":                  `echo "select pg_catalog.pg_terminate_backend(pg_catalog.pg_backend_pid());"; pg_restore "$@"`,
 	} {
+		started := time.Now()
 		ctx, cancel := context.WithCancel(t.Context())
 		d.rt.command = func(cmdCtx context.Context, executable string, args ...string) *exec.Cmd {
 			if len(args) > 2 && args[1] == "--use-list" {
@@ -307,6 +308,10 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		cancel()
 		if err == nil || !strings.HasSuffix(err.Error(), "Nothing was changed: the database is as it was before") || strings.Contains(output, "completed") {
 			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		// The error ends pg_restore, which would go on for a minute.
+		if name == "an early command fails" && (time.Since(started) > 30*time.Second || err != nil && !strings.Contains(err.Error(), "division by zero")) {
+			t.Errorf("%s: %v after %s", name, err, time.Since(started))
 		}
 		if name == "connection lost" && err != nil && !strings.Contains(err.Error(), "the connection to the database was lost") {
 			t.Errorf("%s: %v", name, err)

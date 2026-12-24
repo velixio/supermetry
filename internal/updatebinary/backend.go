@@ -33,8 +33,8 @@ const (
 	DefaultStagingDir = "/var/lib/supermetry-updater/staging"
 	systemctlPath     = "/usr/bin/systemctl"
 	maxBinaryBytes    = int64(512 << 20)
-	maxLooks          = 10
-	maxFailedLooks    = 120 // 30 seconds: a way back that gives up leaves the new version running
+	maxUnclearLooks   = 10
+	maxLookTime       = 30 * time.Second // a way back that gives up leaves the new version running
 )
 
 var ErrRecoveryRequired = updatehelper.ErrRecoveryRequired
@@ -378,10 +378,16 @@ var (
 // not answer. A process that has just been started, for example, is not
 // Supermetry yet.
 func (b *Backend) look(ctx context.Context, job updatehelper.Job, state persistedState) (runningService, error) {
-	for tries := 1; ; tries++ {
+	deadline := b.now().Add(maxLookTime)
+	for unclear := 0; ; {
 		found, err := b.lookOnce(ctx, job, state)
-		clear := !found.running || found.version == state.OldTarget || found.version == b.activated(job)
-		if err == nil && (clear || tries >= maxLooks) || errors.Is(err, ErrRecoveryRequired) || tries == maxFailedLooks {
+		if err == nil {
+			if !found.running || found.version == state.OldTarget || found.version == b.activated(job) {
+				return found, nil
+			}
+			unclear++
+		}
+		if unclear == maxUnclearLooks || errors.Is(err, ErrRecoveryRequired) || !b.now().Before(deadline) {
 			return found, err
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {

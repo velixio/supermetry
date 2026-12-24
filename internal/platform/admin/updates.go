@@ -132,6 +132,37 @@ func (s *Service) RecentUpdateJobs(ctx context.Context, limit int) ([]UpdateJob,
 	return jobs, rows.Err()
 }
 
+// RenumberUndispatchedUpdate gives a job that the helper has not accepted the
+// next number. After an older backup was restored, the helper can know a number
+// from an update that the database no longer has.
+func (s *Service) RenumberUndispatchedUpdate(ctx context.Context, actorID, jobID int64) (int64, error) {
+	var next int64
+	err := s.store.Tx(ctx, func(tx pgx.Tx) error {
+		if err := requireAdmin(ctx, tx, actorID); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `
+			update instance_update_jobs set id=default,updated_at=now()
+			where id=$1 and requested_by=$2 and status='requested' returning id`, jobID, actorID).Scan(&next)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalid
+		}
+		return err
+	})
+	return next, err
+}
+
+// AuditRenumberedUpdate connects the entry of the request, which has the first
+// number, with the later entries of the update.
+func (s *Service) AuditRenumberedUpdate(ctx context.Context, actorID, first, jobID int64) error {
+	return s.store.Tx(ctx, func(tx pgx.Tx) error {
+		return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{
+			ActorUserID: actorID, Action: "instance.update.renumbered", TargetType: "update_job", TargetID: jobID,
+			Metadata: map[string]any{"previous_job_id": first},
+		})
+	})
+}
+
 func (s *Service) FailUndispatchedUpdate(ctx context.Context, actorID, jobID int64, code string) error {
 	if !errorCodePattern.MatchString(code) {
 		return ErrInvalid
