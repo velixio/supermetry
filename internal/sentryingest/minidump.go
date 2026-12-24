@@ -24,6 +24,7 @@ const (
 	minidumpFormExtra   = 256 << 10
 	maxMinidumpBody     = MaxMinidump + MaxEventBytes + minidumpFormExtra
 	maxMinidumpFields   = 64 << 10 // read bytes of the allowlisted fields, apart from the sentry JSON
+	maxInitialScope     = 64 << 10
 	maxMinidumpParts    = 100
 	maxMinidumpFieldLen = 1 << 10
 	minidumpFileField   = "upload_file_minidump"
@@ -100,7 +101,7 @@ func readMinidumpForm(body []byte, boundary string, lease *bodyLease) (minidumpF
 			if err != nil && !errors.Is(err, ErrTooLarge) {
 				return f, errMinidumpForm
 			}
-			if err == nil && json.Valid(data) {
+			if err == nil && jsonObject(data) {
 				f.sentry = data
 				parts.drop(lease)
 			} else {
@@ -110,13 +111,15 @@ func readMinidumpForm(body []byte, boundary string, lease *bodyLease) (minidumpF
 			if f.scope != nil {
 				continue
 			}
-			data, err := io.ReadAll(io.LimitReader(part, maxMinidumpFields+1))
-			if err != nil {
+			data, err := readGrowing(part, nil, maxInitialScope, lease)
+			if errors.Is(err, errBodyBudget) {
+				return f, err
+			}
+			if err != nil && !errors.Is(err, ErrTooLarge) {
 				return f, errMinidumpForm
 			}
 			f.scope = []byte{}
-			if fieldBytes+len(data) <= maxMinidumpFields {
-				fieldBytes += len(data)
+			if err == nil {
 				f.scope = data
 			}
 		case eventPartNumber(name) > 0:
@@ -160,20 +163,17 @@ func minidumpEvent(f minidumpForm, id string) ([]byte, error) {
 	m, err := decodeObject(f.sentry)
 	if err != nil {
 		m = map[string]any{}
+		// A readable event has the whole scope of the moment, so what it lacks the
+		// app has removed since its start. Without one the start is all there is.
+		if scope, err := decodeObject(f.scope); err == nil {
+			for _, key := range []string{"release", "environment", "user", "tags"} {
+				if scope[key] != nil {
+					m[key] = scope[key]
+				}
+			}
+		}
 	}
 	tags := tagPairs(m["tags"])
-	if scope, err := decodeObject(f.scope); err == nil {
-		for _, key := range []string{"release", "environment", "user"} {
-			if m[key] == nil && scope[key] != nil {
-				m[key] = scope[key]
-			}
-		}
-		for k, v := range tagPairs(scope["tags"]) {
-			if _, ok := tags[k]; !ok {
-				tags[k] = v
-			}
-		}
-	}
 	m["event_id"] = id
 	if _, ok := m["platform"]; !ok {
 		m["platform"] = "native"

@@ -10,7 +10,8 @@ import (
 )
 
 // electronParts cuts an event as @sentry/electron 8.6.0 does: after the last quote within
-// 20300 bytes, or else after the next one.
+// 20300 bytes, or else after the next one. Without a quote the SDK also cuts at spaces;
+// this does not, because where a part ends makes no difference to the server.
 func electronParts(event []byte) (out []formPart) {
 	for len(event) > 0 {
 		end := len(event)
@@ -77,7 +78,7 @@ func TestElectronCrashEventInParts(t *testing.T) {
 			if q.Event.Release != "my-app@1.0.0" || q.Event.Environment != "prod" || q.Event.Kind != "crash" || q.Event.InstallID != "u-1" || b.SDK.Name != "sentry.javascript.electron" {
 				t.Errorf("event %+v, SDK %+v", q.Event, b.SDK)
 			}
-			if b.Tags["plan"] != "pro" || b.Tags["team"] != "a" || b.Tags["process"] != "main" || b.Contexts["runtime"]["name"] != "Electron" {
+			if b.Tags["plan"] != "pro" || b.Tags["team"] != "" || b.Tags["process"] != "main" || b.Contexts["runtime"]["name"] != "Electron" {
 				t.Errorf("tags %v, contexts %v", b.Tags, b.Contexts)
 			}
 			if len(b.Breadcrumbs) == 0 || b.Breadcrumbs[len(b.Breadcrumbs)-1].Message[len("step "):] == "" || !strings.HasSuffix(b.Breadcrumbs[0].Message, "für [email], password=[token]") {
@@ -118,6 +119,7 @@ func TestElectronCrashWithBadParts(t *testing.T) {
 		"one was cut": long, "too large together": large,
 		"one is too large":     append([]formPart{{"sentry__1", "", bytes.Repeat([]byte("a"), MaxEventBytes+1)}}, parts[1:]...),
 		"too large once built": electronParts(grows), "no JSON": {{"sentry__1", "", []byte("x")}}, "empty": {{"sentry__1", "", nil}},
+		"a list": {{"sentry__1", "", []byte(`[]`)}}, "null": {{"sentry__1", "", []byte(`null`)}}, "the whole is null too": {{"sentry", "", []byte("null")}, {"sentry__1", "", []byte("x")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := dumpEnv(t)
@@ -141,11 +143,51 @@ func TestElectronCrashWithInitialScopeOnly(t *testing.T) {
 	if q.Event.Release != "scope@1.0.0" || q.Event.Environment != "scope" || q.Event.InstallID != "u-2" || b.Tags["team"] != "a" || strings.Contains(fmt.Sprintf("%+v", b), "zqextra") {
 		t.Errorf("event %+v, tags %v", q.Event, b.Tags)
 	}
-	for _, scope := range []string{"x", "[]", "null", `{"release":1,"user":"x","tags":7}`, `{"tags":{"a":"` + strings.Repeat("x", maxMinidumpFields) + `"}}`} {
+	for _, scope := range []string{"x", "[]", "null", `{"release":1,"user":"x","tags":7}`, `{"tags":{"a":"` + strings.Repeat("x", maxInitialScope) + `"}}`} {
 		payload, err := minidumpEvent(parseParts(t, formPart{initialScopeField, "", []byte(scope)}), "00000000000000000000000000000001")
 		if err != nil || len(payload) > 200 {
 			t.Errorf("scope %.40s: %v %s", scope, err, payload)
 		}
+	}
+}
+
+// An event has the whole scope of the moment. What it lacks the app has removed since it
+// started, so the values of the start must not come back.
+func TestElectronEventWinsOverInitialScope(t *testing.T) {
+	scope := formPart{initialScopeField, "", []byte(`{"release":"start@1","environment":"start","user":{"id":"start-user"},"tags":{"role":"admin"}}`)}
+	for name, event := range map[string]formPart{
+		"no user and tags": {"sentry__1", "", []byte(`{"message":"m"}`)}, "empty ones": {"sentry__1", "", []byte(`{"user":{},"tags":{}}`)}, "a whole event": {"sentry", "", []byte(`{"user":null}`)},
+	} {
+		payload, err := minidumpEvent(parseParts(t, scope, event), "00000000000000000000000000000001")
+		if err != nil || strings.Contains(string(payload), "start") || strings.Contains(string(payload), "admin") {
+			t.Errorf("%s: %v %s", name, err, payload)
+		}
+	}
+	e := dumpEnv(t)
+	uploadParts(t, e, formPart{"sentry", "", []byte("null")}, formPart{"sentry__1", "", []byte(`{"release":"now@1.0.0","user":{}}`)})
+	q, b := recvQueued(t, e.intake), e.waitBody(t)
+	if q.Event.Release != "now@1.0.0" || q.Event.InstallID != "" || q.Event.Environment == "scope" || b.Tags["plan"] != "" {
+		t.Errorf("event %+v, tags %v", q.Event, b.Tags)
+	}
+}
+
+// The scope has a limit of its own and leaves the other fields their room.
+func TestInitialScopeLeavesRoomForFields(t *testing.T) {
+	head := `{"release":"start@1","extra":"`
+	for size, release := range map[int]string{maxInitialScope: "start@1", maxInitialScope + 1: ""} {
+		scope := head + strings.Repeat("x", size-len(head)-2) + `"}`
+		form := parseParts(t, formPart{initialScopeField, "", []byte(scope)}, formPart{"ptype", "", []byte("gpu")}, formPart{"ver", "", []byte("40")}, formPart{"prod", "", []byte("App")})
+		if form.fields["ptype"] != "gpu" || form.fields["ver"] != "40" || form.fields["prod"] != "App" {
+			t.Errorf("%d bytes: fields %v", size, form.fields)
+		}
+		if m, _ := decodeObject(form.scope); fmt.Sprint(m["release"]) != release && (release != "" || m != nil) {
+			t.Errorf("%d bytes: scope %.60s", size, form.scope)
+		}
+	}
+	form := parseParts(t, formPart{initialScopeField, "", []byte(`{"release":"start@1"}`)}, formPart{"sentry[release]", "", []byte("set@2")})
+	payload, err := minidumpEvent(form, "00000000000000000000000000000001")
+	if err != nil || !strings.Contains(string(payload), "set@2") {
+		t.Errorf("%v %s", err, payload)
 	}
 }
 
@@ -183,7 +225,7 @@ func TestEventPartsStayInTheBudget(t *testing.T) {
 		want  []byte
 	}{
 		"in order": {parts, event}, "out of order": {backwards, event}, "a whole event after them": {append(slices.Clone(parts), whole), whole.data},
-		"a whole event before them": {append([]formPart{whole}, parts...), whole.data}, "far too much": {noise, nil},
+		"a whole event before them": {append([]formPart{whole}, parts...), whole.data}, "far too much": {noise, nil}, "with a scope": {append([]formPart{{initialScopeField, "", []byte(`{"release":"start"}`)}}, parts...), event},
 	} {
 		body, ct := multipartBody(t, c.parts...)
 		_, boundary, _ := strings.Cut(ct, "boundary=")
@@ -193,8 +235,8 @@ func TestEventPartsStayInTheBudget(t *testing.T) {
 		if err != nil || !bytes.Equal(form.sentry, c.want) {
 			t.Errorf("%s: err %v, %d bytes, want %d", name, err, len(form.sentry), len(c.want))
 		}
-		if lease.held != int64(cap(form.sentry)) {
-			t.Errorf("%s: holds %d, want %d", name, lease.held, cap(form.sentry))
+		if want := int64(cap(form.sentry) + cap(form.scope)); lease.held != want {
+			t.Errorf("%s: holds %d, want %d", name, lease.held, want)
 		}
 		if peak := b.peak.Load(); peak > 5*MaxEventBytes/2 {
 			t.Errorf("%s: reserved %d KiB", name, peak>>10)

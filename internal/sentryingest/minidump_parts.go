@@ -1,6 +1,7 @@
 package sentryingest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,6 +27,11 @@ func eventPartNumber(name string) int {
 		return 0
 	}
 	return n
+}
+
+// jsonObject reports whether data is one JSON object, and not null or a list.
+func jsonObject(data []byte) bool {
+	return bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{")) && json.Valid(data)
 }
 
 // eventParts collects the parts in one buffer, in the order they arrive.
@@ -60,7 +66,7 @@ func (p *eventParts) drop(lease *bodyLease) {
 	*p = eventParts{seen: p.seen}
 }
 
-// join returns the event, or nil if a part is missing or cut, or if the whole is no JSON.
+// join returns the event, or nil if a part is missing or cut, or if the whole is no JSON object.
 // Without a piece in the middle the rest can be JSON all the same, with a wrong text in it.
 func (p *eventParts) join(lease *bodyLease) ([]byte, error) {
 	inOrder := slices.IsSortedFunc(p.places, func(a, b eventPart) int { return a.number - b.number })
@@ -82,7 +88,7 @@ func (p *eventParts) join(lease *bodyLease) ([]byte, error) {
 		lease.release(int64(cap(p.data)))
 		p.data = sorted
 	}
-	if len(p.places) == 0 || !json.Valid(p.data) {
+	if len(p.places) == 0 || !jsonObject(p.data) {
 		p.drop(lease)
 		return nil, nil
 	}
