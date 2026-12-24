@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -203,8 +204,11 @@ where c.relnamespace = $1::text::regnamespace and c.relname = 'schema_migrations
 			r.applied[version] = true
 		}
 		if len(versions) == 0 {
-			return errors.New("the database has a part of Supermetry's tables, for example from a restore that did not finish. Delete it, create a new, empty one and restore into that")
+			return errors.New("the database has an empty list of migrations, as after a restore that did not finish. Restore into a new, empty database")
 		}
+	}
+	if err := r.refuseOtherProgram(ctx); err != nil {
+		return err
 	}
 	if err := r.findTables(ctx); err != nil {
 		return err
@@ -213,6 +217,59 @@ where c.relnamespace = $1::text::regnamespace and c.relname = 'schema_migrations
 		return err
 	}
 	return r.checkLocks(ctx)
+}
+
+// refuseOtherProgram makes sure that the list of migrations is Supermetry's. Other
+// programs number theirs 1, 2, 3 too, and may have a table of the same name.
+func (r *restore) refuseOtherProgram(ctx context.Context) error {
+	if len(r.applied) == 0 {
+		return nil
+	}
+	const advice = "Nothing in it is replaced. Restore into a new, empty database"
+	latest := slices.Max(slices.Collect(maps.Keys(r.applied)))
+	for version := range r.plan.objects.Versions {
+		if version < latest && !r.applied[version] {
+			return fmt.Errorf("the database has a list of migrations up to %d without number %d, so it belongs to another program or is not complete. "+advice, latest, version)
+		}
+	}
+	names := []string{}
+	for name, version := range r.plan.objects.Tables {
+		if r.applied[version] {
+			names = append(names, name)
+		}
+	}
+	rows, err := r.conn.Query(ctx, `select name from unnest($2::text[]) name where not exists (select 1 from pg_class c
+where c.relnamespace = $1::text::regnamespace and c.relname = name and c.relkind in ('r','p')) order by 1`, quoteIfNeeded(r.plan.schema), names)
+	if err != nil {
+		return fmt.Errorf("look for Supermetry's tables: %w", err)
+	}
+	missing, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("look for Supermetry's tables: %w", err)
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the database has a list of migrations, but not the tables of Supermetry that belong to it (missing: %s), so it belongs to another program or is not complete. "+advice, shortList(missing, 5))
+	}
+	return nil
+}
+
+// others names the tables, views and sequences of the whole database that are not
+// Supermetry's and not part of an extension.
+func (r *restore) others(ctx context.Context) ([]string, error) {
+	rows, err := r.conn.Query(ctx, `
+select n.nspname || '.' || c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where c.relkind in ('r','p','v','m','f','S') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' and not c.oid = any($1)
+  and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid
+    and (d.deptype = 'e' or c.relkind = 'S' and d.refclassid = 'pg_class'::regclass and d.deptype in ('a','i')))
+order by 1`, r.tables)
+	if err != nil {
+		return nil, fmt.Errorf("look for other tables: %w", err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("look for other tables: %w", err)
+	}
+	return names, nil
 }
 
 // findTables lists the tables of the applied migrations and their partitions.
@@ -265,7 +322,8 @@ order by 1`, quoteIfNeeded(r.plan.schema), r.plan.relations, r.tables)
 // checkLocks compares the locks for the whole restore with those that the server
 // can keep. PostgreSQL locks each object that is dropped or created until the end
 // of the transaction. If there are too few, an empty database gets the backup in
-// steps, because it has nothing to lose, and any other is refused.
+// steps, because it has nothing to lose, and any other is refused, also one that
+// has only tables of someone else.
 func (r *restore) checkLocks(ctx context.Context) error {
 	workers := "autovacuum_max_workers"
 	if r.version >= 180000 {
@@ -290,7 +348,11 @@ select (select count(*) from own), (select count(*) from pg_locks where not fast
 	if needed+used <= perTransaction*transactions {
 		return nil
 	}
-	if len(r.tables) == 0 {
+	others, err := r.others(ctx)
+	if err != nil {
+		return err
+	}
+	if len(r.tables) == 0 && len(others) == 0 {
 		// The lock for the transaction would end with the first step.
 		if _, err := r.conn.Exec(ctx, `select pg_advisory_lock(hashtext('supermetry:migrate:' || current_schema()))`); err != nil {
 			return r.explain(ctx, err, "wait for another Supermetry process that changes the database")
@@ -301,7 +363,8 @@ select (select count(*) from own), (select count(*) from pg_locks where not fast
 	}
 	setting := (needed+used)*5/4/transactions + 1 // the database grows until the next restore
 	setting = (setting + 63) / 64 * 64
-	return fmt.Errorf("this PostgreSQL server cannot keep enough locks to replace the data: it needs about %d, and there is room for %d. There are two ways, and the deployment guide has the steps:\n"+
+	return fmt.Errorf("this PostgreSQL server cannot keep enough locks to restore into a database that is not empty: it needs about %d, and there is room for %d. "+
+		"There are two ways. The deployment guide, deploy/README.md, has the steps under \"When PostgreSQL cannot keep enough locks\":\n"+
 		"  1. Restore into a new, empty database, which works with the present setting, and then use that one.\n"+
 		"  2. Or raise the setting, which is %d now. As a superuser of PostgreSQL, run this, and then restart PostgreSQL:\n"+
 		"     ALTER SYSTEM SET max_locks_per_transaction = %d;\n     Managed databases have a page for this setting instead", needed+used, perTransaction*transactions, perTransaction, setting)
@@ -541,8 +604,11 @@ func (r *restore) grant(ctx context.Context, statement string) error {
 	}
 	_, err := r.conn.Exec(ctx, statement)
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && (pgErr.Code == "42704" || pgErr.Code == "42501") {
-		r.lost = append(r.lost, statement+" ("+pgErr.Message+")")
+	if errors.As(err, &pgErr) && (pgErr.Code == "42704" || pgErr.Code == "42501" || pgErr.Code == "22023") {
+		// Without the role that granted a right, the one of the restore grants it.
+		if !strings.HasPrefix(statement, "SET SESSION AUTHORIZATION ") {
+			r.lost = append(r.lost, statement+" ("+pgErr.Message+")")
+		}
 		_, err = r.conn.Exec(ctx, "rollback to savepoint rights")
 	}
 	if err != nil {

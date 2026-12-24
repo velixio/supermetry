@@ -614,19 +614,25 @@ Restore the backup. This runs only if the database in the settings file, into wh
 `restore` writes, is empty:
 
 ```sh
+lines=$(grep -c '^[^#]*SUPERMETRY_DATABASE_URL *=' /etc/supermetry/supermetry.env)
 url=$(sed -n "s/^SUPERMETRY_DATABASE_URL=[\"']\{0,1\}\([^\"']*\).*/\1/p" /etc/supermetry/supermetry.env |
-  tail -n 1 | sed 's/pool_[a-z_]*=[^&]*&\{0,1\}//g')
-tables=$(psql "${url:?}" -XAtc \
-  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
-if [ "$tables" = 0 ]; then
+  sed 's/pool_[a-z_]*=[^&]*&\{0,1\}//g')
+tables=$(sudo -u postgres psql -XAtq -v ON_ERROR_STOP=1 -d postgres <<END
+\connect '$url'
+SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');
+END
+)
+if [ "$lines" != 1 ]; then
+  echo "Not restored: the settings file has $lines lines with SUPERMETRY_DATABASE_URL, and there must be one."
+elif [ -n "$url" ] && [ "$tables" = 0 ]; then
   SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore "$BACKUP" --yes
 else
   echo 'Not restored: the database in the settings file is not empty, or it does not answer.'
 fi
 ```
 
-If you see `Not restored`, compare the database in `/etc/supermetry/supermetry.env` with
-the one that you have set aside.
+If you see `Not restored`, open `/etc/supermetry/supermetry.env`. It must have exactly one
+line that sets `SUPERMETRY_DATABASE_URL`, and that line must name the new, empty database.
 
 If the last line says that the database has only a part of the backup, remove the cause.
 Then delete the new database, create it again and repeat the restore. The changed
@@ -704,7 +710,13 @@ Supermetry first, on every server that uses the database.
 
 Restore replaces all of Supermetry's tables at once, at the end. If anything fails
 before, or you press Ctrl+C, the database stays as it was. Until the end, the old and
-the new data need disk space at the same time.
+the new data need disk space at the same time. If the disk fills up, PostgreSQL itself can
+stop: free some space and start it again. The restore has then not taken effect.
+
+**Most installs need one more step to restore over existing data**, because PostgreSQL's
+default setting does not allow enough locks. Restore says so before it changes anything;
+the steps are in [When PostgreSQL cannot keep enough
+locks](#when-postgresql-cannot-keep-enough-locks).
 
 An empty database may get the backup in steps instead, if PostgreSQL cannot keep enough
 locks for all of it. Restore says so at the start. If it then stops before the end, the

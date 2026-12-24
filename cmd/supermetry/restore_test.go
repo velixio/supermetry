@@ -327,6 +327,61 @@ func TestRestoreIntoAnEmptyDatabase(t *testing.T) {
 	}
 }
 
+// Other programs number their migrations 1, 2, 3 too.
+func TestRestoreLeavesTheDatabaseOfAnotherProgramAlone(t *testing.T) {
+	d := newRestoreDB(t)
+	archive := d.backup()
+	schema := pgx.Identifier{d.schema}.Sanitize()
+	for name, tt := range map[string]struct{ setup, want string }{
+		"same numbers":              {"insert into schema_migrations select generate_series(1,12)", "not the tables of Supermetry"},
+		"all numbers":               {"insert into schema_migrations select version from unnest(array[" + d.text("select string_agg(version::text, ',') from schema_migrations") + "]) version", "not the tables of Supermetry"},
+		"a gap":                     {"insert into schema_migrations values (1),(3)", "without number 2"},
+		"one number":                {"insert into schema_migrations values (12)", "without number"},
+		"an empty list":             {"select 1", "an empty list of migrations"},
+		"a name that is not a list": {"alter table schema_migrations rename column version to name", "with names that the backup needs"},
+	} {
+		d.exec("drop schema " + schema + " cascade; create schema " + schema + `; create table schema_migrations(version int); create table users(id int, name text);
+insert into users values (1, 'theirs'); create table invitations(id int); ` + tt.setup)
+		before := d.text("select md5(string_agg(c.oid || c.relname, ',' order by c.oid)) from pg_class c where c.oid > 16384")
+		output, err := d.restore(t.Context(), archive)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(strings.ToLower(err.Error()+output), "delete") || !strings.HasSuffix(err.Error(), "Nothing was changed: the database is as it was before") {
+			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		if d.text("select md5(string_agg(c.oid || c.relname, ',' order by c.oid)) from pg_class c where c.oid > 16384") != before || d.text("select name from users") != "theirs" {
+			t.Errorf("%s: the database was changed", name)
+		}
+	}
+}
+
+// A database with the data of someone else is not empty: it does not get a part of
+// a backup, and nobody is told to delete it.
+func TestRestoreInStepsOnlyIntoAnEmptyDatabase(t *testing.T) {
+	d := newRestoreDB(t)
+	archive, schema := d.backup(), pgx.Identifier{d.schema}.Sanitize()
+	d.rt.replace = func(ctx context.Context, dsn string, plan restorePlan, output io.Writer) error {
+		plan.locks = 50_000_000
+		return replaceDatabase(ctx, dsn, plan, output)
+	}
+	d.exec("drop schema " + schema + " cascade; create schema " + schema + "; create schema shop")
+	for _, tt := range []struct{ kind, name, rest string }{
+		{"table", "shop.orders", "(id int)"},
+		{"view", "shop.orders", " as select 1 id"},
+		{"materialized view", "shop.orders", " as select 1 id"},
+		{"sequence", "shop.orders", ""},
+		{"table", schema + ".customers", "(id int)"},
+	} {
+		d.exec("create " + tt.kind + " " + tt.name + tt.rest)
+		output, err := d.restore(t.Context(), archive)
+		if err == nil || !strings.Contains(err.Error(), "1. Restore into a new, empty database") || !strings.Contains(err.Error(), "2. Or raise the setting") || strings.Contains(strings.ToLower(err.Error()+output), "delete") {
+			t.Errorf("%s %s: %v\n%s", tt.kind, tt.name, err, output)
+		}
+		if tables := d.text("select count(*)::text from pg_class where relnamespace = '" + schema + "'::regnamespace and relname <> 'customers'"); tables != "0" {
+			t.Errorf("%s %s: %s new relations", tt.kind, tt.name, tables)
+		}
+		d.exec("drop " + tt.kind + " " + tt.name)
+	}
+}
+
 // Without enough locks for one transaction, an empty database gets the backup in
 // steps. An unfinished one is named, not taken for a complete one.
 func TestRestoreInSteps(t *testing.T) {
@@ -428,6 +483,30 @@ func TestRestoreKeepsTheRightsOfOtherRoles(t *testing.T) {
 	d.exec("alter default privileges in schema " + d.schema + " revoke select on tables from " + late + "; create role " + gone + "; grant select on goals to " + gone)
 	if got := d.schemaDump(); got != want {
 		t.Errorf("rights: %s", firstDifference(want, got))
+	}
+}
+
+// A right that a role has passed on stays, also when that role is gone.
+func TestRestoreOfARightFromAMissingRole(t *testing.T) {
+	d := newRestoreDB(t)
+	reader, granter := d.name+"_reader", d.name+"_granter"
+	for _, role := range []string{reader, granter} {
+		d.exec("create role " + role)
+		t.Cleanup(func() {
+			_, _ = d.pool.Exec(context.Background(), "drop owned by "+role+" cascade")
+			_, _ = d.pool.Exec(context.Background(), "drop role if exists "+role)
+		})
+	}
+	d.exec("grant usage on schema " + d.schema + " to " + granter + "; grant select on sites to " + granter + " with grant option; set role " + granter +
+		"; grant select on " + d.schema + ".sites to " + reader + "; reset role")
+	archive := d.backup()
+	d.exec("drop owned by " + granter + " cascade; drop role " + granter)
+	output := d.mustRestore(archive)
+	if !strings.Contains(output, "GRANT SELECT ON TABLE "+d.schema+".sites TO "+granter) || strings.Contains(output, "SESSION AUTHORIZATION") {
+		t.Errorf("rights named:\n%s", output)
+	}
+	if d.text("select has_table_privilege('"+reader+"', 'sites', 'select')::text") != "true" {
+		t.Error("the other role cannot read sites any more")
 	}
 }
 
