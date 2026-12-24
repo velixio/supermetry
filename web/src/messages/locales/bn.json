@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 অক্ষর",
   "uiAlerts.templates.save": "টেমপ্লেট সংরক্ষণ",
   "uiAlerts.templates.reset": "ডিফল্টে ফিরুন",
+  "uiAlerts.templates.standardNote": "এখানে কোনো বার্তা না থাকলে প্রতিটি অ্যালার্ট নিজের লেখা পাঠায়, যেমনটি প্রিভিউতে আছে। আপনি বার্তা লিখলে এই ধরনের চ্যানেলের সব অ্যালার্টে সেটিই পাঠানো হয়।",
   "uiAlerts.templates.previewNote": "নমুনা তথ্য দিয়ে দেখানো।",
   "uiAlerts.templates.previewEmpty": "প্রিভিউ দেখতে একটি বৈধ টেমপ্লেট লিখুন।",
   "uiAlerts.templates.keepHistory": "ডেলিভারির ইতিহাস রাখুন",

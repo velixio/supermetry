@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 حرف",
   "uiAlerts.templates.save": "حفظ القالب",
   "uiAlerts.templates.reset": "إعادة التعيين إلى الافتراضي",
+  "uiAlerts.templates.standardNote": "إذا لم توجد رسالة هنا، يرسل كل تنبيه نصه الخاص، مثل النص الظاهر في المعاينة. الرسالة التي تكتبها تحل محله في كل التنبيهات على هذا النوع من القنوات.",
   "uiAlerts.templates.previewNote": "معروض ببيانات نموذجية.",
   "uiAlerts.templates.previewEmpty": "أدخل قالبًا صالحًا لرؤية المعاينة.",
   "uiAlerts.templates.keepHistory": "الاحتفاظ بسجل التسليم",
