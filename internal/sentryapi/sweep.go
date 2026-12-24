@@ -2,11 +2,13 @@ package sentryapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/replay"
@@ -58,16 +60,18 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now 
 	return res, nil
 }
 
+// unusedBundle is the SQL condition that a finished bundle b belongs to an erased
+// organization or only to erased projects.
+const unusedBundle = `(b.state in ('ok','error') and (
+	exists (select 1 from orgs o where o.id = b.org_id and o.erased_at is not null)
+	or (cardinality(b.site_ids) > 0
+	    and not exists (select 1 from sites s where s.id = any(b.site_ids) and s.erased_at is null and s.erasure_started_at is null))))`
+
 func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, res *SweepResult) error {
 	rows, err := pool.Query(ctx, `
 		select b.id, b.org_id, b.checksum, b.size
 		from app_artifact_bundles b
-		where b.state in ('ok','error')
-		  and (
-		    exists (select 1 from orgs o where o.id = b.org_id and o.erased_at is not null)
-		    or (cardinality(b.site_ids) > 0
-		        and not exists (select 1 from sites s where s.id = any(b.site_ids) and s.erased_at is null))
-		  )
+		where `+unusedBundle+`
 		order by b.id
 		limit 1000`)
 	if err != nil {
@@ -91,10 +95,22 @@ func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStor
 		return fmt.Errorf("list orphan bundles: %w", err)
 	}
 	for _, o := range orphans {
-		if _, err := blobs.DeletePrefix(ctx, fmt.Sprintf("bundles/%d/%s/", o.org, o.checksum)); err != nil {
-			return fmt.Errorf("delete bundle blobs %d: %w", o.id, err)
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			// An upload can use the bundle again since it was listed. One that comes now waits
+			// for the end.
+			if err := tx.QueryRow(ctx, `select id from app_artifact_bundles b where id=$1 and `+unusedBundle+` for update`, o.id).Scan(&o.id); err != nil {
+				return err
+			}
+			if _, err := blobs.DeletePrefix(ctx, bundlePrefix(o.org, o.checksum)); err != nil {
+				return fmt.Errorf("files: %w", err)
+			}
+			_, err := tx.Exec(ctx, `delete from app_artifact_bundles where id=$1`, o.id)
+			return err
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
 		}
-		if _, err := pool.Exec(ctx, `delete from app_artifact_bundles where id=$1`, o.id); err != nil {
+		if err != nil {
 			return fmt.Errorf("delete bundle %d: %w", o.id, err)
 		}
 		res.Bundles++

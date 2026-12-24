@@ -84,12 +84,22 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	if bundleSites == nil {
 		bundleSites = []int32{}
 	}
+	// A bundle that nobody uses any more is assembled again: its file rows can be gone.
 	var id int64
-	err := h.deps.Pool.QueryRow(ctx, `
-		insert into app_artifact_bundles(org_id, site_ids, release, dist, checksum, chunks)
-		values ($1, $2, $3, $4, $5, $6)
-		on conflict (org_id, checksum) do nothing
-		returning id`, c.orgID, bundleSites, req.Version, req.Dist, req.Checksum, req.Chunks).Scan(&id)
+	var again bool
+	err := pgx.BeginFunc(ctx, h.deps.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			insert into app_artifact_bundles as b (org_id, site_ids, release, dist, checksum, chunks)
+			values ($1, $2, $3, $4, $5, $6)
+			on conflict (org_id, checksum) do update set site_ids=excluded.site_ids, release=excluded.release, dist=excluded.dist,
+				chunks=excluded.chunks, state='created', detail=null, size=0, created_at=now()
+				where `+unusedBundle+`
+			returning id, xmax <> 0`, c.orgID, bundleSites, req.Version, req.Dist, req.Checksum, req.Chunks).Scan(&id, &again); err != nil || !again {
+			return err
+		}
+		_, err := tx.Exec(ctx, `delete from app_artifact_files where bundle_id=$1`, id)
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) { // lost a race with an identical request
 		if !h.knownBundle(w, r, c, req.Checksum, siteIDs) {
 			serverError(w, r, errors.New("the bundle was removed during the request"))
@@ -104,10 +114,30 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 	case h.queue <- id:
 		writeJSON(w, r, http.StatusOK, assembleResponse{State: "created", MissingChunks: []string{}})
 	default:
-		_, _ = h.deps.Pool.Exec(ctx, `delete from app_artifact_bundles where id=$1`, id)
+		h.dropQueued(ctx, id, c.orgID, req.Checksum, again)
 		w.Header().Set("Retry-After", "30")
 		writeDetail(w, http.StatusServiceUnavailable, "assembly queue is full, retry shortly")
 	}
+}
+
+// dropQueued removes a bundle that found no place in the queue. One that was assembled
+// before has stored files too.
+func (h *Handler) dropQueued(ctx context.Context, id, orgID int64, checksum string, stored bool) {
+	err := pgx.BeginFunc(ctx, h.deps.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from app_artifact_bundles where id=$1`, id); err != nil || !stored {
+			return err
+		}
+		_, err := h.deps.Blobs.DeletePrefix(ctx, bundlePrefix(orgID, checksum))
+		return err
+	})
+	if err != nil {
+		slog.Error("sentryapi: remove a bundle without a place in the queue", "bundle", id, "err", err)
+	}
+}
+
+// bundlePrefix is where the files of a bundle are stored.
+func bundlePrefix(orgID int64, checksum string) string {
+	return fmt.Sprintf("bundles/%d/%s/", orgID, checksum)
 }
 
 func contains(values []string, want string) bool {
@@ -137,8 +167,9 @@ func (h *Handler) knownBundle(w http.ResponseWriter, r *http.Request, c *call, c
 }
 
 // bundleState loads a bundle and makes sure that it covers siteIDs, or the whole
-// organization if they are nil. It returns pgx.ErrNoRows if there is no bundle. If the
-// key may not use the bundle, allowed is false and nothing changes.
+// organization if they are nil; the key may use all of them. It returns pgx.ErrNoRows if
+// there is no bundle, or one that nobody uses any more. To add a project, the key must be
+// allowed to use the whole bundle; if not, allowed is false and nothing changes.
 func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, siteIDs []int32) (state string, detail *string, allowed bool, err error) {
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
@@ -147,12 +178,16 @@ func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, sit
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id int64
 	var bundleSites []int32
+	var unused bool
 	// Under the lock, saveBundle has written the files, to be copied here, or it reads
 	// the projects later, with the new ones.
-	if err := tx.QueryRow(ctx, `select id, state, detail, site_ids from app_artifact_bundles where org_id=$1 and checksum=$2 for update`, c.orgID, checksum).Scan(&id, &state, &detail, &bundleSites); err != nil {
+	if err := tx.QueryRow(ctx, `select id, state, detail, site_ids, `+unusedBundle+` from app_artifact_bundles b where org_id=$1 and checksum=$2 for update`, c.orgID, checksum).Scan(&id, &state, &detail, &bundleSites, &unused); err != nil {
 		return "", nil, false, err
 	}
-	if !c.canUseSites(bundleSites) {
+	if unused {
+		return "", nil, false, pgx.ErrNoRows
+	}
+	if !coversSites(bundleSites, siteIDs) && !c.canUseSites(bundleSites) {
 		return "", nil, false, nil
 	}
 	if err := extendBundle(ctx, tx, id, bundleSites, siteIDs); err != nil {
@@ -165,6 +200,14 @@ func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, sit
 		detail = nil
 	}
 	return state, detail, true, nil
+}
+
+// coversSites reports whether a bundle has all of the named projects already.
+func coversSites(bundleSites, siteIDs []int32) bool {
+	if len(siteIDs) == 0 {
+		return false
+	}
+	return len(bundleSites) == 0 || !slices.ContainsFunc(siteIDs, func(site int32) bool { return !slices.Contains(bundleSites, site) })
 }
 
 // extendBundle adds the projects that a bundle does not cover, or all projects of the
@@ -204,7 +247,7 @@ func (h *Handler) fail(ctx context.Context, id int64, detail string) {
 	if len(detail) > 300 {
 		detail = detail[:300]
 	}
-	if _, err := h.deps.Pool.Exec(ctx, `update app_artifact_bundles set state='error', detail=$2 where id=$1`, id, detail); err != nil {
+	if _, err := h.deps.Pool.Exec(ctx, `update app_artifact_bundles set state='error', detail=$2 where id=$1 and state<>'ok'`, id, detail); err != nil {
 		slog.Error("sentryapi: record assemble failure", "bundle", id, "err", err)
 	}
 }
@@ -216,7 +259,10 @@ func (h *Handler) assembleBundle(ctx context.Context, id int64) {
 	var orgID int64
 	var chunks []string
 	var checksum, release, dist string
-	err := h.deps.Pool.QueryRow(ctx, `update app_artifact_bundles set state='assembling' where id=$1 returning org_id, checksum, release, dist, chunks`, id).Scan(&orgID, &checksum, &release, &dist, &chunks)
+	err := h.deps.Pool.QueryRow(ctx, `update app_artifact_bundles set state='assembling' where id=$1 and state<>'ok' returning org_id, checksum, release, dist, chunks`, id).Scan(&orgID, &checksum, &release, &dist, &chunks)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return // removed, or another server has assembled it
+	}
 	if err != nil {
 		slog.Error("sentryapi: load bundle", "bundle", id, "err", err)
 		return
@@ -259,7 +305,7 @@ func (h *Handler) assembleBundle(ctx context.Context, id int64) {
 	if dist == "" {
 		dist = bundle.Dist
 	}
-	prefix := fmt.Sprintf("bundles/%d/%s/", orgID, checksum)
+	prefix := bundlePrefix(orgID, checksum)
 	var files []storedFile
 	for _, f := range bundle.Files {
 		clean := path.Clean("/" + f.Path)[1:]
@@ -289,7 +335,8 @@ type storedFile struct {
 }
 
 // saveBundle writes the file rows of a bundle and marks it as ready. It reads the
-// projects under a lock: a call can have added one during the assembly.
+// projects under a lock: a call can have added one during the assembly. If another server
+// has saved the bundle already, it changes nothing.
 func (h *Handler) saveBundle(ctx context.Context, id, orgID, size int64, release, dist string, files []storedFile) error {
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
@@ -297,8 +344,12 @@ func (h *Handler) saveBundle(ctx context.Context, id, orgID, size int64, release
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var siteIDs []int32
-	if err := tx.QueryRow(ctx, `select site_ids from app_artifact_bundles where id=$1 for update`, id).Scan(&siteIDs); err != nil {
+	var state string
+	if err := tx.QueryRow(ctx, `select site_ids, state from app_artifact_bundles where id=$1 for update`, id).Scan(&siteIDs, &state); err != nil {
 		return err
+	}
+	if state == "ok" {
+		return nil
 	}
 	targets := []*int32{nil}
 	if len(siteIDs) > 0 {
