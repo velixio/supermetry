@@ -66,7 +66,7 @@ func (wallClock) Now() time.Time { return time.Now() }
 type HandlerDeps struct {
 	Sites          sites.Registry
 	Salts          saltSource
-	Sessions       session.Joiner
+	Sessions       session.SnapshotJoiner
 	Blobs          BlobStore
 	Index          indexAdder
 	Replay         config.ReplayEnv
@@ -319,24 +319,24 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 			h.byteBudget.Refund(site.ID, int64(len(body)))
 		}
 	}()
-	day := salts.LocalDay(now, site.TZ)
-	result := h.deps.Sessions.Join(session.Hit{
-		SiteID: site.ID, Retention: site.Retention, TS: now, LocalDay: day,
+	visit, found := h.deps.Sessions.JoinSnapshot(session.Hit{
+		SiteID: site.ID, Retention: site.Retention, TS: now, LocalDay: salts.LocalDay(now, site.TZ),
 		VisitorID: current, PrevVisitorID: previous, JoinOnly: true,
 	})
-	if result.SessionID == 0 {
+	if !found {
 		health.ReplayNoSession.Add(1)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	if profiles, ok := h.deps.Sessions.(session.ProfileBlockChecker); ok && profiles.ProfileBlocked(site.ID, result.SessionID) {
+	if profiles, ok := h.deps.Sessions.(session.ProfileBlockChecker); ok && profiles.ProfileBlocked(site.ID, visit.SessionID) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	if previous != 0 && result.VisitorID == previous {
-		day = day.AddDate(0, 0, -1)
-	}
-	state, acquired := h.acquireUploadState(uploadKey{siteID: site.ID, sessionID: result.SessionID}, now)
+	// All parts of a recording go into the file of the day on which the visit began,
+	// however long it goes on after midnight. That day is stored with the visit, so
+	// it stays the same after a restart and on every server.
+	day := visit.LocalDay
+	state, acquired := h.acquireUploadState(uploadKey{siteID: site.ID, sessionID: visit.SessionID}, now)
 	if acquired {
 		defer func() { <-state.busy }()
 	} else {
@@ -375,7 +375,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.deps.Index.Release()
-	written, err := h.deps.Blobs.Append(r.Context(), SessionKey(site.ID, day, result.SessionID), bytes.NewReader(body))
+	written, err := h.deps.Blobs.Append(r.Context(), SessionKey(site.ID, day, visit.SessionID), bytes.NewReader(body))
 	if err != nil {
 		h.drop(w)
 		return
@@ -385,7 +385,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 	state.nextSequence = sequence + 1
 	health.ReplayBytes.Add(uint64(written))
 	h.deps.Index.Add(IndexUpdate{
-		SiteID: site.ID, SessionID: result.SessionID, Day: day, At: now,
+		SiteID: site.ID, SessionID: visit.SessionID, Day: day, At: now,
 		Bytes: written, Page: newPage, Trigger: trigger,
 	})
 	w.WriteHeader(http.StatusAccepted)
