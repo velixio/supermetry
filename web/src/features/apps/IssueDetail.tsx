@@ -87,20 +87,22 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
     [t.detail.process, data.breakdowns[PROCESS_KEY]] as const,
     ...Object.keys(data.breakdowns).filter((key) => key.startsWith('tag:') && key !== PROCESS_KEY).sort().map((key) => [key.slice(4), data.breakdowns[key]] as const),
   ].filter(([, rows]) => rows && rows.length > 0)
+  const facts = (
+    <span className="flex flex-wrap items-center gap-2">
+      <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
+      <StatusBadge status={data.status} />
+      <span>{data.error_type}</span>
+      <span>{t.detail.summary(fmt.number(data.event_count), dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
+      {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
+      {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
+    </span>
+  )
   return (
     <PageContainer>
       <PageHeader
         title={data.title}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
-            <StatusBadge status={data.status} />
-            <span>{data.error_type}</span>
-            <span>{t.detail.summary(fmt.number(data.event_count), dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
-            {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
-            {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
-          </span>
-        }
+        titleIsData
+        description={facts}
         actions={canEdit ? (
           <IssueActions
             status={data.status}
@@ -109,6 +111,8 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
           />
         ) : undefined}
       />
+      {/* The header has no room for them on a phone. */}
+      <div className="text-sm wrap-anywhere text-muted-foreground md:hidden">{facts}</div>
       {nav}
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}

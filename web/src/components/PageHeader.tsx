@@ -21,6 +21,7 @@ export function PageHeader({
   titleId,
   inlineActions = false,
   titleHidden = false,
+  titleIsData = false,
 }: {
   title: ReactNode
   description?: ReactNode
@@ -32,11 +33,13 @@ export function PageHeader({
   inlineActions?: boolean
   /** The title is already on screen (breadcrumbs): keep the h1 for assistive tech only, so the page spends no height on it. */
   titleHidden?: boolean
+  /** The title comes from the app, such as an error message: a breadcrumb that happens to be in it is no repetition. */
+  titleIsData?: boolean
 }) {
   const toolbar = useHeaderToolbar()
   // A title that only repeats (or extends, like "User journeys") the last breadcrumb, or is already on screen,
   // stays for assistive tech only, so the page starts with its content.
-  const repeatsCrumb = titleHidden || (typeof title === 'string' && toolbar.pageLabel !== undefined && title.toLowerCase().includes(toolbar.pageLabel.toLowerCase()))
+  const repeatsCrumb = titleHidden || (!titleIsData && typeof title === 'string' && toolbar.pageLabel !== undefined && title.toLowerCase().includes(toolbar.pageLabel.toLowerCase()))
   if (!toolbar.active && toolbar.node && repeatsCrumb) {
     // Narrow screens inside the shell: the header bar has no room, so the actions keep one swipeable row.
     return (

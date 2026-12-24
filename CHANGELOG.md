@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Added
 
+- App Monitoring: the setup page has snippets for React, PHP, Java, .NET and Ruby.
 - The notification history shows channels that did not get issue webhooks: one row for each channel, with the number of events, the last time and the cause. API clients get these rows with `include=issue_webhooks`; each row then says in `source` what it is.
 - PagerDuty channels have a service region, the United States or the European Union. Existing channels stay with the United States; edit a channel to change it.
 - `SUPERMETRY_DATABASE_MAX_CONNS` sets the number of PostgreSQL connections for receiving data, signing in and reports, from 2 to 200; reports use at most half of them. The default is higher now, so that reports keep as many as before: two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each). Before, it was one for each CPU, but at least 4. Scheduled jobs still have their own pool; with the setting it has at most the same size, so Supermetry can open up to twice the number. If PostgreSQL or the database role allows only a few connections, such as 20 or 25, the server takes fewer on its own, but not fewer than before, and writes a line in the log. Commands such as `supermetry backup` keep the number from before. `pool_max_conns` in `SUPERMETRY_DATABASE_URL` still works, and an explicit number always wins.
@@ -77,6 +78,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: the setup page shows tracing after the setup of the SDK.
 - App Monitoring: assignee, priority and snooze of an issue are sent only when an option is chosen, no longer while you move through the options with the keyboard.
 - App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
+- App Monitoring: deleting a saved view or a comment asks first. The menu of saved views applies a view only when you choose it, no longer while you move through it with the keyboard.
 
 ### Fixed
 
@@ -232,6 +234,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: the status, kind and priority of issues and the status of releases are translated.
 - App Monitoring: the issues list keeps the keyboard focus when you change the page and after an action on several issues. The buttons of log entries have different names for screen readers, text attachments can be scrolled by keyboard, and the compatibility table marks a low rate with a sign, not only with a colour.
 - App Monitoring: charts and traces read from left to right in Arabic too.
+- App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
+- App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 
 ## v0.1.38 (2026-12-22)
 

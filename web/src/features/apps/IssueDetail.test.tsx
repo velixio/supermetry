@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -205,11 +205,25 @@ describe('IssueDetail', () => {
     expect(list).not.toHaveTextContent('@')
   })
 
+  it('asks before it deletes a comment', async () => {
+    mockApi(() => Promise.resolve({}))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete comment 1' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' })
+    expect(privateRequest).not.toHaveBeenCalledWith('DELETE', expect.anything())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/app/issues/11/comments/1'))
+  })
+
   it('renders the header, breakdowns and expandable frames with a copy button', async () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeInTheDocument()
-    expect(screen.getByText('Crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
+    // Once in the header and once below it, for windows where the header has no room.
+    const [inHeader, below] = screen.getAllByText('Crash', { selector: '[data-slot="badge"]' })
+    expect(inHeader.closest('header')).not.toBeNull()
+    const phone = below.closest<HTMLElement>('.md\\:hidden')!
+    expect(phone).toHaveTextContent(/Open.*SIGSEGV.*events.*first.*last/i)
     expect(screen.getByText('1.1.0')).toBeInTheDocument()
     expect(screen.getByText('channel')).toBeInTheDocument()
     // The newest event is open from the start.

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -109,14 +109,47 @@ describe('issue search, saved views and bulk actions', () => {
   it('applies a saved view and saves the current query as a new one', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })
-    await screen.findByRole('option', { name: 'Fatal crashes (shared)' })
-    fireEvent.change(screen.getByLabelText('Saved views'), { target: { value: '1' } })
+    const menu = screen.getByRole('combobox', { name: 'Saved views' })
+    await waitFor(() => expect(menu).toBeEnabled())
+    Element.prototype.scrollIntoView ??= () => undefined // jsdom does not scroll
+    menu.focus()
+    const before = issueCalls().length
+    fireEvent.keyDown(menu, { key: 'f' })
+    fireEvent.keyDown(menu, { key: 'ArrowDown' })
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+    expect(issueCalls()).toHaveLength(before)
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+    await choose('Saved views', 'Fatal crashes (shared)')
     await waitFor(() => expect(issueCalls().some((path) => path.includes('query=level%3Afatal'))).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: 'Save view' }))
     fireEvent.change(screen.getByLabelText('View name'), { target: { value: 'Triage' } })
     fireEvent.click(screen.getByLabelText('Share with the project'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/views', { body: { name: 'Triage', query: 'level:fatal', shared: true } }))
+  })
+
+  it('keeps the focus on the menu after a view is chosen, and shows its query', async () => {
+    renderWithQuery(<Harness />)
+    const menu = await screen.findByRole('combobox', { name: 'Saved views' })
+    await waitFor(() => expect(menu).toBeEnabled())
+    await choose('Saved views', 'Fatal crashes (shared)')
+    await waitFor(() => expect(screen.getByLabelText('Search query')).toHaveValue('level:fatal'))
+    expect(menu).toBeInTheDocument()
+    await waitFor(() => expect(menu).toHaveFocus())
+  })
+
+  it('asks before it deletes a view', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => method === 'GET' && path.includes('/views') ? Promise.resolve({ views: [{ ...views[0], mine: true }] }) : answer(method, path))
+    renderWithQuery(<Harness />)
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Saved views' })).toBeEnabled())
+    await choose('Saved views', 'Fatal crashes (shared)')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete view' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the view “Fatal crashes”?' })
+    expect(dialog).toHaveTextContent('Everyone in the project loses this view.')
+    expect(privateRequest).not.toHaveBeenCalledWith('DELETE', expect.anything())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/app/views/1'))
   })
 
   it('bulk-resolves the checked rows by id', async () => {
