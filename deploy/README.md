@@ -891,6 +891,18 @@ Supermetry does not compress responses itself, so keep `encode` (nginx: `gzip on
 Caddy manages HTTPS automatically. The installer configures either proxy when
 selected, but never installs proxy packages.
 
+### Request size
+
+A proxy must let request bodies of 33 MB through. Source map uploads take up to
+that much, error reports up to 20 MB.
+
+- **nginx:** its default is 1 MB, and larger requests get a 413 that Supermetry never
+  sees. The example sets `client_max_body_size 33m`. To import a file of up to
+  512 MB from another analytics product, raise it to `513m`.
+- **ingress-nginx (Kubernetes):** set the annotation
+  `nginx.ingress.kubernetes.io/proxy-body-size: 33m` in `ingress.annotations`.
+- **Caddy and Traefik:** no limit unless you set one.
+
 ### Live updates
 
 Supermetry serves live updates over long-lived responses (server-sent events,
@@ -930,7 +942,7 @@ replay turned on in each project's settings. Apply the server setting as describ
 - **Backups:** `supermetry backup` leaves replay files out; back up the replay directory or
   bucket separately if you need them.
 - **Reverse proxy:** replay uploads are at most 256 KB per chunk and 1 MiB per
-  stylesheet, so the default `client_max_body_size 1m` is enough.
+  stylesheet. See [Request size](#request-size) for what other uploads need.
 
 ## Troubleshooting
 

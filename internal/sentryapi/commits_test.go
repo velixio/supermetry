@@ -2,6 +2,7 @@ package sentryapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -150,32 +151,7 @@ func TestSetCommitsLimits(t *testing.T) {
 	if s != 400 || out["detail"] != "too many commits" {
 		t.Fatalf("5001 commits = %d %v", s, out)
 	}
-	paths := make([]map[string]string, 1001)
-	for i := range paths {
-		paths[i] = map[string]string{"path": fmt.Sprintf("f%d.ts", i), "type": "M"}
-	}
-	c := commitPayload("abcd", "x")
-	c["patch_set"] = paths
-	if s, _ := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{c}}); s != 400 {
-		t.Fatalf("1001 paths = %d", s)
-	}
-	long := commitPayload("abce", strings.Repeat("m", 3000), [2]string{strings.Repeat("p", 1025), "M"})
-	if s, _ := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{long}}); s != 400 {
-		t.Fatalf("long path = %d", s)
-	}
-	// Text that does not compress: the index refuses an entry that is too large.
-	for chars, want := range map[int]int{650: 200, 651: 400, 1024: 400} {
-		path := make([]rune, chars)
-		for i := range path {
-			path[i] = rune(0x10000 + i*7919%50000)
-		}
-		c := commitPayload("abce", "x", [2]string{string(path), "M"})
-		if s, out := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{c}}); s != want || want == 400 && out["detail"] != "a file path in a commit is too long" {
-			t.Fatalf("path of %d four-byte characters = %d %v, want %d", chars, s, out["detail"], want)
-		}
-	}
-	e.mustExec(t, `delete from app_commits`)
-	long = commitPayload("abce", strings.Repeat("m", 3000))
+	long := commitPayload("abce", strings.Repeat("m", 3000))
 	if s, _ := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{long}}); s != 200 {
 		t.Fatalf("long message = %d", s)
 	}
@@ -190,6 +166,129 @@ func TestSetCommitsLimits(t *testing.T) {
 	}
 	if n := e.countOf(t, `select count(*) from app_release_commits`); n != 1 {
 		t.Fatalf("rejected payloads changed links: %d", n)
+	}
+}
+
+// The list of files as sentry-cli sends it for the first release of a repository: the
+// newest 20 commits, of which the oldest has every file. Another commit can be as large.
+func TestFirstReleaseOfALargeRepository(t *testing.T) {
+	e := newEnv(t, nil)
+	token := e.svc(t, e.owner, []string{Scope}, nil)
+	put := func(version string, at int, large []patchEntry) (int, map[string]any) {
+		commits := make([]any, 20)
+		for i := range commits {
+			files := []patchEntry{{fmt.Sprintf("src/changed%02d.ts", i), "M"}}
+			if i == at {
+				files = large
+			}
+			commits[i] = map[string]any{
+				"id": fmt.Sprintf("%s%038d", version[:2], i), "repository": "acme/app", "message": "Change something\n", "author_name": "Dev One",
+				"author_email": "dev1@example.com", "timestamp": "2026-11-01T10:00:00+01:00", "patch_set": files,
+			}
+		}
+		e.createRel(t, token, version, map[string]any{"projects": []string{"appsite00010"}})
+		return e.json(t, "PUT", relBase+version+"/", token, map[string]any{"commits": commits, "projects": []string{"appsite00010"}})
+	}
+	files := func(n int) []patchEntry {
+		out := make([]patchEntry, n)
+		for i := range out {
+			out[i] = patchEntry{fmt.Sprintf("packages/some-module/src/components/dir%03d/File%06d.tsx", i/1000, i), "A"}
+		}
+		return out
+	}
+	stored := func(version string, at int) (n int, first, last string) {
+		t.Helper()
+		if err := e.deps.Pool.QueryRow(context.Background(), `select count(*), coalesce(min(path), ''), coalesce(max(path), '') from app_commit_files f join app_commits c on c.id = f.commit_id where c.sha = $1`,
+			fmt.Sprintf("%s%038d", version[:2], at)).Scan(&n, &first, &last); err != nil {
+			t.Fatal(err)
+		}
+		return n, first, last
+	}
+	all := files(80_000) // about 6.5 MB
+	for version, c := range map[string]struct {
+		at, sent, want int
+	}{
+		"10.0": {19, 1000, 1000}, "11.0": {19, 1001, 0}, "13.0": {19, len(all), 0}, "14.0": {18, len(all), 1000},
+	} {
+		if s, out := put(version, c.at, all[:c.sent]); s != 200 || out["commitCount"].(float64) != 20 {
+			t.Fatalf("%d files = %d %v", c.sent, s, out)
+		}
+		n, first, last := stored(version, c.at)
+		if n != c.want || n > 0 && (first != all[0].Path || last != all[n-1].Path) {
+			t.Errorf("%s: %d files from %s to %s, want the first %d", version, n, first, last, c.want)
+		}
+		if n := e.countOf(t, `select count(*) from app_commit_files f join app_commits c on c.id=f.commit_id where c.sha like $1 and f.path like 'src/changed%'`, version[:2]+"%"); n != 19 {
+			t.Errorf("%s: %d files of the other commits, want 19", version, n)
+		}
+	}
+
+	// Paths that cannot be stored are left out and take no place. The first two do not
+	// compress, so the index would refuse them.
+	wide := func(n int) string {
+		path := make([]rune, n)
+		for i := range path {
+			path[i] = rune(0x10000 + i*7919%50000)
+		}
+		return string(path)
+	}
+	mixed := append([]patchEntry{{wide(651), "A"}, {wide(1024), "A"}, {strings.Repeat("p", 1025), "A"}, {"", "A"}, {"\x00", "A"}}, files(1500)...)
+	mixed[5], mixed[6], mixed[7] = patchEntry{wide(650), "A"}, patchEntry{strings.Repeat("p", 1024), "D"}, mixed[8]
+	if s, out := put("12.0", 18, mixed); s != 200 {
+		t.Fatalf("paths that are too long = %d %v", s, out)
+	}
+	if n, _, _ := stored("12.0", 18); n != maxPathsPerCommit {
+		t.Errorf("%d files, want %d", n, maxPathsPerCommit)
+	}
+	if n := e.countOf(t, `select count(*) from app_commit_files where path in ($1, $2)`, wide(650), strings.Repeat("p", 1024)); n != 2 {
+		t.Errorf("%d of 2 paths just under the limit", n)
+	}
+	if n := e.countOf(t, `select count(*) from app_commit_files where char_length(path) > 60 and path not in ($1, $2)`, wide(650), strings.Repeat("p", 1024)); n != 0 {
+		t.Errorf("%d cut paths", n)
+	}
+	if n := e.countOf(t, `select count(*) from app_commit_files f join app_commits c on c.id=f.commit_id where c.sha like '12%' and f.path = $1`, mixed[8].Path); n != 1 {
+		t.Errorf("the file that is there twice is stored %d times", n)
+	}
+}
+
+func TestPatchSet(t *testing.T) {
+	for in, want := range map[string]string{
+		`null`: "", `[]`: "", `[{"path":"a","type":"X"},{"path":"b","type":"D"},{"path":"a","type":"A"}]`: "Ma Db ",
+	} {
+		var got patchSet
+		if err := json.Unmarshal([]byte(in), &got); err != nil {
+			t.Errorf("%s: %v", in, err)
+		}
+		text := ""
+		for _, p := range got {
+			text += p.Type + p.Path + " "
+		}
+		if text != want {
+			t.Errorf("%s = %q, want %q", in, text, want)
+		}
+	}
+	for _, in := range []string{`{}`, `"a"`, `1`, `["a"]`, `[{"path":1}]`} {
+		if err := json.Unmarshal([]byte(in), new(patchSet)); err == nil {
+			t.Errorf("%s was accepted", in)
+		}
+	}
+	// All commits together: the newest ones come first and keep their files.
+	in := make([]commitBody, maxPathsPerPut/maxPathsPerCommit+2)
+	for i := range in {
+		in[i] = commitBody{ID: fmt.Sprintf("%08x", i), PatchSet: make(patchSet, maxPathsPerCommit)}
+	}
+	in[0].PatchSet = in[0].PatchSet[:400]
+	out, msg := normalizeCommits(in)
+	if n := len(out); msg != "" || n != len(in) || len(out[0].PatchSet) != 400 || len(out[n-3].PatchSet) != maxPathsPerCommit || len(out[n-2].PatchSet) != 600 || len(out[n-1].PatchSet) != 0 {
+		t.Errorf("%d commits, %q", len(out), msg)
+	}
+}
+
+func TestReleaseBodyLimit(t *testing.T) {
+	e := newEnv(t, nil)
+	token := e.svc(t, e.owner, []string{Scope}, nil)
+	e.createRel(t, token, "1.0.0", nil)
+	if s, out := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"url": strings.Repeat("u", maxReleaseBody)}); s != 413 || out["detail"] != "request body is too large" {
+		t.Fatalf("too large = %d %v", s, out)
 	}
 }
 
