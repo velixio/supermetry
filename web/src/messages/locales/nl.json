@@ -4540,6 +4540,8 @@
   "uiAlerts.history.retry": "Bezorging opnieuw proberen",
   "uiAlerts.history.issueWebhook": "Webhook voor problemen",
   "uiAlerts.history.notDelivered": "{count, plural, one {# gebeurtenis niet bezorgd} other {# gebeurtenissen niet bezorgd}}",
+  "uiAlerts.history.since": "Sinds {when}",
+  "uiAlerts.history.recipientsFailed": "{failed} van {total} ontvangers niet bereikt",
   "uiAlerts.history.lastFailure": "Laatste {when}",
   "uiAlerts.incidents.list": "Incidenten",
   "uiAlerts.incidents.empty": "Nog geen incidenten voor deze regel.",

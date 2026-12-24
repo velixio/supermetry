@@ -5754,7 +5754,11 @@ type NotificationDelivery struct {
 	FiredAt       time.Time  `json:"fired_at"`
 	Id            int64      `json:"id"`
 	LastAttemptAt *time.Time `json:"last_attempt_at,omitempty"`
-	SiteId        int32      `json:"site_id"`
+
+	// RecipientsFailed Of recipients_total, how many recipients of an email channel do not have the message. Only with include=issue_webhooks and in failed or pending rows. A retry goes only to them.
+	RecipientsFailed *int  `json:"recipients_failed,omitempty"`
+	RecipientsTotal  *int  `json:"recipients_total,omitempty"`
+	SiteId           int32 `json:"site_id"`
 
 	// Source What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
 	Source *NotificationDeliverySource `json:"source,omitempty"`

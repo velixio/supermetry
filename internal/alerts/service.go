@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"net/url"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
+	platformmail "supermetry/internal/platform/mail"
 	"supermetry/internal/platform/store"
 )
 
@@ -186,13 +188,15 @@ func (s *Service) TestChannel(ctx context.Context, principal authz.Principal, id
 			Name: "Supermetry test notification", TriggerType: TriggerMetric, Status: ruleStatusFiring, Key: "test-" + strconv.FormatInt(now.Unix(), 10),
 		}}
 	}
-	err = s.deliverer.Deliver(ctx, channel, test)
+	sendCtx, cancel := context.WithTimeout(ctx, platformmail.RequestTimeout)
+	defer cancel()
+	err = s.deliverer.Deliver(sendCtx, channel, test)
 	if err == nil && channel.Kind == ChannelPagerDuty {
 		resolve := test
 		rule := *test.Rule
 		rule.Status = ruleStatusResolve
 		resolve.Rule = &rule
-		_ = s.deliverer.Deliver(ctx, channel, resolve)
+		_ = s.deliverer.Deliver(sendCtx, channel, resolve)
 	}
 	if err != nil {
 		_ = s.store.Tx(ctx, func(tx pgx.Tx) error {
@@ -363,8 +367,10 @@ func (s *Service) EnabledRules(ctx context.Context) ([]Alert, error) {
 	return s.enabled(ctx, "=")
 }
 
+// enabled starts with the alerts whose last email is the longest ago, so that each
+// gets its turn when a run has no time for all emails.
 func (s *Service) enabled(ctx context.Context, op string) ([]Alert, error) {
-	rows, err := s.store.Pool.Query(ctx, fmt.Sprintf(`select a.id,a.site_id,a.kind,a.threshold,a.goal_id,a.channel_ids,a.enabled,a.last_fired_at,a.created_at,a.config,a.delivery_state,a.name,a.rule from alerts a join sites s on s.id=a.site_id join orgs o on o.id=s.org_id where a.enabled and a.kind %s 'app_rule' and s.deleted_at is null and o.deleted_at is null order by a.id`, op))
+	rows, err := s.store.Pool.Query(ctx, fmt.Sprintf(`select a.id,a.site_id,a.kind,a.threshold,a.goal_id,a.channel_ids,a.enabled,a.last_fired_at,a.created_at,a.config,a.delivery_state,a.name,a.rule from alerts a join sites s on s.id=a.site_id join orgs o on o.id=s.org_id where a.enabled and a.kind %s 'app_rule' and s.deleted_at is null and o.deleted_at is null order by a.email_tried_at nulls first,a.id`, op))
 	if err != nil {
 		return nil, fmt.Errorf("load enabled alerts: %w", err)
 	}
@@ -383,6 +389,15 @@ func (s *Service) enabled(ctx context.Context, op string) ([]Alert, error) {
 	return result, nil
 }
 
+// EmailTried puts an alert behind the others in the next run. The time is the one of
+// the database, so that the order is right also within a run.
+func (s *Service) EmailTried(ctx context.Context, id int64) error {
+	if _, err := s.store.Pool.Exec(ctx, `update alerts set email_tried_at=clock_timestamp() where id=$1`, id); err != nil {
+		return fmt.Errorf("save the time of an alert email: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) SaveDeliveryState(ctx context.Context, id int64, state DeliveryState) error {
 	encoded, err := json.Marshal(state)
 	if err != nil {
@@ -398,6 +413,8 @@ func (s *Service) SaveDeliveryState(ctx context.Context, id int64, state Deliver
 	return nil
 }
 
+// DeliveryChannels loads channels to deliver to. One that cannot be read does not
+// keep the others from it: it is returned with Unreadable set.
 func (s *Service) DeliveryChannels(ctx context.Context, ids []int64) ([]DeliveryChannel, error) {
 	rows, err := s.store.Pool.Query(ctx, `select nc.id,nc.org_id,nc.kind,nc.name,nc.enabled,nc.config,nt.subject_template,nt.body_template
 		from notification_channels nc left join notification_templates nt on nt.org_id=nc.org_id and nt.kind=nc.kind
@@ -409,7 +426,9 @@ func (s *Service) DeliveryChannels(ctx context.Context, ids []int64) ([]Delivery
 	byID := make(map[int64]DeliveryChannel, len(ids))
 	for rows.Next() {
 		channel, err := s.scanDeliveryChannel(rows)
-		if err != nil {
+		if errors.Is(err, errUnreadableConfig) {
+			slog.Error("read notification channel", "channel_id", channel.ID, "error", err)
+		} else if err != nil {
 			return nil, err
 		}
 		byID[channel.ID] = channel
@@ -581,6 +600,15 @@ func (s *Service) deliveryChannel(ctx context.Context, id, orgID int64) (Deliver
 		where nc.id=$1 and nc.org_id=$2`, id, orgID))
 }
 
+// errUnreadableConfig marks a row that was read, but whose settings cannot be used.
+var errUnreadableConfig = errors.New("unreadable channel settings")
+
+// unreadable keeps only what a channel can be named by.
+func unreadable(channel DeliveryChannel, cause error) (DeliveryChannel, error) {
+	return DeliveryChannel{ID: channel.ID, OrgID: channel.OrgID, Kind: channel.Kind, Name: channel.Name, Enabled: channel.Enabled, Unreadable: true},
+		fmt.Errorf("%w: %w", errUnreadableConfig, cause)
+}
+
 func (s *Service) scanDeliveryChannel(row rowScanner) (DeliveryChannel, error) {
 	var channel DeliveryChannel
 	var encoded []byte
@@ -598,33 +626,33 @@ func (s *Service) scanDeliveryChannel(row rowScanner) (DeliveryChannel, error) {
 	}
 	var config storedChannelConfig
 	if err := json.Unmarshal(encoded, &config); err != nil {
-		return DeliveryChannel{}, fmt.Errorf("decode channel config: %w", err)
+		return unreadable(channel, fmt.Errorf("decode channel config: %w", err))
 	}
 	channel.Recipients = append([]string(nil), config.Recipients...)
 	var err error
 	if config.URL != "" {
 		channel.URL, err = s.openConfig(config.URL)
 		if err != nil {
-			return DeliveryChannel{}, err
+			return unreadable(channel, err)
 		}
 	}
 	if config.Secret != "" {
 		channel.Secret, err = s.openConfig(config.Secret)
 		if err != nil {
-			return DeliveryChannel{}, err
+			return unreadable(channel, err)
 		}
 	}
 	channel.ChatID, channel.Region = config.ChatID, config.Region
 	if config.RoutingKey != "" {
 		channel.RoutingKey, err = s.openConfig(config.RoutingKey)
 		if err != nil {
-			return DeliveryChannel{}, err
+			return unreadable(channel, err)
 		}
 	}
 	if config.BotToken != "" {
 		channel.BotToken, err = s.openConfig(config.BotToken)
 		if err != nil {
-			return DeliveryChannel{}, err
+			return unreadable(channel, err)
 		}
 	}
 	return channel, nil

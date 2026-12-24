@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"supermetry/internal/appissues"
+	"supermetry/internal/config"
+	"supermetry/internal/platform/mail"
 )
 
 type fakeSender struct {
@@ -279,7 +283,7 @@ func TestWebhookStopBetweenChannels(t *testing.T) {
 	if err := f.pool.QueryRow(context.Background(), `select attempts from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || attempts != 0 {
 		t.Fatalf("attempts = %d, %v", attempts, err)
 	}
-	now = now.Add(3 * time.Minute)
+	now = now.Add(6 * time.Minute)
 	after := &fakeSender{}
 	if err := svc.DeliverWebhooks(context.Background(), after, ""); err != nil {
 		t.Fatal(err)
@@ -395,5 +399,187 @@ func TestWebhookFailuresAreReported(t *testing.T) {
 	}
 	if want := fmt.Sprintf("site 7 channel %d after 6: status 503", down); len(snd.lost) != 2 || snd.lost[1] != want {
 		t.Fatalf("lost = %q", snd.lost)
+	}
+}
+
+// After a time-out of the mail server the emails wait, and the other channels go on.
+func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // accepts and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	mailer := mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: silent.Addr().(*net.TCPAddr).Port, From: "supermetry@example.com"}, nil, nil)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	hook, inbox, second := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{inbox, second, hook}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, 7, []int64{f.issue, f.other}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	stuck := true
+	tried, sent := map[int64]int{}, map[string]int{}
+	send := channelSender(func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch != hook {
+			if m.Emails.Waits() {
+				return appissues.ErrPostponed
+			}
+			tried[ch]++
+			if stuck {
+				m.Emails.Each = 100 * time.Millisecond
+				return m.Emails.Do(ctx, func(ctx context.Context) error {
+					return mailer.Send(ctx, mail.Message{To: "a@example.test", Text: "x"})
+				})
+			}
+		}
+		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
+		return nil
+	})
+	run := func() {
+		t.Helper()
+		if err := svc.DeliverWebhooks(ctx, send, ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
+	run()
+	if tried[inbox] != 1 || tried[second] != 0 || len(sent) != 2 {
+		t.Fatalf("first run: tried %v, sent %v; want one email tried and both webhooks sent", tried, sent)
+	}
+	var attempts []int
+	if err := f.pool.QueryRow(ctx, `select array_agg(attempts order by attempts) from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || !slices.Equal(attempts, []int{0, 1}) {
+		t.Fatalf("attempts = %v, %v", attempts, err)
+	}
+	// A channel that was never tried is not dropped with the one that failed.
+	for range 11 {
+		run()
+	}
+	if n := tried[inbox] + tried[second]; n != 12 || tried[inbox] < 6 {
+		t.Fatalf("tried %v; want one in each run", tried)
+	}
+	stuck = false
+	run()
+	for _, issue := range []int64{f.issue, f.other} {
+		if key := fmt.Sprint(issue, "/", second); sent[key] != 1 {
+			t.Errorf("%s was not sent: %v", key, sent)
+		}
+	}
+	for key, n := range sent {
+		if n != 1 {
+			t.Errorf("%s was sent %d times", key, n)
+		}
+	}
+	var open int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d open, %v", open, err)
+	}
+}
+
+// stalledEmail is the error of a mail server that does not answer.
+func stalledEmail(t *testing.T) error {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0") // nobody accepts
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err = mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, From: "supermetry@example.com"}, nil, nil).Send(ctx, mail.Message{To: "a@example.test", Subject: "s", Text: "t"})
+	if !mail.TimedOut(err) {
+		t.Fatalf("no time-out: %v", err)
+	}
+	return err
+}
+
+// Emails that wait must not take the places of the other messages. They are given up
+// only when the server was tried and silent for a whole day.
+func TestWaitingEmailsOfWebhooks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	hook, inbox := f.channel(t, 1), f.channel(t, 1)
+	if _, err := f.pool.Exec(ctx, `update notification_channels set kind='email' where id=$1`, inbox); err != nil {
+		t.Fatal(err)
+	}
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	queue := func(channel int64, n int, at time.Time) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) select 7,$1,'created',array[$2::bigint],$3,$3 from generate_series(1,$4::int)`, f.issue, channel, at, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() (n int) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	stalled := stalledEmail(t)
+	hooks, emails, stalls := 0, 0, 0
+	snd := &failureSender{channelSender: func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch == hook {
+			hooks++
+			return nil
+		}
+		if m.Emails.Waits() {
+			return appissues.ErrPostponed
+		}
+		return m.Emails.Do(ctx, func(context.Context) error {
+			if stalls > 0 {
+				stalls--
+				return stalled
+			}
+			emails++
+			return nil
+		})
+	}}
+	run := func(after time.Duration) {
+		t.Helper()
+		now = now.Add(after)
+		if err := svc.DeliverWebhooks(ctx, snd, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Old ones after a downtime, and one stalled connection.
+	queue(inbox, 10, now.Add(-25*time.Hour))
+	stalls = 1
+	run(0)
+	if emails != 0 || open() != 10 {
+		t.Fatalf("%d emails, %d open after the stall", emails, open())
+	}
+	run(time.Minute)
+	if emails != 10 || open() != 0 || len(snd.lost) != 0 {
+		t.Fatalf("%d emails, %d open, lost %q", emails, open(), snd.lost)
+	}
+
+	// A silent server.
+	queue(inbox, 300, now)
+	queue(hook, 1, now.Add(time.Second))
+	stalls = 1000
+	run(time.Second)
+	if hooks != 1 {
+		t.Fatalf("%d webhooks in the first run, want 1", hooks)
+	}
+	for range 159 {
+		run(9 * time.Minute)
+	}
+	if len(snd.lost) != 0 {
+		t.Fatalf("%d lost after %s", len(snd.lost), 159*9*time.Minute)
+	}
+	run(9 * time.Minute)
+	if len(snd.lost) != 299 || open() != 1 { // the last one was just tried
+		t.Fatalf("%d lost after a day, %d open", len(snd.lost), open())
+	}
+	for _, lost := range snd.lost {
+		if !strings.HasSuffix(lost, ": given up after 24 hours, because the mail server does not answer") {
+			t.Fatal(lost)
+		}
 	}
 }

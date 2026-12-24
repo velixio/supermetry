@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"supermetry/internal/alerts"
 	"supermetry/internal/appissues"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 )
 
@@ -30,19 +32,26 @@ func (s issueWebhookSender) WebhookFailed(ctx context.Context, siteID int32, cha
 	if s.history == nil {
 		return nil
 	}
+	if text, refused := strings.CutPrefix(cause.Error(), appissues.ErrRefused.Error()+": "); refused {
+		cause = errors.New(text) // it says that itself
+	}
 	return s.history.RecordIssueWebhookFailure(ctx, siteID, channelID, attempts, cause, at)
 }
 
 func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissues.WebhookMessage) error {
 	list, err := s.channels.DeliveryChannels(ctx, []int64{channelID})
 	if err != nil {
-		return err
+		slog.Error("read notification channel", "channel_id", channelID, "error", err)
+		return alerts.ErrChannelUnreadable
 	}
 	if len(list) == 0 {
 		return nil // the channel was deleted: nothing left to send to
 	}
 	if !list[0].Enabled {
 		return nil
+	}
+	if list[0].Kind == alerts.ChannelEmail && m.Emails.Waits() {
+		return fmt.Errorf("%w: %w", appissues.ErrPostponed, mail.Unsent(list[0].Recipients, m.SentTo, appissues.ErrWaitedTooLong))
 	}
 	if list[0].Kind == alerts.ChannelPagerDuty {
 		event, ok := issuePagerDutyEvent(m)
@@ -55,6 +64,7 @@ func (s issueWebhookSender) Send(ctx context.Context, channelID int64, m appissu
 		}
 		return err
 	}
+	list[0].SentTo, list[0].Allowance = m.SentTo, m.Emails
 	return s.dispatcher.DeliverEvent(ctx, list[0], "issue_"+m.Type, m.Subject, m.Text, m.Payload)
 }
 

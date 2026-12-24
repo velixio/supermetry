@@ -18,6 +18,7 @@ import (
 
 	"supermetry/internal/appquery"
 	"supermetry/internal/apprelease"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/querylimit"
 )
 
@@ -63,11 +64,13 @@ type Service struct {
 	now   func() time.Time
 	q     *appquery.Querier
 	limit *querylimit.Limiter
+	// silence is the one of the mail server, over all runs of DeliverWebhooks.
+	silence *mail.Silence
 }
 
 // New returns a Service. now is the clock (time.Now in production).
 func New(pool *pgxpool.Pool, now func() time.Time) *Service {
-	return &Service{pool: pool, now: now, q: appquery.New(pool, now)}
+	return &Service{pool: pool, now: now, q: appquery.New(pool, now), silence: mail.NewSilence(now)}
 }
 
 // WithLimit returns a Service that bounds its reads of stored events (Impact,

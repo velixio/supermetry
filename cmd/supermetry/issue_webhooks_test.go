@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -185,7 +186,7 @@ insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_a
 	if err := appissues.New(pool, func() time.Time { return time.Now().Add(time.Minute) }).DeliverWebhooks(ctx, sender, ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(*history) != 1 || (*history)[0] != "7/1/1: message refused: PagerDuty rejected the event with status 400" {
+	if len(*history) != 1 || (*history)[0] != "7/1/1: PagerDuty rejected the event with status 400" {
 		t.Fatalf("history = %q", *history)
 	}
 }
@@ -268,5 +269,96 @@ values(5,7,'a','crash',$1,now(),now(),1)`, title); err != nil {
 	}
 	if len(mailer.Sent) != 1 || strings.ContainsAny(mailer.Sent[0].Subject, "\r\n") || !strings.Contains(mailer.Sent[0].Text, "<!channel> 'a' & @everyone [text]") {
 		t.Errorf("mail = %+v", mailer.Sent)
+	}
+}
+
+type brokenChannels struct{}
+
+func (brokenChannels) DeliveryChannels(context.Context, []int64) ([]alerts.DeliveryChannel, error) {
+	return nil, errors.New("the raw cause")
+}
+
+func TestIssueWebhookOfAChannelThatCannotBeRead(t *testing.T) {
+	err := issueWebhookSender{channels: brokenChannels{}}.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created"})
+	if !errors.Is(err, alerts.ErrChannelUnreadable) || strings.Contains(err.Error(), "raw") || errors.Is(err, appissues.ErrRefused) {
+		t.Fatalf("Send() = %v", err)
+	}
+}
+
+// inboxes is a mail server that refuses some addresses.
+type inboxes struct {
+	refused map[string]bool
+	got     map[string]int
+}
+
+func (*inboxes) Enabled() bool { return true }
+
+func (m *inboxes) Send(_ context.Context, message mail.Message) error {
+	if m.refused[message.To] {
+		return fmt.Errorf("set SMTP recipient: %w", &textproto.Error{Code: 550, Msg: "<" + message.To + "> unknown"})
+	}
+	m.got[message.To]++
+	return nil
+}
+
+type countingHistory struct{ causes []error }
+
+func (h *countingHistory) RecordIssueWebhookFailure(_ context.Context, _ int32, _ int64, _ int, cause error, _ time.Time) error {
+	h.causes = append(h.causes, cause)
+	return nil
+}
+
+// Each recipient of an email channel gets an issue event once, whatever happens to
+// the other addresses, channels and attempts.
+func TestIssueWebhookEmailsGoToEachRecipientOnce(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,slug,timezone,retention_class,kind) overriding system value values(7,1,'appsite00001','Shop','shop','UTC',30,'app');
+insert into app_issues(id,site_id,fingerprint,kind,title,first_seen,last_seen,event_count) overriding system value values(5,7,'a','crash','E',now(),now(),1);
+insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) values(7,5,'created','{1,2}',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	mailer := &inboxes{refused: map[string]bool{"wrong@example.test": true, "late@example.test": true}, got: map[string]int{}}
+	history := &countingHistory{}
+	sender := issueWebhookSender{channels: channelMap{
+		1: {ID: 1, Kind: alerts.ChannelEmail, Enabled: true, Recipients: []string{"wrong@example.test", "a@example.test", "late@example.test"}},
+		2: {ID: 2, Kind: alerts.ChannelEmail, Enabled: true, Recipients: []string{"a@example.test", "late@example.test"}},
+	}, dispatcher: alerts.NewDispatcher(mailer, nil, nil), history: history}
+	now := time.Now()
+	for i := range 8 {
+		if i == 2 {
+			delete(mailer.refused, "late@example.test")
+		}
+		now = now.Add(time.Hour)
+		if err := appissues.New(pool, func() time.Time { return now }).DeliverWebhooks(ctx, sender, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both channels have the two good addresses.
+	if mailer.got["a@example.test"] != 2 || mailer.got["late@example.test"] != 2 {
+		t.Errorf("got %v, want 2 each", mailer.got)
+	}
+	var failed *mail.RecipientsError
+	if len(history.causes) != 1 || !errors.As(history.causes[0], &failed) || failed.Failed != 1 || failed.Total != 3 {
+		t.Errorf("history = %v", history.causes)
+	}
+	var open, remembered int
+	if err := pool.QueryRow(ctx, `select count(*) filter (where done_at is null), count(sent_to) from app_issue_webhook_outbox`).Scan(&open, &remembered); err != nil || open != 0 || remembered != 0 {
+		t.Errorf("%d open, %d with addresses, %v", open, remembered, err)
+	}
+}
+
+func TestIssueWebhookEmailWaitsForAStuckMailServer(t *testing.T) {
+	sender := issueWebhookSender{channels: channelMap{1: {Kind: alerts.ChannelEmail, Enabled: true, Recipients: []string{"a@example.test"}}}, dispatcher: alerts.NewDispatcher(&mail.Fake{}, nil, nil)}
+	for limit, want := range map[time.Duration]error{0: appissues.ErrPostponed, time.Minute: nil} {
+		if err := sender.Send(context.Background(), 1, appissues.WebhookMessage{Type: "created", Emails: &mail.Allowance{Start: limit, Each: limit}}); !errors.Is(err, want) {
+			t.Errorf("limit %s: %v", limit, err)
+		} else if unsent := (*mail.RecipientsError)(nil); err != nil && (!errors.As(err, &unsent) || unsent.Failed != 1 || unsent.Total != 1) {
+			t.Errorf("limit %s: %v does not say who has no email", limit, err)
+		}
 	}
 }
