@@ -112,22 +112,79 @@ func (a *Adapter) Accept(ctx context.Context, site sites.Site, h Hit) Outcome {
 	return a.accept(ctx, site, h, false)
 }
 
-// accept is Accept; system lets the reserved "$app_open" name through.
 func (a *Adapter) accept(ctx context.Context, site sites.Site, h Hit, system bool) Outcome {
+	p := a.prepare(site, h, system)
+	defer p.Cancel()
+	p.Resolve(ctx)
+	return p.Commit()
+}
+
+// Prepared is a valid hit with a place in the queue, or says why it has none.
+// Resolve finds the ids of its names, and after that Commit cannot fail. Until
+// Commit nothing is counted, so a request can be refused as a whole. Cancel gives
+// the place back and does nothing after Commit.
+type Prepared struct {
+	a           *Adapter
+	site        sites.Site
+	now         time.Time
+	outcome     Outcome
+	reservation *writer.EventReservation
+	hit         Hit
+	path        string
+	event       writer.Event
+}
+
+// QueueFull reports whether the hit cannot be stored now but could be later.
+func (p *Prepared) QueueFull() bool { return p.outcome.QueueFull }
+
+// Commit stores the hit, or counts the drop.
+func (p *Prepared) Commit() Outcome {
+	if p.outcome.Dropped {
+		return p.a.drop(p.site, p.now, p.outcome.Reason)
+	}
+	if p.outcome.QueueFull {
+		return p.outcome
+	}
+	result := p.a.sess.Touch(p.event.Hit)
+	p.event.SessionID, p.event.VisitorID = result.SessionID, result.VisitorID
+	p.reservation.Commit(p.event)
+	return Outcome{}
+}
+
+// Cancel must follow every Prepare.
+func (p *Prepared) Cancel() { p.reservation.Cancel() }
+
+// Prepare validates one hit and takes a place in the queue for it. It does not
+// use the database.
+func (a *Adapter) Prepare(site sites.Site, h Hit) *Prepared {
+	return a.prepare(site, h, false)
+}
+
+// prepare is Prepare; system lets the reserved "$app_open" name through.
+func (a *Adapter) prepare(site sites.Site, h Hit, system bool) *Prepared {
 	now := a.now()
+	p := &Prepared{a: a, site: site, now: now}
+	drop := func(reason dropstats.Reason) *Prepared {
+		p.outcome = Outcome{Reason: reason, Dropped: true}
+		return p
+	}
+	full := func() *Prepared {
+		p.outcome = Outcome{QueueFull: true}
+		return p
+	}
 	if site.App == nil || site.TZ == nil {
-		return a.drop(site, now, dropstats.AppInvalid)
+		return drop(dropstats.AppInvalid)
 	}
 	props, ok := buildProps(h)
 	path, validPath := screenPath(h.Screen)
 	if !ok || h.InstallID == "" || (h.Screen == "") == (h.Name == "") ||
 		(h.Name != "" && !(system && h.Name == AppOpenEvent) && !ValidName(h.Name)) || (h.Screen != "" && !validPath) {
-		return a.drop(site, now, dropstats.AppInvalid)
+		return drop(dropstats.AppInvalid)
 	}
 	secret := site.App.HashSecret
 	if len(secret) == 0 {
 		health.AppSecretMissing.Add(1)
-		return Outcome{QueueFull: true}
+		return full()
 	}
 
 	ts := h.TS
@@ -138,40 +195,43 @@ func (a *Adapter) accept(ctx context.Context, site sites.Site, h Hit, system boo
 		ts = now
 	}
 	if salts.LocalDay(ts, site.TZ).Before(salts.LocalDay(now, site.TZ).AddDate(0, 0, -maxAgeDays(site))) {
-		return a.drop(site, now, dropstats.TooOld)
+		return drop(dropstats.TooOld)
 	}
 
 	reservation, ok := a.w.ReserveEvent()
 	if !ok {
 		health.AppIngestQueueFull.Add(1)
-		return Outcome{QueueFull: true}
+		return full()
 	}
-	defer reservation.Cancel()
-
-	localDay := salts.LocalDay(ts, site.TZ)
-	ids, err := a.dimensions(ctx, site.ID, h, path)
-	if err != nil {
-		return Outcome{QueueFull: true}
+	p.reservation, p.hit, p.path = reservation, h, path
+	p.event = writer.Event{
+		Hit: session.Hit{
+			SiteID: site.ID, Retention: site.Retention, TS: ts, LocalDay: salts.LocalDay(ts, site.TZ),
+			VisitorID: VisitorID(secret, h.InstallID), Country: clipBytes(strings.ToUpper(h.Country), 2),
+			Device: deviceCode(h.DeviceClass), EngagementMS: max(h.EngagementMS, 0),
+		},
+		Props: props, ProfileExternalID: ProfileExternalID(secret, h.InstallID),
 	}
-	kind := int16(0)
 	if h.Name != "" {
-		kind = 1
+		p.event.Hit.Kind = 1
 	}
-	hit := session.Hit{
-		SiteID: site.ID, Retention: site.Retention, TS: ts, LocalDay: localDay,
-		VisitorID: VisitorID(secret, h.InstallID), Kind: kind,
-		PathID: ids.path, NameID: ids.name, Country: clipBytes(strings.ToUpper(h.Country), 2),
-		Region: ids.region, City: ids.city, OS: ids.os, OSVer: ids.osVersion, Hostname: ids.hostname,
-		Device: deviceCode(h.DeviceClass), EngagementMS: max(h.EngagementMS, 0),
+	return p
+}
+
+// Resolve reads the ids of the hit's names, and stores names that are new. When
+// that fails, the hit counts as QueueFull.
+func (p *Prepared) Resolve(ctx context.Context) {
+	if p.outcome.Dropped || p.outcome.QueueFull {
+		return
 	}
-	result := a.sess.Touch(hit)
-	event := writer.Event{
-		Hit: hit, SessionID: result.SessionID, Props: props,
-		ProfileExternalID: ProfileExternalID(secret, h.InstallID),
+	ids, err := p.a.dimensions(ctx, p.site.ID, p.hit, p.path)
+	if err != nil {
+		p.outcome = Outcome{QueueFull: true}
+		return
 	}
-	event.VisitorID = result.VisitorID
-	reservation.Commit(event)
-	return Outcome{}
+	hit := &p.event.Hit
+	hit.PathID, hit.NameID, hit.Region, hit.City = ids.path, ids.name, ids.region, ids.city
+	hit.OS, hit.OSVer, hit.Hostname = ids.os, ids.osVersion, ids.hostname
 }
 
 type dimensionIDs struct {

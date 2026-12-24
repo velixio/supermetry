@@ -17,7 +17,9 @@ import (
 )
 
 const (
-	maxEventsPerRequest = 20
+	// MaxEventsPerRequest is also the smallest useful size of the web writer's
+	// queue: a request takes a place for each of its screens and custom events.
+	MaxEventsPerRequest = 20
 	maxRequestBytes     = 16 << 10
 	maxTags             = 20
 	maxTagKeyBytes      = 64
