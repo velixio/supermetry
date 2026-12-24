@@ -147,7 +147,12 @@ func IntervalValue(n int, unit string) string { return strconv.Itoa(n) + " " + u
 // interval.
 func (s Schedule) After(last time.Time) time.Time {
 	if s.Type == ScheduleInterval {
-		return cronexpr.NextInterval(last, s.n, s.unit)
+		// JSON has no dates after the year 9999, so a very long interval ends early.
+		next, limit := cronexpr.NextInterval(last, s.n, s.unit), last.AddDate(100, 0, 0)
+		if next.After(limit) {
+			return limit
+		}
+		return next
 	}
 	return s.cron.Next(last, s.loc)
 }

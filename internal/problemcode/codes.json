@@ -78,6 +78,8 @@
   ["update_starting", "another update is being started", "an update is already active"],
   ["updater_no_answer", "the host updater helper could not accept the request", "the host updater helper could not confirm the request"],
   ["replay_storage_locked", "a replay storage setting is locked by the environment"],
+  ["replay_same_place", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other"],
+  ["replay_place_unknown", "the recordings cannot be moved: the server cannot tell whether the new place is another one"],
   ["replay_needs_account", "saved replays require a user account"],
   ["address_taken", "that slug is already in use", "site slug is already used"],
   ["project_not_web", "not a web project"],

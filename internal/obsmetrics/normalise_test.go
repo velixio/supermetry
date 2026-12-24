@@ -170,3 +170,24 @@ func TestAttributeCaps(t *testing.T) {
 		t.Fatalf("clip: %d bytes, valid=%v", len(v), utf8.ValidString(v))
 	}
 }
+
+func TestUnitIsStorable(t *testing.T) {
+	m := gauge("g", numDP(testNow, time.Time{}, 1))
+	m.Unit = "m\x00s\xff"
+	pts, _ := Normalise(request(m), 1, testNow, nil)
+	if len(pts) != 1 || pts[0].SeriesKey.Unit != "ms\uFFFD" {
+		t.Fatalf("points %+v", pts)
+	}
+}
+
+func TestNormaliseRefusesAbsurdValues(t *testing.T) {
+	ts := testNow.Add(-time.Minute)
+	stats := &countStats{}
+	pts, _ := Normalise(request(
+		gauge("g", numDP(ts, time.Time{}, 1.7e308), numDP(ts, time.Time{}, -1.7e308), numDP(ts, time.Time{}, 1e300)),
+		hist("h", cumulative, []float64{1}, histDP(ts, time.Time{}, 1<<62, 1, 1, 0), histDP(ts, time.Time{}, 1, 1, 1<<62, 0), histDP(ts, time.Time{}, 1<<53, 1, 1<<53, 0)),
+	), 1, testNow, stats)
+	if len(pts) != 2 || stats.m["metric_invalid"] != 4 {
+		t.Fatalf("%d points, %d invalid", len(pts), stats.m["metric_invalid"])
+	}
+}

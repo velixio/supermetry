@@ -370,7 +370,7 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	var customers []api.RevenueCustomer
 	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-select p.id, p.external_id, count(*), coalesce(sum(e.revenue_micros),0), min(e.ts), max(e.ts)
+select p.id, p.external_id, count(*), least(coalesce(sum(e.revenue_micros),0),9223372036854775807)::int8, min(e.ts), max(e.ts)
 from events e join profiles p on p.id=e.profile_id and p.site_id=e.site_id
 where e.site_id=$1 and e.retention_class=any($2) and e.kind=1 and e.revenue_micros>0 and e.ts>=$3 and e.ts<$4
   and p.external_id ilike $5 escape '\'

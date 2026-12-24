@@ -275,3 +275,104 @@ func TestRollupKathmanduHourBounds(t *testing.T) {
 		t.Fatalf("local hour 10 in +05:45: samples %d sum %v, want 2 and 6", samples, sum)
 	}
 }
+
+func TestAbsurdValuesDoNotStopTheRollup(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := context.Background()
+	h := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	gauge := addSeries(t, pool, 7, "mem", "gauge", `{}`, nil)
+	addValue(t, pool, 7, gauge, h.Add(time.Minute), 1.7e308)
+	addValue(t, pool, 7, gauge, h.Add(2*time.Minute), 1.7e308)
+	lat := addSeries(t, pool, 7, "lat", "histogram", `{}`, []float64{10})
+	for i := range 3 {
+		addHist(t, pool, 7, lat, h.Add(time.Duration(i)*time.Minute), 1<<62, 1.7e308, []int64{1 << 62, 1 << 62})
+	}
+	good := addSeries(t, pool, 7, "good", "gauge", `{}`, nil)
+	addValue(t, pool, 7, good, h.Add(time.Minute), 4)
+	if err := RecomputeHour(ctx, pool, 7, time.UTC, wallHour(2026, 11, 18, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if rows, sum := hourlyRows(t, pool, good); rows != 1 || sum != 4 {
+		t.Fatalf("rows %d, sum %v", rows, sum)
+	}
+	for _, interval := range []string{"5m", "1d"} { // the raw points, then the hours
+		for name, agg := range map[string]string{"lat": "p95", "mem": "sum"} {
+			q := MetricQuery{Name: name, Agg: agg, From: h.Truncate(24 * time.Hour), To: h.Truncate(24 * time.Hour).Add(24 * time.Hour), Interval: interval}
+			if _, err := Query(ctx, pool, 7, time.UTC, q); err != nil {
+				t.Errorf("%s %s: %v", name, interval, err)
+			}
+		}
+	}
+}
+
+// A gauge has no count and a histogram no value, also after the limits.
+func TestMissingValuesStayMissing(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := context.Background()
+	h := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	gauge := addSeries(t, pool, 7, "mem", "gauge", `{}`, nil)
+	addValue(t, pool, 7, gauge, h.Add(time.Minute), 7)
+	lat := addSeries(t, pool, 7, "lat", "histogram", `{}`, []float64{10})
+	if _, err := pool.Exec(ctx, `insert into metric_points(site_id,series_id,ts,count,bucket_counts) values(7,$1,$2,4,'{3,1}')`, lat, h.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecomputeHour(ctx, pool, 7, time.UTC, wallHour(2026, 11, 18, 10)); err != nil {
+		t.Fatal(err)
+	}
+	var wrong int
+	if err := pool.QueryRow(ctx, `select count(*) from metric_hourly where
+  (series_id=$1 and (value_sum is distinct from 7 or count is not null or sum is not null)) or
+  (series_id=$2 and (value_sum is not null or count is distinct from 4 or sum is not null))`, gauge, lat).Scan(&wrong); err != nil || wrong != 0 {
+		t.Fatalf("%d wrong rows, %v", wrong, err)
+	}
+	day := h.Truncate(24 * time.Hour)
+	for _, interval := range []string{"5m", "1d"} {
+		for _, c := range []struct {
+			name, agg string
+			want      float64
+		}{{"lat", "avg", 0}, {"lat", "sum", 0}, {"mem", "avg", 7}, {"mem", "sum", 7}} {
+			res, err := Query(ctx, pool, 7, time.UTC, MetricQuery{Name: c.name, Agg: c.agg, From: day, To: day.Add(24 * time.Hour), Interval: interval})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []float64
+			for _, series := range res {
+				for _, point := range series.Points {
+					if point.Value != nil && *point.Value != 0 {
+						got = append(got, *point.Value)
+					}
+				}
+			}
+			if c.want == 0 && len(got) != 0 || c.want != 0 && (len(got) != 1 || got[0] != c.want) {
+				t.Errorf("%s %s %s: %v, want %v", c.name, c.agg, interval, got, c.want)
+			}
+		}
+	}
+}
+
+// Versions before the limits stored hours with sums that do not add up.
+func TestStoredHoursWithAbsurdSumsStillAnswer(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
+	mem := addSeries(t, pool, 7, "mem", "gauge", `{}`, nil)
+	lat := addSeries(t, pool, 7, "lat", "histogram", `{}`, []float64{10})
+	if err := RecomputeHour(ctx, pool, 7, time.UTC, day); err != nil { // creates the partition
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into metric_hourly(site_id,series_id,hour,samples,value_sum,value_min,value_max,value_last)
+select 7,$1,$2::timestamp+h*interval '1 hour',1,1.7e308,1.7e308,1.7e308,1.7e308 from generate_series(1,3) h`, mem, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into metric_hourly(site_id,series_id,hour,samples,count,sum,bucket_counts)
+select 7,$1,$2::timestamp+h*interval '1 hour',1,9223372036854775807,1.7e308,'{9223372036854775807,1}' from generate_series(1,3) h`, lat, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"mem", "lat"} {
+		for _, agg := range []string{"sum", "avg", "max"} {
+			if _, err := Query(ctx, pool, 7, time.UTC, MetricQuery{Name: name, Agg: agg, From: day, To: day.Add(24 * time.Hour), Interval: "1d"}); err != nil {
+				t.Errorf("%s %s: %v", name, agg, err)
+			}
+		}
+	}
+}

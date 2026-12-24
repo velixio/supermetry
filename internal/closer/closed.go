@@ -2,26 +2,41 @@ package closer
 
 const sessionSequencesSQL = `
 pageviews as (
-  select e.site_id, e.session_id, s.visitor_id, e.ts, e.path_id,
-         lead(e.ts) over (partition by e.site_id, e.session_id order by e.ts, e.path_id) as next_ts,
+  select e.site_id, e.session_id, e.ts, e.path_id,
          row_number() over (partition by e.site_id, e.session_id, e.path_id order by e.ts) as in_session,
          row_number() over (partition by e.site_id, s.visitor_id, e.path_id order by e.ts, e.session_id) as in_visitor
   from events e
   join candidate_sessions s using (site_id, session_id)
   where e.ts >= $2 and e.ts < $3 and e.kind = 0
+), pages as (
+  -- A report of time and scrolling belongs to the last pageview up to its time.
+  -- Counting pageviews in order of time finds it in one pass; joining the two
+  -- takes very long for a visit with very many events.
+  select site_id, session_id, ts, kind, code, engagement_ms, scroll_pct,
+         count(*) filter (where kind = 0)
+           over (partition by site_id, session_id order by ts, kind, path_id, in_session rows unbounded preceding) as page
+  from (
+    select site_id, session_id, ts, 0::smallint as kind, path_id, in_session,
+           (path_id << 2)
+             | case when in_session = 1 then 2 else 0 end
+             | case when in_visitor = 1 then 1 else 0 end as code,
+           0 as engagement_ms, 0::smallint as scroll_pct
+    from pageviews
+    union all
+    select e.site_id, e.session_id, e.ts, e.kind, 0, 0, 0, e.engagement_ms, e.scroll_pct
+    from events e
+    where e.ts >= $2 and e.ts < $3 and e.kind = 2
+      and (e.site_id, e.session_id) in (select site_id, session_id from candidate_sessions)
+  ) visit
 ), page_sequence as (
-  select p.site_id, p.session_id, p.ts,
-         (p.path_id << 2)
-           | case when p.in_session = 1 then 2 else 0 end
-           | case when p.in_visitor = 1 then 1 else 0 end as code,
-         coalesce(sum(g.engagement_ms), 0)::integer as engagement_ms,
-         coalesce(max(g.scroll_pct), 0)::smallint as scroll_pct
-  from pageviews p
-  left join events g
-    on g.site_id = p.site_id and g.session_id = p.session_id and g.kind = 2
-   and g.ts >= $2 and g.ts < $3
-   and g.ts >= p.ts and (p.next_ts is null or g.ts < p.next_ts)
-  group by p.site_id, p.session_id, p.ts, p.path_id, p.in_session, p.in_visitor
+  select site_id, session_id,
+         max(ts) filter (where kind = 0) as ts,
+         max(code) filter (where kind = 0) as code,
+         least(sum(engagement_ms), 2147483647)::integer as engagement_ms,
+         max(scroll_pct) as scroll_pct
+  from pages
+  where page > 0
+  group by site_id, session_id, page
 ), custom_sequence as (
   select e.site_id, e.session_id, e.ts, -e.name_id as code,
          0::integer as engagement_ms, 0::smallint as scroll_pct
@@ -68,6 +83,13 @@ with candidate_sessions as (
   join candidate_sessions s using (site_id, session_id)
   where e.ts >= $2 and e.ts < $3 and e.profile_id is not null
   order by e.site_id, e.session_id, e.ts
+), stored_sessions as (
+  -- Only sessions with a pageview or custom event are stored. The visitor
+  -- columns below have to ignore the others, or a visitor whose first session
+  -- of the day is dropped would be missing from the day's totals.
+  select s.*, q.seq, q.seq_engage, q.seq_scroll, q.seq_at
+  from candidate_sessions s
+  join sequences q using (site_id, session_id)
 ), session_rows as (
 	 select s.site_id, s.visitor_id, s.session_id, s.start,
 	        profile.profile_id,
@@ -86,7 +108,7 @@ with candidate_sessions as (
          s.entry_path, s.exit_path, s.pageviews, s.events as custom,
          least(2147483647::numeric,
                greatest(0::numeric, round(extract(epoch from (s.last - s.start)) * 1000)))::integer as duration_ms,
-         s.engagement_ms,
+         s.engagement_ms, s.seq, s.seq_engage, s.seq_scroll, s.seq_at,
          least(32767, count(*) over visitor_day)::smallint as vd_n,
          (case when row_number() over visitor_order = 1 then 1 else 0 end
           | case when row_number() over (
@@ -110,7 +132,7 @@ with candidate_sessions as (
           | case when row_number() over (
               partition by s.site_id, s.visitor_id, s.hostname_id order by s.start, s.session_id
             ) = 1 then 128 else 0 end)::smallint as flags
-  from candidate_sessions s
+  from stored_sessions s
   left join first_attribution attribution using (site_id, session_id)
   left join first_profile profile using (site_id, session_id)
   window visitor_day as (partition by s.site_id, s.visitor_id),
@@ -122,12 +144,13 @@ select s.site_id, $1, s.visitor_id, s.session_id, s.start, s.profile_id,
        s.browser_ver_id, s.os_ver_id, s.language_id, s.hostname_id, s.screen_bucket,
        s.device, s.entry_path, s.exit_path,
        s.pageviews, s.custom, s.duration_ms, s.engagement_ms,
-       s.vd_n, s.flags, q.seq, q.seq_engage, q.seq_scroll, q.seq_at
+       s.vd_n, s.flags, s.seq, s.seq_engage, s.seq_scroll, s.seq_at
 from session_rows s
-join sequences q using (site_id, session_id)
 order by s.site_id, s.country, s.visitor_id, s.start, s.session_id`
 
-const closeCustomSQL = `
+// closeCustomRowsSQL can take a further condition on the event e before its
+// order.
+const closeCustomRowsSQL = `
 insert into custom_closed (
   site_id, day, visitor_id, session_id, name_id, path_id, source_id, utm_source_id, utm_medium_id, medium_id,
   campaign_id, utm_content_id, utm_term_id, country, region_id, city_id, browser_id, os_id,
@@ -146,7 +169,11 @@ select c.site_id, $1, c.visitor_id, e.session_id, e.name_id, e.path_id,
 from events e
 join sessions_closed c
   on c.site_id = e.site_id and c.session_id = e.session_id and c.day = $1
-where e.ts >= $2 and e.ts < $3 and e.site_id = any($4) and e.kind = 1
+where e.ts >= $2 and e.ts < $3 and e.site_id = any($4) and e.kind = 1`
+
+const closeCustomSQL = closeCustomRowsSQL + closeCustomOrderSQL
+
+const closeCustomOrderSQL = `
 order by c.site_id, e.ts, e.session_id`
 
 const recloseCustomSQL = `

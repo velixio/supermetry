@@ -28,4 +28,25 @@ describe('ReplayStorageForm', () => {
     expect(screen.getByRole('button', { name: 'Migrate in background' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Leave in place' })).toBeVisible()
   })
+
+  it('saves without the question if the place stays the same', () => {
+    const onSave = vi.fn()
+    render(
+      <ReplayStorageForm
+        settings={{
+          backend: { value: 's3', locked: false },
+          dir: { value: '/var/lib/supermetry/replay', locked: false },
+          s3: { value: { endpoint: 'https://s3.example.com', bucket: 'replays', region: 'eu', access_key: 'old', prefix: '', secret_key_set: true }, locked: false },
+        }}
+        saving={false}
+        onSave={onSave}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('access key'), { target: { value: 'new' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save storage settings' }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onSave).toHaveBeenCalledWith(expect.anything(), false)
+  })
 })

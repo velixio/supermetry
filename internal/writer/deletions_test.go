@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ func deletionFixture(t *testing.T) (*pgxpool.Pool, *Writer, time.Time) {
 		}
 	}
 	w := New(pool, nil, 10, time.Second, time.Second)
+	w.dayCloseLockWait = time.Minute
 	w.SetTrackingPolicy(privacy.Identified, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "late00000001", TZ: time.UTC, ProfilesEnabled: true}})
 	return pool, w, day
 }
@@ -199,6 +201,209 @@ func TestRowsThatWaitFollowDeletions(t *testing.T) {
 				t.Errorf("closed visits = %q, %v; want %q", closed, err, c.sessions)
 			}
 		})
+	}
+}
+
+// The deletion of a profile ended while rows waited in memory. Events and visits are
+// stored by two loops, in any order.
+func TestRowsThatWaitedFollowAProfileDeletion(t *testing.T) {
+	const known, stranger, shared, found = 1, 2, 3, 4
+	for name, c := range map[string]struct {
+		ended       string // how long ago; the rows came an hour earlier
+		visitsFirst bool
+	}{
+		"events first":                {"10 minutes", false},
+		"visits first":                {"10 minutes", true},
+		"visits first, six days late": {"6 days", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, w, day := deletionFixture(t)
+			ctx := context.Background()
+			at := day.Add(9 * time.Hour)
+			event := func(id int64, person string) Event {
+				return Event{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: id}, SessionID: id, ProfileExternalID: person}
+			}
+			visit := func(id int64, received time.Time) session.Snapshot {
+				return session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1, Received: received}
+			}
+			// Stored in time: a visit of two people that the deletion did not know as one of its own.
+			if err := w.copyEvents(ctx, []Event{event(found, "customer-2"), event(found, ""), event(found, "customer-1")}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.upsertSessions(ctx, []session.Snapshot{visit(found, time.Time{})}); err != nil {
+				t.Fatal(err)
+			}
+			var request, person int64
+			var received time.Time
+			if err := pool.QueryRow(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+				select 1,id,sha256('customer-1'),'done','user:1',now()-$1::text::interval from profiles where external_id='customer-1'
+				returning id, profile_id, completed_at-interval '1 hour'`, c.ended).Scan(&request, &person, &received); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
+				select $1,id,id,$2,$3,$3 from unnest(array[1,3]) id`, request, day, at); err != nil {
+				t.Fatal(err)
+			}
+			var batch []Event
+			for _, e := range []Event{event(known, ""), event(stranger, ""), event(shared, ""), event(shared, "customer-2"), event(shared, "customer-1"), event(found, "customer-1")} {
+				w.Enqueue(e)
+				batch = w.take(batch, <-w.ch)
+				batch[len(batch)-1].received = received
+			}
+			storeEvents := func() {
+				t.Helper()
+				if left, err := w.storeEvents(ctx, batch, w.copyEvents); err != nil || len(left)+len(w.late) != 0 {
+					t.Fatalf("%d events left, %v", len(left)+len(w.late), err)
+				}
+			}
+			visits := []session.Snapshot{visit(known, received), visit(stranger, received), visit(shared, received)}
+			if !c.visitsFirst {
+				storeEvents()
+			}
+			if _, err := w.storeVisits(ctx, visits); err != nil {
+				t.Fatal(err)
+			}
+			if c.visitsFirst {
+				if err := w.storeLateVisits(ctx); !errors.Is(err, errDayClosing) || len(w.lateVisits) != 3 {
+					t.Fatalf("%d visits wait for their events, %v", len(w.lateVisits), err)
+				}
+				storeEvents()
+			}
+			if err := w.storeLateVisits(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var events, sessions string
+			var erased int
+			if err := pool.QueryRow(ctx, `select (select string_agg(distinct session_id::text,' ') from events), (select string_agg(session_id::text,' ' order by session_id) from sessions),
+				(select count(*) from events where session_id<>2 and (profile_id is null or profile_id=$1))`, person).Scan(&events, &sessions, &erased); err != nil {
+				t.Fatal(err)
+			}
+			if events != "2 3 4" || sessions != "2 3 4" || erased != 0 {
+				t.Errorf("events of %q, visits %q, %d events of the deleted person; want 2 3 4 for both and none", events, sessions, erased)
+			}
+		})
+	}
+}
+
+// The visit is stored and the deletion did not know it. While an event of another person
+// waits for its partition, a late event of the deleted one arrives: the visit stays.
+func TestAVisitStaysWhileAnEventOfSomeoneElseWaits(t *testing.T) {
+	for name, c := range map[string]struct{ other, visits, events string }{
+		"someone else": {"customer-2", "1", "1"},
+		"nobody":       {"", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, w, day := deletionFixture(t)
+			ctx := context.Background()
+			at := day.Add(9 * time.Hour)
+			if err := w.upsertSessions(ctx, []session.Snapshot{{SiteID: 1, SessionID: 1, VisitorID: 1, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+				values (1,7,sha256('customer-1'),'done','user:1',now()-interval '10 minutes')`); err != nil {
+				t.Fatal(err)
+			}
+			var batch []Event
+			for _, person := range []string{c.other, "customer-1"} {
+				w.Enqueue(Event{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: 1}, SessionID: 1, ProfileExternalID: person})
+				batch = w.take(batch, <-w.ch)
+				batch[len(batch)-1].received = time.Now().Add(-time.Hour)
+			}
+			w.eventRows.held = []Event{batch[0]}
+			if _, err := w.storeEvents(ctx, []Event{batch[1]}, w.copyEvents); err != nil {
+				t.Fatal(err)
+			}
+			expect := func(visits, events string) {
+				t.Helper()
+				var gotVisits, gotEvents string
+				if err := pool.QueryRow(ctx, `select (select coalesce(string_agg(session_id::text,' '),'') from sessions),(select coalesce(string_agg(session_id::text,' '),'') from events)`).Scan(&gotVisits, &gotEvents); err != nil {
+					t.Fatal(err)
+				}
+				if gotVisits != visits || gotEvents != events {
+					t.Errorf("visits %q, events %q; want %q, %q", gotVisits, gotEvents, visits, events)
+				}
+			}
+			expect(c.visits, "")
+			w.eventRows.changed = true // the partition exists now
+			if _, err := w.storeEvents(ctx, nil, w.copyEvents); err != nil {
+				t.Fatal(err)
+			}
+			expect(c.visits, c.events)
+			if len(w.slots) != 0 {
+				t.Errorf("%d places taken", len(w.slots))
+			}
+		})
+	}
+}
+
+// One visit of the batch is old already. The other becomes a minute old while the batch
+// waits for a lock, and its event is not stored yet.
+func TestAVisitThatBecomesLateWaitsForItsEvents(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	closing, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closing.Rollback(ctx)
+	if _, err := closing.Exec(ctx, `select pg_advisory_xact_lock($1)`, dayCloseLockID); err != nil {
+		t.Fatal(err)
+	}
+	w.Enqueue(Event{Hit: session.Hit{SiteID: 1}, SessionID: 2})
+	now, at := time.Now(), day.Add(9*time.Hour)
+	w.taken.Store(&takenEvents{to: now.Add(time.Hour), waiting: map[visitID]bool{{1, 2}: true}})
+	var visits []session.Snapshot
+	for id, received := range []time.Time{now.Add(-time.Hour), now.Add(2*time.Second - lateAfter)} {
+		visits = append(visits, session.Snapshot{SiteID: 1, SessionID: int64(id + 1), VisitorID: 1, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1, Received: received})
+	}
+	stored := make(chan error, 1)
+	go func() { stored <- w.upsertSessions(ctx, visits) }()
+	time.Sleep(3 * time.Second)
+	if err := closing.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stored; !errors.Is(err, errDayClosing) {
+		t.Fatalf("the visit was compared before its event is stored: %v", err)
+	}
+	if err := w.upsertSessions(ctx, visits[:1]); err != nil {
+		t.Errorf("the other visit: %v", err)
+	}
+}
+
+// After a long outage, thousands of visits are compared with a deletion at once.
+func TestManyWaitingVisitsAreComparedInOneSearch(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	at, received := day.Add(9*time.Hour), time.Now().Add(-2*time.Hour)
+	const visits = 5000
+	if _, err := pool.Exec(ctx, `insert into profiles(id,site_id,external_id,first_seen_at,last_seen_at) overriding system value values (8,1,'customer-2',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	// Every second visit is someone else's, too.
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id)
+		select 1,30,$1::date,$2::timestamptz,n,n%$3::int,0,case when n%2=0 then 8 end from generate_series(1,100000) n`, day, at, visits); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `with r as (insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+			values (1,7,sha256('customer-1'),'done','user:1',now()-interval '1 hour') returning id)
+		insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
+		select r.id,n,n,$1::date,$2::timestamptz,$2::timestamptz from r, generate_series(0,$3::int-1) n`, day, at, visits); err != nil {
+		t.Fatal(err)
+	}
+	var waited []session.Snapshot
+	for id := range int64(visits) {
+		waited = append(waited, session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1, Received: received})
+	}
+	start := time.Now()
+	if err := w.upsertSessions(ctx, waited); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %s", took)
+	}
+	var stored, odd int
+	if err := pool.QueryRow(ctx, `select count(*), count(*) filter (where session_id%2=1) from sessions`).Scan(&stored, &odd); err != nil || stored != visits/2 || odd != 0 {
+		t.Errorf("%d visits stored, %d of them only of the deleted person, %v; want %d and none", stored, odd, err, visits/2)
 	}
 }
 

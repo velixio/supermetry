@@ -338,7 +338,7 @@ func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
 	sums := []string{
 		visitors, "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",
 		"0::int8", "0::int8", "count(*)::int8", visitors,
-		"coalesce(sum(c.revenue_micros),0)::int8",
+		"least(coalesce(sum(c.revenue_micros),0),9223372036854775807)::int8",
 		"count(*) filter (where c.revenue_micros>0)::int8",
 	}
 	from := "custom_closed c"

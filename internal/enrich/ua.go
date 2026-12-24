@@ -8,7 +8,12 @@ import (
 	"github.com/mileusna/useragent"
 )
 
-const uaCacheSize = 10_000
+const (
+	uaCacheSize = 10_000
+	// uaCacheText is the longest User-Agent the cache keeps. Real ones have a few
+	// hundred bytes, but the header can have a megabyte.
+	uaCacheText = 1 << 10
+)
 
 // Client contains the durable, non-identifying dimensions derived from a
 // User-Agent. Device is 0 for desktop, 1 for mobile and 2 for tablet.
@@ -92,7 +97,9 @@ func (e *Enricher) Client(ua string) Client {
 	case parsed.Mobile:
 		client.Device = 1
 	}
-	e.ua.add(ua, client)
+	if len(ua) <= uaCacheText {
+		e.ua.add(ua, client)
+	}
 	return client
 }
 

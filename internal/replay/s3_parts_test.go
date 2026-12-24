@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"supermetry/internal/testpg"
 )
 
 type partsFixture struct {
@@ -389,6 +391,67 @@ func TestTheSizeOfARecordingThatGoesOnHasAllParts(t *testing.T) {
 		return false
 	})
 	want("uploaded during the listing", 10)
+}
+
+func TestMoveOfARecordingWithParts(t *testing.T) {
+	ctx := context.Background()
+	for name, test := range map[string]struct {
+		prepare func(*testing.T, partsFixture)
+		during  string // a part that arrives during the copy
+		want    string
+	}{
+		"two uploads": {func(t *testing.T, f partsFixture) {
+			f.add(t, f.S3Store, "one ")
+			f.upload(t, f.S3Store)
+			f.add(t, f.S3Store, "two ")
+			f.upload(t, f.S3Store)
+		}, "", "one two "},
+		"only a spill": {func(t *testing.T, f partsFixture) { f.add(t, f.S3Store, "one ") }, "", "one "},
+		"an upload and a spill": {func(t *testing.T, f partsFixture) {
+			f.add(t, f.S3Store, "one ")
+			f.upload(t, f.S3Store)
+			f.add(t, f.S3Store, "two ")
+		}, "", "one two "},
+		"a spill that is stored in part": {func(t *testing.T, f partsFixture) {
+			f.add(t, f.S3Store, "one ")
+			spill, _ := f.spills.get(f.key)
+			f.upload(t, f.S3Store)
+			if err := os.WriteFile(spill.path, []byte("one two "), blobFileMode); err != nil {
+				t.Fatal(err)
+			}
+			f.spills.files[f.key] = &spillFile{key: f.key, path: spill.path}
+		}, "", "one two "},
+		"a part during the copy": {func(t *testing.T, f partsFixture) {
+			f.add(t, f.S3Store, "one ")
+			f.upload(t, f.S3Store)
+		}, "two ", "one two "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			f := newPartsFixture(t)
+			test.prepare(t, f)
+			to := newMigrationDiskStore(t)
+			err := RunMigration(ctx, pool, f.S3Store, afterCopy{to, func(string) {
+				if test.during != "" {
+					f.add(t, f.S3Store, test.during)
+				}
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.during != "" {
+				f.want(t, f.S3Store, test.want, "-")
+				assertLeft(t, pool, 1)
+				return
+			}
+			assertBlob(t, ctx, to, f.key, test.want)
+			assertBlobMissing(t, ctx, f.S3Store, f.key)
+			if len(f.fake.object(f.key)) != 0 || len(f.spills.keys()) != 0 {
+				t.Error("the source still has the object or a spill")
+			}
+			assertLeft(t, pool, 0)
+		})
+	}
 }
 
 // InvalidRequest can have another cause than the condition.

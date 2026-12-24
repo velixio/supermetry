@@ -173,6 +173,16 @@ func tsOf(unixNano uint64, now time.Time) (time.Time, bool) {
 	return t, true
 }
 
+// maxCount and maxValue are far above real measurements. They leave room for
+// sums over many points.
+const (
+	maxCount = 1 << 53
+	maxValue = 1e300
+)
+
+// usable is false for NaN too.
+func usable(v float64) bool { return math.Abs(v) <= maxValue }
+
 func numberPoint(siteID int32, key SeriesKey, dp *metricspb.NumberDataPoint, cumulative bool, now time.Time) (Point, bool) {
 	if dp.GetFlags()&uint32(metricspb.DataPointFlags_DATA_POINT_FLAGS_NO_RECORDED_VALUE_MASK) != 0 {
 		return Point{}, false
@@ -186,7 +196,7 @@ func numberPoint(siteID int32, key SeriesKey, dp *metricspb.NumberDataPoint, cum
 	default:
 		return Point{}, false
 	}
-	if math.IsNaN(v) || math.IsInf(v, 0) {
+	if !usable(v) {
 		return Point{}, false
 	}
 	ts, ok := tsOf(dp.GetTimeUnixNano(), now)
@@ -215,12 +225,12 @@ func histogramPoint(siteID int32, mk func(string, []float64, []*commonpb.KeyValu
 		return Point{}, false
 	}
 	ts, ok := tsOf(dp.GetTimeUnixNano(), now)
-	if !ok || dp.GetCount() > math.MaxInt64 {
+	if !ok || dp.GetCount() > maxCount {
 		return Point{}, false
 	}
 	buckets := make([]int64, len(counts))
 	for i, c := range counts {
-		if c > math.MaxInt64 {
+		if c > maxCount {
 			return Point{}, false
 		}
 		buckets[i] = int64(c)
@@ -231,7 +241,7 @@ func histogramPoint(siteID int32, mk func(string, []float64, []*commonpb.KeyValu
 		TS: ts, Cumulative: cumulative, Count: &n, Buckets: buckets,
 	}
 	finite := func(f *float64) *float64 {
-		if f == nil || math.IsNaN(*f) || math.IsInf(*f, 0) {
+		if f == nil || !usable(*f) {
 			return nil
 		}
 		v := *f
@@ -285,5 +295,5 @@ func mergeAttrs(res map[string]string, kvs []*commonpb.KeyValue) map[string]stri
 	return attrs.Strings(m)
 }
 
-// clip cuts s to at most n bytes on a UTF-8 boundary.
-func clip(s string, n int) string { return attrs.Cut(s, n) }
+// clip makes s storable and cuts it to at most n bytes on a UTF-8 boundary.
+func clip(s string, n int) string { return attrs.Short(s, n) }

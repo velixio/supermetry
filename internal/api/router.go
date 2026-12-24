@@ -60,9 +60,9 @@ type dictionaryResolver interface {
 // RollupBackfillProgressFunc loads cluster-wide progress from PostgreSQL.
 type RollupBackfillProgressFunc func(context.Context) (running bool, daysDone, totalDays int, err error)
 
-// FailedProfileErasuresFunc reports durable erasure requests that exhausted
+// FailedErasuresFunc reports durable erasure requests that exhausted
 // their retries and need an administrator's attention.
-type FailedProfileErasuresFunc func(context.Context) (int64, error)
+type FailedErasuresFunc func(context.Context) (int64, error)
 
 type DropStatsReader interface {
 	Read(context.Context, []dropstats.SiteDay) ([]dropstats.SiteSummary, error)
@@ -119,7 +119,8 @@ type Deps struct {
 	RateLimitNow           func() time.Time
 	Ready                  func() bool
 	RollupBackfillProgress RollupBackfillProgressFunc
-	FailedProfileErasures  FailedProfileErasuresFunc
+	FailedProfileErasures  FailedErasuresFunc
+	FailedAppUserErasures  FailedErasuresFunc
 	DropStats              DropStatsReader
 }
 
@@ -211,7 +212,7 @@ func NewRouter(deps Deps) http.Handler {
 	private.HandleFunc("POST "+privatePrefix+"/retention/query", h.retentionRequest)
 	private.HandleFunc("GET "+privatePrefix+"/realtime", realtimeHandler(deps.Sessions, deps.MinuteSource, deps.Now, deps.Dictionary))
 	private.HandleFunc("GET "+privatePrefix+"/realtime/summary", realtimeSummaryHandler(deps.Sessions, deps.Now))
-	private.HandleFunc("GET "+privatePrefix+"/health", dataHealthHandler(deps.RollupBackfillProgress, deps.FailedProfileErasures, deps.DropStats, deps.Sites, now))
+	private.HandleFunc("GET "+privatePrefix+"/health", dataHealthHandler(deps.RollupBackfillProgress, deps.FailedProfileErasures, deps.FailedAppUserErasures, deps.DropStats, deps.Sites, now))
 	private.HandleFunc(privatePrefix+"/", func(w http.ResponseWriter, _ *http.Request) { writeProblem(w, notFound("API route not found")) })
 	mux.Handle(privatePrefix+"/", authenticate(deps.PrivateAuth, deps.Sites, requireCSRF(trackingReads(deps.Config.Tracking.Mode, routehits.WrapFile(private, routehits.File(deps.Config.RouteHitsFile))))))
 	mux.Handle("GET "+privatePrefix+"/realtime/stream", organizationFromQuery(authenticate(deps.PrivateAuth, deps.Sites, trackingReads(deps.Config.Tracking.Mode, realtimeStreamHandler(deps.RealtimeStream, deps.PrivateAuth)))))

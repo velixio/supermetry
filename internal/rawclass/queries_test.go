@@ -30,6 +30,7 @@ var allowed = map[string]string{
 	"internal/query/retention.go appRetentionSQL":      "its caller puts the class into where",
 	"internal/query/retention.go buildRetentionSQLFor": "two queries share one where with the class",
 	"internal/writer/deletions.go deleteVisits":        "a deletion must reach all classes, within a few days",
+	"internal/writer/deletions.go sharedVisits":        "a deletion must reach all classes, within a few days",
 }
 
 var (

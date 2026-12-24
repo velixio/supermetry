@@ -1148,3 +1148,21 @@ func TestStartRejectsSiteOtherThanNeutralPath(t *testing.T) {
 		}
 	}
 }
+
+func TestChunkRefusesATriggerThatCannotBeStored(t *testing.T) {
+	h, sessions, blob, _, visitorID := newReplayTestHandler(t, replayInput(100))
+	touchReplaySession(t, sessions, visitorID)
+	body := gzipBody(t, []byte("chunk"))
+	for _, trigger := range []string{"%00", "a%ff"} {
+		request := newChunkRequest(t, h, body)
+		request.URL.RawQuery += "&t=" + trigger
+		response := httptest.NewRecorder()
+		h.Chunk(response, request)
+		if response.Code != http.StatusBadRequest || len(blob.keys) != 0 {
+			t.Fatalf("t=%s: status %d, %d recordings written", trigger, response.Code, len(blob.keys))
+		}
+	}
+	if response := requestChunk(h, 0, true, "käufer", body, "192.0.2.1:1234", "test-agent"); response.Code != http.StatusAccepted {
+		t.Fatalf("status %d", response.Code)
+	}
+}

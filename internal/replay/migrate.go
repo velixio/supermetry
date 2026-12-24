@@ -5,18 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type migrationCheckpoint struct {
-	LastKey       string          `json:"last_key,omitempty"`
-	PendingDelete string          `json:"pending_delete,omitempty"`
-	Complete      bool            `json:"complete"`
-	From          json.RawMessage `json:"from,omitempty"`
-	To            json.RawMessage `json:"to,omitempty"`
+	LastKey       string `json:"last_key,omitempty"`
+	PendingDelete string `json:"pending_delete,omitempty"`
+	Complete      bool   `json:"complete"`
+	// Left counts the recordings that stay in the old place, because the new one had a
+	// file with the same name or the recording grew during the copy.
+	Left int64           `json:"left,omitempty"`
+	From json.RawMessage `json:"from,omitempty"`
+	To   json.RawMessage `json:"to,omitempty"`
 }
 
 func RunMigration(ctx context.Context, pool *pgxpool.Pool, from, to BlobStore) (result error) {
@@ -46,8 +54,13 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, from, to BlobStore) (
 		return err
 	}
 	if checkpoint.PendingDelete != "" {
-		if _, err := from.Delete(ctx, checkpoint.PendingDelete); err != nil {
-			return fmt.Errorf("resume replay source deletion %q: %w", checkpoint.PendingDelete, err)
+		// An older version may have written this for a file that it did not copy: keep it.
+		kept, err := blobExists(ctx, from, checkpoint.PendingDelete)
+		if err != nil {
+			return fmt.Errorf("check replay source: %w", withoutKey{err, checkpoint.PendingDelete})
+		}
+		if kept && !isCSS(checkpoint.PendingDelete) {
+			checkpoint.Left++
 		}
 		checkpoint.PendingDelete = ""
 		if err := saveMigrationCheckpoint(ctx, conn, checkpoint); err != nil {
@@ -67,17 +80,35 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, from, to BlobStore) (
 		if key <= checkpoint.LastKey {
 			continue
 		}
+		// Not every S3 storage honors the condition of PutIfAbsent, so look first.
+		exists, err := blobExists(ctx, to, key)
+		if err != nil {
+			return fmt.Errorf("check replay destination: %w", withoutKey{err, key})
+		}
+		if exists {
+			if err := leaveBlob(ctx, conn, &checkpoint, key); err != nil {
+				return err
+			}
+			continue
+		}
 		reader, err := from.Open(ctx, key)
 		if err != nil {
-			return fmt.Errorf("open replay source %q: %w", key, err)
+			return fmt.Errorf("open replay source: %w", withoutKey{err, key})
 		}
-		_, putErr := to.PutIfAbsent(ctx, key, reader)
+		copied := &countedReader{Reader: reader}
+		stored, putErr := to.PutIfAbsent(ctx, key, copied)
 		closeErr := reader.Close()
 		if putErr != nil {
-			return fmt.Errorf("copy replay blob %q: %w", key, putErr)
+			return fmt.Errorf("copy replay blob: %w", withoutKey{putErr, key})
 		}
 		if closeErr != nil {
-			return fmt.Errorf("close replay source %q: %w", key, closeErr)
+			return fmt.Errorf("close replay source: %w", withoutKey{closeErr, key})
+		}
+		if !stored {
+			if err := leaveBlob(ctx, conn, &checkpoint, key); err != nil {
+				return err
+			}
+			continue
 		}
 
 		checkpoint.LastKey = key
@@ -85,8 +116,15 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, from, to BlobStore) (
 		if err := saveMigrationCheckpoint(ctx, conn, checkpoint); err != nil {
 			return err
 		}
+		// A visit that goes on can have added a part since. Without the size, keep it too.
+		if size, err := blobSize(ctx, from, key); err != nil || size != copied.bytes {
+			if err := leaveBlob(ctx, conn, &checkpoint, key); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := from.Delete(ctx, key); err != nil {
-			return fmt.Errorf("delete replay source %q: %w", key, err)
+			return fmt.Errorf("delete replay source: %w", withoutKey{err, key})
 		}
 		checkpoint.PendingDelete = ""
 		if err := saveMigrationCheckpoint(ctx, conn, checkpoint); err != nil {
@@ -94,7 +132,76 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, from, to BlobStore) (
 		}
 	}
 	checkpoint.Complete = true
-	return saveMigrationCheckpoint(ctx, conn, checkpoint)
+	if err := saveMigrationCheckpoint(ctx, conn, checkpoint); err != nil {
+		return err
+	}
+	if checkpoint.Left > 0 {
+		slog.WarnContext(ctx, "recordings stay in the old storage, because the new one has files with the same names or they grew during the move", "files", checkpoint.Left)
+	}
+	return nil
+}
+
+// leaveBlob keeps a file in the source: the destination may hold another one or be the
+// same place, or the source has grown.
+func leaveBlob(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationCheckpoint, key string) error {
+	checkpoint.LastKey = key
+	checkpoint.PendingDelete = ""
+	if !isCSS(key) {
+		checkpoint.Left++
+	}
+	return saveMigrationCheckpoint(ctx, conn, *checkpoint)
+}
+
+// isCSS reports whether the file is a shared style sheet. Its name is the hash of its
+// content, so the same name in both places is no conflict.
+func isCSS(key string) bool {
+	parts := strings.Split(key, "/")
+	return len(parts) == 4 && parts[2] == "css"
+}
+
+type countedReader struct {
+	io.Reader
+	bytes int64
+}
+
+func (r *countedReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.bytes += int64(n)
+	return n, err
+}
+
+// withoutKey is an error whose text does not show the key, which has the number of a visit.
+type withoutKey struct {
+	error
+	key string
+}
+
+func (e withoutKey) Error() string {
+	text := strings.ReplaceAll(e.error.Error(), e.key, "(file)")
+	return strings.ReplaceAll(text, filepath.FromSlash(e.key), "(file)")
+}
+
+func (e withoutKey) Unwrap() error { return e.error }
+
+func blobSize(ctx context.Context, store BlobStore, key string) (int64, error) {
+	sized, ok := store.(interface {
+		Size(ctx context.Context, key string) (int64, error)
+	})
+	if !ok {
+		return 0, errors.New("the storage does not tell the size of a file")
+	}
+	return sized.Size(ctx, key)
+}
+
+func blobExists(ctx context.Context, store BlobStore, key string) (bool, error) {
+	reader, err := store.Open(ctx, key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, reader.Close()
 }
 
 func loadMigrationCheckpoint(ctx context.Context, conn *pgxpool.Conn) (migrationCheckpoint, error) {

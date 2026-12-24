@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"supermetry/internal/sites"
 )
@@ -74,6 +75,20 @@ func (m crawlerMatcher) match(ua string) bool {
 	return ua == "" || m.pattern.MatchString(ua)
 }
 
+// maxBotUA is how much of a user agent the bot filter reads, in bytes.
+const maxBotUA = 512
+
+func botUA(ua string) string {
+	if len(ua) <= maxBotUA {
+		return ua
+	}
+	end := maxBotUA
+	for end > maxBotUA-utf8.UTFMax && !utf8.RuneStart(ua[end]) {
+		end--
+	}
+	return ua[:end]
+}
+
 // Bot returns the first matching filter reason in precedence order.
 func (e *Enricher) Bot(ua string, ip netip.Addr, referrer string) BotReason {
 	return e.BotWithBlockedReferrers(ua, ip, referrer, nil)
@@ -81,6 +96,7 @@ func (e *Enricher) Bot(ua string, ip netip.Addr, referrer string) BotReason {
 
 // BotWithBlockedReferrers applies the global and per-site spam-referrer lists.
 func (e *Enricher) BotWithBlockedReferrers(ua string, ip netip.Addr, referrer string, blocked []string) BotReason {
+	ua = botUA(ua)
 	switch {
 	case headlessPattern.MatchString(ua):
 		return BotHeadless
@@ -102,6 +118,7 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	case BotSpamReferrer:
 		return "spam_referrer"
 	case BotUserAgent:
+		ua = botUA(ua)
 		folded := foldUA(ua)
 		for _, rule := range e.crawler.rules() {
 			if rule.match(ua, folded) {
@@ -114,12 +131,18 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	}
 }
 
+// maxHostname is the length of the longest DNS name, without the dot at its end.
+const maxHostname = 253
+
 func (e *Enricher) isSpamReferrer(referrer string, blocked []string) bool {
 	u, err := url.Parse(referrer)
 	if err != nil || u.Hostname() == "" {
 		return false
 	}
 	host := normalizeSpamHost(u.Hostname())
+	if len(host) > maxHostname {
+		return false
+	}
 	for {
 		if _, ok := e.spam[host]; ok || containsDomain(blocked, host) {
 			return true
@@ -318,6 +341,7 @@ var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
 // libraries and headless browsers are none either: servers, scripts and automated
 // test runs report their own errors.
 func IsCrawlerUA(ua string) bool {
+	ua = botUA(ua)
 	if ua == "" || strings.HasPrefix(ua, "sentry.") || strings.HasPrefix(ua, "sentry-") || headlessPattern.MatchString(ua) {
 		return false
 	}

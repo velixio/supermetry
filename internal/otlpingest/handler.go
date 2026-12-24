@@ -273,6 +273,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if fit < n {
 			h.count("span_rate_limited", n-fit)
 			rejected += n - fit
+			clear(batch[fit:]) // the queue keeps the array
 			batch = batch[:fit]
 		}
 		if fit == 0 {

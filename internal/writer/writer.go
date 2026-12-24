@@ -33,12 +33,27 @@ const (
 	batchSize        = 5_000
 	sessionBatchSize = 20_000
 	shutdownTimeout  = 10 * time.Second
-	// maxWaitingSessions limits the sessions that wait for a partition, and the
-	// ended ones that collect while none can be stored.
+	// maxWaitingSessions limits the sessions that wait for a partition, those that
+	// wait for a day close, and the ended ones that collect while none can be stored.
 	maxWaitingSessions = 50_000
 	initialBackoff     = 100 * time.Millisecond
 	maximumBackoff     = 5 * time.Second
 	dayCloseLockID     = 7469002
+
+	// A batch with events of an earlier day waits this long for a running day
+	// close, and is tried again after lateRetryPause. Other events pass. Visits are
+	// tried again after initialBackoff: day closes can follow each other with almost
+	// no gap, and only who waits for the lock at that moment gets it.
+	dayCloseLockWait = 250 * time.Millisecond
+	lateRetryPause   = time.Second
+
+	// visitsWaitAtStop is the part of shutdownTimeout in which visits wait for their events.
+	visitsWaitAtStop = 7 * time.Second
+	// visitsWaitQuietly is how long visits wait for their events without a line in the log.
+	visitsWaitQuietly = time.Minute
+
+	// eventDelay is more than the time from a hit until its event is queued.
+	eventDelay = 10 * time.Second
 )
 
 // Dropped counts events rejected because the writer has no remaining
@@ -121,7 +136,39 @@ type Writer struct {
 	heatmapRows *stream[cellClicks]
 
 	sessionsTaken time.Time // when all changed sessions were taken; only for runSessions
+
+	// late holds events that need the lock of a day close while one runs: those of an
+	// earlier local day, and those that a deletion can cover. Only the event loop uses
+	// it. Its events keep their places in slots.
+	late             []Event
+	lateAgain        time.Time
+	newest           time.Time // when the last event was queued that the loop has taken
+	taken            atomic.Pointer[takenEvents]
+	dayCloseLockWait time.Duration
+
+	// These are only for runSessions.
+	lateVisits    []session.Snapshot // the same as late for visits
+	eventsUntil   time.Time          // at a stop, visits do not wait for events after this
+	eventsAwaited time.Time          // since when some visits wait for their events
+	awaitedTold   bool               // the log says so
 }
+
+// takenEvents says what the event loop has done, for the loop of the visits.
+type takenEvents struct {
+	to      time.Time        // it has taken every event that was queued before
+	waiting map[visitID]bool // the visits of those that are not stored yet
+	ended   bool             // it stores no more
+}
+
+type visitID struct {
+	site    int32
+	session int64
+}
+
+// errDayClosing reports that a day close, or another transaction with late rows,
+// held its lock for longer than the writer waits, or that the events of a visit have
+// to be stored first. Nothing of the batch was stored.
+var errDayClosing = errors.New("writer: a day is being closed")
 
 // New constructs a writer. Run must be called exactly once to consume queued
 // work. A negative queue size uses the production default; zero deliberately
@@ -147,6 +194,8 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		pool:         pool,
 		clock:        wallClock{},
 		accepting:    true,
+
+		dayCloseLockWait: dayCloseLockWait,
 	}
 	// Events that wait for a partition keep their places in the queue. Half of the
 	// places stay free of them.
@@ -157,6 +206,7 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 	}
 	w.sessionRows.merge = func(old *session.Snapshot, new session.Snapshot) { *old = new }
 	w.sessionRows.overflow = w.dropEndedSessions
+	w.sessionRows.retry = initialBackoff
 	w.heatmapRows = newStream(w, "heatmap cells", heatmapMaxCells, func(c *cellClicks) partition { return heatmapPartition(c.cell.day) })
 	w.heatmapRows.key = func(c *cellClicks) any { return c.cell }
 	w.heatmapRows.merge = func(old *cellClicks, new cellClicks) { old.clicks += new.clicks }
@@ -348,6 +398,7 @@ func (w *Writer) take(batch []Event, queued *Event) []Event {
 
 func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Event) error) error {
 	defer w.eventRows.stop()
+	defer w.taken.Store(&takenEvents{ended: true}) // what still waits is lost
 	timer := time.NewTimer(w.flushEvery)
 	defer timer.Stop()
 	var batch []Event // grows with traffic, up to batchSize
@@ -357,28 +408,201 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 		case event := <-w.ch:
 			batch = w.take(batch, event)
 			if len(batch) == batchSize {
-				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				if err != nil {
-					return w.shutdownEvents(batch[done:], write)
+				var err error
+				if batch, err = w.storeEvents(ctx, batch, write); err != nil {
+					return w.shutdownEvents(batch, write)
 				}
-				batch = batch[:0]
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
-			if len(batch)+len(w.eventRows.held) != 0 {
-				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				if err != nil {
-					return w.shutdownEvents(batch[done:], write)
-				}
-				batch = batch[:0]
-			} else {
+			if len(batch) == 0 {
 				batch = nil // a quiet interval: give a burst's buffer back
+			}
+			if len(batch)+len(w.late)+len(w.eventRows.held) != 0 {
+				var err error
+				if batch, err = w.storeEvents(ctx, batch, write); err != nil {
+					return w.shutdownEvents(batch, write)
+				}
 			}
 			timer.Reset(w.flushEvery)
 		case <-ctx.Done():
 			return w.shutdownEvents(batch, write)
 		}
 	}
+}
+
+// storeEvents writes a batch, and the events of an earlier day after all
+// others: they need the lock of the day close, which can be taken for a while. It
+// returns the part of the batch that is not stored when it fails.
+func (w *Writer) storeEvents(ctx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
+	attemptCtx := context.WithoutCancel(ctx)
+	if len(batch) != 0 {
+		w.newest = batch[len(batch)-1].received
+	}
+	batch, err := w.storeCurrent(ctx, attemptCtx, batch, write)
+	if err != nil {
+		return batch, err
+	}
+	if len(w.late) == 0 {
+		w.noteTaken()
+		return batch, nil
+	}
+	if !time.Now().Before(w.lateAgain) {
+		err = w.storeLate(ctx, attemptCtx, write)
+		if err == nil {
+			w.noteTaken()
+		}
+		if !errors.Is(err, errDayClosing) {
+			return batch, err
+		}
+		w.lateAgain = time.Now().Add(lateRetryPause)
+	}
+	// Late events may use a quarter of the queue, and more as long as an eighth
+	// of it stays free for new events.
+	if excess := min(len(w.slots)-(cap(w.slots)-cap(w.slots)/8), len(w.late)-(cap(w.slots)+3)/4); excess > 0 {
+		limit := len(w.late) - excess
+		Dropped.Add(int64(excess))
+		health.WriterQueueFullDropped.Add(uint64(excess))
+		slog.Warn("too many events are waiting for a day close, dropped the newest", "count", excess)
+		clear(w.late[limit:])
+		w.late = w.late[:limit]
+		w.freeSlots(excess)
+	}
+	w.noteTaken()
+	return batch, nil
+}
+
+// noteTaken tells the loop of the visits what is taken, after all of that is stored or
+// waits in late or for a partition.
+func (w *Writer) noteTaken() {
+	taken := &takenEvents{to: w.newest}
+	now := time.Now()
+	if len(w.slots) == len(w.late)+len(w.eventRows.held) { // no other is on its way
+		taken.to = now
+	}
+	for _, events := range [][]Event{w.late, w.eventRows.held} {
+		for i := range events {
+			if taken.waiting == nil {
+				taken.waiting = map[visitID]bool{}
+			}
+			taken.waiting[visitID{events[i].SiteID, events[i].SessionID}] = true
+		}
+	}
+	w.taken.Store(taken)
+}
+
+// eventsStored reports whether the events of the visit are stored. They tell whether a
+// visit of an erased profile is someone else's too.
+func (w *Writer) eventsStored(snapshot *session.Snapshot) bool {
+	if len(w.slots) == 0 {
+		return true
+	}
+	taken := w.taken.Load()
+	if taken == nil {
+		return false
+	}
+	return taken.ended || !snapshot.Received.Add(eventDelay).After(taken.to) && !taken.waiting[visitID{snapshot.SiteID, snapshot.SessionID}]
+}
+
+// setAside moves the rows that need the lock of a day close from batch to late. These
+// are the rows of an ended day. When a day was being closed nevertheless, these
+// are also the rows that are compared with the deletions, and at last all.
+func setAside[T any](w *Writer, batch, late []T, try int, dayOf func(*T) siteDay, waited func(*T) (lateRow, bool)) (current, after []T) {
+	w.trackingMu.RLock()
+	registry := w.trackingSites
+	w.trackingMu.RUnlock()
+	now := w.now()
+	current = batch[:0]
+	for i := range batch {
+		aside := try > 1 || dayIsOver(registry, dayOf(&batch[i]), now)
+		if !aside && try == 1 {
+			_, aside = waited(&batch[i])
+		}
+		if aside {
+			late = append(late, batch[i])
+		} else {
+			current = append(current, batch[i])
+		}
+	}
+	clear(batch[len(current):])
+	return current, late
+}
+
+func eventDay(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} }
+
+func visitDay(s *session.Snapshot) siteDay { return siteDay{s.SiteID, s.LocalDay} }
+
+// storeCurrent sets the events aside that need the lock of a day close and writes
+// the others. It returns those that are not stored when it fails.
+func (w *Writer) storeCurrent(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
+	for try := 0; ; try++ {
+		var current []Event
+		current, w.late = setAside(w, batch, w.late, try, eventDay, lateEvent)
+		w.keepNewerTraits(current)
+		// Also without events, for those that wait for a partition.
+		done, err := w.flushEvents(waitCtx, attemptCtx, current, write)
+		if err == nil {
+			return current[:0], nil
+		}
+		batch = current[done:]
+		if !errors.Is(err, errDayClosing) {
+			return batch, err
+		}
+		// A day ended since, or some of these have waited so long that they are compared
+		// with the deletions. The next try sets them aside.
+		if err := waitCtx.Err(); err != nil {
+			return batch, err
+		}
+	}
+}
+
+// keepNewerTraits removes the traits of late events that a newer event in the
+// batch sets too. The late ones are written afterwards and would replace them.
+func (w *Writer) keepNewerTraits(batch []Event) {
+	if len(w.late) == 0 {
+		return
+	}
+	type trait struct {
+		profileKey
+		name string
+	}
+	newest := map[trait]time.Time{}
+	for i := range batch {
+		event := &batch[i]
+		if event.ProfileExternalID == "" {
+			continue
+		}
+		for name := range event.ProfileTraits {
+			key := trait{profileKey{siteID: event.SiteID, externalID: event.ProfileExternalID}, name}
+			if event.TS.After(newest[key]) {
+				newest[key] = event.TS
+			}
+		}
+	}
+	if len(newest) == 0 {
+		return
+	}
+	for i := range w.late {
+		late := &w.late[i]
+		for name := range late.ProfileTraits {
+			if newest[trait{profileKey{siteID: late.SiteID, externalID: late.ProfileExternalID}, name}].After(late.TS) {
+				delete(late.ProfileTraits, name)
+			}
+		}
+	}
+}
+
+// storeLate writes the events that were set aside.
+func (w *Writer) storeLate(waitCtx, attemptCtx context.Context, write func(context.Context, []Event) error) error {
+	for len(w.late) != 0 {
+		done, err := w.flushEvents(waitCtx, attemptCtx, w.late[:min(len(w.late), batchSize)], write)
+		w.late = w.late[done:]
+		if err != nil {
+			return err
+		}
+	}
+	w.late = nil
+	return nil
 }
 
 func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Event) error) error {
@@ -388,11 +612,10 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 
 	for {
 		if len(batch) != 0 {
-			done, err := w.flushEvents(shutdownCtx, shutdownCtx, batch, write)
-			if err != nil {
-				return w.abandonEvents(len(batch)-done+len(w.ch), err)
+			var err error
+			if batch, err = w.storeCurrent(shutdownCtx, shutdownCtx, batch, write); err != nil {
+				return w.abandonEvents(len(batch)+len(w.ch), err)
 			}
-			batch = batch[:0]
 		}
 
 		for len(batch) < batchSize {
@@ -412,8 +635,20 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 	}
 }
 
-// finishEvents stores the events that wait for a partition, or gives them up.
+// finishEvents stores the events that wait for a day close or a partition, or
+// gives them up.
 func (w *Writer) finishEvents(ctx context.Context, write func(context.Context, []Event) error) error {
+	w.noteTaken()
+	for len(w.late) != 0 {
+		err := w.storeLate(ctx, ctx, write)
+		if errors.Is(err, errDayClosing) {
+			err = waitBackoff(ctx, initialBackoff)
+		}
+		if err != nil {
+			return w.abandonEvents(0, err)
+		}
+	}
+	w.noteTaken()
 	held := len(w.eventRows.held)
 	err := w.eventRows.finish(ctx, w.checked(write))
 	w.release(held - len(w.eventRows.held))
@@ -424,9 +659,9 @@ func (w *Writer) finishEvents(ctx context.Context, write func(context.Context, [
 }
 
 // abandonEvents counts events that are lost at the stop: count, and those that
-// wait for a partition.
+// wait for a day close or a partition.
 func (w *Writer) abandonEvents(count int, err error) error {
-	abandoned := count + len(w.eventRows.held)
+	abandoned := count + len(w.late) + len(w.eventRows.held)
 	ShutdownAbandoned.Add(int64(abandoned))
 	health.WriterShutdownAbandoned.Add(uint64(abandoned))
 	slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
@@ -445,6 +680,10 @@ func (w *Writer) flushEvents(waitCtx, attemptCtx context.Context, batch []Event,
 
 func (w *Writer) release(count int) {
 	Written.Add(int64(count))
+	w.freeSlots(count)
+}
+
+func (w *Writer) freeSlots(count int) {
 	for range count {
 		<-w.slots
 	}
@@ -458,7 +697,8 @@ func (w *Writer) stopAccepting() {
 }
 
 // retryEvents returns how many events from the start of the batch are done. After
-// an error the caller must not write those again.
+// an error the caller must not write those again. The error is errDayClosing when
+// the others need a lock that a day close holds.
 func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
 	return w.eventRows.flush(waitCtx, attemptCtx, batch, w.checked(write))
 }
@@ -506,16 +746,26 @@ func (w *Writer) runSessions(ctx context.Context) error {
 	ticker := time.NewTicker(w.sessionFlush)
 	defer ticker.Stop()
 	var pending []session.Snapshot
+	var again <-chan time.Time
 
 	for {
+		var err error
 		select {
 		case <-ticker.C:
-			var err error
 			pending, err = w.flushSessions(ctx, pending)
-			if err != nil {
-				return w.shutdownSessions(pending)
-			}
+		case <-again:
+			// Also for the visits that had to wait for a partition.
+			_, err = w.sessionRows.flush(ctx, ctx, nil, w.upsertSessions)
 		case <-ctx.Done():
+			return w.shutdownSessions(pending)
+		}
+		if err == nil {
+			err = w.storeLateVisits(ctx)
+		}
+		again = nil
+		if errors.Is(err, errDayClosing) || err == nil && w.sessionRows.changed {
+			again = time.After(initialBackoff)
+		} else if err != nil {
 			return w.shutdownSessions(pending)
 		}
 	}
@@ -525,12 +775,18 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 	w.stopAccepting()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	w.eventsUntil = time.Now().Add(visitsWaitAtStop)
 	pending, err := w.flushSessions(shutdownCtx, pending)
+	for err == nil && len(w.lateVisits) != 0 {
+		if err = w.storeLateVisits(shutdownCtx); errors.Is(err, errDayClosing) {
+			err = waitBackoff(shutdownCtx, initialBackoff)
+		}
+	}
 	if err == nil {
 		err = w.sessionRows.finish(shutdownCtx, w.upsertSessions)
 	}
 	if err != nil {
-		abandoned := int64(len(pending) + len(w.sessionRows.held))
+		abandoned := int64(len(pending) + len(w.lateVisits) + len(w.sessionRows.held))
 		ShutdownAbandoned.Add(abandoned)
 		health.WriterShutdownAbandoned.Add(uint64(abandoned))
 		slog.Error("writer abandoned session rows during shutdown", "count", abandoned, "error", err)
@@ -545,16 +801,111 @@ func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) 
 			pending = w.takeSessions()
 		}
 		empty := len(pending) == 0 // then only for the sessions that wait for a partition
-		done, err := w.sessionRows.flush(ctx, ctx, pending, w.upsertSessions)
-		if err != nil {
-			return pending[done:], err
+		var err error
+		if pending, err = w.storeVisits(ctx, pending); err != nil {
+			return pending, err
 		}
 		if empty {
 			return nil, nil
 		}
-		clear(pending)
 		pending = nil
 	}
+}
+
+// storeVisits is storeCurrent for visits. It returns those that are not stored when
+// it fails.
+func (w *Writer) storeVisits(ctx context.Context, pending []session.Snapshot) ([]session.Snapshot, error) {
+	for try := 0; ; try++ {
+		waiting := len(w.lateVisits)
+		var current []session.Snapshot
+		current, w.lateVisits = setAside(w, pending, w.lateVisits, try, visitDay, lateVisit)
+		if len(w.lateVisits) != waiting {
+			w.lateVisits = w.sessionRows.joined(w.lateVisits)
+			// The oldest are left out, as in hold.
+			if over := len(w.lateVisits) - maxWaitingSessions; over > 0 {
+				w.lateVisits = slices.Delete(w.lateVisits, 0, over)
+				w.sessionRows.crowded += over
+			}
+		}
+		w.dropOlderVisits(current)
+		done, err := w.sessionRows.flush(ctx, ctx, current, w.upsertSessions)
+		clear(current[:done])
+		if err == nil {
+			return nil, nil
+		}
+		pending = current[done:]
+		if !errors.Is(err, errDayClosing) {
+			return pending, err
+		}
+		if err := ctx.Err(); err != nil {
+			return pending, err
+		}
+	}
+}
+
+// dropOlderVisits removes what waits of the same visits: it would replace the newer
+// state later.
+func (w *Writer) dropOlderVisits(current []session.Snapshot) {
+	if len(w.lateVisits) == 0 || len(current) == 0 {
+		return
+	}
+	newer := make(map[any]bool, len(current))
+	for i := range current {
+		newer[w.sessionRows.key(&current[i])] = true
+	}
+	w.lateVisits = slices.DeleteFunc(w.lateVisits, func(s session.Snapshot) bool { return newer[w.sessionRows.key(&s)] })
+}
+
+// storeLateVisits writes the visits that were set aside, without those whose events
+// still wait. It returns errDayClosing when some are left.
+func (w *Writer) storeLateVisits(ctx context.Context) error {
+	ready := w.lateVisits[:0]
+	var waiting []session.Snapshot
+	for i := range w.lateVisits {
+		if w.eventsFirst(&w.lateVisits[i]) {
+			waiting = append(waiting, w.lateVisits[i])
+		} else {
+			ready = append(ready, w.lateVisits[i])
+		}
+	}
+	w.lateVisits = waiting
+	w.noteAwaited(len(waiting))
+	for len(ready) != 0 {
+		part := ready[:min(len(ready), sessionBatchSize)]
+		done, err := w.sessionRows.flush(ctx, ctx, part, w.upsertSessions)
+		ready = ready[done:]
+		if err != nil {
+			w.lateVisits = append(ready, waiting...)
+			return err
+		}
+	}
+	if len(waiting) != 0 {
+		return errDayClosing
+	}
+	return nil
+}
+
+// noteAwaited says once in the log that visits wait for their events for long.
+func (w *Writer) noteAwaited(count int) {
+	switch {
+	case count == 0:
+		w.eventsAwaited, w.awaitedTold = time.Time{}, false
+	case w.eventsAwaited.IsZero():
+		w.eventsAwaited = time.Now()
+	case !w.awaitedTold && time.Since(w.eventsAwaited) >= visitsWaitQuietly:
+		slog.Warn("visits wait until their events are stored", "count", count, "for", time.Since(w.eventsAwaited).Round(time.Second))
+		w.awaitedTold = true
+	}
+}
+
+// eventsFirst reports whether the visit is compared with the deletions and has to
+// wait for its events until then.
+func (w *Writer) eventsFirst(snapshot *session.Snapshot) bool {
+	if !w.eventsUntil.IsZero() && time.Now().After(w.eventsUntil) {
+		return false
+	}
+	_, waited := lateVisit(snapshot)
+	return waited && !w.eventsStored(snapshot)
 }
 
 // takeSessions takes the changed sessions and notes when their last hit arrived. A
@@ -612,10 +963,10 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	return storeUndeleted(ctx, pool, events, lateEvent, func(tx pgx.Tx, events []Event) error {
-		lateDays := olderLocalDays(w, events, w.now(), func(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} })
+	return storeUndeleted(ctx, pool, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting}, func(tx pgx.Tx, events []Event) error {
+		lateDays := olderLocalDays(w, events, w.now(), eventDay)
 		if len(lateDays) != 0 {
-			if err := lockDayClose(ctx, tx); err != nil {
+			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
 				return err
 			}
 		}
@@ -702,25 +1053,11 @@ func olderLocalDays[T any](w *Writer, rows []T, now time.Time, dayOf func(*T) si
 	last := siteDay{}
 	for i := range rows {
 		key := dayOf(&rows[i])
-		if key.day.IsZero() || key == last {
+		if key == last {
 			continue
 		}
 		last = key
-		if registry == nil {
-			unique[key] = struct{}{}
-			continue
-		}
-		site, ok := registry.Site(key.site)
-		if !ok || site.TZ == nil {
-			// The row's local day was derived while the site was known. If the
-			// registry entry is unavailable at flush time, conservatively check
-			// that day under the close lock instead of assuming UTC.
-			unique[key] = struct{}{}
-			continue
-		}
-		localNow := now.In(site.TZ)
-		currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
-		if key.day.Before(currentDay) {
+		if dayIsOver(registry, key, now) {
 			unique[key] = struct{}{}
 		}
 	}
@@ -729,6 +1066,26 @@ func olderLocalDays[T any](w *Writer, rows []T, now time.Time, dayOf func(*T) si
 		result = append(result, key)
 	}
 	return result
+}
+
+// dayIsOver reports whether the day can already be closed.
+func dayIsOver(registry sites.Registry, key siteDay, now time.Time) bool {
+	if key.day.IsZero() {
+		return false
+	}
+	if registry == nil {
+		return true
+	}
+	site, ok := registry.Site(key.site)
+	if !ok || site.TZ == nil {
+		// The row's local day was derived while the site was known. If the
+		// registry entry is unavailable at flush time, conservatively check
+		// that day under the close lock instead of assuming UTC.
+		return true
+	}
+	localNow := now.In(site.TZ)
+	currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
+	return key.day.Before(currentDay)
 }
 
 type profileKey struct {
@@ -947,11 +1304,17 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return storeUndeleted(ctx, pool, snapshots, lateVisit, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+	return storeUndeleted(ctx, pool, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+		// The database can have been away since these were taken.
+		for i := range snapshots {
+			if w.eventsFirst(&snapshots[i]) {
+				return errDayClosing
+			}
+		}
 		// A closed day is made from the visits, too, and they come after their events.
-		lateDays := olderLocalDays(w, snapshots, w.now(), func(s *session.Snapshot) siteDay { return siteDay{s.SiteID, s.LocalDay} })
+		lateDays := olderLocalDays(w, snapshots, w.now(), visitDay)
 		if len(lateDays) != 0 {
-			if err := lockDayClose(ctx, tx); err != nil {
+			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
 				return err
 			}
 		}
