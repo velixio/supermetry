@@ -58,6 +58,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- After an update that needed a manual recovery, the update page offers updates again as soon as the version of that update, or a newer one, runs. Before, the button stayed away for good.
+- Updates of a binary install: the way back checks once more that nobody has installed another version, directly before it changes the version link and before it starts the previous version. If systemd does not answer when the way back begins, the updater asks for up to 30 seconds longer. Before, it gave up after a few seconds and left the new version running. The update helper gets this when you run the installer again.
 - Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this, and the revenue CSV export has the response header `X-Supermetry-Visits-Available-From`.
 - When a day is closed again after its raw data has expired, for example during a data purge, the expired visits stay in the daily totals, also in time zones other than UTC. This does not cover days from before the retention was made longer, if they expired only in part or a late app event arrives for them. Closing a day again also no longer creates empty tables for expired raw data.
 - After the raw data retention of a website is changed, events, Web Vitals, retention and revenue include the data stored before the change that is still kept.
@@ -95,6 +97,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The ingest key dialog of an app says whether copying worked, and only its Close button closes it, because the key cannot be shown again. The copy buttons of share links, short links, pixels and the test report also say so when the browser refuses; for links and pixels a message shows the text to copy. A new message replaces the one before.
 - In the administration, the keyboard focus also returns to the opening button after adding, disabling or demoting a user and after revoking sessions; if that button cannot take it, it goes to the title of the page. It also returns after rolling an API key, and goes to the webhook secret after adding a GitHub stars repository.
 - Cancelling a second password reset for a user keeps the link shown before.
+- After any dialog or side panel closes, the keyboard focus returns to the button that opened it, also from a menu or from a dialog over another dialog, such as the password dialog over the API key wizard. If that button is gone or disabled, also a moment later because its row was deleted, the focus goes to the dialog below, to the title of the page or, on a page without one, to its first heading.
+- After a change of page, the title of the new page gets the keyboard focus if the control used is gone, for example after the command palette. A title that is not visible shows in the header while it has the keyboard focus.
+- When a request from a dialog fails, the button used gets the keyboard focus back. A new webhook secret of a GitHub stars repository gets the focus after a rotation too.
+- The pages App, Installation and Symbols in the settings of an app project have a title for screen readers, and the keyboard focus stays in place when you rotate the key or erase the data of a user.
+- A click into a dialog followed by a scroll key no longer draws a ring around the whole dialog.
+- "Copy frames" on an issue says whether copying worked.
+- The message of a failed copy is also announced a second time, disappears after a good copy with any button, and does not stay when you go to another page.
 - When an address is too long for the QR code of two-factor authentication, the page asks for the setup key below instead.
 - `supermetry install --image build` works. Before, it looked for the Dockerfile in the wrong folder, so the build always failed.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.

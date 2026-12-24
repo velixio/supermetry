@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -13,7 +13,7 @@ import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
-import { focusPageTitle } from '@/lib/returnFocus'
+import { focusInstead, focusPageTitle } from '@/lib/returnFocus'
 import {
   useAddStarsRepo, useDeleteStarsRepo, useRotateStarsSecret, useSyncStarsRepo, useUpdateStarsRepo,
   type StarsRepo, type StarsRepoSecret,
@@ -54,7 +54,7 @@ function SecretField({ label, value }: { label: string; value: string }) {
 export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: () => void }) {
   return (
     <section aria-labelledby="stars-reveal" className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
-      <h2 id="stars-reveal" tabIndex={-1} className="text-base font-semibold outline-none">{t.revealTitle(reveal.repo)}</h2>
+      <h2 id="stars-reveal" tabIndex={-1} className="text-base font-semibold">{t.revealTitle(reveal.repo)}</h2>
       <p role="alert" className="text-sm">{t.revealWarn}</p>
       <SecretField label={t.webhookUrl} value={reveal.webhook_url} />
       <SecretField label={t.webhookSecret} value={reveal.webhook_secret} />
@@ -221,9 +221,11 @@ function RemoveDialog({ repo, open, onOpenChange, onRemoved }: { repo: StarsRepo
 
 function RotateDialog({ repo, open, onOpenChange, onRotated }: { repo: StarsRepo; open: boolean; onOpenChange: (open: boolean) => void; onRotated: (reveal: Reveal) => void }) {
   const rotate = useRotateStarsSecret()
+  // The new secret is shown only once, above the buttons, so the focus goes there.
+  const rotated = useRef(false)
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!rotate.isPending) { if (!next) rotate.reset(); onOpenChange(next) } }}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={(event) => { focusInstead(event, rotated.current ? document.getElementById('stars-reveal') : null); rotated.current = false }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.rotateTitle(repo.repo)}</AlertDialogTitle>
           <AlertDialogDescription>{t.rotateBody}</AlertDialogDescription>
@@ -233,7 +235,7 @@ function RotateDialog({ repo, open, onOpenChange, onRotated }: { repo: StarsRepo
           <AlertDialogCancel disabled={rotate.isPending}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction disabled={rotate.isPending} onClick={(event) => {
             event.preventDefault()
-            rotate.mutate(repo.id, { onSuccess: (result) => { onRotated({ repo: result.repo.repo, webhook_secret: result.webhook_secret, webhook_url: result.webhook_url }); onOpenChange(false) } })
+            rotate.mutate(repo.id, { onSuccess: (result) => { rotated.current = true; onRotated({ repo: result.repo.repo, webhook_secret: result.webhook_secret, webhook_url: result.webhook_url }); onOpenChange(false) } })
           }}>{rotate.isPending ? t.rotating : t.rotateConfirm}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
