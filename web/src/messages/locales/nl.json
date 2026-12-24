@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 tekens",
   "uiAlerts.templates.save": "Sjabloon opslaan",
   "uiAlerts.templates.reset": "Terugzetten naar standaard",
+  "uiAlerts.templates.standardNote": "Zonder bericht hier verstuurt elke melding haar eigen tekst, zoals die in het voorbeeld. Een bericht dat je schrijft, vervangt die tekst voor alle meldingen op dit type kanaal.",
   "uiAlerts.templates.previewNote": "Weergegeven met voorbeeldgegevens.",
   "uiAlerts.templates.previewEmpty": "Voer een geldig sjabloon in om een voorbeeld te zien.",
   "uiAlerts.templates.keepHistory": "Bezorggeschiedenis bewaren",

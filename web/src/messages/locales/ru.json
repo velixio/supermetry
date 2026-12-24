@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 символов",
   "uiAlerts.templates.save": "Сохранить шаблон",
   "uiAlerts.templates.reset": "Сбросить до значения по умолчанию",
+  "uiAlerts.templates.standardNote": "Если здесь нет сообщения, каждое оповещение отправляет собственный текст, как в предпросмотре. Ваше сообщение заменит его во всех оповещениях для каналов этого типа.",
   "uiAlerts.templates.previewNote": "Отображено на примере тестовых данных.",
   "uiAlerts.templates.previewEmpty": "Введите корректный шаблон, чтобы увидеть предпросмотр.",
   "uiAlerts.templates.keepHistory": "Хранить историю доставки",

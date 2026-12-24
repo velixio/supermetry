@@ -4513,6 +4513,7 @@
   "uiAlerts.templates.characters": "{count}/4096 अक्षर",
   "uiAlerts.templates.save": "टेम्पलेट सेव करें",
   "uiAlerts.templates.reset": "डिफ़ॉल्ट पर रीसेट करें",
+  "uiAlerts.templates.standardNote": "यहाँ कोई संदेश न होने पर हर अलर्ट अपना टेक्स्ट भेजता है, जैसा प्रीव्यू में है। आपका लिखा संदेश इस प्रकार के चैनल के सभी अलर्ट में उसकी जगह ले लेता है।",
   "uiAlerts.templates.previewNote": "नमूना डेटा के साथ रेंडर किया गया।",
   "uiAlerts.templates.previewEmpty": "प्रीव्यू देखने के लिए मान्य टेम्पलेट दर्ज करें।",
   "uiAlerts.templates.keepHistory": "डिलीवरी इतिहास रखें",
