@@ -96,9 +96,10 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
   const state = rating(metric, value.p75)
   return (
     <Card aria-label={name} role="region">
-      <CardHeader>
+      {/* `grow`: the values of all cards stay on one line when a longer language needs two lines here. */}
+      <CardHeader className="grow content-start">
         <CardTitle>{name}</CardTitle>
-        <CardDescription>{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
+        <CardDescription className="text-xs">{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">
@@ -144,7 +145,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
         </Tabs>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
+        <div dir="ltr" className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
               <CartesianGrid yAxisId="value" vertical={false} />

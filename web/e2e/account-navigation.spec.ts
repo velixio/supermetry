@@ -137,6 +137,59 @@ test('logout clears the current session across tabs and back navigation; next lo
   await other.close()
 })
 
+/** Two tabs of one session, the second on a page of the project; its next request finds the session gone. */
+async function twoTabs(page: Page, owner: Owner, name: string) {
+  const user = await member(page.request, owner, 'admin', name)
+  await login(page, user.email)
+  await page.goto('/app/account/profile')
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+  const other = await page.context().newPage()
+  await other.goto(`/app/${owner.orgSlug}/${owner.siteSlug}`)
+  await expect(other.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+  const ask = () => other.getByRole('link', { name: 'Goals', exact: true }).click()
+  return { other, ask }
+}
+
+for (const loading of [true, false]) {
+  test(`a logout wins over an expired session in another tab, ${loading ? 'while its sign-in page loads' : 'after its sign-in page has loaded'}`, async ({ page, owner }) => {
+    const { other, ask } = await twoTabs(page, owner, `late-logout-${loading}`)
+    // The server ends the session at once, but the first tab gets its answer, and tells the other tab, only later.
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    let ended!: () => void
+    const sessionEnded = new Promise<void>((resolve) => { ended = resolve })
+    await page.route('**/auth/logout', async (route) => {
+      const response = await route.fetch()
+      ended()
+      await answered
+      await route.fulfill({ response })
+    })
+    let load!: () => void
+    const loaded = new Promise<void>((resolve) => { load = resolve })
+    await logout(page)
+    await sessionEnded
+    await ask()
+    if (loading) await other.route(/\/assets\/.*\.js/, async (route) => { await loaded; await route.continue() })
+    await expect(other).toHaveURL(/\/login\?next=/)
+    if (!loading) await expect(other.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
+    answer()
+    await expect(page).toHaveURL('/login')
+    load()
+    await expect(other).toHaveURL('/login')
+    await expect(other.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
+    await other.close()
+  })
+}
+
+test('a session that only expired leads back to its page', async ({ page, owner }) => {
+  const { other, ask } = await twoTabs(page, owner, 'expired-session')
+  await page.context().clearCookies()
+  await ask()
+  await expect(other.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
+  await expect(other).toHaveURL((url) => url.pathname === '/login' && (url.searchParams.get('next') ?? '').startsWith(`/app/${owner.orgSlug}/${owner.siteSlug}`))
+  await other.close()
+})
+
 for (const [name, noSites] of [['with projects', false], ['without projects', true]] as const) {
   test(`the account menu opened right after sign-in stays open for a member ${name}`, async ({ page, owner }) => {
     const user = await member(page.request, owner, 'viewer', 'early-menu', noSites)
@@ -155,6 +208,21 @@ for (const [name, noSites] of [['with projects', false], ['without projects', tr
     await expect(menu.getByText(user.email, { exact: true })).toBeVisible()
   })
 }
+
+test('"Try again" opens the page once the server answers again', async ({ page, owner }) => {
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)
+  let down = true
+  await page.route('**/api/private/me', (route) => down ? route.fulfill({ status: 500, body: '{}' }) : route.continue())
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.waitForTimeout(2_000)
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  down = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page).toHaveURL(url => url.pathname === `/app/${owner.orgSlug}/${owner.siteSlug}`)
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+})
 
 for (const failure of ['network', 'server', 'csrf'] as const) {
   test(`logout ${failure} failure is honest and retry succeeds`, async ({ page, owner }) => {

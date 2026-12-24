@@ -463,7 +463,7 @@ export function SidebarAccountFooter({ me }: { me: Me }) {
                   {name.charAt(0).toUpperCase()}
                 </span>
                 {/* The visible text is the accessible name (WCAG 2.5.3); the user's name is in the tooltip. */}
-                <span>{ui.menus.account}</span>
+                <span className="group-data-[collapsible=icon]:sr-only">{ui.menus.account}</span>
               </SidebarMenuButton>
             }
           />

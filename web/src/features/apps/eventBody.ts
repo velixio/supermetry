@@ -1,3 +1,5 @@
+import { timeInZone } from './format'
+
 /** Tolerant view of the scrubbed Sentry-shaped body: every field may be missing. */
 export type BodyFrame = { filename?: string; function?: string; module?: string; lineno?: number; colno?: number; in_app?: boolean; trust?: string; context_line?: string; pre_context?: string[]; post_context?: string[] }
 export type BodyException = { type?: string; value?: string; mechanism?: { type?: string; handled?: boolean }; thread?: { id?: string; name?: string; crashed?: boolean }; frames?: BodyFrame[] }
@@ -45,11 +47,12 @@ export function frameLabel(frame: BodyFrame): string {
   return `${where}${position}`
 }
 
-/** The server cuts a source line at 200 characters, so a line this long is minified code or too long to read. */
-const CUT_LINE = 200
+/** The server cuts a source line at 200 bytes of UTF-8, or up to 3 before, between two characters. So a line this long is minified code or too long to read. */
+const CUT_LINE = 197
+const bytes = new TextEncoder()
 
 /** The SDKs mark a line they cut with "{snip}", which bundled code has nearly always. */
-const isReadableLine = (line: unknown) => typeof line === 'string' && line.trim() !== '' && line.length < CUT_LINE && !line.includes('{snip}')
+const isReadableLine = (line: unknown) => typeof line === 'string' && line.trim() !== '' && bytes.encode(line).length < CUT_LINE && !line.includes('{snip}')
 
 /** True when the app's own frames, or all frames if none is marked so, already show readable source: source maps would add nothing. */
 export function hasReadableSource(exceptions: BodyException[]): boolean {
@@ -64,7 +67,7 @@ export function crumbTime(value: string | number | undefined, timeZone: string):
   if (value === undefined || value === '') return ''
   const date = new Date(typeof value === 'number' ? value * 1000 : value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone }).format(date)
+  return timeInZone(date.toISOString(), timeZone).slice(11)
 }
 
 export function show(value: unknown): string {

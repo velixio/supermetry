@@ -33,6 +33,11 @@ describe('JourneyFlow', () => {
     expect(table).toHaveTextContent('/ → Exit')
   })
 
+  it('counts one visitor in the singular', () => {
+    render(<JourneyFlow nodes={[{ step: 0, path: '/', visitors: 1 }, { step: 1, path: 'exit', visitors: 12_000 }]} links={[]} />)
+    expect(screen.getByText('1 visitor')).toBeInTheDocument()
+    expect(screen.getByText('12K visitors')).toBeInTheDocument()
+  })
 })
 
 describe('JourneyControls', () => {

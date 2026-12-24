@@ -19,7 +19,6 @@ export const pagesReportRevenue = {
   },
   trend: {
     title: 'Revenue over time',
-    hourlyBuckets: 'Revenue is grouped in hourly buckets using the project timezone.',
     dailyBuckets: 'Revenue is grouped in daily buckets using the project timezone.',
     mutedBars: 'Muted bars: comparison range.',
     date: 'Date',

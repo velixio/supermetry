@@ -95,6 +95,19 @@ it('waits for a button that is enabled again only a while after the dialog has c
   await waitFor(() => expect(opener).toHaveFocus())
 })
 
+it('leaves the focus alone after a press with the mouse while it waits for the button', async () => {
+  render(<Example />)
+  press(button('Open'))
+  const opener = screen.getByText('Open')
+  opener.setAttribute('disabled', '')
+  escape()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  fireEvent.pointerDown(document.body)
+  opener.removeAttribute('disabled')
+  await act(() => new Promise((resolve) => setTimeout(resolve, 1_000)))
+  expect(document.body).toHaveFocus()
+})
+
 it('goes to the first heading of a page without a title', async () => {
   render(<Example gone />)
   screen.getByText('Page').outerHTML = '<h3>Part</h3>'

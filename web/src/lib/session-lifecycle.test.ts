@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { createSessionLifecycle } from './session-lifecycle'
+import { createSessionLifecycle, watchLogouts } from './session-lifecycle'
 
 function setup(fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 204 }))) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,6 +47,50 @@ describe('session lifecycle', () => {
     await expect(session.fetch('/api/private/me')).rejects.toMatchObject({ name: 'AbortError' })
     await session.requestLogout()
     expect(replace).toHaveBeenCalledWith('/login')
+  })
+  it('goes back to the page after an expired session, but not after a logout, whichever comes first', async () => {
+    const back = '/login?next=%2Fapp%2Facme'
+    const expired = setup()
+    expired.session.sessionExpired(back)
+    expect(expired.replace).toHaveBeenCalledExactlyOnceWith(back)
+    expired.session.sessionChanged()
+    expect(expired.replace).toHaveBeenLastCalledWith('/login')
+
+    const loggedOut = setup()
+    loggedOut.session.sessionChanged()
+    loggedOut.session.sessionExpired(back)
+    expect(loggedOut.replace).toHaveBeenCalledExactlyOnceWith('/login')
+
+    const own = setup()
+    const done = own.session.requestLogout()
+    own.session.sessionExpired(back)
+    await done
+    expect(own.replace).toHaveBeenCalledExactlyOnceWith('/login')
+  })
+  it('finds a logout that happened while the tab was on its way to the sign-in page', () => {
+    const tab = (href: string, sessionStorage: Storage) => ({ localStorage: window.localStorage, sessionStorage, location: new URL(href, 'http://localhost') }) as unknown as Window
+    const back = '/login?next=%2Fapp%2Facme'
+    const mine = window.sessionStorage
+    window.localStorage.clear()
+    mine.clear()
+    const other = watchLogouts(tab('/app/acme', { ...mine, getItem: () => null, setItem: () => undefined, removeItem: () => undefined }))
+
+    // Expired only: `next` stays, also after a reload.
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(false)
+    expect(watchLogouts(tab(back, mine)).missed()).toBe(false)
+    expect(watchLogouts(tab(back, mine)).missed()).toBe(false)
+
+    // The logout comes while neither page listens.
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(false)
+    other.mark()
+    expect(watchLogouts(tab(back, mine)).missed()).toBe(true)
+    // A later link to the sign-in page is not concerned.
+    expect(watchLogouts(tab(back, mine)).missed()).toBe(false)
+
+    // The logout is known before its message arrives.
+    const late = watchLogouts(tab('/app/acme', mine))
+    other.mark()
+    expect(late.elsewhere()).toBe(true)
   })
   it('resumes with empty cache after a failure', async () => {
     const { session, client } = setup(vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('offline')))
