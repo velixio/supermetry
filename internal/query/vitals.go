@@ -11,7 +11,6 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
-	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
@@ -23,14 +22,14 @@ const (
 )
 
 type normalizedVitals struct {
-	siteID         int32
-	retentionClass db.RetentionClass
-	from           time.Time
-	to             time.Time
-	fromTimestamp  time.Time
-	toTimestamp    time.Time
-	filters        []api.Filter
-	dimension      *api.VitalsDimension
+	siteID           int32
+	retentionClasses []int16
+	from             time.Time
+	to               time.Time
+	fromTimestamp    time.Time
+	toTimestamp      time.Time
+	filters          []api.Filter
+	dimension        *api.VitalsDimension
 }
 
 // Vitals returns Web Vitals aggregates from raw events. Unlike the general
@@ -50,8 +49,15 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	if e.now != nil {
 		now = e.now()
 	}
-	normalized, err := normalizeVitals(req, site, now)
+	boundary, err := e.rawStart(ctx, site, req.DateRange.From.Time)
 	if err != nil {
+		return api.VitalsResponse{}, err
+	}
+	normalized, err := normalizeVitals(req, site, now, boundary)
+	if err != nil {
+		return api.VitalsResponse{}, err
+	}
+	if normalized.retentionClasses, err = e.rawClasses(ctx, site); err != nil {
 		return api.VitalsResponse{}, err
 	}
 
@@ -137,7 +143,7 @@ func (e *Engine) Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsR
 	return response, nil
 }
 
-func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (normalizedVitals, error) {
+func normalizeVitals(req api.VitalsRequest, site sites.Site, now, boundary time.Time) (normalizedVitals, error) {
 	if req.SiteId != site.ID {
 		return normalizedVitals{}, errors.New("site_id does not match the requested site")
 	}
@@ -173,11 +179,8 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (nor
 	if to.After(today) {
 		return normalizedVitals{}, errors.New("date_range.to must not be after today in the site's timezone")
 	}
-	if site.Retention > 0 {
-		oldest := today.AddDate(0, 0, -int(site.Retention)+1)
-		if from.Before(oldest) {
-			return normalizedVitals{}, fmt.Errorf("Web Vitals are available only within the site's %d-day raw retention window", site.Retention)
-		}
+	if err := checkRawStart(from, boundary); err != nil {
+		return normalizedVitals{}, err
 	}
 	days := int(to.Sub(from)/(24*time.Hour)) + 1
 	if days > maxVitalsTimeseriesDays {
@@ -186,14 +189,14 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now time.Time) (nor
 	fromTimestamp := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	toTimestamp := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
 	return normalizedVitals{
-		siteID:         req.SiteId,
-		retentionClass: site.Retention,
-		from:           from,
-		to:             to,
-		fromTimestamp:  fromTimestamp,
-		toTimestamp:    toTimestamp,
-		filters:        filters,
-		dimension:      req.Dimension,
+		siteID:           req.SiteId,
+		retentionClasses: []int16{int16(site.Retention)},
+		from:             from,
+		to:               to,
+		fromTimestamp:    fromTimestamp,
+		toTimestamp:      toTimestamp,
+		filters:          filters,
+		dimension:        req.Dimension,
 	}, nil
 }
 
@@ -202,7 +205,7 @@ func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily 
 	resolver := vitalsDimensionResolver("e", builder)
 	directFilters, sessionFilters, specialFilters := splitVitalsFilters(req.filters)
 	siteArg := builder.arg(req.siteID)
-	retentionArg := builder.arg(req.retentionClass)
+	retentionArg := builder.arg(req.retentionClasses)
 	fromArg := builder.arg(dateParam(req.from))
 	toArg := builder.arg(dateParam(req.to))
 	fromTimestampArg := builder.arg(req.fromTimestamp)
@@ -227,7 +230,7 @@ func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily 
 		dimensionExpr = dimensionText(column, kind, string(*dimension))
 	}
 
-	where := "e.site_id=" + siteArg + " and e.retention_class=" + retentionArg +
+	where := "e.site_id=" + siteArg + " and e.retention_class=any(" + retentionArg + ")" +
 		" and e.ts>=" + fromTimestampArg + "::timestamptz and e.ts<" + toTimestampArg + "::timestamptz" +
 		" and e.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and e.kind=1 and e.name_id in (select id from dict where kind=" + fmt.Sprint(dict.EventName) + " and value='" + webVitalsEventName + "')" + andSQL(conditions)
@@ -416,13 +419,13 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		}
 		name := "matched_filter_0"
 		ctes = append(ctes, name+` as materialized (
-  select distinct s.site_id,s.retention_class,s.session_id
+  select distinct s.site_id,s.session_id
   from sessions s
-  where s.site_id=`+siteArg+` and s.retention_class=`+retentionArg+`
+  where s.site_id=`+siteArg+` and s.retention_class=any(`+retentionArg+`)
     and s.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and s.start>=`+builder.arg(filterFromTimestamp)+`::timestamptz and s.start<`+builder.arg(filterToTimestamp)+`::timestamptz`+andSQL(matches)+`
 )`)
-		conditions = append(conditions, "(e.site_id,e.retention_class,e.session_id) in (select site_id,retention_class,session_id from "+name+")")
+		conditions = append(conditions, "(e.site_id,e.session_id) in (select site_id,session_id from "+name+")")
 	}
 
 	for _, filter := range specialFilters {
@@ -446,14 +449,14 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		}
 		name := fmt.Sprintf("matched_filter_%d", len(ctes))
 		ctes = append(ctes, name+` as materialized (
-  select distinct ce.site_id,ce.retention_class,ce.session_id
+  select distinct ce.site_id,ce.session_id
   from events ce
-  where ce.site_id=`+siteArg+` and ce.retention_class=`+retentionArg+`
+  where ce.site_id=`+siteArg+` and ce.retention_class=any(`+retentionArg+`)
     and ce.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and ce.ts>=`+builder.arg(filterFromTimestamp)+`::timestamptz and ce.ts<`+builder.arg(filterToTimestamp)+`::timestamptz
     and `+predicate+`
 )`)
-		conditions = append(conditions, "(e.site_id,e.retention_class,e.session_id) in (select site_id,retention_class,session_id from "+name+")")
+		conditions = append(conditions, "(e.site_id,e.session_id) in (select site_id,session_id from "+name+")")
 	}
 	return ctes, conditions, nil
 }

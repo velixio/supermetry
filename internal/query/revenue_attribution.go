@@ -73,7 +73,7 @@ type RevenueAccumulator struct {
 
 func (a *RevenueAccumulator) add(order RevenueOrder) {
 	a.orders++
-	a.micros += order.Micros
+	a.micros = addMicros(a.micros, order.Micros)
 	if order.Customer != 0 {
 		if a.customers == nil {
 			a.customers = map[int64]int64{}

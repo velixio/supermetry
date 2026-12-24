@@ -113,8 +113,9 @@ function missingResponse(status: number): Problem {
   }
 }
 
-function terminalAuthorizationError(error: Problem | null): boolean {
-  return error?.status === 401 || error?.status === 403
+/** Asking again gives the same answer: no access, or a range before the raw data kept. */
+function terminalError(error: Problem | null): boolean {
+  return error?.status === 401 || error?.status === 403 || error?.available_from !== undefined
 }
 
 function useStatsRetry(queryKey: QueryKey) {
@@ -123,7 +124,7 @@ function useStatsRetry(queryKey: QueryKey) {
     ?? client.getDefaultOptions().queries?.retry
     ?? 3) as NonNullable<UseQueryOptions<unknown, Problem>['retry']>
   return (failureCount: number, error: Problem) => {
-    if (terminalAuthorizationError(error)) return false
+    if (terminalError(error)) return false
     if (typeof retry === 'function') return retry(failureCount, error)
     return retry === true || (typeof retry === 'number' && failureCount < retry)
   }
@@ -152,7 +153,7 @@ export function useStats(
     },
     staleTime: current ? 30_000 : 300_000,
     refetchInterval: query.live === true && current
-      ? (state) => terminalAuthorizationError(state.state.error) ? false : 30_000
+      ? (state) => terminalError(state.state.error) ? false : 30_000
       : false,
   })
 }
@@ -184,7 +185,7 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
   const queryKey = ['stats', query.siteId, 'timeseries', params, ...(query.trackingMode ? [query.trackingMode] : [])]
   return queryOptions<QueryResponse, Problem>({
     queryKey,
-    retry: (failureCount, error) => !terminalAuthorizationError(error) && failureCount < 1,
+    retry: (failureCount, error) => !terminalError(error) && failureCount < 1,
     queryFn: async ({ signal }) => {
       const { data, error, response } = await timeseriesApi.GET(
         '/api/private/stats/timeseries',
@@ -196,7 +197,7 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
     },
     staleTime: current ? 30_000 : 300_000,
     refetchInterval: query.live === true && current
-      ? (state) => terminalAuthorizationError(state.state.error) ? false : 30_000
+      ? (state) => terminalError(state.state.error) ? false : 30_000
       : false,
   })
 }
@@ -251,6 +252,6 @@ export function useRealtime(
       return data
     },
     staleTime: 30_000,
-    refetchInterval: (state) => terminalAuthorizationError(state.state.error) ? false : 30_000,
+    refetchInterval: (state) => terminalError(state.state.error) ? false : 30_000,
   })
 }

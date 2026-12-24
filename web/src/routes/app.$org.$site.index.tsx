@@ -222,11 +222,9 @@ function WebDashboardStateRoute() {
   const onFilter = (filter: Filter) => {
     if (!anonymous || isAnonymousFilterAllowed(filter)) void navigate({ search: addFilter(search, filter) })
   }
-  const shortenToRawRange = (days: number) => {
-    const end = new Date(`${query.dateRange.to}T12:00:00Z`)
-    const start = new Date(end)
-    start.setUTCDate(start.getUTCDate() - Math.max(0, days - 1))
-    updateSearch({ ...search, period: 'custom', from: start.toISOString().slice(0, 10), to: query.dateRange.to })
+  const shortenToRawRange = (from: string) => {
+    const to = query.dateRange.to < from ? resolveRange('today', timezone, new Date()).to : query.dateRange.to
+    updateSearch({ ...search, period: 'custom', from, to })
   }
   const standardDashboard = edit === null && dashboardId === undefined
   // An ignored or blocked `inspect` value intentionally stays in the URL and reappears on the standard dashboard.

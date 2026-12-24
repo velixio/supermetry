@@ -46,6 +46,19 @@ describe('api client', () => {
     expect(nav).toHaveBeenCalledWith(expect.stringContaining('/login?next='))
   })
 
+  it('puts the date raw data starts in every refused range', async () => {
+    const api = createApi({ fetch: vi.fn().mockImplementation(async () => Response.json({ title: 'Bad request', status: 400, detail: 'date range must start on 2026-10-01 or later', available_from: '2026-10-01' }, { status: 400 })) })
+    const { error, response } = await api.POST('/api/private/vitals/query', { body: {} as never })
+    expect(response.status).toBe(400)
+    expect(error).toMatchObject({ available_from: '2026-10-01', detail: 'Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.' })
+  })
+
+  it('keeps the detail of other bad requests', async () => {
+    const api = createApi({ fetch: vi.fn().mockImplementation(async () => Response.json({ detail: 'limit must be between 1 and 100' }, { status: 400 })) })
+    const { error } = await api.POST('/api/private/vitals/query', { body: {} as never })
+    expect(error).toEqual({ detail: 'limit must be between 1 and 100' })
+  })
+
   describe('a 401 to a form', () => {
     const unauthorized = () => new Response('{"status":401}', { status: 401, headers: { 'Content-Type': 'application/problem+json' } })
     const send = async (session: () => Promise<Response>) => {

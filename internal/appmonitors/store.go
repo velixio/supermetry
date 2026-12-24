@@ -52,7 +52,19 @@ func scanMonitor(row pgx.Row) (Monitor, error) {
 	var m Monitor
 	err := row.Scan(&m.ID, &m.SiteID, &m.Slug, &m.Environment, &m.ScheduleType, &m.Schedule, &m.TZ, &m.MarginMinutes, &m.MaxRuntimeMinutes,
 		&m.FailureThreshold, &m.RecoveryThreshold, &m.Status, &m.Failures, &m.OKs, &m.NextExpectedAt, &m.LastCheckinAt)
+	m.NextExpectedAt = jsonTime(m.NextExpectedAt)
 	return m, err
+}
+
+var lastJSONTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// jsonTime limits a stored date to the years that JSON can hold. Older versions
+// stored later ones for very long intervals.
+func jsonTime(t *time.Time) *time.Time {
+	if t != nil && t.After(lastJSONTime) {
+		return &lastJSONTime
+	}
+	return t
 }
 
 func (m Monitor) schedule() (Schedule, error) { return ParseSchedule(m.ScheduleType, m.Schedule, m.TZ) }
@@ -573,6 +585,7 @@ select monitor_id, slug, environment, status, recovery, at, expected_at, release
 		if err := rows.Scan(&e.MonitorID, &e.Slug, &e.Environment, &e.Status, &e.Recovery, &e.At, &e.ExpectedAt, &e.Release); err != nil {
 			return nil, err
 		}
+		e.ExpectedAt = jsonTime(e.ExpectedAt)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -628,6 +641,7 @@ func (s *Store) ListCheckins(ctx context.Context, siteID int32, monitorID int64,
 		if err := rows.Scan(&c.ID, &c.At, &c.Status, &c.ExpectedAt, &c.DurationMS, &c.Release); err != nil {
 			return nil, err
 		}
+		c.ExpectedAt = jsonTime(c.ExpectedAt)
 		out = append(out, c)
 	}
 	return out, rows.Err()

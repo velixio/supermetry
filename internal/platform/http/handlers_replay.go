@@ -446,6 +446,20 @@ func (h *handler) putReplayStorage(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "all S3 fields except prefix are required")
 		return
 	}
+	if request.Migrate {
+		same, err := replay.SamePlace(
+			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, current),
+			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, next),
+		)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the server cannot tell whether the new place is another one")
+			return
+		}
+		if same {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other")
+			return
+		}
+	}
 	sealed, err := replay.SealStoredStorage(h.deps.SecretKey, next)
 	if err != nil {
 		serviceError(w, err)

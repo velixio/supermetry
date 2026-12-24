@@ -14,6 +14,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/health"
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -196,27 +197,21 @@ func (w *Writer) loop() {
 }
 
 // flushRetry writes a batch and retries once after a failure; a second
-// failure drops the batch and counts it. Replaying is safe: the upsert is
-// idempotent.
+// failure drops the batch and counts it. Sessions the database refuses are
+// dropped alone. Replaying is safe: the upsert is idempotent.
 func (w *Writer) flushRetry(ctx context.Context, batch []Update) {
-	merged := merge(batch)
-	err := w.write(ctx, merged)
+	lost, err := rowbatch.Batch[Update]{
+		Site: func(u *Update) int32 { return u.SiteID }, Write: w.write, RetryDelay: w.retryDelay,
+		Retrying: func(sessions int, err error) {
+			slog.Warn("app session write failed, retrying once", "sessions", sessions, "error", err)
+		},
+	}.Store(ctx, merge(batch))
 	if err != nil {
-		slog.Warn("app session write failed, retrying once", "sessions", len(merged), "error", err)
-		timer := time.NewTimer(w.retryDelay)
-		select {
-		case <-timer.C:
-			err = w.write(ctx, merged)
-		case <-ctx.Done():
-			timer.Stop()
-		}
-	}
-	if err != nil {
-		health.AppIngestWriteFailed.Add(uint64(len(merged)))
+		health.AppIngestWriteFailed.Add(uint64(lost))
 		if w.stats != nil {
-			w.stats.Add("session_write_failed", uint64(len(merged)))
+			w.stats.Add("session_write_failed", uint64(lost))
 		}
-		slog.Error("app session write failed", "sessions", len(merged), "error", err)
+		slog.Error("app session write failed", "sessions", lost, "error", err)
 	}
 }
 

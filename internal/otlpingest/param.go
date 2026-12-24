@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	textattrs "supermetry/internal/otlpingest/attrs"
 )
 
 // Parameterisation here is written from the behaviour the plan describes
@@ -228,9 +230,10 @@ func parameteriseName(name string) string {
 	return clip(b.String(), maxName)
 }
 
-// clip cuts s to at most max bytes on a rune boundary. A cut text is a copy, so
+// clip makes s storable and cuts it to at most max bytes on a rune boundary. A cut text is a copy, so
 // it does not keep the whole one in memory.
 func clip(s string, max int) string {
+	s = textattrs.CleanText(s)
 	if len(s) <= max {
 		return s
 	}

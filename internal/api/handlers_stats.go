@@ -758,7 +758,7 @@ func realtimeLabel(dictionary dictionaryResolver, kind dict.Kind, encoded string
 	return encoded
 }
 
-func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasuresProvider FailedProfileErasuresFunc, dropReader DropStatsReader, registry sites.Registry, now func() time.Time) http.HandlerFunc {
+func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedProfiles, failedAppUsers FailedErasuresFunc, dropReader DropStatsReader, registry sites.Registry, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := r.Context().Value(principalContextKey{}).(Principal)
 		if !ok {
@@ -804,11 +804,13 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 				backfill.Status = "running"
 			}
 		}
-		var failedProfileErasures int64
-		if failedErasuresProvider != nil {
+		var failedErasures [2]int64
+		for i, count := range []FailedErasuresFunc{failedProfiles, failedAppUsers} {
+			if count == nil {
+				continue
+			}
 			var err error
-			failedProfileErasures, err = failedErasuresProvider(r.Context())
-			if err != nil {
+			if failedErasures[i], err = count(r.Context()); err != nil {
 				writeProblem(w, internalProblem())
 				return
 			}
@@ -827,7 +829,8 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 			IngestRate:            snapshot["ingest_accepted_total"],
 			LateDrops:             int64(snapshot["ingest_late_dropped_total"]),
 			QueueDepth:            int64(snapshot["writer_queue_depth"]),
-			FailedProfileErasures: failedProfileErasures,
+			FailedProfileErasures: failedErasures[0],
+			FailedAppUserErasures: failedErasures[1],
 			RollupBackfill:        backfill,
 			SiteDrops:             siteDrops,
 			InstanceScope:         true,
@@ -845,6 +848,7 @@ type DataHealthResponse struct {
 	LateDrops             int64                  `json:"late_drops"`
 	QueueDepth            int64                  `json:"queue_depth"`
 	FailedProfileErasures int64                  `json:"failed_profile_erasures"`
+	FailedAppUserErasures int64                  `json:"failed_app_user_erasures"`
 	RollupBackfill        RollupBackfillProgress `json:"rollup_backfill"`
 	SiteDrops             []SiteDropHealth       `json:"site_drops"`
 	InstanceScope         bool                   `json:"instance_scope"`

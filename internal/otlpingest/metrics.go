@@ -354,6 +354,7 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 				m.stats.Add("metric_quota_rejected", n-fit)
 			}
 			rejected += n - fit
+			clear(points[fit:]) // the queue keeps the array
 			points = points[:fit]
 			msg = "daily quota reached"
 		}

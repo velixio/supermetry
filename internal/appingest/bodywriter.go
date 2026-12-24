@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/appattach"
 	"supermetry/internal/db"
 	"supermetry/internal/health"
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -205,20 +206,15 @@ func (w *BodyWriter) flushRetry(ctx context.Context, batch []bodyRow) {
 		}
 		w.queuedBytes.Add(-n)
 	}()
-	err := w.copyRows(ctx, batch)
+	lost, err := rowbatch.Batch[bodyRow]{
+		Site: func(r *bodyRow) int32 { return r.siteID }, Write: w.copyRows, RetryDelay: w.retryDelay,
+		Retrying: func(bodies int, err error) {
+			slog.Warn("app body write failed, retrying once", "bodies", bodies, "error", err)
+		},
+	}.Store(ctx, batch)
 	if err != nil {
-		slog.Warn("app body write failed, retrying once", "bodies", len(batch), "error", err)
-		timer := time.NewTimer(w.retryDelay)
-		select {
-		case <-timer.C:
-			err = w.copyRows(ctx, batch)
-		case <-ctx.Done():
-			timer.Stop()
-		}
-	}
-	if err != nil {
-		health.AppBodyWriteFailed.Add(uint64(len(batch)))
-		slog.Error("app body write failed", "bodies", len(batch), "error", err)
+		health.AppBodyWriteFailed.Add(uint64(lost))
+		slog.Error("app body write failed", "bodies", lost, "error", err)
 	}
 }
 

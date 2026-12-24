@@ -107,7 +107,7 @@ SELECT
     e.exit_path,
     greatest(e.pageviews, coalesce(s.pageviews, 0))::integer,
     greatest(e.events, coalesce(s.events, 0))::integer,
-    greatest(e.engagement_ms, coalesce(s.engagement_ms, 0))::integer,
+    least(greatest(e.engagement_ms, coalesce(s.engagement_ms, 0)), 2147483647)::integer,
     e.source_id,
     e.utm_source_id,
     e.utm_medium_id,

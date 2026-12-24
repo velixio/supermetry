@@ -673,3 +673,34 @@ where i.fingerprint='fp-own' and a.kind='assigned' and a.actor_user_id is null`)
 		t.Fatalf("non-member was assigned: %d", *a)
 	}
 }
+
+func TestWriterKeepsOtherEventsWhenOneIsRefused(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	w.retryDelay = time.Millisecond
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(8,1,'appsite00099','Other','UTC',30,'app')`); err != nil {
+		t.Fatal(err)
+	}
+	batch := []Queued{
+		queued("a", "fp", "1.0.0", testNow.Add(-3*time.Minute), 2),
+		queued("b", "fp", "1.0.0", testNow.Add(-2*time.Minute), 1),
+		queued("c", "fp", "1.0.0", testNow.Add(-time.Minute), 1),
+		queued("d", "other", "1.0.0", testNow, 1),
+	}
+	batch[1].Event.Culprit = "a\x00b"
+	batch[3].SiteID = 8
+	before := health.AppIngestWriteFailed.Load()
+	if err := w.flushRetry(ctx, batch); err == nil {
+		t.Fatal("the refused event must be reported")
+	}
+	if got := health.AppIngestWriteFailed.Load() - before; got != 1 {
+		t.Fatalf("dropped counter moved by %d, want 1", got)
+	}
+	var ids string
+	if err := pool.QueryRow(ctx, `select string_agg(event_id, ',' order by ts) from app_events`).Scan(&ids); err != nil || ids != "a,c,d" {
+		t.Fatalf("stored %q %v", ids, err)
+	}
+	if issue := readIssue(t, pool, "fp"); issue.EventCount != 3 {
+		t.Fatalf("event_count = %d, want 3", issue.EventCount)
+	}
+}

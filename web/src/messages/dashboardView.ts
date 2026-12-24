@@ -4,6 +4,8 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // locales/<code>.dashboardView.ts (see locales.test.ts).
 export const dashboardView = {
   trackingStarted: fmt('Tracking started {date}', (date: string) => ({ date })),
+  hoursFrom: fmt('Shown by day: hourly data starts on {date}', (date: string) => ({ date })),
+  comparisonFrom: fmt('No comparison: hourly data starts on {date}', (date: string) => ({ date })),
   todaySoFar: 'Today so far',
   partialPeriod: 'Period so far',
   noDataYet: 'No data yet',

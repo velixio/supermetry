@@ -20,6 +20,7 @@ import (
 	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
 	"supermetry/internal/health"
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -77,24 +78,20 @@ var errCommitUnknown = errors.New("commit outcome unknown")
 
 // flushRetry writes a batch. When the transaction rolled back it waits one
 // retry delay and writes the same batch once more (the rollback leaves nothing
-// behind, so the issue upsert cannot count it twice); a failed retry drops the
-// batch and counts it. A failure whose commit outcome is unknown is dropped
-// without a retry.
+// behind, so the issue upsert cannot count it twice). Events the database
+// refuses are dropped alone; a failed retry drops the batch. Both are counted. A
+// failure whose commit outcome is unknown is dropped without a retry.
 func (w *Writer) flushRetry(ctx context.Context, batch []Queued) error {
-	err := w.flush(ctx, batch)
-	if err != nil && !errors.Is(err, errCommitUnknown) {
-		slog.Warn("app event write failed, retrying once", "events", len(batch), "error", err)
-		timer := time.NewTimer(w.retryDelay)
-		select {
-		case <-timer.C:
-			err = w.flush(ctx, batch)
-		case <-ctx.Done():
-			timer.Stop()
-		}
-	}
+	lost, err := rowbatch.Batch[Queued]{
+		Site: func(q *Queued) int32 { return q.SiteID }, Write: w.flush, RetryDelay: w.retryDelay,
+		Final: func(err error) bool { return errors.Is(err, errCommitUnknown) },
+		Retrying: func(events int, err error) {
+			slog.Warn("app event write failed, retrying once", "events", events, "error", err)
+		},
+	}.Store(ctx, batch)
 	if err != nil {
-		health.AppIngestWriteFailed.Add(uint64(len(batch)))
-		slog.Error("app event write failed", "events", len(batch), "error", err)
+		health.AppIngestWriteFailed.Add(uint64(lost))
+		slog.Error("app event write failed", "events", lost, "error", err)
 	}
 	return err
 }

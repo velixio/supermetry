@@ -7,6 +7,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"supermetry/internal/otlpingest/attrs"
+	"supermetry/internal/textcut"
 )
 
 // Size limits shared by the front doors.
@@ -20,8 +23,13 @@ const (
 	OtherName = "<other>"
 )
 
-// clip cuts s to at most n bytes on a rune boundary.
-func clip(s string, n int) string {
+// clip makes s storable and cuts it to at most n bytes on a rune boundary.
+// A shorter result is a copy: a span must not keep the whole text with it.
+func clip(s string, n int) string { return textcut.Own(clipPart(s, n), s) }
+
+// clipPart is clip without the copy, for texts that are read further.
+func clipPart(s string, n int) string {
+	s = attrs.CleanText(s)
 	if len(s) <= n {
 		return s
 	}
@@ -40,7 +48,7 @@ func isIdentByte(c byte) bool {
 // result is at most MaxDescription bytes. Identifiers, quoted identifiers and
 // $n placeholders are kept.
 func ParameteriseSQL(s string) string {
-	s = clip(s, maxNormInput)
+	s = clipPart(s, maxNormInput)
 	out := make([]byte, 0, min(len(s), MaxDescription+8))
 	space := false
 	emit := func(b ...byte) {
@@ -185,7 +193,7 @@ func collapseIn(s string) string {
 // method ("GET https://..."); an explicit method wins. A relative path stays
 // relative.
 func ParameteriseURL(method, raw string) string {
-	raw = strings.TrimSpace(clip(raw, 4096))
+	raw = strings.TrimSpace(clipPart(raw, 4096))
 	if sp := strings.IndexByte(raw, ' '); sp >= 2 && sp <= 10 && isUpper(raw[:sp]) {
 		if method == "" {
 			method = raw[:sp]
@@ -277,7 +285,7 @@ func isIDSegment(seg string) bool {
 // TransactionName normalises a transaction name: names whose source is "url"
 // are parameterised first; the result is at most MaxNameBytes.
 func TransactionName(name, source string) string {
-	name = strings.TrimSpace(name)
+	name = textcut.TrimSpace(name)
 	if source == "url" {
 		name = ParameteriseURL("", name)
 	}
@@ -358,8 +366,10 @@ func scalarString(v any) string {
 }
 
 // hostOnly extracts the host from a URL or host[:port] string.
-func hostOnly(s string) string {
-	s = strings.TrimSpace(clip(s, 1024))
+func hostOnly(s string) string { return textcut.Own(hostPart(s), s) }
+
+func hostPart(s string) string {
+	s = strings.TrimSpace(clipPart(s, 1024))
 	if i := strings.Index(s, "://"); i >= 0 {
 		s = s[i+3:]
 	}

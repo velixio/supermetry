@@ -64,9 +64,11 @@ function Customers({ siteId, orgId, currency, timezone, from, to }: Props) {
   const query = useRevenueCustomers(siteId, orgId, from, to, debounced, true)
   const searchId = useId()
   const status = query.error instanceof RevenueRequestError ? query.error.status : 0
+  const rawRange = query.error instanceof RevenueRequestError && query.error.rawRange
   let body
   if (query.isPending) body = <p className="text-sm text-muted-foreground" role="status">{t.customersLoading}</p>
   else if (status === 403) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.customersForbidden}</p>
+  else if (rawRange) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{query.error?.message}</p>
   else if (status === 400 || status === 404 || status === 409) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.customersUnavailable}</p>
   else if (query.isError) body = <ErrorState detail={query.error.message} onRetry={() => void query.refetch()} />
   else if (query.data.length === 0) body = <p className="text-sm text-muted-foreground" role="status">{t.customersEmpty}</p>
@@ -105,7 +107,7 @@ function Customers({ siteId, orgId, currency, timezone, from, to }: Props) {
 }
 
 export function RevenueBreakdown(props: Props) {
-  const { siteId, orgId, currency, from, to } = props
+  const { siteId, orgId, currency, timezone, from, to } = props
   const [breakdown, setBreakdown] = useState<RevenueBreakdownKey>('source')
   const [attribution, setAttribution] = useState<RevenueAttribution>('event')
   const [lookbackText, setLookbackText] = useState(String(lookbackDefault))
@@ -138,10 +140,12 @@ export function RevenueBreakdown(props: Props) {
   if (query.isPending) body = <p className="text-sm text-muted-foreground" role="status">{t.loading}</p>
   else if (status === 409) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.currencyConflict}</p>
   else if (status === 403) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.forbidden}</p>
+  else if (query.error instanceof RevenueRequestError && query.error.rawRange) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{query.error.message}</p>
   else if (query.isError) body = <ErrorState detail={query.error.message} onRetry={() => void query.refetch()} />
   else if (!data) body = null
   else body = <>
     {data.truncated ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.truncated}</p> : null}
+    {data.visits_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportRevenue.visitsFrom(fmt.date(data.visits_available_from, timezone))}</p> : null}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label={t.orders} value={fmt.number(data.orders)} />
       <Stat label={t.averageOrderValue} value={formatter.format(data.average_order_value)} />

@@ -8,6 +8,8 @@ export const pagesReportHealth = {
     backfill: fmt('Updating historical breakdowns: {done} of {total} days', (done: number, total: number) => ({ done, total })),
     erasureTitle: 'Profile erasure needs attention',
     erasureBody: fmt('{count, plural, one {# profile erasure request needs attention.} other {# profile erasure requests need attention.}}', (count: number) => ({ count })),
+    appErasureTitle: 'Erasing user data failed',
+    appErasureBody: fmt("{count, plural, one {# request to erase a user's data in an app project failed.} other {# requests to erase a user's data in app projects failed.}} To retry, request it again for the same user.", (count: number) => ({ count })),
     counters: {
       ingest_rate: 'Events per second',
       drops_503: 'Events rejected',

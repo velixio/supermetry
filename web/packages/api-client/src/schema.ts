@@ -2417,7 +2417,8 @@ export interface paths {
          *     it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
          *     request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
          *     running returns the same request; after it is done a repeat is a new request that reports zeros.
-         *     Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes.
+         *     Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes, or as
+         *     app.user_erase_failed when it ran out of attempts.
          */
         post: operations["eraseAppUser"];
         delete?: never;
@@ -5290,6 +5291,11 @@ export interface components {
              * @description Daily visitors in the period (ids are re-salted daily).
              */
             visitors: number;
+            /**
+             * Format: date
+             * @description Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+             */
+            visits_available_from?: string;
             /** Format: double */
             revenue_per_visitor: number;
             /** Format: int64 */
@@ -7639,6 +7645,11 @@ export interface components {
             cells: components["schemas"]["HeatmapCell"][];
             scroll_bands: components["schemas"]["ScrollBand"][];
             totals: components["schemas"]["HeatmapTotals"];
+            /**
+             * Format: date
+             * @description Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+             */
+            clicks_available_from?: string;
         };
         /**
          * @description exit_rate is exits divided by pageviews; time_on_page is engaged milliseconds divided by engaged sessions, in seconds.
@@ -7736,6 +7747,11 @@ export interface components {
             sample: components["schemas"]["CohortMember"][];
             /** @description True when a sample was requested but the caller lacks profiles:read. */
             sample_withheld: boolean;
+            /**
+             * Format: date
+             * @description Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
+             */
+            data_available_from?: string;
         };
         /**
          * @description Per-kind options; fields a kind does not use are rejected. `kpi_strip`: `metrics` (1 to 6). `time_series`: `metric` (required).
@@ -7872,7 +7888,7 @@ export interface components {
             /** @default true */
             include_imported: boolean;
             metrics: components["schemas"]["Metric"][];
-            /** @description Dimensions to group by. weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown. */
+            /** @description Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown. */
             dimensions?: string[];
             filters?: components["schemas"]["Filter"][];
             order_by?: components["schemas"]["OrderBy"][];
@@ -7897,6 +7913,11 @@ export interface components {
             sources_used: string[];
             cached: boolean;
             imported_included: boolean;
+            /**
+             * Format: date
+             * @description Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+             */
+            comparison_available_from?: string;
         };
         QueryEventAttribution: {
             /** @enum {string} */
@@ -8377,6 +8398,26 @@ export interface components {
             settle_after?: string | null;
             /** Format: date-time */
             completed_at?: string | null;
+            /**
+             * Format: int64
+             * @description Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+             */
+            custom_events_kept?: number | null;
+            /**
+             * Format: int64
+             * @description Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+             */
+            shared_sessions_kept?: number | null;
+            /**
+             * Format: int64
+             * @description Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+             */
+            linked_app_events_anonymized?: number | null;
+            /**
+             * Format: int64
+             * @description Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+             */
+            linked_app_records_kept?: number | null;
         };
         EventExploreItem: {
             /** Format: date-time */
@@ -8657,6 +8698,11 @@ export interface components {
             clock_skew_clamps: number;
             /** Format: int64 */
             failed_profile_erasures: number;
+            /**
+             * Format: int64
+             * @description Erasures of one user's data in an app project that ran out of attempts.
+             */
+            failed_app_user_erasures: number;
             rollup_backfill: components["schemas"]["RollupBackfillProgress"];
             site_drops: components["schemas"]["SiteDropHealth"][];
             /** @description True when the instance-wide counters in this response are populated (admin:read); false when only site_drops is filled for the caller's sites. */
@@ -8717,6 +8763,11 @@ export interface components {
             detail?: string;
             /** @description For a rejected search, the character offset of the problem. */
             position?: number;
+            /**
+             * Format: date
+             * @description For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
+             */
+            available_from?: string;
             /** Format: uri-reference */
             instance?: string;
             errors?: components["schemas"]["ValidationError"][];

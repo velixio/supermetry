@@ -148,6 +148,22 @@ func (s *S3Store) Delete(ctx context.Context, key string) (int64, error) {
 	return freed + info.Size, nil
 }
 
+// Size returns the current size of an object. A recording with a part that is not
+// uploaded has none yet.
+func (s *S3Store) Size(ctx context.Context, key string) (int64, error) {
+	if _, err := validateBlobPath(key); err != nil {
+		return 0, err
+	}
+	if _, ok := s.spills.get(key); ok {
+		return 0, errors.New("a part of the replay is not uploaded yet")
+	}
+	info, err := s.client.StatObject(ctx, s.bucket, s.objectKey(key), minio.StatObjectOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("stat replay S3 object: %w", err)
+	}
+	return info.Size, nil
+}
+
 func (s *S3Store) List(ctx context.Context, prefix string) ([]BlobInfo, error) {
 	var blobs []BlobInfo
 	if err := s.Walk(ctx, prefix, func(blob BlobInfo) error {

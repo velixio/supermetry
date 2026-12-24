@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -96,6 +97,9 @@ const (
 
 var retentionClasses = []RetentionClass{Ret7, Ret30, Ret90, Ret365, RetForever}
 
+// RetentionClasses returns every retention class.
+func RetentionClasses() []RetentionClass { return slices.Clone(retentionClasses) }
+
 var monthlyDayTables = []string{
 	"heatmap_cells",
 	"replay_sessions",
@@ -134,10 +138,8 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 			}
 		}
 	}
-	for _, table := range monthlyDayTables {
-		if err := ensureMonthlyDayPartitions(ctx, tx, table, from, to); err != nil {
-			return err
-		}
+	if err := EnsureClosedPartitions(ctx, pool, from, to); err != nil {
+		return err
 	}
 	// Migration tests build partitions on schemas older than app_events.
 	var hasAppEvents bool
@@ -169,6 +171,58 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 	}
 	if err := ensureDailyIfTable(ctx, tx, "logs", from, to); err != nil {
 		return err
+	}
+	return nil
+}
+
+// EnsureClosedPartitions creates the monthly partitions of the closed tier
+// covering [from, to). Rebuilding a closed day needs only these: creating the
+// hot-tier partitions of a day past its retention would leave empty tables for
+// the retention job to drop again.
+func EnsureClosedPartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Time) error {
+	if !from.Before(to) {
+		return nil
+	}
+	tx := stepwise{pool: pool}
+	for _, table := range monthlyDayTables {
+		if err := ensureMonthlyDayPartitions(ctx, tx, table, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FillRawPartitionGap creates the events and sessions partitions that were never
+// made because the server stood still for longer than the lookahead. Late events
+// can still belong to those days. It fills each class from its newest partition
+// before to on, at most days back and at most the class's own retention before
+// to. A day at that edge can have expired already; the retention job drops it
+// again. A new database has no gap.
+func FillRawPartitionGap(ctx context.Context, pool *pgxpool.Pool, to time.Time, days int) error {
+	to = utcDay(to)
+	for _, table := range []string{"events", "sessions"} {
+		partitions, err := ListPartitions(ctx, pool, table)
+		if err != nil {
+			return err
+		}
+		newest := make(map[RetentionClass]time.Time)
+		for _, partition := range partitions {
+			if partition.From.Before(to) && partition.To.After(newest[partition.Class]) {
+				newest[partition.Class] = partition.To
+			}
+		}
+		for class, from := range newest {
+			back := days
+			if class != RetForever {
+				back = min(back, int(class))
+			}
+			if oldest := to.AddDate(0, 0, -back); from.Before(oldest) {
+				from = oldest
+			}
+			if err := ensureTablePartitions(ctx, stepwise{pool: pool}, table, class, from, to); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -433,6 +487,19 @@ func ListPartitions(ctx context.Context, pool *pgxpool.Pool, table string) ([]Pa
 		return nil, fmt.Errorf("set partition listing date style: %w", err)
 	}
 
+	partitions, err := listPartitions(ctx, tx, table)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit listing %s partitions: %w", table, err)
+	}
+	return partitions, nil
+}
+
+// listPartitions skips a partition that is dropped while the query runs: its
+// name is still visible then, but pg_get_expr already returns NULL.
+func listPartitions(ctx context.Context, tx pgx.Tx, table string) ([]Partition, error) {
 	rows, err := tx.Query(ctx, `
 SELECT leaf.relname,
        pg_get_expr(class.relpartbound, class.oid),
@@ -451,15 +518,19 @@ ORDER BY leaf.relname`, table)
 
 	partitions := make([]Partition, 0)
 	for rows.Next() {
-		var name, classBound, rangeBound string
+		var name string
+		var classBound, rangeBound *string
 		if err := rows.Scan(&name, &classBound, &rangeBound); err != nil {
 			return nil, fmt.Errorf("scan %s partition: %w", table, err)
 		}
-		class, err := parseRetentionClass(classBound)
+		if classBound == nil || rangeBound == nil {
+			continue
+		}
+		class, err := parseRetentionClass(*classBound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
-		from, to, err := parseRangeBound(rangeBound)
+		from, to, err := parseRangeBound(*rangeBound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
@@ -467,10 +538,6 @@ ORDER BY leaf.relname`, table)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate %s partitions: %w", table, err)
-	}
-	rows.Close()
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit listing %s partitions: %w", table, err)
 	}
 	return partitions, nil
 }

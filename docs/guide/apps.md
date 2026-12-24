@@ -243,7 +243,8 @@ two ids that begin with the same 128 bytes are treated as one user.
 Erased:
 
 - the stored event bodies (the scrubbed event detail) of the user's events;
-- the user hash on the user's event rows, which can no longer be tied to them;
+- the user hash and the install hash on the user's event rows, which can no
+  longer be tied to them;
 - the user's log records.
 
 Not erased:
@@ -254,7 +255,10 @@ Not erased:
 
 Asking again for a user whose erasure is still queued or running returns the
 same request. Once it is done, a repeat is a new request that reports zeros.
-The audit entry is written when the erasure finishes.
+The audit entry `app.user_erased` is written when the erasure finishes. An
+erasure that keeps failing is given up after several attempts: the audit log then
+has the entry `app.user_erase_failed`, and the Data health page shows server
+administrators how many have failed. Asking again for the same user retries it.
 
 ### Sending diagnostic reports through a web site
 
@@ -265,6 +269,12 @@ app's max report age (default 7 days) instead of 24 hours, and not as a custom
 event. The site's allowed hosts, strict origin, bot and duplicate checks still
 apply, and profiles must be on. An unlinked site stores it as a custom event, as
 before.
+
+Deleting a profile of the web site also removes the person's hashed ID and most
+tags from the reports it passed on. Records that may belong to someone else stay
+and are counted; erase them with **Erase a user's data** above. Product events
+(screens and custom events) of an install go only with `install_id` in the same
+API call. See [Erasure and retained data](../tracking-privacy.md#erasure-and-retained-data).
 
 ## Endpoint of the web events API
 

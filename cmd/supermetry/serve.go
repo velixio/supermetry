@@ -110,6 +110,7 @@ import (
 const (
 	httpShutdownTimeout = 10 * time.Second
 	partitionLookahead  = 7 * 24 * time.Hour
+	lateEventDays       = 30 // the highest max_report_age_days of an app project
 )
 
 type clock interface {
@@ -252,7 +253,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err := ensureLogPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup log partitions: %w", err)
 	}
-	if err := db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead)); err != nil {
+	if err := ensureEventPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
 	}
 	enricher := geo.enricher
@@ -728,6 +729,11 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			err := pool.QueryRow(ctx, `select count(*) from profile_erasure_requests where status='failed'`).Scan(&count)
 			return count, err
 		},
+		FailedAppUserErasures: func(ctx context.Context) (int64, error) {
+			var count int64
+			err := pool.QueryRow(ctx, `select count(*) from app_erasure_requests where status='failed'`).Scan(&count)
+			return count, err
+		},
 		DropStats: dropRecorder,
 	})
 	listener, err := settings.listen("tcp", cfg.Listen)
@@ -811,7 +817,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	starService.AlertSender = alertDispatcher
 	jobs = append(jobs, starService.ReconcileJob(), starService.ImportJob(), starService.AlertsJob(), trendingService.Job())
 	dataPurgeWorker := datapurge.NewWorker(pool, engine.InvalidateSite)
-	jobs = append(jobs, exportSchedules.Job(), deletionNotices.Job(), profileErasureWorker.Job(), appErasureWorker.Job(), dataPurgeWorker.Job(), rollupBackfill.Job(), demoService.Job(), demoService.ExpiryJob())
+	jobs = append(jobs, exportSchedules.Job(), deletionNotices.Job(), profileErasureWorker.Job(), profileErasureWorker.HashJob(), appErasureWorker.Job(), dataPurgeWorker.Job(), rollupBackfill.Job(), demoService.Job(), demoService.ExpiryJob())
 	ruleEvaluator := alerts.NewRuleEvaluator(alertService, alertService, appAlertStore, appAlertStore, alertDispatcher, registry, settings.clock.Now,
 		func(alertID, channelID int64, kind alerts.ChannelKind, deliveryErr error) {
 			health.AlertDeliveryFailures.Add(1)
@@ -1066,8 +1072,12 @@ func newHTTPServer(handler http.Handler, cfg config.Config, sharePolicies ...sha
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      cfg.HTTPWriteTimeout,
 		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    maxHeaderBytes,
 	}
 }
+
+// maxHeaderBytes is much more than browsers and proxies send; Go adds 4 KB to it.
+const maxHeaderBytes = 64 << 10
 
 type securityRouteClass uint8
 
@@ -1431,7 +1441,7 @@ func scheduledJobs(
 			if err := ensureLogPartitions(ctx, pool, now); err != nil {
 				return err
 			}
-			return db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -2), now.Add(partitionLookahead))
+			return ensureEventPartitions(ctx, pool, now)
 		}},
 		{Name: "retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := retention.Run(ctx, pool, clk.Now())
@@ -1515,8 +1525,10 @@ func runReplayMigration(ctx context.Context, pool *pgxpool.Pool, environment con
 		return nil
 	}
 	var request struct {
-		From json.RawMessage `json:"from"`
-		To   json.RawMessage `json:"to"`
+		From     json.RawMessage `json:"from"`
+		To       json.RawMessage `json:"to"`
+		Complete bool            `json:"complete"`
+		Left     int64           `json:"left"`
 	}
 	if err := json.Unmarshal(raw, &request); err != nil || len(request.From) == 0 || len(request.To) == 0 {
 		return errors.New("invalid replay migration request")
@@ -1529,19 +1541,45 @@ func runReplayMigration(ctx context.Context, pool *pgxpool.Pool, environment con
 	if err != nil {
 		return fmt.Errorf("open replay migration destination settings: %w", err)
 	}
-	from, err := openReplayStore(replay.ResolveStorage(environment, dataDir, fromStored), filepath.Join(dataDir, "replay-migration-from"))
+	if request.Complete && request.Left > 0 {
+		return nil // stays, so that the number of files left behind is not lost
+	}
+	source := replay.ResolveStorage(environment, dataDir, fromStored)
+	destination := replay.ResolveStorage(environment, dataDir, toStored)
+	same, err := replay.SamePlace(source, destination)
+	if err != nil {
+		return fmt.Errorf("the recordings are not moved, because it is not known whether the new place is another one: %w", err)
+	}
+	if same {
+		slog.WarnContext(ctx, "ended the move of the recordings without touching a file: the new place is the same as the old one, or one is inside the other")
+		return endReplayMigration(ctx, pool, raw)
+	}
+	from, err := openReplayStore(source, filepath.Join(dataDir, "replay-migration-from"))
 	if err != nil {
 		return fmt.Errorf("open replay migration source: %w", err)
 	}
-	to, err := openReplayStore(replay.ResolveStorage(environment, dataDir, toStored), filepath.Join(dataDir, "replay-migration-to"))
+	to, err := openReplayStore(destination, filepath.Join(dataDir, "replay-migration-to"))
 	if err != nil {
 		return fmt.Errorf("open replay migration destination: %w", err)
 	}
 	if err := replay.RunMigration(ctx, pool, from, to); err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, `update instance_settings set settings=settings-'replay_migration', updated_at=now() where id`)
+	_, err = pool.Exec(ctx, `
+		update instance_settings set settings=settings-'replay_migration', updated_at=now()
+		where id and (settings->'replay_migration'->>'complete')::boolean and settings->'replay_migration'->'left' is null`)
 	return err
+}
+
+// endReplayMigration removes that request, but not a newer one.
+func endReplayMigration(ctx context.Context, pool *pgxpool.Pool, request []byte) error {
+	_, err := pool.Exec(ctx, `
+		update instance_settings set settings=settings-'replay_migration', updated_at=now()
+		where id and settings->'replay_migration'=$1::jsonb`, request)
+	if err != nil {
+		return fmt.Errorf("end replay migration: %w", err)
+	}
+	return nil
 }
 
 func eraseDeletedSites(ctx context.Context, pool *pgxpool.Pool, replayStore replay.BlobStore, now time.Time) error {
@@ -1819,6 +1857,16 @@ func ensureSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time
 		return err
 	}
 	return db.EnsureDailyPartitions(ctx, pool, "metric_points", from, to)
+}
+
+// ensureEventPartitions creates the event partitions of the days around now, and
+// those missed while the server was down or its machine was suspended.
+func ensureEventPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	from := now.AddDate(0, 0, -2)
+	if err := db.EnsurePartitions(ctx, pool, from, now.Add(partitionLookahead)); err != nil {
+		return err
+	}
+	return db.FillRawPartitionGap(ctx, pool, from, lateEventDays)
 }
 
 // ensureLogPartitions pre-creates the daily logs partitions from yesterday to

@@ -27,7 +27,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { Role } from '@/components/Sidebar'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
-import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureStatus } from './api'
+import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureRequest, type ErasureStatus } from './api'
 
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
 
@@ -37,6 +37,7 @@ function displayValue(value: unknown): string {
 
 function ProfileErasureState({
   erasureId,
+  result,
   lastError,
   onDeleted,
   onRetry,
@@ -44,6 +45,7 @@ function ProfileErasureState({
   status,
 }: {
   erasureId: number
+  result?: ErasureRequest
   lastError?: string | null
   onDeleted: () => void
   onRetry: (id: number) => void
@@ -64,6 +66,15 @@ function ProfileErasureState({
         </Badge>
         {failed && lastError ? <p className="text-sm text-muted-foreground">{lastError}</p> : null}
         {failed ? <Button disabled={retrying} onClick={() => onRetry(erasureId)}>{t.retry}</Button> : null}
+        {done ? (
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+            {result?.custom_events_kept ? <p>{t.customEventsKept(result.custom_events_kept)}</p> : null}
+            {result?.shared_sessions_kept ? <p>{t.sharedSessionsKept(result.shared_sessions_kept)}</p> : null}
+            {result?.linked_app_events_anonymized ? <p>{t.linkedAppCleared(result.linked_app_events_anonymized)}</p> : null}
+            {result?.linked_app_records_kept ? <p>{t.linkedAppKept(result.linked_app_records_kept)}</p> : null}
+            <p>{t.limits}</p>
+          </div>
+        ) : null}
         {done ? <Button variant="outline" onClick={onDeleted}>{t.back}</Button> : null}
       </CardContent>
     </Card>
@@ -122,6 +133,7 @@ function ProfileDetailPageContent({
         <PageHeader title={profile.data.external_id} description={t.kind} />
         <ProfileErasureState
           erasureId={erasureId}
+          result={erasure.data}
           lastError={erasure.data?.last_error}
           retrying={retryErasure.isPending}
           status={erasureStatus}

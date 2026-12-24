@@ -4,21 +4,44 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.1.39 (2026-12-24)
 
 ### Added
 
+- A finished profile deletion says what could not be matched to one person: older custom events that were kept, and visits that were kept because someone else was identified in them first. The API returns the same counts as `custom_events_kept` and `shared_sessions_kept`. The visit count is a minimum. New migration: `0334_profile_erasure_counts.sql`.
+- Deleting a profile also covers the app project that the website is linked to: the person's ID and most tags are removed from the error reports the website passed on. The reports stay in the issue counts. Records with the same user ID that may belong to someone else are kept and counted. The API returns `linked_app_events_anonymized` and `linked_app_records_kept`. New migration: `0335_profile_erasure_linked_app.sql`.
+- **Erase a user's data** in an app project: when a request fails for good, the audit log has the entry `app.user_erase_failed`, and the Data health page shows the number of such requests to administrators of the server (`failed_app_user_erasures` in the API). Asking again for the same user retries it.
 - Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
 
 ### Changed
 
+- Reports that need raw data answer a date range that includes days with expired raw data in one way: `400` with the first possible date in the new field `available_from`. The dashboard names that date. It follows from the data that is really left, not from the retention setting. This now also applies to the revenue report and its CSV export, revenue customers, power users and queries by `hour` (including those of shared dashboards, statistics exports and the MCP tools), which used to return only the part they still had. After the retention is made longer, it applies in all these reports to the days that had already expired. The text of the older errors for Web Vitals, events, retention and the weekly grid has changed too.
+- The dashboard chart shows days instead of hours, with a note, when the period starts before the hourly data.
 - App Monitoring: a `SUPERMETRY_APP_SPIKE_PER_MIN` above 600 now also raises the limit of each key and linked website. Before, every key had a fixed limit of 600 events and session updates a minute, so a higher project limit had little effect for an app with one key. The default stays 600, and a lower value does not lower the limit of a key.
 - User feedback: screen readers hear the number of reports after a change of the filter.
 - Recovery codes work in small letters too, the error of the last attempt disappears when you change between app code and recovery code, and the page says that an app code works only once.
+- The headers of a request, with its cookies and address, may have up to 64 KB together; above that the answer is status `431`. Before, the limit was 1 MB. If you see `431` behind a sign-in proxy, its cookies are too large.
 
 ### Fixed
 
+- One report of the time on a page counts at most 24 hours, and very long times are added up without an error.
+- Events of an earlier day that arrive while a day is being closed no longer make other events wait. If the queue is nearly full by then, the newest of them are dropped and counted.
+- The daily cleanup of unused page addresses, campaigns and event names reads the data once, however many names there are, and no longer holds up the intake or the closing of a day.
+- Session replay: the list of recordings is kept and written again after a database error, and a request with a trigger name that cannot be stored is refused.
+- Reports still answer when the revenue or the metric values of a project add up to more than the database can hold: the sum stops at the largest number. Metric values above 1e300 and counts above 2^53 are refused and counted as invalid. A cron monitor with an interval of more than 100 years expects its next check-in after 100 years.
+- App Monitoring: characters that the database cannot store are removed from CSP reports, traces and metric units, as they already were from other data. A record that still cannot be stored is dropped and counted alone.
+- A day with a very long visit is summarized much faster.
+- Before you update, wait until no profile deletion is open. A deletion that the old version started can leave older records behind and cannot be repeated.
+- Erasing a profile also removes its records from before the raw data retention. For visits whose raw data has expired, only the person identified first is known: erasing that person removes the whole visit, also if someone else was identified later in it; erasing someone identified later leaves the visit. While raw data exists, events that name someone else stay.
+- **Erase a user's data** in an app project also clears the install ID on the user's error events, not only on sessions.
+- Deleting old traffic or a profile no longer lowers the visitor counts of other people on days whose raw data has expired.
+- A visitor whose first visit of a day had neither a page view nor a custom event is no longer missing from that day's visitor count.
+- Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this, and the revenue CSV export has the response header `X-Supermetry-Visits-Available-From`.
+- When a day is closed again after its raw data has expired, for example during a data purge, the expired visits stay in the daily totals, also in time zones other than UTC. This also covers days that expired only in part after the retention was changed. A visit that arrives for such a day later is not added to its totals. Closing a day again also no longer creates empty tables for expired raw data.
+- After the raw data retention of a website is changed, events, Web Vitals, retention and revenue include the data stored before the change that is still kept.
+- Websites that have not lost any raw data yet, such as new ones, can ask these reports for any earlier start, such as the last 12 months. A comparison that would need older hourly data is left out with a note instead of failing or showing too little.
 - Setting up two-factor authentication works with every email address. Before, the page showed an error instead of the QR code when the address was longer than 16 characters. QR codes for short links also hold longer addresses now.
+- The recovery codes for two-factor authentication can be read on a phone. Before, the two columns overlapped. The dialog with new codes scrolls when it is higher than the screen.
 - Signing in with two-factor authentication counts as one attempt instead of two, so a mistyped password or code no longer leads to "too many attempts" so soon. The limits on guessing passwords and codes are the same as before.
 - The install scripts for Linux, macOS and Windows no longer wait for minutes when a download connection stalls. They give up on it after 10 to 20 seconds, say so and try again, up to four times. This also covers the source download of Docker builds. With BusyBox `wget`, the scripts can now find the latest version.
 - Updates from the dashboard: a download that takes longer than 15 seconds no longer fails, so updating works on slow lines, and a connection that does not answer is tried again. When an update fails, the log of the update helper says why.
@@ -35,6 +58,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - In the mobile menu the first press of Escape closes the menu. Before, it only closed an invisible tooltip when the focus was on an entry.
 - App Monitoring: the empty **Logs** page no longer tells everyone to set `enableLogs: true`, which version 11 of the Sentry JavaScript SDK removed. It names the logger call and the older JavaScript and Python versions that still need an option.
 - `supermetry backfill-utm-medium`, the one-time command after the update to 0.1.34, changes only the visits and events it is meant for. In 0.1.34 to 0.1.38, with more than one month of data, it could also set a wrong UTM medium on visits and events of other months. Running it again does not correct values that were already set wrongly.
+- Saving the storage of recordings without changing its place and choosing to move them no longer deletes the recordings. A recording that grows while it is moved, or whose name the new place already has, stays in the old place.
 
 ## v0.1.38 (2026-12-22)
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -78,7 +79,7 @@ func CloseDay(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32, day time
 	}
 	day = date(day)
 	windowStart, windowEnd := dayWindow(day)
-	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+	if err := db.EnsureClosedPartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
 		return Stats{}, fmt.Errorf("closer: ensure partitions: %w", err)
 	}
 
@@ -119,10 +120,27 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 		)`, day, windowStart, windowEnd, siteID).Scan(&hasRaw); err != nil {
 			return fmt.Errorf("check raw day source: %w", err)
 		}
-		if !hasRaw {
+		expired := !hasRaw
+		if hasRaw {
+			if err := tx.QueryRow(ctx, rawSourceIncompleteSQL, day, windowStart, windowEnd, siteID).Scan(&expired); err != nil {
+				return fmt.Errorf("check raw day completeness: %w", err)
+			}
+		}
+		if expired {
 			return rebuildExpiredDay(ctx, tx, day, siteIDs, time.Since(started).Milliseconds())
 		}
-		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs); err != nil {
+		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs); errors.Is(err, ErrVerifiedPageSourceIncomplete) {
+			// Verified pages are kept per event day, so they can belong to a
+			// session of the day before whose raw events have expired.
+			if expiredErr := tx.QueryRow(ctx, rawPartitionExpiredSQL, windowStart, windowEnd, expiringClasses).Scan(&expired); expiredErr != nil {
+				return fmt.Errorf("check raw day partitions: %w", expiredErr)
+			}
+			if !expired {
+				return err
+			}
+			slog.Warn("closing day from kept data because raw events have expired", "site_id", siteID, "day", day.Format(time.DateOnly))
+			return rebuildExpiredDay(ctx, tx, day, siteIDs, time.Since(started).Milliseconds())
+		} else if err != nil {
 			return err
 		}
 		for _, table := range []string{
@@ -195,8 +213,44 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 	return stats, nil
 }
 
+// rawSourceIncompleteSQL reports whether a day that was closed before has a
+// closed session without its raw session or with fewer raw events than were
+// closed. Raw partitions cover UTC days and one retention class, so a local day
+// expires in several steps: at UTC midnight, and at the moment at which the
+// site's retention was changed, which can be in the middle of a session.
+// Reclosing in between would replace the day with what is left of it.
+const rawSourceIncompleteSQL = `
+select exists (select 1 from day_close where site_id=$4 and day=$1 and status='done')
+   and exists (
+     select 1 from sessions_closed c
+     left join (
+       select session_id, count(*) filter (where kind in (0,1)) as steps
+       from events where ts >= $2 and ts < $3 and site_id=$4 group by session_id
+     ) raw using (session_id)
+     left join (
+       select distinct session_id from sessions where local_day=$1 and start >= $2 and start < $3 and site_id=$4
+     ) kept using (session_id)
+     where c.day=$1 and c.site_id=$4
+       and (kept.session_id is null or raw.session_id is null or raw.steps < cardinality(c.seq))
+   )`
+
+// rawPartitionExpiredSQL reports whether a daily events partition that the day's
+// window needs is gone. Without this check missing raw events would mean data
+// loss of another kind, which must stay an error. It looks at every class that
+// expires, not at those of the remaining events: after a change of the site's
+// retention, also to "forever", the missing rows had another class.
+const rawPartitionExpiredSQL = `
+select exists (
+  select 1
+  from unnest($3::smallint[]) class
+  cross join generate_series(($1::timestamptz at time zone 'UTC')::date, (($2::timestamptz-interval '1 microsecond') at time zone 'UTC')::date, interval '1 day') needed(day)
+  where to_regclass(format('events_r%s_%s', class, to_char(needed.day, 'YYYYMMDD'))) is null
+)`
+
+var expiringClasses = []int16{int16(db.Ret7), int16(db.Ret30), int16(db.Ret90), int16(db.Ret365)}
+
 // rebuildExpiredDay preserves the durable closed tier when retention has
-// already removed its raw source, while replacing every derived aggregate.
+// already removed its raw source or part of it, while replacing every derived aggregate.
 func rebuildExpiredDay(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []int32, elapsedMS int64) error {
 	for _, table := range []string{"cube_day", "visitor_day"} {
 		if _, err := tx.Exec(ctx, `delete from `+table+` where day=$1 and site_id=any($2)`, day, siteIDs); err != nil {

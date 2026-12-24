@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -60,7 +61,7 @@ func (c *valueCap) Admit(site int32, localDay time.Time, kind dict.Kind, value s
 		if len(set) >= c.limit {
 			return OtherValue
 		}
-		set[value] = struct{}{}
+		set[strings.Clone(value)] = struct{}{} // it can be a part of a longer text
 	}
 	return value
 }

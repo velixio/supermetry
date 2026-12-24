@@ -89,6 +89,41 @@ func TestIndexWriterFlushesOnShutdown(t *testing.T) {
 	}
 }
 
+// After an outage there can be more sessions than fit in one statement, and one
+// the database refuses must not hold up the others.
+func TestIndexWriterStoresABacklogWithoutTheBadSession(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	const sessions = 7000
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	for i := range sessions {
+		update := IndexUpdate{SiteID: 1, SessionID: int64(i), Day: day, At: day, Bytes: 1, Page: true}
+		if i == 3210 {
+			update.Trigger = "\x00"
+		}
+		coalesceIndexUpdate(pending, started, update)
+	}
+	if err := writer.flush(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `select count(*) from replay_sessions`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != sessions-1 || dropped != 1 || len(pending) != 0 {
+		t.Fatalf("stored %d of %d, dropped %d, %d pending", stored, sessions-1, dropped, len(pending))
+	}
+}
+
 func TestIndexWriterAddDropsWhenFull(t *testing.T) {
 	var dropped atomic.Int64
 	writer := NewIndexWriter(nil, time.Hour, func() { dropped.Add(1) })

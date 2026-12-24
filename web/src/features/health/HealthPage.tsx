@@ -10,12 +10,11 @@ import { DroppedTrafficCard, reasonLabels } from "./DroppedTrafficCard";
 import { ObsIngestCard } from "./ObsIngestCard";
 import { pagesReportHealth } from "@/messages/pagesReportHealth";
 
-type Health = components["schemas"]["DataHealthResponse"] & {
-  failed_profile_erasures: number;
-};
+type Health = components["schemas"]["DataHealthResponse"];
 type HealthCounterKey = Exclude<
   keyof Health,
   | "failed_profile_erasures"
+  | "failed_app_user_erasures"
   | "rollup_backfill"
   | "site_drops"
   | "instance_scope"
@@ -70,6 +69,16 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
           <AlertTitle>{pagesReportHealth.page.erasureTitle}</AlertTitle>
           <AlertDescription>
             {pagesReportHealth.page.erasureBody(health.data.failed_profile_erasures)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {instanceScope &&
+      health.data &&
+      health.data.failed_app_user_erasures > 0 ? (
+        <Alert variant="destructive">
+          <AlertTitle>{pagesReportHealth.page.appErasureTitle}</AlertTitle>
+          <AlertDescription>
+            {pagesReportHealth.page.appErasureBody(health.data.failed_app_user_erasures)}
           </AlertDescription>
         </Alert>
       ) : null}

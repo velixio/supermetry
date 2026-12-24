@@ -179,7 +179,7 @@ func (p *partial) merge(o *partial) {
 		p.vlast, p.vlastTS, p.hasLast = o.vlast, o.vlastTS, true
 	}
 	if o.hasCount {
-		p.count += o.count
+		p.count = addCounts(p.count, o.count)
 		p.hasCount = true
 	}
 	p.hsum += o.hsum
@@ -188,7 +188,7 @@ func (p *partial) merge(o *partial) {
 			p.buckets = append([]int64(nil), o.buckets...)
 		} else if len(p.buckets) == len(o.buckets) {
 			for i := range o.buckets {
-				p.buckets[i] += o.buckets[i]
+				p.buckets[i] = addCounts(p.buckets[i], o.buckets[i])
 			}
 		}
 	}
@@ -203,13 +203,15 @@ type group struct {
 	weight  float64
 }
 
+// Sums stop at a limit, so that absurd values do not fail the query. least and
+// greatest skip NULL, hence the case: no value must stay no value.
 const rawPartials = `
 select m.grp, %[1]s as b,
        count(*)::bigint,
-       sum(p.value), min(coalesce(p.value, p.min)), max(coalesce(p.value, p.max)),
+       sum(case when p.value is not null then greatest(least(p.value, 1e300), -1e300) end), min(coalesce(p.value, p.min)), max(coalesce(p.value, p.max)),
        (array_agg(p.value order by p.ts desc) filter (where p.value is not null))[1],
        max(p.ts) filter (where p.value is not null),
-       sum(p.count)::bigint, sum(p.sum)
+       (case when sum(p.count) is not null then least(sum(p.count), 9223372036854775807) end)::bigint, sum(case when p.sum is not null then greatest(least(p.sum, 1e300), -1e300) end)
 from metric_points p
 join unnest($1::bigint[], $2::int[]) as m(series_id, grp) on m.series_id = p.series_id
 where p.site_id = $3 and p.series_id = any($1) and p.ts >= $4 and p.ts < $5
@@ -218,10 +220,10 @@ group by 1, 2`
 const hourlyPartials = `
 select m.grp, %[1]s as b,
        sum(h.samples)::bigint,
-       sum(h.value_sum), min(h.value_min), max(h.value_max),
+       sum(case when h.value_sum is not null then greatest(least(h.value_sum, 1e300), -1e300) end), min(h.value_min), max(h.value_max),
        (array_agg(h.value_last order by h.hour desc) filter (where h.value_last is not null))[1],
        max(h.hour) filter (where h.value_last is not null),
-       sum(h.count)::bigint, sum(h.sum)
+       (case when sum(h.count) is not null then least(sum(h.count), 9223372036854775807) end)::bigint, sum(case when h.sum is not null then greatest(least(h.sum, 1e300), -1e300) end)
 from metric_hourly h
 join unnest($1::bigint[], $2::int[]) as m(series_id, grp) on m.series_id = h.series_id
 where h.site_id = $3 and h.series_id = any($1) and h.hour >= $4 and h.hour < $5
@@ -229,7 +231,7 @@ group by 1, 2`
 
 const rawBuckets = `
 select grp, b, array_agg(total order by i) from (
-    select m.grp, %[1]s as b, u.i, sum(u.c)::bigint as total
+    select m.grp, %[1]s as b, u.i, least(sum(u.c), 9223372036854775807)::bigint as total
     from metric_points p
     join unnest($1::bigint[], $2::int[]) as m(series_id, grp) on m.series_id = p.series_id,
          unnest(p.bucket_counts) with ordinality as u(c, i)
@@ -239,7 +241,7 @@ select grp, b, array_agg(total order by i) from (
 
 const hourlyBuckets = `
 select grp, b, array_agg(total order by i) from (
-    select m.grp, %[1]s as b, u.i, sum(u.c)::bigint as total
+    select m.grp, %[1]s as b, u.i, least(sum(u.c), 9223372036854775807)::bigint as total
     from metric_hourly h
     join unnest($1::bigint[], $2::int[]) as m(series_id, grp) on m.series_id = h.series_id,
          unnest(h.bucket_counts) with ordinality as u(c, i)
@@ -622,4 +624,12 @@ func assemble(q MetricQuery, kind string, pl plan, order []*group) []Series {
 		emit(other)
 	}
 	return out
+}
+
+// addCounts adds two counts, which the SQL limits to the largest bigint.
+func addCounts(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }

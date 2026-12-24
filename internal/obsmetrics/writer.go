@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -145,6 +147,7 @@ func (w *Writer) Enqueue(batch []Point) (dropped int, ok bool) {
 		size += batch[i].size()
 		kept = append(kept, batch[i])
 	}
+	clear(batch[len(kept):]) // the queue keeps the array
 	w.count("metric_series_limit", dropped)
 	if len(kept) == 0 {
 		return dropped, true
@@ -263,41 +266,31 @@ func (w *Writer) convert(batch []Point) []Point {
 }
 
 // flushRetry converts once, then writes with one retry; a second failure drops
-// the batch and counts metric_write_failed per point.
+// the batch. Points the database refuses are dropped alone. Both are counted as
+// metric_write_failed per point.
 func (w *Writer) flushRetry(ctx context.Context, batch []Point) {
 	pts := w.convert(batch)
 	if len(pts) == 0 {
 		return
 	}
+	retrying := func(points int, err error) {
+		slog.Warn("metric write failed, retrying once", "points", points, "error", err)
+	}
 	var prepared []Point
-	ready := false
-	attempt := func() error {
-		if !ready {
-			p, err := w.prepare(ctx, pts)
-			if err != nil {
-				return err
-			}
-			prepared, ready = p, true
-		}
-		if len(prepared) == 0 {
-			return nil
-		}
-		return w.write(ctx, prepared)
-	}
-	err := attempt()
-	if err != nil {
-		slog.Warn("metric write failed, retrying once", "points", len(pts), "error", err)
-		timer := time.NewTimer(w.cfg.RetryDelay)
-		select {
-		case <-timer.C:
-			err = attempt()
-		case <-ctx.Done():
-			timer.Stop()
-		}
+	lost := len(pts)
+	err := rowbatch.Retry(ctx, w.cfg.RetryDelay, func(err error) { retrying(lost, err) }, func() (err error) {
+		prepared, err = w.prepare(ctx, pts)
+		return err
+	})
+	if err == nil {
+		lost, err = rowbatch.Batch[Point]{
+			Site:  func(p *Point) int32 { return p.SiteID },
+			Write: w.write, RetryDelay: w.cfg.RetryDelay, Retrying: retrying,
+		}.Store(ctx, prepared)
 	}
 	if err != nil {
-		w.count("metric_write_failed", len(pts))
-		slog.Error("metric write failed", "points", len(pts), "error", err)
+		w.count("metric_write_failed", lost)
+		slog.Error("metric write failed", "points", lost, "error", err)
 	}
 }
 

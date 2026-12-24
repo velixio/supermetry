@@ -89,6 +89,7 @@ func TestConcurrentCloseBeforeCopyLeavesDirtyDay(t *testing.T) {
 	}
 
 	w := New(pool, nil, 1, time.Second, time.Second)
+	w.dayCloseLockWait = time.Minute
 	w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
 	result := make(chan error, 1)
 	go func() { result <- w.copyEvents(ctx, []Event{reliabilityEvent(day)}) }()
@@ -247,6 +248,7 @@ func TestCopyEventsUsesInjectedClockForLateDayLock(t *testing.T) {
 	}
 
 	w := New(pool, nil, 1, time.Second, time.Second)
+	w.dayCloseLockWait = time.Minute
 	w.SetClock(reliabilityClock{now: time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)})
 	w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
 	copyCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)

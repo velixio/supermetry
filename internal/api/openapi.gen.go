@@ -4589,7 +4589,9 @@ type CohortEvaluateRequest struct {
 
 // CohortEvaluation defines model for CohortEvaluation.
 type CohortEvaluation struct {
-	Sample []CohortMember `json:"sample"`
+	// DataAvailableFrom Set when the window reaches back to days whose raw data has expired. It is the first day with complete activity.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Sample            []CohortMember      `json:"sample"`
 
 	// SampleWithheld True when a sample was requested but the caller lacks profiles:read.
 	SampleWithheld bool      `json:"sample_withheld"`
@@ -4892,16 +4894,28 @@ type ErasureAcceptedStatus string
 
 // ErasureRequest defines model for ErasureRequest.
 type ErasureRequest struct {
-	Attempts    int                  `json:"attempts"`
-	CompletedAt *time.Time           `json:"completed_at,omitempty"`
-	CreatedAt   time.Time            `json:"created_at"`
-	Id          int64                `json:"id"`
-	LastError   *string              `json:"last_error,omitempty"`
-	ProfileId   int64                `json:"profile_id"`
-	SettleAfter *time.Time           `json:"settle_after,omitempty"`
-	SiteId      int32                `json:"site_id"`
-	Status      ErasureRequestStatus `json:"status"`
-	UpdatedAt   time.Time            `json:"updated_at"`
+	Attempts    int        `json:"attempts"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// CustomEventsKept Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+	CustomEventsKept *int64  `json:"custom_events_kept,omitempty"`
+	Id               int64   `json:"id"`
+	LastError        *string `json:"last_error,omitempty"`
+
+	// LinkedAppEventsAnonymized Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized,omitempty"`
+
+	// LinkedAppRecordsKept Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+	LinkedAppRecordsKept *int64     `json:"linked_app_records_kept,omitempty"`
+	ProfileId            int64      `json:"profile_id"`
+	SettleAfter          *time.Time `json:"settle_after,omitempty"`
+
+	// SharedSessionsKept Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+	SharedSessionsKept *int64               `json:"shared_sessions_kept,omitempty"`
+	SiteId             int32                `json:"site_id"`
+	Status             ErasureRequestStatus `json:"status"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
 // ErasureRequestStatus defines model for ErasureRequest.Status.
@@ -5473,9 +5487,12 @@ type HeatmapRequest struct {
 
 // HeatmapResponse defines model for HeatmapResponse.
 type HeatmapResponse struct {
-	Cells       []HeatmapCell `json:"cells"`
-	ScrollBands []ScrollBand  `json:"scroll_bands"`
-	Totals      HeatmapTotals `json:"totals"`
+	Cells []HeatmapCell `json:"cells"`
+
+	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+	ClicksAvailableFrom *openapi_types.Date `json:"clicks_available_from,omitempty"`
+	ScrollBands         []ScrollBand        `json:"scroll_bands"`
+	Totals              HeatmapTotals       `json:"totals"`
 }
 
 // HeatmapTotals defines model for HeatmapTotals.
@@ -5921,9 +5938,11 @@ type PowerUsers struct {
 
 // Problem defines model for Problem.
 type Problem struct {
-	Detail   *string            `json:"detail,omitempty"`
-	Errors   *[]ValidationError `json:"errors,omitempty"`
-	Instance *string            `json:"instance,omitempty"`
+	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
+	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
+	Detail        *string             `json:"detail,omitempty"`
+	Errors        *[]ValidationError  `json:"errors,omitempty"`
+	Instance      *string             `json:"instance,omitempty"`
 
 	// Position For a rejected search, the character offset of the problem.
 	Position *int   `json:"position,omitempty"`
@@ -6014,11 +6033,14 @@ type QueryEventAttributionCoverage string
 
 // QueryMeta defines model for QueryMeta.
 type QueryMeta struct {
-	Cached           bool                   `json:"cached"`
-	EventAttribution *QueryEventAttribution `json:"event_attribution,omitempty"`
-	ImportedIncluded bool                   `json:"imported_included"`
-	Privacy          *QueryPrivacy          `json:"privacy,omitempty"`
-	SourcesUsed      []string               `json:"sources_used"`
+	Cached bool `json:"cached"`
+
+	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+	ComparisonAvailableFrom *openapi_types.Date    `json:"comparison_available_from,omitempty"`
+	EventAttribution        *QueryEventAttribution `json:"event_attribution,omitempty"`
+	ImportedIncluded        bool                   `json:"imported_included"`
+	Privacy                 *QueryPrivacy          `json:"privacy,omitempty"`
+	SourcesUsed             []string               `json:"sources_used"`
 }
 
 // QueryPrivacy defines model for QueryPrivacy.
@@ -6043,7 +6065,7 @@ type QueryRequest struct {
 	Cursor    *string              `json:"cursor,omitempty"`
 	DateRange *DateRange           `json:"date_range,omitempty"`
 
-	// Dimensions Dimensions to group by. weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
+	// Dimensions Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
 	Dimensions      *[]string  `json:"dimensions,omitempty"`
 	Filters         *[]Filter  `json:"filters,omitempty"`
 	IncludeImported *bool      `json:"include_imported,omitempty"`
@@ -6448,6 +6470,9 @@ type RevenueReport struct {
 
 	// Visitors Daily visitors in the period (ids are re-salted daily).
 	Visitors int64 `json:"visitors"`
+
+	// VisitsAvailableFrom Set when first or last click looked for earlier visits on days whose raw data has expired. Such visits before this date are gone, so orders they led to may be credited to a later visit or to direct.
+	VisitsAvailableFrom *openapi_types.Date `json:"visits_available_from,omitempty"`
 }
 
 // RevenueReportRow defines model for RevenueReportRow.

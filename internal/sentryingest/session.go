@@ -5,13 +5,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
-	"strings"
 	"time"
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
 	"supermetry/internal/appsessions"
 	"supermetry/internal/sites"
+	"supermetry/internal/textcut"
 )
 
 // sessionStatuses are the aggregate counters of a Sentry sessions item, in
@@ -263,5 +263,5 @@ func ParseClientReport(raw []byte) ([]ClientReportCount, error) {
 }
 
 func token(s string, limit int) string {
-	return clip(reToken.ReplaceAllString(strings.TrimSpace(s), "_"), limit)
+	return clip(reToken.ReplaceAllString(textcut.TrimSpace(s), "_"), limit)
 }

@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { fmt } from '@/lib/format'
 import { useStats } from '@/lib/stats'
 
 import { useHeatmapReport, useHeatmapSite } from './api'
@@ -266,6 +267,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
           <p className="text-sm tabular-nums text-muted-foreground">{pagesReportHeatmaps.totals(totalClicks, pageviews)}</p>
         </CardContent>
       </Card>
+      {report.data?.clicks_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportHeatmaps.clicksFrom(fmt.date(report.data.clicks_available_from, 'UTC'))}</p> : null}
       {report.isError ? (
         <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
       ) : report.isPending || report.isLoading ? (

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/appmonitors"
+	"supermetry/internal/textcut"
 )
 
 // MaxCheckInBytes bounds one check_in item payload.
@@ -61,7 +62,7 @@ func ParseCheckIn(payload []byte) (appmonitors.CheckIn, error) {
 	if !ok {
 		return appmonitors.CheckIn{}, errors.New("check-in has no valid check_in_id")
 	}
-	slug := strings.ToLower(strings.TrimSpace(p.MonitorSlug))
+	slug := strings.ToLower(textcut.TrimSpace(p.MonitorSlug))
 	if !slugPattern(slug) {
 		return appmonitors.CheckIn{}, errors.New("check-in has an invalid monitor_slug")
 	}
@@ -70,7 +71,7 @@ func ParseCheckIn(payload []byte) (appmonitors.CheckIn, error) {
 	default:
 		return appmonitors.CheckIn{}, fmt.Errorf("check-in has an unsupported status %q", p.Status)
 	}
-	env := strings.TrimSpace(p.Environment)
+	env := textcut.TrimSpace(p.Environment)
 	if env == "" {
 		env = appmonitors.DefaultEnvironment
 	}
@@ -108,11 +109,11 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return strings.ToValidUTF8(s[:n], "")
+	return strings.Clone(strings.ToValidUTF8(s[:n], ""))
 }
 
 func parseMonitorConfig(p monitorPayload) (*appmonitors.Config, error) {
-	cfg := &appmonitors.Config{TZ: p.Timezone}
+	cfg := &appmonitors.Config{TZ: truncate(p.Timezone, 65)} // no zone has more than 64 bytes
 	if p.Schedule != nil {
 		switch p.Schedule.Type {
 		case appmonitors.ScheduleCrontab:
@@ -120,7 +121,7 @@ func parseMonitorConfig(p monitorPayload) (*appmonitors.Config, error) {
 			if err := json.Unmarshal(p.Schedule.Value, &expr); err != nil {
 				return nil, errors.New("monitor_config crontab value must be a string")
 			}
-			cfg.ScheduleType, cfg.Schedule = appmonitors.ScheduleCrontab, expr
+			cfg.ScheduleType, cfg.Schedule = appmonitors.ScheduleCrontab, textcut.TrimSpace(expr)
 		case appmonitors.ScheduleInterval:
 			var n float64
 			if err := json.Unmarshal(p.Schedule.Value, &n); err != nil || n < 1 || n != math.Trunc(n) || n > 10_000 {

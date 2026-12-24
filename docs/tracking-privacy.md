@@ -218,8 +218,87 @@ authorized deletion. Do not infer durable multi-instance erasure guarantees from
 this endpoint's existing process-local tombstones. Verified closed page/session
 links are removed when the existing profile-erasure linkage can identify them;
 aggregate counts retain the existing `aggregates_adjusted=false` contract.
-Erasure and closing share a database lock. If identity-bearing raw events have
-already expired, durable profile-to-session discovery remains unavailable.
+Erasure and closing share a database lock. Closed sessions carry the profile that
+was identified first in them, so erasure also finds sessions whose raw events
+have expired.
+
+Two people can be identified in one session. While its raw events exist, erasure
+deletes the events of the erased profile and those without a profile, and keeps
+the events that name the other person. The session's start time and traffic source
+stay. When the raw events have expired, only the first person is known:
+
+- Erasing the first person deletes the whole session, including the other person's part.
+- Erasing the second person leaves the session, including the second person's part and its recording.
+
+If the raw events expired only in part, the other person's expired part goes when
+later events of theirs remain. If none remain, the rule above applies.
+A session still open more than two minutes after erasure started can write its
+old counts (pageviews, events, last activity) back; the erased events stay erased.
+
+Custom events closed without a session ID are deleted only when no other session
+has the same daily visitor ID that day.
+
+Recordings do not store the profile. Erasure finds them by the session ID of the
+sessions above, also after the raw events have expired, and deletes them whole,
+including the part of another person.
+
+A finished request and its `profile.erased` audit entry report
+`custom_events_kept` and `shared_sessions_kept` (second person erased, session
+left). The session count is a lower bound, because most such sessions cannot be
+recognized after raw expiry. How many sessions of the first person also held
+someone else's part is not known. Both counts are null for requests finished
+before they existed.
+
+During an update an old and a new server process can run side by side. A deletion
+that the old process started or finished follows the old rules, at least in part:
+records from before the raw data retention and reports in a linked app project can
+stay. If the old process finished it, all counts are null. If the old process
+started it and the new one finished it, the counts can be 0 although records
+stayed. The profile is gone then, so the request cannot be repeated. The person's
+hashed ID in the app project stays in such a request until a new server clears it,
+when it starts or within an hour. Before an update, wait until no deletion is
+open, and stop the old process before deleting a profile.
+
+If the website is linked to an app project when the deletion is requested, the
+error reports it passed on to that project are covered too. The reports stay, so
+issue counts and charts keep their totals. The person's hashed ID is removed from
+them, and so are their tags, except `category`, `error_code` and `process`. The
+tag breakdown of an issue no longer counts the removed tags, and the number of
+affected installs or users can go down by one, in the daily figures only on days
+that are still being recalculated. A report counts as this person's only if all of this is true:
+
+- it has the hash of the profile ID and arrived after the website was first linked;
+- it has nothing that only an SDK in the app sends (a user, session, trace, SDK
+  name, environment, runtime or system version);
+- no other website is or was linked to the same app project, because two websites
+  can use the same ID for different people.
+
+An event that an app sent to the app events endpoint itself, with the same ID as
+its install ID and none of these fields, looks the same and is treated the same.
+
+Everything else with the same hash stays, because a user ID in the app need not
+mean the same person: `linked_app_records_kept` is the number of these error
+events, sessions, logs and product events, `linked_app_events_anonymized` the
+number of reports cleared. Both are null without a linked app project, and for a
+caller who may not read profiles of that project. To remove what was kept, use
+the app project's own user erasure (`docs/guide/apps.md`).
+
+Rights on the website are enough: whoever may delete its profiles also clears
+these reports in the linked app project. Only organization owners and admins may,
+and they have access to all its projects.
+
+Until a request is done, it keeps the person's hashed ID in the app project. A
+failed request keeps it for the retry. The app project is the one linked when the
+deletion was first requested, also if the link has changed before a retry; a
+project linked since then is not covered by that request. Rows that another
+process keeps locked are tried again later, like any other error.
+
+Reports of the person that arrive in the 48 hours after the deletion are stored
+without the ID, like other events of the website.
+
+Not covered: visits in which the profile was never identified, exports, backups,
+app projects the website was linked to earlier, and text in a report that names
+the person, such as stack frames.
 Linked replay blobs and index rows are removed before the profile-erasure
 transaction commits. A replay-storage failure rolls back the database erasure,
 clears its process-local tombstone and leaves the same authorized request

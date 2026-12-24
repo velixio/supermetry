@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+
+	"supermetry/internal/textcut"
 )
 
 // Text over maxText bytes is cut before it is cleaned, scrubbed or encoded, like
@@ -117,7 +119,7 @@ func CleanText(s string) string {
 		s = strings.ReplaceAll(s, "\x00", "")
 	}
 	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "�")
+		s = textcut.ToValidUTF8(s, "�")
 	}
 	return s
 }

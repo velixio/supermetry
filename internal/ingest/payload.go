@@ -28,6 +28,8 @@ const (
 	maxTraits          = 20
 	maxTraitKeyChars   = 64
 	maxTraitValueChars = 256
+	// One report covers the time on a page since the last one.
+	maxEngagementMS = 24 * 60 * 60 * 1000
 )
 
 var webVitalCaps = map[string]uint64{"lcp": 60000, "cls": 10000, "inp": 60000, "fcp": 60000, "ttfb": 60000}
@@ -122,6 +124,7 @@ func ParsePayload(body []byte) (Payload, error) {
 		payload.ScrollPct < 0 || payload.ScrollPct > 100 {
 		return Payload{}, errors.New("invalid payload")
 	}
+	payload.EngagementMS = min(payload.EngagementMS, maxEngagementMS)
 	if payload.Name == "heatmap" && !validHeatmap(payload) {
 		return payload, errInvalidHeatmap
 	}

@@ -32,6 +32,7 @@ it.each([
     late_drops: 0,
     clock_skew_clamps: 0,
     failed_profile_erasures: 0,
+    failed_app_user_erasures: 0,
     instance_scope: true,
     rollup_backfill: { status: "finished", days_done: 0, total_days: 0 },
   });
@@ -114,6 +115,7 @@ it("shows collection reliability signals in a distinct section", async () => {
     late_drops: 5,
     clock_skew_clamps: 7,
     failed_profile_erasures: 0,
+    failed_app_user_erasures: 0,
     instance_scope: true,
     rollup_backfill: { status: "finished", days_done: 120, total_days: 120 },
   });
@@ -146,6 +148,7 @@ it("shows failed profile erasure requests that need attention", async () => {
     late_drops: 0,
     clock_skew_clamps: 0,
     failed_profile_erasures: 2,
+    failed_app_user_erasures: 0,
     instance_scope: true,
     rollup_backfill: { status: "finished", days_done: 120, total_days: 120 },
   });
@@ -164,6 +167,36 @@ it("shows failed profile erasure requests that need attention", async () => {
   );
 });
 
+it("shows failed requests to erase a user's data in app projects", async () => {
+  request.mockResolvedValue({
+    ingest_rate: 0,
+    drops_503: 0,
+    bots_filtered: 0,
+    queue_depth: 0,
+    close_lag_seconds: 0,
+    duplicates: 0,
+    late_drops: 0,
+    clock_skew_clamps: 0,
+    failed_profile_erasures: 0,
+    failed_app_user_erasures: 1,
+    instance_scope: true,
+    rollup_backfill: { status: "finished", days_done: 120, total_days: 120 },
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "1 request to erase a user's data in an app project failed.",
+  );
+});
+
 it("shows per-site dropped traffic and spike warnings", async () => {
   request.mockResolvedValue({
     ingest_rate: 0,
@@ -175,6 +208,7 @@ it("shows per-site dropped traffic and spike warnings", async () => {
     late_drops: 0,
     clock_skew_clamps: 0,
     failed_profile_erasures: 0,
+    failed_app_user_erasures: 0,
     instance_scope: true,
     rollup_backfill: { status: "finished", days_done: 0, total_days: 0 },
     site_drops: [
@@ -238,6 +272,7 @@ it("hides instance-wide counters when the server only returned site data", async
     late_drops: 0,
     clock_skew_clamps: 0,
     failed_profile_erasures: 0,
+    failed_app_user_erasures: 0,
     instance_scope: false,
     rollup_backfill: { status: "finished", days_done: 0, total_days: 0 },
     site_drops: [],

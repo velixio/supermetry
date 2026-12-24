@@ -65,6 +65,7 @@ func (h *Handler) ingestSpans(out *outcome, site sites.Site, it Item, ctx EventC
 		if dup := len(batch) - len(kept); dup > 0 {
 			h.stats.Add("span_duplicate", uint64(dup))
 		}
+		clear(batch[len(kept):]) // the queue keeps the array
 		if batch = kept; len(batch) == 0 {
 			h.intake.Drop(site, now, dropstats.AppDuplicate)
 			return
@@ -100,6 +101,7 @@ func (h *Handler) ingestSpans(out *outcome, site sites.Site, it Item, ctx EventC
 			out.rateLimited++
 			return
 		}
+		clear(batch[n:]) // the queue keeps the array
 		batch = batch[:n]
 	}
 	if !h.spans.Enqueue(batch) {

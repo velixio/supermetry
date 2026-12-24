@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,11 @@ const (
 	initialBackoff   = 100 * time.Millisecond
 	maximumBackoff   = 5 * time.Second
 	dayCloseLockID   = 7469002
+
+	// A batch with events of an earlier day waits this long for a running day
+	// close, and is tried again after lateRetryPause. Other events pass.
+	dayCloseLockWait = 250 * time.Millisecond
+	lateRetryPause   = time.Second
 )
 
 // Dropped counts events rejected because the writer has no remaining
@@ -107,7 +113,17 @@ type Writer struct {
 	accepting bool
 	inflight  sync.WaitGroup
 	started   atomic.Bool
+
+	// late holds events of an earlier local day while a day close runs. Only the
+	// event loop uses it. Its events keep their places in slots.
+	late             []Event
+	lateAgain        time.Time
+	dayCloseLockWait time.Duration
 }
+
+// errDayClosing reports that a day close held its lock for longer than the
+// writer waits. Nothing of the batch was stored.
+var errDayClosing = errors.New("writer: a day is being closed")
 
 // New constructs a writer. Run must be called exactly once to consume queued
 // work. A negative queue size uses the production default; zero deliberately
@@ -133,6 +149,8 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		pool:         pool,
 		clock:        wallClock{},
 		accepting:    true,
+
+		dayCloseLockWait: dayCloseLockWait,
 	}
 }
 
@@ -327,22 +345,21 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 		case event := <-w.ch:
 			batch = w.take(batch, event)
 			if len(batch) == batchSize {
-				if err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write); err != nil {
+				var err error
+				if batch, err = w.storeEvents(ctx, batch, write); err != nil {
 					return w.shutdownEvents(batch, write)
 				}
-				w.release(batch)
-				batch = batch[:0]
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
-			if len(batch) != 0 {
-				if err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write); err != nil {
+			if len(batch) == 0 {
+				batch = nil // a quiet interval: give a burst's buffer back
+			}
+			if len(batch)+len(w.late) != 0 {
+				var err error
+				if batch, err = w.storeEvents(ctx, batch, write); err != nil {
 					return w.shutdownEvents(batch, write)
 				}
-				w.release(batch)
-				batch = batch[:0]
-			} else {
-				batch = nil // a quiet interval: give a burst's buffer back
 			}
 			timer.Reset(w.flushEvery)
 		case <-ctx.Done():
@@ -351,22 +368,138 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 	}
 }
 
+// storeEvents writes a batch, and the events of an earlier day after all
+// others: they need the lock of the day close, which can be taken for a while. It
+// returns the part of the batch that is not stored when it fails.
+func (w *Writer) storeEvents(ctx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
+	attemptCtx := context.WithoutCancel(ctx)
+	batch, err := w.storeCurrent(ctx, attemptCtx, batch, write)
+	if err != nil {
+		return batch, err
+	}
+	if len(w.late) == 0 {
+		return batch, nil
+	}
+	if !time.Now().Before(w.lateAgain) {
+		err = w.storeLate(ctx, attemptCtx, write)
+		if !errors.Is(err, errDayClosing) {
+			return batch, err
+		}
+		w.lateAgain = time.Now().Add(lateRetryPause)
+	}
+	// Late events may use a quarter of the queue, and more as long as an eighth
+	// of it stays free for new events.
+	if excess := min(len(w.slots)-(cap(w.slots)-cap(w.slots)/8), len(w.late)-(cap(w.slots)+3)/4); excess > 0 {
+		limit := len(w.late) - excess
+		dropped := w.late[limit:]
+		Dropped.Add(int64(len(dropped)))
+		health.WriterQueueFullDropped.Add(uint64(len(dropped)))
+		slog.Warn("too many events of earlier days are waiting for a day close, dropped the newest", "count", len(dropped))
+		w.freeSlots(dropped)
+		w.late = w.late[:limit]
+	}
+	return batch, nil
+}
+
+// storeCurrent sets the events of an earlier day aside and writes the others.
+func (w *Writer) storeCurrent(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
+	for {
+		now := w.now()
+		current := batch[:0]
+		for i := range batch {
+			if w.isLate(&batch[i], now) {
+				w.late = append(w.late, batch[i])
+			} else {
+				current = append(current, batch[i])
+			}
+		}
+		clear(batch[len(current):])
+		w.keepNewerTraits(current)
+		if len(current) == 0 {
+			return current, nil
+		}
+		left, err := w.retryEvents(waitCtx, attemptCtx, current, write)
+		w.release(current[:len(current)-len(left)])
+		if err == nil {
+			return current[:0], nil
+		}
+		batch = left
+		if !errors.Is(err, errDayClosing) {
+			return batch, err
+		}
+		// A day ended since: some of these are late now.
+	}
+}
+
+// keepNewerTraits removes the traits of late events that a newer event in the
+// batch sets too. The late ones are written afterwards and would replace them.
+func (w *Writer) keepNewerTraits(batch []Event) {
+	if len(w.late) == 0 {
+		return
+	}
+	type trait struct {
+		profileKey
+		name string
+	}
+	newest := map[trait]time.Time{}
+	for i := range batch {
+		event := &batch[i]
+		if event.ProfileExternalID == "" {
+			continue
+		}
+		for name := range event.ProfileTraits {
+			key := trait{profileKey{siteID: event.SiteID, externalID: event.ProfileExternalID}, name}
+			if event.TS.After(newest[key]) {
+				newest[key] = event.TS
+			}
+		}
+	}
+	if len(newest) == 0 {
+		return
+	}
+	for i := range w.late {
+		late := &w.late[i]
+		for name := range late.ProfileTraits {
+			if newest[trait{profileKey{siteID: late.SiteID, externalID: late.ProfileExternalID}, name}].After(late.TS) {
+				delete(late.ProfileTraits, name)
+			}
+		}
+	}
+}
+
+// storeLate writes the events that were set aside.
+func (w *Writer) storeLate(waitCtx, attemptCtx context.Context, write func(context.Context, []Event) error) error {
+	for len(w.late) != 0 {
+		part := w.late[:min(len(w.late), batchSize)]
+		left, err := w.retryEvents(waitCtx, attemptCtx, part, write)
+		stored := len(part) - len(left)
+		w.release(part[:stored])
+		w.late = w.late[stored:]
+		if err != nil {
+			return err
+		}
+	}
+	w.late = nil
+	return nil
+}
+
 func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Event) error) error {
 	w.stopAccepting()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
+	abandon := func(err error) error {
+		abandoned := int64(len(batch) + len(w.late) + len(w.ch))
+		ShutdownAbandoned.Add(abandoned)
+		health.WriterShutdownAbandoned.Add(uint64(abandoned))
+		slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
+		return fmt.Errorf("flush events at shutdown: %w", err)
+	}
+
 	for {
-		if len(batch) != 0 {
-			if err := w.retryEvents(shutdownCtx, shutdownCtx, batch, write); err != nil {
-				abandoned := int64(len(batch) + len(w.ch))
-				ShutdownAbandoned.Add(abandoned)
-				health.WriterShutdownAbandoned.Add(uint64(abandoned))
-				slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
-				return fmt.Errorf("flush events at shutdown: %w", err)
-			}
-			w.release(batch)
-			batch = batch[:0]
+		var err error
+		if batch, err = w.storeCurrent(shutdownCtx, shutdownCtx, batch, write); err != nil {
+			return abandon(err)
 		}
 
 		for len(batch) < batchSize {
@@ -375,7 +508,19 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 				batch = w.take(batch, event)
 			default:
 				if len(batch) == 0 {
-					return nil
+					for {
+						err := w.storeLate(shutdownCtx, shutdownCtx, write)
+						if errors.Is(err, errDayClosing) {
+							err = waitBackoff(shutdownCtx, initialBackoff)
+							if err == nil {
+								continue
+							}
+						}
+						if err != nil {
+							return abandon(err)
+						}
+						return nil
+					}
 				}
 				break
 			}
@@ -388,6 +533,10 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 
 func (w *Writer) release(batch []Event) {
 	Written.Add(int64(len(batch)))
+	w.freeSlots(batch)
+}
+
+func (w *Writer) freeSlots(batch []Event) {
 	for range batch {
 		<-w.slots
 	}
@@ -401,21 +550,47 @@ func (w *Writer) stopAccepting() {
 	w.inflight.Wait()
 }
 
-func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) error {
-	before := PoisonDropped.Load()
-	err := retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error {
-		w.suppressRestrictedIdentity(batch)
-		return write(ctx, batch)
-	})
-	if err == nil || !isPermanentWriteError(err) {
-		return err
+// retryEvents writes a batch until it is stored. A row that the database refuses
+// is found with ever smaller parts and dropped. When it fails, or when the batch
+// needs a lock that a day close holds (errDayClosing), it returns the events that
+// are not stored yet; the others must not be written again.
+func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
+	dropped := 0
+	defer func() {
+		if dropped > 0 {
+			PoisonDropped.Add(int64(dropped))
+			health.WriterPoisonDropped.Add(uint64(dropped))
+			slog.Warn("dropped permanently invalid event rows", "count", dropped)
+		}
+	}()
+	size, backoff := len(batch), initialBackoff
+	for len(batch) != 0 {
+		size = min(size, len(batch))
+		part := batch[:size]
+		w.suppressRestrictedIdentity(part)
+		err := write(attemptCtx, part)
+		switch {
+		case err == nil:
+			batch = batch[size:]
+			size *= 2
+			backoff = initialBackoff
+		case errors.Is(err, errDayClosing):
+			return batch, err
+		case isPermanentWriteError(err) && size == 1:
+			dropped++
+			batch = batch[1:]
+		case isPermanentWriteError(err):
+			size /= 2
+		case attemptCtx.Err() != nil:
+			return batch, err
+		default:
+			if err := waitBackoff(waitCtx, backoff); err != nil {
+				return batch, err
+			}
+			backoff = min(backoff*2, maximumBackoff)
+		}
 	}
-	err = w.writeEventsBisected(waitCtx, attemptCtx, batch, write)
-	if count := PoisonDropped.Load() - before; count > 0 {
-		health.WriterPoisonDropped.Add(uint64(count))
-		slog.Warn("dropped permanently invalid event rows", "count", count)
-	}
-	return err
+	return nil, nil
 }
 
 func isPermanentWriteError(err error) bool {
@@ -425,30 +600,6 @@ func isPermanentWriteError(err error) bool {
 	}
 	code := pgErr.Code
 	return len(code) >= 2 && (code[:2] == "22" || code[:2] == "23" || code[:2] == "42")
-}
-
-func (w *Writer) writeEventsBisected(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) error {
-	if len(batch) == 1 {
-		PoisonDropped.Add(1)
-		return nil
-	}
-	mid := len(batch) / 2
-	for _, part := range [][]Event{batch[:mid], batch[mid:]} {
-		err := write(attemptCtx, part)
-		if err == nil {
-			continue
-		}
-		if isPermanentWriteError(err) {
-			if err = w.writeEventsBisected(waitCtx, attemptCtx, part, write); err != nil {
-				return err
-			}
-			continue
-		}
-		if err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, part) }); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func retryOperation(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
@@ -581,8 +732,8 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	lateDays := w.olderLocalDays(events, w.now())
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if len(lateDays) != 0 {
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared($1)`, dayCloseLockID); err != nil {
-				return fmt.Errorf("lock day close for late events: %w", err)
+			if err := w.lockDayClose(ctx, tx); err != nil {
+				return err
 			}
 		}
 		if err := upsertProfiles(ctx, tx, events); err != nil {
@@ -616,6 +767,24 @@ on conflict (site_id, day) do nothing`, siteIDs, days); err != nil {
 	})
 }
 
+// lockDayClose keeps a day close from starting before tx ends.
+func (w *Writer) lockDayClose(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, strconv.FormatInt(w.dayCloseLockWait.Milliseconds(), 10)); err != nil {
+		return fmt.Errorf("limit the wait for a day close: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared($1)`, dayCloseLockID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "55P03" { // lock_not_available
+			return errDayClosing
+		}
+		return fmt.Errorf("lock day close for late events: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `set local lock_timeout to default`); err != nil {
+		return fmt.Errorf("reset the lock wait: %w", err)
+	}
+	return nil
+}
+
 func upsertSiteLastEvents(ctx context.Context, tx pgx.Tx, events []Event) error {
 	latest := make(map[int32]time.Time)
 	for i := range events {
@@ -647,30 +816,10 @@ last_event_at=greatest(site_last_event.last_event_at,excluded.last_event_at)`, s
 }
 
 func (w *Writer) olderLocalDays(events []Event, now time.Time) []siteDay {
-	w.trackingMu.RLock()
-	registry := w.trackingSites
-	w.trackingMu.RUnlock()
 	unique := make(map[siteDay]struct{})
-	for _, event := range events {
-		if event.LocalDay.IsZero() {
-			continue
-		}
-		if registry == nil {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
-			continue
-		}
-		site, ok := registry.Site(event.SiteID)
-		if !ok || site.TZ == nil {
-			// The event's LocalDay was derived while the site was known. If the
-			// registry entry is unavailable at flush time, conservatively check
-			// that day under the close lock instead of assuming UTC.
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
-			continue
-		}
-		localNow := now.In(site.TZ)
-		currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
-		if event.LocalDay.Before(currentDay) {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+	for i := range events {
+		if w.isLate(&events[i], now) {
+			unique[siteDay{site: events[i].SiteID, day: events[i].LocalDay}] = struct{}{}
 		}
 	}
 	result := make([]siteDay, 0, len(unique))
@@ -678,6 +827,29 @@ func (w *Writer) olderLocalDays(events []Event, now time.Time) []siteDay {
 		result = append(result, key)
 	}
 	return result
+}
+
+// isLate reports whether the event is of a day that can already be closed.
+func (w *Writer) isLate(event *Event, now time.Time) bool {
+	if event.LocalDay.IsZero() {
+		return false
+	}
+	w.trackingMu.RLock()
+	registry := w.trackingSites
+	w.trackingMu.RUnlock()
+	if registry == nil {
+		return true
+	}
+	site, ok := registry.Site(event.SiteID)
+	if !ok || site.TZ == nil {
+		// The event's LocalDay was derived while the site was known. If the
+		// registry entry is unavailable at flush time, conservatively check
+		// that day under the close lock instead of assuming UTC.
+		return true
+	}
+	localNow := now.In(site.TZ)
+	currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
+	return event.LocalDay.Before(currentDay)
 }
 
 type profileKey struct {
