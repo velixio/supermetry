@@ -26,20 +26,22 @@ afterEach(() => {
 
 async function download(button: string, text: string) {
   render(<FullReportDialog dimension="page" query={query} title="Pages" onClose={() => undefined} />)
+  const status = screen.getAllByRole('status')
   fireEvent.click(screen.getByRole('button', { name: button }))
-  await screen.findByText(text)
+  // The element was there before its text.
+  expect(status).toContain(await screen.findByText(text))
 }
 
 it.each([
-  ['at the limit', 2, shellDashboard.exportMenu.limited(2)],
+  ['at the limit', 100_000, shellDashboard.exportMenu.limited('100,000')],
   ['below the limit', 1, fullReport.exported('CSV')],
 ])('tells what a CSV file has %s', async (_, rows, text) => {
-  post.mockResolvedValue({ data: `page,visitors\r\n${'/a,1\r\n'.repeat(rows)}`, response: new Response(null, { headers: { 'X-Supermetry-Row-Limit': '2' } }) })
+  post.mockResolvedValue({ data: `page,visitors\r\n${'/a,1\r\n'.repeat(rows)}`, response: new Response(null, { headers: { 'X-Supermetry-Row-Limit': '100000' } }) })
   await download(fullReport.csv, text)
 })
 
 it.each([
-  ['with rows left after the last page', 'next', shellDashboard.exportMenu.limited(200)],
+  ['with rows left after the last page', 'next', shellDashboard.exportMenu.limited('200')],
   ['that ends with the last page', null, fullReport.exported('site-1-page-2026-10-01-2026-10-02.json')],
 ])('tells what a JSON file has %s', async (_, last, text) => {
   // One row for each of the 200 pages.

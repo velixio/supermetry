@@ -19,7 +19,7 @@ export const shellDashboard = {
     exportCsv: 'Export CSV',
     exporting: 'Exporting…',
     failed: 'CSV export failed.',
-    limited: fmt('The file ends at the limit of {rows} rows, so some may be missing. Choose a shorter period or add a filter.', (rows: number) => ({ rows })),
+    limited: fmt('The file ends at the limit of {rows} rows, so some may be missing. Choose a shorter period or add a filter.', (rows: string) => ({ rows })),
     safeOnly: 'Safe aggregate categories only.',
     verifiedPages: 'Verified pages (partial)',
     options: {

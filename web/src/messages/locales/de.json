@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
   "fullReport.needOneColumn": "Wählen Sie mindestens eine Spalte für den Export.",
   "fullReport.noPermission": "Für den Export ist die Berechtigung „Daten exportieren“ nötig. Bitten Sie einen Eigentümer oder Admin der Organisation um Zugriff.",
-  "fullReport.exportScope": "Exporte berücksichtigen die aktiven Filter und den Zeitraum und enthalten alle Zeilen, nicht nur die hier geladenen.",
+  "fullReport.exportScope": "Exporte berücksichtigen die aktiven Filter und den Zeitraum und enthalten bis zu einer Grenze auch die Zeilen, die hier nicht geladen sind.",
   "importWizard.title": "Historische Daten importieren",
   "importWizard.intro": "Übernehmen Sie Daten aus Ihrem alten Analysetool in dieses Projekt. Es werden nur Aggregate importiert: keine Besucherkennungen und keine IP-Adressen.",
   "importWizard.stepperLabel": "Importfortschritt",

@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "De export is mislukt. Probeer het opnieuw.",
   "fullReport.needOneColumn": "Kies minstens één kolom om te exporteren.",
   "fullReport.noPermission": "Exporteren vereist de machtiging voor gegevensexport. Vraag een eigenaar of beheerder van de organisatie om toegang.",
-  "fullReport.exportScope": "Exports houden rekening met de actieve filters en periode en bevatten alle rijen, niet alleen de hier geladen rijen.",
+  "fullReport.exportScope": "Exports houden rekening met de actieve filters en periode en bevatten ook de rijen die hier niet zijn geladen, tot een limiet.",
   "importWizard.title": "Historische gegevens importeren",
   "importWizard.intro": "Haal gegevens uit je oude analysetool binnen in dit project. Alleen aggregaten worden geïmporteerd: geen bezoekers-ID’s en geen IP-adressen.",
   "importWizard.stepperLabel": "Voortgang van de import",

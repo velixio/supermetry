@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "Esportazione non riuscita. Riprova.",
   "fullReport.needOneColumn": "Scegli almeno una colonna da esportare.",
   "fullReport.noPermission": "L’esportazione richiede il permesso di esportazione dei dati. Chiedi l’accesso a un proprietario o amministratore dell’organizzazione.",
-  "fullReport.exportScope": "Le esportazioni rispettano i filtri e l’intervallo di date attivi e includono tutte le righe, non solo quelle caricate qui.",
+  "fullReport.exportScope": "Le esportazioni rispettano i filtri e l’intervallo di date attivi e includono anche le righe non caricate qui, fino a un limite.",
   "importWizard.title": "Importa dati storici",
   "importWizard.intro": "Porta i dati del tuo vecchio strumento di analisi in questo progetto. Vengono importati solo dati aggregati: nessun identificatore di visitatore e nessun indirizzo IP.",
   "importWizard.stepperLabel": "Avanzamento dell’importazione",

@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "エクスポートに失敗しました。もう一度お試しください。",
   "fullReport.needOneColumn": "エクスポートする列を1つ以上選択してください。",
   "fullReport.noPermission": "エクスポートにはデータエクスポートの権限が必要です。組織のオーナーまたは管理者にアクセスを依頼してください。",
-  "fullReport.exportScope": "エクスポートには、適用中のフィルターと期間が反映され、ここに読み込まれた行だけでなくすべての行が含まれます。",
+  "fullReport.exportScope": "エクスポートには、適用中のフィルターと期間が反映され、ここに読み込まれていない行も上限まで含まれます。",
   "importWizard.title": "過去のデータをインポート",
   "importWizard.intro": "以前の解析ツールのデータをこのプロジェクトに取り込みます。インポートされるのは集計データのみで、訪問者の識別子やIPアドレスは含まれません。",
   "importWizard.stepperLabel": "インポートの進行状況",

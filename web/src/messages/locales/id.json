@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "Ekspor gagal. Coba lagi.",
   "fullReport.needOneColumn": "Pilih setidaknya satu kolom untuk diekspor.",
   "fullReport.noPermission": "Mengekspor memerlukan izin ekspor data. Minta akses kepada pemilik atau admin organisasi.",
-  "fullReport.exportScope": "Ekspor mengikuti filter dan rentang tanggal yang aktif serta mencakup setiap baris, bukan hanya yang dimuat di sini.",
+  "fullReport.exportScope": "Ekspor mengikuti filter dan rentang tanggal yang aktif serta juga mencakup baris yang tidak dimuat di sini, hingga batas tertentu.",
   "importWizard.title": "Impor data historis",
   "importWizard.intro": "Bawa data dari alat analitik lama Anda ke proyek ini. Hanya agregat yang diimpor: tanpa pengenal pengunjung dan tanpa alamat IP.",
   "importWizard.stepperLabel": "Progres impor",

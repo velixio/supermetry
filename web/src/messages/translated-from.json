@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "The export failed. Try again.",
   "fullReport.needOneColumn": "Choose at least one column to export.",
   "fullReport.noPermission": "Exporting needs the data export permission. Ask an organization owner or admin for access.",
-  "fullReport.exportScope": "Exports honour the active filters and date range and include every row, not only those loaded here.",
+  "fullReport.exportScope": "Exports honour the active filters and date range and include the rows not loaded here, up to a limit.",
   "importWizard.title": "Import historical data",
   "importWizard.intro": "Bring data from your old analytics tool into this project. Only aggregates are imported: no visitor identifiers and no IP addresses.",
   "importWizard.stepperLabel": "Import progress",

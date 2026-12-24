@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "导出失败，请重试。",
   "fullReport.needOneColumn": "请至少选择一列进行导出。",
   "fullReport.noPermission": "导出需要数据导出权限。请向组织所有者或管理员申请访问权限。",
-  "fullReport.exportScope": "导出会遵循当前的筛选条件和日期范围，并包含所有行，而不仅仅是此处已加载的行。",
+  "fullReport.exportScope": "导出会遵循当前的筛选条件和日期范围，并包含此处未加载的行，但有行数上限。",
   "importWizard.title": "导入历史数据",
   "importWizard.intro": "把旧分析工具中的数据导入此项目。只会导入汇总数据：不含访客标识符，也不含 IP 地址。",
   "importWizard.stepperLabel": "导入进度",

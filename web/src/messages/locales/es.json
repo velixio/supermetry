@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "La exportación falló. Inténtalo de nuevo.",
   "fullReport.needOneColumn": "Elige al menos una columna que exportar.",
   "fullReport.noPermission": "Exportar requiere el permiso de exportación de datos. Pide acceso a un propietario o administrador de la organización.",
-  "fullReport.exportScope": "Las exportaciones respetan los filtros y el rango de fechas activos e incluyen todas las filas, no solo las cargadas aquí.",
+  "fullReport.exportScope": "Las exportaciones respetan los filtros y el rango de fechas activos e incluyen también las filas no cargadas aquí, hasta un límite.",
   "importWizard.title": "Importar datos históricos",
   "importWizard.intro": "Trae a este proyecto los datos de tu antigua herramienta de analítica. Solo se importan agregados: sin identificadores de visitantes ni direcciones IP.",
   "importWizard.stepperLabel": "Progreso de la importación",

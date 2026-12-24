@@ -8966,7 +8966,7 @@ export interface components {
         Filters: string[];
         Compare: string;
         Format: string;
-        /** @description 1-1000, or all for a CSV export capped at 100,000 rows. CSV requires stats:read and data:export. */
+        /** @description 1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export. */
         StatsLimit: string;
         /** @description Set to all with CSV to stream up to 100,000 rows. */
         ExportLimit: string;
@@ -12427,7 +12427,7 @@ export interface operations {
                 format?: components["parameters"]["Format"];
                 /** @description Analytics dimensions to group by. Supply dimensions as repeated parameters, comma-separated values, or a mixture of both; order is preserved. For example, dimension=weekday&dimension=hour_of_day and dimension=weekday,hour_of_day are equivalent for the Traffic grid. Traffic buckets use the site's time zone unless timezone is explicitly supplied; weekday is 0 for Sunday through 6 for Saturday, and hour_of_day is 0 through 23. Traffic grid requests read retained raw data and must fit inside the site's named raw-retention window. The Traffic grid supports distinct visitors and summed pageviews, and missing cells are omitted. screen_size returns mobile, tablet, laptop, desktop, or large; stored value 0 returns an empty string for Unknown. Channel is derived from source and medium and returns Direct, Organic Search, Paid Search, Organic Social, Paid Social, Email, Referral, AI Assistants, or Other. */
                 dimension: components["schemas"]["StatsBreakdownDimension"][];
-                /** @description 1-1000, or all for a CSV export capped at 100,000 rows. CSV requires stats:read and data:export. */
+                /** @description 1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export. */
                 limit?: components["parameters"]["StatsLimit"];
                 cursor?: components["parameters"]["Cursor"];
             };

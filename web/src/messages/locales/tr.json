@@ -2297,7 +2297,7 @@
   "fullReport.exportFailed": "Dışa aktarma başarısız oldu. Tekrar deneyin.",
   "fullReport.needOneColumn": "Dışa aktarmak için en az bir sütun seçin.",
   "fullReport.noPermission": "Dışa aktarmak için veri dışa aktarma izni gerekir. Bir kuruluş sahibinden veya yöneticisinden erişim isteyin.",
-  "fullReport.exportScope": "Dışa aktarımlar etkin filtrelere ve tarih aralığına uyar ve yalnızca burada yüklenenleri değil, her satırı içerir.",
+  "fullReport.exportScope": "Dışa aktarımlar etkin filtrelere ve tarih aralığına uyar ve burada yüklenmeyen satırları da bir sınıra kadar içerir.",
   "importWizard.title": "Geçmiş verileri içe aktarın",
   "importWizard.intro": "Eski analitik aracınızdaki verileri bu projeye getirin. Yalnızca toplu veriler içe aktarılır: ziyaretçi tanımlayıcıları ve IP adresleri aktarılmaz.",
   "importWizard.stepperLabel": "İçe aktarma ilerlemesi",
