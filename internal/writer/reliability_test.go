@@ -221,7 +221,7 @@ func TestOlderLocalDaysUsesEventDayForUnregisteredEastOfUTC(t *testing.T) {
 	event.TS = time.Date(2030, time.January, 1, 1, 0, 0, 0, time.UTC)
 
 	w := New(nil, nil, 1, time.Second, time.Second)
-	got := w.olderLocalDays([]Event{event}, now)
+	got := olderLocalDays(w, []Event{event}, now, func(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} })
 	if len(got) != 1 || got[0] != (siteDay{site: 1, day: eventDay}) {
 		t.Fatalf("older local days = %#v, want site 1 day %s", got, eventDay.Format(time.DateOnly))
 	}

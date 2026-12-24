@@ -49,6 +49,37 @@ func TestService_QueryAggregatesCellsAndScrollBands(t *testing.T) {
 	}
 }
 
+// The open day has rows from before and after a change of the retention. The
+// answer is the one of a site that never changed it.
+func TestService_QueryCountsTheScrollDepthOfBothRetentionSettings(t *testing.T) {
+	for name, change := range map[string]struct{ before, after db.RetentionClass }{
+		"longer":  {db.Ret7, db.Ret30},
+		"shorter": {db.Ret365, db.Ret30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, service := setup(t)
+			seed(t, pool)
+			// In the middle of visit 2: a report of its first page came after the change.
+			moved, err := pool.Exec(context.Background(), `update events set retention_class=$1 where ts<'2026-10-07 09:15Z'`, int16(change.before))
+			if err != nil || moved.RowsAffected() != 2 {
+				t.Fatalf("moved %v, %v", moved, err)
+			}
+			response, err := service.Query(context.Background(), request())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.Totals.PageviewsSampled != 4 {
+				t.Errorf("pageviews = %d, want 4", response.Totals.PageviewsSampled)
+			}
+			for i, want := range []float64{3.0 / 4, 3.0 / 4, 2.0 / 4, 2.0 / 4, 2.0 / 4, 2.0 / 4, 1.0 / 4} {
+				if got := response.ScrollBands[i].Share; math.Abs(got-want) > 1e-9 {
+					t.Errorf("band %d = %v, want %v", (i+1)*10, got, want)
+				}
+			}
+		})
+	}
+}
+
 // Clicks are kept for at least 90 days and dropped by the month, scroll depth is
 // kept longer. A range that reaches back further must say so, unless the site
 // itself is younger, and the retention job must not change the answer.

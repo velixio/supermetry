@@ -332,3 +332,16 @@ func TestReplayDiskLowIsExported(t *testing.T) {
 		t.Fatalf("Prometheus output missing replay disk guard:\n%s", b.String())
 	}
 }
+
+// WritePrometheus names each family itself, so a new metric can be forgotten.
+func TestEveryMetricIsExported(t *testing.T) {
+	exceptions := map[string]string{}
+	var b bytes.Buffer
+	health.WritePrometheus(&b)
+	for key := range health.Snapshot() {
+		exported := strings.Contains(b.String(), "\nsupermetry_"+key+" ")
+		if reason := exceptions[key]; exported == (reason != "") {
+			t.Errorf("%s: exported = %v, exception %q", key, exported, reason)
+		}
+	}
+}

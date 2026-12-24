@@ -477,6 +477,15 @@ func TestMonitorLimit(t *testing.T) {
 	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, intervalCfg("1 hour", 1, 30)); !errors.Is(err, ErrMonitorLimit) {
 		t.Fatalf("err = %v, want ErrMonitorLimit", err)
 	}
+	// Another check-in created the last monitor after this one looked for it.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := f.store.create(ctx, tx, CheckIn{SiteID: 7, Slug: "m200", Environment: "production", Config: intervalCfg("1 hour", 1, 30), At: ts("2026-11-20T10:00:00Z")}); !errors.Is(err, errCreatedMeanwhile) {
+		t.Fatalf("err = %v, want errCreatedMeanwhile", err)
+	}
 }
 
 func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
