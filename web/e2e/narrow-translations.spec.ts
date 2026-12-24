@@ -87,6 +87,73 @@ for (const enabled of [false, true]) {
   })
 }
 
+/** Texts and controls that stick out of their card or lie under its button, and what overlaps in the bar above the page. */
+const outOfPlace = (page: Page) => page.evaluate(() => {
+  const name = (element: Element) => `${element.tagName} ${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}`
+  const shown = (element: Element) => element.getClientRects().length > 0 && !element.closest('.sr-only')
+  const over = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+  const problems: string[] = []
+  const bar = [...document.querySelectorAll('header.sticky :is(button, a)')].filter(shown)
+  bar.forEach((one, index) => bar.slice(index + 1).forEach((other) => {
+    if (over(one.getBoundingClientRect(), other.getBoundingClientRect())) problems.push(`${name(one)} over ${name(other)}`)
+  }))
+  for (const card of document.querySelectorAll('main .bg-card')) {
+    const box = card.getBoundingClientRect()
+    const parts = [...card.querySelectorAll('button, select, input:not([type=file]), p, span, label')]
+      .filter((part) => shown(part) && !part.closest('[data-slot=table-container], .overflow-x-auto, [aria-hidden=true]'))
+    for (const part of parts) {
+      // The text itself, which may be wider than its box.
+      const range = document.createRange()
+      range.selectNodeContents(part)
+      const { right, bottom } = part.matches('select, input') ? part.getBoundingClientRect() : range.getBoundingClientRect()
+      if (right > box.right - 8 || bottom > box.bottom + 1) problems.push(`${name(part)} sticks out of its card`)
+      if (part.matches('li span')) {
+        for (const button of part.closest('li')!.querySelectorAll('button')) {
+          if (!button.contains(part) && over(range.getBoundingClientRect(), button.getBoundingClientRect())) problems.push(`${name(part)} under ${name(button)}`)
+        }
+      }
+    }
+  }
+  return problems
+})
+
+test('account, organization and administration pages fit a 320 px window while an update waits, in English and German', async ({ page, owner }) => {
+  test.setTimeout(120_000)
+  await page.route('**/api/private/admin/update', (route) => route.fulfill({ json: {
+    current_version: '1.2.0', latest_version: '1.3.0', update_available: true, release_url: null, published_at: null,
+    checked_at: null, check_error: null, update_supported: true, deployment_mode: 'binary', job: null, history: [],
+  } }))
+  const org = `/app/${owner.orgSlug}`
+  const site = `${org}/${owner.siteSlug}`
+  await owner.login(page, org)
+  const problems: Record<string, string[]> = {}
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const path of [
+      `${org}/sites`, `${org}/settings/invites`, `${org}/settings/members`, `${org}/settings/replay-storage`, `${org}/github-stars`,
+      `${site}/revenue?period=custom&from=2026-09-28&to=2026-09-30`, `${site}/heatmaps`, `${site}/settings/replay`,
+      '/app/account/profile', '/app/account/sessions', '/app/admin/email', '/app/admin/users', '/app/admin/system',
+    ]) {
+      await page.goto(path)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.locator('main h1')).toHaveCount(1)
+      await expect(page.locator('header.sticky a[href="/app/admin/update"]')).toBeVisible()
+      await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined)
+      // Room for a longer highlight in the card of a project.
+      if (path.endsWith('/sites')) await page.getByTestId('site-overview-card').first().locator('p').first().evaluate((text) => { text.style.cssText = 'height: 6rem; white-space: normal' })
+      const found = [...await tooWide(page), ...await outOfPlace(page)]
+      if (found.length) problems[`${path}, ${locale}`] = found
+    }
+  }
+  expect(problems).toEqual({})
+
+  // In the sidebar of a middle width, which shows icons only, the project switcher keeps its name.
+  await page.evaluate(() => window.localStorage.setItem('supermetry.locale', 'en'))
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await page.goto(`${site}/heatmaps`)
+  await expect(page.getByRole('button', { name: /Site 1\s*Acme/ })).toBeVisible()
+})
+
 /** An error and a transaction of one release, as a Sentry SDK sends them. */
 function releaseEnvelopes(n: number, release: string): string[] {
   const id = (kind: number) => `${kind}${n}`.repeat(16)

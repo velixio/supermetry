@@ -132,6 +132,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the settings of one notification channel cannot be read, for example after `SUPERMETRY_SECRET_KEY` was changed, the other channels of an alert get it all the same, and the notification history names the broken one, also for issue webhooks.
 - The notification history shows since when the failures of a channel for issue webhooks are counted, and keeps them until the last one is older than the retention.
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
+- On a narrow phone, the notice of an available update is an icon and no longer covers the menu button or the page name; the revenue tables, the cards of the projects, the project access of a member, the email settings and the list of sessions stay inside their cards; and the controls of a session replay fit the player, with a longer timeline.
+- Screen readers: the project switcher keeps its name when the sidebar shows only icons, and Heatmaps, the replay settings of a project and the replay storage have a heading.
 
 ## v0.1.38 (2026-12-22)
 
