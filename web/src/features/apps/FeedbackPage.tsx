@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { isQueryTimeout } from '@/lib/apiProblem'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { appsFeedback as t } from '@/messages/appsFeedback'
 import { appsMoreIssues } from '@/messages/appsMoreIssues'
 
@@ -36,30 +37,16 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
   let result = ''
   if (last.changed && none) result = t.empty.title
   else if (last.changed && first) result = (first.more ? t.result.newest : t.result.count)(t.filter[filter], first.feedback.length)
-  const list = useRef<HTMLUListElement>(null)
+  const { list, loadMore } = useLoadMore<HTMLUListElement>(feedback, rows.length, filter)
   // Takes the focus from buttons that disappear when they are used.
   const filterButton = useRef<HTMLButtonElement>(null)
-  // Index of the first row of a page being loaded: it takes the focus, as the button may be gone by then.
-  const firstNew = useRef<number | null>(null)
-  useEffect(() => {
-    if (firstNew.current === null || feedback.isFetchingNextPage) return
-    // Without new rows the button is gone too, unless loading failed: the last row takes the focus.
-    const row = list.current?.children[Math.min(firstNew.current, rows.length - 1)] as HTMLElement | undefined
-    if (!feedback.isError) row?.focus()
-    firstNew.current = null
-  }, [feedback.data, rows.length, feedback.isFetchingNextPage, feedback.isError])
-  const loadOlder = () => {
-    if (feedback.isFetchingNextPage) return
-    firstNew.current = rows.length
-    void feedback.fetchNextPage()
-  }
   return (
     <PageContainer width="narrow">
       <PageHeader
         title={t.title}
         description={t.description}
         actions={(
-          <Select value={filter} onValueChange={(value) => { firstNew.current = null; onFilter(value as FeedbackFilter) }}>
+          <Select value={filter} onValueChange={(value) => onFilter(value as FeedbackFilter)}>
             <SelectTrigger ref={filterButton} aria-label={t.filter.label}><SelectValue /></SelectTrigger>
             <SelectContent>{FEEDBACK_FILTERS.map((value) => <SelectItem key={value} value={value}>{t.filter[value]}</SelectItem>)}</SelectContent>
           </Select>
@@ -79,7 +66,7 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
       {rows.length > 0 ? <FeedbackList ref={list} rows={rows} timezone={timezone} project={{ org, site }} /> : null}
       {feedback.isError && feedback.data ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : null}
       {feedback.hasNextPage ? (
-        <div><Button type="button" size="sm" variant="outline" aria-disabled={feedback.isFetchingNextPage} onClick={loadOlder}>{feedback.isFetchingNextPage ? appsMoreIssues.feedback.loading : appsMoreIssues.feedback.loadOlder}</Button></div>
+        <div><Button type="button" size="sm" variant="outline" aria-disabled={feedback.isFetchingNextPage} onClick={() => void loadMore()}>{feedback.isFetchingNextPage ? appsMoreIssues.feedback.loading : appsMoreIssues.feedback.loadOlder}</Button></div>
       ) : null}
     </PageContainer>
   )
