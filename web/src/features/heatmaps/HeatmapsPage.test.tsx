@@ -180,6 +180,7 @@ describe('HeatmapsPage', () => {
 
     renderPage()
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Heatmaps' })).toBeVisible()
     expect(screen.getByText('No heatmaps yet')).toBeVisible()
     expect(screen.getByText('See where visitors click and how far they scroll.')).toBeVisible()
     expect(screen.queryByTitle('Live preview of /pricing')).not.toBeInTheDocument()

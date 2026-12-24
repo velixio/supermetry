@@ -26,7 +26,8 @@ describe('deploy markers', () => {
 
   it('keeps the version of a name without a package', () => {
     const label = (release: string) => deployMarkers([deploy(1, '2026-11-15T10:00:00Z', release)], 'UTC', ['2026-11-15'])[0]!.label
-    expect(['My Shop App 1.2.3 (45)', 'shop-frontend-v2.0.1', 'c0ffee12c0ffee12', 'nightly'].map(label)).toEqual(['1.2.3', 'v2.0.1', 'c0ffee12c0…', 'nightly'])
+    expect(['My Shop App 1.2.3 (45)', 'shop-frontend-v2.0.1', 'c0ffee12c0ffee12', 'nightly', 'My Python 3.11 app 1.2.3', 'Shop (1.2.3)', 'shop@2026-11-20.1', '2026-11-20.1'].map(label))
+      .toEqual(['1.2.3', 'v2.0.1', 'c0ffee12c0…', 'nightly', '1.2.3', '1.2.3', '2026-11-20…', '2026-11-20…'])
   })
 
   it('places a deploy on the local day of the site time zone', () => {

@@ -125,7 +125,8 @@ describe('icon rail', () => {
   it('shows only the project avatar in the switcher, with a project tooltip', async () => {
     renderSidebar('/app/acme/docs-public/realtime', { defaultOpen: false })
     const trigger = await screen.findByRole('button', { name: /Docs\s*Acme/ })
-    expect(trigger.querySelector('[data-scope="site"]')).toHaveClass('group-data-[collapsible=icon]:hidden')
+    // Out of sight, but still the name of the button.
+    expect(trigger.querySelector('[data-scope="site"]')).toHaveClass('group-data-[collapsible=icon]:sr-only')
     expect(trigger).toHaveClass('group-data-[collapsible=icon]:justify-center', 'group-data-[collapsible=icon]:p-0!')
     fireEvent.focus(trigger)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Project: Docs · Acme')

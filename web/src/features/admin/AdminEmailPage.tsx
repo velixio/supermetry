@@ -82,7 +82,7 @@ function SettingsForm({ settings }: { settings: AdminEmailSettings }) {
           {en.admin.emailPort}
           <Input type="number" min={1} max={65535} value={port} required onChange={(event) => setPort(event.target.value)} />
         </label>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">
+        <label className="flex max-w-full flex-1 flex-col gap-1 text-sm font-medium">
           {en.admin.emailTls}
           <select className="max-sm:min-h-11 rounded-lg border border-input bg-background px-3" value={tls} onChange={(event) => setTls(event.target.value as AdminEmailSettings['tls'])}>
             {tlsOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
