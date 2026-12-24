@@ -27,6 +27,12 @@ const (
 	uploadTries = 5
 )
 
+var errStaleObject = errors.New("the storage says that the object has changed, but still returns the same one; does a cache or proxy stand before it?")
+
+// strongETag returns the ETag as the storage compares it. A proxy that compresses
+// makes it weak: W/"x", of which the client leaves W/"x.
+func strongETag(etag string) string { return strings.Trim(strings.TrimPrefix(etag, "W/"), `"`) }
+
 // storedPart is the beginning of a spill, up to size, that an object contains.
 type storedPart struct {
 	size int64
@@ -88,7 +94,9 @@ func matchParts(spill io.Reader, size int64, parts []storedPart) (stored int64, 
 
 // getObject opens one version of an object. found is false if there is none.
 func (s *S3Store) getObject(ctx context.Context, key string) (body io.ReadCloser, info minio.ObjectInfo, found bool, err error) {
-	body, info, _, err = minio.Core{Client: s.client}.GetObject(ctx, s.bucket, s.objectKey(key), minio.GetObjectOptions{})
+	var opts minio.GetObjectOptions
+	opts.Set("Cache-Control", "no-cache")
+	body, info, _, err = minio.Core{Client: s.client}.GetObject(ctx, s.bucket, s.objectKey(key), opts)
 	if isS3Missing(err) {
 		return nil, minio.ObjectInfo{}, false, nil
 	}
@@ -148,8 +156,9 @@ func (s *S3Store) uploadSpill(ctx context.Context, spill *spillFile) error {
 		return err
 	}
 	defer file.Close()
+	var refused *string
 	for range uploadTries {
-		again, err := s.putAfterStored(ctx, spill.key, file)
+		again, err := s.putAfterStored(ctx, spill.key, file, &refused)
 		if err != nil {
 			return fmt.Errorf("upload replay spill: %w", err)
 		}
@@ -161,14 +170,21 @@ func (s *S3Store) uploadSpill(ctx context.Context, spill *spillFile) error {
 }
 
 // putAfterStored returns again if it has to be called once more, with the object as it
-// is then. The object passes through; it is never in memory as a whole.
-func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFile) (again bool, err error) {
+// is then. The object passes through; it is never in memory as a whole. refused is the
+// ETag, empty for no object, whose condition did not hold at the last try.
+func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFile, refused **string) (again bool, err error) {
 	object, info, found, err := s.getObject(ctx, key)
 	if err != nil {
 		return false, err
 	}
 	if found {
 		defer object.Close()
+	}
+	etag := strongETag(info.ETag)
+	if *refused != nil && **refused == etag {
+		// This may be an old answer from a cache: without the condition, the upload
+		// could replace parts that it does not show. The spill waits for the next try.
+		return false, errStaleObject
 	}
 	parts := partsOf(info)
 	stored, whole, err := matchParts(io.NewSectionReader(file, 0, file.size), file.size, parts)
@@ -188,7 +204,7 @@ func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFil
 	}
 	conditional := !s.noConditions.Load()
 	if conditional && found {
-		opts.SetMatchETag(info.ETag)
+		opts.SetMatchETag(etag)
 	} else if conditional {
 		opts.SetMatchETagExcept("*")
 	}
@@ -200,7 +216,10 @@ func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFil
 	switch {
 	case !conditional:
 		return false, err
-	case answer.StatusCode == http.StatusPreconditionFailed, answer.StatusCode == http.StatusConflict,
+	case answer.StatusCode == http.StatusPreconditionFailed:
+		*refused = &etag
+		return true, nil
+	case answer.StatusCode == http.StatusConflict,
 		found && answer.StatusCode == http.StatusNotFound:
 		return true, nil
 	case answer.StatusCode == http.StatusNotImplemented, answer.Code == "NotImplemented",

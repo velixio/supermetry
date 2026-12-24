@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -264,6 +265,84 @@ func TestAPartThatArrivesDuringAnUploadIsKept(t *testing.T) {
 	f.want(t, f.S3Store, "one two ", "one ")
 	f.upload(t, f.S3Store)
 	f.want(t, f.S3Store, "one two ", "one two ")
+}
+
+// A proxy in front of the storage can make the ETag of its answers weak.
+func TestAWeakETagKeepsBothParts(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		object := f.fake.object(f.key)
+		if r.Method != http.MethodGet || object == nil {
+			return false
+		}
+		f.fake.mu.Lock()
+		parts := f.fake.metadata[f.key]
+		f.fake.mu.Unlock()
+		writeFakeObject(w, "W/"+fakeETag(object), parts, object)
+		return true
+	})
+	for _, part := range []string{"one ", "two "} {
+		f.add(t, f.S3Store, part)
+		f.upload(t, f.S3Store)
+	}
+	f.fake.intercept(nil)
+	f.want(t, f.S3Store, "one two ", "one two ")
+	if f.noConditions.Load() {
+		t.Error("the conditions stopped")
+	}
+}
+
+// A cache in front of the storage keeps returning what was there before another server
+// uploaded its part.
+func TestAnOldAnswerFromACacheReplacesNothing(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]string{"no object": "", "the first version": "first "} {
+		t.Run(name, func(t *testing.T) {
+			f := newPartsFixture(t)
+			parts := ""
+			if first != "" {
+				f.add(t, f.S3Store, first)
+				f.upload(t, f.S3Store)
+				f.fake.mu.Lock()
+				parts = f.fake.metadata[f.key]
+				f.fake.mu.Unlock()
+			}
+			other := f.open(t, t.TempDir())
+			f.add(t, other, "b ")
+			f.upload(t, other)
+			f.add(t, f.S3Store, "a ")
+			f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet {
+					return false
+				}
+				if first == "" {
+					http.NotFound(w, r)
+				} else {
+					writeFakeObject(w, fakeETag([]byte(first)), parts, []byte(first))
+				}
+				return true
+			})
+			if err := f.CloseSession(context.Background(), f.key); !errors.Is(err, errStaleObject) {
+				t.Errorf("CloseSession() = %v, want %v", err, errStaleObject)
+			}
+			f.fake.intercept(nil)
+			if f.noConditions.Load() {
+				t.Error("the conditions stopped")
+			}
+			f.want(t, f.S3Store, first+"b a ", first+"b ")
+			f.upload(t, f.S3Store)
+			f.want(t, f.S3Store, first+"b a ", first+"b a ")
+		})
+	}
+}
+
+func writeFakeObject(w http.ResponseWriter, etag, parts string, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set("Last-Modified", "Thu, 08 Oct 2026 00:00:00 GMT")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("X-Amz-Meta-"+partsMetadata, parts)
+	_, _ = w.Write(body)
 }
 
 func TestAStopThatRunsOutOfTimeLeavesTheSpills(t *testing.T) {
