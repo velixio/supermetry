@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, zero {# محاولة} one {محاولة واحدة} two {محاولتان} few {# محاولات} many {# محاولة} other {# محاولة}}",
   "uiAlerts.history.fired": "أُطلق {when}",
   "uiAlerts.history.retry": "إعادة محاولة التسليم",
+  "uiAlerts.history.loadMore": "تحميل المزيد",
+  "uiAlerts.history.loadingMore": "جارٍ التحميل…",
   "uiAlerts.history.issueWebhook": "Webhook مشكلة",
   "uiAlerts.history.notDelivered": "{count, plural, zero {لم يُسلَّم # حدث} one {لم يُسلَّم حدث واحد} two {لم يُسلَّم حدثان} few {لم تُسلَّم # أحداث} many {لم يُسلَّم # حدثًا} other {لم يُسلَّم # حدث}}",
   "uiAlerts.history.since": "منذ {when}",

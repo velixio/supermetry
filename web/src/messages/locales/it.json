@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# tentativo} other {# tentativi}}",
   "uiAlerts.history.fired": "Attivato {when}",
   "uiAlerts.history.retry": "Riprova il recapito",
+  "uiAlerts.history.loadMore": "Carica altro",
+  "uiAlerts.history.loadingMore": "Caricamento…",
   "uiAlerts.history.issueWebhook": "Webhook dei problemi",
   "uiAlerts.history.notDelivered": "{count, plural, one {# evento non consegnato} other {# eventi non consegnati}}",
   "uiAlerts.history.since": "Dal: {when}",

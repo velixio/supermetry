@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# попытка} few {# попытки} many {# попыток} other {# попытки}}",
   "uiAlerts.history.fired": "Сработало {when}",
   "uiAlerts.history.retry": "Повторить доставку",
+  "uiAlerts.history.loadMore": "Загрузить ещё",
+  "uiAlerts.history.loadingMore": "Загрузка…",
   "uiAlerts.history.issueWebhook": "Вебхук проблем",
   "uiAlerts.history.notDelivered": "{count, plural, one {# событие не доставлено} few {# события не доставлены} many {# событий не доставлено} other {# события не доставлено}}",
   "uiAlerts.history.since": "С {when}",

@@ -227,6 +227,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
 - Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 - The API for `sentry-cli` answers a commit with a very long file path of non-Latin characters with 400 instead of 500.
+- Notification history: **Load more** shows older deliveries. Before, the list ended after the newest 50. In the API, `next_cursor` and `cursor` page through it.
 
 ## v0.1.38 (2026-12-22)
 

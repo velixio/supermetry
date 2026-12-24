@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# próba} few {# próby} many {# prób} other {# próby}}",
   "uiAlerts.history.fired": "Wywołano {when}",
   "uiAlerts.history.retry": "Ponów dostarczenie",
+  "uiAlerts.history.loadMore": "Załaduj więcej",
+  "uiAlerts.history.loadingMore": "Ładowanie…",
   "uiAlerts.history.issueWebhook": "Webhook problemów",
   "uiAlerts.history.notDelivered": "{count, plural, one {# zdarzenie niedostarczone} few {# zdarzenia niedostarczone} many {# zdarzeń niedostarczonych} other {# zdarzenia niedostarczonego}}",
   "uiAlerts.history.since": "Od {when}",

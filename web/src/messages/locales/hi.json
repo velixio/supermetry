@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# प्रयास} other {# प्रयास}}",
   "uiAlerts.history.fired": "{when} ट्रिगर हुआ",
   "uiAlerts.history.retry": "डिलीवरी फिर से कोशिश करें",
+  "uiAlerts.history.loadMore": "और लोड करें",
+  "uiAlerts.history.loadingMore": "लोड हो रहा है…",
   "uiAlerts.history.issueWebhook": "इश्यू वेबहुक",
   "uiAlerts.history.notDelivered": "{count, plural, one {# इवेंट नहीं पहुँचा} other {# इवेंट नहीं पहुँचे}}",
   "uiAlerts.history.since": "{when} से",

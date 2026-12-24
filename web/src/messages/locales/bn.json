@@ -4707,6 +4707,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {#বার চেষ্টা} other {#বার চেষ্টা}}",
   "uiAlerts.history.fired": "ট্রিগার হয়েছে {when}",
   "uiAlerts.history.retry": "ডেলিভারি আবার চেষ্টা করুন",
+  "uiAlerts.history.loadMore": "আরও লোড করুন",
+  "uiAlerts.history.loadingMore": "লোড হচ্ছে…",
   "uiAlerts.history.issueWebhook": "ইস্যু ওয়েবহুক",
   "uiAlerts.history.notDelivered": "{count, plural, one {#টি ইভেন্ট পৌঁছায়নি} other {#টি ইভেন্ট পৌঁছায়নি}}",
   "uiAlerts.history.since": "{when} থেকে",

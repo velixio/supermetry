@@ -5132,6 +5132,7 @@ paths:
         - { name: alert_id, in: query, schema: { type: integer, format: int64, minimum: 1 }, description: Leaves out issue webhooks. }
         - { name: include, in: query, schema: { type: string, enum: [issue_webhooks] }, description: 'issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.' }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, description: "The `next_cursor` of the previous page, with the same filters.", schema: { type: string, maxLength: 64 } }
       responses:
         '200':
           description: Delivery history newest first
@@ -5139,8 +5140,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
-                properties: { data: { type: array, items: { $ref: '#/components/schemas/NotificationDelivery' } } }
+                required: [data, next_cursor]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/NotificationDelivery' } }
+                  next_cursor: { type: [string, 'null'], description: Cursor of the next page; null on the last page. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }

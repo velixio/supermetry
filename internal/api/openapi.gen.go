@@ -7909,6 +7909,9 @@ type ListNotificationHistoryParams struct {
 	// Include issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.
 	Include *ListNotificationHistoryParamsInclude `form:"include,omitempty" json:"include,omitempty"`
 	Limit   *int                                  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, with the same filters.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListNotificationHistoryParamsInclude defines parameters for ListNotificationHistory.
@@ -18021,6 +18024,19 @@ func (siw *ServerInterfaceWrapper) ListNotificationHistory(w http.ResponseWriter
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
 		}
 		return
 	}
