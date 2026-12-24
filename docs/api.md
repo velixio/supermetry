@@ -31,6 +31,15 @@ Read your analytics, manage sites and send server-side events over HTTP.
 | POST | `/query` | The general query: up to 3 dimensions × any metrics × filters, ordered and paginated |
 | GET | `/realtime?site_id` | Visitors live now (last 5 minutes), plus the last 30 minutes per minute and by page, source, country, city, device and event, and a recent-activity feed |
 
+### Compare a day that is still running
+
+With `compare` and a range that ends today, `"compare_until": "now"` in `POST /query` counts the last day of the comparison only until the current time of day in the site's time zone, rounded down to 5 minutes. At 07:03, today is compared with yesterday until 07:00. A visit that began before that moment counts with what had happened by then. The answer has the moment in `comparison.until`.
+
+- It works for totals: with `dimensions` or the revenue metrics you get a 400.
+- It has no effect on a range that does not end today; `comparison.until` is then missing.
+- It needs the raw data of that one day. If it has expired, or the day was imported, the answer has no comparison, and `meta.comparison_available_from` gives the first day from which it can. Ask for the comparison period in a query of its own to compare with whole days.
+- Where the clocks go back, the first of the two equal times counts. A time that the clocks skipped counts as the moment of the change.
+
 ### Traffic by weekday and hour
 
 Use `weekday` and `hour_of_day` together to build a 7-by-24 traffic grid. Dimensions may be comma-separated or supplied as repeated `dimension` parameters; their order is preserved. Set `limit=168` to allow every possible cell, and request `visitors`, `pageviews`, or both.
