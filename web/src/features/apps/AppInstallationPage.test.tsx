@@ -28,9 +28,9 @@ const mounts = vi.hoisted(() => ({ count: 0 }))
 vi.mock('./TestReportCheck', async () => {
   const { useEffect } = await import('react')
   return {
-    TestReportCheck: ({ appId }: { appId: string }) => {
+    TestReportCheck: ({ appId, dsn }: { appId: string; dsn?: string }) => {
       useEffect(() => { mounts.count += 1 }, [])
-      return <p>check for {appId}</p>
+      return <p>check for {appId} with {dsn}</p>
     },
   }
 })
@@ -93,7 +93,7 @@ describe('AppInstallationPage', () => {
     expect(screen.getByText('valid until Nov 22, 2026')).toBeInTheDocument()
     expect(screen.getAllByText(/^valid until/)).toHaveLength(1)
     expect(screen.getByRole('link', { name: 'Rotate the key in App settings' })).toHaveAttribute('href', '/app/acme/desktop/settings/app')
-    expect(screen.getByText('check for 6quqxuelthfz')).toBeInTheDocument()
+    expect(screen.getByText(`check for 6quqxuelthfz with ${dsnKey.dsn}`)).toBeInTheDocument()
     // The old kits live in a collapsed section.
     const legacy = screen.getByText('Legacy kits').closest('details')!
     expect(legacy).not.toHaveAttribute('open')
@@ -102,7 +102,18 @@ describe('AppInstallationPage', () => {
     expect(screen.getByLabelText('TypeScript install')).toHaveTextContent('npm run build && npm pack')
   })
 
-  it('restarts the first-report check when the app changes', () => {
+  it('leaves the check out while there is no DSN key to send with', async () => {
+    request.mockImplementation(async () => ({ keys: [] }))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('No DSN key yet. Create one below.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Check it works' })).not.toBeInTheDocument()
+  })
+
+  it('restarts the first-report check when the app changes', async () => {
     const client = new QueryClient()
     const page = (siteId: number, publicId: string) => (
       <QueryClientProvider client={client}>
@@ -112,8 +123,10 @@ describe('AppInstallationPage', () => {
     mounts.count = 0
     const { rerender } = render(page(19, 'appone000001'))
     rerender(page(19, 'appone000001'))
+    expect(await screen.findByText(/check for appone000001/)).toBeInTheDocument()
     expect(mounts.count).toBe(1)
     rerender(page(20, 'apptwo000002'))
+    expect(await screen.findByText(/check for apptwo000002/)).toBeInTheDocument()
     expect(mounts.count).toBe(2)
   })
 

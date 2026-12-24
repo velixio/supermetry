@@ -7,6 +7,9 @@ export const appsMoreSetup = {
     steps: 'Setup steps',
     // Each step is a bold title followed by a plain sentence.
     addKey: { title: '1. Add the key to your build.', body: "Keep it in your app's build configuration." },
+    // Used where the DSN is known: the command already has its key.
+    addDsn: { title: '1. Add the DSN and the release to your app.', body: 'Use the setup code for your SDK above.' },
+    sendDsn: 'Run this command in a terminal. It sends one test error with your DSN key:',
     send: { title: '2. Send a test report.', body: 'Replace the placeholder with your key and run it:' },
     copyCommand: 'Copy command',
     check: { title: '3. Check it arrived.' },

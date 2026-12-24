@@ -186,12 +186,14 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
 
       <UploadTokenSection org={org} orgId={orgId} siteId={siteId} />
 
-      <section aria-labelledby="app-check-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-check-title" className="text-lg font-semibold">{t.checkTitle}</h2>
-        {/* Keyed by app: switching apps restarts the check instead of keeping the last app's result. */}
-        <TestReportCheck key={siteId} appId={publicId} siteId={siteId} timezone={timezone} />
-      </section>
-
+      {/* Without a DSN key there is nothing to send with; the top of the page says so. */}
+      {primary ? (
+        <section aria-labelledby="app-check-title" className="flex min-w-0 flex-col gap-3">
+          <h2 id="app-check-title" className="text-lg font-semibold">{t.checkTitle}</h2>
+          {/* Keyed by app: switching apps restarts the check instead of keeping the last app's result. */}
+          <TestReportCheck key={siteId} appId={publicId} siteId={siteId} timezone={timezone} dsn={dsn} />
+        </section>
+      ) : null}
 
       <details className="group min-w-0 rounded-lg bg-card p-4">
         <summary className="cursor-pointer text-lg font-semibold">{t.legacy.summary}</summary>
