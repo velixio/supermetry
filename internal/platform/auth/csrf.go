@@ -36,10 +36,12 @@ func writeCSRFProblem(w http.ResponseWriter) {
 		Title  string `json:"title"`
 		Status int    `json:"status"`
 		Detail string `json:"detail"`
+		Code   string `json:"code"`
 	}{
 		Type:   "about:blank",
 		Title:  "Forbidden",
 		Status: http.StatusForbidden,
 		Detail: "CSRF token is missing or invalid",
+		Code:   "csrf_invalid",
 	})
 }
