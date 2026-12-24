@@ -125,7 +125,7 @@ export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, co
           {capability && !capability.available ? (
             <Alert><AlertDescription>
               {draft.apiMethod === 'ga4_api'
-                ? <p>{t.unavailable} <code dir="ltr" className="wrap-anywhere">SUPERMETRY_GA4_OAUTH_CLIENT_ID</code>, <code dir="ltr" className="wrap-anywhere">SUPERMETRY_GA4_OAUTH_CLIENT_SECRET</code></p>
+                ? <p>{t.unavailable} <code dir="ltr" className="wrap-anywhere">{'SUPERMETRY_GA4_OAUTH_CLIENT_ID'}</code>, <code dir="ltr" className="wrap-anywhere">{'SUPERMETRY_GA4_OAUTH_CLIENT_SECRET'}</code></p>
                 : t.unavailableService}
             </AlertDescription></Alert>
           ) : null}
