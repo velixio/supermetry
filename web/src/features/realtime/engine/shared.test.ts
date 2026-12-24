@@ -137,6 +137,59 @@ describe('joinStream', () => {
     expect(denied.onRefused).toHaveBeenCalledTimes(1)
   })
 
+  it('waits longer each time when the stream is refused but every site is allowed', async () => {
+    const other = tab()
+    tab({ siteId: 8 })
+    const fetch = server.fetch
+    vi.stubGlobal('fetch', async (...args: Parameters<FakeServer['fetch']>) => {
+      server.refuse = args[1]?.method === 'HEAD' ? undefined : { status: 404 }
+      return fetch(...args)
+    })
+    await wait(100)
+    expect(server.connections).toHaveLength(1)
+    expect(other.onRefused).toHaveBeenCalledTimes(1)
+    await wait(29_000)
+    expect(server.connections).toHaveLength(1)
+    // 30 s and at most half more, then 60, 120, 240 and from there on 300.
+    await wait(16_100)
+    expect(server.connections).toHaveLength(2)
+    await wait(58_000 - 15_100)
+    expect(server.connections).toHaveLength(2)
+    await wait(3_600_000)
+    const count = server.connections.length
+    expect(count).toBeGreaterThanOrEqual(9)
+    expect(count).toBeLessThanOrEqual(16)
+
+    vi.stubGlobal('fetch', fetch)
+    server.refuse = undefined
+    for (let second = 0; second < 450 && server.open.length === 0; second++) await wait(1_000)
+    expect(server.open).toHaveLength(1)
+  })
+
+  it('keeps the connection when a tab without access joins, again and again', async () => {
+    const allowed = tab()
+    await wait(1_000)
+    server.last.send('snapshot', snapshot(7, 1))
+    refuseSite(8)
+    for (let i = 1; i <= 3; i++) {
+      const denied = tab({ siteId: 8 })
+      await wait(1_000)
+      expect(denied.onRefused).toHaveBeenCalledTimes(1)
+    }
+    expect(server.connections).toHaveLength(1)
+    expect(server.open).toHaveLength(1)
+    expect(allowed.onDown).not.toHaveBeenCalled()
+    // An allowed one that joins together with it is served.
+    const late = tab({ siteId: 9 })
+    tab({ siteId: 8 })
+    await wait(1_000)
+    expect(server.connections).toHaveLength(2)
+    expect(askedSites()).toEqual(['7', '9'])
+    server.last.send('snapshot', snapshot(9, 4))
+    await wait()
+    expect(late.active()).toBe(4)
+  })
+
   it('hands over when the leader loses access to its own site', async () => {
     const lost = tab()
     const allowed = tab({ siteId: 8 })
@@ -179,7 +232,8 @@ describe('joinStream', () => {
     tab()
     await wait(1_000)
     const late = tab({ siteId: 8 })
-    await wait(10_000)
+    // The first answer, the check of the new site and the second connection take 5 s each.
+    await wait(15_000)
     expect(server.connections).toHaveLength(2)
     expect(server.open).toHaveLength(1)
     expect(askedSites()).toEqual(['7', '8'])
