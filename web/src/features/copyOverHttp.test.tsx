@@ -77,7 +77,7 @@ describe('copy buttons on plain http', () => {
     expect(await screen.findByRole('textbox', { name: 'Copy a' })).toHaveValue('https://sm.example/a')
     fireEvent.click(screen.getByRole('button', { name: 'Copy b' }))
     expect(await screen.findByRole('textbox', { name: 'Copy b' })).toHaveValue('https://sm.example/b')
-    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    await vi.waitFor(() => expect(screen.getAllByRole('textbox')).toHaveLength(1))
     Object.defineProperty(document, 'execCommand', { configurable: true, value: works })
     await copyWithToast('fine', 'Copy snippet')
     await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
@@ -85,6 +85,35 @@ describe('copy buttons on plain http', () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
     await copyWithToast('again', 'Copy snippet')
     expect(await screen.findByRole('textbox', { name: 'Copy snippet' })).toHaveValue('again')
+  })
+
+  it('answers every copy with one new message, also right after the last one', async () => {
+    const works = document.execCommand
+    const copies = (value: boolean) => Object.defineProperty(document, 'execCommand', { configurable: true, value: value ? works : () => false })
+    render(<><CopyButton text="https://sm.example/a" label="Copy a" /><Toaster /></>)
+    const message = () => screen.getByRole('textbox', { name: 'Copy a' })
+    copies(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy a' }))
+    const first = await screen.findByRole('textbox', { name: 'Copy a' })
+    // The same button again: a new element, which a screen reader announces.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy a' }))
+    await vi.waitFor(() => { expect(first).not.toBeInTheDocument(); expect(message()).toBeInTheDocument() })
+    // At once after Close.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await copyWithToast('at once', 'Copy snippet')
+    expect(await screen.findByRole('textbox', { name: 'Copy snippet' })).toHaveValue('at once')
+    await vi.waitFor(() => expect(screen.getAllByRole('textbox')).toHaveLength(1))
+    // A good copy with the button removes it.
+    copies(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy a' }))
+    await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
+    // A failure right after a good copy leaves only the failure.
+    await copyWithToast('good', 'Copy snippet')
+    expect(await screen.findByText('Copied', { selector: '[data-title]' })).toBeInTheDocument()
+    copies(false)
+    await copyWithToast('bad', 'Copy snippet')
+    expect(await screen.findByRole('textbox', { name: 'Copy snippet' })).toHaveValue('bad')
+    await vi.waitFor(() => expect(screen.queryByText('Copied', { selector: '[data-title]' })).toBeNull())
   })
 
   it('copies a pixel snippet from the menu', async () => {

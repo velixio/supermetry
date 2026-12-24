@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { CopyButton } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { focusInstead } from '@/lib/returnFocus'
 import { appsCore } from '@/messages/appsCore'
 
 export type DsnKey = components['schemas']['AppDSNKey']
@@ -76,8 +77,17 @@ export function DsnKeys({ orgId, siteId, keys }: { orgId: number; siteId: number
     mutationFn: (prefix: string) => privateRequest<void>('DELETE', `${path(siteId)}/${prefix}`, { orgId }),
     onSuccess: refresh,
   })
+  // The key goes with its button, so the focus goes to the title of the section.
+  const box = useRef<HTMLDivElement>(null)
+  const revoked = useRef(false)
+  const toSection = (event: Event) => {
+    const title = box.current?.closest('section')?.querySelector('h2')
+    if (title) title.tabIndex = -1
+    focusInstead(event, revoked.current ? title : null)
+    revoked.current = false
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div ref={box} className="flex min-w-0 flex-col gap-4">
       {keys.length > 0 ? (
         <ul className="flex min-w-0 flex-col gap-3" aria-label={t.listLabel}>
           {keys.map((key) => (
@@ -86,14 +96,14 @@ export function DsnKeys({ orgId, siteId, keys }: { orgId: number; siteId: number
                 <span className="text-sm font-medium">{key.label || t.keyName(key.prefix)}</span>
                 <AlertDialog>
                   <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm" aria-label={t.revokeNamed(key.prefix)}>{t.revoke}</Button></AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent onCloseAutoFocus={toSection}>
                     <AlertDialogHeader>
                       <AlertDialogTitle>{t.revokeTitle}</AlertDialogTitle>
                       <AlertDialogDescription>{t.revokeDescription(key.prefix)}</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => revoke.mutate(key.prefix)}>{t.revokeKey}</AlertDialogAction>
+                      <AlertDialogAction onClick={() => { revoked.current = true; revoke.mutate(key.prefix) }}>{t.revokeKey}</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
