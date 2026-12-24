@@ -163,6 +163,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Emails are no longer sent twice when the server stops right after the mail server took one. This applies to reports, issue notifications and notices about a deletion.
 - Cron monitors: enabling a monitor whose time zone the server does not know says so with status `400`, instead of a general error.
 - Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
+- Cron monitors: disabling or deleting a monitor while it fails closes its incident, on all channels, with the text "monitoring was turned off". Before, the incident stayed open. If you enable the monitor again and it fails, you get a new alert.
+- Cron monitors: a run that passes its maximum runtime sends its alert also when that is noticed more than a day after the start, for example because the server was stopped. A time-out noticed after another run worked is no longer reported as recovered.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
