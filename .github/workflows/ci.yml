@@ -187,13 +187,30 @@ jobs:
       - name: Generate deterministic test fixtures
         run: make fixtures
 
+      # As in deploy/docker-compose.dev-db.yml: a restore over existing data needs
+      # more locks than the default setting gives.
+      - name: Raise the lock setting of PostgreSQL
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U supermetry -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'
+          docker restart "$POSTGRES_CONTAINER"
+          timeout 60 bash -c 'until psql "$SUPERMETRY_TEST_DSN" -XAtc "SELECT 1"; do sleep 1; done'
+          setting="$(psql "$SUPERMETRY_TEST_DSN" -XAtc 'SHOW max_locks_per_transaction')"
+          if [ "$setting" != 256 ]; then
+            echo "::error::max_locks_per_transaction is $setting, not 256"
+            exit 1
+          fi
+
       - name: Test Go packages (shard ${{ matrix.shard }}/4)
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t pkgs < <(scripts/ci-go-shard.sh "${{ matrix.shard }}" 4)
           printf '%s\n' "${pkgs[@]}"
-          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 GOMAXPROCS=6 go test -p 3 -timeout 25m -skip TestBackupRestoreIntegration "${pkgs[@]}"
+          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 GOMAXPROCS=6 go test -p 3 -timeout 25m "${pkgs[@]}"
 
   go-perf:
     name: Go query performance guard

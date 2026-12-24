@@ -41,7 +41,7 @@ export function RolloutChart({ data, timezone }: { data: AppReleaseDetailData; t
   if (data.rollout.length === 0) return <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.detail.noSessions}</p>
   return (
     <>
-      <div className="h-64" role="img" aria-label={t.detail.rolloutChart}>
+      <div dir="ltr" className="h-64" role="img" aria-label={t.detail.rolloutChart}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart accessibilityLayer data={data.rollout}>
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
