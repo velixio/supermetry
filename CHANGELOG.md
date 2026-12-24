@@ -215,6 +215,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 - Cron monitors: when several servers share one database, for example during an update, first check-ins of new monitors that arrive together no longer exceed the limit of 200 monitors per project. A server that hangs while it records a check-in no longer stops the check-ins of the others.
+- Live updates, when several tabs of a browser are open:
+  - A tab on a project that you may no longer see does not interrupt the live updates of the other tabs when it opens or is shown again.
+  - When the server refuses live updates for all tabs together, although each project alone is allowed, the dashboard waits 30 seconds before it asks again, then longer each time, up to 5 minutes. Before, it asked again after a few seconds. Meanwhile it polls.
+  - When the Realtime page says that the project cannot be opened, for example after it was deleted, the message stays. A late update could replace it with the old page for a moment.
+- An explanation behind an "i" button that is scrolled out of view no longer takes the Escape key, so the first press closes the dialog around it. The same applies to the tooltips of the collapsed sidebar and of the API key list.
+- Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 
 ## v0.1.38 (2026-12-22)
 

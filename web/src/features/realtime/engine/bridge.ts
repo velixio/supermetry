@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
 
-import { lastPoll, type PollKind } from '../liveConnection'
+import { accessLost, lastPoll, type PollKind } from '../liveConnection'
 import { liveSummaryKey } from '../liveSummaryKey'
 import { realtimePageKey } from '../realtimePageKey'
 import { mergeFrame, type Frame, type SiteState } from './frames'
@@ -80,6 +80,8 @@ export function createBridge(client: QueryClient, siteId: number) {
       if (behind > 0 && behind < clockChangeMs) return true
       if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
       state = next
+      // Polling finds out when the user may see the site again.
+      if (accessLost(siteId)) return false
       if (receivedAt(state.at) >= lastPoll('summary', siteId)) {
         client.setQueryData(liveSummaryKey(siteId), covered('summary', state))
       }
