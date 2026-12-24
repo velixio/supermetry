@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/appmonitors"
 )
@@ -410,15 +409,27 @@ func TestMonitorFailuresNoticedLate(t *testing.T) {
 		want       string
 	}{
 		{"a late run times out just after another one worked", 20,
-			[]monitorStep{{at: slot, do: "sweep"}, {at: slot + 10*m, do: "start A"}, {at: slot + 22*m + 40*s, do: "ok B"}}, "firing resolved firing"},
+			[]monitorStep{{at: slot, do: "sweep"}, {at: slot + 10*m, do: "start A"}, {at: slot + 30*m + 40*s, do: "ok B"}}, "firing resolved firing"},
 		{"the same, and the next run works", 20,
-			[]monitorStep{{at: slot, do: "sweep"}, {at: slot + 10*m, do: "start A"}, {at: slot + 22*m + 40*s, do: "ok B"}, {at: slot + 50*m, do: "ok"}}, "firing resolved firing resolved"},
+			[]monitorStep{{at: slot, do: "sweep"}, {at: slot + 10*m, do: "start A"}, {at: slot + 30*m + 40*s, do: "ok B"}, {at: slot + 50*m, do: "ok"}}, "firing resolved firing resolved"},
 		{"a run times out just after another one worked", 20,
 			[]monitorStep{{at: slot - h, do: "error"}, {at: slot - 50*m, do: "start A"}, {at: slot - 30*m + 20*s, do: "ok B"}}, "firing resolved firing"},
 		{"the server is stopped when the run times out", 20,
 			[]monitorStep{{at: slot - 3*h, do: "error"}, {at: slot - 3*h + 5*m, do: "start A"}, {at: slot - 3*h + 10*m, do: "ok B"}, {at: slot - 3*h + 10*m + 5*s, do: "stop"}, {at: slot - h, do: "go"}}, "firing resolved firing"},
 		{"the server is stopped for longer than a day", 20,
 			[]monitorStep{{at: slot - 40*h, do: "start A"}, {at: slot - 40*h + 5*m, do: "stop"}, {at: slot - 10*h, do: "go"}, {at: slot - 9*h, do: "ok"}}, "firing resolved"},
+		{"a late run works longer than the maximum runtime after the miss", 20,
+			[]monitorStep{{at: slot, do: "sweep"}, {at: slot + 10*m, do: "start A"}, {at: slot + 15*m, do: "ok B"}, {at: slot + 29*m, do: "ok A"}}, "firing resolved"},
+		{"the server is stopped for three days", 20,
+			[]monitorStep{{at: slot - 100*h, do: "start A"}, {at: slot - 100*h + 5*m, do: "stop"}, {at: slot - 28*h, do: "go"}, {at: slot - 27*h, do: "ok"}}, "firing resolved"},
+		{"the same, a run is missed too", 20,
+			[]monitorStep{{at: slot - 30*h, do: "start A"}, {at: slot - 30*h + 5*m, do: "stop"}, {at: slot + 42*h, do: "go"}, {at: slot + 43*h, do: "ok"}}, "firing resolved"},
+		{"the same, the run says that it worked before the sweep", 1440,
+			[]monitorStep{{at: slot - 100*h, do: "start A"}, {at: slot - 100*h + 5*m, do: "stop"}, {at: slot - 28*h + 5*s, do: "ok A"}, {at: slot - 28*h + 6*s, do: "go"}}, ""},
+		{"a run ends in the time without monitoring", 20,
+			[]monitorStep{{at: slot - 100*h, do: "start A"}, {at: slot - 100*h + 5*m, do: "disable"}, {at: slot - 28*h, do: "enable"}, {at: slot - 28*h + 5*m, do: "start B"}}, ""},
+		{"a run goes on after monitoring is turned on", 20,
+			[]monitorStep{{at: slot - 28*h, do: "start A"}, {at: slot - 28*h + 5*m, do: "disable"}, {at: slot - 28*h + 10*m, do: "enable"}, {at: slot - 28*h + 15*m, do: "ok B"}}, "firing"},
 		{"a time-out a day after the start", 1440,
 			[]monitorStep{{at: slot - 30*h, do: "start"}, {at: slot - 30*h + 5*m, do: "stop"}, {at: slot - 6*h - 2*m, do: "go"}, {at: slot - 5*h, do: "ok"}}, "firing resolved"},
 	} {
@@ -435,12 +446,18 @@ func TestMonitorFailuresNoticedLate(t *testing.T) {
 }
 
 // Whatever happens, after a run of the rule an incident is open exactly while the
-// monitor fails.
+// monitor fails in a way that the rule reports.
 func TestMonitorIncidentsFollowTheMonitor(t *testing.T) {
+	for _, on := range []string{"missed timeout failed", "failed", "timeout"} {
+		t.Run(on, func(t *testing.T) { followTheMonitor(t, strings.Fields(on)) })
+	}
+}
+
+func followTheMonitor(t *testing.T, on []string) {
 	seed := rand.Uint64()
 	t.Logf("seed %d", seed)
 	rnd := rand.New(rand.NewPCG(seed, 0))
-	p := newMonitorPlay(t, "missed", "timeout", "failed")
+	p := newMonitorPlay(t, on...)
 	p.do(t, monitorStep{do: "rule"})
 	var at time.Duration
 	var log []string
@@ -468,10 +485,12 @@ func TestMonitorIncidentsFollowTheMonitor(t *testing.T) {
 			continue
 		}
 		p.runRule(t)
-		if all, err = p.store.ListMonitors(context.Background(), p.siteID); err != nil {
+		// The monitor's own status can change to another kind during an outage.
+		var last string
+		if err := p.pool.QueryRow(context.Background(), `select coalesce((select status from app_monitor_events order by id desc limit 1), '')`).Scan(&last); err != nil {
 			t.Fatal(err)
 		}
-		failing := len(all) == 1 && all[0].Status != appmonitors.StatusOK && all[0].Status != appmonitors.StatusDisabled
+		failing := slices.Contains(on, monitorTriggerName(last))
 		sent := strings.Fields(p.sent(t))
 		for i, what := range sent {
 			if (what == ruleStatusFiring) != (i%2 == 0) {
@@ -652,11 +671,7 @@ func TestMonitorIncidentsWithParallelSteps(t *testing.T) {
 		wg.Wait()
 		log = append(log, at.String()+" "+strings.Join(steps, ", "))
 		for i, err := range errs {
-			var pgErr *pgconn.PgError
-			switch {
-			case err == nil, errors.Is(err, appmonitors.ErrNotFound), errors.Is(err, pgx.ErrNoRows): // deleted in the meantime
-			case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.TableName == "app_monitors": // another one created it
-			default:
+			if err != nil && !errors.Is(err, appmonitors.ErrNotFound) && !errors.Is(err, pgx.ErrNoRows) { // deleted in the meantime
 				t.Fatalf("%s: %v\n%s", steps[i], err, log[len(log)-1])
 			}
 		}
@@ -677,5 +692,70 @@ func TestMonitorIncidentsWithParallelSteps(t *testing.T) {
 		if open := len(sent)%2 == 1; open != failing || t.Failed() {
 			t.Fatalf("incident open: %t, monitor fails: %t\n%s", open, failing, strings.Join(log, "\n"))
 		}
+	}
+}
+
+// One monitor starts or stops failing more often than a rule reads events.
+func TestAFlappingMonitorDoesNotHoldBackTheOthers(t *testing.T) {
+	const events = 2*appCandidateLimit + 2*appmonitors.MaxMonitorsPerSite
+	for name, change := range map[string]func(*Rule){
+		"its alerts are sent":            func(r *Rule) { r.Trigger.Monitor.Slugs = nil },
+		"the rule has no such monitor":   func(*Rule) {},
+		"the rule has another kind":      func(r *Rule) { r.Trigger.Monitor.Slugs, r.Trigger.Monitor.On = nil, []string{"failed"} },
+		"the rule sends no recovery":     func(r *Rule) { r.Trigger.Monitor.Slugs, r.NotifyOnResolve = nil, new(bool) },
+		"the rule has an environment":    func(r *Rule) { r.Trigger.Monitor.Slugs, r.Filters.Environments = nil, []string{"production"} },
+		"its alerts are held by silence": func(r *Rule) { r.Trigger.Monitor.Slugs = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			p := newMonitorPlay(t, "failed", "missed")
+			change(&p.rule)
+			p.do(t, monitorStep{do: "rule"})
+			p.do(t, monitorStep{do: "ok"})
+			if strings.Contains(name, "silence") {
+				p.do(t, monitorStep{do: "silence"})
+			}
+			environment := "production"
+			if len(p.rule.Filters.Environments) > 0 {
+				environment = "staging"
+			}
+			if _, err := p.pool.Exec(ctx, `insert into app_monitor_events (site_id, monitor_id, slug, environment, status, at)
+  select $1, 99, 'flapping', $2, case when n % 2 = 1 then 'missed' else 'ok' end, $3::timestamptz + n * interval '1 second' from generate_series(1, $4::int) n order by n`,
+				p.siteID, environment, p.begin, events); err != nil {
+				t.Fatal(err)
+			}
+			for i := range events/appMaxPerRun + 1 {
+				p.now = p.begin.Add(20*time.Minute + time.Duration(i)*time.Second)
+				p.runRule(t)
+			}
+			before := p.deliverer.notifications
+			for i, n := range before {
+				want := ruleStatusFiring
+				if i%2 == 1 && p.rule.NotifyOnResolve == nil {
+					want = ruleStatusResolve
+				}
+				if n.Rule.Status != want {
+					t.Fatalf("notice %d is %s, want %s", i, n.Rule.Status, want)
+				}
+			}
+			if want := map[string]int{"its alerts are sent": events, "the rule sends no recovery": events / 2}[name]; len(before) != want {
+				t.Fatalf("%d notices of the flapping monitor, want %d", len(before), want)
+			}
+			p.do(t, monitorStep{at: 2 * time.Hour, do: "error"})
+			p.runRule(t)
+			p.do(t, monitorStep{at: 3 * time.Hour, do: "ok"})
+			p.runRule(t)
+			var got []string
+			for _, n := range p.deliverer.notifications[len(before):] {
+				got = append(got, n.App.MonitorSlug+" "+n.Rule.Status)
+			}
+			want := []string{"nightly firing", "nightly resolved"}
+			if name == "the rule sends no recovery" {
+				want = want[:1]
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("then sent %v, want %v", got, want)
+			}
+		})
 	}
 }

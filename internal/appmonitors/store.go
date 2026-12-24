@@ -132,6 +132,9 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 		ci.SiteID, ci.Slug, ci.Environment))
 	if errors.Is(err, pgx.ErrNoRows) {
 		m, err = s.create(ctx, tx, ci)
+		if errors.Is(err, errCreatedMeanwhile) {
+			return s.loadOrCreate(ctx, tx, ci)
+		}
 		return m, nil, err
 	}
 	if err != nil {
@@ -229,6 +232,9 @@ func pick(v, current int) int {
 	return current
 }
 
+// errCreatedMeanwhile: a check-in at the same time created the monitor first.
+var errCreatedMeanwhile = errors.New("monitor created by another check-in")
+
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
 	if ci.Config == nil {
 		return Monitor{}, ErrUnknownMonitor
@@ -256,10 +262,14 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 	}
 	m, err := scanMonitor(tx.QueryRow(ctx, `insert into app_monitors (site_id, slug, environment, schedule_type, schedule, tz,
   checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, created_at, updated_at)
-  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning `+monitorColumns,
+  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
+  on conflict (site_id, slug, environment) do nothing returning `+monitorColumns,
 		ci.SiteID, ci.Slug, ci.Environment, sched.Type, sched.Value, sched.TZ,
 		clampMinutes(c.MarginMinutes, 1), clampMinutes(c.MaxRuntimeMinutes, 30),
 		min(max(c.FailureThreshold, 1), 100), min(max(c.RecoveryThreshold, 1), 100), ci.At))
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = errCreatedMeanwhile
+	}
 	return m, err
 }
 
@@ -315,9 +325,10 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 	lookback := ci.At.Add(-lateWindow)
 
 	// The same check_in_id again: an in-progress, timed-out or missed row is completed.
+	// One in progress can be older if the server was stopped for long.
 	var row checkinRow
 	err := tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at, coalesce(release, '') from app_checkins
-  where site_id=$1 and checkin_id=$2 and ts >= $3 order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
+  where site_id=$1 and checkin_id=$2 and (ts >= $3 or status = 'in_progress') order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
 		Scan(&row.ts, &row.id, &row.status, &row.expects, &row.release)
 	switch {
 	case err == nil:
@@ -397,9 +408,9 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 	if ci.Status == StatusOK {
 		state, outcome = Transition(state, m.limits(), StatusOK)
 	}
-	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,'')
+	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,''), started_at=$8
   where site_id=$1 and checkin_id=$2 and ts=$3`,
-		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release); err != nil {
+		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release, ci.At); err != nil {
 		return err
 	}
 	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, row.expects, ci.Release); err != nil {
@@ -494,8 +505,8 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 	}
 	timeoutRows, err := s.pool.Query(ctx, `select c.site_id, c.checkin_id::text, c.ts, c.monitor_id from app_checkins c
   join app_monitors m on m.id = c.monitor_id
-  where c.status='in_progress' and c.ts >= $1 and c.ts + m.max_runtime_minutes * interval '1 minute' < $2 and m.status <> 'disabled'
-  order by c.ts limit 500`, now.Add(-49*time.Hour), now)
+  where c.status='in_progress' and coalesce(c.started_at, c.ts) + m.max_runtime_minutes * interval '1 minute' < $1 and m.status <> 'disabled'
+  order by coalesce(c.started_at, c.ts) limit 500`, now)
 	if err != nil {
 		return 0, 0, fmt.Errorf("list timeouts: %w", err)
 	}
@@ -667,10 +678,51 @@ func addTurnedOff(ctx context.Context, tx pgx.Tx, m Monitor, now time.Time) erro
 	return addEvent(ctx, tx, m, OutcomeRecovery, StatusDisabled, now, nil, "")
 }
 
-// AlertEvents lists the events of a site's monitors since a time, oldest first.
-func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]AlertEvent, error) {
-	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at
-  from app_monitor_events where site_id=$1 and at >= $2 order by id limit $3`, siteID, since, limit)
+// Key is the key of the alert for an event. It has the id of the event, because
+// several events of a monitor can have the same time: monitor:<id>:event<event
+// id>:<status, or resolved for an end>. An event with OldAt keeps the key that earlier
+// releases gave it, with microseconds for a failure and seconds for an end.
+func (e AlertEvent) Key() string {
+	switch {
+	case e.OldAt != nil && e.Ends():
+		return fmt.Sprintf("monitor:%d:%d:resolved", e.MonitorID, e.OldAt.Unix())
+	case e.OldAt != nil:
+		return fmt.Sprintf("monitor:%d:%d:%s", e.MonitorID, e.OldAt.UnixMicro(), e.Status)
+	case e.Ends():
+		return fmt.Sprintf("monitor:%d:event%d:resolved", e.MonitorID, e.ID)
+	}
+	return fmt.Sprintf("monitor:%d:event%d:%s", e.MonitorID, e.ID, e.Status)
+}
+
+// AlertQuery selects the events of a project that an alert still has to look at.
+type AlertQuery struct {
+	SiteID       int32
+	AlertID      int64
+	Since        time.Time
+	Slugs        []string // all when empty
+	Environments []string // all when empty
+	Failures     []string // the statuses that the alert reports
+	Limit        int
+}
+
+// AlertEvents lists events, oldest first. It leaves out the outages of a kind that
+// the alert does not report, and of each monitor everything up to the last event that
+// the alert has a key for (see Key): it reports the events of a monitor in their
+// order, so the earlier ones are done. What is left of a monitor starts with an event
+// not yet reported and has no gaps. Of a monitor with nothing to report that is at
+// most the end of an outage that was not reported either, so there is room for one
+// more event of each monitor than the limit says.
+func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, error) {
+	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at from (
+  select *, lag(status) over (partition by monitor_id order by id) as before, max(id) filter (where reported) over (partition by monitor_id) as done
+  from (
+    select v.*, old_at is null and exists (select 1 from app_alert_fired f where f.alert_id=$3
+      and f.dedup_key = 'monitor:' || monitor_id || ':event' || id || ':' || case when status in ('ok', 'disabled') then 'resolved' else status end) as reported
+    from app_monitor_events v where site_id=$1 and at >= $2
+      and (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5))
+  ) all_events
+) e where (done is null or id > done) and case when status in ('ok', 'disabled') then before is null or before = any($6) else status = any($6) end
+order by id limit $7`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...), q.Failures, q.Limit+MaxMonitorsPerSite)
 	if err != nil {
 		return nil, err
 	}
@@ -790,6 +842,11 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 			}
 			next := sched.After(now)
 			m.Status, m.Failures, m.OKs, m.NextExpectedAt = StatusOK, 0, 0, &next
+			// Runs whose time ran out while nobody watched are no news.
+			if _, err := tx.Exec(ctx, `update app_checkins set status='timeout'
+  where monitor_id=$1 and status='in_progress' and coalesce(started_at, ts) + $2 * interval '1 minute' < $3`, m.ID, m.MaxRuntimeMinutes, now); err != nil {
+				return Monitor{}, err
+			}
 		}
 	}
 	m.RefusedSettings = nil // the next check-in sets it again if its settings are still wrong

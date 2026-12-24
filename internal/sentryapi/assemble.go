@@ -43,7 +43,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	req.Checksum = strings.ToLower(req.Checksum)
-	if !validSHA1(req.Checksum) || len(req.Chunks) == 0 || len(req.Chunks) > maxChunksPerFile || len(req.Version) > apprelease.MaxLength || len(req.Dist) > 64 {
+	if !validSHA1(req.Checksum) || len(req.Chunks) == 0 || len(req.Chunks) > maxChunksPerFile || len(req.Version) > apprelease.MaxLength || len(req.Dist) > 64 || !storable(req.Version, req.Dist) {
 		writeDetail(w, http.StatusBadRequest, "invalid assemble request")
 		return
 	}
