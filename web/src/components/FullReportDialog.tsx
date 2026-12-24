@@ -103,8 +103,8 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
         const limit = await downloadStatsCSV(exportQuery)
         setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(limit) : t.exported('CSV') })
       } else {
-        const name = await downloadStatsJSON(exportQuery, dimension, exportColumns)
-        setStatus({ ok: true, text: t.exported(name) })
+        const { name, limit } = await downloadStatsJSON(exportQuery, dimension, exportColumns)
+        setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(limit) : t.exported(name) })
       }
     } catch {
       setStatus({ ok: false, text: t.exportFailed })

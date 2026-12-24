@@ -75,7 +75,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- When a CSV export of a report reaches the limit of 100,000 rows, the dashboard says that rows may be missing. API clients find the limit in the header `X-Supermetry-Row-Limit`. Before, such a file looked complete.
+- When a CSV export of a report reaches the limit of 100,000 rows, the dashboard says that rows may be missing. So does the JSON download when a report has more than 200,000 rows. API clients find the limit in the header `X-Supermetry-Row-Limit`. Before, such a file looked complete.
 - A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
   - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
   - If the database refuses one entry of a recording, only that one is left out, and the server log says how many. If only the table partition is missing, up to 10,000 entries wait for it, for up to a day.
