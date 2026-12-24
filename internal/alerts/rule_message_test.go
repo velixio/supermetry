@@ -17,7 +17,7 @@ import (
 
 type fakeMonitorEvents []appmonitors.AlertEvent
 
-func (f fakeMonitorEvents) AlertEvents(context.Context, int32, time.Time, int) ([]appmonitors.AlertEvent, error) {
+func (f fakeMonitorEvents) AlertEvents(context.Context, appmonitors.AlertQuery) ([]appmonitors.AlertEvent, error) {
 	return f, nil
 }
 
