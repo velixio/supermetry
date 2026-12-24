@@ -39,7 +39,9 @@ describe('CompatibilityMatrix', () => {
     expect(row).toHaveTextContent('windows')
     expect(row).toHaveTextContent('x64')
     expect(row).toHaveTextContent('99.5%')
-    expect(row.querySelector('[data-tone="good"]')).not.toBeNull()
+    // Not by colour alone: a sign for the eye and a word for a screen reader.
+    expect(row.querySelector('[data-tone="good"]')).toHaveTextContent('99.5% Good')
+    expect(row.querySelector('[data-tone="good"] svg')).not.toBeNull()
     expect(screen.getByText('14').closest('tr')!.querySelector('[data-tone="bad"]')).not.toBeNull()
     expect(screen.getByRole('link', { name: 'Segfault in renderer' })).toHaveAttribute('href', '/app/acme/desk/issues/11')
     expect(screen.getAllByText('n/a').length).toBeGreaterThan(0)

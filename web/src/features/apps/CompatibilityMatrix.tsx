@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from 'lucide-react'
 
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
@@ -21,6 +22,9 @@ export function crashFreeTone(rate: number | null): Tone {
   if (rate === null) return 'none'
   return rate >= 0.99 ? 'good' : rate >= 0.95 ? 'warn' : 'bad'
 }
+
+// A sign besides the colour, for readers who cannot tell the colours apart.
+const TONE_ICON = { good: CircleCheckIcon, warn: TriangleAlertIcon, bad: CircleXIcon }
 
 const TONE_COLOR: Record<Exclude<Tone, 'none'>, string> = { good: 'var(--chart-2)', warn: 'var(--chart-4)', bad: 'var(--chart-1)' }
 
@@ -54,6 +58,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
           <TableBody>
             {compat.data.rows.map((row) => {
               const tone = crashFreeTone(row.crash_free_users)
+              const Icon = tone === 'none' ? null : TONE_ICON[tone]
               return (
                 <TableRow key={`${row.platform}/${row.os_version}/${row.arch}/${row.device_class}`}>
                   <TableCell>{row.platform}</TableCell><TableCell>{row.os_version}</TableCell><TableCell>{row.arch}</TableCell><TableCell>{row.device_class}</TableCell>
@@ -61,7 +66,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
                   <TableCell className="text-end tabular-nums">{fmt.number(row.crashes)}</TableCell>
                   <TableCell className="text-end tabular-nums">{fmt.number(row.installs)}</TableCell>
                   <TableCell className="text-end">
-                    <span data-tone={tone} className="inline-block rounded px-2 py-0.5 tabular-nums" style={tone === 'none' ? undefined : { backgroundColor: `color-mix(in oklab, ${TONE_COLOR[tone]} 30%, transparent)` }}>{formatRate(row.crash_free_users)}</span>
+                    <span data-tone={tone} className="inline-flex items-center gap-1 rounded px-2 py-0.5 tabular-nums" style={tone === 'none' ? undefined : { backgroundColor: `color-mix(in oklab, ${TONE_COLOR[tone]} 30%, transparent)` }}>{Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}{formatRate(row.crash_free_users)}{tone === 'none' ? null : <> <span className="sr-only">{t.tones[tone]}</span></>}</span>
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <ul className="flex flex-col gap-1">
