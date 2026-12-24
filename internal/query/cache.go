@@ -21,12 +21,20 @@ import (
 const defaultCacheCapacity = 1024
 const closeMetadataTTL = 3 * time.Second
 
+// provisionalTTL is how long an answer is kept whose notice about left-out events
+// is only a precaution, because the check did not finish. It is short, so that a
+// wrong notice goes away soon, but not zero: checks fail when the server is busy
+// or the site is large, and running the whole report again for every person who
+// opens it would add to that.
+const provisionalTTL = 5 * time.Second
+
 // Key is the digest used to address a closed-range query result.
 type Key [sha256.Size]byte
 
 type cacheEntry struct {
-	key      Key
-	response api.QueryResponse
+	key       Key
+	response  api.QueryResponse
+	expiresAt time.Time // of a provisional answer; zero for the others
 }
 
 // Cache is a concurrency-safe, fixed-capacity LRU of closed-range results.
@@ -35,6 +43,7 @@ type Cache struct {
 	capacity int
 	entries  map[Key]*list.Element
 	recent   *list.List
+	now      func() time.Time
 
 	metadataMu sync.RWMutex
 	metadata   map[int32]closeMetadataEntry
@@ -68,6 +77,7 @@ func NewCache(capacity int) *Cache {
 		capacity:   capacity,
 		entries:    make(map[Key]*list.Element, capacity),
 		recent:     list.New(),
+		now:        time.Now,
 		metadata:   make(map[int32]closeMetadataEntry),
 		generation: make(map[int32]uint64),
 	}
@@ -93,29 +103,49 @@ func CacheKey(siteID int32, normalizedQuery string, closedThrough time.Time, max
 
 // Get returns a copy of the cached response and marks it recently used.
 func (c *Cache) Get(key Key) (api.QueryResponse, bool) {
+	response, _, ok := c.get(key)
+	return response, ok
+}
+
+// get is Get and also says whether the answer is provisional.
+func (c *Cache) get(key Key) (response api.QueryResponse, provisional, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	element, ok := c.entries[key]
 	if !ok {
-		return api.QueryResponse{}, false
+		return api.QueryResponse{}, false, false
+	}
+	entry := element.Value.(*cacheEntry)
+	provisional = !entry.expiresAt.IsZero()
+	if provisional && !c.now().Before(entry.expiresAt) {
+		delete(c.entries, key)
+		c.recent.Remove(element)
+		return api.QueryResponse{}, false, false
 	}
 	c.recent.MoveToFront(element)
-	return cloneResponse(element.Value.(*cacheEntry).response), true
+	return cloneResponse(entry.response), provisional, true
 }
 
 // Put adds or replaces a response and evicts the least recently used entry
 // when the cache is full.
-func (c *Cache) Put(key Key, response api.QueryResponse) {
+func (c *Cache) Put(key Key, response api.QueryResponse) { c.put(key, response, false) }
+
+// put is Put, and keeps a provisional answer only for provisionalTTL.
+func (c *Cache) put(key Key, response api.QueryResponse, provisional bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	entry := &cacheEntry{key: key, response: cloneResponse(response)}
+	if provisional {
+		entry.expiresAt = c.now().Add(provisionalTTL)
+	}
 	if element, ok := c.entries[key]; ok {
-		element.Value.(*cacheEntry).response = cloneResponse(response)
+		element.Value = entry
 		c.recent.MoveToFront(element)
 		return
 	}
-	element := c.recent.PushFront(&cacheEntry{key: key, response: cloneResponse(response)})
+	element := c.recent.PushFront(entry)
 	c.entries[key] = element
 	if c.recent.Len() <= c.capacity {
 		return
