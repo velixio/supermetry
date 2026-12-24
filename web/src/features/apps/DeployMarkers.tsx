@@ -9,8 +9,9 @@ export type DeployMarker = { key: number; day: string; label: string; title: str
 
 /** The version of a release such as `package@version+commit` or `Shop 1.2.3 (45)`, short enough for half of a chart on a phone. The list below the chart has the full names. */
 function shortLabel(release: string): string {
-  const name = release.slice(release.lastIndexOf('@') + 1) || release
-  const version = /v?\d+\.\d\S*/.exec(name)?.[0] ?? name
+  const version = release.includes('@')
+    ? release.slice(release.lastIndexOf('@') + 1) || release
+    : release.match(/v?\d[\d-]*\.\d[^\s()]*/g)?.at(-1) ?? release
   return version.length > 11 ? `${version.slice(0, 10)}…` : version
 }
 

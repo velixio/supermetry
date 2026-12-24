@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf16"
 
 	"supermetry/internal/safehttp"
 )
@@ -166,6 +167,7 @@ type webhookPayload struct {
 	Threshold float64   `json:"threshold"`
 	FiredAt   time.Time `json:"fired_at"`
 	Message   string    `json:"message"`
+	Test      bool      `json:"test,omitempty"`
 	*webhookRule
 }
 
@@ -213,15 +215,46 @@ func newWebhookRule(n Notification) *webhookRule {
 }
 
 // messageStyle is what a customized template may do in a chat message. The zero
-// value is for text that Supermetry wrote.
+// value is for text that Supermetry wrote: no formatting and no link previews.
 type messageStyle struct {
-	markup   bool            // Slack
-	mentions discordMentions // Discord
+	customized bool
+	mentions   discordMentions // Discord
+}
+
+type slackMessage struct {
+	Text   string `json:"text"`
+	Mrkdwn bool   `json:"mrkdwn"`
+	// Slack shows link previews unless both are false.
+	UnfurlLinks *bool `json:"unfurl_links,omitempty"`
+	UnfurlMedia *bool `json:"unfurl_media,omitempty"`
 }
 
 type discordMessage struct {
 	Content         string          `json:"content"`
 	AllowedMentions discordMentions `json:"allowed_mentions"`
+	Flags           int             `json:"flags,omitempty"`
+}
+
+const (
+	// discordMessageMax is the longest message Discord takes; it refuses a longer one.
+	discordMessageMax = 2000
+	// discordSuppressEmbeds is the message flag that hides link previews.
+	discordSuppressEmbeds = 1 << 2
+)
+
+// clipDiscord shortens a message to Discord's limit. Discord does not say how it
+// counts characters outside the basic plane, so they count as two.
+func clipDiscord(text string) string {
+	units, cut := 0, 0 // cut is a byte
+	for i, r := range text {
+		if units < discordMessageMax {
+			cut = i // the text before it and an ellipsis fit
+		}
+		if units += utf16.RuneLen(r); units > discordMessageMax {
+			return clipBefore(ChannelDiscord, text, cut)
+		}
+	}
+	return text
 }
 
 // discordMentions is Discord's allowed_mentions object: who a message may
@@ -278,15 +311,20 @@ func webhookBodyRendered(kind ChannelKind, notification Notification, message st
 		return json.Marshal(webhookPayload{
 			Alert: notification.Kind, Site: notification.SiteID, Value: notification.Value,
 			Threshold: notification.Threshold, FiredAt: notification.FiredAt, Message: message,
-			webhookRule: newWebhookRule(notification),
+			Test: notification.Test, webhookRule: newWebhookRule(notification),
 		})
 	case ChannelSlack:
-		return json.Marshal(struct {
-			Text   string `json:"text"`
-			Mrkdwn bool   `json:"mrkdwn"`
-		}{Text: message, Mrkdwn: style.markup})
+		body := slackMessage{Text: message, Mrkdwn: style.customized}
+		if !style.customized {
+			body.UnfurlLinks, body.UnfurlMedia = new(bool), new(bool)
+		}
+		return json.Marshal(body)
 	case ChannelDiscord:
-		return json.Marshal(discordMessage{Content: message, AllowedMentions: style.mentions})
+		body := discordMessage{Content: clipDiscord(message), AllowedMentions: style.mentions}
+		if !style.customized {
+			body.Flags = discordSuppressEmbeds
+		}
+		return json.Marshal(body)
 	default:
 		return nil, fmt.Errorf("unsupported webhook channel %q", kind)
 	}

@@ -8,7 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
 
 import { AppFilters } from '../AppFilters'
-import { formatDay } from '../format'
+import { formatDay, tooltipStyles } from '../format'
 import type { AppSearch } from '../search'
 import { AdoptionCard } from './AdoptionCard'
 import { formatStickiness, useActiveUsers } from './api'
@@ -40,7 +40,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   return (
     <PageContainer>
       {header}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-5" aria-label={t.activeUsers.activeInstalls}>
+      <div className="grid grid-cols-2 max-sm:grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-4 md:grid-cols-5" aria-label={t.activeUsers.activeInstalls}>
         <Tile label={t.activeUsers.dauLatest}>{fmt.number(last?.dau ?? 0)}</Tile>
         <Tile label={t.activeUsers.wau}>{fmt.number(last?.wau ?? 0)}</Tile>
         <Tile label={t.activeUsers.mau}>{fmt.number(last?.mau ?? 0)}</Tile>
@@ -57,7 +57,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} />
                   <Line dataKey="dau" name={t.activeUsers.dau} stroke="var(--chart-1)" dot={false} />
                   <Line dataKey="wau" name={t.activeUsers.wau} stroke="var(--chart-2)" dot={false} />
                   <Line dataKey="mau" name={t.activeUsers.mau} stroke="var(--chart-3)" dot={false} />

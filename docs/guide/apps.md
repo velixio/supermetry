@@ -379,7 +379,7 @@ App projects notify you through **alert rules** under Settings, Alerts. A rule i
 
 ### Triggers
 
-- **Issue**: an issue is new, regressed or escalated.
+- **Issue**: an issue is new, regressed or escalated. New counts from the arrival of its first event, also when that event happened days before.
 - **Issue events**: an issue gets more than N events (or affects more than N users) in a window of 5 to 1,440 minutes, or spikes against its usual rate for that hour of the day. A rule notifies at most once per issue per frequency period (default 60 minutes).
 - **Metric**: error count, crash-free sessions, crash-free users, transaction count, transaction failure rate, or transaction duration p50, p75, p95 and p99 crosses a threshold, either a static value or a percent change against the same window a day or a week earlier. A warning level and a resolve level are optional. Crash-free and transaction metrics read whole closed hours (windows of 60 to 1,440 minutes in steps of 60) and need a minimum sample, so a quiet hour does not fire. A percent change with no baseline never fires.
 - **Cron monitor**: a monitor misses its check-in, reports an error or runs past its maximum runtime. See [Cron monitors](#cron-monitors).
@@ -400,12 +400,12 @@ A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. 
 
 ### Messages
 
-A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone.
+A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone. Names and titles over 200 characters are cut in Supermetry's own messages.
 
 Webhook channels receive JSON:
 
 - **Issue and issue event rules**: `type`, `rule`, `issue`, `value`, `threshold`, `project`, `reason` (`new`, `regressed`, `escalated`, `frequency` or `spike`) and `message`. `issue.url` is the path and `issue.link` the full link.
-- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1.
+- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1. `monitor.status` is `missed`, `error` or `timeout` when it fails, `ok` when it works again and `disabled` when monitoring was turned off.
 
 Titles come from your app's events. Webhook bodies carry them unchanged, so escape them before you show them.
 
@@ -444,7 +444,7 @@ def nightly_export():
     ...
 ```
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
 ## Checking delivery
 
@@ -642,7 +642,7 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them.
 
 **Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 

@@ -5815,11 +5815,18 @@ type NotificationSettings struct {
 
 // NotificationTemplate defines model for NotificationTemplate.
 type NotificationTemplate struct {
+	// Body Empty if is_default is true: each alert then sends its own text.
 	Body      string                  `json:"body"`
 	IsDefault bool                    `json:"is_default"`
 	Kind      NotificationChannelKind `json:"kind"`
 	Subject   *string                 `json:"subject,omitempty"`
 	UpdatedAt *time.Time              `json:"updated_at,omitempty"`
+}
+
+// NotificationTemplateDraft defines model for NotificationTemplateDraft.
+type NotificationTemplateDraft struct {
+	Body    string  `json:"body"`
+	Subject *string `json:"subject,omitempty"`
 }
 
 // NotificationTemplateInput defines model for NotificationTemplateInput.
@@ -8324,7 +8331,7 @@ type SaveNotificationSettingsJSONRequestBody = NotificationSettings
 type SaveNotificationTemplateJSONRequestBody = NotificationTemplateInput
 
 // PreviewNotificationTemplateJSONRequestBody defines body for PreviewNotificationTemplate for application/json ContentType.
-type PreviewNotificationTemplateJSONRequestBody = NotificationTemplateInput
+type PreviewNotificationTemplateJSONRequestBody = NotificationTemplateDraft
 
 // OrgImportSettingsJSONRequestBody defines body for OrgImportSettings for application/json ContentType.
 type OrgImportSettingsJSONRequestBody OrgImportSettingsJSONBody

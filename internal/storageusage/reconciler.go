@@ -43,10 +43,6 @@ func (r *Reconciler) Status(ctx context.Context) (Status, error) {
 }
 
 func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error) {
-	fingerprint, scanners, err := r.scannerSet()
-	if err != nil {
-		return StepResult{}, err
-	}
 	active, err := r.store.ActiveRun(ctx)
 	if err != nil {
 		return StepResult{}, err
@@ -62,6 +58,10 @@ func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error
 		}
 		started = true
 	}
+	fingerprint, scanners, err := r.scannerSet()
+	if err != nil {
+		return StepResult{}, err
+	}
 	run, err := r.store.beginOrResume(ctx, r.version, fingerprint, now, false)
 	if err != nil {
 		return StepResult{}, err
@@ -72,11 +72,12 @@ func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error
 		started = true
 	}
 
-	units, ready, err := r.store.LoadManifest(ctx, run.ID)
+	ready, err := r.store.ManifestReady(ctx, run.ID)
 	if err != nil {
 		return StepResult{RunID: run.ID, Started: started}, err
 	}
 	if !ready {
+		var units []WorkUnit
 		seen := make(map[string]struct{})
 		for scannerID, scanner := range scanners {
 			discovered, err := scanner.WorkUnits(ctx, run.ID)
@@ -102,15 +103,11 @@ func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error
 		}
 	}
 
-	next := -1
-	for i := range units {
-		if units[i].Key > run.Cursor {
-			next = i
-			break
-		}
+	unit, left, err := r.store.NextWork(ctx, run.ID, run.Cursor)
+	if err != nil {
+		return StepResult{RunID: run.ID, Started: started}, err
 	}
-	if next >= 0 {
-		unit := units[next]
+	if left > 0 {
 		scanner := scanners[unit.Scanner]
 		if scanner == nil {
 			return StepResult{}, fmt.Errorf("storage scanner %q is unavailable", unit.Scanner)
@@ -118,7 +115,7 @@ func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error
 		measurements, err := scanner.Scan(ctx, run.ID, unit)
 		if err != nil {
 			_ = r.store.RecordError(context.WithoutCancel(ctx), run.ID, err.Error(), now)
-			return StepResult{RunID: run.ID, Started: started, FailedKey: unit.Key, Pending: len(units) - next}, fmt.Errorf("scan storage work %s: %w", unit.Key, err)
+			return StepResult{RunID: run.ID, Started: started, FailedKey: unit.Key, Pending: left}, fmt.Errorf("scan storage work %s: %w", unit.Key, err)
 		}
 		if err := r.store.ReplaceMeasurements(ctx, run.ID, unit.Key, measurements); err != nil {
 			return StepResult{RunID: run.ID, Started: started}, err
@@ -126,10 +123,7 @@ func (r *Reconciler) Step(ctx context.Context, now time.Time) (StepResult, error
 		if err := r.store.AdvanceCursor(ctx, run.ID, unit.Key, now); err != nil {
 			return StepResult{RunID: run.ID, Started: started}, err
 		}
-		return StepResult{
-			RunID: run.ID, Started: started, ProcessedKey: unit.Key,
-			Pending: len(units) - next - 1,
-		}, nil
+		return StepResult{RunID: run.ID, Started: started, ProcessedKey: unit.Key, Pending: left - 1}, nil
 	}
 
 	if err := r.store.Publish(ctx, run.ID, now); err != nil {

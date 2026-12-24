@@ -15,6 +15,7 @@ func TestTransactionFixtures(t *testing.T) {
 		ms       int32
 	}{
 		"transactions/python":                {3, "GET /api/items", "", 0},
+		"transactions/python-v3-stream":      {3, "GET /api/items", "", 0},
 		"transactions/javascript-static":     {4, "/users/*", "", 0},
 		"transactions/javascript-v11-stream": {3, "/users/1234", "", 0},
 		"transactions/node-v11-stream":       {3, "GET /users/:id", "", 0},

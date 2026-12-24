@@ -35,6 +35,11 @@ func (b releaseBody) validate() string {
 	if b.Ref != nil && len(*b.Ref) > 200 {
 		return "ref is too long"
 	}
+	for _, text := range []*string{b.Ref, b.URL} {
+		if text != nil && !storable(*text) {
+			return "ref and url must not contain NUL characters"
+		}
+	}
 	return ""
 }
 
@@ -147,7 +152,7 @@ func (h *Handler) createRelease(w http.ResponseWriter, r *http.Request, c *call)
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if body.Version == "" || len(body.Version) > apprelease.MaxLength {
+	if body.Version == "" || len(body.Version) > apprelease.MaxLength || !storable(body.Version) {
 		writeDetail(w, http.StatusBadRequest, "version is required")
 		return
 	}
@@ -369,6 +374,10 @@ func (h *Handler) createDeploy(w http.ResponseWriter, r *http.Request, c *call) 
 	}
 	if body.Environment == "" || len(body.Environment) > 64 || len(body.Name) > 200 || len(body.URL) > 2000 {
 		writeDetail(w, http.StatusBadRequest, "environment is required")
+		return
+	}
+	if !storable(body.Environment, body.Name, body.URL) {
+		writeDetail(w, http.StatusBadRequest, "environment, name and url must not contain NUL characters")
 		return
 	}
 	rel, err := h.loadRelease(r.Context(), c.orgID, r.PathValue("version"))

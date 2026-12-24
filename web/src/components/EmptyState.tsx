@@ -27,9 +27,9 @@ export function EmptyState({ trackingHref, title, description, icon: Icon, actio
         {description ? <p className="max-w-md text-sm text-muted-foreground">{description}</p> : null}
         {action ? (
           action.href ? (
-            <Button asChild size="sm"><Link to={action.href}>{action.label}</Link></Button>
+            <Button asChild size="sm" className="h-auto min-h-8 max-w-full whitespace-normal"><Link to={action.href}>{action.label}</Link></Button>
           ) : (
-            <Button size="sm" type="button" onClick={action.onClick}>{action.label}</Button>
+            <Button size="sm" type="button" className="h-auto min-h-8 max-w-full whitespace-normal" onClick={action.onClick}>{action.label}</Button>
           )
         ) : null}
         {docsHref ? (

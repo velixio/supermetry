@@ -53,6 +53,7 @@ export const uiAlerts = {
     characters: fmt('{count}/4096 characters', (count: number) => ({ count })),
     save: 'Save template',
     reset: 'Reset to default',
+    standardNote: 'Without a message here, each alert sends its own text, like the one in the preview. A message you write replaces it for every alert on this type of channel.',
     previewNote: 'Rendered with sample data.',
     previewEmpty: 'Enter a valid template to see a preview.',
     keepHistory: 'Keep delivery history',

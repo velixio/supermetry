@@ -4,6 +4,12 @@ export function formatRate(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? dataApps.notAvailable : `${(rate * 100).toFixed(1)}%`
 }
 
+/** For the tooltip of a chart: long names wrap instead of making the page wider, and a percent sign stays at its number in right-to-left languages. */
+export const tooltipStyles = {
+  contentStyle: { maxWidth: 224, whiteSpace: 'normal' },
+  itemStyle: { unicodeBidi: 'plaintext' },
+} as const
+
 /** Milliseconds with one decimal, e.g. `97.2 ms`. */
 export function formatMs(ms: number | null | undefined): string {
   return ms === null || ms === undefined || !Number.isFinite(ms) ? dataApps.notAvailable : `${ms.toFixed(1)} ms`
