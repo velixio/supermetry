@@ -115,11 +115,37 @@ lifecycle() { # major id|slug: every release command on a project of its own
   expect "gone via API" "404 None" "$(api_field "$relpath" version)"
 }
 
+same_version() { # major: two projects, each with an upload token of its own, release one version
+  local major="$1" out site key org n first="" rel="shared@1.$major.0"
+  cli="$app/node_modules/sentry-cli-$major/bin/sentry-cli"
+  [ "$major" -ge 4 ] && cli="$app/node_modules/sentry-cli-$major/dist/bin.cjs"
+  new_repo "$major-same"
+  for n in first second; do
+    label="$major.x same version, $n project"
+    out="$(python3 -I "$here/check.py" uploadtoken "$base" "$state" "same-$major-$n")" || { record setup FAIL "$out"; return; }
+    read -r site key token <<<"$out"
+    [ "$n" = first ] && first="$site $token"
+    project="$site"
+    cli_run "releases new" "" releases new "$rel"
+    cli_run "releases set-commits --auto" "local git" releases set-commits "$rel" --auto
+    cli_run "releases finalize" "" releases finalize "$rel"
+    cli_run "deploys new" "" deploys new -r "$rel" -e "$n" -n "live acceptance"
+    if out="$(python3 -I "$here/check.py" release "$base" "$state" "$site" "$rel" 3 "$n" 2>&1)"; then record "shown on the release page" PASS "$out"; else record "shown on the release page" FAIL "$out"; fi
+    echo "commit" >> "$repo/file-$n.txt"
+  done
+  # Deleting it in one project leaves the other one alone.
+  local yes=(); [ "$major" -ge 4 ] && yes=(--yes)
+  cli_run "releases delete" "" releases delete "$rel" "${yes[@]}"
+  read -r site token <<<"$first"; project="$site"; label="$major.x same version, first project"
+  cli_run "releases info after the other delete" "$rel" releases info "$rel"
+}
+
 org_env=""; versions=""
 for major in 2 3 4; do
   v="$(node -p "require('$app/node_modules/sentry-cli-$major/package.json').version")"
   versions="$versions $v"
   for by in id slug; do echo "== sentry-cli $v, project $by"; lifecycle "$major" "$by"; done
+  echo "== sentry-cli $v, one version in two projects"; same_version "$major"
 done
 
 echo "== results (@sentry/cli$versions)"

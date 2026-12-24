@@ -177,6 +177,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: new errors from a server no longer show the name of the SDK as the browser.
 - App Monitoring: an event no longer asks for source maps when its frames already show readable source lines.
 - The heading of the first column of many tables stands over the start of its values instead of in the middle, also in languages written from right to left.
+- Two projects with an upload token each can release the same version with `sentry-cli`. Before, all release commands of the second one failed with "not found". Each project then has its own commits and deploys. After this update, an older version of Supermetry cannot create releases on the same database: to go back, restore the backup from before the update.
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.

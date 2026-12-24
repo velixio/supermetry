@@ -269,22 +269,3 @@ func TestReposStaysEmpty(t *testing.T) {
 		t.Fatalf("repos = %d %v", s, rows)
 	}
 }
-
-func TestLoadReleaseCommits(t *testing.T) {
-	e := newEnv(t, nil)
-	token := e.svc(t, e.owner, []string{Scope}, nil)
-	e.createRel(t, token, "1.0.0", nil)
-	e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{
-		commitPayload("1111aaaa", "fix pay", [2]string{"src/pay.ts", "M"}, [2]string{"src/new.ts", "A"}), commitPayload("2222bbbb", "init"),
-	}})
-	got, err := LoadReleaseCommits(context.Background(), e.deps.Pool, e.owner.OrgID, "1.0.0", 10)
-	if err != nil || len(got) != 2 || got[0].SHA != "1111aaaa" || got[0].AuthorName != "Dev One" || len(got[0].Paths) != 2 || got[0].Repository != "acme/app" || got[0].At == nil {
-		t.Fatalf("load = %+v %v", got, err)
-	}
-	if got, _ := LoadReleaseCommits(context.Background(), e.deps.Pool, e.other.OrgID, "1.0.0", 10); len(got) != 0 {
-		t.Fatalf("other org = %+v", got)
-	}
-	if got, _ := LoadReleaseCommits(context.Background(), e.deps.Pool, e.owner.OrgID, "1.0.0", 1); len(got) != 1 {
-		t.Fatalf("limit = %+v", got)
-	}
-}
