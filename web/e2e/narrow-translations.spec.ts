@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { axePath } from './axe'
 import { expect, test } from './fixtures'
@@ -86,3 +86,174 @@ for (const enabled of [false, true]) {
     })
   })
 }
+
+/** An error and a transaction of one release, as a Sentry SDK sends them. */
+function releaseEnvelopes(n: number, release: string): string[] {
+  const id = (kind: number) => `${kind}${n}`.repeat(16)
+  const now = Date.now() / 1000 - 20 + n
+  const wrap = (type: string, payload: object, event: string) => [JSON.stringify({ event_id: event, sent_at: new Date().toISOString() }), JSON.stringify({ type }), JSON.stringify(payload)].join('\n') + '\n'
+  return [
+    wrap('event', {
+      event_id: id(1), platform: 'node', level: 'error', release, timestamp: now,
+      exception: { values: [{ type: 'TypeError', value: 'total is undefined', stacktrace: { frames: [{ filename: 'src/cart.js', function: 'pay', lineno: 3, in_app: true }] } }] },
+    }, id(1)),
+    wrap('transaction', {
+      type: 'transaction', transaction: 'GET /items', platform: 'node', release, start_timestamp: now - 1, timestamp: now,
+      contexts: { trace: { trace_id: id(2), span_id: id(3).slice(0, 16), op: 'http.server', status: 'ok' } }, spans: [],
+    }, id(4)),
+  ]
+}
+
+/** What lies over something else in the header and the search bar, and a title squeezed to a column. */
+const squeezed = (page: Page) => page.evaluate(() => {
+  const problems: string[] = []
+  const name = (element: Element) => `${element.tagName} ${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30)}`
+  for (const root of document.querySelectorAll('main header, main div:has(> form[role=search])')) {
+    const parts = [...root.querySelectorAll('h1,button,input,select,label > span,a')].filter((element) => element.getClientRects().length > 0 && !element.closest('.sr-only'))
+    parts.forEach((one, index) => parts.slice(index + 1).forEach((other) => {
+      if (one.contains(other) || other.contains(one)) return
+      const [a, b] = [one.getBoundingClientRect(), other.getBoundingClientRect()]
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) problems.push(`${name(one)} over ${name(other)}`)
+    }))
+  }
+  const title = document.querySelector('main h1:not(.sr-only)')
+  if (title) {
+    const { width, height } = title.getBoundingClientRect()
+    if (height > 30 && width < 250) problems.push(`title ${Math.round(width)} px wide and ${Math.round(height)} px high`)
+  }
+  return problems
+})
+
+/** What a selection of the element copies, whether the browser finds the text in the page, and what its parts show. */
+const readName = (table: Locator, name: string) => table.locator('span').filter({ hasText: name }).last().evaluate((text, name) => {
+  const box = text.parentElement!
+  const selection = getSelection()!
+  selection.selectAllChildren(box.closest('td')!)
+  const copied = selection.toString().trim()
+  selection.removeAllRanges()
+  const found = (window as unknown as { find: (text: string) => boolean }).find(name) && box.contains(selection.anchorNode)
+  selection.removeAllRanges()
+  return { copied, found, pieces: box.querySelectorAll('[data-text]').length }
+}, name)
+
+test('pages with long release names fit narrow and middle widths, and the full name can be read', async ({ page, owner }) => {
+  test.setTimeout(120_000)
+  const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'c0ffee12'.repeat(21)}`.slice(0, 199) + end)
+  const short = 'shop@2.14.0'
+  const fits = ['com.example.shop@12.4.0', 'My Shop App 1.2.3 (456)']
+
+  await owner.login(page, `/app/${owner.orgSlug}/sites`)
+  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Long names', kind: 'app', timezone: 'UTC', retention_days: 365 } })
+  expect(created.ok(), await created.text()).toBe(true)
+  const app = await created.json() as { id: number; slug: string }
+  const key = await page.request.post(`/api/private/sites/${app.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })
+  const { public_key: publicKey } = await key.json() as { public_key: string }
+  for (const body of [...names, ...fits, short].flatMap((name, index) => releaseEnvelopes(index + 1, name))) {
+    const intake = await page.request.post(`/api/${app.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: body })
+    expect(intake.ok(), await intake.text()).toBe(true)
+  }
+  const base = `/app/${owner.orgSlug}/${app.slug}`
+  await expect(async () => {
+    await page.goto(`${base}/releases`)
+    await expect(page.getByRole('link', { name: names[1]! })).toBeVisible({ timeout: 2_000 })
+    await page.goto(`${base}/performance`)
+    await expect(page.getByRole('link', { name: 'GET /items' })).toBeVisible({ timeout: 2_000 })
+    await page.goto(`${base}/issues`)
+    await expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 40_000 })
+  await page.getByRole('link', { name: /TypeError/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /TypeError/ })).toBeAttached()
+  const issue = new URL(page.url()).pathname
+  const resolved = await page.request.patch(`/api/private/sites/${app.id}/app/issues/${issue.split('/').at(-1)}`, { headers: owner.apiHeaders, data: { status: 'resolved', resolved_in_release: names[1] } })
+  expect(resolved.ok(), await resolved.text()).toBe(true)
+
+  const b = encodeURIComponent(names[1]!)
+  const issues = () => expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible()
+  const pages: [string, () => Promise<void>][] = [
+    [base, () => expect(page.getByRole('table', { name: 'Platforms' })).toBeVisible()],
+    [`${base}/releases`, () => expect(page.getByRole('link', { name: names[1]! })).toBeVisible()],
+    [`${base}/releases/${b}`, () => expect(page.getByRole('heading', { level: 1, name: names[1]! })).toBeAttached()],
+    [`${base}/releases/compare?a=${encodeURIComponent(names[0]!)}&b=${b}`, () => expect(page.getByRole('link', { name: names[1]! })).toBeVisible()],
+    [`${base}/issues?status=all`, issues],
+    [`${base}/issues?status=all&release=${b}`, issues],
+    [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
+    [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toBeVisible()],
+    [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
+  ]
+  const problems: Record<string, string[]> = {}
+  const note = (place: string, found: string[]) => { if (found.length) problems[place.replace(base, '')] = found }
+  for (const [path, ready] of pages) {
+    await page.goto(path)
+    await ready()
+    note(path, await tooWide(page))
+  }
+
+  for (const [path, title] of [[`${base}/releases`, 'Releases'], [`${base}/performance/${encodeURIComponent('GET /items')}`, 'Slowest samples']] as const) {
+    await page.goto(path)
+    const table = title === 'Releases' ? page.locator('main table').first() : page.getByRole('table', { name: title })
+    for (const name of [names[1]!, ...fits]) {
+      await expect(table.getByText(name, { exact: true })).toBeVisible()
+      expect(await readName(table, name), `${title}: ${name}`).toEqual({ copied: name, found: true, pieces: name === names[1] ? 3 : 0 })
+    }
+  }
+
+  // A link to the text of a cut name marks it, without moving it or painting the hidden letters.
+  await page.goto('about:blank')
+  await page.goto(`${base}/releases#:~:text=${encodeURIComponent(names[1]!).replaceAll('-', '%2D')}`)
+  const target = page.locator('main table .cut-text').filter({ hasText: names[1]! })
+  await expect(target).toBeVisible()
+  const mark = await target.evaluate((text) => {
+    const { color, backgroundColor } = getComputedStyle(text, '::target-text')
+    return { color, marked: backgroundColor !== 'rgba(0, 0, 0, 0)', scrolled: text.parentElement!.scrollLeft }
+  })
+  expect(mark).toEqual({ color: 'rgba(0, 0, 0, 0)', marked: true, scrolled: 0 })
+  // In forced colours the text itself shows, so that the browser can mark it as selected.
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(target.locator('+ [aria-hidden]')).toBeHidden()
+  await page.emulateMedia({ forcedColors: 'none' })
+  await expect(target.locator('+ [aria-hidden]')).toBeVisible()
+  await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
+
+  // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
+  const table = page.getByRole('table', { name: 'Slowest samples' })
+  const cut = table.getByRole('button', { name: names[1]! })
+  expect((await cut.boundingBox())!.width).toBeLessThan(200)
+  await cut.press('Enter')
+  const full = page.getByRole('dialog', { name: 'Release' })
+  await expect(full).toHaveText(names[1]!)
+  expect(await full.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= window.innerWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(cut).toBeFocused()
+  await expect(table.getByText(short)).toBeVisible()
+  await expect(table.getByRole('button', { name: short })).toHaveCount(0)
+
+  // With a long name selected, the last entry of each list of releases can be reached.
+  for (const [path, list] of [[`${base}/issues?status=all&release=${b}`, 'Release'], [`${base}/performance`, 'Target release']] as const) {
+    await page.goto(path)
+    await page.getByRole('combobox', { name: list, exact: true }).click()
+    const options = page.getByRole('option')
+    await expect.poll(() => options.count()).toBeGreaterThan(2)
+    await page.keyboard.press('End')
+    await expect(options.last()).toBeFocused()
+    await expect.poll(() => options.last().evaluate((element) => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight })).toBe(true)
+    await page.keyboard.press('Escape')
+  }
+
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const path of [`${base}/issues?status=all`, issue, `${base}/releases/${b}?release=${b}`, `${base}/releases/${encodeURIComponent(short)}`]) {
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.goto(path)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.locator('main h1')).toBeAttached()
+      await expect(page.locator('main [data-slot=card], main table').first()).toBeVisible()
+      for (const width of [320, 667, 768, 1024]) {
+        await page.setViewportSize({ width, height: 640 })
+        // The header bar takes the actions over from some width on, one render later.
+        await page.waitForTimeout(100)
+        note(`${path}, ${locale}, ${width} px`, [...await tooWide(page), ...await squeezed(page)])
+      }
+    }
+  }
+  expect(problems).toEqual({})
+})

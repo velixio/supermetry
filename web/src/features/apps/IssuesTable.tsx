@@ -19,6 +19,7 @@ import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { formatDay } from './format'
 import { appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
+import { ReleaseName } from './ReleaseName'
 import { Sparkline } from './Sparkline'
 
 const PAGE_SIZE = 50
@@ -61,7 +62,7 @@ export function IssueRowsTable({ org, site, issues, search, selection }: { org: 
               <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issue.kind}</div>
             </TableCell>
             <TableCell className="text-xs text-muted-foreground">{formatDay(issue.first_seen)} / {formatDay(issue.last_seen)}</TableCell>
-            <TableCell className="text-xs">{issue.first_release === issue.last_release ? issue.last_release : `${issue.first_release} → ${issue.last_release}`}</TableCell>
+            <TableCell className="text-xs">{issue.first_release === issue.last_release ? null : <><ReleaseName name={issue.first_release} /> → </>}<ReleaseName name={issue.last_release} /></TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.events)}</TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.users)}</TableCell>
           </TableRow>
@@ -101,7 +102,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={search.status} onValueChange={(value) => change({ status: value as IssueStatusTab })}>
           {/* The tabs filter the table; there is no tab panel for aria-controls to name. */}
-          <TabsList>{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status} aria-controls={undefined}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
+          <TabsList className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status} aria-controls={undefined}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
         </Tabs>
         <div className="flex flex-wrap gap-2">
           <Select value={search.kind ?? ALL} onValueChange={(value) => change({ kind: value === ALL ? undefined : value })}>

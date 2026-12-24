@@ -4,7 +4,7 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 import { formatMinute, safeGitHubUrl } from './format'
 import { useAppAssignees, useUpdateIssue, type AppIssueDetailData } from './api'
 
-const selectClass = 'h-9 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
+const selectClass = 'h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
 
 const HOUR = 3_600_000
 type SnoozeKey = keyof typeof t.workflow.snoozes
@@ -28,7 +28,7 @@ export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issu
     <Card>
       <CardHeader><CardTitle className="text-base">{t.workflow.title}</CardTitle></CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex items-center gap-2">
+        <label className="flex max-w-full items-center gap-2">
           <span className="text-muted-foreground">{t.workflow.assignee}</span>
           <select className={selectClass} aria-label={t.workflow.assignee} disabled={!canEdit || update.isPending} value={issue.assignee_user_id ?? 0}
             onChange={(event) => update.mutate({ assignee: Number(event.target.value) })}>
@@ -37,7 +37,7 @@ export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issu
             {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-2">
+        <label className="flex max-w-full items-center gap-2">
           <span className="text-muted-foreground">{t.workflow.priority}</span>
           <select className={selectClass} aria-label={t.workflow.priority} disabled={!canEdit} value={issue.priority}
             onChange={(event) => update.mutate({ priority: event.target.value as 'high' | 'medium' | 'low' })}>
@@ -45,7 +45,7 @@ export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issu
           </select>
         </label>
         {canEdit && !closed ? (
-          <label className="flex items-center gap-2">
+          <label className="flex max-w-full items-center gap-2">
             <span className="text-muted-foreground">{t.workflow.snooze}</span>
             <select className={selectClass} aria-label={t.workflow.snooze} value="" disabled={update.isPending}
               onChange={(event) => { const preset = SNOOZES[event.target.value as SnoozeKey]; if (preset) update.mutate({ snooze: preset(Date.now()) }) }}>
