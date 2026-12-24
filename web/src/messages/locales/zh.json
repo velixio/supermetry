@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "所有进程",
   "appsCore.filters.environment": "环境",
   "appsCore.filters.anyEnvironment": "任意环境",
+  "appsCore.availableFrom": "此时间段的开始早于仍保留的数据。从 {date} 起数字才是完整的。",
   "appsCore.install.dsn.title": "你的 DSN",
   "appsCore.install.dsn.intro": "只需修改 DSN，即可让任意 Sentry SDK 向 Supermetry 上报。DSN 本身就是公开的：它只能发送报告，因此可以放心地打包进你的应用。",
   "appsCore.install.dsn.loading": "正在加载 DSN…",

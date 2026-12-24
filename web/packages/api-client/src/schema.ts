@@ -6499,6 +6499,11 @@ export interface components {
             series: components["schemas"]["ObsMetricSeries"][];
         };
         AppOverview: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             /** Format: int64 */
             events: number;
             /** Format: int64 */
@@ -6580,6 +6585,11 @@ export interface components {
             last_seen: string;
         };
         AppIssueList: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             issues: components["schemas"]["AppIssueRow"][];
             total: number;
             next_offset: number | null;
@@ -6630,6 +6640,11 @@ export interface components {
             };
         };
         AppIssueDetail: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             /** Format: int64 */
             id: number;
             title: string;
@@ -6865,6 +6880,11 @@ export interface components {
             };
         };
         AppCompatibility: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             rows: {
                 platform: string;
                 os_version: string;
@@ -6887,6 +6907,11 @@ export interface components {
             }[];
         };
         AppPlatforms: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             platforms: {
                 platform: string;
                 /** Format: int64 */
@@ -6953,6 +6978,11 @@ export interface components {
             count: number;
         };
         AppActiveUsers: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low.
+             */
+            data_available_from?: string;
             series: {
                 /** Format: date-time */
                 day: string;
@@ -6982,11 +7012,21 @@ export interface components {
             share: number;
         };
         AppAdoption: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             by: string;
             series: components["schemas"]["AppAdoptionRow"][];
             totals: components["schemas"]["AppAdoptionRow"][];
         };
         AppEngagement: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             /** Format: int64 */
             sessions: number;
             /** Format: double */
@@ -7011,6 +7051,11 @@ export interface components {
             event_names: string[];
         };
         AppFeatureAdoption: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             /** Format: int64 */
             users: number;
             /** Format: int64 */
@@ -7072,6 +7117,11 @@ export interface components {
             p99_ms: number;
         };
         AppTransactions: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             transactions: components["schemas"]["AppTransactionRow"][];
         };
         AppSpanGroup: {
@@ -7102,6 +7152,11 @@ export interface components {
             p95_ms: number;
         };
         AppPerformanceOverview: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             /** Format: int64 */
             transactions: number;
             /** Format: int64 */
@@ -7127,6 +7182,11 @@ export interface components {
             };
         };
         AppTransactionDetail: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. It does not apply to `span_groups` and `slowest`, which come from the newest samples of the last 15 days at most.
+             */
+            data_available_from?: string;
             name: string;
             summary: components["schemas"]["AppTransactionRow"];
             series: {
@@ -7186,6 +7246,11 @@ export interface components {
             }[];
         };
         AppRegressions: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             regressions: {
                 name: string;
                 op: string;
@@ -7205,9 +7270,19 @@ export interface components {
             }[];
         };
         AppNetworkFailures: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             failures: components["schemas"]["AppSpanGroup"][];
         };
         AppReleases: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             releases: components["schemas"]["AppReleaseRow"][];
         };
         AppReleaseIssue: {
@@ -7227,6 +7302,11 @@ export interface components {
             crash_free_users: components["schemas"]["AppRate"];
         };
         AppReleaseDetail: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             release: string;
             /** Format: date-time */
             first_seen: string | null;
@@ -7251,6 +7331,11 @@ export interface components {
             health_source: string;
         };
         AppReleaseComparison: {
+            /**
+             * Format: date
+             * @description Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+             */
+            data_available_from?: string;
             a: components["schemas"]["AppReleaseDetail"];
             b: components["schemas"]["AppReleaseDetail"];
             delta: {

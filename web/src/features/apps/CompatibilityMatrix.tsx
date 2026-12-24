@@ -8,6 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppCompatibility } from './api'
 import { formatRate } from './format'
 import { APP_PLATFORMS, type AppSearch } from './search'
@@ -36,6 +37,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
           <Button key={label} type="button" size="sm" variant={search.platform === value ? 'default' : 'outline'} aria-pressed={search.platform === value} onClick={() => onSearch({ ...search, platform: value })}>{label}</Button>
         ))}
       </div>
+      <AvailableFrom day={compat.data?.data_available_from} />
       {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
       {compat.isError ? <p role="alert" className="text-sm text-destructive">{compat.error.message}</p> : null}
       {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noReports}</p> : null}

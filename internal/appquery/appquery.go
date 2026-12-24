@@ -265,6 +265,8 @@ type Overview struct {
 	UnhandledErrors   int64         `json:"unhandled_errors"`
 	HealthSource      string        `json:"health_source"`
 	Series            []SeriesPoint `json:"series"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // Overview returns the totals and the daily series for a range. New and
@@ -282,6 +284,9 @@ func (q *Querier) Overview(ctx context.Context, scope Scope, f Filter) (Overview
 	}
 	defer done()
 	out := Overview{Series: []SeriesPoint{}}
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return out, err
+	}
 	totals, err := q.healthBy(ctx, w, "")
 	if err != nil {
 		return out, err

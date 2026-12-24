@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "Tüm işlemler",
   "appsCore.filters.environment": "Ortam",
   "appsCore.filters.anyEnvironment": "Herhangi bir ortam",
+  "appsCore.availableFrom": "Bu dönem, hâlâ saklanan verilerden önce başlıyor. Sayılar şu tarihten itibaren eksiksizdir: {date}.",
   "appsCore.install.dsn.title": "DSN'iniz",
   "appsCore.install.dsn.intro": "DSN'sini değiştirerek herhangi bir Sentry SDK'sını Supermetry'ye yönlendirin. DSN tasarım gereği herkese açıktır: yalnızca rapor gönderebilir, bu yüzden uygulamanızın içinde dağıtmak güvenlidir.",
   "appsCore.install.dsn.loading": "DSN yükleniyor…",

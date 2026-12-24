@@ -33,6 +33,8 @@ type ActiveUsers struct {
 	Distinct    int64         `json:"distinct"`
 	Stickiness  *float64      `json:"stickiness"`
 	NewInstalls []DayCount    `json:"new_installs"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // AdoptionRow is the number of installs on one value (release, platform, ...)
@@ -54,6 +56,8 @@ type Engagement struct {
 	MeanSessionSeconds   *float64 `json:"mean_session_seconds"`
 	MedianSessionSeconds *float64 `json:"median_session_seconds"`
 	ScreensPerSession    *float64 `json:"screens_per_session"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // adoptionColumns maps an adoption dimension to its SQL value expression
@@ -122,6 +126,9 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
 	defer done()
 	prefix, args := q.activeSource(w, 29)
 	out := ActiveUsers{Series: make([]ActivePoint, 0, len(w.days)), NewInstalls: make([]DayCount, 0, len(w.days))}
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstStoredDay()); err != nil {
+		return ActiveUsers{}, err
+	}
 
 	// A window count of installs is a sum of +1/-1 steps: each active day
 	// covers the days [day, day+size) up to the install's next active day, so
@@ -333,6 +340,9 @@ func (q *Querier) engagement(ctx context.Context, scope Scope, f Filter, classes
 	defer done()
 	var out Engagement
 	var perUser, mean, median, screens *float64
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return Engagement{}, err
+	}
 	err = q.db.QueryRow(ctx, `
 select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        avg(extract(epoch from s.last - s.start)),

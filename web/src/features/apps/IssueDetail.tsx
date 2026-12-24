@@ -13,6 +13,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
 import { IssueActions } from './IssueActions'
 import { IssueActivity } from './IssueActivity'
@@ -111,6 +112,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}
       <IssueWorkflow siteId={siteId} timezone={timezone} issue={data} canEdit={canEdit} />
+      <AvailableFrom day={issue.data?.data_available_from} />
       {issue.isError
         ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
         : !issue.data ? <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p> : (

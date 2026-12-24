@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "모든 프로세스",
   "appsCore.filters.environment": "환경",
   "appsCore.filters.anyEnvironment": "모든 환경",
+  "appsCore.availableFrom": "이 기간은 아직 보관 중인 데이터보다 앞서 시작됩니다. 숫자는 {date}부터 완전합니다.",
   "appsCore.install.dsn.title": "DSN",
   "appsCore.install.dsn.intro": "DSN만 바꾸면 모든 Sentry SDK가 Supermetry로 리포트를 보냅니다. DSN은 설계상 공개 값이며 리포트 전송만 가능하므로 앱에 포함해도 안전합니다.",
   "appsCore.install.dsn.loading": "DSN을 불러오는 중…",

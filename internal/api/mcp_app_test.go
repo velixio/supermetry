@@ -23,6 +23,11 @@ type appReaderStub struct {
 	cmpA    string
 	cmpB    string
 	minDrop float64
+	first   string // the first day with all data
+}
+
+func (s *appReaderStub) DataAvailableFrom(context.Context, appquery.Scope, appquery.Filter) (string, error) {
+	return s.first, nil
 }
 
 func (s *appReaderStub) Overview(_ context.Context, _ appquery.Scope, f appquery.Filter) (appquery.Overview, error) {
@@ -195,6 +200,19 @@ func TestMCPAppToolsCall(t *testing.T) {
 	callMCPApp(handler, "list_app_issues", `{"site":4,"date_from":"2026-09-01","date_to":"2026-09-30","status":"all","sort":"users","limit":100,"offset":5,"q":"nil","kind":"crash","release":"1.4.0"}`)
 	if q := stub.issueQ; q.Status != "all" || q.Sort != "users" || q.Limit != 100 || q.Offset != 5 || q.Release != "1.4.0" || q.Filter.From.Day() != 1 {
 		t.Fatalf("passthrough: %+v", q)
+	}
+}
+
+// An answer that is a list says from which day it is complete, like the other answers.
+func TestMCPAppListsSayFromWhenTheyAreComplete(t *testing.T) {
+	for _, first := range []string{"", "2026-10-05"} {
+		handler := mcpAppHandler(privacy.Identified, &appReaderStub{first: first})
+		for tool, extra := range map[string]string{"get_app_compatibility": "", "list_app_releases": "", "find_regression_release": "", "search_app_events": `,"query":"release:1.4.0"`} {
+			body := callMCPApp(handler, tool, `{"site":4,"period":"7d"`+extra+`}`).Body.String()
+			if !strings.Contains(body, `"type":"text"`) || strings.Contains(body, "data_available_from") != (first != "") || !strings.Contains(body, first) {
+				t.Errorf("%s with %q = %s", tool, first, body)
+			}
+		}
 	}
 }
 

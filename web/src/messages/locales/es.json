@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "Todos los procesos",
   "appsCore.filters.environment": "Entorno",
   "appsCore.filters.anyEnvironment": "Cualquier entorno",
+  "appsCore.availableFrom": "Este periodo empieza antes de los datos que aún se conservan. Las cifras están completas desde el {date}.",
   "appsCore.install.dsn.title": "Tu DSN",
   "appsCore.install.dsn.intro": "Apunta cualquier SDK de Sentry a Supermetry cambiando su DSN. El DSN es público por diseño: solo puede enviar informes, así que es seguro incluirlo en tu app.",
   "appsCore.install.dsn.loading": "Cargando DSN…",

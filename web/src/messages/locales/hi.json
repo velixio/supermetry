@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "सभी प्रोसेस",
   "appsCore.filters.environment": "एनवायरनमेंट",
   "appsCore.filters.anyEnvironment": "कोई भी एनवायरनमेंट",
+  "appsCore.availableFrom": "यह अवधि अब भी संग्रहीत डेटा से पहले शुरू होती है। संख्याएँ {date} से पूरी हैं।",
   "appsCore.install.dsn.title": "आपका DSN",
   "appsCore.install.dsn.intro": "किसी भी Sentry SDK का DSN बदलकर उसे Supermetry की ओर इंगित करें। DSN जानबूझकर सार्वजनिक है: यह केवल रिपोर्ट भेज सकता है, इसलिए इसे आपके ऐप के अंदर शिप करना सुरक्षित है।",
   "appsCore.install.dsn.loading": "DSN लोड हो रहा है…",

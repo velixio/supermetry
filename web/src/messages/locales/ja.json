@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "すべてのプロセス",
   "appsCore.filters.environment": "環境",
   "appsCore.filters.anyEnvironment": "すべての環境",
+  "appsCore.availableFrom": "この期間は、まだ保存されているデータより前から始まっています。数値は {date} 以降が完全です。",
   "appsCore.install.dsn.title": "DSN",
   "appsCore.install.dsn.intro": "DSNを変更するだけで、任意のSentry SDKの送信先をSupermetryにできます。DSNは設計上公開されるもので、レポートを送信することしかできないため、アプリに含めても安全です。",
   "appsCore.install.dsn.loading": "DSNを読み込み中…",

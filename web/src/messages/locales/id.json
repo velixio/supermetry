@@ -1239,6 +1239,7 @@
   "appsCore.filters.allProcesses": "Semua proses",
   "appsCore.filters.environment": "Lingkungan",
   "appsCore.filters.anyEnvironment": "Lingkungan apa pun",
+  "appsCore.availableFrom": "Periode ini dimulai sebelum data yang masih disimpan. Angkanya lengkap mulai {date}.",
   "appsCore.install.dsn.title": "DSN Anda",
   "appsCore.install.dsn.intro": "Arahkan SDK Sentry apa pun ke Supermetry dengan mengubah DSN-nya. DSN memang bersifat publik: hanya dapat mengirim laporan, sehingga aman disertakan di dalam aplikasi Anda.",
   "appsCore.install.dsn.loading": "Memuat DSN…",

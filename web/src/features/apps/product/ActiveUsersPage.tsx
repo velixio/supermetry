@@ -8,6 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
 
 import { AppFilters } from '../AppFilters'
+import { AvailableFrom } from '../AvailableFrom'
 import { formatDay, tooltipStyles } from '../format'
 import type { AppSearch } from '../search'
 import { AdoptionCard } from './AdoptionCard'
@@ -30,7 +31,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const active = useActiveUsers(siteId, search, timezone)
-  const header = <PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  const header = <><PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={active.data?.data_available_from} /></>
   if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.activeUsers.loading}</p></PageContainer>
   if (active.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{active.error.message}</p></PageContainer>
   const data = active.data
@@ -67,7 +68,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
           )}
         </CardContent>
       </Card>
-      <EngagementCard siteId={siteId} search={search} timezone={timezone} />
+      <EngagementCard siteId={siteId} search={search} timezone={timezone} pageDay={data.data_available_from} />
       <AdoptionCard siteId={siteId} search={search} timezone={timezone} />
       <FeatureSets siteId={siteId} search={search} timezone={timezone} canEdit={canEdit} />
     </PageContainer>
