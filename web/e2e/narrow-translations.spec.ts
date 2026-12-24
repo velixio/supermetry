@@ -323,6 +323,11 @@ test('pages with long release names fit narrow and middle widths, and the full n
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   await page.waitForTimeout(100)
   note('issues, text 200%', await tooWide(page))
+  await page.goto(`${base}/users`)
+  await expect(page.getByRole('tablist', { name: 'Adoption by' })).toBeVisible()
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  await page.waitForTimeout(100)
+  note('users, text 200%', await tooWide(page))
   await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
 
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
@@ -379,6 +384,11 @@ test('pages with long release names fit narrow and middle widths, and the full n
         const chart = page.locator('main [role=img]').filter({ has: page.locator('.recharts-label') })
         await expect(chart.locator('.recharts-label')).toHaveCount(4)
         expect(await deployLabels(chart), `${path}, ${locale}, ${width} px`).toEqual({ texts: ['12.4.0-rc.1', '1.2.3', '2.0.0', '12.5.0+c0f…'], problems: [] })
+        if (width !== 320) continue
+        await chart.hover({ position: { x: 150, y: 100 } })
+        const tooltip = chart.locator('.recharts-tooltip-wrapper')
+        await expect(tooltip).toContainText('90.0%')
+        await expect.poll(() => tooltip.evaluate((box) => box.getBoundingClientRect().right <= document.documentElement.clientWidth), { message: `tooltip on ${path}, ${locale}` }).toBe(true)
       }
     }
   }
@@ -396,6 +406,11 @@ test('realtime, goals and replays fit a 320 px window in English and German', as
       await expect(ready).toBeVisible()
       const found = await tooWide(page)
       if (found.length) problems[`${path}, ${locale}`] = found
+      if (path === 'goals') continue
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+      await page.waitForTimeout(100)
+      const large = await tooWide(page)
+      if (large.length) problems[`${path}, ${locale}, text 200%`] = large
     }
   }
   expect(problems).toEqual({})
