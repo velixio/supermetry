@@ -520,7 +520,7 @@ An archived issue escalates back to open (activity "escalated", by System) when 
 
 ### Email notifications
 
-Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone.
+Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone. If the mail server or Supermetry is down then, it goes out later, up to 24 hours after that time.
 
 ## Issue webhooks
 
