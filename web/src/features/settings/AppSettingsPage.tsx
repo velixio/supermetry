@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { AppRulesSection } from '@/features/settings/AppRulesSection'
 import { privateRequest } from '@/features/settings/privateApi'
 import { IssueWebhooks } from '@/features/settings/IssueWebhooks'
+import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
 import { AppKeyDialog } from '@/features/sites/AppKeyDialog'
 import { rotateAppIngestKey } from '@/features/sites/api'
@@ -48,9 +49,8 @@ const ERASURE_POLL_MS = 2000
 type IngestKey = { prefix: string; created_at: string; expires_at: string | null }
 
 const toList = (text: string) => [...new Set(text.split(/[,\n]/).map((item) => item.trim()).filter(Boolean))]
-const date = (value: string) => new Date(value).toLocaleDateString()
 
-export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: number; siteId: number; publicId: string; role?: string }) {
+export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { orgId: number; siteId: number; publicId: string; timezone: string; role?: string }) {
   const client = useQueryClient()
   const base = `/api/private/sites/${siteId}`
   const settings = useQuery({ queryKey: ['app-settings', siteId], queryFn: () => privateRequest<AppSettings>('GET', `${base}/app-settings`, { orgId }) })
@@ -151,6 +151,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   }
 
   const m = pagesSettingsApp
+  const date = (value: string) => fmt.date(value, timezone)
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={ui.sidebar.subPages.app} />

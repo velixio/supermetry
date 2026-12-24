@@ -11,6 +11,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 import { focusInstead } from '@/lib/returnFocus'
 import { appsCore } from '@/messages/appsCore'
+import { fmt } from '@/lib/format'
 
 export type DsnKey = components['schemas']['AppDSNKey']
 
@@ -63,7 +64,7 @@ function EditOrigins({ orgId, siteId, dsnKey, onSaved }: { orgId: number; siteId
 }
 
 /** DSN keys: create with optional allowed origins, revoke. The key is public by design, so it is always shown in full. */
-export function DsnKeys({ orgId, siteId, keys }: { orgId: number; siteId: number; keys: DsnKey[] }) {
+export function DsnKeys({ orgId, siteId, timezone, keys }: { orgId: number; siteId: number; timezone: string; keys: DsnKey[] }) {
   const t = appsCore.dsnKeys
   const client = useQueryClient()
   const [label, setLabel] = useState('')
@@ -111,7 +112,7 @@ export function DsnKeys({ orgId, siteId, keys }: { orgId: number; siteId: number
               <code className="min-w-0 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all" aria-label={t.dsnOfKey(key.prefix)}>{dsnOf(key, siteId)}</code>
               <p className="text-xs text-muted-foreground">
                 {key.allowed_origins.length > 0 ? t.allowedOriginsList(key.allowed_origins.join(', ')) : t.anyOrigin}
-                {key.expires_at ? <> · {t.expires(new Date(key.expires_at).toLocaleDateString())}</> : null}
+                {key.expires_at ? <> · {t.expires(fmt.date(key.expires_at, timezone))}</> : null}
               </p>
               <EditOrigins orgId={orgId} siteId={siteId} dsnKey={key} onSaved={refresh} />
             </li>

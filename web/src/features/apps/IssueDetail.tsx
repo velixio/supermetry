@@ -21,7 +21,7 @@ import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
-import { formatDay, tooltipStyles } from './format'
+import { dayInZone, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 import { StatusBadge } from './IssuesTable'
 
@@ -94,7 +94,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
             <Badge variant="outline">{data.kind}</Badge>
             <StatusBadge status={data.status} />
             <span>{data.error_type}</span>
-            <span>{t.detail.summary(fmt.number(data.event_count), formatDay(data.first_seen), formatDay(data.last_seen))}</span>
+            <span>{t.detail.summary(fmt.number(data.event_count), dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
             {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
             {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
           </span>
@@ -110,7 +110,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {nav}
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}
-      <IssueWorkflow siteId={siteId} issue={data} canEdit={canEdit} />
+      <IssueWorkflow siteId={siteId} timezone={timezone} issue={data} canEdit={canEdit} />
       {issue.isError
         ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
         : !issue.data ? <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p> : (
@@ -141,7 +141,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {data.introduced_in ? (
         <p className="text-sm wrap-anywhere" data-testid="introduced-in">
           {t.detail.introduced.beforeRelease}<span className="font-medium">{data.introduced_in.release}</span>{t.detail.introduced.afterRelease}
-          {data.introduced_in.deploy_at ? t.detail.deployed(formatDay(data.introduced_in.deploy_at)) : null}
+          {data.introduced_in.deploy_at ? t.detail.deployed(dayInZone(data.introduced_in.deploy_at, timezone)) : null}
         </p>
       ) : null}
       {(data.suspect_commits ?? []).length > 0 ? (
@@ -160,10 +160,10 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
         </Card>
       ) : null}
       <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
-      <IssueFeedback siteId={siteId} issueId={issueId} />
+      <IssueFeedback siteId={siteId} timezone={timezone} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
-      <IssueComments siteId={siteId} issueId={issueId} canEdit={canEdit} />
-      <IssueActivity siteId={siteId} issueId={issueId} />
+      <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />
+      <IssueActivity siteId={siteId} timezone={timezone} issueId={issueId} />
     </PageContainer>
   )
 }

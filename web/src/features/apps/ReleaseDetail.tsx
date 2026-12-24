@@ -11,7 +11,7 @@ import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 import { AppFilters } from './AppFilters'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { formatRate, tooltipStyles } from './format'
+import { dayInZone, formatRate, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 
 export function ReleaseIssueList({ org, site, title, description, issues, empty }: {
@@ -80,7 +80,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   const health = data.health
   return (
     <PageContainer>
-      <PageHeader title={release} description={<span>{data.created ? t.detail.created(data.created.slice(0, 10)) : t.detail.eventsOnly}</span>} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
+      <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{data.status}</Badge>
         {data.ref ? <span className="wrap-anywhere text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}

@@ -7,10 +7,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useCommentMutations, useIssueComments } from './api'
+import { minuteInZone } from './format'
 
 const MAX_COMMENT = 10000
 
-export function IssueComments({ siteId, issueId, canEdit }: { siteId: number; issueId: number; canEdit: boolean }) {
+export function IssueComments({ siteId, timezone, issueId, canEdit }: { siteId: number; timezone: string; issueId: number; canEdit: boolean }) {
   const comments = useIssueComments(siteId, issueId)
   const { post, remove } = useCommentMutations(siteId, issueId)
   const [draft, setDraft] = useState('')
@@ -26,7 +27,7 @@ export function IssueComments({ siteId, issueId, canEdit }: { siteId: number; is
           {(comments.data?.comments ?? []).map((comment) => (
             <li key={comment.id} className="rounded-lg bg-card p-3 text-sm">
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span><strong className="font-medium text-foreground">{comment.author_name || t.comments.removedUser}</strong> · {comment.created_at.slice(0, 16).replace('T', ' ')}{comment.edited_at ? t.comments.editedSuffix : ''}</span>
+                <span><strong className="font-medium text-foreground">{comment.author_name || t.comments.removedUser}</strong> · {minuteInZone(comment.created_at, timezone)}{comment.edited_at ? t.comments.editedSuffix : ''}</span>
                 {canEdit ? <Button type="button" size="sm" variant="ghost" aria-label={t.comments.deleteLabel(comment.id)} disabled={remove.isPending} onClick={() => remove.mutate(comment.id)}>{t.comments.delete}</Button> : null}
               </div>
               <p className="whitespace-pre-wrap break-words">{comment.body}</p>

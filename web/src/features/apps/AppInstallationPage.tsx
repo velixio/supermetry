@@ -13,6 +13,7 @@ import { dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
 import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, sentryLogsSnippet, tracingSnippets } from './sdkSnippets'
 import { TestReportCheck } from './TestReportCheck'
 import { UploadTokenSection } from './UploadTokenSection'
+import { fmt } from '@/lib/format'
 
 type IngestKey = { prefix: string; created_at: string; expires_at: string | null }
 
@@ -180,7 +181,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
 
       <section aria-labelledby="app-keys-title" className="flex min-w-0 flex-col gap-3">
         <h2 id="app-keys-title" className="text-lg font-semibold">{t.keysTitle}</h2>
-        {dsnKeys.isSuccess ? <DsnKeys orgId={orgId} siteId={siteId} keys={dsnKeys.data.keys} /> : null}
+        {dsnKeys.isSuccess ? <DsnKeys orgId={orgId} siteId={siteId} timezone={timezone} keys={dsnKeys.data.keys} /> : null}
       </section>
 
       <UploadTokenSection org={org} orgId={orgId} siteId={siteId} />
@@ -215,7 +216,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
                 {(keys.data?.keys ?? []).map((key) => (
                   <span key={key.prefix} className="flex items-center gap-2">
                     <code className="rounded-md bg-muted px-3 py-2">{`smk_${key.prefix}…`}</code>
-                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(new Date(key.expires_at).toLocaleDateString())}</span> : null}
+                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(fmt.date(key.expires_at, timezone))}</span> : null}
                   </span>
                 ))}
                 {keys.isSuccess && keys.data.keys.length === 0 ? <span className="font-sans text-muted-foreground">{t.legacy.noActiveKey}</span> : null}

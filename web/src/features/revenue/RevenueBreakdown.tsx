@@ -77,17 +77,17 @@ function Customers({ siteId, orgId, currency, timezone, from, to }: Props) {
       <caption className="sr-only">{t.customersTitle}</caption>
       <thead><tr className="text-start text-muted-foreground">
         <th className="pb-2 font-medium" scope="col">{t.customer}</th>
-        <th className="pb-2 text-end font-medium" scope="col">{t.orders}</th>
-        <th className="pb-2 text-end font-medium" scope="col">{t.revenue}</th>
-        <th className="pb-2 text-end font-medium" scope="col">{t.firstOrder}</th>
-        <th className="pb-2 text-end font-medium" scope="col">{t.lastOrder}</th>
+        <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.orders}</th>
+        <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.revenue}</th>
+        <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.firstOrder}</th>
+        <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.lastOrder}</th>
       </tr></thead>
       <tbody>{query.data.map((customer) => <tr key={customer.profile_id}>
         <th className="max-w-48 truncate py-2 text-start font-normal" scope="row" title={customer.external_id}>{customer.external_id}</th>
-        <td className="py-2 text-end tabular-nums">{fmt.number(customer.orders)}</td>
-        <td className="py-2 text-end tabular-nums">{formatter.format(customer.revenue)}</td>
-        <td className="py-2 text-end tabular-nums">{fmt.date(customer.first_order_at, timezone)}</td>
-        <td className="py-2 text-end tabular-nums">{fmt.date(customer.last_order_at, timezone)}</td>
+        <td className="py-2 ps-3 text-end tabular-nums">{fmt.number(customer.orders)}</td>
+        <td className="py-2 ps-3 text-end tabular-nums">{formatter.format(customer.revenue)}</td>
+        <td className="py-2 ps-3 text-end tabular-nums">{fmt.date(customer.first_order_at, timezone)}</td>
+        <td className="py-2 ps-3 text-end tabular-nums">{fmt.date(customer.last_order_at, timezone)}</td>
       </tr>)}</tbody>
     </table>
   </div>
@@ -160,22 +160,22 @@ export function RevenueBreakdown(props: Props) {
           <caption className="sr-only">{`${t.title}: ${t.breakdowns[breakdown]}`}</caption>
           <thead><tr className="text-start text-muted-foreground">
             <th className="pb-2 font-medium" scope="col">{t.breakdowns[breakdown]}</th>
-            <th className="pb-2 text-end font-medium" scope="col">{t.orders}</th>
-            <th className="pb-2 text-end font-medium" scope="col">{t.revenue}</th>
-            <th className="pb-2 text-end font-medium" scope="col">{t.averageOrderValue}</th>
-            {data.unique_customers !== undefined ? <th className="pb-2 text-end font-medium" scope="col">{t.uniqueCustomers}</th> : null}
-            {data.repeat_rate !== undefined ? <th className="pb-2 text-end font-medium" scope="col">{t.repeatRate}</th> : null}
+            <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.orders}</th>
+            <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.revenue}</th>
+            <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.averageOrderValue}</th>
+            {data.unique_customers !== undefined ? <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.uniqueCustomers}</th> : null}
+            {data.repeat_rate !== undefined ? <th className="pb-2 ps-3 text-end font-medium" scope="col">{t.repeatRate}</th> : null}
           </tr></thead>
           <tbody>{rows.map((row) => <tr key={row.key}>
             <th className="max-w-56 py-2 text-start font-normal" scope="row">
               <span className="block truncate" title={label(row.key)}>{label(row.key)}</span>
               <span aria-hidden="true" className="mt-1 block h-1.5 rounded bg-chart-1" style={{ width: `${Math.max(2, row.revenue / maximum * 100)}%` }} />
             </th>
-            <td className="py-2 text-end tabular-nums">{fmt.number(row.orders)}</td>
-            <td className="py-2 text-end tabular-nums">{formatter.format(row.revenue)}</td>
-            <td className="py-2 text-end tabular-nums">{formatter.format(row.average_order_value)}</td>
-            {data.unique_customers !== undefined ? <td className="py-2 text-end tabular-nums">{fmt.number(row.unique_customers ?? 0)}</td> : null}
-            {data.repeat_rate !== undefined ? <td className="py-2 text-end tabular-nums">{row.repeat_rate === undefined ? '' : `${fmt.number(row.repeat_rate)}%`}</td> : null}
+            <td className="py-2 ps-3 text-end tabular-nums">{fmt.number(row.orders)}</td>
+            <td className="py-2 ps-3 text-end tabular-nums">{formatter.format(row.revenue)}</td>
+            <td className="py-2 ps-3 text-end tabular-nums">{formatter.format(row.average_order_value)}</td>
+            {data.unique_customers !== undefined ? <td className="py-2 ps-3 text-end tabular-nums">{fmt.number(row.unique_customers ?? 0)}</td> : null}
+            {data.repeat_rate !== undefined ? <td className="py-2 ps-3 text-end tabular-nums">{row.repeat_rate === undefined ? '' : `${fmt.number(row.repeat_rate)}%`}</td> : null}
           </tr>)}</tbody>
         </table>
       </div>

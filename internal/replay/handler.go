@@ -46,7 +46,12 @@ type saltSource interface {
 	For(time.Time) ([]byte, bool)
 }
 
+// indexAdder takes the index entries of stored chunks. Reserve comes before a chunk
+// is stored: without a place for its entry, nobody would find the file. Release
+// gives the place back once Add has been called, or is not going to be.
 type indexAdder interface {
+	Reserve() bool
+	Release()
 	Add(IndexUpdate)
 }
 
@@ -365,6 +370,11 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	if !h.deps.Index.Reserve() {
+		h.drop(w)
+		return
+	}
+	defer h.deps.Index.Release()
 	written, err := h.deps.Blobs.Append(r.Context(), SessionKey(site.ID, day, result.SessionID), bytes.NewReader(body))
 	if err != nil {
 		h.drop(w)

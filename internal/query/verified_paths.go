@@ -119,7 +119,7 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 		if problem != nil {
 			return api.QueryResponse{}, inputError(problemDetail(problem))
 		}
-		comparison, err := e.queryNormalized(ctx, comparisonRequest, site, normalized, now, metadata)
+		comparison, _, err := e.queryNormalized(ctx, comparisonRequest, site, normalized, now, metadata)
 		if err != nil {
 			return api.QueryResponse{}, err
 		}

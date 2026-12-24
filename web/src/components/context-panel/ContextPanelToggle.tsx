@@ -20,7 +20,7 @@ export function ContextPanelToggle() {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground max-md:size-11"
+          className="text-muted-foreground max-md:h-11 max-md:w-[min(2.75rem,14vw)]"
           aria-label={t.label}
           aria-pressed={open}
           // Only reference the panel while it is in the DOM; a dangling id is invalid ARIA.

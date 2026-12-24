@@ -17,7 +17,7 @@ import { AppFilters } from './AppFilters'
 import { IssueBulkBar } from './IssueBulkBar'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
-import { formatDay } from './format'
+import { dayInZone } from './format'
 import { appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
 import { ReleaseName } from './ReleaseName'
 import { Sparkline } from './Sparkline'
@@ -34,7 +34,7 @@ export function StatusBadge({ status }: { status: string }) {
 export type IssueSelection = { selected: ReadonlySet<number>; onToggle: (id: number) => void; onToggleAll: (all: boolean) => void }
 
 /** Issue rows shared by the overview's top issues and the issues page. */
-export function IssueRowsTable({ org, site, issues, search, selection }: { org: string; site: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection }) {
+export function IssueRowsTable({ org, site, timezone, issues, search, selection }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection }) {
   if (issues.length === 0) return <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p>
   return (
     <Table>
@@ -61,7 +61,7 @@ export function IssueRowsTable({ org, site, issues, search, selection }: { org: 
               </div>
               <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issue.kind}</div>
             </TableCell>
-            <TableCell className="text-xs text-muted-foreground">{formatDay(issue.first_seen)} / {formatDay(issue.last_seen)}</TableCell>
+            <TableCell className="text-xs text-muted-foreground">{dayInZone(issue.first_seen, timezone)} / {dayInZone(issue.last_seen, timezone)}</TableCell>
             <TableCell className="text-xs">{issue.first_release === issue.last_release ? null : <><ReleaseName name={issue.first_release} /> → </>}<ReleaseName name={issue.last_release} /></TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.events)}</TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.users)}</TableCell>
@@ -131,7 +131,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       ) : null}
       {bulkNote && selected.size === 0 ? <p role="status" className="text-sm text-muted-foreground">{bulkNote}</p> : null}
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
-      {issues.data ? <IssueRowsTable org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
+      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
       {issues.data ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <span>{issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>

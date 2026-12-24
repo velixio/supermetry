@@ -21,8 +21,8 @@ function formatTime(iso: string, timeZone: string): string {
  * People outside the organization write the message, page and name, so they are shown as text only. The page is
  * stored as a path without a host, so there is no address to link to.
  */
-export function FeedbackList({ rows, timezone = 'UTC', project, ref }: {
-  rows: AppFeedback[]; timezone?: string; project?: { org: string; site: string }; ref?: Ref<HTMLUListElement>
+export function FeedbackList({ rows, timezone, project, ref }: {
+  rows: AppFeedback[]; timezone: string; project?: { org: string; site: string }; ref?: Ref<HTMLUListElement>
 }) {
   const t = appsMoreIssues.feedback
   const m = appsFeedback.item

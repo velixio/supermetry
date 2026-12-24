@@ -186,6 +186,8 @@ select:not([multiple]):focus-visible {
   html {
     @apply font-sans;
     }
+  /* Browsers centre a heading cell unless its row is aligned otherwise; "start" on the table does not count. */
+  th { text-align: inherit; }
 }
 
 /*

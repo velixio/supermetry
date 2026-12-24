@@ -18,7 +18,7 @@ const monitor = {
 function renderPage(canEdit = true) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MonitorsPage siteId={7} canEdit={canEdit} />
+      <MonitorsPage siteId={7} timezone="Asia/Kathmandu" canEdit={canEdit} />
     </QueryClientProvider>,
   )
 }
@@ -34,6 +34,8 @@ describe('MonitorsPage', () => {
     renderPage()
     const card = await screen.findByRole('region', { name: 'Monitor nightly' })
     expect(within(card).getByText(/Missed · every 2 hours/)).toBeInTheDocument()
+    // 10:00 and 12:00 UTC, in the zone of the project.
+    expect(card).toHaveTextContent(/20 Nov 2026, 15:45.*20 Nov 2026, 17:45/)
     fireEvent.click(within(card).getByRole('button', { name: 'Disable' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/sites/7/app/monitors/4', { body: { disabled: true } }))
   })
