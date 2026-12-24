@@ -3,6 +3,7 @@ import { TriangleAlertIcon } from 'lucide-react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { privateRequest } from '@/features/settings/privateApi'
 import { uiAlerts as t } from '@/messages/uiAlerts'
@@ -62,6 +63,7 @@ export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; ti
         description={t.monitors.description}
       />
       {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : null}
+      {monitors.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.monitors.loading}</p> : null}
       {monitors.data?.monitors.length === 0 ? (
         <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">
           {t.monitors.empty}
@@ -81,7 +83,19 @@ export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; ti
             {canEdit ? (
               <div className="flex gap-2">
                 <Button variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(m)}>{m.status === 'disabled' ? t.monitors.enable : t.monitors.disable}</Button>
-                <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(m)}>{t.common.delete}</Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild><Button variant="outline" disabled={remove.isPending} aria-label={t.monitors.deleteNamed(m.slug)}>{t.common.delete}</Button></AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle className="wrap-anywhere">{t.monitors.deleteNamed(m.slug)}</AlertDialogTitle>
+                      <AlertDialogDescription>{t.monitors.deleteDescription}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => remove.mutate(m)}>{t.common.delete}</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </div>
             ) : null}
           </section>

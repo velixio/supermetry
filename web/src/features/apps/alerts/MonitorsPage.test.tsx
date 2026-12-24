@@ -40,10 +40,24 @@ describe('MonitorsPage', () => {
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/sites/7/app/monitors/4', { body: { disabled: true } }))
   })
 
+  it('asks before it deletes a monitor, and says what goes with it', async () => {
+    renderPage()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading monitors…')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete monitor nightly' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete monitor nightly' })
+    expect(dialog).toHaveAccessibleDescription(/history of its check-ins is deleted too.*open incident closes/)
+    expect(privateRequest).not.toHaveBeenCalledWith('DELETE', expect.anything())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Delete monitor nightly' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/app/monitors/4'))
+  })
+
   it('hides the actions from viewers and shows the empty state', async () => {
     renderPage(false)
     expect(await screen.findByRole('region', { name: 'Monitor nightly' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
     cleanup()
     privateRequest.mockResolvedValue({ monitors: [] })
     renderPage()
