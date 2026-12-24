@@ -213,7 +213,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 - Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
-- The API for `sentry-cli` answers a commit with a very long file path of non-Latin characters with 400 instead of 500.
+- `sentry-cli releases set-commits` no longer fails when a commit has more than 1,000 files, as the first commit of a repository often has, or a very long file path. Supermetry keeps the first 1,000 files of the commit and leaves out such a path. Before, the whole list of commits was refused. One request may now have 32 MB instead of 8.
 
 ## v0.1.38 (2026-12-22)
 

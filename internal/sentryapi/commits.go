@@ -1,7 +1,9 @@
 package sentryapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,9 +17,12 @@ import (
 )
 
 const (
-	maxReleaseBody    = 8 << 20 // release PUT only: 5,000 commits at about 1.5 KB
+	// Release PUT only. sentry-cli sends every file of a commit, and the oldest commit of a
+	// repository has all its files: at about 80 bytes each this is enough for 400,000.
+	maxReleaseBody    = 32 << 20
 	maxCommitsPerPut  = 5000
-	maxPathsPerCommit = 1000
+	maxPathsPerCommit = 1000   // further ones are left out; suspect commits read no more
+	maxPathsPerPut    = 100000 // the same for all commits together, which start with the newest
 	maxCommitMessage  = 2000
 	maxPathLen        = 1024
 	maxPathBytes      = 2600 // an index entry of app_commit_files holds at most 2,704 bytes
@@ -37,16 +42,48 @@ type patchEntry struct {
 	Type string `json:"type"`
 }
 
+// patchSet is the list of files a commit changed. A list that is too long must not make
+// the whole request fail, so it keeps the first maxPathsPerCommit files that can be stored,
+// each path once. A path that is too long is left out, not cut: a cut one names another file.
+type patchSet []patchEntry
+
+func (s *patchSet) UnmarshalJSON(b []byte) error {
+	*s = nil
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if start, err := dec.Token(); err != nil || start == nil {
+		return err
+	} else if start != json.Delim('[') {
+		return errors.New("patch_set is not a list")
+	}
+	seen := map[string]bool{}
+	for dec.More() && len(*s) < maxPathsPerCommit {
+		var p patchEntry
+		if err := dec.Decode(&p); err != nil {
+			return err
+		}
+		p.Path = cleanText(p.Path)
+		if p.Path == "" || len(p.Path) > maxPathBytes || utf8.RuneCountInString(p.Path) > maxPathLen || seen[p.Path] {
+			continue
+		}
+		seen[p.Path] = true
+		if p.Type != "A" && p.Type != "D" {
+			p.Type = defaultChangeType
+		}
+		*s = append(*s, p)
+	}
+	return nil
+}
+
 // commitBody is one entry of the release PUT `commits` list, shaped like the
 // commits sentry-cli collects from local git.
 type commitBody struct {
-	ID          string       `json:"id"`
-	Repository  string       `json:"repository"`
-	Message     string       `json:"message"`
-	AuthorName  string       `json:"author_name"`
-	AuthorEmail string       `json:"author_email"`
-	Timestamp   *time.Time   `json:"timestamp"`
-	PatchSet    []patchEntry `json:"patch_set"`
+	ID          string     `json:"id"`
+	Repository  string     `json:"repository"`
+	Message     string     `json:"message"`
+	AuthorName  string     `json:"author_name"`
+	AuthorEmail string     `json:"author_email"`
+	Timestamp   *time.Time `json:"timestamp"`
+	PatchSet    patchSet   `json:"patch_set"`
 }
 
 type refBody struct {
@@ -76,6 +113,7 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 	type key struct{ repo, sha string }
 	seen := make(map[key]bool, len(in))
 	out := make([]commitBody, 0, len(in))
+	room := maxPathsPerPut
 	for _, c := range in {
 		c.ID = strings.ToLower(strings.TrimSpace(c.ID))
 		if !shaRE.MatchString(c.ID) {
@@ -88,36 +126,16 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 		if utf8.RuneCountInString(c.Repository) > maxRepoNameLen {
 			return nil, "repository name is too long"
 		}
-		if len(c.PatchSet) > maxPathsPerCommit {
-			return nil, "too many files in a commit"
-		}
 		c.Message = clip(cleanText(c.Message), maxCommitMessage)
 		c.AuthorName = clip(cleanText(c.AuthorName), maxAuthorNameLen)
 		c.AuthorEmail = clip(cleanText(c.AuthorEmail), maxAuthorEmailLen)
-		paths := make(map[string]bool, len(c.PatchSet))
-		files := make([]patchEntry, 0, len(c.PatchSet))
-		for _, p := range c.PatchSet {
-			p.Path = cleanText(p.Path)
-			if p.Path == "" {
-				return nil, "invalid file path in a commit"
-			}
-			if len(p.Path) > maxPathBytes || utf8.RuneCountInString(p.Path) > maxPathLen {
-				return nil, "a file path in a commit is too long"
-			}
-			if p.Type != "A" && p.Type != "D" {
-				p.Type = defaultChangeType
-			}
-			if !paths[p.Path] {
-				paths[p.Path] = true
-				files = append(files, p)
-			}
-		}
-		c.PatchSet = files
 		k := key{c.Repository, c.ID}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
+		c.PatchSet = c.PatchSet[:min(len(c.PatchSet), room)]
+		room -= len(c.PatchSet)
 		out = append(out, c)
 	}
 	return out, ""
