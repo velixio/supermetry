@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -570,6 +571,40 @@ func TestInstanceStorageMigrationRecordsSealedEndpoints(t *testing.T) {
 	}
 	if strings.Contains(string(migration), "super-secret") || decoded.From.Backend != "s3" || decoded.To.Backend != "disk" || decoded.RequestedAt.IsZero() {
 		t.Fatalf("migration=%s", migration)
+	}
+}
+
+func TestInstanceStorageRefusesAMoveToTheSamePlace(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	dir := t.TempDir()
+	put := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPut, "/api/private/instance/replay-storage", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer instance-admin-key")
+		response := httptest.NewRecorder()
+		f.handler.ServeHTTP(response, request)
+		return response
+	}
+	if response := put(fmt.Sprintf(`{"backend":"disk","dir":%q}`, dir)); response.Code != http.StatusOK {
+		t.Fatalf("save without a move: status=%d body=%s", response.Code, response.Body.String())
+	}
+	nowhere := t.TempDir() + "/link"
+	if err := os.Symlink(nowhere+"-missing", nowhere); err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []string{dir, dir + "/", dir + "/inside", nowhere} {
+		response := put(fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, next))
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "the recordings cannot be moved") {
+			t.Errorf("move to %s: status=%d body=%s", next, response.Code, response.Body.String())
+		}
+	}
+	var saved string
+	var waiting bool
+	if err := f.pool.Pool.QueryRow(context.Background(), `
+		select settings->'replay_storage'->>'dir', settings->'replay_migration' is not null from instance_settings where id`).Scan(&saved, &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if saved != dir || waiting {
+		t.Fatalf("saved folder %q, waiting move %v; want %q and none", saved, waiting, dir)
 	}
 }
 

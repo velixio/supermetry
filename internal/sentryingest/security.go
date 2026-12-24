@@ -59,7 +59,7 @@ func cspFromMap(m map[string]any) cspFields {
 	get := func(keys ...string) string {
 		for _, k := range keys {
 			if s, ok := m[k].(string); ok && s != "" {
-				return s
+				return clip(s, len(s))
 			}
 		}
 		return ""
@@ -92,12 +92,10 @@ func blockedHost(blocked string) string {
 func cspEvent(rep cspFields, now time.Time) appingest.Event {
 	directive := rep.Directive
 	if f, _, ok := strings.Cut(directive, " "); ok {
-		directive = f // violated-directive carries the policy text after the name
+		directive = strings.Clone(f) // violated-directive carries the policy text after the name
 	}
-	if len(directive) > 40 {
-		directive = directive[:40]
-	}
-	host := blockedHost(rep.BlockedURI)
+	directive = clip(directive, 40)
+	host := clip(blockedHost(rep.BlockedURI), 255) // an escaped host can hold any byte
 	frames := directive + " " + host
 	var id [16]byte
 	_, _ = rand.Read(id[:])

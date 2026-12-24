@@ -15,6 +15,8 @@ export const pagesReportHealth = {
       partition: 'Only some days are affected: their table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses these statistics when too many wait or when it is restarted.',
       database: 'The database does not accept new data at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
     },
+    appErasureTitle: 'Erasing user data failed',
+    appErasureBody: fmt("{count, plural, one {# request to erase a user's data in an app project failed.} other {# requests to erase a user's data in app projects failed.}} To retry, request it again for the same user.", (count: number) => ({ count })),
     counters: {
       ingest_rate: 'Events per second',
       drops_503: 'Events rejected',

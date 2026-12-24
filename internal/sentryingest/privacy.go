@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/textcut"
 )
 
 const (
@@ -49,13 +50,13 @@ var (
 // long digit runs. The values of secret-looking names are masked in quotes and
 // in JSON, YAML, environment and query style too (see maskSecrets). Input beyond
 // 64 KiB is cut first.
-func ScrubText(s string) string { return scrubText(s, textProse) }
+func ScrubText(s string) string { return textcut.Own(scrubText(s, textProse), s) }
 
 // GroupingText is the text a message or an exception value groups by. Grouping
 // keys are computed from what the scrubber made before it knew maskSecrets, so
 // that existing issues keep their events. The result must only be hashed, never
 // stored or logged.
-func GroupingText(s string) string { return scrubText(s, textGrouping) }
+func GroupingText(s string) string { return textcut.Own(scrubText(s, textGrouping), s) }
 
 // GroupsAsShown reports, cheaply, that GroupingText and ScrubText are the same
 // for s.
@@ -296,6 +297,8 @@ func HashUser(secret []byte, id string) []byte {
 	return h.Sum(nil)
 }
 
+// cutUTF8 returns a part of s, for texts that are read further. What an event
+// keeps goes through clip.
 func cutUTF8(s string, limit int) string {
 	if len(s) <= limit {
 		return s
@@ -306,8 +309,12 @@ func cutUTF8(s string, limit int) string {
 	return s[:limit]
 }
 
-// clip cuts s to limit bytes on a rune boundary and drops NULs.
-func clip(s string, limit int) string {
+// clip cuts s to limit bytes on a rune boundary and drops NULs. A shorter result
+// is a copy: the event keeps it, and must not keep the whole of s with it.
+func clip(s string, limit int) string { return textcut.Own(clipPart(s, limit), s) }
+
+// clipPart is clip without the copy.
+func clipPart(s string, limit int) string {
 	s = strings.ReplaceAll(s, "\x00", "")
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "")
@@ -325,12 +332,12 @@ const cutMargin = 256
 // scrubClipKind cuts the text to four times the limit before it is scrubbed. A
 // secret at that cut may no longer look like one, so the end is dropped.
 func scrubClipKind(s string, limit int, kind textKind) string {
-	in := clip(s, limit*4)
+	in := clipPart(s, limit*4)
 	out := scrubText(in, kind)
 	if len(in) < len(s) && len(in) > limit*4-utf8.UTFMax {
 		out = cutUTF8(out, max(len(out)-min(3*limit, cutMargin), 0))
 	}
-	return clip(out, limit)
+	return textcut.Own(clipPart(out, limit), s)
 }
 
 // groupingClip is what scrubClip returned before maskSecrets, or "" when that
@@ -339,7 +346,7 @@ func groupingClip(s string, limit int, shown string) string {
 	if len(s) <= limit*4 && GroupsAsShown(s) {
 		return ""
 	}
-	if old := clip(scrubText(clip(s, limit*4), textGrouping), limit); old != shown {
+	if old := textcut.Own(clipPart(scrubText(clipPart(s, limit*4), textGrouping), limit), s); old != shown {
 		return old
 	}
 	return ""
@@ -352,7 +359,7 @@ func groupingLine(raw, shown string) *string {
 	if shown != "" && shown != "[token]" && len(raw) <= 4*maxContextLine && GroupsAsShown(raw) {
 		return nil
 	}
-	if old := clip(scrubText(clip(raw, 4*maxContextLine), textGrouping), maxContextLine); old != shown {
+	if old := textcut.Own(clipPart(scrubText(clipPart(raw, 4*maxContextLine), textGrouping), maxContextLine), raw); old != shown {
 		return &old
 	}
 	return nil
@@ -425,7 +432,7 @@ func newStackBudget(allNames bool) *stackBudget {
 func (b *stackBudget) name(s string, needed bool) string {
 	return b.names.path(s, needed, func(s string) (string, int) {
 		out, read := readURLPath(s)
-		return clip(appingest.ScrubFrames(out), 200), read
+		return textcut.Own(clip(appingest.ScrubFrames(out), 200), s), read
 	})
 }
 
@@ -457,6 +464,11 @@ func urlPath(raw string) string {
 
 // readURLPath is urlPath, with the number of bytes that were scrubbed.
 func readURLPath(raw string) (string, int) {
+	out, read := readPathPart(raw)
+	return textcut.Own(out, raw), read
+}
+
+func readPathPart(raw string) (string, int) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", 0

@@ -503,6 +503,19 @@ func ListPartitions(ctx context.Context, pool *pgxpool.Pool, table string) ([]Pa
 		return nil, fmt.Errorf("set partition listing date style: %w", err)
 	}
 
+	partitions, err := listPartitions(ctx, tx, table)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit listing %s partitions: %w", table, err)
+	}
+	return partitions, nil
+}
+
+// listPartitions skips a partition that is dropped while the query runs: its
+// name is still visible then, but pg_get_expr already returns NULL.
+func listPartitions(ctx context.Context, tx pgx.Tx, table string) ([]Partition, error) {
 	rows, err := tx.Query(ctx, `
 SELECT leaf.relname,
        pg_get_expr(class.relpartbound, class.oid),
@@ -521,15 +534,19 @@ ORDER BY leaf.relname`, table)
 
 	partitions := make([]Partition, 0)
 	for rows.Next() {
-		var name, classBound, rangeBound string
+		var name string
+		var classBound, rangeBound *string
 		if err := rows.Scan(&name, &classBound, &rangeBound); err != nil {
 			return nil, fmt.Errorf("scan %s partition: %w", table, err)
 		}
-		class, err := parseRetentionClass(classBound)
+		if classBound == nil || rangeBound == nil {
+			continue
+		}
+		class, err := parseRetentionClass(*classBound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
-		from, to, err := parseRangeBound(rangeBound)
+		from, to, err := parseRangeBound(*rangeBound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
@@ -537,10 +554,6 @@ ORDER BY leaf.relname`, table)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate %s partitions: %w", table, err)
-	}
-	rows.Close()
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit listing %s partitions: %w", table, err)
 	}
 	return partitions, nil
 }

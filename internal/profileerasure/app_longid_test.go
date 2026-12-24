@@ -72,7 +72,7 @@ func TestEraseLongIDAddedWhileRunning(t *testing.T) {
 	if err := w.process(ctx, claimed[0]); err == nil {
 		t.Fatal("finished without the second id")
 	}
-	if err := f.store.markFailure(ctx, r.ID, context.Canceled); err != nil {
+	if _, err := f.store.markFailure(ctx, r.ID, context.Canceled); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Exec(ctx, `update app_erasure_requests set retry_after=null`); err != nil {

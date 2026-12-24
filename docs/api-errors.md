@@ -135,6 +135,8 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `release_not_found` | release not found |
 | `remote_timeout` | the remote service did not answer in time; try a shorter date range |
 | `replay_needs_account` | saved replays require a user account |
+| `replay_place_unknown` | the recordings cannot be moved: the server cannot tell whether the new place is another one |
+| `replay_same_place` | the recordings cannot be moved: the new place is the same as the old one, or one is inside the other |
 | `replay_storage_locked` | a replay storage setting is locked by the environment |
 | `report_cadence_invalid` | cadence must be weekly or monthly |
 | `report_not_found` | report not found |

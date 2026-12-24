@@ -234,7 +234,7 @@ group by s.day,d.value order by s.day,d.value`, item.column, item.column)
 func (e *Exporter) writeCustom(ctx context.Context, archive *archive, siteID int32, from, to time.Time) error {
 	const query = `
 select c.day::text,coalesce(n.value,''),coalesce(p.value,''),coalesce(c.props::text,'{}'),
- count(*),sum(c.revenue_micros)::bigint,coalesce(c.revenue_currency::text,'')
+ count(*),least(sum(c.revenue_micros),9223372036854775807)::bigint,coalesce(c.revenue_currency::text,'')
 from custom_closed c
 left join dict n on n.kind=$4 and n.id=c.name_id
 left join dict p on p.kind=$5 and p.id=c.path_id

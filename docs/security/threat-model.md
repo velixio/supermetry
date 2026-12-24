@@ -357,7 +357,7 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 | Session cookie `supermetry_session`: HttpOnly, SameSite=Lax, Path=/, Secure when the base URL is https or the request is TLS / `X-Forwarded-Proto: https` | `internal/platform/http/handlers_auth.go:171-174,271-286` |
 | CSRF: double-submit (`X-CSRF-Token` header must equal the `supermetry_csrf` cookie) on every non-GET under `/api/private/`, in both the platform mux and the analytics router | `internal/platform/http/private.go:487-509`, `internal/api/router.go:598-606,674-681` |
 | CSRF-exempt paths: login, signup, setup (all three need an Origin match), password reset, invite accept, share open | `internal/platform/http/private.go:546-553` |
-| Server timeouts: read header 5 s; read 30 s and write 60 s by default (`SUPERMETRY_HTTP_READ_TIMEOUT`, `SUPERMETRY_HTTP_WRITE_TIMEOUT`); idle 60 s | `cmd/supermetry/serve.go:500-507` |
+| Server timeouts: read header 5 s and at most 64 KB of headers; read 30 s and write 60 s by default (`SUPERMETRY_HTTP_READ_TIMEOUT`, `SUPERMETRY_HTTP_WRITE_TIMEOUT`); idle 60 s | `cmd/supermetry/serve.go:500-507` |
 | Live streams replace the write timeout with 10 s per write, re-check the session and site access every 15 s, and are limited per user and per instance (`SUPERMETRY_REALTIME_STREAMS_PER_USER`, `SUPERMETRY_REALTIME_MAX_STREAMS`), with at most half of the instance's streams for one organization; on by default, off with `SUPERMETRY_REALTIME_STREAM=false` | `internal/api/realtime_stream.go`, `internal/realtime/hub.go` |
 | `/metrics`: bearer `SUPERMETRY_METRICS_TOKEN`, or loopback only | `internal/api/metrics.go:14-33` |
 | No pprof in the binary (*grep found none*) | — |
@@ -366,7 +366,7 @@ Impersonation controls: the session lasts 1 hour with a hard expiry; the UI show
 |---|---|---|
 | The CSRF token is not bound to the session; anyone who can set cookies on the domain (a sibling subdomain) can plant a matching pair | Low | SameSite=Lax already blocks cross-site POSTs; still, bind the token to the session with an HMAC |
 | `style-src 'unsafe-inline'` and `img-src https:` weaken XSS containment | Low | Tighten after an audit of inline styles |
-| HSTS without `includeSubDomains`; no `Permissions-Policy`; `MaxHeaderBytes` at the Go default (1 MiB) | Low | Add them |
+| HSTS without `includeSubDomains`; no `Permissions-Policy` | Low | Add them |
 | `/metrics` exposed through a same-host proxy when `SUPERMETRY_TRUSTED_PROXIES` is unset | Medium | Set `SUPERMETRY_METRICS_TOKEN` (runbook) and warn at startup |
 
 ---

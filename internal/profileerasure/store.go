@@ -43,7 +43,24 @@ type Request struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	CompletedAt  *time.Time
+
+	// Counts of what could not be matched to one person, set when the request
+	// is done. Nil means unknown. SharedSessionsKept is a lower bound.
+	CustomEventsKept   *int64
+	SharedSessionsKept *int64
+
+	// The app project linked to the website when the request was made, or nil.
+	// The person's hash there is cleared when the request is done.
+	LinkedAppID               *int32
+	LinkedAppHash             []byte
+	LinkedAppEventsAnonymized *int64
+	LinkedAppRecordsKept      *int64 // may belong to someone else
 }
+
+const requestColumns = `id,site_id,profile_id,external_hash,status,attempts,last_error,
+		requested_by,settle_after,created_at,updated_at,completed_at,
+		custom_events_kept,shared_sessions_kept,
+		linked_app_id,linked_app_hash,linked_app_events_anonymized,linked_app_records_kept`
 
 type BlobWork struct {
 	RequestID int64
@@ -69,33 +86,37 @@ func RequestedByAPIKey(id int64) string { return "api_key:" + strconv.FormatInt(
 // request for the same identity. The caller owns the transaction.
 func (s *Store) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, profileID int64, externalID, requestedBy string) (Request, error) {
 	hash := HashExternalID(externalID)
+	appID, appHash, err := linkedApp(ctx, tx, siteID, externalID)
+	if err != nil {
+		return Request{}, err
+	}
 	return scanRequest(tx.QueryRow(ctx, `
-		insert into profile_erasure_requests(site_id,profile_id,external_hash,requested_by)
-		values ($1,$2,$3,$4)
+		insert into profile_erasure_requests(site_id,profile_id,external_hash,requested_by,linked_app_id,linked_app_hash)
+		values ($1,$2,$3,$4,$5,$6)
 		on conflict (site_id,external_hash) where status <> 'done'
 		do update set
+			linked_app_id=coalesce(profile_erasure_requests.linked_app_id,excluded.linked_app_id),
+			linked_app_hash=case when profile_erasure_requests.linked_app_id is null then excluded.linked_app_hash
+				else profile_erasure_requests.linked_app_hash end,
 			status=case when profile_erasure_requests.status='failed' then 'pending' else profile_erasure_requests.status end,
 			attempts=case when profile_erasure_requests.status='failed' then 0 else profile_erasure_requests.attempts end,
 			last_error=case when profile_erasure_requests.status='failed' then null else profile_erasure_requests.last_error end,
 			settle_after=case when profile_erasure_requests.status='failed' then null else profile_erasure_requests.settle_after end,
 			updated_at=case when profile_erasure_requests.status='failed' then now() else profile_erasure_requests.updated_at end
-		returning id,site_id,profile_id,external_hash,status,attempts,last_error,
-		          requested_by,settle_after,created_at,updated_at,completed_at`,
-		siteID, profileID, hash[:], requestedBy))
+		returning `+requestColumns,
+		siteID, profileID, hash[:], requestedBy, appID, appHash))
 }
 
 func (s *Store) Get(ctx context.Context, id int64) (Request, error) {
 	request, err := scanRequest(s.pool.QueryRow(ctx, `
-		select id,site_id,profile_id,external_hash,status,attempts,last_error,
-		       requested_by,settle_after,created_at,updated_at,completed_at
+		select `+requestColumns+`
 		from profile_erasure_requests where id=$1`, id))
 	return request, notFound(err)
 }
 
 func (s *Store) GetForSite(ctx context.Context, id int64, siteID int32) (Request, error) {
 	request, err := scanRequest(s.pool.QueryRow(ctx, `
-		select id,site_id,profile_id,external_hash,status,attempts,last_error,
-		       requested_by,settle_after,created_at,updated_at,completed_at
+		select `+requestColumns+`
 		from profile_erasure_requests where id=$1 and site_id=$2`, id, siteID))
 	return request, notFound(err)
 }
@@ -139,8 +160,7 @@ func (s *Store) Claim(ctx context.Context, limit int) ([]Request, error) {
 		    updated_at=now()
 		from candidates c
 		where r.id=c.id
-		returning r.id,r.site_id,r.profile_id,r.external_hash,r.status,r.attempts,r.last_error,
-		          r.requested_by,r.settle_after,r.created_at,r.updated_at,r.completed_at`, limit, maxAttempts)
+		returning `+prefixed("r", requestColumns), limit, maxAttempts)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +295,9 @@ func scanRequest(row scanner) (Request, error) {
 	var hash []byte
 	err := row.Scan(&request.ID, &request.SiteID, &request.ProfileID, &hash, &request.Status,
 		&request.Attempts, &request.LastError, &request.RequestedBy, &request.SettleAfter,
-		&request.CreatedAt, &request.UpdatedAt, &request.CompletedAt)
+		&request.CreatedAt, &request.UpdatedAt, &request.CompletedAt,
+		&request.CustomEventsKept, &request.SharedSessionsKept,
+		&request.LinkedAppID, &request.LinkedAppHash, &request.LinkedAppEventsAnonymized, &request.LinkedAppRecordsKept)
 	if err != nil {
 		return Request{}, err
 	}

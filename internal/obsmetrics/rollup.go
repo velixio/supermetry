@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rowbatch"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 	"supermetry/internal/spanrollup"
@@ -41,24 +42,26 @@ const (
 
 // rollupSQL replaces one site-local hour. $1 site, $2 the wall hour, $3/$4 the
 // UTC bounds. Histogram buckets are summed element-wise per series in the
-// same statement, so no row is updated after its insert.
+// same statement, so no row is updated after its insert. Sums stop at a limit: a
+// project with absurd values must not make the statement fail. least and greatest
+// skip NULL, hence the case: a gauge has no count, a histogram no value.
 const rollupSQL = `
 with pts as (
     select series_id,
            count(*)                                                   as samples,
-           sum(value)                                                 as value_sum,
+           sum(case when value is not null then greatest(least(value, 1e300), -1e300) end) as value_sum,
            min(coalesce(value, min))                                  as value_min,
            max(coalesce(value, max))                                  as value_max,
            (array_agg(value order by ts desc) filter (where value is not null))[1] as value_last,
-           sum(count)                                                 as count,
-           sum(sum)                                                   as sum
+           case when sum(count) is not null then least(sum(count), 9223372036854775807) end as count,
+           sum(case when sum is not null then greatest(least(sum, 1e300), -1e300) end) as sum
     from metric_points
     where site_id = $1 and ts >= $3 and ts < $4
     group by series_id
 ), buckets as (
     select series_id, array_agg(total order by i) as bucket_counts
     from (
-        select p.series_id, u.i, sum(u.c)::bigint as total
+        select p.series_id, u.i, least(sum(u.c), 9223372036854775807)::bigint as total
         from metric_points p, unnest(p.bucket_counts) with ordinality as u(c, i)
         where p.site_id = $1 and p.ts >= $3 and p.ts < $4 and p.bucket_counts is not null
         group by p.series_id, u.i
@@ -239,7 +242,9 @@ func (r *Rollup) Run(ctx context.Context, registry sites.Registry) error {
 			if err := RecomputeHour(ctx, r.pool, s.ID, loc, h); err != nil {
 				slog.Error("metric rollup", "site", s.ID, "hour", h.Format("2006-01-02T15"), "error", err)
 				errs = append(errs, err)
-				break
+				if !rowbatch.Refused(err) { // the data of one hour says nothing about the next
+					break
+				}
 			}
 		}
 	}

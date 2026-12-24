@@ -289,7 +289,8 @@ func (m *Map) SourceContext(src string, line, n int) (pre []string, cur string, 
 	if line > len(lines) {
 		return nil, "", nil
 	}
-	clean := func(s string) string { return strings.TrimSuffix(s, "\r") }
+	// A copy: an event keeps these lines, and must not keep the file with them.
+	clean := func(s string) string { return strings.Clone(strings.TrimSuffix(s, "\r")) }
 	for i := max(0, line-1-n); i < line-1; i++ {
 		pre = append(pre, clean(lines[i]))
 	}

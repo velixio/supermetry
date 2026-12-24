@@ -139,6 +139,26 @@ func (s *S3Store) openWithSpill(ctx context.Context, key string, spill *os.File)
 	}, nil
 }
 
+func (s *S3Store) sizeWithSpill(ctx context.Context, key string, spill *os.File) (int64, error) {
+	stat, err := spill.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("stat replay spill: %w", err)
+	}
+	object, info, found, err := s.getObject(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return stat.Size(), nil
+	}
+	defer object.Close()
+	stored, _, err := matchParts(io.NewSectionReader(spill, 0, stat.Size()), stat.Size(), partsOf(info))
+	if err != nil {
+		return 0, err
+	}
+	return info.Size + stat.Size() - stored, nil
+}
+
 type joinedParts struct {
 	io.Reader
 	object io.Closer

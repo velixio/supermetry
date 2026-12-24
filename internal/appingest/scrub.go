@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"supermetry/internal/textcut"
 )
 
 const (
@@ -34,7 +36,9 @@ var (
 // time: home folders become "~/", any other absolute path keeps only its last
 // three segments, file:// prefixes go, and the result is cut to 4 KB on a line
 // boundary.
-func ScrubFrames(frames string) string {
+func ScrubFrames(frames string) string { return textcut.Own(scrubFrames(frames), frames) }
+
+func scrubFrames(frames string) string {
 	var lines []string
 	size := 0
 	for _, line := range strings.Split(frames, "\n") {
@@ -95,7 +99,7 @@ func cutBytes(s string, limit int) string {
 	for limit > 0 && !utf8.RuneStart(s[limit]) {
 		limit--
 	}
-	return s[:limit]
+	return strings.Clone(s[:limit])
 }
 
 // normalisedFrames returns the top frames with line numbers stripped.

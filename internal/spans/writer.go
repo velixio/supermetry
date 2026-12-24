@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -174,43 +176,35 @@ func (w *Writer) flushAll(ctx context.Context) {
 	}
 }
 
-// flushRetry writes a batch, retrying once; a second failure drops the batch
-// and counts span_write_failed per span.
+// flushRetry writes a batch, retrying once; a second failure drops the batch.
+// Spans the database refuses are dropped alone. Both are counted as
+// span_write_failed per span.
 func (w *Writer) flushRetry(ctx context.Context, batch []Span) {
+	retrying := func(spans int, err error) {
+		slog.Warn("span write failed, retrying once", "spans", spans, "error", err)
+	}
 	var prepared []Span
-	ready := false
-	attempt := func() error {
-		if !ready {
-			p, err := w.prepare(ctx, batch)
-			if err != nil {
-				return err
-			}
-			prepared, ready = p, true
-		}
-		if len(prepared) == 0 {
-			return nil
-		}
-		err := w.copyRows(ctx, prepared)
-		if err == nil {
-			w.upsertGroups(ctx, prepared)
-			w.reportLate(prepared)
-		}
+	lost := len(batch)
+	err := rowbatch.Retry(ctx, w.cfg.RetryDelay, func(err error) { retrying(lost, err) }, func() (err error) {
+		prepared, err = w.prepare(ctx, batch)
 		return err
+	})
+	if err == nil {
+		lost, err = rowbatch.Batch[Span]{
+			Site: func(s *Span) int32 { return s.SiteID },
+			Write: func(ctx context.Context, rows []Span) error {
+				if err := w.copyRows(ctx, rows); err != nil {
+					return err
+				}
+				w.upsertGroups(ctx, rows)
+				w.reportLate(rows)
+				return nil
+			}, RetryDelay: w.cfg.RetryDelay, Retrying: retrying,
+		}.Store(ctx, prepared)
 	}
-	err := attempt()
 	if err != nil {
-		slog.Warn("span write failed, retrying once", "spans", len(batch), "error", err)
-		timer := time.NewTimer(w.cfg.RetryDelay)
-		select {
-		case <-timer.C:
-			err = attempt()
-		case <-ctx.Done():
-			timer.Stop()
-		}
-	}
-	if err != nil {
-		w.count("span_write_failed", len(batch))
-		slog.Error("span write failed", "spans", len(batch), "error", err)
+		w.count("span_write_failed", lost)
+		slog.Error("span write failed", "spans", lost, "error", err)
 	}
 }
 

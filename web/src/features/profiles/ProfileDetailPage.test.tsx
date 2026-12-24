@@ -143,6 +143,26 @@ describe('ProfileDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Back to profiles' })).toBeVisible()
   })
 
+  it('says what a finished erasure left', () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false, data: { erasure_id: 91, status: 'pending' } })
+    useProfileErasure.mockReturnValue({ data: { id: 91, status: 'done', custom_events_kept: 12, shared_sessions_kept: 3, linked_app_events_anonymized: 5, linked_app_records_kept: 7 } })
+    useProfile.mockReturnValue(profileFixture())
+
+    const { unmount } = renderPage()
+    expect(screen.getByText('Older custom events kept because they may belong to someone else: 12')).toBeVisible()
+    expect(screen.getByText('Visits kept because someone else was identified in them first: at least 3')).toBeVisible()
+    expect(screen.getByText("Error reports in the linked app project that no longer carry this person's ID: 5")).toBeVisible()
+    expect(screen.getByText(/^Records with the same user ID in the linked app project, kept because they may belong to someone else: 7\./)).toBeVisible()
+    expect(screen.getByText(/^Not included: other app projects, exports and backups/)).toBeVisible()
+    unmount()
+
+    // Nothing to report, or a request from before the counts existed.
+    useProfileErasure.mockReturnValue({ data: { id: 91, status: 'done', custom_events_kept: 0, shared_sessions_kept: null, linked_app_events_anonymized: 0, linked_app_records_kept: null } })
+    renderPage()
+    expect(screen.queryByText(/kept because|linked app project that/)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Not included: other app projects, exports and backups/)).toBeVisible()
+  })
+
   it('shows a failed erasure and lets an owner retry it', () => {
     const retry = vi.fn()
     useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false, data: { erasure_id: 91, status: 'pending' } })
