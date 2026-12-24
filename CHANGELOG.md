@@ -212,7 +212,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: source maps that were uploaded for one project now also work in a second project when the same bundle is uploaded for it. Before, the second upload was reported as done, but the project did not get the files. Upload the bundle again for a project that is missing them.
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
-- Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
+- Cron monitors: when several servers share one database, for example during an update, first check-ins of new monitors that arrive together no longer exceed the limit of 200 monitors per project. A server that hangs while it records a check-in no longer stops the check-ins of the others.
 
 ## v0.1.38 (2026-12-22)
 
