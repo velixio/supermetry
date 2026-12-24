@@ -90,6 +90,23 @@ describe('install recipes', () => {
     }
   })
 
+  it('uses a host of the project in every example, because events from others are refused', () => {
+    for (const [allowedHosts, host] of [[['shop.example', 'www.shop.example'], 'shop.example'], [['*.shop.example'], 'www.shop.example'], [['*.a.example', 'b.example'], 'b.example'], [undefined, 'example.com']] as const) {
+      const own = buildRecipes({ ...input, allowedHosts })
+      for (const id of ['node', 'curl', 'go', 'react-native']) {
+        expect(own.find((recipe) => recipe.id === id)!.code, id).toContain(`https://${host}`)
+      }
+      for (const recipe of own) expect(recipe.code, recipe.id).not.toMatch(/\/\/(app\.)?supermetry\.com/)
+    }
+  })
+
+  it('leaves nothing to fill in, and trusts no forwarded header without saying so', () => {
+    expect(byId('curl').code).not.toContain('$')
+    expect(byId('go').code).toContain('net.SplitHostPort(r.RemoteAddr)')
+    expect(byId('express').code).not.toContain("'trust proxy', true")
+    for (const id of ['node', 'express', 'python', 'go']) expect(byId(id).note, id).toContain('reverse proxy')
+  })
+
   it('derives the host from the tracker URL', () => {
     expect(trackerHost('https://a.example:8443/js/script.full.js')).toBe('https://a.example:8443')
   })

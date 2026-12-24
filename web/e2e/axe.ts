@@ -76,6 +76,7 @@ export const authenticatedAuditRoutes: string[] = [
   '/app/{org}/{site}/revenue',
   '/app/{org}/{site}/vitals',
   '/app/{org}/{site}/releases',
+  '/app/{org}/{site}/install',
   '/app/{org}/{site}/settings/general',
   '/app/{org}/{site}/settings/installation',
   '/app/{org}/{site}/settings/integrations',

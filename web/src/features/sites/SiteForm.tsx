@@ -1,18 +1,22 @@
 import { useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Field,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { nativeSelectClass } from '@/lib/nativeSelect'
 import { retentionOptions, retentionPolicy, type RetentionPolicy } from '@/lib/instanceConfig'
 import { uiFlows } from '@/messages/uiFlows'
 
+import { missingTwins, parseHosts } from './hosts'
 import { TimezoneSelect } from './TimezoneSelect'
 import type { RetentionDays, WebSiteInput } from './types'
 
@@ -80,6 +84,11 @@ export function SiteForm({
   const [error, setError] = useState<{ field: FieldName; message: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [domains, setDomains] = useState('')
+  // Twins the person took out. A twin stays out while the domain is edited.
+  const [withoutTwins, setWithoutTwins] = useState<string[]>([])
+  const typedHosts = parseHosts(domains)
+  const twins = missingTwins(typedHosts)
 
   function focusField(field: FieldName) {
     const ids: Record<FieldName, string> = { domain: 'site-domains', timezone: 'site-timezone', retention: 'site-retention', currency: 'site-revenue-currency' }
@@ -93,11 +102,9 @@ export function SiteForm({
     setError(null)
     setSubmitting(true)
     const data = new FormData(event.currentTarget)
-    const hosts = String(data.get('domains') ?? '')
-      .split(',')
-      .map((host) => host.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, ''))
-      .filter(Boolean)
-    const bad = requireDomain ? firstNonDomainHost(hosts) : undefined
+    const typed = parseHosts(String(data.get('domains') ?? ''))
+    const hosts = [...typed, ...missingTwins(typed).filter((twin) => !withoutTwins.includes(twin))]
+    const bad = requireDomain ? firstNonDomainHost(typed) : undefined
     if (bad) {
       setError({ field: 'domain', message: uiFlows.site.notDomain(bad) })
       focusField('domain')
@@ -141,6 +148,8 @@ export function SiteForm({
             autoCapitalize="none"
             spellCheck={false}
             placeholder="supermetry.com…"
+            value={domains}
+            onChange={(event) => setDomains(event.target.value)}
             aria-invalid={Boolean(domainError) || undefined}
             aria-describedby={domainError ? 'site-domains-hint site-domains-error' : 'site-domains-hint'}
             required
@@ -148,6 +157,26 @@ export function SiteForm({
           <FieldDescription id="site-domains-hint">{uiFlows.site.domainHint}{requireDomain ? ` ${uiFlows.site.domainHintManaged}` : ''}</FieldDescription>
           {domainError ? <FieldError id="site-domains-error">{domainError}</FieldError> : null}
         </Field>
+        {twins.length > 0 ? (
+          <FieldSet className="gap-2">
+            <FieldLegend variant="label">{uiFlows.site.acceptedFrom}</FieldLegend>
+            <ul className="flex flex-col text-sm">
+              {typedHosts.map((host) => <li key={host} className="flex min-h-9 items-center ps-7 max-sm:min-h-11"><span dir="ltr" className="break-all">{host}</span></li>)}
+              {twins.map((twin) => (
+                <li key={twin}>
+                  <label className="flex min-h-9 items-center gap-3 max-sm:min-h-11">
+                    <Checkbox
+                      checked={!withoutTwins.includes(twin)}
+                      onCheckedChange={(checked) => setWithoutTwins((current) => checked === true ? current.filter((item) => item !== twin) : [...current, twin])}
+                    />
+                    <span dir="ltr" className="break-all">{twin}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <FieldDescription>{uiFlows.site.acceptedHint}</FieldDescription>
+          </FieldSet>
+        ) : null}
         <TimezoneSelect error={errorFor('timezone')} hint={uiFlows.site.timezoneHint} />
         <details
           className="group rounded-lg bg-muted/40 px-3 py-2"

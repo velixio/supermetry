@@ -71,6 +71,23 @@ describe('SiteInstallStep', () => {
     expect(statusCalls()).toBe(2)
   })
 
+  it('names the common causes while nothing has arrived, and links to the domains', async () => {
+    await renderWithRouter(
+      <SiteInstallStep orgId={1} siteId={7} publicId="pub_1" dashboardHref="/app/acme/example" domainsHref="/app/acme/example/settings/general" />,
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    )
+    const tips = (await screen.findByText('No events yet? Common causes')).closest('details')!
+    expect(tips).toHaveTextContent('localhost')
+    expect(tips).toHaveTextContent('Global Privacy Control')
+    expect(tips.querySelector('a')).toHaveAttribute('href', '/app/acme/example/settings/general')
+
+    cleanup()
+    installStatus = 'receiving'
+    await mount()
+    expect(await screen.findByText('First event received')).toBeInTheDocument()
+    expect(screen.queryByText('No events yet? Common causes')).not.toBeInTheDocument()
+  })
+
   it('polls only until an event is in', () => {
     expect(installPollInterval(undefined)).toBe(3_000)
     expect(installPollInterval('waiting')).toBe(3_000)

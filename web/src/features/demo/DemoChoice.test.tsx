@@ -36,12 +36,14 @@ function ownerMe(overrides: Partial<Me> = {}): Me {
   }
 }
 
+const navigate = vi.fn()
+
 function renderOnboarding(me = ownerMe()) {
   const root = createRootRoute({ component: Outlet })
   const app = createRoute({
     getParentRoute: () => root,
     path: 'app',
-    component: () => <><Onboarding me={me} createSite={vi.fn()} navigate={vi.fn()} /><Outlet /></>,
+    component: () => <><Onboarding me={me} createSite={vi.fn()} navigate={navigate} /><Outlet /></>,
   })
   const org = createRoute({ getParentRoute: () => app, path: '$org', component: Outlet })
   const site = createRoute({ getParentRoute: () => org, path: '$site', component: () => <p>Demo dashboard</p> })
@@ -86,6 +88,9 @@ describe('demo onboarding and project switcher', () => {
     renderOnboarding()
     fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }))
     await waitFor(() => expect(dismissDemoPrompt).toHaveBeenCalledOnce())
+    // Only the offer goes: the project form stays.
+    expect(navigate).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Domain')).toBeVisible()
 
     cleanup()
     renderOnboarding(ownerMe({ demo_prompt_dismissed: true }))

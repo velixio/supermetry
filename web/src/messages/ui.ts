@@ -111,7 +111,7 @@ export const ui = {
     label: 'Breadcrumb',
     detail: 'Detail',
     appOverview: 'Overview',
-    siteSegments: { issues: 'Issues', feedback: 'User feedback', compatibility: 'Compatibility', releases: 'Releases', app: 'App' } as Record<string, string>,
+    siteSegments: { install: 'Installation', issues: 'Issues', feedback: 'User feedback', compatibility: 'Compatibility', releases: 'Releases', app: 'App' } as Record<string, string>,
     account: 'Account',
     admin: 'Admin',
     segments: {

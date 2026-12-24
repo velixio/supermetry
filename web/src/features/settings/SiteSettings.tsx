@@ -168,8 +168,8 @@ function FeatureSetup({ currency }: { currency?: string }) {
   )
 }
 
-export function InstallGuide({ publicId, snippet, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false }: {
-  publicId: string; snippet?: string; fullSnippet?: string; installStatus?: InstallStatus; lastSeenAt?: string | null; revenueCurrency?: string
+export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false }: {
+  publicId: string; allowedHosts?: string[]; snippet?: string; fullSnippet?: string; installStatus?: InstallStatus; lastSeenAt?: string | null; revenueCurrency?: string
   /** Managed (Cloud) instance: the proxy recipes use the site's proxy key. */
   managed?: boolean
   verify?: () => Promise<VerifyResult | undefined>; now?: Date
@@ -191,7 +191,7 @@ export function InstallGuide({ publicId, snippet, fullSnippet, installStatus, la
       <TrackingSnippet publicId={publicId} snippet={snippet} fullSnippet={fullSnippet} loading={snippetLoading} failed={snippetFailed} onRetry={onRetrySnippet} />
       <SiteDetails publicId={publicId} snippet={snippet} />
       <AiInstallPrompt publicId={publicId} snippet={snippet} />
-      <InstallRecipes publicId={publicId} snippet={snippet} verify={verify} troubleshooting={troubleshooting} />
+      <InstallRecipes publicId={publicId} allowedHosts={allowedHosts} snippet={snippet} verify={verify} troubleshooting={troubleshooting} />
       <FeatureSetup currency={revenueCurrency} />
       <aside className="rounded-md bg-muted/50 p-3 text-sm">
         <p className="font-medium">{pagesSettingsTracking.customClicks.title}</p>
