@@ -62,7 +62,7 @@ function UpdateNotice({ instanceAdmin }: { instanceAdmin: boolean }) {
   return (
     <span role="status" aria-atomic="true">
       {/* On a phone an icon: the words would push the page name out of the bar. */}
-      <Badge asChild variant="secondary" className="min-h-6 max-sm:size-8 max-sm:p-0 [&>svg]:size-4">
+      <Badge asChild variant="secondary" className="min-h-6 max-sm:size-[min(2rem,10vw)] max-sm:p-0 [&>svg]:size-4">
         <Link to="/app/admin/update">
           <DownloadIcon aria-hidden="true" className="sm:hidden" />
           <span className="max-sm:sr-only">{updateActive ? en.admin.updateInProgress : en.admin.updateAvailable}</span>
@@ -129,7 +129,7 @@ export function AppHeader({
             type="button"
             variant="ghost"
             size="sm"
-            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-8 max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
+            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-[min(2rem,10vw)] max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+K Meta+K"
             aria-label={ui.palette.searchField}

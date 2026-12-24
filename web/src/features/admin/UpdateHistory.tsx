@@ -23,7 +23,7 @@ export function UpdateHistory({ jobs }: { jobs: AdminUpdateJob[] }) {
         {jobs.length === 0 ? (
           <p className="text-sm text-muted-foreground">{en.admin.updateHistoryEmpty}</p>
         ) : (
-          <Table aria-label={en.admin.updateHistory}>
+          <Table aria-label={en.admin.updateHistory} className="max-sm:[&_:is(td,th)]:px-1">
             <TableHeader>
               <TableRow>
                 <TableHead>{en.admin.historyVersion}</TableHead>
@@ -36,7 +36,7 @@ export function UpdateHistory({ jobs }: { jobs: AdminUpdateJob[] }) {
                 <TableRow key={job.id}>
                   <TableCell className="font-mono text-xs max-sm:whitespace-normal">{job.from_version} → {job.target_version}</TableCell>
                   <TableCell><Badge className="max-sm:shrink max-sm:whitespace-normal" variant={resultVariant(job.status)}>{en.admin.updateStages[job.status]}</Badge></TableCell>
-                  <TableCell className="text-muted-foreground max-sm:whitespace-normal">{formatDate(job.finished_at ?? job.created_at)}</TableCell>
+                  <TableCell className="text-muted-foreground max-sm:text-xs max-sm:whitespace-normal">{formatDate(job.finished_at ?? job.created_at)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
