@@ -4,18 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/outage"
 )
 
 const (
 	indexBufferSize      = 4096
+	indexFlushTimeout    = 10 * time.Second
 	indexShutdownTimeout = 10 * time.Second
+	// indexBatchSize keeps a statement below PostgreSQL's limit of 65,535 values.
+	indexBatchSize = 1000
+	// maxWaitingReplays is how many visits with a recording can wait for the
+	// database before new chunks are refused. Chunks on their way still count.
+	maxWaitingReplays = 50_000
 )
 
 type IndexUpdate struct {
@@ -38,6 +48,9 @@ type IndexWriter struct {
 	stateMu   sync.RWMutex
 	accepting bool
 	started   atomic.Bool
+
+	waiting  atomic.Int64 // visits that Run holds
+	reserved atomic.Int64 // places in ch for chunks that are being stored
 }
 
 func NewIndexWriter(pool *pgxpool.Pool, flushEvery time.Duration, onDrop func()) *IndexWriter {
@@ -52,6 +65,20 @@ func NewIndexWriter(pool *pgxpool.Pool, flushEvery time.Duration, onDrop func())
 		ch: make(chan *IndexUpdate, indexBufferSize), accepting: true,
 	}
 }
+
+// Reserve keeps a place for one update. If it returns true, Release must follow
+// after Add.
+func (w *IndexWriter) Reserve() bool {
+	// An update that moves from reserved to ch meanwhile counts twice, but never not at all.
+	reserved := w.reserved.Add(1)
+	if int(reserved)+len(w.ch) > cap(w.ch) || w.waiting.Load() >= maxWaitingReplays {
+		w.reserved.Add(-1)
+		return false
+	}
+	return true
+}
+
+func (w *IndexWriter) Release() { w.reserved.Add(-1) }
 
 func (w *IndexWriter) Add(update IndexUpdate) {
 	w.stateMu.RLock()
@@ -78,20 +105,28 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	pending := make(map[indexKey]indexRow)
 	started := make(map[indexKey]sessionStart)
+	trouble := outage.Log{Start: "recordings cannot be added to the index; the entries wait in memory", Still: "recordings still cannot be added to the index",
+		End: "recordings can be added to the index again"}
 
 	for {
 		select {
 		case update := <-w.ch:
 			coalesceIndexUpdate(pending, started, *update)
+			w.waiting.Store(int64(len(pending)))
 		case <-ticker.C:
 			w.drain(pending, started)
-			if err := w.flush(ctx, pending); err != nil {
-				if ctx.Err() != nil {
-					return w.shutdown(pending, started)
-				}
-				return err
+			flushCtx, cancel := context.WithTimeout(ctx, indexFlushTimeout)
+			err := w.flush(flushCtx, pending)
+			cancel()
+			if ctx.Err() != nil {
+				return w.shutdown(pending, started)
 			}
-			clear(pending)
+			if err == nil {
+				trouble.Ended()
+			} else {
+				trouble.Failed(err, "waiting", len(pending))
+			}
+			w.waiting.Store(int64(len(pending)))
 		case <-ctx.Done():
 			return w.shutdown(pending, started)
 		}
@@ -152,12 +187,14 @@ func (w *IndexWriter) drain(pending map[indexKey]indexRow, started map[indexKey]
 		select {
 		case update := <-w.ch:
 			coalesceIndexUpdate(pending, started, *update)
+			w.waiting.Store(int64(len(pending)))
 		default:
 			return
 		}
 	}
 }
 
+// flush stores the rows and takes those that are stored out of pending.
 func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) error {
 	if len(pending) == 0 {
 		return nil
@@ -175,7 +212,51 @@ func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) 
 		}
 		return keys[i].sessionID < keys[j].sessionID
 	})
+	var failed error
+	for batch := range slices.Chunk(keys, indexBatchSize) {
+		if err := w.store(ctx, pending, batch); err != nil {
+			failed = err
+			if !refusedRow(err) {
+				break
+			}
+		}
+	}
+	return failed
+}
 
+// refusedRow says that the database answers, but does not take a row, for example
+// because its partition is missing.
+func refusedRow(err error) bool {
+	var refused *pgconn.PgError
+	return errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23"))
+}
+
+// store writes the rows of keys in one statement, or in ever smaller ones when the
+// database refuses one of them, so that this one does not hold up the others.
+func (w *IndexWriter) store(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
+	err := w.upsert(ctx, pending, keys)
+	if err == nil {
+		for _, key := range keys {
+			delete(pending, key)
+		}
+		return nil
+	}
+	if len(keys) == 1 || !refusedRow(err) {
+		return err
+	}
+	var failed error
+	for half := range slices.Chunk(keys, (len(keys)+1)/2) {
+		if err := w.store(ctx, pending, half); err != nil {
+			failed = err
+			if !refusedRow(err) {
+				break
+			}
+		}
+	}
+	return failed
+}
+
+func (w *IndexWriter) upsert(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
 	var query strings.Builder
 	query.WriteString(`INSERT INTO replay_sessions
 (site_id, session_id, started_at, last_seen_at, day, bytes, pages, trigger, profile_id, blob_key) VALUES `)

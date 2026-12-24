@@ -73,6 +73,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
+  - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
 - The account menu no longer closes by itself when it is opened right after signing in.
 - After a dialog closes, the keyboard focus returns to its button also on a slow device, instead of going to the page title.
 - When the server stops while it writes a batch with an invalid row and the database is failing for a moment, the rows of that batch that are already stored are no longer written a second time, which counted those events twice.

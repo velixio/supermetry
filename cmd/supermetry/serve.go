@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,6 +127,8 @@ type serveOptions struct {
 	clock     clock
 	geoUpdate geoUpdateFunc
 	listen    func(network, address string) (net.Listener, error)
+	// How often the recordings' index entries and the counts of dropped events are stored.
+	replayIndexEvery, dropStatsEvery time.Duration
 }
 
 type serveOption func(*serveOptions)
@@ -145,6 +148,13 @@ func withGeoUpdate(value geoUpdateFunc) serveOption {
 		if value != nil {
 			options.geoUpdate = value
 		}
+	}
+}
+
+// withFlushEvery makes the test of a database outage shorter.
+func withFlushEvery(every time.Duration) serveOption {
+	return func(options *serveOptions) {
+		options.replayIndexEvery, options.dropStatsEvery = every, every
 	}
 }
 
@@ -202,7 +212,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err != nil {
 		return fmt.Errorf("initialize replay %s storage: %w", replayStorage.Backend.V, err)
 	}
-	replayIndex := replay.NewIndexWriter(pool, 5*time.Second, func() { health.ReplayDropped.Add(1) })
+	replayIndex := replay.NewIndexWriter(pool, cmp.Or(settings.replayIndexEvery, 5*time.Second), func() { health.ReplayDropped.Add(1) })
 	var replayDiskLow atomic.Bool
 	var refreshReplayDiskGuard func()
 	if replayStorage.Backend.V == "disk" {
@@ -561,7 +571,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	ipRate, siteRate, globalRate := clampIngestRates(slog.Default(), cfg.IngestRateIP, cfg.IngestRateSite, cfg.IngestRateGlobal)
 	intakeLimiter := ingest.NewIngestRateLimiter(ipRate, siteRate, globalRate)
-	dropRecorder := dropstats.New(pool, dropstats.Options{})
+	dropRecorder := dropstats.New(pool, dropstats.Options{FlushEvery: settings.dropStatsEvery})
 	nativeCache := sentryapi.CacheBuilder{Version: symcache.Version, Build: symcache.BuildFunc(filepath.Join(cfg.DataDir, "symcache-tmp"))}
 	sentryAPI := sentryapi.New(sentryapi.Deps{Pool: pool, Keys: keyService, Sites: registry, Blobs: replayStore, Now: settings.clock.Now, BaseURL: cfg.BaseURL, TempDir: filepath.Join(cfg.DataDir, "sentry-upload-tmp"),
 		IPPerMin: cfg.SentryAPIIPPerMin, TokenPerMin: cfg.SentryAPITokenPerMin, TrustedProxies: cfg.TrustedProxies, OrgCapBytes: cfg.SentryOrgCapBytes, DIFMaxBytes: int64(cfg.DIFMaxMB) << 20,

@@ -3,7 +3,6 @@ package dropstats
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime"
 	"sort"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/outage"
 )
 
 const (
@@ -577,6 +578,8 @@ func (r *Recorder) restoreRule(delta ruleDelta) {
 func (r *Recorder) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.flushEvery)
 	defer ticker.Stop()
+	trouble := outage.Log{Start: "drop statistics cannot be stored; the counts wait in memory", Still: "drop statistics still cannot be stored",
+		End: "drop statistics can be stored again"}
 	for {
 		select {
 		case <-ctx.Done():
@@ -585,8 +588,11 @@ func (r *Recorder) Run(ctx context.Context) error {
 			cancel()
 			return err
 		case <-ticker.C:
-			if err := r.Flush(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				return err
+			// The counts of a failed flush stay for the next one.
+			if err := r.Flush(ctx); err == nil {
+				trouble.Ended()
+			} else if ctx.Err() == nil {
+				trouble.Failed(err)
 			}
 		}
 	}
