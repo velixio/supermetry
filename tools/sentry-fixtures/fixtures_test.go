@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,11 @@ func plain(t *testing.T, raw []byte, enc string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// recordedTransactions are the transaction fixtures that a real SDK sent.
+var recordedTransactions = []string{
+	"python.envelope", "python-v3-stream.envelope", "node-v11-stream.envelope", "go-v0.50.envelope", "browser-v11-pageload.envelope",
 }
 
 func TestFixturesAreRawBodiesWithSidecars(t *testing.T) {
@@ -69,15 +75,15 @@ func TestFixturesAreRawBodiesWithSidecars(t *testing.T) {
 		if !bytes.HasPrefix(body, []byte("{")) {
 			t.Errorf("%s: envelope does not start with a JSON header line", f)
 		}
-		// Recorded SDK captures are real; android, cocoa and the transaction
-		// fixtures other than python are built by tools/sentry-fixtures/synthetic,
-		// and the check-in fixtures are hand-built.
+		// Recorded SDK captures are real; android, cocoa and the other transaction
+		// fixtures are built by tools/sentry-fixtures/synthetic, and the check-in
+		// fixtures are hand-built.
 		wantSynthetic := sdk == "android" || sdk == "cocoa" || sdk == "checkins" ||
-			(sdk == "transactions" && filepath.Base(f) != "python.envelope" && filepath.Base(f) != "node-v11-stream.envelope" && filepath.Base(f) != "go-v0.50.envelope" && filepath.Base(f) != "browser-v11-pageload.envelope")
+			(sdk == "transactions" && !slices.Contains(recordedTransactions, filepath.Base(f)))
 		if wantSynthetic != sc.Synthetic {
 			t.Errorf("%s: synthetic flag must be true exactly for android, cocoa, check-ins and the built transaction fixtures", f)
 		}
-		if sdk == "python" && !strings.Contains(f, "-br") && enc != "gzip" {
+		if (sdk == "python" || sdk == "python3") && !strings.Contains(f, "-br") && enc != "gzip" {
 			t.Errorf("%s: python fixtures other than -br must be gzip", f)
 		}
 	}

@@ -41,6 +41,11 @@ var txE2ECases = []txE2E{
 		"1 db.query select * from items where owner = ? and id = ?",
 		"1 http.client GET https://api.example.com/v1/items/*",
 	}},
+	{file: "python-v3-stream", trace: "", name: "GET /api/items", spans: 3, tree: []string{
+		"0 http.server",
+		"1 db.query select * from items where owner = ? and id = ?",
+		"1 http.client GET https://api.example.com/v1/items/*",
+	}},
 	{file: "javascript-static", trace: e2eTrace, name: "/users/*", spans: 4, tree: []string{
 		"0 pageload",
 		"1 browser.request GET /users/*",
@@ -161,6 +166,8 @@ values($1,1,'appsite00042','App','UTC',30,'app')`, fdSite); err != nil {
 				wantMS = 0.9 // the recorded transaction took under a millisecond
 			}
 			switch c.file {
+			case "python-v3-stream":
+				wantMS = 0.714 // recorded duration
 			case "node-v11-stream":
 				wantMS = 31.1 // recorded duration, 1794923880.0 .. +0.0311 s
 			case "browser-v11-pageload":
