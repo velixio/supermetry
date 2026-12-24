@@ -65,6 +65,8 @@ export function sentenceNodes(sentence: Sentence): ReactNode[] {
       if (Math.abs(delta) < 0.05) return fill(t.headlineSame, values, ['people'])
       return fill(delta > 0 ? t.headlineMore : t.headlineLess, values, ['people', 'percent'])
     }
+    case 'dayOpen':
+      return [t.dayOpen]
     case 'mover':
       return fill(sentence.change > 0 ? t.moverUp : t.moverDown, { source: sentence.source, change: formatNumber(sentence.change, { signDisplay: 'always' }) }, ['change'])
     case 'topPage':
@@ -117,27 +119,27 @@ function LeadText({ summary, compact }: { summary: Summary; compact: boolean }) 
 }
 
 /** The queries of the key-metric strip: same keys, so these reads are served from its cache entries. */
-function useStripTotals(props: Props): { reference: SummaryInput['reference']; current: StatsResult; comparison: StatsResult } {
-  const { currentQuery, comparisonQuery, reference } = statsStripQueries(props.query, props.compare)
-  return { reference, current: useStats(currentQuery), comparison: useStats(comparisonQuery) }
+function useStripTotals(props: Props): { reference: SummaryInput['reference']; dayOpen: boolean; current: StatsResult; comparison: StatsResult } {
+  const { currentQuery, comparisonQuery, dayOpen, reference } = statsStripQueries(props.query, props.compare)
+  return { reference, dayOpen, current: useStats(currentQuery), comparison: useStats(comparisonQuery) }
 }
 
 /** Anonymous mode has no source or page breakdowns, so only the totals are used. */
 function TotalsLead(props: Props) {
-  const { reference, current, comparison } = useStripTotals(props)
+  const { reference, dayOpen, current, comparison } = useStripTotals(props)
   const totals = totalsOf(current.data)
   return (
     <Lead compact={props.compact} onFailed={props.onFailed} summary={{
       loading: current.isLoading || comparison.isLoading,
       failed: current.isError,
-      sentences: totals ? buildSummary({ ...props, reference, totals, previous: totalsOf(comparison.data) }) : undefined,
+      sentences: totals ? buildSummary({ ...props, reference, dayOpen, totals, previous: dayOpen ? undefined : totalsOf(comparison.data) }) : undefined,
     }} />
   )
 }
 
 /** Also reads the first tabs of the Pages and Sources cards, again with the cards' own query shape. */
 function FullLead(props: Props) {
-  const { reference, current, comparison } = useStripTotals(props)
+  const { reference, dayOpen, current, comparison } = useStripTotals(props)
   const sources = useStats({ ...props.query, metrics: ['visitors'], dimensions: ['source'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
   const pages = useStats({ ...props.query, metrics: ['visitors', 'pageviews', 'time_on_page', 'exit_rate'], dimensions: ['page'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
   const totals = totalsOf(current.data)
@@ -153,7 +155,8 @@ function FullLead(props: Props) {
           ...props,
           reference,
           totals,
-          previous: totalsOf(comparison.data),
+          dayOpen,
+          previous: dayOpen ? undefined : totalsOf(comparison.data),
           sources: sources.data ? { rows: rowsOf(sources.data, 'source'), previousRows: comparisonRows ? rowsOf({ rows: comparisonRows }, 'source') : undefined } : undefined,
           topPage: pages.data ? rowsOf(pages.data, 'page')[0]?.name || undefined : undefined,
         })

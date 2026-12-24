@@ -13,6 +13,8 @@ export type SummaryInput = {
   reference: 'previous_period' | 'previous_year'
   totals: SummaryTotals
   previous?: SummaryTotals
+  /** The range is just today, so nothing is compared. */
+  dayOpen?: boolean
   /** Top sources now and, when comparison is on, in the previous period. */
   sources?: { rows: SummarySourceRow[]; previousRows?: SummarySourceRow[] }
   topPage?: string
@@ -22,6 +24,7 @@ export type SummaryInput = {
 export type Sentence =
   | { kind: 'few'; visitors: number }
   | { kind: 'headline'; visitors: number; period: Period; from: string; to: string; days: number; delta?: number; reference: SummaryInput['reference']; filtered: boolean }
+  | { kind: 'dayOpen' }
   | { kind: 'mover'; source: string; change: number }
   | { kind: 'topPage'; page: string }
   | { kind: 'bounce'; from: number; to: number; better: boolean }
@@ -95,6 +98,7 @@ export function buildSummary(input: SummaryInput): Sentence[] {
   const page = input.topPage && (input.topPage !== '/' || notable.length === 0)
     ? ({ kind: 'topPage', page: input.topPage } satisfies Sentence)
     : undefined
-  const ordered = [headline, moved, page, shifted].filter((sentence): sentence is Sentence => sentence !== undefined)
+  const dayOpen: Sentence | undefined = input.dayOpen ? { kind: 'dayOpen' } : undefined
+  const ordered = [headline, dayOpen, moved, page, shifted].filter((sentence): sentence is Sentence => sentence !== undefined)
   return ordered.slice(0, MAX_SENTENCES)
 }

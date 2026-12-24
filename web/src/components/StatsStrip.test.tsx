@@ -55,6 +55,27 @@ describe('StatsStrip', () => {
     expect(screen.queryByRole('button', { name: /^Visitors/ })).not.toBeInTheDocument()
   })
 
+  it('does not compare today with a whole day, and says why', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T03:00:00Z'), toFake: ['Date'] })
+    try {
+      useStats.mockReturnValue(result({ visitors: 65 }))
+      // Still December 23 in New York.
+      const today = { ...query, timezone: 'America/New_York', dateRange: { from: '2026-12-23', to: '2026-12-23' } }
+      const view = render(<StatsStrip query={today} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /^Visitors/ })).toHaveAccessibleName('Visitors 65 \u2014, Compared when the day is over')
+      expect(screen.getByTestId('kpi-reference')).toHaveTextContent(/^Compared when the day is over$/)
+      expect(useStats.mock.calls.every(([request]) => request.dateRange.from === '2026-12-23')).toBe(true)
+      view.unmount()
+
+      useStats.mockReset()
+      mockQuery({ visitors: 65 }, { visitors: 130 })
+      render(<StatsStrip query={{ ...today, dateRange: { from: '2026-12-22', to: '2026-12-22' } }} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByText('\u221250%')).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows signed deltas with arrows and good/bad color', async () => {
     mockQuery(
       { visitors: 110, bounce_rate: 40 },
