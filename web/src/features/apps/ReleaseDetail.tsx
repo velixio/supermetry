@@ -19,7 +19,7 @@ export function ReleaseIssueList({ org, site, title, description, issues, empty 
 }) {
   return (
     <Card>
-      <CardHeader><CardTitle>{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="leading-snug wrap-anywhere">{title}</CardTitle><CardDescription className="wrap-anywhere">{description}</CardDescription></CardHeader>
       <CardContent>
         {issues.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : (
           <ul className="flex flex-col gap-1 text-sm" aria-label={title}>
@@ -83,7 +83,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
       <PageHeader title={release} description={<span>{data.created ? t.detail.created(data.created.slice(0, 10)) : t.detail.eventsOnly}</span>} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{data.status}</Badge>
-        {data.ref ? <span className="text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}
+        {data.ref ? <span className="wrap-anywhere text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}
         <span className="text-muted-foreground">{data.commit_count === 0 ? t.detail.noCommits : t.detail.commits(data.commit_count, fmt.number(data.commit_count))}</span>
       </div>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4" aria-label={t.detail.figures}>

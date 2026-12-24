@@ -83,7 +83,7 @@ function SourceMapsBanner({ status, release }: { status: string; release: string
   const t = appsCore.event.sourceMaps
   return (
     <div role="status" aria-label={t.label} className="rounded-md bg-muted/50 px-3 py-2 text-sm">
-      <p className="font-medium">{status === 'missing' ? (release ? t.missingForRelease(release) : t.missingForThisRelease) : (release ? t.partialForRelease(release) : t.partialForThisRelease)}</p>
+      <p className="font-medium wrap-anywhere">{status === 'missing' ? (release ? t.missingForRelease(release) : t.missingForThisRelease) : (release ? t.partialForRelease(release) : t.partialForThisRelease)}</p>
       <p className="mt-1 text-muted-foreground">{t.minifiedUntilUploaded} <a className="font-medium text-foreground underline" href={sourceMapsGuideURL}>{t.upload}</a></p>
     </div>
   )
@@ -99,7 +99,7 @@ function MissingSymbolsBanner({ missing, status, settings }: { missing: { kind?:
   const t = appsCore.event.missingSymbols
   return (
     <div role="status" aria-label={t.label} className="rounded-md bg-muted/50 px-3 py-2 text-sm">
-      <p className="font-medium">{status === 'partial' ? t.partial : t.notSymbolicated}</p>
+      <p className="font-medium wrap-anywhere">{status === 'partial' ? t.partial : t.notSymbolicated}</p>
       <ul className="mt-1 flex flex-col gap-1">
         {missing.map((m) => (
           <li key={`${m.kind}-${m.debug_id}`}>

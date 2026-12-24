@@ -62,14 +62,14 @@ export function IssueSearchBar({ siteId, value, error, canEdit, canSearchUsers, 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <form role="search" className="flex flex-1 gap-2" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()) }}>
-          <Input aria-label={t.search.query} aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-64 flex-1 font-mono" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
+        <form role="search" className="flex flex-1 gap-2 max-sm:min-w-0 max-sm:basis-full" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()) }}>
+          <Input aria-label={t.search.query} aria-invalid={problem ? true : undefined} maxLength={200} className="min-w-0 flex-1 font-mono sm:min-w-64" placeholder="is:unresolved level:fatal release:1.4.0" value={text} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" variant="secondary">{t.search.submit}</Button>
         </form>
         <Button type="button" variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp(!help)}>{t.search.help}</Button>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex max-w-full items-center gap-2 text-sm">
           <span className="text-muted-foreground">{t.search.views}</span>
-          <select className="h-9 rounded-lg border border-input bg-background px-2 text-sm" aria-label={t.search.savedViews} value={current?.id ?? ''}
+          <select className="h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm" aria-label={t.search.savedViews} value={current?.id ?? ''}
             onChange={(event) => { const view = list.find((item) => item.id === Number(event.target.value)); if (view) { setText(view.query); onSubmit(view.query) } }}>
             <option value="">{list.length === 0 ? t.search.noViews : t.search.chooseView}</option>
             {list.map((view) => <option key={view.id} value={view.id}>{view.name}{view.shared ? t.search.sharedSuffix : ''}</option>)}
