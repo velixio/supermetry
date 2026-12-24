@@ -22,7 +22,9 @@ projects in an organization; no `.env` is read.
   events arrive in about 40 seconds (1 in 100 from a crawler), the dashboard page
   is opened once, and then nothing happens.
 - **app**: the same server after 3,000 more App Monitoring events for 40 projects,
-  sent as recorded SDK envelopes (`--app-events 0` leaves this out).
+  sent as recorded SDK envelopes (`--app-events 0` leaves this out). Only errors and
+  transactions count as events. Envelopes with other items, such as session updates,
+  come on top, so the server gets about 3,820 requests.
 - **later**: with `--later 45`, once more after 45 further idle seconds. Garbage of
   the background jobs shows here.
 
