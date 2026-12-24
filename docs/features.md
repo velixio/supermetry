@@ -118,7 +118,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | No ClickHouse | – | ✓ | – | ✅ |
 | Single binary | – | – | – | ✅ |
 | Database | PG + ClickHouse | PG | PG + ClickHouse + Redis | PG only |
-| Minimum RAM | ~2 GB | ~150 MB | 2 GB | ⏳ (idle: ~45–60 MB new, ~65–75 MB after traffic; target <50 MB) |
+| Minimum RAM | ~2 GB | ~150 MB | 2 GB | ⏳ (idle: ~45–60 MB new, ~60–70 MB after traffic; target <50 MB) |
 | Protected metrics endpoint | ✓ | ? | ? | ✅ (`SUPERMETRY_METRICS_TOKEN` or localhost only) |
 | Data retention / purge | ? | – | ? | ✅ (per site, partition drop) |
 | Automatic rollup backfill after upgrades | – | – | – | ✅ (progress on Data health) |

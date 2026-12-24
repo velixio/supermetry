@@ -12,7 +12,8 @@ python3 tools/bench/idle/idle.py --limit 50                                     
 
 The script needs `psql` and a PostgreSQL role that may create databases. It takes
 the server from `SUPERMETRY_TEST_DSN`, creates its own `idle_memory_<pid>` database
-there and drops it at the end. Settings are the defaults; no `.env` is read.
+there and drops it at the end. Settings are the defaults, except the number of
+projects in an organization; no `.env` is read.
 
 ## What it measures
 
@@ -20,13 +21,18 @@ there and drops it at the end. Settings are the defaults; no `.env` is read.
 - **traffic**: the same installation started again, one owner signs in, 30,000
   events arrive in about 40 seconds (1 in 100 from a crawler), the dashboard page
   is opened once, and then nothing happens.
+- **app**: the same server after 3,000 more App Monitoring events for 40 projects,
+  sent as recorded SDK envelopes (`--app-events 0` leaves this out).
+- **later**: with `--later 45`, once more after 45 further idle seconds. Garbage of
+  the background jobs shows here.
 
-The target refers to **RSS, in both states**. RSS is what `ps`, `top` and hosting
+The target refers to **RSS, in all states**. RSS is what `ps`, `top` and hosting
 panels show and it includes the pages of the program file that are in memory. PSS,
 anonymous memory and the Go heap are smaller and are printed to explain the RSS, not
-to replace it. Check `swap` as well: RSS is only comparable when it is 0.
+to replace it. `file` is the program file: mostly code and the tables of the Go runtime,
+26 to 32 MiB. The rest is `anon`. Check `swap` as well: RSS is only comparable when it is 0.
 
-A run takes about four minutes, mostly waiting. The server returns unused memory
+A run takes about seven minutes, mostly waiting. The server returns unused memory
 once it has been quiet for a few seconds. A version without that depends on Go, which
 collects garbage on an idle server every two minutes and returns memory after that.
 The wait is long enough to compare both; for a quick check use
