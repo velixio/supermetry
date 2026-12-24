@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -965,7 +966,7 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 		markDays := lateDays
 		if len(lateDays) != 0 {
 			var err error
-			if markDays, err = newVisitDays(ctx, tx, lateDays); err != nil {
+			if markDays, err = newVisitDays(ctx, tx, snapshots, lateDays); err != nil {
 				return err
 			}
 			for i := range snapshots {
@@ -995,19 +996,41 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 }
 
 // newVisitDays returns those of the days for which sessions_stage has a visit that
-// is not stored yet. The subquery keeps to the index of the stored visits.
-func newVisitDays(ctx context.Context, tx pgx.Tx, days []siteDay) ([]siteDay, error) {
+// is not stored yet. The subquery keeps to the index of the stored visits, and the
+// classes and the time range to their partitions.
+func newVisitDays(ctx context.Context, tx pgx.Tx, snapshots []session.Snapshot, days []siteDay) ([]siteDay, error) {
 	siteIDs := make([]int32, len(days))
 	dates := make([]time.Time, len(days))
 	for i, key := range days {
 		siteIDs[i], dates[i] = key.site, key.day
+	}
+	var classes []int16
+	var first, last time.Time
+	for i := range snapshots {
+		if !slices.Contains(days, siteDay{snapshots[i].SiteID, snapshots[i].LocalDay}) {
+			continue
+		}
+		if class := int16(snapshots[i].Retention); !slices.Contains(classes, class) {
+			classes = append(classes, class)
+		}
+		start := snapshots[i].Start
+		if first.IsZero() || start.Before(first) {
+			first = start
+		}
+		if start.After(last) {
+			last = start
+		}
+	}
+	if err := planForValues(ctx, tx); err != nil {
+		return nil, err
 	}
 	rows, err := tx.Query(ctx, `
 select distinct s.site_id, s.local_day
 from sessions_stage s join unnest($1::integer[], $2::date[]) as late(site_id, day) on late.site_id=s.site_id and late.day=s.local_day
 where (select true from sessions stored
   where stored.site_id=s.site_id and stored.start=s.start and stored.session_id=s.session_id and stored.retention_class=s.retention_class
-  limit 1) is null`, siteIDs, dates)
+    and stored.retention_class=any($3::smallint[]) and stored.start between $4 and $5
+  limit 1) is null`, siteIDs, dates, classes, first, last)
 	if err != nil {
 		return nil, fmt.Errorf("find new visits of earlier days: %w", err)
 	}
