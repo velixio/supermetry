@@ -229,7 +229,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Saving a funnel twice changes it instead of adding a second one, and **New funnel** starts another. When the funnels or a result cannot be loaded, the page says so and has a button to try again. Before, it showed no funnels.
 - The list of events names the rows "Time on page". Before, their name was empty.
 - In Arabic, code to copy reads from left to right.
-- The README of `@supermetry/express` names your own proxy in `trust proxy`. With `true`, Express takes any address that a visitor sends for the real one.
+- The README of `@supermetry/express` names your own proxy in `trust proxy`, as the setup page does.
 
 ## v0.1.39 (2026-12-24)
 
