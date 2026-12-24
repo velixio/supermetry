@@ -324,6 +324,18 @@ jobs:
         working-directory: web
         run: bun install --frozen-lockfile
 
+      # This job already has Go, bun and the packages of the dashboard.
+      - name: Check that the generated API files match openapi.yaml
+        if: matrix.group == 'b'
+        shell: bash
+        run: |
+          go generate ./internal/api
+          (cd web && bun run gen:api)
+          if ! git diff --exit-code -- internal/api web/src/lib/api.gen.ts web/packages/api-client/src/schema.ts; then
+            echo "::error::Run 'go generate ./internal/api' and, in web, 'bun run gen:api', and commit the result."
+            exit 1
+          fi
+
       - name: Generate deterministic test fixtures
         run: make fixtures
 
