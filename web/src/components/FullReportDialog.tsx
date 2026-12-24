@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { ArrowDownIcon, ArrowUpIcon, DownloadIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,10 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   const [extra, setExtra] = useState<Row[]>([])
   const [cursor, setCursor] = useState<string | null | undefined>(undefined)
   const [loadingMore, setLoadingMore] = useState(false)
+  const region = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLTableSectionElement>(null)
+  // The rows of a page that has just arrived. The first one shown takes the focus, as the button may be gone.
+  const arrived = useRef<Row[] | null>(null)
   const [chosen, setChosen] = useState<string[]>([dimension, ...metrics])
   const [busy, setBusy] = useState<'csv' | 'json' | null>(null)
   const [status, setStatus] = useState<{ ok: boolean; text: string }>()
@@ -73,16 +77,29 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     })
   }, [allowSearch, dimension, loaded, search, sort])
 
+  useEffect(() => {
+    const added = arrived.current
+    if (!added) return
+    arrived.current = null
+    const first = rows.findIndex((row) => added.includes(row))
+    // None of them matches the search: the focus stays on the button or, without one, goes to the table.
+    if (first >= 0) (body.current?.children[first] as HTMLElement | undefined)?.focus()
+    else if (!nextCursor) region.current?.focus()
+  }, [rows, nextCursor])
+
   const loadMore = async () => {
-    if (!nextCursor) return
+    if (!nextCursor || loadingMore) return
     setLoadingMore(true)
+    setStatus(undefined)
     try {
       const { data, error, response } = await api.POST('/api/private/query', { body: queryBody({ ...reportQuery, cursor: nextCursor }) })
       if (error || !data || typeof data === 'string') throw apiProblem(response, error, 'empty response')
-      setExtra((previous) => [...previous, ...((data.rows ?? []) as Row[])])
+      const added = (data.rows ?? []) as Row[]
+      arrived.current = added
+      setExtra((previous) => [...previous, ...added])
       setCursor(data.next_cursor ?? null)
     } catch {
-      setStatus({ ok: false, text: t.exportFailed })
+      setStatus({ ok: false, text: shell.errorState.fallback })
     } finally {
       setLoadingMore(false)
     }
@@ -147,7 +164,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
             {result.data ? (nextCursor ? t.summaryMore(loaded.length) : t.summary(rows.length, loaded.length)) : ''}
           </p>
         </div>
-        <div className="max-h-[max(12rem,calc(100dvh-24rem))] overflow-auto rounded-lg" role="region" aria-label={t.tableLabel(title)} tabIndex={0}>
+        <div ref={region} className="max-h-[max(12rem,calc(100dvh-24rem))] overflow-auto rounded-lg" role="region" aria-label={t.tableLabel(title)} tabIndex={0}>
           {result.isError ? (
             <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
           ) : result.isPending ? (
@@ -177,9 +194,9 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={body}>
                 {rows.map((row, index) => (
-                  <tr key={`${String(row[dimension])}:${String(row.country ?? '')}:${index}`} >
+                  <tr key={`${String(row[dimension])}:${String(row.country ?? '')}:${index}`} tabIndex={-1} className="scroll-mt-10 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid">
                     <td className="max-w-[16rem] px-3 py-2"><span className="block truncate" title={label(dimension, row)}>{label(dimension, row)}</span></td>
                     {metrics.map((metric) => (
                       <td key={metric} className="px-3 py-2 text-end tabular-nums">{formatBreakdownMetric(metric, row)}</td>
@@ -191,7 +208,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
           )}
         </div>
         {nextCursor ? (
-          <Button className="justify-self-start" disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
+          <Button className="justify-self-start" aria-disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
             {loadingMore ? t.loadingMore : t.loadMore}
           </Button>
         ) : null}
