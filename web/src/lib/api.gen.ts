@@ -5340,6 +5340,9 @@ export interface components {
              * @description Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.
              */
             events?: number;
+            /** @description Of recipients_total, how many recipients of an email channel do not have the message. Only with include=issue_webhooks and in failed or pending rows. A retry goes only to them. */
+            recipients_failed?: number;
+            recipients_total?: number;
             /**
              * Format: int64
              * @description 0 in an issue_webhook row.

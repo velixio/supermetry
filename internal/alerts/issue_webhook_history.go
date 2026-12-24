@@ -2,9 +2,14 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
+
+// ErrChannelUnreadable stands for every error of loading a channel, such as
+// settings that cannot be decrypted. The log has the cause.
+var ErrChannelUnreadable = errors.New("the channel could not be read")
 
 // What a row of the notification history is about.
 const (
@@ -30,14 +35,22 @@ func (s *Service) RecordIssueWebhookFailure(ctx context.Context, siteID int32, c
 	if len(channels) == 0 {
 		return nil // deleted meanwhile
 	}
+	channel := channels[0]
+	if channel.Unreadable {
+		// Without its settings no secret can be taken out of the cause.
+		cause = ErrChannelUnreadable
+	}
+	failure := describeFailure(channel, cause)
 	if _, err := s.store.Pool.Exec(ctx, `insert into alert_delivery_log
-		(org_id,site_id,alert_id,channel_id,channel_kind,channel_name,status,attempts,error_text,notification,fired_at,last_attempt_at,updated_at)
-		select org_id,id,-id::bigint,$2,$3,$4,'failed',$5,$6,'{"alert_id":"issue webhook","events":1}',$7::text::timestamptz,$8,$8 from sites where id=$1 and org_id=$9
+		(org_id,site_id,alert_id,channel_id,channel_kind,channel_name,status,attempts,error_text,notification,fired_at,last_attempt_at,updated_at,recipients_failed,recipients_total)
+		select org_id,id,-id::bigint,$2,$3,$4,'failed',$5,$6,'{"alert_id":"issue webhook","events":1}',$7::text::timestamptz,$8,$8,nullif($10,0),nullif($11,0) from sites where id=$1 and org_id=$9
 		on conflict(alert_id,channel_id,fired_at) do update set
 		channel_kind=excluded.channel_kind,channel_name=excluded.channel_name,attempts=excluded.attempts,error_text=excluded.error_text,
 		notification=jsonb_set(alert_delivery_log.notification,'{events}',to_jsonb((alert_delivery_log.notification->>'events')::bigint+1)),
-		last_attempt_at=excluded.last_attempt_at,updated_at=excluded.updated_at`,
-		siteID, channelID, channels[0].Kind, channels[0].Name, attempts, scrubDeliveryError(channels[0], cause.Error()), issueWebhookFiredAt, at, channels[0].OrgID); err != nil {
+		last_attempt_at=excluded.last_attempt_at,updated_at=excluded.updated_at,
+		recipients_failed=excluded.recipients_failed,recipients_total=excluded.recipients_total`,
+		siteID, channelID, channel.Kind, channel.Name, attempts, failure.Text, issueWebhookFiredAt, at, channel.OrgID,
+		failure.RecipientsFailed, failure.RecipientsTotal); err != nil {
 		return fmt.Errorf("record issue webhook failure: %w", err)
 	}
 	return nil

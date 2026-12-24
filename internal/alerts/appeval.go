@@ -274,6 +274,12 @@ func (e *Evaluator) crashFreeCandidate(ctx context.Context, alert Alert, cfg Ale
 	}}, nil
 }
 
+// firedAt gives each notification of one run its own time. The history has one row for
+// an alert, a channel and a time, and that row remembers who has the email.
+func firedAt(now time.Time, index int) time.Time {
+	return now.Add(time.Duration(index) * time.Microsecond)
+}
+
 // fireApp sends the candidates whose key has not fired yet, at most appMaxPerRun
 // per evaluation, stopping at the first delivery failure (the pending delivery
 // is retried through the delivery state and the rest follow on the next run).
@@ -299,7 +305,7 @@ func (e *Evaluator) fireApp(ctx context.Context, alert Alert, candidates []appCa
 		}
 		key := c.key
 		n := c.notification
-		n.AlertID, n.SiteID, n.Kind, n.FiredAt = alert.ID, alert.SiteID, alert.Kind, now
+		n.AlertID, n.SiteID, n.Kind, n.FiredAt = alert.ID, alert.SiteID, alert.Kind, firedAt(now, sent)
 		if err := e.fire(ctx, alert, n, func() error { return e.appDedup.RecordAppFired(ctx, alert.ID, key, now) }); err != nil {
 			return err
 		}

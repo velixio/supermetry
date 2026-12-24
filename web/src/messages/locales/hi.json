@@ -4540,6 +4540,8 @@
   "uiAlerts.history.retry": "डिलीवरी फिर से कोशिश करें",
   "uiAlerts.history.issueWebhook": "इश्यू वेबहुक",
   "uiAlerts.history.notDelivered": "{count, plural, one {# इवेंट नहीं पहुँचा} other {# इवेंट नहीं पहुँचे}}",
+  "uiAlerts.history.since": "{when} से",
+  "uiAlerts.history.recipientsFailed": "{total} में से {failed} प्राप्तकर्ताओं को नहीं भेजा जा सका",
   "uiAlerts.history.lastFailure": "आखिरी {when}",
   "uiAlerts.incidents.list": "इंसिडेंट",
   "uiAlerts.incidents.empty": "इस नियम के लिए अभी तक कोई इंसिडेंट नहीं।",
