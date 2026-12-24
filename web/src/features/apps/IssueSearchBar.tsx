@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { ErrorState } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiProblem } from '@/lib/apiProblem'
@@ -44,8 +45,8 @@ function searchMessage(error: Error): string {
 }
 
 /** The query bar: the search syntax, its inline error, a help list and the saved views menu. */
-export function IssueSearchBar({ siteId, value, error, canEdit, canSearchUsers, onSubmit }: {
-  siteId: number; value: string; error: Error | null; canEdit: boolean; onSubmit: (query: string) => void
+export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSearchUsers, onSubmit }: {
+  siteId: number; value: string; error: Error | null; onRetry: () => void; canEdit: boolean; onSubmit: (query: string) => void
   /** Whether the reader may search by user; the help does not offer it otherwise. */
   canSearchUsers: boolean
 }) {
@@ -93,7 +94,8 @@ export function IssueSearchBar({ siteId, value, error, canEdit, canSearchUsers, 
         </form>
       ) : null}
       {problem ? <ErrorPointer text={value} position={problem.position!} message={problem.message} /> : null}
-      {error && !problem ? <p role="alert" className="text-sm text-destructive">{searchMessage(error)}</p> : null}
+      {/* Asking again helps only when the search itself is not what was refused. */}
+      {error && !problem ? <ErrorState level="page" detail={searchMessage(error)} onRetry={error instanceof ApiProblem && error.status < 500 ? undefined : onRetry} /> : null}
       {help ? (
         <dl className="grid gap-x-4 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-[max-content_1fr]" aria-label={t.search.syntaxLabel}>
           {SYNTAX.filter(([, hint]) => canSearchUsers || hint !== 'user').map(([example, hint]) => (

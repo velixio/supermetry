@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -37,7 +38,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
       <AvailableFrom day={releases.data?.data_available_from} />
       {(releases.data?.releases.length ?? 0) > 1 ? <p className="text-sm text-muted-foreground">{t.table.compareHint}</p> : null}
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
-      {releases.isError ? <p role="alert" className="text-sm text-destructive">{releases.error.message}</p> : null}
+      {releases.isError ? <ErrorState level="page" detail={releases.error.message} onRetry={() => void releases.refetch()} /> : null}
       {releases.data && releases.data.releases.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p> : null}
       {releases.data && releases.data.releases.length > 0 ? (
         <Table>

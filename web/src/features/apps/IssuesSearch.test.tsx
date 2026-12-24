@@ -77,6 +77,7 @@ describe('issue search, saved views and bulk actions', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(text)
     expect(alert).not.toHaveTextContent('server text')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('shows the syntax error and marks its position', async () => {
@@ -89,6 +90,17 @@ describe('issue search, saved views and bulk actions', () => {
     expect(alert).toHaveTextContent('unknown search key "bogus"')
     expect(alert.querySelector('mark')).toHaveTextContent('b')
     expect(alert.querySelector('mark')?.parentElement?.textContent).toBe('timeout bogus:1')
+  })
+
+  it('offers to load the list again after an error of the server', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    let fail = true
+    privateRequest.mockImplementation((method: string, path: string) => fail && path.includes('/issues?') ? Promise.reject(new ApiProblem(503, { detail: 'This took too long' })) : answer(method, path))
+    renderWithQuery(<Harness />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toBeInTheDocument()
   })
 
   it('applies a saved view and saves the current query as a new one', async () => {

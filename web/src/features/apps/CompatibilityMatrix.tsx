@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
       </div>
       <AvailableFrom day={compat.data?.data_available_from} />
       {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
-      {compat.isError ? <p role="alert" className="text-sm text-destructive">{compat.error.message}</p> : null}
+      {compat.isError ? <ErrorState level="page" detail={compat.error.message} onRetry={() => void compat.refetch()} /> : null}
       {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noReports}</p> : null}
       {compat.data && compat.data.rows.length > 0 ? (
         <Table>

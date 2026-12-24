@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -52,7 +53,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
   const header = <><PageHeader title={name} description={t.transaction.pageDescription} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} /><AvailableFrom day={detail.data?.data_available_from} /></>
   const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/performance" params={{ org, site }} search={{ period: search.period }}>{t.common.backToPerformance}</Link>
   if (detail.isPending) return <PageContainer>{header}{back}<p role="status" className="text-sm text-muted-foreground">{t.transaction.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer>{header}{back}<p role="alert" className="text-sm text-destructive">{detail.error.message}</p></PageContainer>
+  if (detail.isError) return <PageContainer>{header}{back}<ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   return (
     <PageContainer>
