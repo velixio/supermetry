@@ -377,7 +377,7 @@ func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn, 
 		state, outcome = Transition(state, m.limits(), ci.Status)
 	}
 	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, duration_ms=coalesce($5, duration_ms), release=coalesce(nullif($6,''), release),
-  failure_status = coalesce(failure_status, $7), recovery_at = coalesce(recovery_at, $8)
+  failure_status = coalesce($7, failure_status), recovery_at = coalesce(recovery_at, $8)
   where site_id=$1 and checkin_id=$2 and ts=$3`,
 		ci.SiteID, row.id, row.ts, ci.Status, ci.DurationMS, ci.Release, failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
 		return err
@@ -570,7 +570,9 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 		return false, nil
 	}
 	state, outcome := Transition(m.state(), m.limits(), StatusTimeout)
-	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=coalesce(failure_status, $4) where site_id=$1 and checkin_id=$2 and ts=$3`,
+	// The row can be a missed one that a late start took over, with a failure of its
+	// own. It gives way only to a new one.
+	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=coalesce($4, failure_status) where site_id=$1 and checkin_id=$2 and ts=$3`,
 		siteID, id, ts, failureStatus(outcome, StatusTimeout)); err != nil {
 		return false, err
 	}
