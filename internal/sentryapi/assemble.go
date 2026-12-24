@@ -231,10 +231,10 @@ func coversSites(bundleSites, siteIDs []int32) bool {
 }
 
 // extendBundle adds the projects that a bundle does not cover, or all projects of the
-// organization if siteIDs is nil. Files that are written already get rows for them; the
-// stored files are the same. If the erase of the last project of the bundle starts
-// meanwhile, rows can be missing: then it returns pgx.ErrNoRows, as for a bundle that
-// nobody uses.
+// organization if siteIDs is nil. Projects that are deleted for good are left out. Files
+// that are written already get rows for them; the stored files are the same. If the erase of
+// the last project of the bundle starts meanwhile, rows can be missing: then it returns
+// pgx.ErrNoRows, as for a bundle that nobody uses.
 func extendBundle(ctx context.Context, tx pgx.Tx, id int64, bundleSites, siteIDs []int32) error {
 	if len(bundleSites) == 0 {
 		return nil // all projects
@@ -253,14 +253,24 @@ func extendBundle(ctx context.Context, tx pgx.Tx, id int64, bundleSites, siteIDs
 			added = append(added, site)
 		}
 	}
-	if len(added) == 0 {
-		return nil
+	added, err := existingSites(ctx, tx, added)
+	if err != nil || len(added) == 0 {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into app_artifact_files(bundle_id, site_id, `+columns+`)
 		select $1::bigint, s.site_id, f.* from (select distinct `+columns+` from app_artifact_files where bundle_id=$1) f, unnest($2::int[]) s(site_id)`, id, added); err != nil {
 		return err
 	}
 	return setBundleSites(ctx, tx, id, slices.Concat(bundleSites, added))
+}
+
+// existingSites returns those of the projects that are not deleted for good.
+func existingSites(ctx context.Context, tx pgx.Tx, siteIDs []int32) ([]int32, error) {
+	rows, err := tx.Query(ctx, `select id from sites where id=any($1) and erased_at is null and erasure_started_at is null order by id`, siteIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int32])
 }
 
 // setBundleSites changes the projects of a bundle if one of the old ones still uses it.
@@ -385,12 +395,13 @@ func (h *Handler) saveBundle(ctx context.Context, id, orgID, size int64, release
 	targets := []*int32{nil} // all projects
 	if len(siteIDs) > 0 {
 		// Projects that are deleted for good get no rows, also if no other one is left.
-		rows, err := tx.Query(ctx, `select id from sites where id=any($1) and erased_at is null and erasure_started_at is null order by id`, siteIDs)
+		existing, err := existingSites(ctx, tx, siteIDs)
 		if err != nil {
 			return err
 		}
-		if targets, err = pgx.CollectRows(rows, pgx.RowTo[*int32]); err != nil {
-			return err
+		targets = targets[:0]
+		for i := range existing {
+			targets = append(targets, &existing[i])
 		}
 	}
 	batch := &pgx.Batch{}

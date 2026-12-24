@@ -139,6 +139,15 @@ func TestBundleOfASecondProject(t *testing.T) {
 			e.checkBundleBlobs(t)
 		})
 	}
+	t.Run("a key with a project that is gone", func(t *testing.T) {
+		e, token := setup(t)
+		send(t, e, token, 200, twenty)
+		both := e.svc(t, e.owner, []string{Scope}, []int32{10, 20})
+		e.eraseProject(t, 10)
+		e.mustExec(t, `update app_artifact_bundles set site_ids='{20}'`)
+		send(t, e, both, 200)
+		check(t, e, "{20} 20:N")
+	})
 	t.Run("saved by another server", func(t *testing.T) {
 		e, _ := setup(t)
 		ctx := context.Background()

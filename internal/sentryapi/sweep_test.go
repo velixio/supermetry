@@ -223,3 +223,30 @@ func TestSweepRemoteSymbolsEvictsLeastRecentlyUsed(t *testing.T) {
 		t.Fatalf("tighter cap evicted %d, %v; want 1 more (mid)", n, err)
 	}
 }
+
+// A bundle that failed goes after a week, with the files that were stored before the
+// failure. Its chunks go with the next sweep that finds them old enough.
+func TestSweepRemovesFailedBundles(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	key := func(sum string) string { return bundlePrefix(e.owner.OrgID, strings.Repeat(sum, 40)) + "file" }
+	for sum, row := range map[string][2]string{"a": {"error", "8 days"}, "b": {"error", "6 days"}, "c": {"ok", "80 days"}, "d": {"assembling", "80 days"}} {
+		e.mustExec(t, `insert into app_artifact_bundles(org_id,site_ids,checksum,state,created_at) values ($1,'{10}',$2,$3,now()-$4::text::interval)`, e.owner.OrgID, strings.Repeat(sum, 40), row[0], row[1])
+		if _, err := e.blobs.PutIfAbsent(ctx, key(sum), strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run, want := range []int{1, 0} {
+		if res, err := Sweep(ctx, e.deps.Pool, e.blobs, time.Now(), ChunkGrace); err != nil || res.Bundles != want {
+			t.Fatalf("sweep %d = %+v, %v, want %d bundles", run, res, err, want)
+		}
+	}
+	if n := e.countOf(t, `select count(*) from app_artifact_bundles where checksum like 'a%'`); n != 0 || e.hasBlob(t, key("a")) {
+		t.Errorf("%d rows of the old failure, and its file is stored: %v", n, e.hasBlob(t, key("a")))
+	}
+	for _, sum := range []string{"b", "c", "d"} {
+		if !e.hasBlob(t, key(sum)) {
+			t.Errorf("the file of %s is gone", sum)
+		}
+	}
+}
