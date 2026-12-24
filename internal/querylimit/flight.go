@@ -175,6 +175,19 @@ func (f *flight) waits() bool {
 // until is without a limit: the clients watch their own.
 func (f *flight) until(context.Context, *Limiter) time.Time { return time.Time{} }
 
+// refusal asks the clients, because each has a limit of its own.
+func (f *flight) refusal(context.Context, *Limiter) time.Time {
+	f.turn.Lock()
+	defer f.turn.Unlock()
+	var first time.Time
+	for c := range f.clients {
+		if at := c.scope.refusal(c.ctx, c.limit); !at.IsZero() && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
+}
+
 func (f *flight) left() (time.Duration, bool) {
 	return f.limit - time.Since(f.start) + f.total(), true
 }

@@ -11,6 +11,7 @@ import { useCapability } from '@/lib/authorization'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
 import { countryLabel } from '@/lib/country'
 import { downloadStatsCSV, queryBody } from '@/lib/csv'
+import { fmt } from '@/lib/format'
 import { useStats, type StatsQuery } from '@/lib/stats'
 import { fullReport as t } from '@/messages/fullReport'
 
@@ -18,6 +19,7 @@ import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { downloadStatsJSON } from './fullReportExport'
 import { shell } from '@/messages/shell'
+import { shellDashboard } from '@/messages/shellDashboard'
 
 type Row = Record<string, unknown>
 
@@ -99,11 +101,11 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     try {
       const exportQuery = { ...reportQuery, metrics: (exportMetrics.length > 0 ? exportMetrics : [sortMetric]) as StatsQuery['metrics'], limit: undefined }
       if (kind === 'csv') {
-        await downloadStatsCSV(exportQuery)
-        setStatus({ ok: true, text: t.exported('CSV') })
+        const limit = await downloadStatsCSV(exportQuery)
+        setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(fmt.full(limit)) : t.exported('CSV') })
       } else {
-        const name = await downloadStatsJSON(exportQuery, dimension, exportColumns)
-        setStatus({ ok: true, text: t.exported(name) })
+        const { name, limit } = await downloadStatsJSON(exportQuery, dimension, exportColumns)
+        setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(fmt.full(limit)) : t.exported(name) })
       }
     } catch {
       setStatus({ ok: false, text: t.exportFailed })
@@ -215,7 +217,9 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
             </Button>
           </div>
           <p className="text-xs text-muted-foreground" id={noteId}>{canExport ? t.exportScope : t.noPermission}</p>
-          {status ? <p className={status.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'} role={status.ok ? 'status' : 'alert'}>{status.text}</p> : null}
+          {/* Always there: some screen readers announce only a change of the text. */}
+          <p className={status?.ok ? 'text-xs text-muted-foreground' : 'sr-only'} role="status">{status?.ok ? status.text : ''}</p>
+          {status && !status.ok ? <p className="text-xs text-destructive" role="alert">{status.text}</p> : null}
         </fieldset>
       </DialogContent>
     </Dialog>

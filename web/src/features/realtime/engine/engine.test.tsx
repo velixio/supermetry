@@ -151,6 +151,32 @@ describe('live stream in the dashboard', () => {
     unmount()
   })
 
+  it.each([401, 403, 404])('shows no late frame after the page was refused with status %i, until it is allowed again', async (status) => {
+    const works = get.getMockImplementation()!
+    const { client, result, unmount } = await live()
+    await wait(6_000)
+    get.mockImplementation(async () => ({ error: { status, title: 'Refused' }, response: { status } }))
+    await act(() => client.refetchQueries({ queryKey: realtimePageKey(7) }))
+    const states = () => [realtimePageKey(7), liveSummaryKey(7)].map((key) => client.getQueryState(key)!.status)
+    await send('snapshot', snapshot(7, 66))
+    await send('delta', { site_id: 7, active_visitors: 67 })
+    await wait(3_000)
+    await send('delta', { site_id: 7, active_visitors: 68 })
+    expect(states()).toEqual(['error', 'error'])
+    expect(result.current.state).toBe('polling')
+    expect([result.current.page?.active_visitors, result.current.summary?.active_visitors]).not.toContain(68)
+
+    get.mockImplementation(works)
+    polled = 5
+    await wait(6_000)
+    await send('delta', { site_id: 7, active_visitors: 6 })
+    expect(states()).toEqual(['success', 'success'])
+    expect(result.current.state).toBe('live')
+    expect(result.current.page!.active_visitors).toBe(6)
+    expect(result.current.summary!.active_visitors).toBe(6)
+    unmount()
+  })
+
   it('fetches the page once after every connection, for what no count shows', async () => {
     const { result, unmount } = await live()
     await wait(12_000)

@@ -82,6 +82,11 @@ test('a tip hides while its button is scrolled out of view', async ({ page, owne
   await scrollBy(400)
   await expect(button).not.toBeInViewport()
   await expect(bubble).toBeHidden()
+  // Nor does it take the Escape key, which is for what the user sees.
+  await page.evaluate(() => window.addEventListener('keydown', (event) => Object.assign(window, { escapeTaken: event.defaultPrevented }), { once: true }))
+  await settle(page)
+  await page.keyboard.press('Escape')
+  expect(await page.evaluate(() => (window as unknown as { escapeTaken?: boolean }).escapeTaken)).toBe(false)
   await scrollBy(-400)
   await expect(button).toBeInViewport()
   await expect(bubble).toBeVisible()
@@ -116,6 +121,30 @@ test('a sidebar entry whose name is visible has no tooltip', async ({ page, owne
   await entry.focus()
   await expect(page.locator('[data-slot=sidebar][data-peek=true]')).toHaveCount(1)
   await settle(page)
+  await expect(tip(page)).toHaveCount(0)
+})
+
+test('an entry of the collapsed sidebar shows its name in a tooltip', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)
+  await page.getByRole('button', { name: 'Toggle sidebar' }).first().click()
+  await page.mouse.move(900, 500, { steps: 5 })
+  await expect(page.locator('[data-slot=sidebar][data-state=collapsed]')).toHaveCount(1)
+  await expect(page.locator('[data-slot=sidebar][data-peek=true]')).toHaveCount(0)
+  const entry = page.locator('[data-sidebar=menu-button][href*="/sessions?"]').first()
+  // The sidebar opens after 300 ms under the pointer and the tooltip goes, so the page itself notes what it showed.
+  await page.evaluate(() => {
+    const seen: string[] = []
+    Object.assign(window, { tooltipsSeen: seen })
+    new MutationObserver(() => {
+      for (const bubble of document.querySelectorAll('[data-slot=tooltip-content]')) {
+        if (getComputedStyle(bubble).visibility === 'visible') seen.push(bubble.firstChild?.textContent ?? '')
+      }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true })
+  })
+  await entry.hover()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { tooltipsSeen: string[] }).tooltipsSeen)).toContain('Sessions')
+  await expect(page.locator('[data-slot=sidebar][data-peek=true]')).toHaveCount(1)
   await expect(tip(page)).toHaveCount(0)
 })
 

@@ -66,7 +66,7 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"unique_customers":2`) {
 			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 		}
-		if got := stub.lastRequest; got.Dimension != "source" || got.Attribution != "last_click" || got.LookbackDays != 14 || got.Limit != 5 {
+		if got := stub.lastRequest; got.Dimension != "source" || got.Attribution != "last_click" || got.LookbackDays != 14 || got.Limit != 5 || got.AllRows {
 			t.Fatalf("request = %+v", got)
 		}
 	})
@@ -81,6 +81,17 @@ func TestRevenueReportEndpoint(t *testing.T) {
 			!strings.HasPrefix(body, "source,orders,revenue,average_order_value,unique_customers,repeat_customers,repeat_rate\n") || strings.Contains(body, "\n=HYPERLINK") {
 			t.Fatalf("status=%d type=%q body=%q", response.Code, response.Header().Get("Content-Type"), body)
 		}
+		if !stub.lastRequest.AllRows {
+			t.Error("export without a limit does not ask for all rows")
+		}
+		revenueRequest(t, stub, exporter, revenueQuery+"&limit=5", "Accept", "text/csv")
+		if got := stub.lastRequest; got.AllRows || got.Limit != 5 {
+			t.Errorf("export with a limit: request = %+v", got)
+		}
+		revenueRequest(t, stub, reader, revenueQuery)
+		if stub.lastRequest.AllRows {
+			t.Error("the JSON report asks for all rows")
+		}
 		const header = "X-Supermetry-Visits-Available-From"
 		if got := response.Header().Values(header); len(got) != 0 {
 			t.Errorf("%s = %q without missing visits", header, got)
@@ -90,6 +101,18 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		marked := revenueRequest(t, &partial, exporter, revenueQuery, "Accept", "text/csv")
 		if got := marked.Header().Get(header); got != "2026-09-30" || marked.Body.String() != body {
 			t.Errorf("%s = %q, body = %q; want 2026-09-30 and the same rows", header, got, marked.Body.String())
+		}
+	})
+
+	t.Run("csv export names the order limit when it cut the report", func(t *testing.T) {
+		exporter := api.Principal{OrgID: 7, Scopes: []string{"stats:read", "data:export"}, SiteIDs: []int32{1}}
+		for truncated, want := range map[bool]string{true: "20000", false: ""} {
+			cut := *stub
+			cut.report.Truncated = truncated
+			response := revenueRequest(t, &cut, exporter, revenueQuery, "Accept", "text/csv")
+			if got := response.Header().Get("X-Supermetry-Order-Limit"); response.Code != http.StatusOK || got != want {
+				t.Errorf("truncated %v: status = %d, X-Supermetry-Order-Limit = %q, want %q", truncated, response.Code, got, want)
+			}
 		}
 	})
 

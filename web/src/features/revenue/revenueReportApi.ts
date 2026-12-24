@@ -73,8 +73,9 @@ export function useRevenueCustomers(siteId: number, orgId: number, from: string,
   })
 }
 
+/** Without a limit, the file has every row. */
 export async function downloadRevenueCsv(siteId: number, orgId: number, params: RevenueReportParams): Promise<void> {
-  const response = await revenueFetch(reportPath(siteId, { ...params, limit: 500 }), orgId, 'text/csv')
+  const response = await revenueFetch(reportPath(siteId, { ...params, limit: undefined }), orgId, 'text/csv')
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url

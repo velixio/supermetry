@@ -168,6 +168,7 @@ export const serverErrors = {
   share_settings_invalid: 'Check the settings of the shared link. Addresses for embedding look like https://example.com, without a slash at the end.',
   invitation_details_invalid: 'Check the email address, the role and the projects of the invitation.',
   saved_view_owner_only: 'Only the owner of this saved view or an administrator can change it.',
+  user_session_required: 'Sign in to your account to do this. It is not possible with an API key or a shared link.',
 }
 
 registerCatalogue('serverErrors', serverErrors)

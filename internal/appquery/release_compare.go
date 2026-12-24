@@ -18,6 +18,8 @@ type ReleaseComparison struct {
 	} `json:"delta"`
 	// OnlyInB lists issues with events in B and none in A.
 	OnlyInB []TopIssue `json:"only_in_b"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 func rateDelta(a, b *float64) *float64 {
@@ -46,6 +48,7 @@ func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a,
 	if out.B, err = q.ReleaseDetail(ctx, scope, f, b); err != nil {
 		return ReleaseComparison{}, err
 	}
+	out.DataAvailableFrom = out.A.DataAvailableFrom
 	out.Delta.CrashFreeSessions = rateDelta(out.A.Health.CrashFreeSessions, out.B.Health.CrashFreeSessions)
 	out.Delta.CrashFreeUsers = rateDelta(out.A.Health.CrashFreeUsers, out.B.Health.CrashFreeUsers)
 	out.Delta.NewIssues = out.B.Health.NewIssues - out.A.Health.NewIssues

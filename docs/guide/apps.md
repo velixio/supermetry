@@ -520,7 +520,7 @@ An archived issue escalates back to open (activity "escalated", by System) when 
 
 ### Email notifications
 
-Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone.
+Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone. If the mail server or Supermetry is down then, it goes out later, up to 24 hours after that time.
 
 ## Issue webhooks
 
@@ -772,8 +772,8 @@ and rollups catch up; a hit older than the limit is dropped as `too_old`.
 | Metric | Definition |
 |---|---|
 | Daily, weekly, monthly active installs | Distinct installs with a hit in the site's local day, in the 7 and 30 local days ending that day. Counts are never summed across days, so a range total is the distinct installs of the range |
-| Stickiness | Mean daily active installs over the range divided by the distinct installs of the range |
-| New installs | Installs whose first active day inside the retention window is that day |
+| Stickiness | Mean daily active installs over the days of the range that are still stored, divided by the distinct installs of the range |
+| New installs | Installs whose first active day inside the retention window is that day. An install that returns after its earlier days are deleted counts as new again |
 | Release, platform, country, OS, device adoption | Installs per value and their share of the active installs. An install that used two values in the period counts once in each, so shares can add up to more than 100% |
 | Engagement | Sessions, sessions per install, mean and median session length, screens per session |
 | Funnels | Ordered screens and events inside one session. Count by installs counts the installs with any session that reached the step; count by sessions counts sessions |

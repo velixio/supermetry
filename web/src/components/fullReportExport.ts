@@ -17,8 +17,8 @@ export function jsonFilename(query: StatsQuery, dimension: string): string {
   return `${part(slugFromLocation(query.siteId))}-${part(dimension)}-${query.dateRange.from}-${query.dateRange.to}.json`
 }
 
-/** Pages through the existing query endpoint so JSON covers every row, not only one page. */
-export async function fetchAllRows(query: StatsQuery): Promise<Record<string, unknown>[]> {
+/** Pages through the existing query endpoint so JSON covers every row, not only one page. more: rows are left after the last page. */
+async function fetchAllRows(query: StatsQuery): Promise<{ rows: Record<string, unknown>[]; more: boolean }> {
   const rows: Record<string, unknown>[] = []
   let cursor: string | undefined
   for (let page = 0; page < maxPages; page += 1) {
@@ -29,13 +29,14 @@ export async function fetchAllRows(query: StatsQuery): Promise<Record<string, un
     if (!data || typeof data === 'string') throw new Error('empty response')
     rows.push(...((data.rows ?? []) as Record<string, unknown>[]))
     cursor = data.next_cursor ?? undefined
-    if (!cursor) return rows
+    if (!cursor) return { rows, more: false }
   }
-  return rows
+  return { rows, more: true }
 }
 
-export async function downloadStatsJSON(query: StatsQuery, dimension: string, columns: string[]): Promise<string> {
-  const rows = await fetchAllRows(query)
+/** Saves the file. Returns its name, and the number of rows if more were left. */
+export async function downloadStatsJSON(query: StatsQuery, dimension: string, columns: string[]): Promise<{ name: string; limit?: number }> {
+  const { rows, more } = await fetchAllRows(query)
   const picked = rows.map((row) => Object.fromEntries(columns.map((column) => [column, row[column] ?? null])))
   const body = {
     site_id: query.siteId,
@@ -50,5 +51,5 @@ export async function downloadStatsJSON(query: StatsQuery, dimension: string, co
   link.download = name
   link.click()
   URL.revokeObjectURL(url)
-  return name
+  return { name, limit: more ? rows.length : undefined }
 }

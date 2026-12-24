@@ -13,7 +13,7 @@ class LiveSummaryError extends Error {
   }
 }
 
-import { settlePoll, usePollingNeeded } from './liveConnection'
+import { refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
 import { liveSummaryKey } from './liveSummaryKey'
 import { dataErrors } from '@/messages/dataErrors'
 
@@ -38,6 +38,7 @@ export function useLiveSummary(siteId: number) {
       })
       const status = result.response.status
       if (result.error) {
+        refusePoll(siteId, status, requestedAt)
         throw new LiveSummaryError(status, result.error.detail ?? result.error.title)
       }
       if (!result.data) {

@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,32 +99,36 @@ func (s *Service) ForgetRecipients(ctx context.Context, alertID, channelID int64
 	return nil
 }
 
-func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, siteID int32, filter HistoryFilter) ([]DeliveryRecord, error) {
+// ListHistory returns one page, newest first, and where the next one starts: nil after
+// the last page.
+func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, siteID int32, filter HistoryFilter) ([]DeliveryRecord, *HistoryPosition, error) {
 	if !authz.Can(principal, authz.ActionAlertsManage, siteID) {
-		return nil, ErrForbidden
+		return nil, nil, ErrForbidden
 	}
 	if filter.Limit <= 0 || filter.Limit > maxHistoryPageSize {
 		filter.Limit = 50
 	}
 	result, err := s.historyRows(ctx, principal.OrgID, siteID, filter, `l.alert_id>=0 and ($5=0 or l.alert_id=$5)`, "l.created_at")
 	if err != nil {
-		return result, err
+		return nil, nil, err
 	}
 	if !filter.IssueWebhooks {
 		for i := range result {
 			result[i].RecipientsFailed, result[i].RecipientsTotal = 0, 0
 		}
-		return result, nil
+		page, next := cutPage(result, filter.Limit)
+		return page, next, nil
 	}
 	for i := range result {
 		result[i].Source = SourceAlert
 	}
 	if filter.AlertID != 0 {
-		return result, nil
+		page, next := cutPage(result, filter.Limit)
+		return page, next, nil
 	}
 	webhooks, err := s.historyRows(ctx, principal.OrgID, siteID, filter, `l.alert_id=-$1::bigint and $5=0`, "l.updated_at")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, item := range webhooks {
 		item.Source, item.AlertID = SourceIssueWebhook, 0
@@ -132,18 +137,30 @@ func (s *Service) ListHistory(ctx context.Context, principal authz.Principal, si
 		}
 		result = append(result, item)
 	}
-	// A webhook row stands where its last failure belongs.
-	at := func(item DeliveryRecord) time.Time {
-		if item.Source == SourceIssueWebhook {
-			return item.UpdatedAt
-		}
-		return item.CreatedAt
+	slices.SortFunc(result, func(a, b DeliveryRecord) int {
+		x, y := positionOf(a), positionOf(b)
+		return cmp.Or(y.at.Compare(x.at), cmp.Compare(y.id, x.id))
+	})
+	page, next := cutPage(result, filter.Limit)
+	return page, next, nil
+}
+
+// cutPage cuts rows, of which there is one more than limit if another page follows.
+func cutPage(rows []DeliveryRecord, limit int) ([]DeliveryRecord, *HistoryPosition) {
+	if len(rows) <= limit {
+		return rows, nil
 	}
-	slices.SortStableFunc(result, func(a, b DeliveryRecord) int { return at(b).Compare(at(a)) })
-	return result[:min(len(result), filter.Limit)], nil
+	next := positionOf(rows[limit-1])
+	return rows[:limit], &next
 }
 
 func (s *Service) historyRows(ctx context.Context, orgID int64, siteID int32, filter HistoryFilter, which, newest string) ([]DeliveryRecord, error) {
+	// One row more than the page tells whether there is a next one.
+	args := []any{siteID, orgID, filter.Status, filter.ChannelKind, filter.AlertID, filter.Limit + 1}
+	if filter.After != nil {
+		which += ` and (` + newest + `,l.id)<($7,$8)`
+		args = append(args, filter.After.at, filter.After.id)
+	}
 	rows, err := s.store.Pool.Query(ctx, `select l.id,l.alert_id,l.site_id,l.channel_id,l.channel_kind,l.channel_name,l.status,l.attempts,l.error_text,
 		l.fired_at,l.last_attempt_at,l.delivered_at,l.created_at,l.updated_at,
 		case when l.alert_id<0 then (l.notification->>'events')::bigint else 0 end,
@@ -151,7 +168,7 @@ func (s *Service) historyRows(ctx context.Context, orgID int64, siteID int32, fi
 		from alert_delivery_log l join sites s on s.id=l.site_id
 		where l.site_id=$1 and s.org_id=$2 and s.deleted_at is null
 		and ($3='' or l.status=$3) and ($4='' or l.channel_kind=$4) and `+which+`
-		order by `+newest+` desc,l.id desc limit $6`, siteID, orgID, filter.Status, filter.ChannelKind, filter.AlertID, filter.Limit)
+		order by `+newest+` desc,l.id desc limit $6`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list notification history: %w", err)
 	}

@@ -565,6 +565,58 @@ func TestCheckInsThatCreateNothingDoNotWait(t *testing.T) {
 	}
 }
 
+// Another server hangs while it holds the locks: the check-ins that need them fail after a
+// moment, and the ones behind them are recorded.
+func TestAHangingServerDoesNotStopCheckIns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.store.lockWait = 100 * time.Millisecond
+	cfg := intervalCfg("1 hour", 1, 30)
+	checkIn := func(slug, id string) CheckIn {
+		return CheckIn{SiteID: 7, Slug: slug, Environment: "production", ID: id, Status: StatusOK, At: f.now, Config: cfg}
+	}
+	for slug, id := range map[string]string{"held": "00000000-0000-4000-8000-000000000001", "free": "00000000-0000-4000-8000-000000000002"} {
+		if err := f.store.Record(ctx, checkIn(slug, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from app_monitors where slug = 'held' for update`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, createLock(7)); err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"held", "new"} {
+		if err := f.store.Record(ctx, checkIn(slug, id1)); !db.IsLockError(err) {
+			t.Errorf("%s: err = %v, want the end of the wait for the lock", slug, err)
+		}
+	}
+	w := NewWriter(f.store, 8, nil)
+	for _, ci := range []CheckIn{checkIn("held", id1), checkIn("new", id2), checkIn("free", id3)} {
+		if !w.Enqueue(ci) {
+			t.Fatal("the queue is full")
+		}
+	}
+	w.Close()
+	var ids []string
+	if err := f.pool.QueryRow(ctx, `select array_agg(checkin_id::text) from app_checkins where checkin_id = any($1::uuid[])`, []string{id1, id2, id3}).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != id3 {
+		t.Errorf("recorded = %v, want only the one of the free monitor", ids)
+	}
+	// The limit is for this transaction only, not for the connection.
+	var left string
+	if err := f.pool.QueryRow(ctx, `show lock_timeout`).Scan(&left); err != nil || left != "0" {
+		t.Errorf("lock_timeout after the check-ins = %q, %v", left, err)
+	}
+}
+
 func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

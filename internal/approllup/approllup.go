@@ -1,5 +1,5 @@
 // Package approllup rebuilds the App Health daily and hourly rollups from the
-// raw app_events table. Every run replaces whole buckets, so it is idempotent
+// raw tables: app_events, app_sessions and, for active installs, events. Every run replaces whole buckets, so it is idempotent
 // and a late event simply reopens its day.
 package approllup
 
@@ -21,6 +21,11 @@ import (
 
 // Every is how often the scheduler job reruns the recent days.
 const Every = 10 * time.Minute
+
+// completeDays is how many days back all raw data is still there, whatever the
+// retention: the shortest one is 7 days, less one because a day of the project
+// can begin before the day in UTC.
+const completeDays = 6
 
 // lockClass namespaces the per-site advisory lock that serialises recomputes.
 const lockClass = 0x41524c // "ARL"
@@ -106,6 +111,13 @@ func DayBounds(day time.Time, loc *time.Location) (start, end time.Time) {
 // every whole hour the day touches is recomputed from all events in that hour:
 // both neighbouring days then write the same count.
 func RecomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time) error {
+	return recomputeDay(ctx, pool, siteID, day, true, false)
+}
+
+// recomputeDay replaces the rollups of app events and sessions if health is set.
+// It replaces the active installs of the day too, but with keepActive it only
+// writes them if the day has none.
+func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, keepActive bool) error {
 	var zone string
 	if err := pool.QueryRow(ctx, `select timezone from sites where id = $1`, siteID).Scan(&zone); err != nil {
 		return fmt.Errorf("load site time zone: %w", err)
@@ -124,11 +136,20 @@ func RecomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
 			return fmt.Errorf("lock app rollups: %w", err)
 		}
-		statements := []struct {
+		type statement struct {
 			name string
 			sql  string
 			args []any
-		}{
+		}
+		var statements []statement
+		if !keepActive {
+			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
+		}
+		statements = append(statements, statement{"insert app active day", `
+insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
+select $1, $2::date, a.* from (` + ActiveDaySelect + `) a
+where not exists (select 1 from app_active_day where site_id = $1 and day = $2::date)`, []any{siteID, date, start, end}})
+		ofHealth := []statement{
 			{"clear issue daily", `delete from app_issue_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert issue daily", `
 insert into app_issue_daily (site_id, issue_id, day, events, installs, crashes)
@@ -157,11 +178,6 @@ from app_events e
 left join pings p on p.session_hash = e.session_hash
 where e.site_id = $1 and e.ts >= $3 and e.ts < $4
 group by e.site_id, e.release, e.platform`, []any{siteID, date, start, end}},
-			{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}},
-			{"insert app active day", `
-insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
-select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`, []any{siteID, date, start, end}},
-
 			{"clear session daily", `delete from app_session_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert session daily", `
 with s as (
@@ -216,6 +232,9 @@ cross join lateral (values ('release', e.release), ('environment', e.environment
 where e.site_id = $1 and e.kind <> 'session' and k.value <> '' and e.issue_id in (
   select distinct issue_id from app_events where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session')
 group by e.site_id, e.issue_id, k.key, left(k.value, 200)`, []any{siteID, start, end}},
+		}
+		if health {
+			statements = append(statements, ofHealth...)
 		}
 		for _, s := range statements {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
@@ -284,24 +303,40 @@ func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) sche
 	}}
 }
 
-// RecomputeAll rebuilds every day, from the site's first event to today, of
-// every live app project. The recompute-rollups command uses it.
+// RecomputeAll rebuilds the days of every live app project from its first raw
+// data to today. Stored daily counts of active installs older than seven days
+// are kept, because part of their raw data may have expired: events keep the
+// retention they were stored with, so the first day can be incomplete and later
+// days can be missing. Such a day is only written if it has no counts. The
+// rollups of app events and sessions are replaced from the first of these on.
+// The recompute-rollups command uses it.
 func RecomputeAll(ctx context.Context, pool *pgxpool.Pool, now time.Time) (int, error) {
 	rows, err := pool.Query(ctx, `
-select s.id, s.timezone, (select min(ts) from app_events e where e.site_id = s.id)
-from sites s where s.kind = 'app' and s.deleted_at is null`)
+with app as (
+  select id, timezone from sites where kind = 'app' and deleted_at is null
+), started as (
+  select site_id, min(started) as first from app_sessions where site_id in (select id from app) group by site_id
+), product as (
+  select site_id, min(ts) as first from events where kind in (0, 1) and site_id in (select id from app) group by site_id
+)
+select app.id, app.timezone,
+       least((select min(ts) from app_events e where e.site_id = app.id), started.first), product.first
+from app
+left join started on started.site_id = app.id
+left join product on product.site_id = app.id
+order by app.id`)
 	if err != nil {
 		return 0, fmt.Errorf("list app projects: %w", err)
 	}
 	type site struct {
-		id    int32
-		zone  string
-		first *time.Time
+		id              int32
+		zone            string
+		health, product *time.Time
 	}
 	var all []site
 	for rows.Next() {
 		var s site
-		if err := rows.Scan(&s.id, &s.zone, &s.first); err != nil {
+		if err := rows.Scan(&s.id, &s.zone, &s.health, &s.product); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -314,18 +349,29 @@ from sites s where s.kind = 'app' and s.deleted_at is null`)
 	var errs []error
 	done := 0
 	for _, s := range all {
-		if s.first == nil {
-			continue
-		}
 		loc := location(s.zone)
-		first, today := s.first.In(loc), now.In(loc)
-		from := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.UTC)
-		to := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+		localDay := func(at time.Time) time.Time {
+			at = at.In(loc)
+			return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC)
+		}
+		// Without raw data, the first day is after the last one.
+		to := localDay(now)
+		health, product := to.AddDate(0, 0, 1), to.AddDate(0, 0, 1)
+		if s.health != nil {
+			health = localDay(*s.health)
+		}
+		if s.product != nil {
+			product = localDay(*s.product)
+		}
+		from := health
+		if product.Before(from) {
+			from = product
+		}
 		for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 			if err := ctx.Err(); err != nil {
 				return done, errors.Join(append(errs, err)...)
 			}
-			if err := RecomputeDay(ctx, pool, s.id, d); err != nil {
+			if err := recomputeDay(ctx, pool, s.id, d, !d.Before(health), d.Before(to.AddDate(0, 0, -completeDays))); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", s.id, d.Format(time.DateOnly), err))
 				continue
 			}

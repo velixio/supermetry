@@ -114,6 +114,7 @@ describe('RevenueBreakdown', () => {
     await screen.findByText('$66.67')
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init.headers.Accept === 'text/csv')).toBe(true))
+    expect(String(fetchMock.mock.calls.find(([, init]) => init.headers.Accept === 'text/csv')![0])).not.toContain('limit=')
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
     fetchMock.mockImplementation((url: string, init: { headers: Record<string, string> }) => init.headers.Accept === 'text/csv' ? reply(403, { detail: 'no' }) : reply(200, report))
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
