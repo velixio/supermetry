@@ -642,7 +642,7 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them.
 
 **Several projects can release the same version.** What a command changes depends on the token:
 
