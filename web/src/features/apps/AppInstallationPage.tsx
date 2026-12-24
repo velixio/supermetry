@@ -168,7 +168,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
           {sdks.map((sdk) => (
             <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
               <p className="text-sm text-muted-foreground">{sdk.note}</p>
-              <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
+              <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
               <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
             </TabsContent>
           ))}
@@ -253,12 +253,12 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
                 {kit.install ? (
                   <>
                     <h3 className="text-sm font-medium">{t.legacy.installHeading}</h3>
-                    <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.legacy.installLabel(kit.label)}><code>{kit.install}</code></pre>
+                    <pre role="group" className="overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.legacy.installLabel(kit.label)}><code>{kit.install}</code></pre>
                     <CopyButton value={kit.install} label={t.legacy.copyInstall(kit.label)} />
                     <h3 className="text-sm font-medium">{t.legacy.setUpHeading}</h3>
                   </>
                 ) : null}
-                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(kit.label)}><code>{snippets[kit.value]}</code></pre>
+                <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(kit.label)}><code>{snippets[kit.value]}</code></pre>
                 <CopyButton value={snippets[kit.value]} label={t.sdk.copyCode(kit.label)} />
               </TabsContent>
             ))}
