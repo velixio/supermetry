@@ -14,7 +14,6 @@ import { DashboardNoDataBanner } from '../components/NoDataBanner'
 import { GettingStartedChecklist } from '@/features/onboarding/GettingStartedChecklist'
 import { StatsStrip } from '../components/StatsStrip'
 import { DashboardSummary } from '@/features/dashboard-summary/DashboardSummary'
-import { ResponsiveFilters } from '../components/ResponsiveFilters'
 import { Button } from '../components/ui/button'
 import { ViewOptionsMenu } from '../components/ViewOptionsMenu'
 import { Skeleton } from '../components/ui/skeleton'
@@ -40,7 +39,7 @@ import { getSite } from '@/features/sites/api'
 import { siteNeedsDetails, type Site } from '@/lib/me'
 import { appFilterSearch, parseAppSearch } from '@/features/apps/search'
 import { PageContainer } from '@/components/PageContainer'
-import { HeaderToolbar } from '@/components/HeaderToolbar'
+import { HeaderFilters } from '@/components/HeaderFilters'
 import { PageHeader } from '@/components/PageHeader'
 import type { Dashboard } from '../features/dashboards/api'
 import { dashKey, parseDashKey } from '../features/dashboards/layout'
@@ -248,41 +247,7 @@ function WebDashboardStateRoute() {
     },
   } : undefined
 
-  // Dashboard switcher, manage, view options and export: one quiet cluster at the end of the filter row.
-  // Wide screens put the filters in the app header (HeaderToolbar); narrow ones keep a sticky row.
-  const filterControls = (className: string) => (
-      <ResponsiveFilters
-        className={className}
-        lead={<DatePicker
-          search={search}
-          dateRange={query.dateRange}
-          labels={en.dashboard}
-          onChange={updateSearch}
-          timezone={timezone}
-        />}
-        trailing={dashboardActions}
-      >
-        {anonymous ? <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p className="text-muted-foreground">{routePagesDashboard.anonymousFilters.hint}</p>
-          {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)}
-          {dropped.length > 0 ? <p role="status">{en.dashboard.invalidFilter}</p> : null}
-        </div> : <FilterBar
-          siteId={site.id}
-          orgId={membership?.org.id}
-          canEdit={membership?.role !== 'viewer'}
-          dateRange={query.dateRange}
-          filters={filters}
-          dropped={dropped}
-          invalidNotice={en.dashboard.invalidFilter}
-          onApply={(segmentFilters) =>
-            updateSearch(replaceFilters(search, segmentFilters))
-          }
-          onAdd={onFilter}
-          onRemove={(index) => updateSearch(removeFilter(search, index))}
-        />}
-      </ResponsiveFilters>
-  )
-
+  // Dashboard switcher, manage, view options and export: one quiet cluster at the end of the filters.
   const dashboardActions = (
     <>
       <Suspense fallback={null}>
@@ -329,13 +294,36 @@ function WebDashboardStateRoute() {
         {dashboardActions}
       </div> : null}
       {edit ? null : (
-        <HeaderToolbar fallback={
-          <div ref={setFilterRow} aria-label={en.polish.filters} className="sticky top-12 z-10 -my-1 bg-background py-1" role="group">
-            {filterControls('justify-start')}
-          </div>
-        }>
-          {filterControls('flex-nowrap')}
-        </HeaderToolbar>
+        <HeaderFilters
+          rowRef={setFilterRow}
+          lead={<DatePicker
+            search={search}
+            dateRange={query.dateRange}
+            labels={en.dashboard}
+            onChange={updateSearch}
+            timezone={timezone}
+          />}
+          trailing={dashboardActions}
+        >
+          {anonymous ? <div className="flex flex-wrap items-center gap-2 text-sm">
+            <p className="text-muted-foreground">{routePagesDashboard.anonymousFilters.hint}</p>
+            {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)}
+            {dropped.length > 0 ? <p role="status">{en.dashboard.invalidFilter}</p> : null}
+          </div> : <FilterBar
+            siteId={site.id}
+            orgId={membership?.org.id}
+            canEdit={membership?.role !== 'viewer'}
+            dateRange={query.dateRange}
+            filters={filters}
+            dropped={dropped}
+            invalidNotice={en.dashboard.invalidFilter}
+            onApply={(segmentFilters) =>
+              updateSearch(replaceFilters(search, segmentFilters))
+            }
+            onAdd={onFilter}
+            onRemove={(index) => updateSearch(removeFilter(search, index))}
+          />}
+        </HeaderFilters>
       )}
       {membership && me.data ? (
         <GettingStartedChecklist

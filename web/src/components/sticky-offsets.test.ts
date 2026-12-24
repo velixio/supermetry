@@ -24,7 +24,7 @@ const EXPECTED = [
   'src/components/context-panel/ContextPanel.tsx: sticky top-12',
   'src/components/FullReportDialog.tsx: sticky top-0',
   'src/features/settings/SettingsPages.tsx: lg:sticky lg:top-17',
-  'src/routes/app.$org.$site.index.tsx: sticky top-12',
+  'src/components/HeaderFilters.tsx: sticky top-12',
 ]
 
 it('lists every sticky top offset and keeps them clear of the 48px app header', () => {
