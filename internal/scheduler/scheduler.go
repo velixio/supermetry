@@ -19,6 +19,7 @@ const (
 	initialBackoff = time.Second
 	maximumBackoff = 5 * time.Minute
 	minimumPause   = time.Second
+	longestFirst   = time.Hour
 	unlockTimeout  = 5 * time.Second
 )
 
@@ -37,7 +38,9 @@ type Ticker interface {
 	Stop()
 }
 
-// Job is a named periodic operation.
+// Job is a named periodic operation. It runs first after Every, but after an hour at
+// most, because nothing remembers the last run: a server that starts again each day would
+// never run a daily job.
 type Job struct {
 	Name       string
 	Every      time.Duration
@@ -123,7 +126,11 @@ func (s *Scheduler) Run(ctx context.Context) error {
 }
 
 func (s *Scheduler) runJob(ctx context.Context, locks *pgxpool.Pool, job Job) {
-	ticker := s.clock.NewTicker(job.Every)
+	first := job.Every
+	if !job.RunOnStart {
+		first = min(first, longestFirst)
+	}
+	ticker := s.clock.NewTicker(first)
 	defer ticker.Stop()
 
 	backoff := initialBackoff

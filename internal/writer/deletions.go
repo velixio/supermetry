@@ -228,6 +228,12 @@ func deleteVisits(ctx context.Context, tx pgx.Tx, rows []deletedRow) error {
 		}
 		unknown[key] = row
 	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	if err := planForValues(ctx, tx); err != nil {
+		return err
+	}
 	for _, row := range unknown {
 		// first_ts and last_ts can only grow, so the same visit may come again.
 		if _, err := tx.Exec(ctx, `
@@ -257,6 +263,16 @@ set first_ts=least(known.first_ts,excluded.first_ts), last_ts=greatest(known.las
 		if err := markClosedDays(ctx, tx, []siteDay{{row.site, row.day.AddDate(0, 0, -1)}, {row.site, row.day}, {row.site, row.day.AddDate(0, 0, 1)}}); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// planForValues has the later statements of tx planned for their own values. After
+// five runs on a connection PostgreSQL also makes one plan for all values, and that
+// locks every partition of a table until the transaction ends.
+func planForValues(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `set local plan_cache_mode = force_custom_plan`); err != nil {
+		return fmt.Errorf("plan statements for their values: %w", err)
 	}
 	return nil
 }

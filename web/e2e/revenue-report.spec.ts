@@ -39,6 +39,11 @@ test('revenue breakdown, attribution and customers', async ({ page, owner }) => 
   await owner.login(page, url)
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  // The answer has one day of three; the chart and its table show all three, with dates and amounts on the axes.
+  const trend = page.getByRole('region', { name: 'Revenue over time' })
+  await expect(trend.getByRole('row')).toHaveText([/Date/, /Sep 28, 2026\$40\.00/, /Sep 29, 2026\$0\.00/, /Sep 30, 2026\$0\.00/])
+  await expect(trend.locator('.recharts-xAxis-tick-labels text')).toHaveText(['Sep 28', 'Sep 29', 'Sep 30'])
+  await expect(trend.locator('.recharts-yAxis-tick-labels text').last()).toHaveText('$40')
   await expect(page.getByRole('heading', { name: 'Revenue by breakdown' })).toBeVisible()
   await expect(page.getByRole('rowheader', { name: /Direct or unknown/ })).toBeVisible()
   await expect(page.getByText(/capped at 20,000 orders/i)).toBeVisible()
@@ -82,6 +87,29 @@ test('revenue breakdown, attribution and customers', async ({ page, owner }) => 
     await page.screenshot({ path: `${dir}/${width}.png`, fullPage: true })
   }
 })
+
+for (const locale of ['en', 'ar']) {
+  test(`headings stand over the start of their column (${locale})`, async ({ page, owner }) => {
+    await page.addInitScript((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.route('**/api/private/query', (route) => route.fulfill({ json: {
+      columns: ['source', 'total_revenue', 'average_revenue'], rows: [{ time: '2026-09-28', source: 'newsletter', channel: 'Email', utm_campaign: 'autumn', total_revenue: 40, average_revenue: 20 }],
+      totals: { total_revenue: 640, average_revenue: 53 }, meta: { sources_used: ['closed'], cached: false, imported_included: true },
+    } }))
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/revenue?period=custom&from=2026-09-28&to=2026-09-30&compare=off`)
+    await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
+    for (const value of ['newsletter', 'Email', 'autumn']) {
+      const table = page.locator('table').filter({ has: page.getByRole('rowheader', { name: value, exact: true }) }).first()
+      const [heading, cell] = await table.evaluate((element) => [element.querySelector('thead th')!, element.querySelector('tbody th')!].map((node) => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const box = range.getBoundingClientRect()
+        return document.documentElement.dir === 'rtl' ? box.right : box.left
+      }))
+      expect(Math.abs(heading - cell), value).toBeLessThan(1)
+    }
+  })
+}
 
 test('revenue breakdown handles forbidden customers and currency conflict', async ({ page, owner }) => {
   await page.route('**/api/private/query', (route) => route.fulfill({ json: {

@@ -7,7 +7,7 @@ import { useIssueFeedback } from './api'
 import { FeedbackList } from './FeedbackList'
 
 /** What users wrote when the app asked them what went wrong (captureFeedback or a user report). */
-export function IssueFeedback({ siteId, issueId }: { siteId: number; issueId: number }) {
+export function IssueFeedback({ siteId, timezone, issueId }: { siteId: number; timezone: string; issueId: number }) {
   const feedback = useIssueFeedback(siteId, issueId)
   const rows = feedback.data?.pages.flatMap((page) => page.feedback ?? []) ?? []
   return (
@@ -19,7 +19,7 @@ export function IssueFeedback({ siteId, issueId }: { siteId: number; issueId: nu
         {feedback.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.feedback.loading}</p> : null}
         {feedback.isError ? <p role="alert" className="text-sm text-destructive">{feedback.error.message}</p> : null}
         {feedback.isSuccess && rows.length === 0 ? <p className="text-sm text-muted-foreground">{t.feedback.empty}</p> : null}
-        <FeedbackList rows={rows} />
+        <FeedbackList rows={rows} timezone={timezone} />
         {feedback.hasNextPage ? <div className="mt-3"><Button type="button" size="sm" variant="outline" disabled={feedback.isFetchingNextPage} onClick={() => void feedback.fetchNextPage()}>{t.feedback.loadOlder}</Button></div> : null}
       </CardContent>
     </Card>

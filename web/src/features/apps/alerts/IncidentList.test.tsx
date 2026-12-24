@@ -11,7 +11,7 @@ describe('IncidentList', () => {
   afterEach(cleanup)
 
   it('shows opened and resolved times, the peak and whether a notice went out', () => {
-    render(<IncidentList incidents={[
+    render(<IncidentList timezone="Asia/Kathmandu" incidents={[
       { ...base, resolved_at: '2026-11-20T10:40:00Z', notified_at: '2026-11-20T10:01:00Z' },
       { ...base, id: 2, severity: 'warning' },
     ]} />)
@@ -19,13 +19,15 @@ describe('IncidentList', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveTextContent('Resolved')
     expect(rows[0]).toHaveTextContent('Peak 31')
+    // 10:00 and 10:40 UTC, in the zone of the project.
+    expect(rows[0]).toHaveTextContent(/20 Nov 2026, 15:45.*20 Nov 2026, 16:25/)
     expect(rows[0]).toHaveTextContent(/Notified/)
     expect(rows[1]).toHaveTextContent('Open')
     expect(rows[1]).toHaveTextContent('No notice sent')
   })
 
   it('has an empty state', () => {
-    render(<IncidentList incidents={[]} />)
+    render(<IncidentList timezone="Asia/Kathmandu" incidents={[]} />)
     expect(screen.getByText('No incidents for this rule yet.')).toBeInTheDocument()
   })
 })

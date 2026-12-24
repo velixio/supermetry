@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"golang.org/x/sync/errgroup"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
@@ -278,12 +281,16 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	if err != nil {
 		return api.QueryResponse{}, err
 	}
-	return e.queryNormalized(ctx, req, site, normalized, now, metadata)
+	response, _, err := e.queryNormalized(ctx, req, site, normalized, now, metadata)
+	return response, err
 }
 
-func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata) (api.QueryResponse, error) {
+// queryNormalized also says whether the answer is provisional: its notice about
+// left-out events, or that of its comparison, is there only because the check
+// did not finish.
+func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata) (api.QueryResponse, bool, error) {
 	if err := e.validateTrafficRange(ctx, normalized, site, now); err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	closedThrough := metadata.closedThrough(normalized.From, normalized.To)
 	parts := metadata.plan(normalized)
@@ -295,9 +302,9 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 	cacheable := e.cache != nil && e.forcedRoute == nil && cacheEligible(normalized, site, now, metadata) && partsExcludeHot(parts)
 	if cacheable {
 		cacheKey = CacheKey(normalized.SiteID, fmt.Sprintf("tracking:%d:path-v%d:%s:%s", e.trackingMode, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint(), normalizedCacheQuery(normalized)), closedThrough, metadata.maxCloseVersion)
-		if response, ok := e.cache.Get(cacheKey); ok {
+		if response, provisional, ok := e.cache.get(cacheKey); ok {
 			response.Meta.Cached = true
-			return response, nil
+			return response, provisional, nil
 		}
 	}
 	if !cacheable {
@@ -305,59 +312,61 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 	}
 
 	completed, err := e.cache.results.Do(ctx, e.limit, fmt.Sprintf("%x", cacheKey), queryTimeout, func(ctx context.Context) (any, error) {
-		if response, ok := e.cache.Get(cacheKey); ok {
-			return cachedQueryResult{response: response, cached: true}, nil
+		if response, provisional, ok := e.cache.get(cacheKey); ok {
+			return cachedQueryResult{response: response, provisional: provisional, cached: true}, nil
 		}
-		response, queryErr := e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
+		response, provisional, queryErr := e.executeNormalized(ctx, req, site, normalized, now, metadata, parts)
 		if queryErr != nil {
 			return cachedQueryResult{}, queryErr
 		}
-		e.cache.Put(cacheKey, response)
-		return cachedQueryResult{response: response}, nil
+		e.cache.put(cacheKey, response, provisional)
+		return cachedQueryResult{response: response, provisional: provisional}, nil
 	})
 	if err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	cached := completed.(cachedQueryResult)
 	response := cloneResponse(cached.response)
 	response.Meta.Cached = cached.cached
-	return response, nil
+	return response, cached.provisional, nil
 }
 
 type cachedQueryResult struct {
-	response api.QueryResponse
-	cached   bool
+	response    api.QueryResponse
+	provisional bool
+	cached      bool
 }
 
-func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, parts []Part) (api.QueryResponse, error) {
+func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, parts []Part) (api.QueryResponse, bool, error) {
 	var err error
 	if normalized.classes, err = e.rawClasses(ctx, site); err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	if e.trackingMode != privacy.Identified && api.IsVerifiedPathQuery(req) {
-		return e.queryVerifiedPaths(ctx, req, site, normalized, now, metadata)
+		response, err := e.queryVerifiedPaths(ctx, req, site, normalized, now, metadata)
+		return response, false, err
 	}
 	rows, sources, err := e.queryParts(ctx, normalized, parts)
 	if err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	importsAvailable := false
 	var firstNative *time.Time
 	if importedQueryEligible(normalized) {
 		importsAvailable, err = e.importedDaysExist(ctx, normalized)
 		if err != nil {
-			return api.QueryResponse{}, err
+			return api.QueryResponse{}, false, err
 		}
 		if importsAvailable {
 			firstNative, err = e.firstNativeDay(ctx, normalized.SiteID, normalized.classes)
 			if err != nil {
-				return api.QueryResponse{}, err
+				return api.QueryResponse{}, false, err
 			}
 		}
 	}
 	importedRows, importedIncluded, err := e.queryImported(ctx, normalized, firstNative, importsAvailable)
 	if err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	rows = append(rows, importedRows...)
 	if importedIncluded {
@@ -391,14 +400,14 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		totalRows, _, queryErr := e.queryParts(ctx, totalReq, parts)
 		if queryErr != nil {
-			return api.QueryResponse{}, queryErr
+			return api.QueryResponse{}, false, queryErr
 		}
 		for _, row := range totalRows {
 			totalSums.add(row.sums)
 		}
 		importedTotals, totalsIncluded, queryErr := e.queryImported(ctx, totalReq, firstNative, importsAvailable)
 		if queryErr != nil {
-			return api.QueryResponse{}, queryErr
+			return api.QueryResponse{}, false, queryErr
 		}
 		for _, row := range importedTotals {
 			totalImported.add(row.imported)
@@ -426,7 +435,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	sortResultRows(rows, normalized)
 	offset, err := cursorOffset(normalized.Cursor)
 	if err != nil {
-		return api.QueryResponse{}, err
+		return api.QueryResponse{}, false, err
 	}
 	if offset > len(rows) {
 		offset = len(rows)
@@ -445,7 +454,11 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		Meta:       api.QueryMeta{SourcesUsed: sources, Cached: false, ImportedIncluded: importedIncluded},
 		NextCursor: nextCursor,
 	}
-	response.Meta.EventAttribution = eventAttributionMeta(normalized, parts)
+	var provisional bool
+	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, normalized, parts)
+	if err != nil {
+		return api.QueryResponse{}, false, err
+	}
 	for _, row := range rows {
 		item := make(map[string]interface{}, len(normalized.Dimensions)+len(normalized.Metrics))
 		for i, dimension := range normalized.Dimensions {
@@ -467,27 +480,28 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
 		if problem != nil {
-			return api.QueryResponse{}, inputError(problemDetail(problem))
+			return api.QueryResponse{}, false, inputError(problemDetail(problem))
 		}
 		if err := e.resolveGoalFilters(&comparisonNormalized); err != nil {
-			return api.QueryResponse{}, err
+			return api.QueryResponse{}, false, err
 		}
 		if containsDimension(comparisonNormalized.Dimensions, "goal") {
 			if err := e.resolveGoalBreakdown(&comparisonNormalized); err != nil {
-				return api.QueryResponse{}, err
+				return api.QueryResponse{}, false, err
 			}
 		}
-		comparisonResponse, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+		comparisonResponse, comparisonProvisional, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
 		var refused *api.RawRangeError
 		if errors.As(comparisonErr, &refused) {
 			// The requested range itself is complete: answer it, and say why
 			// there is nothing to compare it with.
 			response.Meta.ComparisonAvailableFrom = &openapi_types.Date{Time: refused.AvailableFrom}
-			return response, nil
+			return response, provisional, nil
 		}
 		if comparisonErr != nil {
-			return api.QueryResponse{}, comparisonErr
+			return api.QueryResponse{}, false, comparisonErr
 		}
+		provisional = provisional || comparisonProvisional
 		response.Comparison = &api.ComparisonResult{
 			EventAttribution: comparisonResponse.Meta.EventAttribution,
 			DateRange:        *comparisonRequest.DateRange,
@@ -495,7 +509,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 			Totals:           comparisonResponse.Totals,
 		}
 	}
-	return response, nil
+	return response, provisional, nil
 }
 
 // rawOnlyDimensions need the time of day, which only raw rows have.
@@ -515,24 +529,86 @@ func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site 
 	return e.requireRawRange(ctx, site, req.From)
 }
 
-func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {
+// noticeTimeout is what each statement of the check for the notice about left-out
+// events may take. The wait for a place does not count: it says how busy the
+// server is, not how long the check takes. Like every read of the report, the
+// wait is bounded by the request.
+var noticeTimeout = 2 * time.Second
+
+// eventAttributionMeta says whether the answer leaves out events of closed days
+// that were stored before events kept their own source. When the check cannot
+// tell in time, it says so to be on the safe side: the report itself is done and
+// must not fail for a notice. Such an answer is provisional. Only the end of ctx
+// is an error.
+func (e *Engine) eventAttributionMeta(ctx context.Context, req Normalized, parts []Part) (meta *api.QueryEventAttribution, provisional bool, err error) {
 	if !req.EventAttribution {
-		return nil
+		return nil, false, nil
 	}
-	coverage := api.QueryEventAttributionCoverageExact
-	legacyExcluded := false
+	meta = &api.QueryEventAttribution{
+		Basis:    api.QueryEventAttributionBasisEvent,
+		Coverage: api.QueryEventAttributionCoverageExact,
+	}
+	complete, err := e.nothingLeftOut(ctx, req, parts)
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "check for events without attribution did not finish", "site_id", req.SiteID, "err", err)
+	}
+	if err != nil || !complete {
+		meta.Coverage = api.QueryEventAttributionCoverageAvailableOnly
+		meta.LegacyExcluded = true
+	}
+	return meta, err != nil, nil
+}
+
+var errLeftOut = errors.New("an event is left out")
+
+// nothingLeftOut reads the closed days in pieces, as the report does, and stops
+// at the first event that the report leaves out.
+func (e *Engine) nothingLeftOut(ctx context.Context, req Normalized, parts []Part) (bool, error) {
+	var chunks []Part
 	for _, part := range parts {
-		if part.Route != RouteHot {
-			coverage = api.QueryEventAttributionCoverageAvailableOnly
-			legacyExcluded = true
-			break
+		if part.Route == RouteHot {
+			continue
+		}
+		for _, dates := range splitDateRange(part.From, part.To, 8) {
+			chunks = append(chunks, Part{Route: part.Route, From: dates[0], To: dates[1]})
 		}
 	}
-	return &api.QueryEventAttribution{
-		Basis:          api.QueryEventAttributionBasisEvent,
-		Coverage:       coverage,
-		LegacyExcluded: legacyExcluded,
+	if len(chunks) == 0 {
+		return true, nil
 	}
+	check := func(ctx context.Context, chunk Part) error {
+		querySQL, args, err := buildUnattributedSQL(req, chunk)
+		if err != nil {
+			return err
+		}
+		leftOut := false
+		if err := e.limit.Run(ctx, e.pool, min(queryTimeout, noticeTimeout), func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, querySQL, args...).Scan(&leftOut)
+		}); err != nil {
+			return fmt.Errorf("query events without attribution: %w", err)
+		}
+		if leftOut {
+			return errLeftOut
+		}
+		return nil
+	}
+	// Such events are from before an update, so the oldest days nearly always have
+	// one if there is any. Read alone, they save the start and stop of the others.
+	err := check(ctx, chunks[0])
+	if err == nil {
+		group, groupCtx := errgroup.WithContext(ctx)
+		for _, chunk := range chunks[1:] {
+			group.Go(func() error { return check(groupCtx, chunk) })
+		}
+		err = group.Wait()
+	}
+	if errors.Is(err, errLeftOut) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata closeMetadata) bool {

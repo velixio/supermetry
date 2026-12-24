@@ -377,6 +377,36 @@ func closedCustomResolver(builder *sqlBuilder, alias string) dimensionResolver {
 	}
 }
 
+// buildUnattributedSQL asks whether buildCustomClosedSQL leaves out an event
+// that matches the request but has no attribution of its own. Filters on the
+// attribution cannot be answered for such an event, so they do not count. For a
+// request about revenue alone, events without revenue make no difference.
+func buildUnattributedSQL(req Normalized, part Part) (string, []any, error) {
+	builder := &sqlBuilder{}
+	known := req
+	known.Filters = nil
+	for _, filter := range req.Filters {
+		if !isAttributionDimension(filter.Dimension) {
+			known.Filters = append(known.Filters, filter)
+		}
+	}
+	conditions, err := customFilterConditions(builder, known, closedCustomResolver(builder, "c"), "c")
+	if err != nil {
+		return "", nil, err
+	}
+	revenueOnly := len(req.Metrics) > 0
+	for _, metric := range req.Metrics {
+		revenueOnly = revenueOnly && isRevenueMetric(metric)
+	}
+	if revenueOnly {
+		conditions = append(conditions, "c.revenue_micros<>0")
+	}
+	conditions = append(conditions, "not ("+eventAttributionAvailable("c")+")")
+	return "select exists(select 1 from custom_closed c where c.site_id=" + builder.arg(req.SiteID) +
+		" and c.day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" +
+		andSQL(conditions) + ")", builder.args, nil
+}
+
 func eventAttributionAvailable(alias string) string {
 	prefix := alias + "."
 	columns := []string{"event_source_id", "event_utm_source_id", "event_utm_medium_id", "event_utm_campaign_id", "event_utm_content_id", "event_utm_term_id"}

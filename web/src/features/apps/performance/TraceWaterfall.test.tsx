@@ -21,14 +21,14 @@ afterEach(cleanup)
 
 describe('TraceWaterfall', () => {
   it('places bars at offsets proportional to the span start (0%, 10%, 40%)', () => {
-    render(<TraceWaterfall org="acme" site="desk" trace={trace3()} />)
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace3()} />)
     const bars = screen.getAllByTestId('span-bar')
     expect(bars.map((bar) => bar.style.left)).toEqual(['0%', '10%', '40%'])
     expect(bars.map((bar) => bar.style.width)).toEqual(['100%', '20%', '50%'])
   })
 
   it('marks failing spans and links the errors of the trace to their issue', () => {
-    render(<TraceWaterfall org="acme" site="desk" trace={trace3()} />)
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace3()} />)
     const items = within(screen.getByRole('list', { name: 'Spans' })).getAllByRole('listitem')
     expect(items.map((item) => item.getAttribute('data-failed'))).toEqual(['false', 'false', 'true'])
     expect(within(items[2]).getByText('error')).toBeInTheDocument()
@@ -40,7 +40,7 @@ describe('TraceWaterfall', () => {
     trace.spans[2].status = 'ok'
     delete trace.spans[2].http_status
     trace.truncated = true
-    render(<TraceWaterfall org="acme" site="desk" trace={trace} />)
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
     expect(screen.getAllByRole('listitem')[2]).toHaveAttribute('data-failed', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('Showing the first 10,000 spans')
   })

@@ -76,7 +76,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
             <div dir="ltr" className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid yAxisId="count" vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <YAxis yAxisId="rate" orientation="right" domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
@@ -123,7 +123,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
         <CardContent>
           {top.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loadingIssues}</p> : null}
           {top.isError ? <p role="alert" className="text-sm text-destructive">{top.error.message}</p> : null}
-          {top.data ? <IssueRowsTable org={org} site={site} issues={top.data.issues} search={search} /> : null}
+          {top.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={top.data.issues} search={search} /> : null}
         </CardContent>
       </Card>
     </PageContainer>

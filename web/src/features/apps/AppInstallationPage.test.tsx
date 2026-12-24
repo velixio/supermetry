@@ -90,7 +90,7 @@ describe('AppInstallationPage', () => {
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()
     // After a rotation the old key is listed with its end date.
     expect(screen.getByText('smk_old00000…')).toBeInTheDocument()
-    expect(screen.getByText(`valid until ${new Date('2026-11-22T00:00:00Z').toLocaleDateString()}`)).toBeInTheDocument()
+    expect(screen.getByText('valid until Nov 22, 2026')).toBeInTheDocument()
     expect(screen.getAllByText(/^valid until/)).toHaveLength(1)
     expect(screen.getByRole('link', { name: 'Rotate the key in App settings' })).toHaveAttribute('href', '/app/acme/desktop/settings/app')
     expect(screen.getByText('check for 6quqxuelthfz')).toBeInTheDocument()

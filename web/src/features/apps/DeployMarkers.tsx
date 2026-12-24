@@ -7,11 +7,20 @@ import { dayInZone } from './format'
 
 export type DeployMarker = { key: number; day: string; label: string; title: string; early: boolean }
 
-/** The version of a release such as `package@version+commit` or `Shop 1.2.3 (45)`, short enough for half of a chart on a phone. The list below the chart has the full names. */
+/** A date with a counter, such as `2026-11-20.1`, or a version, such as `v1.2.3-rc.1`. */
+const VERSIONS = /\d{4}-\d\d-\d\d\.\d+|v?\d+(?:\.\d+)+[^\s()[\]]*/g
+
+/** The most exact version in a text; of two equal ones the last. */
+function versionIn(text: string): string | undefined {
+  const parts = (version: string) => version.match(/^v?[\d.]+/)?.[0].split('.').length ?? 0
+  return (text.match(VERSIONS) ?? []).reduce<string | undefined>((best, version) => best !== undefined && parts(best) > parts(version) ? best : version, undefined)
+}
+
+/** The version of a release such as `package@version+commit` or `Shop 1.2.3 (45)`, short enough for half of a chart on a phone.
+ * A number in brackets counts only if there is no version outside them. The list below the chart has the full names. */
 function shortLabel(release: string): string {
-  const version = release.includes('@')
-    ? release.slice(release.lastIndexOf('@') + 1) || release
-    : release.match(/v?\d[\d-]*\.\d[^\s()]*/g)?.at(-1) ?? release
+  const name = release.slice(release.lastIndexOf('@') + 1) || release
+  const version = release.includes('@') && /^v?\d/.test(name) ? name : versionIn(name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')) ?? versionIn(name) ?? name
   return version.length > 11 ? `${version.slice(0, 10)}…` : version
 }
 

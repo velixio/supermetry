@@ -75,6 +75,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
+  - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
+  - If the database refuses one entry of a recording, only that one is left out, and the server log says how many. If only the table partition is missing, up to 10,000 entries wait for it, for up to a day.
 - The account menu no longer closes by itself when it is opened right after signing in.
 - After a dialog closes, the keyboard focus returns to its button also on a slow device, instead of going to the page title.
 - When the server stops while it writes a batch with an invalid row and the database is failing for a moment, the rows of that batch that are already stored are no longer written a second time, which counted those events twice.
@@ -185,10 +188,26 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
+- App Monitoring: the label of a deploy in a chart shows the version of names such as `App 1.2.3 (4.5)`, `Shop 1.2.3 for iOS 17.0` or `shop@release-1.2.3`, not the build number, the system or a part of the name.
+- On a phone, the columns of the revenue tables no longer touch with large amounts, the result of an update is fully visible in the update history, and with text at 200% the pages keep the width of the screen while an update is available.
+- The charts of the App Monitoring overview and of GitHub stars have a grid line for each number of the axis.
+- "Revenue over time" shows every day of the period. Days without revenue were left out, so the bars after them stood on the wrong day and the comparison could show another day. The chart has dates and amounts on its axes.
+- Journeys say "1 visitor", not "1 visitors", and the other languages use their plural forms too. The values of the Web Vitals cards stay on one line.
+- After a logout in one tab, another tab whose session was already over opens the plain sign-in page. It could keep the address of its last page, and the next person who signed in there landed on it.
+- "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
+- A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
+- The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
+- Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
+- App Monitoring: an event and its breadcrumbs show their time in the time zone of the project, on the page of the event and in the list of events of an issue. Before, the breadcrumbs were in UTC and the event in the time zone of the server.
+- App Monitoring: all days and times are in the time zone of the project: issues, comments, activity, snoozes, releases, traces, slow transactions, missing debug files, monitors, incidents, silences, sent notifications and the expiry of keys. Some were in the zone of the server, of the browser or in UTC. The start and end of a new silence are read in the zone of the project too, and the form says so.
+- App Monitoring: new errors from a server no longer show the name of the SDK as the browser.
+- App Monitoring: an event no longer asks for source maps when its frames already show readable source lines.
+- The heading of the first column of many tables stands over the start of its values instead of in the middle, also in languages written from right to left.
 - Two projects with an upload token each can release the same version with `sentry-cli`. Before, all release commands of the second one failed with "not found". Each project then has its own commits and deploys. After this update, an older version of Supermetry cannot create releases on the same database: to go back, restore the backup from before the update.
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
+- Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 
 ## v0.1.38 (2026-12-22)
 
