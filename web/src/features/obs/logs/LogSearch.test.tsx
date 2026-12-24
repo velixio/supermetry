@@ -68,7 +68,7 @@ describe('LogSearch', () => {
   it('expands a row to show its attributes', async () => {
     privateRequest.mockResolvedValue({ data: [log()], next_cursor: null })
     renderWithQuery(<LogSearch org="acme" site="desk" siteId={7} timezone="UTC" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Show details' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show details 2026-11-18 10:00:00.123' }))
     expect(screen.getByText('http.route')).toBeInTheDocument()
     expect(screen.getByText('/pay')).toBeInTheDocument()
   })
