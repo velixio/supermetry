@@ -167,7 +167,12 @@ for (const loading of [true, false]) {
     })
     let load!: () => void
     const loaded = new Promise<void>((resolve) => { load = resolve })
-    if (loading) await other.route(/\/assets\/.*\.js/, async (route) => { await loaded; await route.continue() })
+    if (loading) {
+      // Only the scripts of the sign-in page wait. The page before it needs its own to ask the server at all.
+      let leaving = false
+      other.on('request', (request) => { if (request.isNavigationRequest() && new URL(request.url()).pathname === '/login') leaving = true })
+      await other.route(/\/assets\/.*\.js/, async (route) => { if (leaving) await loaded; await route.continue() })
+    }
     await logout(page)
     await sessionEnded
     await ask()
