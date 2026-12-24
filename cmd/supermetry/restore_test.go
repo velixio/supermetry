@@ -431,6 +431,8 @@ func TestRestoreKeepsTheRightsOfOtherRoles(t *testing.T) {
 	}
 }
 
+// The plan needs more locks than any server has, so this and TestRestoreInSteps do
+// not depend on the setting of the test server.
 func TestRestoreRefusesTooFewLocks(t *testing.T) {
 	d := newRestoreDB(t)
 	before := d.state()
@@ -440,8 +442,13 @@ func TestRestoreRefusesTooFewLocks(t *testing.T) {
 	}
 	plan := restorePlan{schema: d.schema, objects: objects, locks: 50_000_000}
 	err = replaceDatabase(t.Context(), d.getenv("SUPERMETRY_DATABASE_URL"), plan, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "ALTER SYSTEM SET max_locks_per_transaction = ") || d.state() != before {
-		t.Fatalf("error %v", err)
+	for _, part := range []string{"it needs about ", "1. Restore into a new, empty database", "2. Or raise the setting", "ALTER SYSTEM SET max_locks_per_transaction = "} {
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("want %q in: %v", part, err)
+		}
+	}
+	if d.state() != before {
+		t.Error("the database was changed")
 	}
 }
 

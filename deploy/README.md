@@ -742,7 +742,8 @@ must be percent-encoded; the `password` line does that. If you set
 
 Start Supermetry if you see `Restore completed`. Otherwise read the last lines. If they
 say `Nothing was changed`, fix the cause and restore again, or start Supermetry with the
-old data.
+old data. If something other than Ctrl+C ended `docker compose run`, look with `docker ps`
+whether its container still restores, and wait until it has ended.
 
 ```sh
 sudo systemctl start supermetry        # binary install
