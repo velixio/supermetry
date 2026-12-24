@@ -35,7 +35,7 @@ var (
 	ErrChannelInUseByStars = errors.New("notification channel is used by the star alerts of one or more GitHub repositories")
 	// ErrChannelInUseByIssues means issue webhooks of an app project go to the channel.
 	ErrChannelInUseByIssues = errors.New("notification channel is used by the issue webhooks of one or more app projects")
-	ErrRateLimited  = errors.New("notification test rate limit exceeded")
+	ErrRateLimited          = errors.New("notification test rate limit exceeded")
 )
 
 type Service struct {
@@ -151,9 +151,14 @@ func (s *Service) DeleteChannel(ctx context.Context, principal authz.Principal, 
 		return ErrForbidden
 	}
 	return s.store.Tx(ctx, func(tx pgx.Tx) error {
+		// The lock makes issue webhooks that are being saved with this channel wait.
+		if err := tx.QueryRow(ctx, `select id from notification_channels where id=$1 and org_id=$2 for update`, id, principal.OrgID).Scan(&id); err != nil {
+			return fmt.Errorf("lock notification channel: %w", err)
+		}
 		var alerts, stars, issues bool
 		if err := tx.QueryRow(ctx, `select
-			exists(select 1 from alerts a join sites s on s.id=a.site_id where s.org_id=$2 and $1=any(a.channel_ids)),
+			exists(select 1 from alerts a join sites s on s.id=a.site_id where s.org_id=$2 and ($1=any(a.channel_ids)
+				or a.rule @> jsonb_build_object('actions', jsonb_build_array(jsonb_build_object('fallback_channel_ids', jsonb_build_array($1::bigint)))))),
 			exists(select 1 from github_star_alert_channels g join notification_channels c on c.id=g.channel_id where c.id=$1 and c.org_id=$2),
 			exists(select 1 from app_issue_webhooks w join sites s on s.id=w.site_id where s.org_id=$2 and s.deleted_at is null and $1=any(w.channel_ids))`,
 			id, principal.OrgID).Scan(&alerts, &stars, &issues); err != nil {

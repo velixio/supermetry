@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
+	"supermetry/internal/testpg"
 	"supermetry/internal/updatedocker"
 	"supermetry/internal/updatehelper"
 )
@@ -108,5 +111,35 @@ func TestReadyTellsNoAnswerFromAnError(t *testing.T) {
 	server.Close()
 	if err := ready(context.Background(), server.Client(), server.URL); !errors.Is(err, updatehelper.ErrNoAnswer) {
 		t.Errorf("closed port: %v", err)
+	}
+}
+
+func TestDockerSchemaHasEveryMigration(t *testing.T) {
+	probe := &dockerProbe{runner: dockerOutput{"compose": "1\n41\n2\n"}}
+	got, err := probe.Schema(context.Background())
+	if want := []int64{1, 2, 41}; err != nil || got.Version != 41 || !slices.Equal(got.Migrations, want) {
+		t.Errorf("Docker: %+v, %v", got, err)
+	}
+	if got, err := (&dockerProbe{runner: dockerOutput{"compose": "ERROR\n"}}).Schema(context.Background()); err == nil {
+		t.Errorf("Docker, no numbers: %+v", got)
+	}
+}
+
+func TestDatabaseSchemaHasEveryMigration(t *testing.T) {
+	pool, schema := testpg.New(t)
+	if _, err := pool.Exec(context.Background(), `create table if not exists schema_migrations(version int primary key); delete from schema_migrations; insert into schema_migrations(version) values (41),(1),(2)`); err != nil {
+		t.Fatal(err)
+	}
+	address, err := url.Parse(os.Getenv("SUPERMETRY_TEST_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address.Path = "/" + pool.Config().ConnConfig.Database
+	query := address.Query()
+	query.Set("search_path", schema)
+	address.RawQuery = query.Encode()
+	got, err := databaseSchema(context.Background(), address.String())
+	if want := []int64{1, 2, 41}; err != nil || got.Version != 41 || !slices.Equal(got.Migrations, want) {
+		t.Errorf("binary: %+v, %v", got, err)
 	}
 }

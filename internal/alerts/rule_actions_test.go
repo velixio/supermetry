@@ -90,6 +90,25 @@ func TestRuleAssignRequiresAMemberOfTheOrganisation(t *testing.T) {
 	}
 }
 
+func TestAFallbackChannelCannotBeDeleted(t *testing.T) {
+	f := newRuleFixture(t)
+	ctx := context.Background()
+	channel := func(name string) int64 {
+		c, err := f.service.CreateChannel(ctx, f.principal, ChannelInput{Kind: ChannelEmail, Name: name, Recipients: []string{"oncall@example.test"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	first, second, free := channel("First"), channel("Second"), channel("Free")
+	f.newRule(t, "Owner", Rule{Trigger: Trigger{Type: TriggerIssue, Issue: &IssueTrigger{On: []string{"new"}}}, Actions: []Action{{Type: ActionNotifyOwner, FallbackChannelIDs: []int64{first, second}}}})
+	for id, want := range map[int64]error{first: ErrChannelInUse, second: ErrChannelInUse, free: nil} {
+		if err := f.service.DeleteChannel(ctx, f.principal, id); !errors.Is(err, want) {
+			t.Errorf("DeleteChannel(%d) = %v, want %v", id, err, want)
+		}
+	}
+}
+
 func TestActionNotifyOwnerFallback(t *testing.T) {
 	f := newRuleFixture(t)
 	ctx := context.Background()
