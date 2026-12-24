@@ -246,28 +246,48 @@ func FuzzPatternSet(f *testing.F) {
 	})
 }
 
-// What the list does not have today.
+// What the list does not have today. Each pattern also stands alone, because one before it
+// can match the same texts and decide.
 func TestPatternSetWithOtherPatterns(t *testing.T) {
-	patterns := []string{"ab", "x|yy", "(?:foo|b)ar", "a{2,3}zzz", "z*", "^only$", "[0-9]+-bot", "(?-i:Exact)", "\u00fcber", "\u212aelvin", "(one|two) three+", "fo+bar"}
-	for count := range patterns {
-		set, err := newPatternSet(patterns[:count+1])
+	patterns := []string{"ab", "x|yy", "(?:foo|b)ar", "a{2,3}zzz", "^only$", "[0-9]+-bot", "(?-i:Exact)", "\u00fcber", "\u212aelvin", "(one|two) three+", "fo+bar",
+		"(?:foobar){0,2}one", "(?:foobar){1,2}two", "(?:foobar)?three", "(?:foobar)*four", "(?:foobar)+five", "(?:abcd|x?)Q", "(?:abcd|efgh)Q", "(?:abcd|)end$", "(?i:mixed)", "^(?-i:Begin)", "z*"}
+	texts := []string{
+		"", "AB", "a", "X", "yy", "Y", "foobar", "bar", "aazzz", "azzz", "AAAZZZ", "only", "only ", " only", "ONLY", "12-bot", "-bot", "Exact", "exact", "EXACT",
+		"\u00fcber", "\u00dcBER", "\u212aelvin", "kelvin", "KELVIN", "two thre", "ONE THREEE", "three", "foooBAR", "fbar", "exact Exact",
+		"one", "foobarONE", "two", "foobartwo", "foobar two", "FOUR", "five", "foobarfive", "q", "xq", "abcdq", "ABCD", "efghQ", "efgh", "end", "abcdEND", "end ", "MIXED", "Begin", "begin", " Begin",
+	}
+	check := func(patterns []string) {
+		t.Helper()
+		set, err := newPatternSet(patterns)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, ua := range []string{
-			"", "AB", "a", "X", "yy", "Y", "foobar", "bar", "aazzz", "azzz", "AAAZZZ", "only", "only ", " only", "ONLY", "12-bot", "-bot", "Exact", "exact",
-			"\u00fcber", "\u00dcBER", "\u212aelvin", "kelvin", "KELVIN", "two thre", "ONE THREEE", "three", "foooBAR", "fbar", "exact Exact",
-		} {
+		for _, ua := range texts {
 			want := ""
-			for _, pattern := range patterns[:count+1] {
+			for _, pattern := range patterns {
 				if regexp.MustCompile(`(?i)(?:` + pattern + `)`).MatchString(ua) {
 					want = pattern
 					break
 				}
 			}
 			if got := set.name(ua); got != want {
-				t.Errorf("%d patterns: %q is %q, want %q", count+1, ua, got, want)
+				t.Errorf("%q: %q is %q, want %q", patterns, ua, got, want)
 			}
+		}
+	}
+	for i, pattern := range patterns {
+		check([]string{pattern})
+		check(patterns[:i+1])
+		matched, missed := 0, 0
+		for _, ua := range texts {
+			if regexp.MustCompile(`(?i)(?:` + pattern + `)`).MatchString(ua) {
+				matched++
+			} else {
+				missed++
+			}
+		}
+		if matched == 0 || missed == 0 && pattern != "z*" {
+			t.Errorf("%q matches %d texts and misses %d: the texts do not test it", pattern, matched, missed)
 		}
 	}
 	if _, err := newPatternSet([]string{"good", "(bad"}); err == nil {
