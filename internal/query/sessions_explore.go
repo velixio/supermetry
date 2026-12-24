@@ -79,13 +79,17 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 		cursor = &parsed
 	}
 
-	querySQL, args, err := buildSessionsSQL(siteID, site.Retention, site.TZ, site.ProfilesEnabled, from, to, filters, params.HasReplay, cursor, limit+1)
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.SessionList{}, err
+	}
+	querySQL, args, err := buildSessionsSQL(siteID, site.Retention, site.TZ, site.ProfilesEnabled, from, to, filters, params.HasReplay, cursor, limit+1, classes...)
 	if err != nil {
 		return api.SessionList{}, err
 	}
 	response := api.SessionList{Data: make([]api.SessionSummary, 0, limit)}
 	err = e.read(ctx, func(tx pgx.Tx) error {
-		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.Retention, site.TZ, from, to, filters, params.HasReplay)
+		countSQL, countArgs, countErr := buildSessionsCountSQL(siteID, site.Retention, site.TZ, from, to, filters, params.HasReplay, classes...)
 		if countErr != nil {
 			return countErr
 		}
@@ -213,8 +217,8 @@ limit `+strconv.Itoa(maxSessionEvents), siteID, classes, sessionID, dict.EventNa
 	return detail, nil
 }
 
-func buildSessionsSQL(siteID int32, retention db.RetentionClass, location *time.Location, profilesEnabled bool, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, limit int) (string, []any, error) {
-	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, cursor)
+func buildSessionsSQL(siteID int32, retention db.RetentionClass, location *time.Location, profilesEnabled bool, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, limit int, classes ...int16) (string, []any, error) {
+	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, cursor, classes)
 	if err != nil {
 		return "", nil, err
 	}
@@ -275,13 +279,13 @@ type sessionExploreSources struct {
 	closedFrom, hotFrom   string
 }
 
-func buildSessionExploreSources(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor) (sessionExploreSources, error) {
+func buildSessionExploreSources(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, classes []int16) (sessionExploreSources, error) {
 	if location == nil {
 		location = time.UTC
 	}
 	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
 	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: classes}
 	siteArg, retentionArg := builder.arg(siteID), builder.arg(retention)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
@@ -321,8 +325,8 @@ func buildSessionExploreSources(siteID int32, retention db.RetentionClass, locat
 	}, nil
 }
 
-func buildSessionsCountSQL(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool) (string, []any, error) {
-	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, nil)
+func buildSessionsCountSQL(siteID int32, retention db.RetentionClass, location *time.Location, from, to time.Time, filters []api.Filter, hasReplay *bool, classes ...int16) (string, []any, error) {
+	parts, err := buildSessionExploreSources(siteID, retention, location, from, to, filters, hasReplay, nil, classes)
 	if err != nil {
 		return "", nil, err
 	}

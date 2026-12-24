@@ -67,3 +67,19 @@ func TestReadsOfOneRequestShareAPlace(t *testing.T) {
 		})
 	}
 }
+
+// The rows of the fixture are of the class 90. After a change of the setting they
+// still count.
+func TestEngagementAfterAChangeOfRetention(t *testing.T) {
+	e := productSetup(t, "2026-10-08")
+	ctx := context.Background()
+	want, err := e.q.Engagement(ctx, e.scope, productRange())
+	if err != nil || want.Sessions == 0 {
+		t.Fatalf("%d sessions, %v", want.Sessions, err)
+	}
+	changed := e.scope
+	changed.RetentionDays = 0
+	if got, err := e.q.Engagement(ctx, changed, productRange()); err != nil || got.Sessions != want.Sessions {
+		t.Errorf("%d sessions after the change, %v; want %d", got.Sessions, err, want.Sessions)
+	}
+}

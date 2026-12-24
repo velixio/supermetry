@@ -142,7 +142,7 @@ func eventGoalCondition(b *sqlBuilder, tier tierKind, goal platformgoals.Goal, p
 		return "", err
 	}
 	if tier == tierHot {
-		condition := "ce.site_id=s.site_id and ce.session_id=s.session_id and ce.kind=1 and ce.name_id in (" + ids + ")"
+		condition := "ce.site_id=s.site_id and " + b.inClasses("ce") + " and ce.session_id=s.session_id and ce.kind=1 and ce.name_id in (" + ids + ")"
 		if goal.PropKey != "" {
 			condition += " and ce.props ->> " + b.arg(goal.PropKey) + " = " + b.arg(goal.PropValue)
 		}
@@ -189,7 +189,7 @@ func pageGoalCondition(b *sqlBuilder, tier tierKind, goal platformgoals.Goal) (s
 		return "", err
 	}
 	if tier == tierHot {
-		return "exists (select 1 from events ge where ge.site_id=s.site_id and ge.session_id=s.session_id and ge.kind=0 and ge.path_id in (" + paths + "))", nil
+		return "exists (select 1 from events ge where ge.site_id=s.site_id and " + b.inClasses("ge") + " and ge.session_id=s.session_id and ge.kind=0 and ge.path_id in (" + paths + "))", nil
 	}
 	return "exists (select 1 from unnest(s.seq) u(code) where u.code > 0 and (u.code >> 2) in (" + paths + "))", nil
 }
@@ -201,7 +201,7 @@ func scrollGoalCondition(b *sqlBuilder, tier tierKind, goal platformgoals.Goal) 
 	}
 	threshold := b.arg(goal.ScrollThreshold)
 	if tier == tierHot {
-		return "exists (select 1 from events ge where ge.site_id=s.site_id and ge.session_id=s.session_id and ge.kind=2 and ge.path_id in (" + paths + ") and ge.scroll_pct >= " + threshold + ")", nil
+		return "exists (select 1 from events ge where ge.site_id=s.site_id and " + b.inClasses("ge") + " and ge.session_id=s.session_id and ge.kind=2 and ge.path_id in (" + paths + ") and ge.scroll_pct >= " + threshold + ")", nil
 	}
 	return "exists (select 1 from unnest(s.seq, s.seq_scroll) u(code, scroll) where u.code > 0 and (u.code >> 2) in (" + paths + ") and u.scroll >= " + threshold + ")", nil
 }
@@ -319,7 +319,7 @@ func goalRowsJoin(builder *sqlBuilder, req Normalized, alias string) (string, er
 }
 
 func buildGoalBreakdownSQL(req Normalized, part Part, tier tierKind) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	ids := make([]int64, 0, len(req.GoalDefinitions))
 	for id := range req.GoalDefinitions {
 		ids = append(ids, id)
@@ -351,6 +351,9 @@ func buildGoalBreakdownSQL(req Normalized, part Part, tier tierKind) (string, []
 	conditions, err := goalBreakdownFilterConditions(builder, req, tier, part)
 	if err != nil {
 		return "", nil, err
+	}
+	if tier == tierHot {
+		conditions = append(conditions, builder.inClasses("s"))
 	}
 	where := "s.site_id=" + builder.arg(req.SiteID) + " and " + dayColumn + " between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions) + " and g.matched"
 	sums := []string{
@@ -432,9 +435,9 @@ func goalBreakdownFilterConditions(builder *sqlBuilder, req Normalized, tier tie
 		return nil, err
 	}
 	for _, filter := range pageFilters {
-		alias, sequence := "ge.path_id", "exists (select 1 from events ge where ge.site_id=s.site_id and ge.session_id=s.session_id and ge.kind=0 and "
-		if tier == tierClosed {
-			alias, sequence = "u.code >> 2", "exists (select 1 from unnest(s.seq) u(code) where u.code>0 and "
+		alias, sequence := "u.code >> 2", "exists (select 1 from unnest(s.seq) u(code) where u.code>0 and "
+		if tier == tierHot {
+			alias, sequence = "ge.path_id", "exists (select 1 from events ge where ge.site_id=s.site_id and "+builder.inClasses("ge")+" and ge.session_id=s.session_id and ge.kind=0 and "
 		}
 		matches, matchErr := filterConditions(builder, []api.Filter{filter}, func(string) (string, *dict.Kind, error) {
 			return alias, dictionaryKind(dict.Path), nil
