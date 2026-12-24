@@ -4,9 +4,12 @@ import { ErrorState } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiProblem } from '@/lib/apiProblem'
+import { keepFocus } from '@/lib/returnFocus'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
+import { ActionSelect } from './ActionSelect'
 import { useSavedViewMutations, useSavedViews } from './api'
+import { ConfirmDelete } from './ConfirmDelete'
 
 // An example query and the key of its hint in the catalogue.
 const SYNTAX: [string, keyof typeof t.search.syntax][] = [
@@ -51,6 +54,12 @@ export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSear
   canSearchUsers: boolean
 }) {
   const [text, setText] = useState(value)
+  // The address can change the search too, as with Back. The bar itself stays, so that its controls keep the focus.
+  const [shownFor, setShownFor] = useState(value)
+  if (shownFor !== value) {
+    setShownFor(value)
+    setText(value)
+  }
   const [help, setHelp] = useState(false)
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
@@ -68,16 +77,15 @@ export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSear
           <Button type="submit" variant="secondary">{t.search.submit}</Button>
         </form>
         <Button type="button" variant="ghost" size="sm" aria-expanded={help} onClick={() => setHelp(!help)}>{t.search.help}</Button>
-        <label className="flex max-w-full items-center gap-2 text-sm">
-          <span className="text-muted-foreground">{t.search.views}</span>
-          <select className="h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm" aria-label={t.search.savedViews} value={current?.id ?? ''}
-            onChange={(event) => { const view = list.find((item) => item.id === Number(event.target.value)); if (view) { setText(view.query); onSubmit(view.query) } }}>
-            <option value="">{list.length === 0 ? t.search.noViews : t.search.chooseView}</option>
-            {list.map((view) => <option key={view.id} value={view.id}>{view.name}{view.shared ? t.search.sharedSuffix : ''}</option>)}
-          </select>
-        </label>
+        <div className="flex max-w-full min-w-0 items-center gap-2 text-sm">
+          <span aria-hidden="true" className="text-muted-foreground">{t.search.views}</span>
+          <ActionSelect label={t.search.savedViews} value={current ? String(current.id) : ''} placeholder={list.length === 0 ? t.search.noViews : t.search.chooseView} disabled={list.length === 0}
+            options={list.map((view) => ({ value: String(view.id), label: `${view.name}${view.shared ? t.search.sharedSuffix : ''}` }))}
+            onChoose={(id) => { const view = list.find((item) => String(item.id) === id); if (view) { setText(view.query); onSubmit(view.query) } }} />
+        </div>
         {current?.mine && canEdit ? (
-          <Button type="button" variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(current.id)}>{t.search.deleteView}</Button>
+          <ConfirmDelete variant="ghost" size="sm" label={t.search.deleteView} title={t.search.deleteViewTitle(current.name)} description={current.shared ? t.search.deleteSharedDescription : t.search.deleteOwnDescription}
+            pending={remove.isPending} onConfirm={() => remove.mutate(current.id, { onSuccess: () => keepFocus() })} />
         ) : null}
         {canEdit && !saving ? <Button type="button" variant="outline" size="sm" onClick={() => setSaving(true)}>{t.search.saveView}</Button> : null}
       </div>

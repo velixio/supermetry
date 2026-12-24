@@ -22,6 +22,7 @@ export const dataApps = {
     notes: {
       electron: 'npm install @sentry/electron. Call init in the main process, before app ready.',
       android: 'Add io.sentry:sentry-android to your Gradle dependencies.',
+      java: 'Add io.sentry:sentry, version 8.69.1 or newer, to your Gradle or Maven dependencies.',
       cocoa: 'Add the Sentry package with Swift Package Manager or CocoaPods.',
     },
   },
