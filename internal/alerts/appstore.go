@@ -58,7 +58,8 @@ func (s *AppStore) NewIssues(ctx context.Context, siteID int32, since time.Time,
 	rows, err := s.pool.Query(ctx, `
 select `+issueSelect("first_release")+` from app_issues i
 where i.site_id = $1 and i.merged_into is null
-  and (i.first_seen >= $2 or i.id in (select a.issue_id from app_issue_activity a where a.site_id = $1 and a.kind = 'first_seen' and a.at >= $2))
+  and i.id in (select n.id from app_issues n where n.site_id = $1 and n.first_seen >= $2
+    union select a.issue_id from app_issue_activity a where a.site_id = $1 and a.kind = 'first_seen' and a.at >= $2)
   and (coalesce(cardinality($3::text[]), 0) = 0 or i.kind = any($3))
 order by i.first_seen, i.id limit $4`, siteID, since, kinds, limit)
 	if err != nil {
