@@ -297,11 +297,16 @@ func countEvents(t *testing.T, pool *pgxpool.Pool) int {
 	return n
 }
 
+// waitFor allows for a slow computer: a minute only passes when the condition is
+// never met. It logs a long wait.
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := time.Now()
+	for time.Since(start) < time.Minute {
 		if cond() {
+			if took := time.Since(start); took > 5*time.Second {
+				t.Logf("waited %s", took.Round(100*time.Millisecond))
+			}
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

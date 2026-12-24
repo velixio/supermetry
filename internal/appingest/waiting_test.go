@@ -162,6 +162,23 @@ create trigger refuse7 before insert on app_events for each row execute function
 	}
 }
 
+// dropTrigger tries again when the writer uses the table and the database ends the
+// drop as a deadlock.
+func dropTrigger(t *testing.T, pool *pgxpool.Pool, name, table string) {
+	t.Helper()
+	var err error
+	for range 20 {
+		_, err = pool.Exec(context.Background(), `drop trigger `+name+` on `+table)
+		var refused *pgconn.PgError
+		if !errors.As(err, &refused) || refused.Code != "40P01" {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // refuseAll makes the database refuse every row of a table for an unclear reason,
 // until allow is called.
 func refuseAll(t *testing.T, pool *pgxpool.Pool, table string) (allow func()) {
@@ -172,9 +189,7 @@ create trigger refuse_all before insert on `+table+` for each row execute functi
 		t.Fatal(err)
 	}
 	return func() {
-		if _, err := pool.Exec(context.Background(), `drop trigger refuse_all on `+table); err != nil {
-			t.Fatal(err)
-		}
+		dropTrigger(t, pool, "refuse_all", table)
 	}
 }
 
@@ -200,7 +215,7 @@ func TestAFaultOfTheDatabaseCostsNoWaitingEvent(t *testing.T) {
 				t.Fatalf("%d given up during the fault", lost())
 			}
 			allow()
-			waitLong(t, in.Settled)
+			waitFor(t, in.Settled)
 			stop()
 			if got := countOf(t, pool, "good"); got != n || lost() != 0 || in.places.Load() != 0 {
 				t.Errorf("stored %d of %d, %d given up, %d places held", got, n, lost(), in.places.Load())
@@ -247,21 +262,12 @@ func TestAFaultOfTheDatabaseCostsNoWaitingEvent(t *testing.T) {
 		if _, err := pool.Exec(ctx, `alter role `+role+` login`); err != nil {
 			t.Fatal(err)
 		}
-		waitLong(t, in.Settled)
+		waitFor(t, in.Settled)
 		stop()
 		if got := countOf(t, pool, "good"); got != n || lost() != 0 {
 			t.Errorf("stored %d of %d, %d given up", got, n, lost())
 		}
 	})
-}
-
-func waitLong(t *testing.T, cond func() bool) {
-	t.Helper()
-	for start := time.Now(); !cond(); time.Sleep(20 * time.Millisecond) {
-		if time.Since(start) > 45*time.Second {
-			t.Fatal("condition not met in time")
-		}
-	}
 }
 
 func sessionsOf(site int32, name string, n int) []Queued {
@@ -299,7 +305,7 @@ func TestErrorsOutlastADamagedIssueTable(t *testing.T) {
 				t.Fatalf("%d errors given up while only sessions are stored", lost())
 			}
 			allow()
-			waitLong(t, in.Settled)
+			waitFor(t, in.Settled)
 			stop()
 			if got := countOf(t, pool, "good"); got != n || lost() != 0 {
 				t.Errorf("stored %d of %d errors, %d given up", got, n, lost())
@@ -429,9 +435,7 @@ func TestEndlessRefusedEventsKeepTheOthersWaiting(t *testing.T) {
 	if lost() != 0 {
 		t.Errorf("%d given up before the database took an error", lost())
 	}
-	if _, err := pool.Exec(context.Background(), `drop trigger refuse on app_events`); err != nil {
-		t.Fatal(err)
-	}
+	dropTrigger(t, pool, "refuse", "app_events")
 	waitFor(t, in.Settled)
 	stop()
 	if n := countOf(t, pool, "patient"); n != 40 || lost() != 0 {
