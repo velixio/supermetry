@@ -292,3 +292,46 @@ func TestReportTimeDoesNotCountTheWait(t *testing.T) {
 		t.Errorf("next read of the report: %v, want a timeout", err)
 	}
 }
+
+// A report that is ready but for an optional read is answered without it, before
+// its first client is refused.
+func TestOptionalReadStopsWaitingInTimeForTheReport(t *testing.T) {
+	pool := smallPool(t, 2) // 1 place
+	places := NewPlaces(2)
+	web := places.Website(0)
+	web.wait = 2 * time.Second
+	read := func(ctx context.Context) (any, error) {
+		if err := pgSleep(Optional(ctx), web, pool, "0"); IsBusy(err) {
+			return "without", nil
+		} else if err != nil {
+			return nil, err
+		}
+		return "with", nil
+	}
+	var flights, inner Flights
+	within := func(ctx context.Context) (any, error) { // as the report to compare with
+		return inner.Do(ctx, web, "inner", time.Minute, read)
+	}
+	_, done := begin(t, places.App(time.Minute), pool, "other")
+	for name, fn := range map[string]func(context.Context) (any, error){"direct": read, "within another": within} {
+		person := ask(context.Background(), &flights, web, fn)
+		eventually(t, name+": the read waits", func() bool { _, n := places.state(); return n == 1 })
+		export := ask(Patient(context.Background()), &flights, web, fn) // shares the run
+		for client, answer := range map[string]<-chan result{"person": person, "export": export} {
+			if got := <-answer; got.err != nil || got.value != "without" {
+				t.Errorf("%s, %s: %v, %v; want the report without the read", name, client, got.value, got.err)
+			}
+		}
+	}
+	// Who may wait without a limit gets the read as well.
+	export := ask(Patient(context.Background()), &flights, web, within)
+	select {
+	case got := <-export:
+		t.Fatalf("export alone: %v, %v; want it to wait", got.value, got.err)
+	case <-time.After(web.wait + 200*time.Millisecond):
+	}
+	done()
+	if got := <-export; got.err != nil || got.value != "with" {
+		t.Errorf("export alone: %v, %v; want the report with the read", got.value, got.err)
+	}
+}
