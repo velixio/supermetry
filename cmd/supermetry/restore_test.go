@@ -289,7 +289,7 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		"an early command fails":           `echo 'select 1/0;'; exec sleep 60`,
 		"pg_restore is killed":             `pg_restore "$@" | head -c 200000; kill -9 $$`,
 		"Ctrl+C":                           `pg_restore "$@" | head -c 200000; echo; exec sleep 60`,
-		"connection lost":                  `pg_restore "$@" | head -c 200000; echo; echo "select pg_catalog.pg_terminate_backend(pg_catalog.pg_backend_pid());"; pg_restore "$@"`,
+		"connection lost":                  `echo "select pg_catalog.pg_terminate_backend(pg_catalog.pg_backend_pid());"; pg_restore "$@"`,
 	} {
 		ctx, cancel := context.WithCancel(t.Context())
 		d.rt.command = func(cmdCtx context.Context, executable string, args ...string) *exec.Cmd {
@@ -307,6 +307,9 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		cancel()
 		if err == nil || !strings.HasSuffix(err.Error(), "Nothing was changed: the database is as it was before") || strings.Contains(output, "completed") {
 			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		if name == "connection lost" && err != nil && !strings.Contains(err.Error(), "the connection to the database was lost") {
+			t.Errorf("%s: %v", name, err)
 		}
 		// Only a signal from outside is a reason.
 		if err != nil && strings.Contains(err.Error(), "signal: killed") != (name == "pg_restore is killed") {
