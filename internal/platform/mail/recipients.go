@@ -91,9 +91,15 @@ func (s *SentTo) addFailed(ctx context.Context, address string) bool {
 }
 
 func (s *SentTo) store(ctx context.Context, key []byte) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sentSaveTimeout)
+	ctx, cancel := SaveContext(ctx)
 	defer cancel()
 	return s.save(ctx, key)
+}
+
+// SaveContext is for saving that an email was sent. It outlives the stop of the
+// server for a short time: what is not saved is sent again after the next start.
+func SaveContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), sentSaveTimeout)
 }
 
 // normalAddress is the form in which addresses are compared. The part before the

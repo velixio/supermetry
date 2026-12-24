@@ -43,13 +43,35 @@ func TestAppStoreReadsCandidatesFromTheFixture(t *testing.T) {
 		t.Fatalf("Site() = %+v, %v", site, err)
 	}
 
-	issues, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), nil, 10)
+	issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{}, 10)
 	if err != nil || len(issues) != 2 {
 		t.Fatalf("NewIssues() = %+v, %v", issues, err)
 	}
-	crashes, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), []string{"crash"}, 10)
+	crashes, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{Kinds: []string{"crash"}}, 10)
 	if err != nil || len(crashes) != 1 || crashes[0].ID != f.Issues["I3"] || crashes[0].Release != "1.10.0" || crashes[0].Events != 1 {
 		t.Fatalf("NewIssues(crash) = %+v, %v", crashes, err)
+	}
+
+	// An issue whose first event arrived days later is new when it arrives.
+	old := func() bool {
+		t.Helper()
+		issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-20", "00:00:00"), Filters{}, 10)
+		if err != nil || len(issues) > 1 || len(issues) == 1 && issues[0].ID != f.Issues["I3"] {
+			t.Fatalf("NewIssues(late) = %+v, %v", issues, err)
+		}
+		return len(issues) == 1
+	}
+	for day, want := range map[string]bool{"2026-11-19": false, "2026-11-20": true} {
+		if _, err := f.Pool.Exec(ctx, `delete from app_issue_activity where kind='first_seen'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Pool.Exec(ctx, `insert into app_issue_activity(site_id,issue_id,at,kind) values ($1,$2,$3,'first_seen'),($1,$4,$3,'assigned')`,
+			f.SiteID, f.Issues["I3"], at(day, "10:00:00"), f.Issues["I1"]); err != nil {
+			t.Fatal(err)
+		}
+		if got := old(); got != want {
+			t.Errorf("an issue created on %s is new: %t, want %t", day, got, want)
+		}
 	}
 
 	if _, err := f.Pool.Exec(ctx, `update app_issues set regressed_at=$2 where id=$1`, f.Issues["I1"], at("2026-11-15", "09:30:00")); err != nil {
