@@ -236,8 +236,17 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 	// The download is the step most likely to fail, so it comes before any change.
 	if opts.Image == "build" {
-		if err := sys.PrepareSource(ctx, opts); err != nil {
+		tree := ""
+		if sys.SourceTree != "" && strings.TrimPrefix(opts.Version, "v") == strings.TrimPrefix(sys.Release, "v") {
+			tree = sys.SourceTree
+		}
+		if err := sys.PrepareSource(ctx, opts, tree); err != nil {
 			return err
+		}
+		if tree != "" {
+			fmt.Fprintf(p.out, "The downloaded source is the one of Supermetry %s\n", opts.Version)
+		} else {
+			fmt.Fprintln(p.out, "Warning: the downloaded source was not checked. Only the installer of a release can check it, and only for its own version.")
 		}
 	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", image); err != nil {
 		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", image, err)

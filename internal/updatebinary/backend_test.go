@@ -825,6 +825,50 @@ func TestRollbackAsksSystemdAgain(t *testing.T) {
 	}
 }
 
+// The wait for systemd is limited by the clock, however long each call hangs, and
+// calls without an answer do not use up the looks at an unclear process.
+func TestLookIsLimitedByTheClock(t *testing.T) {
+	t.Parallel()
+	const old = "/opt/supermetry/versions/v1.1.0"
+	job, state := updatehelper.Job{ID: "12345689", TargetVersion: "v1.2.0"}, persistedState{OldTarget: old}
+	for name, test := range map[string]struct {
+		hang    time.Duration // of each call that fails
+		failed  int           // calls that fail first; after them comes an unclear answer
+		atMost  time.Duration
+		version string
+	}{
+		"every call hangs":            {hang: 25 * time.Second, failed: 1000, atMost: 51 * time.Second},
+		"every call fails at once":    {failed: 1000, atMost: 31 * time.Second},
+		"unclear after many failures": {failed: 20, atMost: 6 * time.Second, version: old},
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend, fixture := newFixture(t, release.Schema{Version: 149})
+			runner := fixture.runner
+			runner.active = true
+			runner.run("/usr/bin/bash")
+			start := time.Unix(0, 0)
+			now, calls := start, 0
+			backend.pollInterval = 250 * time.Millisecond
+			backend.now = func() time.Time { return now }
+			backend.sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
+			runner.onShow = func() error {
+				if calls++; calls <= test.failed {
+					now = now.Add(test.hang)
+					return errors.New("no answer")
+				}
+				if calls == test.failed+2 {
+					runner.run(old + "/supermetry")
+				}
+				return nil
+			}
+			found, err := backend.look(t.Context(), job, state)
+			if (err == nil) != (test.version != "") || found.version != test.version || now.Sub(start) > test.atMost {
+				t.Fatalf("version %q, err %v after %s", found.version, err, now.Sub(start))
+			}
+		})
+	}
+}
+
 // A person starts the previous version, or something else, during the update. The
 // helper goes by the program that runs, and stops only the new version.
 func TestStartByHandDuringTheUpdate(t *testing.T) {
