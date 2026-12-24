@@ -13,7 +13,8 @@ import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsCore } from '@/messages/appsCore'
 
 import { Attachments, type AttachmentSource } from './Attachments'
-import { crumbTime, frameLabel, readBody, show, type BodyException, type BodyFrame } from './eventBody'
+import { crumbTime, frameLabel, hasReadableSource, readBody, show, type BodyException, type BodyFrame } from './eventBody'
+import { timeInZone } from './format'
 
 export type AppEventBody = components['schemas']['AppEventBody']
 
@@ -114,11 +115,10 @@ function MissingSymbolsBanner({ missing, status, settings }: { missing: { kind?:
   )
 }
 
-/** Says which source maps or debug files are missing, if any. */
+/** Says which source maps or debug files are missing, if any. Frames that already show their source need no source map. */
 export function UnresolvedFramesBanner({ view, settings }: { view: ReturnType<typeof readBody>; settings?: { org: string; site: string } }) {
-  return (view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0
-    ? <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
-    : <SourceMapsBanner status={view.symbolication} release={view.release} />
+  if ((view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0) return <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
+  return hasReadableSource(view.exceptions) ? null : <SourceMapsBanner status={view.symbolication} release={view.release} />
 }
 
 function KeyValues({ entries }: { entries: [string, unknown][] }) {
@@ -131,7 +131,7 @@ function KeyValues({ entries }: { entries: [string, unknown][] }) {
   )
 }
 
-export function EventBodyView({ body, source, settings }: { body: unknown; source?: AttachmentSource; settings?: { org: string; site: string } }) {
+export function EventBodyView({ body, timezone = 'UTC', source, settings }: { body: unknown; timezone?: string; source?: AttachmentSource; settings?: { org: string; site: string } }) {
   const t = appsCore.event
   const view = readBody(body)
   const nothing = !view.message && view.exceptions.length === 0 && view.breadcrumbs.length === 0 && view.contexts.length === 0 && view.tags.length === 0
@@ -147,7 +147,7 @@ export function EventBodyView({ body, source, settings }: { body: unknown; sourc
             <ol className="flex flex-col text-sm" aria-label={t.breadcrumbs}>
               {view.breadcrumbs.map((crumb, i) => (
                 <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                  <time className="font-mono text-xs text-muted-foreground">{crumbTime(crumb.timestamp)}</time>
+                  <time className="font-mono text-xs text-muted-foreground">{crumbTime(crumb.timestamp, timezone)}</time>
                   {crumb.level ? <Badge variant={crumb.level === 'error' || crumb.level === 'fatal' ? 'destructive' : 'outline'}>{crumb.level}</Badge> : null}
                   <span className="min-w-0 font-medium wrap-anywhere">{crumb.category || crumb.type || 'default'}</span>
                   {crumb.message ? <span className="min-w-0 break-words text-muted-foreground">{crumb.message}</span> : null}
@@ -177,7 +177,7 @@ export function EventBodyView({ body, source, settings }: { body: unknown; sourc
   )
 }
 
-export function EventDetail({ org, site, siteId, issueId, eventId }: { org: string; site: string; siteId: number; issueId: number; eventId: string }) {
+export function EventDetail({ org, site, siteId, issueId, eventId, timezone }: { org: string; site: string; siteId: number; issueId: number; eventId: string; timezone: string }) {
   const t = appsCore.event
   const event = useAppEvent(siteId, eventId)
   const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issueId) }}>{t.backToIssue}</Link>
@@ -193,7 +193,7 @@ export function EventDetail({ org, site, siteId, issueId, eventId }: { org: stri
   }
   return (
     <PageContainer>
-      <PageHeader title={t.title} description={<span>{event.data.ts.slice(0, 19).replace('T', ' ')} · <span className="font-mono">{event.data.event_id}</span></span>} />
+      <PageHeader title={t.title} description={<span>{timeInZone(event.data.ts, timezone)} · <span className="font-mono">{event.data.event_id}</span></span>} />
       {back}
       {event.data.trace_id ? (
         <div className="flex flex-wrap gap-4">
@@ -201,7 +201,7 @@ export function EventDetail({ org, site, siteId, issueId, eventId }: { org: stri
           <Link className="text-sm font-medium underline" to="/app/$org/$site/obs/logs" params={{ org, site }} search={{ q: `trace:${event.data.trace_id}` }}>{t.viewLogs}</Link>
         </div>
       ) : null}
-      <EventBodyView body={event.data.body} source={{ siteId, eventId: event.data.event_id }} settings={{ org, site }} />
+      <EventBodyView body={event.data.body} timezone={timezone} source={{ siteId, eventId: event.data.event_id }} settings={{ org, site }} />
     </PageContainer>
   )
 }

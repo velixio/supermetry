@@ -192,9 +192,11 @@ export function focusPageTitle(): void {
 
 let page: string | undefined
 let interacted = false
+let presses = 0
 const TITLE_AFTER_LOAD = 'sm.focus-title'
 if (typeof document !== 'undefined') {
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { interacted = true }, true)
+  document.addEventListener('pointerdown', () => { presses++ }, true)
 }
 
 /** After a change of page: the new title gets the focus if the control used is gone with the old page. Not on the first load. */
@@ -220,7 +222,9 @@ export function loadPage(url: string): void {
 /** How often, 50 ms apart, to look whether the control is enabled again. Counted, so that a page that hangs meanwhile does not use up the time. */
 const ENABLED_TRIES = 12
 
-function returnFocus(points: Focusable[], tries = ENABLED_TRIES): void {
+function returnFocus(points: Focusable[], tries = ENABLED_TRIES, pressesBefore = presses): void {
+  // A press with the mouse or a finger during the wait has put the focus where the person wants it.
+  if (presses !== pressesBefore) return
   if (!document.hasFocus()) return keepFocus(points)
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
@@ -228,7 +232,7 @@ function returnFocus(points: Focusable[], tries = ENABLED_TRIES): void {
   // The end of a request closes the dialog and enables the button again, not always in this order, and on a slow
   // device with a while between them.
   if (tries > 0 && points[0]?.matches(':disabled')) {
-    wait(() => returnFocus(points, tries - 1), 50)
+    wait(() => returnFocus(points, tries - 1, pressesBefore), 50)
     return
   }
   if (!points.some(takesFocus)) placeOnTitle()

@@ -10,7 +10,7 @@ The closed representation distinguishes three states:
 
 Queries that combine custom events or revenue with `source`, `channel`, `utm_source`, `utm_medium`, or `utm_campaign` use event attribution. Closed rows with any unknown event-attribution field are excluded from those queries. They remain available to custom-event and revenue queries that do not request or filter by event attribution. This prevents legacy session attribution from being presented as event attribution.
 
-Responses declare their attribution basis and coverage in `meta.event_attribution`. Hot-only results report `basis: event`, `coverage: exact`, and `legacy_excluded: false`. Results with a closed component report `coverage: available_only` and `legacy_excluded: true`, including mixed hot/closed ranges. Comparison results carry the same metadata for their own range.
+Responses declare their attribution basis and coverage in `meta.event_attribution`. Hot-only results report `basis: event`, `coverage: exact`, and `legacy_excluded: false`. Results with a closed component, including mixed hot/closed ranges, report `coverage: available_only` and `legacy_excluded: true` only when they leave out a closed row for its unknown attribution, or when the check for such rows did not finish within its short time limit. Otherwise they are `exact` as well. For a request about revenue alone, only rows with revenue count. Comparison results carry the same metadata for their own range.
 
 ## Rollout and rollback boundary
 

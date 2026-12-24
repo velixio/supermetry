@@ -6126,15 +6126,19 @@ type PropertyValueCount struct {
 
 // QueryEventAttribution defines model for QueryEventAttribution.
 type QueryEventAttribution struct {
-	Basis          QueryEventAttributionBasis    `json:"basis"`
-	Coverage       QueryEventAttributionCoverage `json:"coverage"`
-	LegacyExcluded bool                          `json:"legacy_excluded"`
+	Basis QueryEventAttributionBasis `json:"basis"`
+
+	// Coverage available_only when legacy_excluded is true, otherwise exact.
+	Coverage QueryEventAttributionCoverage `json:"coverage"`
+
+	// LegacyExcluded True when the answer leaves out events of closed days that were stored before events kept their own source. For a request about revenue alone, only events with revenue count. Also true when the check for such events did not finish within its short time limit.
+	LegacyExcluded bool `json:"legacy_excluded"`
 }
 
 // QueryEventAttributionBasis defines model for QueryEventAttribution.Basis.
 type QueryEventAttributionBasis string
 
-// QueryEventAttributionCoverage defines model for QueryEventAttribution.Coverage.
+// QueryEventAttributionCoverage available_only when legacy_excluded is true, otherwise exact.
 type QueryEventAttributionCoverage string
 
 // QueryMeta defines model for QueryMeta.

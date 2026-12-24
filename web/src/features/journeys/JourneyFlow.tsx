@@ -94,7 +94,7 @@ export function JourneyFlow({ nodes, links }: { nodes: JourneyNode[]; links: Jou
         })}
         {positioned.map((node) => (
           <g key={nodeKey(node.step, node.path)}>
-            <title>{displayPath(node.path)}: {t.visitors(fmt.number(node.visitors))}</title>
+            <title>{displayPath(node.path)}: {t.visitors(node.visitors, fmt.number(node.visitors))}</title>
             <rect
               className={node.path.toLowerCase() === 'exit' ? 'fill-muted stroke-border' : 'fill-primary/15 stroke-primary/40'}
               height={node.height}
@@ -107,7 +107,7 @@ export function JourneyFlow({ nodes, links }: { nodes: JourneyNode[]; links: Jou
               {displayPath(node.path).length > 18 ? `${displayPath(node.path).slice(0, 17)}…` : displayPath(node.path)}
             </text>
             <text className="fill-muted-foreground text-xs" x={node.x + 10} y={node.y + 32}>
-              {t.visitors(fmt.number(node.visitors))}
+              {t.visitors(node.visitors, fmt.number(node.visitors))}
             </text>
           </g>
         ))}
