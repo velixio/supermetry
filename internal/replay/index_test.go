@@ -382,6 +382,53 @@ func TestIndexWriterGetsOnWithManyProjects(t *testing.T) {
 	}
 }
 
+// Many projects have a refused row in a month without a partition and one in a month
+// that has it. The rows without a partition do not hold up the others.
+func TestIndexWriterStoresTheMonthsThatHaveAPartition(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	const projects, good = 50, 3 // good rows of each project in each month
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	impossible := time.Date(5_880_000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for site := range int32(projects) {
+		for month, at := range []time.Time{day, day.AddDate(5, 0, 0)} {
+			for i := range int64(good + 1) {
+				update := IndexUpdate{SiteID: site + 1, SessionID: int64(month)*100 + i, Day: at, At: at, Bytes: 1}
+				if i == good {
+					update.Day = impossible
+				}
+				coalesceIndexUpdate(pending, started, update)
+			}
+		}
+	}
+	for flushes := 0; len(pending) > projects*good; flushes++ {
+		if flushes == 20 {
+			t.Fatalf("%d rows still wait, want %d", len(pending), projects*good)
+		}
+		if err := writer.flush(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for key := range pending {
+		if key.sessionID < 100 {
+			t.Errorf("visit %d of project %d waits although its month has a partition", key.sessionID, key.siteID)
+		}
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `select count(*) from replay_sessions`).Scan(&stored); err != nil || stored != projects*good || dropped != 2*projects {
+		t.Errorf("%d rows are stored and %d left out, %v; want %d and %d", stored, dropped, err, projects*good, 2*projects)
+	}
+}
+
 func TestIndexWriterLeavesOutRowsOfTheProjectWithTheMost(t *testing.T) {
 	dropped := 0
 	writer := NewIndexWriter(nil, time.Hour, func() { dropped++ })

@@ -403,9 +403,9 @@ func (f *indexFlush) split(ctx context.Context) {
 }
 
 // turn tries the parts of one site from the last one on, until rows of it are stored or
-// one is left out, and returns the parts that remain.
+// one is left out, and returns the parts that remain. Parts without a partition wait.
 func (f *indexFlush) turn(ctx context.Context, parts [][]indexKey) ([][]indexKey, error) {
-	for {
+	for len(parts) > 0 {
 		part, rest := parts[len(parts)-1], parts[:len(parts)-1]
 		f.splits--
 		err := f.write(ctx, part)
@@ -414,15 +414,17 @@ func (f *indexFlush) turn(ctx context.Context, parts [][]indexKey) ([][]indexKey
 			return rest, nil
 		case missingPartition(err):
 			f.wait(part)
-			return rest, nil
+			parts = rest
 		case !refusedRow(err):
 			return parts, err
 		case len(part) == 1:
 			f.leaveOut(part[0])
 			return rest, nil
+		default:
+			parts = append(rest, halves(part)...)
 		}
-		parts = append(rest, halves(part)...)
 	}
+	return nil, nil
 }
 
 // halves returns the second half first, because the last part is tried next.
