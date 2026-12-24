@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -96,6 +97,10 @@ func withoutQuery(err error) error {
 		failed.URL = address.String()
 	} else {
 		failed.URL = "the download address"
+	}
+	// Go quotes a redirect address that it cannot read.
+	if strings.Contains(failed.Err.Error(), "parse Location header") {
+		failed.Err = errors.New("the server redirected to an address that is not valid")
 	}
 	return err
 }

@@ -104,6 +104,7 @@ func TestAnErrorDoesNotShowASignedAddress(t *testing.T) {
 	stopped.Close()
 	for name, target := range map[string]string{
 		"not reachable":  stopped.URL + "/file?sig=SECRET#SECRET",
+		"not an address": "https://files.example/%zz?sig=SECRET",
 		"with a sign-in": strings.Replace(stopped.URL, "//", "//user:SECRET@", 1) + "/file",
 	} {
 		t.Run(name, func(t *testing.T) {
