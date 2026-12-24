@@ -134,6 +134,8 @@ type Notification struct {
 	App *AppNotification `json:"app,omitempty"`
 	// Rule carries the rule context of an app_rule alert; nil for other kinds.
 	Rule *RuleNotification `json:"rule,omitempty"`
+	// Test marks the test of a webhook channel.
+	Test bool `json:"test,omitempty"`
 }
 
 // DeliveryState is the durable progress for one fired evaluation. ChannelIDs

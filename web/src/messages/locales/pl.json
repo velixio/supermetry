@@ -4518,6 +4518,7 @@
   "uiAlerts.templates.characters": "{count}/4096 znaków",
   "uiAlerts.templates.save": "Zapisz szablon",
   "uiAlerts.templates.reset": "Przywróć domyślny",
+  "uiAlerts.templates.standardNote": "Jeśli nie ma tu wiadomości, każdy alert wysyła własny tekst, taki jak w podglądzie. Wpisana wiadomość zastępuje go we wszystkich alertach tego typu kanału.",
   "uiAlerts.templates.previewNote": "Wyrenderowano na danych przykładowych.",
   "uiAlerts.templates.previewEmpty": "Wpisz prawidłowy szablon, aby zobaczyć podgląd.",
   "uiAlerts.templates.keepHistory": "Zachowaj historię dostarczeń",

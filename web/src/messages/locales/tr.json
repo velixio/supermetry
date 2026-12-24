@@ -4518,6 +4518,7 @@
   "uiAlerts.templates.characters": "{count}/4096 karakter",
   "uiAlerts.templates.save": "Şablonu kaydet",
   "uiAlerts.templates.reset": "Varsayılana sıfırla",
+  "uiAlerts.templates.standardNote": "Burada ileti yoksa her uyarı, önizlemedeki gibi kendi metnini gönderir. Yazdığınız ileti, bu kanal türündeki tüm uyarılarda bu metnin yerini alır.",
   "uiAlerts.templates.previewNote": "Örnek verilerle oluşturuldu.",
   "uiAlerts.templates.previewEmpty": "Önizleme görmek için geçerli bir şablon girin.",
   "uiAlerts.templates.keepHistory": "Teslimat geçmişini sakla",

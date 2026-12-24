@@ -28,7 +28,7 @@ var (
 
 // TelegramSender is the narrow provider boundary used by the alert dispatcher.
 type TelegramSender interface {
-	SendMessage(context.Context, string, string, string) error
+	SendMessage(ctx context.Context, token, chatID, text string, linkPreview bool) error
 }
 
 type TelegramOptions struct {
@@ -69,14 +69,15 @@ func ValidTelegramToken(token string) bool { return telegramTokenPattern.MatchSt
 
 func ValidTelegramChatID(chatID string) bool { return telegramChatPattern.MatchString(chatID) }
 
-func (c *TelegramClient) SendMessage(ctx context.Context, token, chatID, text string) error {
+func (c *TelegramClient) SendMessage(ctx context.Context, token, chatID, text string, linkPreview bool) error {
 	if !ValidTelegramToken(token) || !ValidTelegramChatID(chatID) {
 		return errors.New("invalid Telegram delivery configuration")
 	}
-	body, err := json.Marshal(struct {
-		ChatID string `json:"chat_id"`
-		Text   string `json:"text"`
-	}{ChatID: chatID, Text: boundTelegramText(text)})
+	message := telegramMessage{ChatID: chatID, Text: boundTelegramText(text)}
+	if !linkPreview {
+		message.Preview = &telegramPreview{Disabled: true}
+	}
+	body, err := json.Marshal(message)
 	if err != nil {
 		return errors.New("encode Telegram request")
 	}
@@ -101,6 +102,16 @@ func (c *TelegramClient) SendMessage(ctx context.Context, token, chatID, text st
 		}
 	}
 	return errors.New("Telegram delivery failed")
+}
+
+type telegramMessage struct {
+	ChatID  string           `json:"chat_id"`
+	Text    string           `json:"text"`
+	Preview *telegramPreview `json:"link_preview_options,omitempty"`
+}
+
+type telegramPreview struct {
+	Disabled bool `json:"is_disabled"`
 }
 
 type telegramAPIResponse struct {

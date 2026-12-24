@@ -4518,6 +4518,7 @@
   "uiAlerts.templates.characters": "{count}/4096 karakter",
   "uiAlerts.templates.save": "Simpan templat",
   "uiAlerts.templates.reset": "Kembalikan ke default",
+  "uiAlerts.templates.standardNote": "Tanpa pesan di sini, setiap peringatan mengirim teksnya sendiri, seperti yang ada di pratinjau. Pesan yang Anda tulis menggantikannya untuk semua peringatan di jenis saluran ini.",
   "uiAlerts.templates.previewNote": "Dirender dengan data contoh.",
   "uiAlerts.templates.previewEmpty": "Masukkan templat yang valid untuk melihat pratinjau.",
   "uiAlerts.templates.keepHistory": "Simpan riwayat pengiriman",

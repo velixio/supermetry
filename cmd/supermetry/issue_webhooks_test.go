@@ -248,10 +248,10 @@ values(5,7,'a','crash',$1,now(),now(),1)`, title); err != nil {
 
 	const link = "\nhttps://stats.example.test/app/org/my-shop/issues/5"
 	for path, want := range map[string]map[string]any{
-		"/slack": {"mrkdwn": false, "text": "Issue created in My_shop: Error: &lt;!channel&gt; 'a' &amp; @everyone [text](https://example.test/a_b)" + link},
+		"/slack": {"mrkdwn": false, "unfurl_links": false, "unfurl_media": false, "text": "Issue created in My_shop: Error: &lt;!channel&gt; 'a' &amp; @everyone [text](https://example.test/a_b)" + link},
 		"/discord": {"content": `Issue created in My\_shop: Error: \<!channel\> 'a' & @` + "\u200b" + `everyone \[text\]\(https://example.test/a_b\)` + link,
-			"allowed_mentions": map[string]any{"parse": []any{}}},
-		"/telegram": {"chat_id": "-100123", "text": "Issue created in My_shop: Error: <!channel> 'a' & @\u200beveryone [text](https://example.test/a_b)" + link},
+			"allowed_mentions": map[string]any{"parse": []any{}}, "flags": 4},
+		"/telegram": {"chat_id": "-100123", "link_preview_options": map[string]any{"is_disabled": true}, "text": "Issue created in My_shop: Error: <!channel> 'a' & @\u200beveryone [text](https://example.test/a_b)" + link},
 	} {
 		var body map[string]any
 		if err := json.Unmarshal([]byte(got[path]), &body); err != nil {

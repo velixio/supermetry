@@ -4518,6 +4518,7 @@
   "uiAlerts.templates.characters": "{count}/4096 caracteres",
   "uiAlerts.templates.save": "Guardar plantilla",
   "uiAlerts.templates.reset": "Restablecer valores por defecto",
+  "uiAlerts.templates.standardNote": "Si no hay ningún mensaje aquí, cada alerta envía su propio texto, como el de la vista previa. El mensaje que escribas lo sustituye en todas las alertas de este tipo de canal.",
   "uiAlerts.templates.previewNote": "Con datos de ejemplo.",
   "uiAlerts.templates.previewEmpty": "Introduce una plantilla válida para ver la vista previa.",
   "uiAlerts.templates.keepHistory": "Conservar el historial de entregas",

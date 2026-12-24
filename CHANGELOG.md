@@ -67,6 +67,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - After an older backup was restored, an update from the dashboard could be refused, and the page showed the result of an earlier update with the same number. The update now gets a number that the updater does not know.
 - Without email, the admin pages show a one-time password link only while it works; then they say that it was used or has expired. The "Add user" dialog no longer closes on Escape or a click beside it while it shows the link.
 - A new invitation replaces an open one to the same address in the same organization, once its email was sent. The audit log has an entry for the replaced one.
+- Alert messages and issue notices that Supermetry writes have no link previews in Slack, Discord and Telegram any more. Message templates of your own keep them.
+- Settings, Message templates shows the text that alerts send without a template, and Send test sends that text. Before, both showed a general text that no alert rule sent. The test for webhook channels stays as it was and has the new field `"test": true`.
 
 ### Fixed
 
@@ -179,6 +181,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
+- Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
+- An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 
 ## v0.1.38 (2026-12-22)

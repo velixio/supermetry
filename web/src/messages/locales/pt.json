@@ -4518,6 +4518,7 @@
   "uiAlerts.templates.characters": "{count}/4096 caracteres",
   "uiAlerts.templates.save": "Salvar modelo",
   "uiAlerts.templates.reset": "Restaurar o padrão",
+  "uiAlerts.templates.standardNote": "Sem uma mensagem aqui, cada alerta envia o próprio texto, como o da pré-visualização. A mensagem que você escrever o substitui em todos os alertas desse tipo de canal.",
   "uiAlerts.templates.previewNote": "Renderizado com dados de exemplo.",
   "uiAlerts.templates.previewEmpty": "Informe um modelo válido para ver uma prévia.",
   "uiAlerts.templates.keepHistory": "Manter histórico de entregas",

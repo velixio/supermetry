@@ -4517,6 +4517,7 @@
   "uiAlerts.templates.characters": "{count}/4096 characters",
   "uiAlerts.templates.save": "Save template",
   "uiAlerts.templates.reset": "Reset to default",
+  "uiAlerts.templates.standardNote": "Without a message here, each alert sends its own text, like the one in the preview. A message you write replaces it for every alert on this type of channel.",
   "uiAlerts.templates.previewNote": "Rendered with sample data.",
   "uiAlerts.templates.previewEmpty": "Enter a valid template to see a preview.",
   "uiAlerts.templates.keepHistory": "Keep delivery history",
