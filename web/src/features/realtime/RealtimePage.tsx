@@ -308,7 +308,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
         </Card>
       </div>
 
-      <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.topPages}><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard title={pagesReportRealtime.cards.entryPages}><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard>
@@ -321,7 +321,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
         </BreakdownCard>
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.technology}>
           <Tabs defaultValue="devices">
-            <TabsList>
+            <TabsList className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">
               <TabsTrigger value="devices">{pagesReportRealtime.cards.devices}</TabsTrigger>
               <TabsTrigger value="browsers">{pagesReportRealtime.cards.browsers}</TabsTrigger>
               <TabsTrigger value="operating-systems">{pagesReportRealtime.cards.operatingSystems}</TabsTrigger>

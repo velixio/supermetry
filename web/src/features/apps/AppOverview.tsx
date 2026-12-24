@@ -73,7 +73,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
         <CardHeader><CardTitle>{t.eventsAndCrashes} <InfoTip label={t.aboutEventsAndCrashes}>{t.eventsAndCrashesTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noEvents}</p> : (
-            <div className="h-64" role="img" aria-label={t.chartLabel}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />

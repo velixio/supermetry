@@ -11,9 +11,11 @@ const tooWide = (page: Page) => page.evaluate(() => {
   if (document.documentElement.scrollWidth <= room) return []
   const scrolls = (element: Element | null): boolean => element !== null && element !== document.body
     && (getComputedStyle(element).overflowX !== 'visible' || scrolls(element.parentElement))
-  return [...document.querySelectorAll('body *')]
+  const found = [...document.querySelectorAll('body *')]
     .filter((element) => { const box = element.getBoundingClientRect(); return box.width > 0 && (box.right > room + 1 || box.left < -1) && !scrolls(element.parentElement) })
     .map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 60)}`)
+  // Something hidden inside a scrolling box can widen the page too.
+  return found.length ? found : [`the page is ${document.documentElement.scrollWidth} px wide`]
 })
 
 /** Buttons whose accessible name lacks their visible text (WCAG 2.5.3). */
@@ -162,6 +164,7 @@ function releaseEnvelopes(n: number, release: string): string[] {
   return [
     wrap('event', {
       event_id: id(1), platform: 'node', level: 'error', release, timestamp: now,
+      tags: { url: `https://shop.example.com/${'segment'.repeat(20)}` }, breadcrumbs: [{ timestamp: now, category: `navigation.${'step'.repeat(20)}` }],
       exception: { values: [{ type: 'TypeError', value: 'total is undefined', stacktrace: { frames: [{ filename: 'src/cart.js', function: 'pay', lineno: 3, in_app: true }] } }] },
     }, id(1)),
     wrap('transaction', {
@@ -203,8 +206,39 @@ const readName = (table: Locator, name: string) => table.locator('span').filter(
   return { copied, found, pieces: box.querySelectorAll('[data-text]').length }
 }, name)
 
+/** Thirty days, with a deploy on the first, the two in the middle and the last. */
+async function withDeploys(page: Page) {
+  const days = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10))
+  const releases = ['shop@12.4.0-rc.1', 'My Shop App 1.2.3 (45)', 'shop@2.0.0', 'shop@12.5.0+c0ffee12c0ffee12']
+  const deploys = releases.map((release, index) => ({ id: index + 1, release, environment: 'production', name: '', url: '', at: `${days[[0, 14, 15, 29][index]!]}T12:00:00Z` }))
+  const change = (url: RegExp, more: object) => page.route(url, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, ...more } })
+  })
+  await change(/\/app\/overview\?/, { series: days.map((day) => ({ day, events: 2000, crashes: 5, crash_free_users: 0.9, crash_free_sessions: 0.9 })) })
+  await change(/\/app\/deploys\?/, { deploys })
+  await change(/\/app\/releases\/[^/?]+\?/, { deploys, rollout: days.map((day) => ({ day, sessions: 10, adoption: 0.5, crash_free_sessions: 0.9 })) })
+}
+
+/** The labels of the deploys in a chart, and what is wrong with them: turned round, outside the plot or on another one. */
+const deployLabels = (chart: Locator) => chart.evaluate((box) => {
+  const plot = box.querySelector('.recharts-cartesian-grid')!.getBoundingClientRect()
+  const labels = [...box.querySelectorAll<SVGTextElement>('.recharts-label')]
+  const at = labels.map((label) => label.getBoundingClientRect())
+  const problems = labels.flatMap((label, index) => {
+    const text = label.textContent!
+    const mine = at[index]!
+    return [
+      label.getStartPositionOfChar(0).x < label.getStartPositionOfChar(text.length - 1).x ? '' : `${text} is turned round`,
+      mine.left >= plot.left - 1 && mine.right <= plot.right + 1 ? '' : `${text} leaves the plot`,
+      ...at.slice(index + 1).map((other, later) => Math.min(mine.right, other.right) - Math.max(mine.left, other.left) > 1 && Math.min(mine.bottom, other.bottom) - Math.max(mine.top, other.top) > 1 ? `${text} over ${labels[index + 1 + later]!.textContent}` : ''),
+    ].filter(Boolean)
+  })
+  return { texts: labels.map((label) => label.textContent), problems }
+})
+
 test('pages with long release names fit narrow and middle widths, and the full name can be read', async ({ page, owner }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'c0ffee12'.repeat(21)}`.slice(0, 199) + end)
   const short = 'shop@2.14.0'
   const fits = ['com.example.shop@12.4.0', 'My Shop App 1.2.3 (456)']
@@ -244,6 +278,8 @@ test('pages with long release names fit narrow and middle widths, and the full n
     [`${base}/issues?status=all`, issues],
     [`${base}/issues?status=all&release=${b}`, issues],
     [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
+    [`${issue}/events/${JSON.parse(releaseEnvelopes(1, names[0]!)[0]!.split('\n')[0]!).event_id}`, () => expect(page.getByRole('list', { name: 'Breadcrumbs' })).toBeVisible()],
+    [`${base}/users`, () => expect(page.getByRole('tablist', { name: 'Adoption by' })).toBeVisible()],
     [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toBeVisible()],
     [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
   ]
@@ -279,6 +315,14 @@ test('pages with long release names fit narrow and middle widths, and the full n
   await expect(target.locator('+ [aria-hidden]')).toBeHidden()
   await page.emulateMedia({ forcedColors: 'none' })
   await expect(target.locator('+ [aria-hidden]')).toBeVisible()
+  await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
+
+  // The filters of the issues with text twice as large.
+  await page.goto(`${base}/issues?status=all`)
+  await issues()
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  await page.waitForTimeout(100)
+  note('issues, text 200%', await tooWide(page))
   await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
 
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
@@ -320,6 +364,38 @@ test('pages with long release names fit narrow and middle widths, and the full n
         await page.waitForTimeout(100)
         note(`${path}, ${locale}, ${width} px`, [...await tooWide(page), ...await squeezed(page)])
       }
+    }
+  }
+  expect(problems).toEqual({})
+
+  // The labels of deploys read left to right and stay inside the chart, in Arabic too.
+  await withDeploys(page)
+  for (const locale of ['en', 'ar']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const path of [base, `${base}/releases/${b}`]) {
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 640 })
+        await page.goto(path)
+        const chart = page.locator('main [role=img]').filter({ has: page.locator('.recharts-label') })
+        await expect(chart.locator('.recharts-label')).toHaveCount(4)
+        expect(await deployLabels(chart), `${path}, ${locale}, ${width} px`).toEqual({ texts: ['12.4.0-rc.1', '1.2.3', '2.0.0', '12.5.0+c0f…'], problems: [] })
+      }
+    }
+  }
+})
+
+test('realtime, goals and replays fit a 320 px window in English and German', async ({ page, owner }) => {
+  const site = `/app/${owner.orgSlug}/${owner.siteSlug}`
+  await owner.login(page, site)
+  const problems: Record<string, string[]> = {}
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const [path, ready] of [['realtime', page.getByRole('tablist')], ['goals', page.locator('main table')], ['replays', page.locator('#replay-search')]] as const) {
+      await page.goto(`${site}/${path}`)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(ready).toBeVisible()
+      const found = await tooWide(page)
+      if (found.length) problems[`${path}, ${locale}`] = found
     }
   }
   expect(problems).toEqual({})
