@@ -115,8 +115,10 @@ func TestStartWhileThePartitionsAreLocked(t *testing.T) {
 	// Late app reports wait for the lock instead: their writer gives up after two errors.
 	short, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	time.AfterFunc(14*time.Second, func() { _ = lock.Rollback(ctx) })
+	released := make(chan struct{})
+	time.AfterFunc(14*time.Second, func() { defer close(released); _ = lock.Rollback(ctx) })
 	if err := db.EnsureAppEventPartitions(short, pool, now.AddDate(0, -8, 0), now.AddDate(0, -7, 0)); err != nil {
 		t.Errorf("a partition for late app reports: %v", err)
 	}
+	<-released
 }
