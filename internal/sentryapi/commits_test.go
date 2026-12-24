@@ -163,6 +163,18 @@ func TestSetCommitsLimits(t *testing.T) {
 	if s, _ := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{long}}); s != 400 {
 		t.Fatalf("long path = %d", s)
 	}
+	// Text that does not compress: the index refuses an entry that is too large.
+	for chars, want := range map[int]int{650: 200, 651: 400, 1024: 400} {
+		path := make([]rune, chars)
+		for i := range path {
+			path[i] = rune(0x10000 + i*7919%50000)
+		}
+		c := commitPayload("abce", "x", [2]string{string(path), "M"})
+		if s, out := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{c}}); s != want || want == 400 && out["detail"] != "a file path in a commit is too long" {
+			t.Fatalf("path of %d four-byte characters = %d %v, want %d", chars, s, out["detail"], want)
+		}
+	}
+	e.mustExec(t, `delete from app_commits`)
 	long = commitPayload("abce", strings.Repeat("m", 3000))
 	if s, _ := e.json(t, "PUT", relBase+"1.0.0/", token, map[string]any{"commits": []any{long}}); s != 200 {
 		t.Fatalf("long message = %d", s)
