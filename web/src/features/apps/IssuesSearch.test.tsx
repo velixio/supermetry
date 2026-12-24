@@ -112,7 +112,9 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0]).toEqual(['POST', '/api/private/sites/7/issues/bulk'.replace('/issues', '/app/issues'), { body: { ids: [11, 12], change: { status: 'resolved' } } }])
-    expect(await screen.findByText('Updated 2.')).toBeInTheDocument()
+    const note = await screen.findByText('Updated 2.')
+    expect(note).toHaveAttribute('role', 'status')
+    expect(note).toHaveFocus()
     expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument()
   })
 
@@ -121,6 +123,7 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all issues on this page' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all 120 matching issues' }))
     expect(screen.getByText('All 120 matching issues')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus()
     await choose('Set priority of selected', 'High')
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     const [, path, options] = bulkCalls()[0]

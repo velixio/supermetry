@@ -1,10 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -20,6 +19,7 @@ import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { dayInZone } from './format'
 import { appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
+import { PageButton } from './PageButton'
 import { ReleaseName } from './ReleaseName'
 import { Sparkline } from './Sparkline'
 
@@ -86,12 +86,16 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
   // A different list (filters, search or page) starts with nothing checked.
   const listKey = appQuery(search, timezone, { ...filters, offset: offset || undefined }).toString()
   useEffect(() => { setSelected(new Set()); setAllMatching(false) }, [listKey])
+  // A bulk action takes its bar away, so the focus goes to the line that says what happened.
+  const note = useRef<HTMLParagraphElement>(null)
+  const bulkBar = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (bulkNote) note.current?.focus() }, [bulkNote])
   const rows = issues.data?.issues ?? []
   const total = issues.data?.total ?? 0
   const selection: IssueSelection | undefined = canEdit ? {
     selected,
     onToggle: (id) => { setBulkNote(''); setAllMatching(false); setSelected((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next }) },
-    onToggleAll: (all) => { setAllMatching(false); setSelected(all ? new Set(rows.map((row) => row.id)) : new Set()) },
+    onToggleAll: (all) => { setBulkNote(''); setAllMatching(false); setSelected(all ? new Set(rows.map((row) => row.id)) : new Set()) },
   } : undefined
   const matchTarget = { query: issueSearchQuery(search) ?? '', params: appQuery(search, timezone, filters).toString() }
   // Any filter change returns to the first page.
@@ -121,28 +125,27 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       </div>
       <IssueSearchBar key={search.query ?? ''} siteId={siteId} value={search.query ?? ''} error={issues.error} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next) => change({ query: next || undefined })} />
       {selection && selected.size > 0 ? (
-        <>
+        <div ref={bulkBar} className="flex flex-col gap-2">
           <IssueBulkBar siteId={siteId} count={allMatching ? total : selected.size} matching={allMatching} target={allMatching ? matchTarget : { ids: [...selected] }} onDone={(summary) => { setBulkNote(summary); setSelected(new Set()); setAllMatching(false) }} />
           {!allMatching && selected.size === rows.length && total > rows.length ? (
             <p className="text-sm text-muted-foreground">
-              {t.table.selectedOnPage(rows.length)} <button type="button" className="underline" onClick={() => setAllMatching(true)}>{t.table.selectAllMatching(fmt.number(total))}</button>
+              {t.table.selectedOnPage(rows.length)} <button type="button" className="underline" onClick={() => { setAllMatching(true); bulkBar.current?.querySelector('button')?.focus() }}>{t.table.selectAllMatching(fmt.number(total))}</button>
             </p>
           ) : null}
-        </>
+        </div>
       ) : null}
-      {bulkNote && selected.size === 0 ? <p role="status" className="text-sm text-muted-foreground">{bulkNote}</p> : null}
+      <p ref={note} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:sr-only">{bulkNote}</p>
       <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
-      {issues.data ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-          <span>{issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onSearch({ ...search, offset: Math.max(0, offset - PAGE_SIZE) || undefined })}>{t.table.previous}</Button>
-            <Button variant="outline" size="sm" disabled={nextOffset === null} onClick={() => onSearch({ ...search, offset: nextOffset ?? undefined })}>{t.table.next}</Button>
-          </div>
+      {/* Also while a page loads, so that its button keeps the focus. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>{!issues.data ? null : issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>
+        <div className="flex flex-wrap gap-2">
+          <PageButton off={offset === 0} onClick={() => onSearch({ ...search, offset: Math.max(0, offset - PAGE_SIZE) || undefined })}>{t.table.previous}</PageButton>
+          <PageButton off={nextOffset === null} onClick={() => onSearch({ ...search, offset: nextOffset ?? undefined })}>{t.table.next}</PageButton>
         </div>
-      ) : null}
+      </div>
     </PageContainer>
   )
 }
