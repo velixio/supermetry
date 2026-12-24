@@ -413,6 +413,7 @@ export function InstallationPage({
           </Alert>
         ) : <InstallGuide
           publicId={publicId}
+          allowedHosts={status.data?.allowed_hosts}
           snippet={snippet.data?.snippet}
           fullSnippet={snippet.data?.full_snippet}
           installStatus={status.data?.install_status}

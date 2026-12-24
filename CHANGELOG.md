@@ -80,6 +80,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
 - App Monitoring: deleting a saved view or a comment asks first. The menu of saved views applies a view only when you choose it, no longer while you move through it with the keyboard.
 - A new web project also accepts events from the `www.` form of its domain, or from the bare domain when you enter the `www.` form. The form shows the list before the project is created, and you can take the added host out. The API creates a project with exactly the hosts it gets, as before.
+- Install recipes for Node.js and Go take the address of the visitor from the connection, and the one for Express trusts only proxies on the same host or a private network. The notes say what to change behind a proxy.
 
 ### Fixed
 
@@ -242,6 +243,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 - **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
 - Settings, General can be saved without a revenue currency. Before, the page asked for one every time, although the choice is permanent. When you enter a currency, the page now asks first and says that it cannot be changed later.
+- The install recipes for curl, Go and Node.js work as copied: they use a host that the project accepts, the curl example is no longer ignored as a bot, and the other two are complete.
 
 ## v0.1.38 (2026-12-22)
 
