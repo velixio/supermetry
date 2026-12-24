@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -161,5 +162,42 @@ func TestTheInstallerSaysWhetherTheSourceWasChecked(t *testing.T) {
 				t.Fatalf("tree = %q, want %q; output:\n%s", got, want, output.String())
 			}
 		})
+	}
+}
+
+func TestAFailedSwapKeepsTheOldSource(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	current := filepath.Join(dir, "src")
+	if err := errors.Join(os.Mkdir(current, 0o755), os.WriteFile(filepath.Join(current, "old"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if err := swapFolder(filepath.Join(dir, "missing"), current); err == nil || !strings.Contains(err.Error(), "still there") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(current, "old")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Settings such as export-ignore in a .gitattributes would make the archive
+// differ from the tag, and then every installer of a release refuses the source.
+func TestTheArchiveOfThisRepositoryHasTheHashOfItsTree(t *testing.T) {
+	t.Parallel()
+	git := func(args ...string) []byte {
+		output, err := exec.CommandContext(t.Context(), "git", args...).Output()
+		if err != nil {
+			if os.Getenv("CI") == "" {
+				t.Skipf("no Git repository here: %v", err)
+			}
+			t.Fatalf("git %s: %v", args[0], err)
+		}
+		return output
+	}
+	root := strings.TrimSpace(string(git("rev-parse", "--show-toplevel")))
+	want := strings.TrimSpace(string(git("rev-parse", "HEAD^{tree}")))
+	got, err := extractSourceArchive(bytes.NewReader(git("-C", root, "archive", "--format=tar.gz", "--prefix=supermetry-1.2.3/", "HEAD")), t.TempDir())
+	if err != nil || got != want {
+		t.Fatalf("the archive has the hash %s, the tree %s (%v)", got, want, err)
 	}
 }

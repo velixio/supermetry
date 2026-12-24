@@ -11,8 +11,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"text/template"
 	"time"
 
@@ -68,6 +70,9 @@ const (
 )
 
 func prepareDockerBuildSource(ctx context.Context, opts Options, tree string) error {
+	// Ctrl+C ends the download, and the unfinished source is removed.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	return fetchDockerBuildSource(ctx, http.DefaultClient, opts, tree)
 }
 
@@ -110,11 +115,23 @@ func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Optio
 	if tree != "" && got != tree {
 		return fmt.Errorf("%w (expected %s, got %s). Nothing was changed", errSourceChanged, tree, got)
 	}
-	if err := os.RemoveAll(sourceDir); err != nil {
-		return fmt.Errorf("replace Docker build source: %w", err)
+	return swapFolder(fresh, sourceDir)
+}
+
+// swapFolder puts fresh in the place of current, which stays if that fails.
+func swapFolder(fresh, current string) error {
+	old := fresh + ".old"
+	if err := os.Rename(current, old); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("replace Docker build source: %w. The old source is still there", err)
 	}
-	if err := os.Rename(fresh, sourceDir); err != nil {
-		return fmt.Errorf("replace Docker build source: %w", err)
+	if err := os.Rename(fresh, current); err != nil {
+		if back := os.Rename(old, current); back != nil && !errors.Is(back, os.ErrNotExist) {
+			return fmt.Errorf("replace Docker build source: %w. The old source is in %s", errors.Join(err, back), old)
+		}
+		return fmt.Errorf("replace Docker build source: %w. The old source is still there", err)
+	}
+	if err := os.RemoveAll(old); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not remove the old source in %s: %v\n", old, err)
 	}
 	return nil
 }
