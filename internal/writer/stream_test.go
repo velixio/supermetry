@@ -36,8 +36,10 @@ func recordLog(t *testing.T) *bytes.Buffer {
 }
 
 func TestOnlyMissingPermissionsAndPartitionsAreTriedAgain(t *testing.T) {
-	if isPermanentWriteError(errNoPermission) {
-		t.Error("a missing permission drops rows")
+	for _, code := range []string{"42501", "42P01", "3F000"} {
+		if isPermanentWriteError(&pgconn.PgError{Code: code}) {
+			t.Errorf("a missing permission (%s) drops rows", code)
+		}
 	}
 	if !missingPartition(fmt.Errorf("copy: %w", errNoPartition)) || missingPartition(&pgconn.PgError{Code: "23514", Routine: "ExecConstraints"}) {
 		t.Error("a missing partition is not told from a check constraint")
@@ -233,14 +235,18 @@ func TestTheWriterRepairsPartitionsInPostgreSQL(t *testing.T) {
 	}
 	defer restricted.Close()
 	w = New(restricted, nil, 10, time.Hour, time.Hour)
-	grant := func(what string) {
-		if _, err := pool.Exec(ctx, `do $$ begin execute format('grant `+what+` schema %I to `+quoted+`', current_schema()); end $$`); err != nil {
+	schema := func(statement string) {
+		if _, err := pool.Exec(ctx, `do $$ begin execute format('`+statement+`', current_schema()); end $$`); err != nil {
 			t.Error(err)
 		}
 	}
-	grant("usage on")
-	granted := make(chan struct{})
-	time.AfterFunc(time.Second, func() { defer close(granted); grant("all on all tables in") })
+	later := func(statement string) (done chan struct{}) {
+		done = make(chan struct{})
+		time.AfterFunc(time.Second, func() { defer close(done); schema(statement) })
+		return done
+	}
+	schema("grant usage on schema %I to " + quoted)
+	granted := later("grant all on all tables in schema %I to " + quoted)
 	if done, err := w.retryEvents(ctx, ctx, []Event{event(5, db.Ret30, today)}, w.copyEvents); err != nil || done != 1 {
 		t.Errorf("done = %d, err = %v", done, err)
 	}
@@ -248,5 +254,20 @@ func TestTheWriterRepairsPartitionsInPostgreSQL(t *testing.T) {
 	check(`select string_agg(session_id::text, ' ' order by session_id) from events`, "1 3 4 5")
 	if !strings.Contains(log.String(), "permission denied") || !strings.Contains(log.String(), "can store rows again") {
 		t.Errorf("the log does not say what happened:\n%s", log)
+	}
+
+	// Without the right to use the schema, the tables seem not to exist. A
+	// connection that has used them before finds them all the same, so take new ones.
+	schema("revoke usage on schema %I from " + quoted)
+	restricted.Reset()
+	log.Reset()
+	granted = later("grant usage on schema %I to " + quoted)
+	if done, err := w.retryEvents(ctx, ctx, []Event{event(6, db.Ret30, today)}, w.copyEvents); err != nil || done != 1 {
+		t.Errorf("without the schema: done = %d, err = %v", done, err)
+	}
+	<-granted
+	check(`select string_agg(session_id::text, ' ' order by session_id) from events`, "1 3 4 5 6")
+	if !strings.Contains(log.String(), "USAGE on the schema") || !strings.Contains(log.String(), "can store rows again") {
+		t.Errorf("the log does not say that the schema may be the cause:\n%s", log)
 	}
 }

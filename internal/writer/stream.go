@@ -166,7 +166,7 @@ func (s *stream) fails(err error) {
 	var inPartition errPartition
 	problem := health.WriterDatabase
 	switch {
-	case pgCode(err) == "42501":
+	case missingAccess(err):
 		problem = health.WriterPermission
 	case errors.As(err, &inPartition):
 		problem = health.WriterPartition
@@ -227,11 +227,21 @@ func (s *stream) countInvalid(count int) {
 }
 
 func isPermanentWriteError(err error) bool {
-	code := pgCode(err)
-	if code == "42501" { // a missing permission: an administrator can give it
+	if missingAccess(err) { // an administrator can give it
 		return false
 	}
+	code := pgCode(err)
 	return len(code) >= 2 && (code[:2] == "22" || code[:2] == "23" || code[:2] == "42")
+}
+
+// missingAccess is a missing permission. Without the one to use the schema,
+// PostgreSQL says that the table does not exist, or that there is no schema.
+func missingAccess(err error) bool {
+	switch pgCode(err) {
+	case "42501", "42P01", "3F000":
+		return true
+	}
+	return false
 }
 
 // missingPartition recognizes the error by the function that raises it. Its code
@@ -253,7 +263,11 @@ func pgCode(err error) string {
 func problemText(err error) string {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		return pgErr.Message + " (SQLSTATE " + pgErr.Code + ")"
+		text := pgErr.Message + " (SQLSTATE " + pgErr.Code + ")"
+		if pgErr.Code == "42P01" || pgErr.Code == "3F000" {
+			text += "; the role of the server may lack USAGE on the schema"
+		}
+		return text
 	}
 	return err.Error()
 }
