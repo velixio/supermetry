@@ -32,7 +32,7 @@ export function NotificationTemplates({ orgId, canManage }: { orgId: number; can
   }, [template])
 
   useEffect(() => {
-    if (!body) return
+    if (!template) return
     let active = true
     const timer = window.setTimeout(() => {
       void previewNotificationTemplate(orgId, kind, { subject: kind === 'email' ? subject : undefined, body })
@@ -40,7 +40,7 @@ export function NotificationTemplates({ orgId, canManage }: { orgId: number; can
         .catch((error: Error) => { if (active) { setPreview(null); setPreviewError(error.message) } })
     }, 250)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [body, kind, orgId, subject])
+  }, [body, kind, orgId, subject, template])
 
   const error = templates.error ?? save.error ?? reset.error ?? saveSettings.error
   return (
@@ -59,8 +59,9 @@ export function NotificationTemplates({ orgId, canManage }: { orgId: number; can
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
           {kind === 'email' ? <label className="flex flex-col gap-1 text-sm font-medium">{t.templates.subject}<Input maxLength={200} value={subject} disabled={!canManage} onChange={(event) => setSubject(event.target.value)} /></label> : null}
-          <label className="flex flex-col gap-1 text-sm font-medium">{t.templates.message}<Textarea className="min-h-48 font-mono text-sm" maxLength={4096} value={body} disabled={!canManage} onChange={(event) => setBody(event.target.value)} /></label>
+          <label className="flex flex-col gap-1 text-sm font-medium">{t.templates.message}<Textarea className="min-h-48 font-mono text-sm" maxLength={4096} aria-describedby={template && !body ? 'template-standard-note' : undefined} value={body} disabled={!canManage} onChange={(event) => setBody(event.target.value)} /></label>
           <p className="text-xs text-muted-foreground">{t.templates.characters(body.length)}</p>
+          {template && !body ? <p id="template-standard-note" className="text-sm text-muted-foreground">{t.templates.standardNote}</p> : null}
           <div className="flex flex-wrap gap-2">
             <Button className="max-sm:min-h-11" disabled={!canManage || !body || save.isPending} onClick={() => save.mutate({ kind, input: { subject: kind === 'email' ? subject : undefined, body } })}>{t.templates.save}</Button>
             <Button className="max-sm:min-h-11" variant="outline" disabled={!canManage || reset.isPending} onClick={() => reset.mutate(kind)}>{t.templates.reset}</Button>

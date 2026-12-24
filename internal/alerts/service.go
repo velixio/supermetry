@@ -180,18 +180,21 @@ func (s *Service) TestChannel(ctx context.Context, principal authz.Principal, id
 		return err
 	}
 	now := s.now()
-	test := Notification{Kind: AlertTrafficSpike, FiredAt: now}
-	if channel.Kind == ChannelPagerDuty {
-		// A test page is resolved straight away so it never leaves an open
-		// incident on call.
-		test = Notification{Kind: AlertRule, FiredAt: now, Rule: &RuleNotification{
-			Name: "Supermetry test notification", TriggerType: TriggerMetric, Status: ruleStatusFiring, Key: "test-" + strconv.FormatInt(now.Unix(), 10),
-		}}
+	test := sampleNotification(now)
+	test.Rule.Key = "test-" + strconv.FormatInt(now.Unix(), 10)
+	switch channel.Kind {
+	case ChannelPagerDuty:
+		test.Rule.Severity = "" // an error, not critical
+	case ChannelWebhook:
+		// Receivers know the test by this format.
+		test = Notification{Kind: AlertTrafficSpike, FiredAt: now, Test: true}
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, platformmail.RequestTimeout)
 	defer cancel()
 	err = s.deliverer.Deliver(sendCtx, channel, test)
 	if err == nil && channel.Kind == ChannelPagerDuty {
+		// A test page is resolved straight away so it never leaves an open
+		// incident on call.
 		resolve := test
 		rule := *test.Rule
 		rule.Status = ruleStatusResolve

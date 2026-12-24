@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func (f *fixture) sweep(t *testing.T, at string) (int, int) {
 
 func (f *fixture) events(t *testing.T) []AlertEvent {
 	t.Helper()
-	ev, err := f.store.AlertEvents(context.Background(), 7, ts("2026-11-01T00:00:00Z"), 100)
+	ev, err := f.store.AlertEvents(context.Background(), AlertQuery{SiteID: 7, Since: ts("2026-11-01T00:00:00Z"), Failures: []string{StatusError, StatusMissed, StatusTimeout}, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestMissedAfterMargin(t *testing.T) {
 		t.Fatal("second miss for the same slot")
 	}
 	ev := f.events(t)
-	if len(ev) != 1 || ev[0].Status != StatusMissed || ev[0].Recovery || !ev[0].ExpectedAt.Equal(ts("2026-11-20T12:00:00Z")) {
+	if len(ev) != 1 || ev[0].Status != StatusMissed || ev[0].Ends() || !ev[0].ExpectedAt.Equal(ts("2026-11-20T12:00:00Z")) {
 		t.Fatalf("alert events: %+v", ev)
 	}
 	// A check-in that arrives well before the next slot is the late one: it
@@ -327,7 +328,7 @@ func TestMissedAfterMargin(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev = f.events(t)
-	if len(ev) != 2 || !ev[1].Recovery || ev[0].Recovery {
+	if len(ev) != 2 || !ev[1].Ends() || ev[0].Ends() {
 		t.Fatalf("expected one failure then one recovery: %+v", ev)
 	}
 	rows, _ := f.store.ListCheckins(context.Background(), 7, ms[0].ID, 10)
@@ -362,7 +363,7 @@ func TestTimeoutThenLateOK(t *testing.T) {
 		t.Fatal("timeout repeated")
 	}
 	ev := f.events(t)
-	if len(ev) != 1 || ev[0].Status != StatusTimeout || ev[0].Recovery {
+	if len(ev) != 1 || ev[0].Status != StatusTimeout || ev[0].Ends() {
 		t.Fatalf("events after timeout: %+v", ev)
 	}
 	if err := f.checkin(t, "2026-11-20T10:40:00Z", id1, StatusOK, nil); err != nil {
@@ -371,14 +372,14 @@ func TestTimeoutThenLateOK(t *testing.T) {
 	ev = f.events(t)
 	failures := 0
 	for _, e := range ev {
-		if !e.Recovery {
+		if !e.Ends() {
 			failures++
 		}
 	}
 	if failures != 1 {
 		t.Fatalf("a late ok must not add a failure alert: %+v", ev)
 	}
-	if len(ev) != 2 || !ev[1].Recovery {
+	if len(ev) != 2 || !ev[1].Ends() {
 		t.Fatalf("the late ok should count as the recovery: %+v", ev)
 	}
 }
@@ -497,5 +498,29 @@ func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
 	}
 	if m, err := f.store.Update(ctx, 7, id, Patch{Disabled: &on}); err != nil || m.Status != StatusOK {
 		t.Fatalf("enable after a check-in with a usable zone: %+v, %v", m, err)
+	}
+}
+
+func TestFirstCheckInsAtTheSameTimeAreAllStored(t *testing.T) {
+	f := newFixture(t)
+	const monitors, runs = 10, 6
+	cfg := &Config{ScheduleType: ScheduleInterval, Schedule: "1 hour"}
+	var wg sync.WaitGroup
+	for i := range monitors {
+		for range runs {
+			wg.Go(func() {
+				if err := f.store.Record(context.Background(), CheckIn{SiteID: 7, Slug: fmt.Sprintf("job-%d", i), Environment: "production", ID: NewUUID(), Status: StatusOK, At: ts("2026-11-20T10:00:00Z"), Config: cfg}); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	var stored, created int
+	if err := f.pool.QueryRow(context.Background(), `select (select count(*) from app_checkins), (select count(*) from app_monitors)`).Scan(&stored, &created); err != nil {
+		t.Fatal(err)
+	}
+	if stored != monitors*runs || created != monitors {
+		t.Errorf("%d check-ins of %d monitors, want %d of %d", stored, created, monitors*runs, monitors)
 	}
 }
