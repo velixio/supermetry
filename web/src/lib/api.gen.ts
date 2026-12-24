@@ -17191,6 +17191,8 @@ export interface operations {
                 /** @description issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row. */
                 include?: "issue_webhooks";
                 limit?: number;
+                /** @description The `next_cursor` of the previous page, with the same filters. */
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -17208,6 +17210,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["NotificationDelivery"][];
+                        /** @description Cursor of the next page; null on the last page. */
+                        next_cursor: string | null;
                     };
                 };
             };

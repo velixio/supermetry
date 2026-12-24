@@ -4703,6 +4703,8 @@
   "uiAlerts.history.attempts": "{count, plural, other {#회 시도}}",
   "uiAlerts.history.fired": "발생 {when}",
   "uiAlerts.history.retry": "전송 다시 시도",
+  "uiAlerts.history.loadMore": "더 보기",
+  "uiAlerts.history.loadingMore": "불러오는 중…",
   "uiAlerts.history.issueWebhook": "이슈 웹훅",
   "uiAlerts.history.notDelivered": "{count, plural, other {이벤트 #개 전송 안 됨}}",
   "uiAlerts.history.since": "시작 {when}",

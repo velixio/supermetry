@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mutate = vi.fn()
+const fetchNextPage = vi.fn()
+let paging: Record<string, unknown> = {}
 const incident = { id: 6, alert_id: 8, site_id: 4, group_key: 'metric', severity: 'critical', opened_at: '2026-10-12T09:00:00Z', resolved_at: '2026-10-12T09:40:00Z', last_value: 3, peak_value: 17, threshold: 10, notified_at: '2026-10-12T09:01:00Z' }
 vi.mock('@/features/apps/alerts/IncidentList', async (original) => ({
   ...await original<typeof import('@/features/apps/alerts/IncidentList')>(),
@@ -17,14 +19,14 @@ vi.mock('./notificationHistoryApi', async (original) => ({
     { id: 4, alert_id: 8, site_id: 4, channel_id: 5, channel_kind: 'pagerduty', channel_name: 'On call', status: 'succeeded', attempts: 1, fired_at: '2026-10-12T12:30:00Z', created_at: '2026-10-12T12:30:00Z', updated_at: '2026-10-12T12:30:00Z' },
     { id: 5, source: 'issue_webhook', events: 12, alert_id: 0, site_id: 4, channel_id: 6, channel_kind: 'pagerduty', channel_name: 'Night shift', status: 'failed', attempts: 1, error_text: 'PagerDuty rejected the event with status 400', fired_at: '2026-10-12T13:00:00Z', last_attempt_at: '2026-10-12T13:00:00Z', created_at: '2026-10-12T08:00:00Z', updated_at: '2026-10-12T13:00:00Z' },
     { id: 2, alert_id: 9, site_id: 4, channel_id: 3, channel_kind: 'slack', channel_name: 'Incidents', status: 'succeeded', attempts: 1, fired_at: '2026-10-12T11:00:00Z', created_at: '2026-10-12T11:00:00Z', updated_at: '2026-10-12T11:00:00Z' },
-  ] }, isPending: false, error: null }),
+  ] }, isPending: false, error: null, hasNextPage: false, isFetchNextPageError: false, isFetchingNextPage: false, fetchNextPage, ...paging }),
   useRetryNotification: () => ({ mutate, isPending: false, error: null }),
 }))
 
 import { NotificationHistoryPage } from './NotificationHistoryPage'
 
 describe('NotificationHistoryPage', () => {
-  beforeEach(() => mutate.mockClear())
+  beforeEach(() => { mutate.mockClear(); fetchNextPage.mockClear(); paging = {} })
   afterEach(cleanup)
 
   it('shows text statuses and retries only failed deliveries', () => {
@@ -56,6 +58,24 @@ describe('NotificationHistoryPage', () => {
     render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={onFilters} />)
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'failed' } })
     expect(onFilters).toHaveBeenCalledWith({ status: 'failed' })
+  })
+
+  it('loads the next page, if there is one', () => {
+    const page = () => <NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />
+    const { rerender } = render(page())
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    paging = { hasNextPage: true }
+    rerender(page())
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    paging = { hasNextPage: true, isFetchingNextPage: true }
+    rerender(page())
+    expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled()
+    paging = { hasNextPage: true, isFetchNextPageError: true, error: new Error('no connection') }
+    rerender(page())
+    expect(screen.getByRole('alert')).toHaveTextContent('no connection')
+    expect(screen.getByRole('alert').parentElement).toContainElement(screen.getByRole('button', { name: 'Load more' }))
+    expect(screen.getByText('Owners')).toBeVisible()
   })
 
   it('labels suppressed and PagerDuty rows, and shows the incidents of a filtered rule', () => {

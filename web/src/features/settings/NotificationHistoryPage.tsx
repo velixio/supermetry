@@ -54,7 +54,7 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
           <Input className="max-sm:min-h-11" min="1" placeholder={t.history.anyAlert} type="number" value={filters.alertId ?? ''} onChange={(event) => onFilters({ ...filters, alertId: event.target.value ? Number(event.target.value) : undefined })} />
         </label>
       </section>
-      {history.error || retry.error ? <p role="alert" className="text-sm text-destructive">{history.error?.message ?? retry.error?.message}</p> : null}
+      {(history.error && !history.isFetchNextPageError) || retry.error ? <p role="alert" className="text-sm text-destructive">{history.isFetchNextPageError ? retry.error?.message : history.error?.message ?? retry.error?.message}</p> : null}
       {history.isPending ? <p role="status" className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.history.loading}</p> : null}
       {!history.isPending && items.length === 0 ? <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.history.empty}</p> : null}
       {incidents.data && incidents.data.data.length > 0 ? (
@@ -90,6 +90,12 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
           )
         })}
       </ol>
+      {history.hasNextPage ? (
+        <div className="flex flex-col gap-2">
+          {history.isFetchNextPageError ? <p role="alert" className="text-sm text-destructive">{history.error?.message}</p> : null}
+          <Button type="button" variant="outline" className="self-start max-sm:min-h-11" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>{history.isFetchingNextPage ? t.history.loadingMore : t.history.loadMore}</Button>
+        </div>
+      ) : null}
     </PageContainer>
   )
 }

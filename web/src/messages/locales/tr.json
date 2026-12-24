@@ -4703,6 +4703,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# deneme} other {# deneme}}",
   "uiAlerts.history.fired": "Tetiklenme: {when}",
   "uiAlerts.history.retry": "Teslimatı tekrar dene",
+  "uiAlerts.history.loadMore": "Daha fazla yükle",
+  "uiAlerts.history.loadingMore": "Yükleniyor…",
   "uiAlerts.history.issueWebhook": "Sorun webhook'u",
   "uiAlerts.history.notDelivered": "{count, plural, one {# olay teslim edilemedi} other {# olay teslim edilemedi}}",
   "uiAlerts.history.since": "Başlangıç: {when}",

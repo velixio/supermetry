@@ -4703,6 +4703,8 @@
   "uiAlerts.history.attempts": "{count, plural, one {# poging} other {# pogingen}}",
   "uiAlerts.history.fired": "Afgegaan {when}",
   "uiAlerts.history.retry": "Bezorging opnieuw proberen",
+  "uiAlerts.history.loadMore": "Meer laden",
+  "uiAlerts.history.loadingMore": "Laden…",
   "uiAlerts.history.issueWebhook": "Webhook voor problemen",
   "uiAlerts.history.notDelivered": "{count, plural, one {# gebeurtenis niet bezorgd} other {# gebeurtenissen niet bezorgd}}",
   "uiAlerts.history.since": "Sinds {when}",

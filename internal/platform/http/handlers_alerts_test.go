@@ -17,6 +17,7 @@ import (
 
 type fakeAlertsService struct {
 	history     []alerts.HistoryFilter
+	historyNext *alerts.HistoryPosition
 	channels    []alerts.Channel
 	alerts      []alerts.Alert
 	channelCall int
@@ -78,9 +79,9 @@ func (f *fakeAlertsService) DeleteAlert(context.Context, authz.Principal, int32,
 	return nil
 }
 
-func (f *fakeAlertsService) ListHistory(_ context.Context, _ authz.Principal, _ int32, filter alerts.HistoryFilter) ([]alerts.DeliveryRecord, error) {
+func (f *fakeAlertsService) ListHistory(_ context.Context, _ authz.Principal, _ int32, filter alerts.HistoryFilter) ([]alerts.DeliveryRecord, *alerts.HistoryPosition, error) {
 	f.history = append(f.history, filter)
-	return nil, f.err
+	return nil, f.historyNext, f.err
 }
 func (f *fakeAlertsService) RetryDelivery(context.Context, authz.Principal, int32, int64) (alerts.DeliveryRecord, error) {
 	return alerts.DeliveryRecord{}, f.err
@@ -508,6 +509,52 @@ func TestNotificationHistoryInclude(t *testing.T) {
 		}
 		if want == http.StatusOK && (len(service.history) != 1 || service.history[0].IssueWebhooks != (query != "")) {
 			t.Errorf("%q: filter = %+v", query, service.history)
+		}
+	}
+}
+
+func TestNotificationHistoryCursor(t *testing.T) {
+	position, err := alerts.ParseHistoryPosition("MTc2NjU3MDQwMDEyMzQ1Ni43") // 1766570400123456.7
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		query, next string
+		want        int
+	}{
+		{"", "null", http.StatusOK},
+		{"?limit=100&cursor=" + position.String(), `"` + position.String() + `"`, http.StatusOK},
+		{"?cursor=abc", "", http.StatusBadRequest},
+	} {
+		service := &fakeAlertsService{}
+		if c.next != "null" {
+			service.historyNext = &position
+		}
+		handler := platformhttp.New(platformhttp.Deps{
+			Authenticator: actorAuthenticator{"admin": {UserID: 2, OrgID: 1, Role: authz.RoleAdmin}},
+			Sites:         siteRegistry{10: {ID: 10, OrgID: 1, PublicID: "siteaaaaaaaa", TZ: time.UTC}},
+			Alerts:        service,
+		})
+		response := requestAs(t, handler, "admin", http.MethodGet, "/api/private/sites/10/notification-history"+c.query, "")
+		if response.Code != c.want {
+			t.Errorf("%q: status=%d body=%s", c.query, response.Code, response.Body.String())
+			continue
+		}
+		if c.want != http.StatusOK {
+			if len(service.history) != 0 {
+				t.Errorf("%q was read", c.query)
+			}
+			continue
+		}
+		var body struct {
+			Next json.RawMessage `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || string(body.Next) != c.next {
+			t.Errorf("%q: next_cursor = %s, %v; want %s", c.query, body.Next, err, c.next)
+		}
+		after := service.history[0].After
+		if (after != nil) != (c.query != "") || after != nil && *after != position {
+			t.Errorf("%q: after = %v", c.query, after)
 		}
 	}
 }

@@ -4703,6 +4703,8 @@
   "uiAlerts.history.attempts": "{count, plural, other {#回試行}}",
   "uiAlerts.history.fired": "発生：{when}",
   "uiAlerts.history.retry": "配信を再試行",
+  "uiAlerts.history.loadMore": "さらに読み込む",
+  "uiAlerts.history.loadingMore": "読み込み中…",
   "uiAlerts.history.issueWebhook": "課題のWebhook",
   "uiAlerts.history.notDelivered": "{count, plural, other {#件のイベントが未配信}}",
   "uiAlerts.history.since": "開始 {when}",

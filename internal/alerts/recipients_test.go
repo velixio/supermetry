@@ -63,7 +63,7 @@ func TestAlertEmailGoesToEachRecipientOnce(t *testing.T) {
 	}
 	row := func() DeliveryRecord {
 		t.Helper()
-		rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})
+		rows, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("history = %+v, %v", rows, err)
 		}
@@ -74,7 +74,7 @@ func TestAlertEmailGoesToEachRecipientOnce(t *testing.T) {
 		got.ErrorText != `set SMTP recipient: 550 "<[address]> unknown"` {
 		t.Errorf("history = %+v", got)
 	}
-	if plain, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{}); err != nil || plain[0].RecipientsTotal != 0 || plain[0].RecipientsFailed != 0 {
+	if plain, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{}); err != nil || plain[0].RecipientsTotal != 0 || plain[0].RecipientsFailed != 0 {
 		t.Errorf("without the new parameter: %+v, %v", plain, err)
 	}
 
@@ -162,7 +162,7 @@ func TestUnreadableChannelDoesNotStopTheOthers(t *testing.T) {
 		_ = NewEvaluator(service, &fakeMetricSource{}, staticRegistry{site: sites.Site{ID: siteID, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, dispatcher, func() time.Time { return now }).Run(ctx)
 		now = now.Add(time.Minute)
 	}
-	rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{})
+	rows, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("history = %+v, %v", rows, err)
 	}

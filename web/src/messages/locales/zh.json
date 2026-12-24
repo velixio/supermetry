@@ -4703,6 +4703,8 @@
   "uiAlerts.history.attempts": "{count, plural, other {# 次尝试}}",
   "uiAlerts.history.fired": "触发于 {when}",
   "uiAlerts.history.retry": "重试送达",
+  "uiAlerts.history.loadMore": "加载更多",
+  "uiAlerts.history.loadingMore": "正在加载…",
   "uiAlerts.history.issueWebhook": "问题 Webhook",
   "uiAlerts.history.notDelivered": "{count, plural, other {# 个事件未送达}}",
   "uiAlerts.history.since": "自 {when} 起",
