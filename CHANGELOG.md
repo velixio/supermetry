@@ -217,8 +217,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: source maps that were uploaded for one project now also work in a second project when the same bundle is uploaded for it. Before, the second upload was reported as done, but the project did not get the files. Upload the bundle again for a project that is missing them.
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
-- Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 - `sentry-cli releases set-commits` no longer fails when a commit has more than 1,000 files, as the first commit of a repository often has, or a very long file path. Supermetry keeps the first 1,000 files of the commit and leaves out such a path. Before, the whole list of commits was refused. One request may now have 32 MB instead of 8.
+- The nginx examples and the nginx site that the installer writes allow request bodies of 33 MB (`client_max_body_size 33m`). The 1 MB of the example refused source map uploads and larger error reports. If you copied it, change the value in your own configuration.
 - Cron monitors: when several servers share one database, for example during an update, first check-ins of new monitors that arrive together no longer exceed the limit of 200 monitors per project. A server that hangs while it records a check-in no longer stops the check-ins of the others.
 - Live updates, when several tabs of a browser are open:
   - A tab on a project that you may no longer see does not interrupt the live updates of the other tabs when it opens or is shown again.
@@ -227,7 +227,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An explanation behind an "i" button that is scrolled out of view no longer takes the Escape key, so the first press closes the dialog around it. The same applies to the tooltips of the collapsed sidebar and of the API key list.
 - App Monitoring: a source map bundle that could not be assembled is removed after 7 days, with the space it takes. Uploading it again still works.
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
-- The API for `sentry-cli` answers a commit with a very long file path of non-Latin characters with 400 instead of 500.
 - Notification history: **Load more** shows older deliveries. Before, the list ended after the newest 50. In the API, `next_cursor` and `cursor` page through it.
 
 ## v0.1.38 (2026-12-22)
