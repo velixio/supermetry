@@ -58,6 +58,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         step={created ? 'link' : 'form'}
+        {...(created ? { 'aria-describedby': 'one-time-link-hint' } : {})}
         // The link is shown only once, so a stray key or click must not close it.
         onEscapeKeyDown={(event) => { if (created) event.preventDefault() }}
         onInteractOutside={(event) => { if (created) event.preventDefault() }}
@@ -65,11 +66,11 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
       >
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
-          <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>
+          {created ? null : <DialogDescription>{uiFlows.admin.addUserDescription}</DialogDescription>}
         </DialogHeader>
         {created?.reset_url ? (
           <div className="flex flex-col gap-3">
-            <OneTimeLink userId={created.id} url={created.reset_url} resetId={created.reset_id} />
+            <OneTimeLink userId={created.id} url={created.reset_url} resetId={created.reset_id} hintId="one-time-link-hint" />
             <DialogFooter><Button type="button" onClick={() => close(false)}>{uiFlows.common.close}</Button></DialogFooter>
           </div>
         ) : (

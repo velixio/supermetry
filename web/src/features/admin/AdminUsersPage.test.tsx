@@ -87,10 +87,12 @@ describe('AdminUsersPage', () => {
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/admin/users/9/password-reset/f00d'))
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(dialog).toHaveTextContent('https://supermetry.example/reset/abc')
+    expect(dialog).toHaveAccessibleDescription('Email is off. Share this one-time link.')
     state = 'used'
     await client.invalidateQueries({ queryKey: ['admin', 'password-link'] })
     expect(await within(dialog).findByText('This link was used. The password is set.')).toBeVisible()
     expect(dialog).not.toHaveTextContent('https://supermetry.example/reset/abc')
+    expect(dialog).not.toHaveTextContent('Share this one-time link.')
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0])
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })

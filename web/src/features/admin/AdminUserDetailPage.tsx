@@ -72,7 +72,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
-            <OneTimeLink key={result.reset_url} userId={userId} url={result.reset_url} resetId={result.reset_id} hint={uiFlows.admin.linkHint} copyRef={copyLink} />
+            <OneTimeLink key={result.reset_url} userId={userId} url={result.reset_url} resetId={result.reset_id} copyRef={copyLink} />
           ) : null}
         </div>
       ) : null}

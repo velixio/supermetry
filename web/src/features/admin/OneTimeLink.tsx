@@ -6,7 +6,7 @@ import { uiFlows } from '@/messages/uiFlows'
 import { usePasswordLinkState } from './adminApi'
 
 /** A one-time password link to pass on. It goes away once it was used or has expired. */
-export function OneTimeLink({ userId, url, resetId, hint, copyRef }: { userId: number; url: string; resetId?: string; hint?: string; copyRef?: RefObject<HTMLButtonElement | null> }) {
+export function OneTimeLink({ userId, url, resetId, hintId, copyRef }: { userId: number; url: string; resetId?: string; hintId?: string; copyRef?: RefObject<HTMLButtonElement | null> }) {
   const { copied, copy } = useCopyStatus()
   const state = usePasswordLinkState(userId, resetId).data?.state ?? 'open'
   const ended = useRef<HTMLParagraphElement>(null)
@@ -19,7 +19,7 @@ export function OneTimeLink({ userId, url, resetId, hint, copyRef }: { userId: n
       </p>
       {state === 'open' ? (
         <>
-          {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+          <p id={hintId} className="text-sm text-muted-foreground">{uiFlows.admin.linkHint}</p>
           <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{url}</code>
           <div className="flex flex-wrap items-center gap-3">
             <Button ref={copyRef} type="button" variant="outline" onClick={() => void copy(url)}>{uiFlows.common.copy}</Button>
