@@ -57,10 +57,14 @@ type WebhookSettings struct {
 	Kinds      []string `json:"kinds"`
 }
 
-// WebhookSettings reads a project's setting; an unset project has none.
+// WebhookSettings reads a project's setting; an unset project has none. A channel
+// that was deleted is left out, because the setting could not be saved with it.
 func (s *Service) WebhookSettings(ctx context.Context, siteID int32) (WebhookSettings, error) {
 	out := WebhookSettings{ChannelIDs: []int64{}, Kinds: []string{}}
-	err := s.pool.QueryRow(ctx, `select channel_ids, kinds from app_issue_webhooks where site_id = $1`, siteID).Scan(&out.ChannelIDs, &out.Kinds)
+	err := s.pool.QueryRow(ctx, `select array(
+  select c.id from unnest(w.channel_ids) with ordinality u(id, n)
+  join notification_channels c on c.id = u.id and c.org_id = s.org_id order by u.n), w.kinds
+from app_issue_webhooks w join sites s on s.id = w.site_id where w.site_id = $1`, siteID).Scan(&out.ChannelIDs, &out.Kinds)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return out, fmt.Errorf("read issue webhooks: %w", err)
 	}
@@ -112,7 +116,8 @@ func (s *Service) setWebhookSettings(ctx context.Context, q execQuerier, orgID i
 	}
 	if len(ids) > 0 {
 		var n int
-		if err := q.QueryRow(ctx, `select count(*) from notification_channels where org_id = $1 and id = any($2)`, orgID, ids).Scan(&n); err != nil {
+		if err := q.QueryRow(ctx, `select count(*) from (
+  select 1 from notification_channels where org_id = $1 and id = any($2) order by id for key share) c`, orgID, ids).Scan(&n); err != nil {
 			return fmt.Errorf("check channels: %w", err)
 		}
 		if n != len(ids) {
