@@ -307,6 +307,7 @@ type checkinRow struct {
 	id      string
 	status  string
 	expects *time.Time
+	release string
 }
 
 // apply stores a check-in. Without a usable schedule the next slot stays as it is.
@@ -315,9 +316,9 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 
 	// The same check_in_id again: an in-progress, timed-out or missed row is completed.
 	var row checkinRow
-	err := tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at from app_checkins
+	err := tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at, coalesce(release, '') from app_checkins
   where site_id=$1 and checkin_id=$2 and ts >= $3 order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
-		Scan(&row.ts, &row.id, &row.status, &row.expects)
+		Scan(&row.ts, &row.id, &row.status, &row.expects, &row.release)
 	switch {
 	case err == nil:
 		return s.complete(ctx, tx, m, ci, row)
@@ -343,10 +344,12 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 	if ci.Status != StatusInProgress {
 		state, outcome = Transition(state, m.limits(), ci.Status)
 	}
-	if _, err := tx.Exec(ctx, `insert into app_checkins (site_id, monitor_id, ts, checkin_id, status, expected_at, duration_ms, release, failure_status, recovery_at)
-  values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,$10) on conflict do nothing`,
-		ci.SiteID, m.ID, ci.At, ci.ID, ci.Status, m.NextExpectedAt, ci.DurationMS, ci.Release,
-		failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
+	if _, err := tx.Exec(ctx, `insert into app_checkins (site_id, monitor_id, ts, checkin_id, status, expected_at, duration_ms, release)
+  values ($1,$2,$3,$4,$5,$6,$7,nullif($8,'')) on conflict do nothing`,
+		ci.SiteID, m.ID, ci.At, ci.ID, ci.Status, m.NextExpectedAt, ci.DurationMS, ci.Release); err != nil {
+		return err
+	}
+	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, m.NextExpectedAt, ci.Release); err != nil {
 		return err
 	}
 	var next *time.Time
@@ -376,10 +379,12 @@ func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn, 
 	case row.status == StatusInProgress: // error after in_progress: the first failure of this run
 		state, outcome = Transition(state, m.limits(), ci.Status)
 	}
-	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, duration_ms=coalesce($5, duration_ms), release=coalesce(nullif($6,''), release),
-  failure_status = coalesce($7, failure_status), recovery_at = coalesce(recovery_at, $8)
+	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, duration_ms=coalesce($5, duration_ms), release=coalesce(nullif($6,''), release)
   where site_id=$1 and checkin_id=$2 and ts=$3`,
-		ci.SiteID, row.id, row.ts, ci.Status, ci.DurationMS, ci.Release, failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
+		ci.SiteID, row.id, row.ts, ci.Status, ci.DurationMS, ci.Release); err != nil {
+		return err
+	}
+	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, row.expects, cmp.Or(ci.Release, row.release)); err != nil {
 		return err
 	}
 	return s.saveMonitor(ctx, tx, m, state, nil, ci.At)
@@ -392,10 +397,12 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 	if ci.Status == StatusOK {
 		state, outcome = Transition(state, m.limits(), StatusOK)
 	}
-	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,''),
-  recovery_at = coalesce(recovery_at, $8)
+	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,'')
   where site_id=$1 and checkin_id=$2 and ts=$3`,
-		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release, recoveryAt(outcome, ci.At)); err != nil {
+		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release); err != nil {
+		return err
+	}
+	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, row.expects, ci.Release); err != nil {
 		return err
 	}
 	var next *time.Time
@@ -562,18 +569,19 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 	if err != nil {
 		return false, err
 	}
-	var status string
-	if err := tx.QueryRow(ctx, `select status from app_checkins where site_id=$1 and checkin_id=$2 and ts=$3 for update`, siteID, id, ts).Scan(&status); err != nil {
+	var row checkinRow
+	if err := tx.QueryRow(ctx, `select status, expected_at, coalesce(release, '') from app_checkins where site_id=$1 and checkin_id=$2 and ts=$3 for update`,
+		siteID, id, ts).Scan(&row.status, &row.expects, &row.release); err != nil {
 		return false, err
 	}
-	if status != StatusInProgress { // completed since the list
+	if row.status != StatusInProgress { // completed since the list
 		return false, nil
 	}
 	state, outcome := Transition(m.state(), m.limits(), StatusTimeout)
-	// The row can be a missed one that a late start took over, with a failure of its
-	// own. It gives way only to a new one.
-	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=coalesce($4, failure_status) where site_id=$1 and checkin_id=$2 and ts=$3`,
-		siteID, id, ts, failureStatus(outcome, StatusTimeout)); err != nil {
+	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout' where site_id=$1 and checkin_id=$2 and ts=$3`, siteID, id, ts); err != nil {
+		return false, err
+	}
+	if err := addEvent(ctx, tx, m, outcome, StatusTimeout, now, row.expects, row.release); err != nil {
 		return false, err
 	}
 	if err := s.saveMonitor(ctx, tx, m, state, nil, now); err != nil {
@@ -608,8 +616,11 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 		next = sched.After(now) // long outage: one miss, then back on schedule
 	}
 	state, outcome := Transition(m.state(), m.limits(), StatusMissed)
-	if _, err := tx.Exec(ctx, `insert into app_checkins (site_id, monitor_id, ts, checkin_id, status, expected_at, failure_status)
-  values ($1,$2,$3,$4,'missed',$5,$6)`, m.SiteID, m.ID, now, NewUUID(), slot, failureStatus(outcome, StatusMissed)); err != nil {
+	if _, err := tx.Exec(ctx, `insert into app_checkins (site_id, monitor_id, ts, checkin_id, status, expected_at)
+  values ($1,$2,$3,$4,'missed',$5)`, m.SiteID, m.ID, now, NewUUID(), slot); err != nil {
+		return false, err
+	}
+	if err := addEvent(ctx, tx, m, outcome, StatusMissed, now, &slot, ""); err != nil {
 		return false, err
 	}
 	if err := s.saveMonitor(ctx, tx, m, state, &next, now); err != nil {
@@ -618,48 +629,47 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 	return true, tx.Commit(ctx)
 }
 
-// AlertEvent is a threshold crossing the alert-rules job turns into a
-// notification: a monitor that started failing, or recovered.
+// AlertEvent is what the alert-rules job turns into a notification: a monitor
+// started failing, works again, or was turned off while it failed.
 type AlertEvent struct {
 	MonitorID   int64
 	Slug        string
 	Environment string
-	Status      string // the check-in status: error, missed or timeout for a failure
-	Recovery    bool
-	At          time.Time
+	Status      string    // error, missed or timeout for a failure; ok or disabled (also: deleted) for its end
+	At          time.Time // when it was noticed
 	ExpectedAt  *time.Time
 	Release     string
+	OldAt       *time.Time // the time that releases without app_monitor_events gave it
 }
 
-func failureStatus(o Outcome, status string) *string {
-	if o == OutcomeFailure {
-		return &status
+// Ends reports whether the event ends an outage.
+func (e AlertEvent) Ends() bool { return !isFailure(e.Status) }
+
+// addEvent stores a threshold crossing for the alert rules. The caller has the
+// monitor locked, so the ids of its events have the order in which they happened.
+func addEvent(ctx context.Context, tx pgx.Tx, m Monitor, o Outcome, status string, at time.Time, expected *time.Time, release string) error {
+	if o == OutcomeNone {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into app_monitor_events (site_id, monitor_id, slug, environment, status, at, expected_at, release)
+  values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''))`, m.SiteID, m.ID, m.Slug, m.Environment, status, at, expected, release); err != nil {
+		return fmt.Errorf("store monitor event: %w", err)
 	}
 	return nil
 }
 
-func recoveryAt(o Outcome, at time.Time) *time.Time {
-	if o == OutcomeRecovery {
-		return &at
+// addTurnedOff ends the outage of a failing monitor that nobody watches any longer.
+func addTurnedOff(ctx context.Context, tx pgx.Tx, m Monitor, now time.Time) error {
+	if !isFailure(m.Status) {
+		return nil
 	}
-	return nil
+	return addEvent(ctx, tx, m, OutcomeRecovery, StatusDisabled, now, nil, "")
 }
 
-// AlertEvents lists the crossings of a site's monitors since a time, oldest
-// first: one failure event per row that opened a failure and one recovery
-// event per row that closed it (a late ok yields both from one row). A check-in
-// can complete a row up to lateWindow old, so recoveries go by their own time.
+// AlertEvents lists the events of a site's monitors since a time, oldest first.
 func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]AlertEvent, error) {
-	rows, err := s.pool.Query(ctx, `
-select monitor_id, slug, environment, status, recovery, at, expected_at, release from (
-  select c.monitor_id, m.slug, m.environment, c.failure_status as status, false as recovery, c.ts as at, c.expected_at, coalesce(c.release,'') as release
-  from app_checkins c join app_monitors m on m.id = c.monitor_id
-  where c.site_id=$1 and c.ts >= $2 and c.failure_status is not null
-  union all
-  select c.monitor_id, m.slug, m.environment, c.status, true, c.recovery_at, c.expected_at, coalesce(c.release,'')
-  from app_checkins c join app_monitors m on m.id = c.monitor_id
-  where c.site_id=$1 and c.ts >= $4 and c.recovery_at >= $2
-) e order by at, recovery limit $3`, siteID, since, limit, since.Add(-lateWindow))
+	rows, err := s.pool.Query(ctx, `select monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at
+  from app_monitor_events where site_id=$1 and at >= $2 order by id limit $3`, siteID, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -667,7 +677,7 @@ select monitor_id, slug, environment, status, recovery, at, expected_at, release
 	var out []AlertEvent
 	for rows.Next() {
 		var e AlertEvent
-		if err := rows.Scan(&e.MonitorID, &e.Slug, &e.Environment, &e.Status, &e.Recovery, &e.At, &e.ExpectedAt, &e.Release); err != nil {
+		if err := rows.Scan(&e.MonitorID, &e.Slug, &e.Environment, &e.Status, &e.At, &e.ExpectedAt, &e.Release, &e.OldAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -768,6 +778,9 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 	if p.Disabled != nil {
 		switch {
 		case *p.Disabled:
+			if err := addTurnedOff(ctx, tx, m, now); err != nil {
+				return Monitor{}, err
+			}
 			m.Status = StatusDisabled
 		case m.Status == StatusDisabled:
 			sched, err := m.schedule()
@@ -787,19 +800,22 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 	return m.withStoredZone(), tx.Commit(ctx)
 }
 
-// Delete removes a monitor and its check-ins.
+// Delete removes a monitor and its check-ins. What happened to it stays for the alert rules.
 func (s *Store) Delete(ctx context.Context, siteID int32, id int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	tag, err := tx.Exec(ctx, `delete from app_monitors where id=$1 and site_id=$2`, id, siteID)
+	m, err := scanMonitor(tx.QueryRow(ctx, `delete from app_monitors where id=$1 and site_id=$2 returning `+monitorColumns, id, siteID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	if err := addTurnedOff(ctx, tx, m, s.now()); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from app_checkins where site_id=$1 and monitor_id=$2`, siteID, id); err != nil {
 		return err

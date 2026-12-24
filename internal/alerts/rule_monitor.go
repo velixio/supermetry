@@ -78,14 +78,14 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 		var key, status, severity, openedBy string
 		var when time.Time
 		switch {
-		case ev.Recovery:
+		case ev.Ends():
 			var known bool
 			openedBy, known = failed[ev.MonitorID]
 			delete(failed, ev.MonitorID)
 			// A recovery that was not reported in time is dropped once a later failure
 			// was: it would read as the end of an outage that is still going on.
 			if !notifyResolve || slices.ContainsFunc(events[i+1:], func(later appmonitors.AlertEvent) bool {
-				return !later.Recovery && later.MonitorID == ev.MonitorID && failures[eventKey(later)].fired
+				return !later.Ends() && later.MonitorID == ev.MonitorID && failures[eventKey(later)].fired
 			}) {
 				continue
 			}
@@ -160,8 +160,11 @@ type monitorFailure struct {
 func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events []appmonitors.AlertEvent) (map[string]monitorFailure, error) {
 	var keys []string
 	for _, ev := range events {
-		if !ev.Recovery {
-			keys = append(keys, eventKey(ev), suppressedKeyPrefix+eventKey(ev), slotKey(ev), suppressedKeyPrefix+slotKey(ev))
+		if !ev.Ends() {
+			keys = append(keys, eventKey(ev), suppressedKeyPrefix+eventKey(ev))
+			if ev.OldAt != nil {
+				keys = append(keys, slotKey(ev), suppressedKeyPrefix+slotKey(ev))
+			}
 		}
 	}
 	out := map[string]monitorFailure{}
@@ -173,13 +176,15 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 		return nil, err
 	}
 	for _, ev := range events {
-		if ev.Recovery {
+		if ev.Ends() {
 			continue
 		}
 		f := monitorFailure{key: eventKey(ev)}
 		// A failure after the notice is another one of the same slot.
-		if at, ok := seen[slotKey(ev)]; ok && !ev.At.After(at) {
-			f.key = slotKey(ev)
+		if ev.OldAt != nil {
+			if at, ok := seen[slotKey(ev)]; ok && !ev.OldAt.After(at) {
+				f.key = slotKey(ev)
+			}
 		}
 		_, f.fired = seen[f.key]
 		_, f.withheld = seen[suppressedKeyPrefix+f.key]
@@ -189,13 +194,10 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 }
 
 func eventKey(ev appmonitors.AlertEvent) string {
-	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, ev.At.UnixMicro(), ev.Status)
+	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, cmp.Or(ev.OldAt, &ev.At).UnixMicro(), ev.Status)
 }
 
+// slotKey is for an event with OldAt.
 func slotKey(ev appmonitors.AlertEvent) string {
-	when := ev.At
-	if ev.ExpectedAt != nil {
-		when = *ev.ExpectedAt
-	}
-	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, when.Unix(), ev.Status)
+	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, cmp.Or(ev.ExpectedAt, ev.OldAt).Unix(), ev.Status)
 }

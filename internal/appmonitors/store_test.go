@@ -318,7 +318,7 @@ func TestMissedAfterMargin(t *testing.T) {
 		t.Fatal("second miss for the same slot")
 	}
 	ev := f.events(t)
-	if len(ev) != 1 || ev[0].Status != StatusMissed || ev[0].Recovery || !ev[0].ExpectedAt.Equal(ts("2026-11-20T12:00:00Z")) {
+	if len(ev) != 1 || ev[0].Status != StatusMissed || ev[0].Ends() || !ev[0].ExpectedAt.Equal(ts("2026-11-20T12:00:00Z")) {
 		t.Fatalf("alert events: %+v", ev)
 	}
 	// A check-in that arrives well before the next slot is the late one: it
@@ -327,7 +327,7 @@ func TestMissedAfterMargin(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev = f.events(t)
-	if len(ev) != 2 || !ev[1].Recovery || ev[0].Recovery {
+	if len(ev) != 2 || !ev[1].Ends() || ev[0].Ends() {
 		t.Fatalf("expected one failure then one recovery: %+v", ev)
 	}
 	rows, _ := f.store.ListCheckins(context.Background(), 7, ms[0].ID, 10)
@@ -362,7 +362,7 @@ func TestTimeoutThenLateOK(t *testing.T) {
 		t.Fatal("timeout repeated")
 	}
 	ev := f.events(t)
-	if len(ev) != 1 || ev[0].Status != StatusTimeout || ev[0].Recovery {
+	if len(ev) != 1 || ev[0].Status != StatusTimeout || ev[0].Ends() {
 		t.Fatalf("events after timeout: %+v", ev)
 	}
 	if err := f.checkin(t, "2026-11-20T10:40:00Z", id1, StatusOK, nil); err != nil {
@@ -371,14 +371,14 @@ func TestTimeoutThenLateOK(t *testing.T) {
 	ev = f.events(t)
 	failures := 0
 	for _, e := range ev {
-		if !e.Recovery {
+		if !e.Ends() {
 			failures++
 		}
 	}
 	if failures != 1 {
 		t.Fatalf("a late ok must not add a failure alert: %+v", ev)
 	}
-	if len(ev) != 2 || !ev[1].Recovery {
+	if len(ev) != 2 || !ev[1].Ends() {
 		t.Fatalf("the late ok should count as the recovery: %+v", ev)
 	}
 }

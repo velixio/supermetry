@@ -204,13 +204,25 @@ func TestMonitorRuleMessages(t *testing.T) {
 	if hook["message"] != m.Text || hook["link"] != link || monitor["slug"] != "nightly_sync" || monitor["environment"] != "production" || monitor["status"] != "missed" {
 		t.Errorf("webhook = %+v", hook)
 	}
-	events = append(events, appmonitors.AlertEvent{MonitorID: 4, Slug: "nightly_sync", Environment: "production", Status: "ok", Recovery: true, At: r.now})
+	events = append(events, appmonitors.AlertEvent{MonitorID: 4, Slug: "nightly_sync", Environment: "production", Status: "ok", At: r.now})
 	r.now = r.now.Add(time.Minute)
 	if err := r.eval().WithMonitors(events).Run(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := r.lastMail(t).Subject, "Cron monitor nightly_sync in My_shop recovered"; got != want {
 		t.Errorf("subject = %q, want %q", got, want)
+	}
+	events[1].Status, events[1].At = appmonitors.StatusDisabled, r.now
+	r.now = r.now.Add(time.Minute)
+	if err := r.eval().WithMonitors(events).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.lastMail(t).Subject, "Cron monitor nightly_sync in My_shop: monitoring was turned off"; got != want {
+		t.Errorf("subject = %q, want %q", got, want)
+	}
+	hook = r.json(t, "/webhook")
+	if status := hook["monitor"].(map[string]any)["status"]; status != "disabled" || hook["status"] != "resolved" {
+		t.Errorf("webhook = %+v", hook)
 	}
 }
 

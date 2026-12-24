@@ -97,7 +97,8 @@ type AppNotification struct {
 	Baseline   float64 `json:"baseline,omitempty"`
 
 	// Cron monitor alerts: the monitor's slug and environment, and the check-in
-	// status that opened the failure (error, missed or timeout).
+	// status that opened the failure (error, missed or timeout), or ok or disabled
+	// for its end.
 	MonitorSlug        string `json:"monitor_slug,omitempty"`
 	MonitorEnvironment string `json:"monitor_environment,omitempty"`
 	MonitorStatus      string `json:"monitor_status,omitempty"`

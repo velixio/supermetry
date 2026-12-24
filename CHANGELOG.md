@@ -145,6 +145,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - In the charts of App Monitoring, the label of a deploy shows the version without the package name and no longer lies over the numbers of the axis, in Arabic too. The list below the chart has the full names.
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
 - Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
+- Cron monitors: disabling or deleting a monitor while it fails closes its incident, on all channels, with the text "monitoring was turned off". Before, the incident stayed open. If you enable the monitor again and it fails, you get a new alert.
+- Cron monitors: a run that passes its maximum runtime sends its alert also when that is noticed more than a day after the start, for example because the server was stopped. A time-out noticed after another run worked is no longer reported as recovered.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 
 ## v0.1.38 (2026-12-22)
