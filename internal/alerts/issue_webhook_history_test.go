@@ -34,7 +34,7 @@ func TestIssueWebhookFailuresInTheHistory(t *testing.T) {
 	}
 	for i := range 3 {
 		at := start.Add(time.Duration(i) * time.Hour)
-		if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: at}, 1, DeliveryFailed, "down", at); err != nil {
+		if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: at}, 1, DeliveryFailed, DeliveryFailure{Text: "down"}, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,5 +133,81 @@ func TestIssueWebhookFailuresInTheHistory(t *testing.T) {
 	}
 	if n, err := service.PurgeHistory(ctx, time.Now().AddDate(0, 0, DefaultHistoryRetentionDays+1)); err != nil || n != 6 {
 		t.Errorf("purged %d, %v; want 6", n, err)
+	}
+}
+
+// The row of a channel is as old as its first failure, but the last one counts.
+func TestAFreshIssueWebhookFailureStaysInTheHistory(t *testing.T) {
+	service, pool, principal, siteID, _ := newServiceTest(t)
+	ctx := context.Background()
+	hook, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelSlack, Name: "Ops", URL: "https://hooks.example.test/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 1, errors.New("down"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update alert_delivery_log set created_at=$1`, now.AddDate(0, 0, -DefaultHistoryRetentionDays-1)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := service.PurgeHistory(ctx, now); err != nil || n != 0 {
+		t.Fatalf("purged %d, %v; the last failure is new", n, err)
+	}
+	if n, err := service.PurgeHistory(ctx, now.AddDate(0, 0, DefaultHistoryRetentionDays+1)); err != nil || n != 1 {
+		t.Fatalf("purged %d, %v; want the old row", n, err)
+	}
+}
+
+// A channel whose settings cannot be decrypted, for example after a change of the
+// secret key, loses every message, so it must be in the history.
+func TestUnreadableChannelIsInTheHistory(t *testing.T) {
+	deliverer := &fakeDeliverer{}
+	service, pool, principal, siteID, _ := newServiceTestWithDeliverer(t, deliverer)
+	ctx := context.Background()
+	hook, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelSlack, Name: "Ops", URL: "https://hooks.example.test/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels, err := service.DeliveryChannels(ctx, []int64{hook.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Microsecond)
+	if err := service.RecordDelivery(ctx, 44, channels[0], Notification{AlertID: 44, SiteID: siteID, Kind: AlertTrafficDrop, FiredAt: now}, 1, DeliveryFailed, DeliveryFailure{Text: "down"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update notification_channels set config=jsonb_set(config,'{url}','"!"') where id=$1`, hook.ID); err != nil {
+		t.Fatal(err)
+	}
+	if channels, err := service.DeliveryChannels(ctx, []int64{hook.ID}); err != nil || len(channels) != 1 || !channels[0].Unreadable || channels[0].URL != "" {
+		t.Fatalf("channels = %+v, %v", channels, err)
+	}
+	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 6, errors.New("some cause"), now); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.Source == SourceIssueWebhook {
+			if row.ChannelName != "Ops" || row.ChannelKind != ChannelSlack || row.ErrorText != ErrChannelUnreadable.Error() {
+				t.Errorf("webhook row = %+v", row)
+			}
+			continue
+		}
+		if got, err := service.RetryDelivery(ctx, principal, siteID, row.ID); err != nil || got.Status != DeliveryFailed || got.ErrorText != ErrChannelUnreadable.Error() {
+			t.Errorf("retry = %+v, %v", got, err)
+		}
+		if _, err := pool.Exec(ctx, `delete from notification_channels where id=$1`, hook.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := service.RetryDelivery(ctx, principal, siteID, row.ID); err != nil || got.ErrorText != "delivery channel was deleted" {
+			t.Errorf("retry after the channel is deleted = %+v, %v", got, err)
+		}
+	}
+	if deliverer.calls != 0 {
+		t.Errorf("%d sent", deliverer.calls)
 	}
 }

@@ -80,6 +80,33 @@ func TestBuildPagerDutyEventKeyedCandidateAndSummaryLimit(t *testing.T) {
 	}
 }
 
+// Issues that fire at the same time are incidents of their own, and a retry of the
+// stored notification is still the same incident.
+func TestPagerDutyKeyOfIssueAlerts(t *testing.T) {
+	at := time.Date(2026, 11, 18, 9, 30, 0, 123456789, time.UTC)
+	notification := func(issue int64) Notification {
+		return Notification{AlertID: 5, Kind: AlertAppNewIssue, FiredAt: at, App: &AppNotification{IssueID: issue}}
+	}
+	first, second := pagerDutyDedupKey(notification(7)), pagerDutyDedupKey(notification(8))
+	if first != "supermetry-5-1794994200-issue-7" || first == second {
+		t.Fatalf("keys = %q, %q", first, second)
+	}
+	stored, err := json.Marshal(notification(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again Notification
+	if err := json.Unmarshal(stored, &again); err != nil {
+		t.Fatal(err)
+	}
+	if got := pagerDutyDedupKey(again); got != first {
+		t.Fatalf("key of the retry = %q, want %q", got, first)
+	}
+	if got := pagerDutyDedupKey(Notification{AlertID: 5, FiredAt: at}); got != "supermetry-5-1794994200" {
+		t.Fatalf("key without an issue = %q", got)
+	}
+}
+
 type pdServer struct {
 	*httptest.Server
 	mu     sync.Mutex

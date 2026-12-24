@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/sites"
 )
 
@@ -314,15 +315,20 @@ type fakeRepository struct {
 	channels []DeliveryChannel
 	marked   []int64
 	records  []DeliveryRecord
+	loadErr  error
 }
 
-func (f *fakeRepository) RecordDelivery(_ context.Context, alertID int64, channel DeliveryChannel, notification Notification, attempts int, status DeliveryStatus, errorText string, at time.Time) error {
-	f.records = append(f.records, DeliveryRecord{AlertID: alertID, SiteID: notification.SiteID, ChannelID: channel.ID, ChannelKind: channel.Kind, ChannelName: channel.Name, Status: status, Attempts: attempts, ErrorText: errorText, Notification: notification, FiredAt: notification.FiredAt, LastAttemptAt: &at})
+func (f *fakeRepository) RecordDelivery(_ context.Context, alertID int64, channel DeliveryChannel, notification Notification, attempts int, status DeliveryStatus, failure DeliveryFailure, at time.Time) error {
+	f.records = append(f.records, DeliveryRecord{AlertID: alertID, SiteID: notification.SiteID, ChannelID: channel.ID, ChannelKind: channel.Kind, ChannelName: channel.Name, Status: status, Attempts: attempts, ErrorText: failure.Text, RecipientsFailed: failure.RecipientsFailed, RecipientsTotal: failure.RecipientsTotal, Notification: notification, FiredAt: notification.FiredAt, LastAttemptAt: &at})
 	return nil
 }
 
+func (f *fakeRepository) SentTo(context.Context, int64, int64, time.Time) (*mail.SentTo, error) {
+	return nil, nil
+}
+
 func (f *fakeRepository) EnabledAlerts(context.Context) ([]Alert, error) {
-	return append([]Alert(nil), f.alerts...), nil
+	return append([]Alert(nil), f.alerts...), f.loadErr
 }
 func (f *fakeRepository) DeliveryChannels(_ context.Context, ids []int64) ([]DeliveryChannel, error) {
 	if f.channels != nil {
@@ -343,6 +349,10 @@ func (f *fakeRepository) DeliveryChannels(_ context.Context, ids []int64) ([]Del
 		channels[i] = DeliveryChannel{ID: id, Kind: ChannelEmail, Enabled: true, Recipients: []string{"owner@example.test"}}
 	}
 	return channels, nil
+}
+func (f *fakeRepository) EmailTried(context.Context, int64) error { return nil }
+func (f *fakeRepository) ForgetRecipients(context.Context, int64, int64, time.Time) error {
+	return nil
 }
 func (f *fakeRepository) SaveDeliveryState(_ context.Context, id int64, state DeliveryState) error {
 	for i := range f.alerts {

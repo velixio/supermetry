@@ -79,6 +79,8 @@ export const uiAlerts = {
     retry: 'Retry delivery',
     issueWebhook: 'Issue webhook',
     notDelivered: fmt('{count, plural, one {# event not delivered} other {# events not delivered}}', (count: number) => ({ count })),
+    since: fmt('Since {when}', (when: string) => ({ when })),
+    recipientsFailed: fmt('{failed} of {total} recipients failed', (failed: number, total: number) => ({ failed, total })),
     lastFailure: fmt('Last {when}', (when: string) => ({ when })),
   },
   incidents: {

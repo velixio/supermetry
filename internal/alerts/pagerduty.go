@@ -86,6 +86,10 @@ func pagerDutyDedupKey(n Notification) string {
 		suffix = n.Rule.Key
 	default:
 		suffix = strconv.FormatInt(n.FiredAt.Unix(), 10)
+		if n.App != nil && n.App.IssueID != 0 {
+			// Several issues can fire at the same time.
+			suffix += "-issue-" + strconv.FormatInt(n.App.IssueID, 10)
+		}
 	}
 	return "supermetry-" + strconv.FormatInt(n.AlertID, 10) + "-" + suffix
 }
@@ -152,6 +156,9 @@ type PagerDutyMessage struct {
 
 // DeliverPagerDuty sends one such event to a PagerDuty channel.
 func (d *Dispatcher) DeliverPagerDuty(ctx context.Context, channel DeliveryChannel, m PagerDutyMessage) error {
+	if channel.Unreadable {
+		return ErrChannelUnreadable
+	}
 	m.Summary, m.Text = withoutBidi(m.Summary), withoutBidi(m.Text)
 	event := pagerDutyEvent{RoutingKey: channel.RoutingKey, EventAction: "resolve", DedupKey: m.Key}
 	if !m.Resolve {
