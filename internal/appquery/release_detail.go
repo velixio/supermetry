@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"supermetry/internal/apprelease"
 )
 
 // maxReleaseIssues bounds the new and regressed issue lists of a release.
@@ -60,7 +62,7 @@ func (q *Querier) ReleaseDetail(ctx context.Context, scope Scope, f Filter, rele
 	hasRow := true
 	if err := q.db.QueryRow(ctx, `
 select id, date_created, status, ref from app_releases
-where org_id = $1 and version = $2 and (cardinality(site_ids) = 0 or $3 = any(site_ids))`,
+where id = `+apprelease.SiteRow("$1", "$2", "$3"),
 		scope.OrgID, release, scope.SiteID).Scan(&rowID, &created, &status, &ref); err != nil {
 		if !isNoRows(err) {
 			return out, fmt.Errorf("read release row: %w", err)

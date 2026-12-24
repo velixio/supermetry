@@ -171,6 +171,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
+- Two projects with an upload token each can release the same version with `sentry-cli`. Before, all release commands of the second one failed with "not found". Each project then has its own commits and deploys. After this update, an older version of Supermetry cannot create releases on the same database: to go back, restore the backup from before the update.
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
