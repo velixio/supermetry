@@ -1952,7 +1952,7 @@ paths:
     post:
       operationId: query
       summary: Run an analytics query
-      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file."
+      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. The header X-Supermetry-Row-Limit names that number; a file with as many rows can lack the rest. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file."
       parameters:
         - $ref: '#/components/parameters/Format'
         - $ref: '#/components/parameters/ExportLimit'
@@ -5629,7 +5629,7 @@ components:
     StatsLimit:
       name: limit
       in: query
-      description: "1-1000, or all for a CSV export capped at 100,000 rows. CSV requires stats:read and data:export."
+      description: "1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export."
       schema:
         type: string
         pattern: '^(all|[1-9][0-9]{0,2}|1000)$'
