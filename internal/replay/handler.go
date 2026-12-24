@@ -333,7 +333,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 	}
 	// All parts of a recording go into the file of the day on which the visit began,
 	// however long it goes on after midnight. That day is stored with the visit, so
-	// it stays the same after a restart and on every server.
+	// it stays the same after a restart.
 	day := visit.LocalDay
 	state, acquired := h.acquireUploadState(uploadKey{siteID: site.ID, sessionID: visit.SessionID}, now)
 	if acquired {
