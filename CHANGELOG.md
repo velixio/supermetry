@@ -225,7 +225,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 - **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
-- Settings, General can be saved without a revenue currency. Before, the page asked for one every time, although the choice is permanent. When you enter a currency, the page now asks first and says that it cannot be changed later.
+- Settings, General can be saved without a revenue currency. Before, the page asked for one every time, although the choice is permanent. When you enter a currency, the page now asks first and says that it cannot be changed later. If you also lower the retention, one question names both.
 - Creating a project no longer returns to the empty form when the list of projects is loaded again, which could lead to the same project being created twice.
 - The install recipes for curl, Go and Node.js work as copied: they use a host that the project accepts, the curl example is no longer ignored as a bot, and the other two are complete.
 - **Skip for now** on the offer of sample data closes only the offer. Before, it also left the form for the first project.

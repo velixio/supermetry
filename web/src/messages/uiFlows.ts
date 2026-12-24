@@ -101,6 +101,11 @@ export const uiFlows = {
     lowerTitle: fmt('Lower retention to {days} days?', (days: number) => ({ days })),
     lowerBody: fmt('Raw events older than {days} days will be permanently deleted at the next retention run, usually within a day. Daily totals are kept. This cannot be undone.', (days: number) => ({ days })),
     lowerConfirm: 'Lower retention',
+    // One question for both of the changes above.
+    bothTitle: 'Save two changes that cannot be undone?',
+    bothCurrency: fmt('{currency} becomes the currency for all revenue of this project. It cannot be changed or removed later.', (currency: string) => ({ currency })),
+    bothRetention: fmt('Retention goes down to {days} days. Older raw events are permanently deleted, usually within a day. Daily totals are kept.', (days: number) => ({ days })),
+    bothConfirm: 'Save both changes',
     saved: 'Project settings saved.',
   },
   install: {

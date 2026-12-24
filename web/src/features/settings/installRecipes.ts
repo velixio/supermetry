@@ -207,8 +207,8 @@ createServer((req, res) => {
     url: ${q(`${page}/signup`)},
     props: { plan: 'pro' },
     userAgent: req.headers['user-agent'],
-    // Behind a reverse proxy this is the proxy. Read the header it overwrites
-    // instead, such as x-real-ip. Never read one that visitors can send.
+    // Behind a reverse proxy this is the address of the proxy. Read a header that
+    // you make the proxy set, for example x-real-ip, and that it always overwrites.
     ip: req.socket.remoteAddress,
   })
   res.end('ok')
@@ -264,12 +264,13 @@ def track(name, user_agent, client_ip, url, props=None):
 )
 
 func track(name string, r *http.Request, props map[string]string) error {
-	// Behind a reverse proxy this is the proxy. Read the header it overwrites
-	// instead, such as X-Real-IP. Never read one that visitors can send.
+	// Behind a reverse proxy this is the address of the proxy. Read a header that
+	// you make the proxy set, for example X-Real-IP, and that it always overwrites.
 	visitor, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return err
 	}
+	// If the project has several hosts, send the one of the page here.
 	body, err := json.Marshal(map[string]any{
 		"site": ${q(publicId)}, "name": name, "url": ${q(page)} + r.URL.RequestURI(), "props": props,
 	})

@@ -175,13 +175,32 @@ describe('revenue currency', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(patches()).toHaveLength(0)
 
-    // Both questions are asked if raw data would be deleted too.
-    fireEvent.change(screen.getByLabelText('Raw data retention'), { target: { value: '30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use EUR' }))
-    expect(await screen.findByRole('alertdialog', { name: 'Lower retention to 30 days?' })).toBeVisible()
+    const use = await screen.findByRole('button', { name: 'Use EUR' })
+    fireEvent.click(use)
+    fireEvent.click(use)
+    await waitFor(() => expect(patches()).toEqual([expect.objectContaining({ revenue_currency: 'EUR', retention_days: 365 })]))
+  })
+
+  it('names the currency and the shorter retention in one question, so a double click confirms nothing unread', async () => {
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Revenue currency (optional)'), { target: { value: 'eur' } })
+    fireEvent.change(screen.getByLabelText('Raw data retention'), { target: { value: '30' } })
+    const ask = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Save two changes that cannot be undone?' })
+      expect(dialog).toHaveAccessibleDescription(/EUR becomes the currency.*Retention goes down to 30 days.*permanently deleted/)
+    }
+    await ask()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(patches()).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Lower retention' }))
+
+    await ask()
+    fireEvent.click(screen.getByRole('button', { name: 'Save both changes' }))
+    // The second click of a double click meets no other question.
+    expect(screen.queryByRole('button', { name: /^(Use EUR|Lower retention)$/ })).not.toBeInTheDocument()
     await waitFor(() => expect(patches()).toEqual([expect.objectContaining({ revenue_currency: 'EUR', retention_days: 30 })]))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 })

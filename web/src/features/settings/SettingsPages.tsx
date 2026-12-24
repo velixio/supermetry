@@ -177,17 +177,10 @@ export function SiteGeneralPage({
   const config = useInstanceConfig();
   const policy = retentionPolicy(config.data);
   const isApp = site.data?.kind === "app";
-  // What a save still has to ask about, one question after the other. Cancelling any of them saves nothing.
-  const [pending, setPending] = useState<{ body: Record<string, unknown>; ask: "currency" | "retention" } | null>(null);
-  function askOrSave(body: Record<string, unknown>, currencyConfirmed = false) {
-    const current = site.data?.retention_days;
-    if (body.revenue_currency !== undefined && !currencyConfirmed) setPending({ body, ask: "currency" });
-    else if (current !== undefined && lowersRetention(current, Number(body.retention_days))) setPending({ body, ask: "retention" });
-    else {
-      setPending(null);
-      save.mutate(body);
-    }
-  }
+  // A save that needs a question. One dialog names everything that cannot be undone: a second dialog after the first
+  // would open with its button under the pointer, and a double click would confirm it unread.
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; currency: string; lowers: boolean } | null>(null);
+  const [asking, setAsking] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -205,10 +198,17 @@ export function SiteGeneralPage({
       retention_days: Number(data.get("retention")),
       ...(revenueCurrency ? { revenue_currency: revenueCurrency } : {}),
     };
-    askOrSave(body);
+    const current = site.data?.retention_days;
+    const lowers = current !== undefined && lowersRetention(current, Number(body.retention_days));
+    if (!revenueCurrency && !lowers) {
+      save.mutate(body);
+      return;
+    }
+    setPending({ body, currency: revenueCurrency, lowers });
+    setAsking(true);
   }
   const pendingDays = Number(pending?.body.retention_days ?? 0);
-  const pendingCurrency = String(pending?.body.revenue_currency ?? "");
+  const both = Boolean(pending?.currency) && pending?.lowers === true;
   return (
     <Page title={pagesSettingsSite.general.title}>
       <Surface>
@@ -294,34 +294,28 @@ export function SiteGeneralPage({
                 {save.isPending ? uiFlows.common.saving : pagesSettingsSite.general.save}
               </Button>
             </form>
-            <AlertDialog open={pending?.ask === "currency"} onOpenChange={(open) => { if (!open) setPending(null); }}>
+            <AlertDialog open={asking} onOpenChange={setAsking}>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{uiFlows.site.currencyTitle(pendingCurrency)}</AlertDialogTitle>
-                  <AlertDialogDescription>{uiFlows.site.currencyBody}</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
-                  <Button onClick={() => { if (pending) askOrSave(pending.body, true); }}>{uiFlows.site.currencyConfirm(pendingCurrency)}</Button>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-            <AlertDialog open={pending?.ask === "retention"} onOpenChange={(open) => { if (!open) setPending(null); }}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>{uiFlows.site.lowerTitle(pendingDays)}</AlertDialogTitle>
-                  <AlertDialogDescription>{uiFlows.site.lowerBody(pendingDays)}</AlertDialogDescription>
+                  <AlertDialogTitle>
+                    {both ? uiFlows.site.bothTitle : pending?.lowers ? uiFlows.site.lowerTitle(pendingDays) : uiFlows.site.currencyTitle(pending?.currency ?? "")}
+                  </AlertDialogTitle>
+                  {both ? (
+                    <AlertDialogDescription asChild>
+                      <ul className="flex list-disc flex-col gap-2 ps-5 text-start">
+                        <li>{uiFlows.site.bothCurrency(pending?.currency ?? "")}</li>
+                        <li>{uiFlows.site.bothRetention(pendingDays)}</li>
+                      </ul>
+                    </AlertDialogDescription>
+                  ) : <AlertDialogDescription>{pending?.lowers ? uiFlows.site.lowerBody(pendingDays) : uiFlows.site.currencyBody}</AlertDialogDescription>}
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
                   <AlertDialogAction
-                    variant="destructive"
-                    onClick={() => {
-                      if (pending) save.mutate(pending.body);
-                      setPending(null);
-                    }}
+                    variant={pending?.lowers ? "destructive" : "default"}
+                    onClick={() => { if (asking && pending) save.mutate(pending.body); }}
                   >
-                    {uiFlows.site.lowerConfirm}
+                    {both ? uiFlows.site.bothConfirm : pending?.lowers ? uiFlows.site.lowerConfirm : uiFlows.site.currencyConfirm(pending?.currency ?? "")}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

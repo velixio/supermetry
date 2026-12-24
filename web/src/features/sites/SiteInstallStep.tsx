@@ -110,7 +110,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
             <span className="text-xs text-muted-foreground">{received ? text.receivedHint : text.waitingHint}</span>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <StatusChip variant={received ? 'success' : 'warning'}>{received ? text.chipReceived : text.chipWaiting}</StatusChip>
           <Button asChild size="sm" variant={received ? 'default' : 'outline'}>
             <Link to={dashboardHref}>{text.goToDashboard}</Link>
