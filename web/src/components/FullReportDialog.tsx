@@ -49,6 +49,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   const [extra, setExtra] = useState<Row[]>([])
   const [cursor, setCursor] = useState<string | null | undefined>(undefined)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const region = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLTableSectionElement>(null)
   // The rows of a page that has just arrived. The first one shown takes the focus, as the button may be gone.
@@ -82,7 +83,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     if (!arrived.current) return
     const { rows: added, atPress } = arrived.current
     arrived.current = null
-    if (!focusIsFree(atPress)) return
+    if (!focusIsFree(atPress, region.current)) return
     const first = rows.findIndex((row) => added.includes(row))
     // None of them matches the search: the focus stays on the button or, without one, goes to the table.
     if (first >= 0) (body.current?.children[first] as HTMLElement | undefined)?.focus()
@@ -93,6 +94,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     if (!nextCursor || loadingMore) return
     const atPress = document.activeElement
     setLoadingMore(true)
+    setLoadMoreFailed(false)
     setStatus(undefined)
     try {
       const { data, error, response } = await api.POST('/api/private/query', { body: queryBody({ ...reportQuery, cursor: nextCursor }) })
@@ -102,7 +104,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
       setExtra((previous) => [...previous, ...added])
       setCursor(data.next_cursor ?? null)
     } catch {
-      setStatus({ ok: false, text: shell.errorState.fallback })
+      setLoadMoreFailed(true)
     } finally {
       setLoadingMore(false)
     }
@@ -211,9 +213,12 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
           )}
         </div>
         {nextCursor ? (
-          <Button className="justify-self-start" aria-disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
-            {loadingMore ? t.loadingMore : t.loadMore}
-          </Button>
+          <div className="flex flex-col items-start gap-2">
+            {loadMoreFailed ? <p className="text-xs text-destructive" role="alert">{shell.errorState.fallback}</p> : null}
+            <Button aria-disabled={loadingMore} size="sm" type="button" variant="outline" onClick={() => void loadMore()}>
+              {loadingMore ? t.loadingMore : t.loadMore}
+            </Button>
+          </div>
         ) : null}
         <fieldset aria-describedby={noteId} className="flex min-w-0 flex-col gap-2 pt-3" disabled={!canExport}>
           <legend className="sr-only">{t.exportTitle}</legend>

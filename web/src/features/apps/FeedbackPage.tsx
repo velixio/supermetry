@@ -21,7 +21,6 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
   org: string; site: string; siteId: number; timezone: string; filter: FeedbackFilter; onFilter: (next: FeedbackFilter) => void
 }) {
   const feedback = useProjectFeedback(siteId, filter)
-  const loadError = isQueryTimeout(feedback.error) ? feedback.error?.message : t.loadFailed
   const rows = feedback.data?.pages.flatMap((page) => page.feedback) ?? []
   // A filter that finds nothing may hide that the project has no feedback at all: then the page says how to send some.
   // By the data, not by isSuccess: a failed refresh in the background keeps the last answer.
@@ -37,7 +36,8 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
   let result = ''
   if (last.changed && none) result = t.empty.title
   else if (last.changed && first) result = (first.more ? t.result.newest : t.result.count)(t.filter[filter], first.feedback.length)
-  const { list, loadMore } = useLoadMore<HTMLUListElement>(feedback, rows.length, filter)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(feedback, rows.length, JSON.stringify([siteId, filter]))
+  const errorText = (error: Error) => isQueryTimeout(error) ? error.message : t.loadFailed
   // Takes the focus from buttons that disappear when they are used.
   const filterButton = useRef<HTMLButtonElement>(null)
   return (
@@ -54,7 +54,7 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
       />
       {/* Always in the page, so that a change of its text is announced. */}
       <p role="status" className={loading ? 'text-sm text-muted-foreground' : 'sr-only'}>{loading ? appsMoreIssues.feedback.loading : result}</p>
-      {feedback.isError && !feedback.data ? <ErrorState level="page" detail={loadError} onRetry={() => { filterButton.current?.focus(); void feedback.refetch() }} /> : null}
+      {feedback.isError && !feedback.data ? <ErrorState level="page" detail={errorText(feedback.error)} onRetry={() => { filterButton.current?.focus(); void feedback.refetch() }} /> : null}
       {none ? <FeedbackSetup org={org} site={site} /> : null}
       {filteredEmpty && !none && !loading ? (
         <div className="flex flex-col items-start gap-3 rounded-lg bg-card p-4">
@@ -64,7 +64,8 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
       ) : null}
       {rows.length > 0 ? <p className="text-sm text-muted-foreground">{t.privacy}</p> : null}
       {rows.length > 0 ? <FeedbackList ref={list} rows={rows} timezone={timezone} project={{ org, site }} /> : null}
-      {feedback.isError && feedback.data ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : null}
+      {listError && feedback.data ? <p role="alert" className="text-sm text-destructive">{errorText(listError)}</p> : null}
+      {loadMoreError ? <p role="alert" className="text-sm text-destructive">{errorText(loadMoreError)}</p> : null}
       {feedback.hasNextPage ? (
         <div><Button type="button" size="sm" variant="outline" aria-disabled={feedback.isFetchingNextPage} onClick={() => void loadMore()}>{feedback.isFetchingNextPage ? appsMoreIssues.feedback.loading : appsMoreIssues.feedback.loadOlder}</Button></div>
       ) : null}

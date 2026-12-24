@@ -64,7 +64,9 @@ it('keeps the focus on the button while loading and after an error', async () =>
   fireEvent.click(button)
   expect(post).toHaveBeenCalledTimes(1)
   await act(async () => answered({ error: { title: 'down' }, response: new Response(null, { status: 503 }) }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('This data could not be loaded.')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('This data could not be loaded.')
+  expect(alert.parentElement).toContainElement(button)
   expect(button).toHaveFocus()
 })
 

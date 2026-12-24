@@ -117,3 +117,38 @@ describe.each(lists)('Loading more of the list: $name', (list) => {
     expect(button).toHaveAttribute('aria-disabled', 'false')
   })
 })
+
+describe('A person who moves on while a page loads', () => {
+  const list = lists.find(({ name }) => name === 'projects')!
+  /** Presses the button; the function returned lets the page arrive, with another one after it. */
+  async function loading() {
+    let arrive!: (page: object) => void
+    open(list, () => new Promise((ok) => { arrive = ok }))
+    const button = await press(list)
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
+    return { button, arrive: async () => {
+      await act(async () => arrive(list.page(['Row 200'], true)))
+      await screen.findByText('Row 200')
+      await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'false'))
+    } }
+  }
+
+  it('keeps the details of a row open and focused', async () => {
+    const { arrive } = await loading()
+    const details = screen.getAllByRole('button', { name: /storage/i, expanded: false })[0]!
+    details.focus()
+    fireEvent.click(details)
+    const popover = await screen.findByRole('dialog')
+    await waitFor(() => expect(popover).toHaveFocus())
+    await arrive()
+    expect(screen.getByRole('dialog')).toHaveFocus()
+  })
+
+  it('stays where it is after a click beside the button', async () => {
+    const { button, arrive } = await loading()
+    act(() => button.blur())
+    await arrive()
+    expect(button).toBeInTheDocument()
+    expect(document.body).toHaveFocus()
+  })
+})

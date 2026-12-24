@@ -11,12 +11,16 @@ type Pages = {
 }
 
 /**
- * Whether the focus may move to the new rows: it is still where it was at the press, usually on the button, or it was
- * lost with the button. A dialog takes a lost focus itself.
+ * Whether the focus may move to the new rows of `list`: it is still where it was at the press, usually on the button, or
+ * it was lost with the button. While the button is there, a focus elsewhere means that the person moved on. A dialog
+ * around the list takes a lost focus itself; any other dialog, such as the details of a row, was opened meanwhile.
  */
-export function focusIsFree(atPress: Element | null): boolean {
+export function focusIsFree(atPress: Element | null, list: Element | null): boolean {
   const active = document.activeElement
-  return !active || active === document.body || active === atPress || active.matches('[role=dialog],[role=alertdialog]')
+  if (active === atPress) return true
+  if (atPress?.isConnected) return false
+  return !active || active === document.body
+    || (active.matches('[role=dialog],[role=alertdialog]') && list !== null && active.contains(list))
 }
 
 /**
@@ -36,7 +40,7 @@ export function useLoadMore<T extends HTMLElement>(pages: Pages, count: number, 
   useEffect(() => {
     if (tried === null || handled.current === tried) return
     handled.current = tried
-    if (!tried.ok || tried.of !== of || !focusIsFree(tried.atPress)) return
+    if (!tried.ok || tried.of !== of || !focusIsFree(tried.atPress, list.current)) return
     if (count <= tried.index && hasNextPage) return
     const row = list.current?.children[Math.min(tried.index, count - 1)] as HTMLElement | undefined
     if (row) row.focus()
