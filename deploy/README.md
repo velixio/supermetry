@@ -517,7 +517,9 @@ When everything works and you need nothing more from the changed database, delet
 docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_failed'
 ```
 
-The update page keeps asking for the recovery. Install the next version with the installer.
+The update page asks for the recovery until the version of the failed update, or a newer
+one, runs. Install the next version with the installer; after that, updates from the page
+work again.
 
 ### Binary install: update from the dashboard
 
@@ -542,8 +544,9 @@ link `/opt/supermetry/current` to it.
 - **You step in during an update:** the updater leaves alone what you install or start
   meanwhile. If you only stop the new version, this looks like a crash to the updater, and
   it starts the previous one after about 30 seconds. If the service runs a script of your
-  own instead of `/opt/supermetry/current/supermetry`, the updater cannot tell which
-  version runs. It then stops nothing, and you go back by hand.
+  own, or a copy outside `/opt/supermetry/versions`, instead of
+  `/opt/supermetry/current/supermetry`, the updater cannot tell which version runs. It then
+  stops nothing, and you go back by hand.
 
 ### Binary install: when an update stops after changing the database
 
@@ -625,7 +628,9 @@ When everything works and you need nothing more from the changed database, delet
 sudo -u postgres psql -d postgres -c 'DROP DATABASE supermetry_failed'
 ```
 
-The update page keeps asking for the recovery. Install the next version with the installer.
+The update page asks for the recovery until the version of the failed update, or a newer
+one, runs. Install the next version with the installer; after that, updates from the page
+work again.
 
 ### From a checkout
 
