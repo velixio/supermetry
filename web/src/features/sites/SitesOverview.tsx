@@ -129,7 +129,7 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
     ? t.cardNameWithHighlights(site.name, site.visitors, site.live_visitors, changeLabel(site), highlights)
     : t.cardName(site.name, site.visitors, site.live_visitors, changeLabel(site))
   return (
-    <Card data-testid="site-overview-card" className="h-80 content-auto [contain-intrinsic-size:320px]">
+    <Card data-testid="site-overview-card" className="min-h-80 content-auto [contain-intrinsic-size:320px]">
       <CardHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
         <SiteIcon iconUrl={site.icon_url} name={site.name} size={40} />
         <div className="min-w-0">

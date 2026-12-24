@@ -42,7 +42,7 @@ export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, 
 
   return <aside className={strip} aria-label={t.label}>
     <InfoIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    <h2 className="shrink-0 font-medium">{settings.enabled ? t.recordingOn : t.recordingOff}</h2>
+    <h2 className="font-medium sm:shrink-0">{settings.enabled ? t.recordingOn : t.recordingOff}</h2>
     {primary ? <p className="min-w-0 flex-1 truncate text-muted-foreground" title={[primary, extra, permission].filter(Boolean).join(' ')}>{primary}</p> : <span className="flex-1" />}
     <div className="sr-only">
       <p>{permission}</p>

@@ -11,7 +11,7 @@ import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 import { AppFilters } from './AppFilters'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { formatRate } from './format'
+import { formatRate, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 
 export function ReleaseIssueList({ org, site, title, description, issues, empty }: {
@@ -47,7 +47,7 @@ export function RolloutChart({ data, timezone }: { data: AppReleaseDetailData; t
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
             <YAxis domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
-            <Tooltip formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
+            <Tooltip {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
             <Line dataKey="adoption" name={t.common.adoption} stroke="var(--chart-2)" dot={false} connectNulls />
             <Line dataKey="crash_free_sessions" name={t.common.crashFreeSessions} stroke="var(--chart-3)" dot={false} connectNulls />
             {deployReferenceLines(markers)}

@@ -49,6 +49,21 @@
   outline-offset: 2px;
 }
 
+/* On a phone: room for the timeline, and all of the buttons inside the player. */
+@media (max-width: 639px) {
+  .replay-player .rr-timeline {
+    width: 92% !important;
+  }
+
+  .replay-player .rr-timeline__time {
+    width: 72px !important;
+  }
+
+  .replay-player .rr-controller__btns .label {
+    margin: 0 4px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .replay-player .replayer-mouse {
     transition: none;

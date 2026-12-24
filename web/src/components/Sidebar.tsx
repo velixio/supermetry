@@ -738,13 +738,14 @@ export function SupermetrySidebar({
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="h-11 gap-2 px-2 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! md:h-9 data-[state=open]:bg-accent data-[state=open]:text-foreground hover:bg-accent/60 hover:text-foreground" tooltip={switcherTooltip}>
               {orgScope ? <Building2Icon aria-hidden="true" /> : site ? <SiteIcon iconUrl={site.icon_url} name={site.name} size={20} className="rounded-md" /> : null}
+              {/* As icons only, the text still names the button. */}
               {orgScope ? (
-                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:hidden" data-scope="org">
+                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:sr-only" data-scope="org">
                   <span className="truncate font-medium">{ui.sidebar.organizationScope}: {membership.org.name}</span>
                   {site ? <span className="truncate text-xs text-muted-foreground" data-testid="switcher-site-dimmed">{site.name}</span> : null}
                 </span>
               ) : (
-                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:hidden" data-scope="site">
+                <span className="flex min-w-0 flex-col text-start leading-4 group-data-[collapsible=icon]:sr-only" data-scope="site">
                   <span className="truncate font-medium">{site?.name ?? en.navigation.site}</span>
                   <span className="truncate text-xs text-muted-foreground">{membership.org.name}</span>
                 </span>
