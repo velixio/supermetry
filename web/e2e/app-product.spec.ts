@@ -43,8 +43,9 @@ test('app project: product screens feed the Users page (DAU 1 today, MAU 4)', as
   expect(intake.status(), await intake.text()).toBe(202)
 
   // Earlier days are counted by a job that runs every 10 minutes. The command does the same at once.
+  // The test data can hold web visits of September under the id of this project; they have no release.
   const stored = () => execFileSync('psql', [databaseURL(owner), '-At', '-v', 'ON_ERROR_STOP=1', '-c',
-    `select count(*) from events where site_id = ${Number(site.id)}`], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
+    `select count(*) from events where site_id = ${Number(site.id)} and props->>'$release' = '1.0.0'`], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
   await expect.poll(stored, { timeout: 20_000 }).toBe('4')
   execFileSync('../bin/supermetry', ['recompute-rollups'], {
     stdio: ['ignore', 'pipe', 'pipe'],
