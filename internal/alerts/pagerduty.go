@@ -86,6 +86,10 @@ func pagerDutyDedupKey(n Notification) string {
 		suffix = n.Rule.Key
 	default:
 		suffix = strconv.FormatInt(n.FiredAt.Unix(), 10)
+		if n.App != nil && n.App.IssueID != 0 {
+			// Several issues can fire at the same time.
+			suffix += "-issue-" + strconv.FormatInt(n.App.IssueID, 10)
+		}
 	}
 	return "supermetry-" + strconv.FormatInt(n.AlertID, 10) + "-" + suffix
 }
