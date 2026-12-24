@@ -37,8 +37,7 @@ func monitorTriggerName(status string) string {
 // monitorCandidates turns the monitor crossings of the last day (or since the
 // rule was created) into candidates. A crossing is recorded once by the
 // monitor state machine, which applies the failure and recovery thresholds, so
-// this only filters and keys: see failureKeys for a failure;
-// monitor:<id>:<recovered unix>:resolved for a recovery.
+// this only filters and keys: see eventKey and failureKeys.
 func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site sites.Site, now time.Time) ([]Candidate, error) {
 	if e.monitors == nil {
 		return nil, nil
@@ -97,7 +96,7 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			if openedBy == "" {
 				continue
 			}
-			key, status, when = "monitor:"+id+":"+strconv.FormatInt(ev.At.Unix(), 10)+":resolved", ruleStatusResolve, ev.At
+			key, status, when = eventKey(ev), ruleStatusResolve, ev.At
 		default:
 			openedBy = failed[ev.MonitorID]
 			failed[ev.MonitorID] = openedBy
@@ -193,8 +192,20 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 	return out, nil
 }
 
+// eventKey has the id of the event, because several events of a monitor can have the
+// same time: monitor:<id>:event<event id>:<status, or resolved for an end>. An event
+// with OldAt keeps the key that earlier releases gave it, with microseconds for a
+// failure and seconds for an end.
 func eventKey(ev appmonitors.AlertEvent) string {
-	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, cmp.Or(ev.OldAt, &ev.At).UnixMicro(), ev.Status)
+	switch {
+	case ev.OldAt != nil && ev.Ends():
+		return fmt.Sprintf("monitor:%d:%d:resolved", ev.MonitorID, ev.OldAt.Unix())
+	case ev.OldAt != nil:
+		return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, ev.OldAt.UnixMicro(), ev.Status)
+	case ev.Ends():
+		return fmt.Sprintf("monitor:%d:event%d:resolved", ev.MonitorID, ev.ID)
+	}
+	return fmt.Sprintf("monitor:%d:event%d:%s", ev.MonitorID, ev.ID, ev.Status)
 }
 
 // slotKey is for an event with OldAt.

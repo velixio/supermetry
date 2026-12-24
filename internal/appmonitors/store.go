@@ -632,6 +632,7 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 // AlertEvent is what the alert-rules job turns into a notification: a monitor
 // started failing, works again, or was turned off while it failed.
 type AlertEvent struct {
+	ID          int64 // of one monitor, a later event has a higher one
 	MonitorID   int64
 	Slug        string
 	Environment string
@@ -668,7 +669,7 @@ func addTurnedOff(ctx context.Context, tx pgx.Tx, m Monitor, now time.Time) erro
 
 // AlertEvents lists the events of a site's monitors since a time, oldest first.
 func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]AlertEvent, error) {
-	rows, err := s.pool.Query(ctx, `select monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at
+	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at
   from app_monitor_events where site_id=$1 and at >= $2 order by id limit $3`, siteID, since, limit)
 	if err != nil {
 		return nil, err
@@ -677,7 +678,7 @@ func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, 
 	var out []AlertEvent
 	for rows.Next() {
 		var e AlertEvent
-		if err := rows.Scan(&e.MonitorID, &e.Slug, &e.Environment, &e.Status, &e.At, &e.ExpectedAt, &e.Release, &e.OldAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.MonitorID, &e.Slug, &e.Environment, &e.Status, &e.At, &e.ExpectedAt, &e.Release, &e.OldAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
