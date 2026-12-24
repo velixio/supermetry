@@ -34,7 +34,7 @@ const (
 	maxRefusedReplays = 10_000
 	refusedReplayAge  = 24 * time.Hour
 	// maxIndexSplits is how many more statements one flush uses to find the entries
-	// that the database refuses for their content.
+	// that the database refuses for their content. The last search can take a few more.
 	maxIndexSplits = 200
 	// leftOutLogEvery is the least time between two log lines about left-out entries.
 	leftOutLogEvery = time.Minute
@@ -329,11 +329,15 @@ func missingPartition(err error) bool {
 }
 
 // store writes the rows of keys in one statement. If the database refuses one of
-// them, it writes the rows of each site for itself, and notes the sites with such a row.
+// them, it writes the rows of each site for itself, and notes the groups with such a row.
 func (f *indexFlush) store(ctx context.Context, keys []indexKey) error {
 	err := f.write(ctx, keys)
 	if !refusedRow(err) {
 		return err
+	}
+	if len(keys) == 1 {
+		f.leaveOut(keys[0])
+		return nil
 	}
 	at := siteBorder(keys)
 	if at == 0 {
@@ -363,20 +367,14 @@ func siteBorder(keys []indexKey) int {
 }
 
 // split stores the good rows of the groups that the database refused, and leaves the
-// others out. The sites take turns, one statement each, and the next flush goes on with
-// the site after the last one. What split does not reach waits for the next flush.
+// others out. The sites take turns, and the next flush goes on with the site after the
+// last one. What split does not reach waits for the next flush, which starts again with
+// whole groups: so a turn ends only when some rows are stored or left out.
 func (f *indexFlush) split(ctx context.Context) {
 	parts := map[int32][][]indexKey{} // what each site still has to try, the next one last
-	halve := func(group []indexKey) {
-		if len(group) == 1 {
-			f.leaveOut(group[0])
-			return
-		}
-		site, middle := group[0].siteID, (len(group)+1)/2
-		parts[site] = append(parts[site], group[middle:], group[:middle])
-	}
 	for _, group := range f.refused {
-		halve(group)
+		site := group[0].siteID
+		parts[site] = append(parts[site], halves(group)...)
 	}
 	sites := slices.Sorted(maps.Keys(parts))
 	next, found := slices.BinarySearch(sites, f.lastSplit)
@@ -387,20 +385,13 @@ func (f *indexFlush) split(ctx context.Context) {
 	for len(sites) > 0 && f.splits > 0 {
 		site := sites[0]
 		sites = sites[1:]
-		last := len(parts[site]) - 1
-		part := parts[site][last]
-		parts[site] = parts[site][:last]
-		f.splits--
-		f.lastSplit = site
-		if err := f.write(ctx, part); refusedRow(err) {
-			halve(part)
-		} else if err != nil {
-			f.wait(part)
-			if !missingPartition(err) {
-				break // if the database is away, the next flush says so
-			}
+		rest, err := f.turn(ctx, parts[site])
+		parts[site] = rest
+		if err != nil {
+			break // if the database is away, the next flush says so
 		}
-		if len(parts[site]) > 0 {
+		f.lastSplit = site
+		if len(rest) > 0 {
 			sites = append(sites, site)
 		}
 	}
@@ -409,6 +400,35 @@ func (f *indexFlush) split(ctx context.Context) {
 			f.wait(part)
 		}
 	}
+}
+
+// turn tries the parts of one site from the last one on, until rows of it are stored or
+// one is left out, and returns the parts that remain.
+func (f *indexFlush) turn(ctx context.Context, parts [][]indexKey) ([][]indexKey, error) {
+	for {
+		part, rest := parts[len(parts)-1], parts[:len(parts)-1]
+		f.splits--
+		err := f.write(ctx, part)
+		switch {
+		case err == nil:
+			return rest, nil
+		case missingPartition(err):
+			f.wait(part)
+			return rest, nil
+		case !refusedRow(err):
+			return parts, err
+		case len(part) == 1:
+			f.leaveOut(part[0])
+			return rest, nil
+		}
+		parts = append(rest, halves(part)...)
+	}
+}
+
+// halves returns the second half first, because the last part is tried next.
+func halves(keys []indexKey) [][]indexKey {
+	middle := (len(keys) + 1) / 2
+	return [][]indexKey{keys[middle:], keys[:middle]}
 }
 
 func (f *indexFlush) write(ctx context.Context, keys []indexKey) error {

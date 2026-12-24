@@ -330,6 +330,58 @@ func TestIndexWriterLooksForRefusedRowsInTurn(t *testing.T) {
 	}
 }
 
+// More projects have a refused row than one flush can search to the end. Each flush still
+// stores or leaves out some rows.
+func TestIndexWriterGetsOnWithManyProjects(t *testing.T) {
+	const projects = 200
+	for name, test := range map[string]struct{ good, refused int64 }{
+		"only refused rows":    {0, 4},
+		"one beside good rows": {49, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			ctx := context.Background()
+			if err := db.Migrate(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+			if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
+				t.Fatal(err)
+			}
+			dropped := 0
+			writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+			pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+			impossible := time.Date(5_880_000, 1, 1, 0, 0, 0, 0, time.UTC)
+			for site := range int32(projects) {
+				for i := range test.good + test.refused {
+					update := IndexUpdate{SiteID: site + 1, SessionID: i, Day: day, At: day, Bytes: 1}
+					// The good rows lie on both sides of the refused one.
+					if i >= test.good/2 && i < test.good/2+test.refused {
+						update.Day = impossible
+					}
+					coalesceIndexUpdate(pending, started, update)
+				}
+			}
+			for len(pending) > 0 {
+				before := len(pending)
+				if err := writer.flush(ctx, pending); err != nil {
+					t.Fatal(err)
+				}
+				if len(pending) >= before {
+					t.Fatalf("%d rows wait after a flush, %d before", len(pending), before)
+				}
+			}
+			var stored int64
+			if err := pool.QueryRow(ctx, `select count(*) from replay_sessions`).Scan(&stored); err != nil {
+				t.Fatal(err)
+			}
+			if stored != projects*test.good || int64(dropped) != projects*test.refused {
+				t.Errorf("%d rows are stored and %d left out; want %d and %d", stored, dropped, projects*test.good, projects*test.refused)
+			}
+		})
+	}
+}
+
 func TestIndexWriterLeavesOutRowsOfTheProjectWithTheMost(t *testing.T) {
 	dropped := 0
 	writer := NewIndexWriter(nil, time.Hour, func() { dropped++ })
