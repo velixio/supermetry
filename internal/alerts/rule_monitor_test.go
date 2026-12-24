@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -757,5 +758,86 @@ func TestAFlappingMonitorDoesNotHoldBackTheOthers(t *testing.T) {
 				t.Fatalf("then sent %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// Runs that overlap could store two ends in a row before events had their own table.
+func TestMonitorCopiedEventsWithTwoEnds(t *testing.T) {
+	ctx := context.Background()
+	p := newMonitorPlay(t, "missed", "timeout", "failed")
+	p.do(t, monitorStep{do: "rule"})
+	insert := func(status string, at time.Duration) {
+		if _, err := p.pool.Exec(ctx, `insert into app_monitor_events(site_id, monitor_id, slug, environment, status, at, old_at)
+values ($1, 9, 'nightly', 'production', $2, $3, $3)`, p.siteID, status, p.begin.Add(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fired := func(key string, at time.Duration) {
+		if _, err := p.pool.Exec(ctx, `insert into app_alert_fired values ($1, 'monitor:9:' || $2, $3)`, p.alert.ID, key, p.begin.Add(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(d time.Duration) time.Time { return p.begin.Add(d) }
+	const m = time.Minute
+	insert("timeout", 60*m) // the start of the run, noticed after 81 minutes
+	insert("error", 62*m)
+	insert("ok", 65*m)
+	insert("ok", 90*m) // the server stops before the rule runs
+	fired(fmt.Sprintf("%d:error", at(62*m).UnixMicro()), 62*m)
+	fired(fmt.Sprintf("%d:resolved", at(65*m).Unix()), 66*m)
+	fired(fmt.Sprintf("%d:timeout", at(60*m).UnixMicro()), 82*m)
+	p.now = at(92 * m)
+	p.runRule(t)
+	p.runRule(t)
+	if got := p.sent(t); got != "resolved" {
+		t.Errorf("sent %q, want one recovery", got)
+	}
+}
+
+// A rule that is changed during an outage still closes the incident that it opened,
+// and only that.
+func TestMonitorRuleChangedDuringAnOutage(t *testing.T) {
+	const h = time.Hour
+	for name, change := range map[string]string{
+		"kind":        `jsonb_set(rule, '{trigger,monitor,on}', '["missed"]')`,
+		"monitor":     `jsonb_set(rule, '{trigger,monitor,slugs}', '["other"]')`,
+		"environment": `jsonb_set(rule, '{filters}', '{"environments":["staging"]}')`,
+	} {
+		// The rule looks at the events of a day, so it no longer sees the start of the second.
+		for _, outage := range []time.Duration{h, 26 * h} {
+			t.Run(fmt.Sprint(name, " ", outage), func(t *testing.T) {
+				p := newMonitorPlay(t, "missed", "timeout", "failed")
+				p.do(t, monitorStep{do: "rule"})
+				p.do(t, monitorStep{at: h, do: "error"})
+				p.runRule(t)
+				if tag, err := p.pool.Exec(context.Background(), `update alerts set rule = `+change+` where id = $1`, p.alert.ID); err != nil || tag.RowsAffected() != 1 {
+					t.Fatalf("change the rule: %v, %v", tag, err)
+				}
+				for i, do := range []string{"ok", "error", "ok"} {
+					p.do(t, monitorStep{at: h + outage + time.Duration(i)*h, do: do})
+					p.runRule(t)
+					p.runRule(t)
+				}
+				if got := p.sent(t); got != "firing resolved" {
+					t.Errorf("sent %q, want the end of the first outage only", got)
+				}
+			})
+		}
+	}
+}
+
+// The last key is that of the last event, also when the clock was set back.
+func TestLastFiredKeyAfterTheClockWasSetBack(t *testing.T) {
+	ctx := context.Background()
+	p := newMonitorPlay(t, "failed")
+	p.do(t, monitorStep{do: "rule"})
+	store := NewAppStore(p.pool)
+	for i, key := range []string{"monitor:9:1790000000:resolved", "monitor:9:event8:error", "monitor:9:event9:resolved", "monitor:9:event10:error"} {
+		if _, err := p.pool.Exec(ctx, `insert into app_alert_fired values ($1, $2, $3)`, p.alert.ID, key, p.begin.Add(-time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if key, _, err := store.LastFiredKey(ctx, p.alert.ID, "monitor:9:"); err != nil || key != "monitor:9:event10:error" {
+		t.Errorf("last key = %q, %v", key, err)
 	}
 }
