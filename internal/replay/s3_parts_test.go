@@ -345,6 +345,52 @@ func writeFakeObject(w http.ResponseWriter, etag, parts string, body []byte) {
 	_, _ = w.Write(body)
 }
 
+func TestTheSizeOfARecordingThatGoesOnHasAllParts(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	sizes := func() map[string]int64 {
+		t.Helper()
+		blobs, err := f.List(context.Background(), "replay/7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := make(map[string]int64, len(blobs))
+		for _, blob := range blobs {
+			if _, twice := found[blob.Key]; twice {
+				t.Errorf("%s is listed twice", blob.Key)
+			}
+			found[blob.Key] = blob.Size
+		}
+		return found
+	}
+	want := func(when string, size int64) {
+		t.Helper()
+		if got := sizes(); len(got) != 1 || got[f.key] != size {
+			t.Errorf("%s: %v, want %d bytes", when, got, size)
+		}
+	}
+	f.add(t, f.S3Store, "one ")
+	want("only a spill", 4)
+	f.upload(t, f.S3Store)
+	want("only an object", 4)
+	f.add(t, f.S3Store, "three ")
+	want("both", 10)
+
+	// The upload ends after the spills were read and before the storage answers.
+	var once sync.Once
+	f.fake.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("list-type") == "2" {
+			once.Do(func() {
+				if err := f.CloseSession(context.Background(), f.key); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		return false
+	})
+	want("uploaded during the listing", 10)
+}
+
 func TestAStopThatRunsOutOfTimeLeavesTheSpills(t *testing.T) {
 	t.Parallel()
 	f := newPartsFixture(t)
