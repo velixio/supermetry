@@ -10,6 +10,7 @@ import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 import { obsLogs as logsText } from '@/messages/obsLogs'
 
+import { CutText } from '../CutText'
 import { formatMs, timeInZone } from '../format'
 import { useTrace, type TraceData } from './api'
 
@@ -46,10 +47,10 @@ export function TraceWaterfall({ org, site, timezone, trace }: { org: string; si
               <div className="min-w-0" style={{ paddingLeft: `${Math.min(span.depth, 12) * 12}px` }}>
                 <div className="flex min-w-0 items-center gap-2">
                   {span.op ? <span className="shrink-0 text-xs text-muted-foreground">{span.op}</span> : null}
-                  <span className="truncate font-medium" title={span.description || label}>{label}</span>
+                  <CutText className="font-medium" text={label} />
                   {failed ? <Badge variant="destructive">{t.trace.error}</Badge> : null}
                 </div>
-                {span.description && span.description !== label ? <p className="truncate font-mono text-xs text-muted-foreground" title={span.description}>{span.description}</p> : null}
+                {span.description && span.description !== label ? <CutText className="font-mono text-xs text-muted-foreground" text={span.description} /> : null}
               </div>
               <div className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
                 <div

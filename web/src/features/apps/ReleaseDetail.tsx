@@ -26,7 +26,7 @@ export function ReleaseIssueList({ org, site, title, description, issues, empty 
           <ul className="flex flex-col gap-1 text-sm" aria-label={title}>
             {issues.map((issue) => (
               <li key={issue.id} className="flex items-baseline justify-between gap-3">
-                <Link className="min-w-0 truncate underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }}>{issue.title}</Link>
+                <Link className="min-w-0 wrap-anywhere underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }}>{issue.title}</Link>
                 <span className="tabular-nums text-muted-foreground">{fmt.number(issue.events)}</span>
               </li>
             ))}

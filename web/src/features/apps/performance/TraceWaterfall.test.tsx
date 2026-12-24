@@ -45,6 +45,20 @@ describe('TraceWaterfall', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Showing the first 10,000 spans')
   })
 
+  it('shows a long description in full at the press of a button, and a short one without', () => {
+    const trace = trace3()
+    const sql = 'select id, name, email from customers where region = $1 order by created_at'
+    trace.spans[1].description = sql
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
+    const button = screen.getByRole('button', { name: sql })
+    expect(button).toHaveClass('truncate')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).not.toHaveClass('truncate')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
+
   it('keeps bars inside the track and visible for tiny spans', () => {
     const [segment, , failing] = trace3().spans
     expect(barGeometry({ ...segment, start_offset_ms: 99.9, duration_ms: 0.01 }, 100)).toEqual({ left: 99.9, width: expect.closeTo(0.1, 5) })

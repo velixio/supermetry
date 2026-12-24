@@ -37,7 +37,7 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
           {rows.map((row) => (
             <li key={row.hash} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card p-3 text-sm">
               <span className="min-w-0">
-                <span className="block truncate font-medium">{row.title}</span>
+                <span className="block font-medium wrap-anywhere">{row.title}</span>
                 <span className="text-xs text-muted-foreground">{t.merge.row(row.issue_id, fmt.number(row.events))}{' · '}<code title={row.hash}>{row.hash.slice(0, 12)}</code></span>
               </span>
               {canEdit ? <Button type="button" size="sm" variant="outline" disabled={unmerge.isPending} aria-label={t.merge.unmergeLabel(row.title)} onClick={() => unmerge.mutate(row.hash)}>{t.merge.unmerge}</Button> : null}

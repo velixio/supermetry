@@ -11,6 +11,7 @@ import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
 import { AvailableFrom } from '../AvailableFrom'
+import { CutText } from '../CutText'
 import { formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
 import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
@@ -30,7 +31,7 @@ export function SpanGroupsTable({ groups, label }: { groups: SpanGroupData[]; la
         {groups.map((group) => (
           <TableRow key={`${group.op}|${group.description}`}>
             <TableCell className="text-muted-foreground">{group.op || t.common.notAvailable}</TableCell>
-            <TableCell className="max-w-96 truncate font-mono text-xs" title={group.description}>{group.description || t.common.notAvailable}</TableCell>
+            <TableCell className="max-w-64 min-w-40 font-mono text-xs sm:max-w-96"><CutText text={group.description || t.common.notAvailable} /></TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.total_ms)}</TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.avg_ms)}</TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.p95_ms)}</TableCell>

@@ -47,7 +47,7 @@ export function RegressionsCard({ org, site, siteId, timezone, search }: { org: 
                 <TableBody>
                   {regressions.data.regressions.map((row) => (
                     <TableRow key={`${row.name}|${row.op}`}>
-                      <TableCell className="max-w-80 truncate font-medium"><Link className="underline" to="/app/$org/$site/performance/$transaction" params={{ org, site, transaction: row.name }} search={{ period: search.period }}>{row.name}</Link></TableCell>
+                      <TableCell className="max-w-80 min-w-40 font-medium whitespace-normal wrap-anywhere"><Link className="underline" to="/app/$org/$site/performance/$transaction" params={{ org, site, transaction: row.name }} search={{ period: search.period }}>{row.name}</Link></TableCell>
                       <TableCell className="text-end tabular-nums">{formatMs(row.base_p95_ms)}</TableCell>
                       <TableCell className="text-end tabular-nums">{formatMs(row.target_p95_ms)}</TableCell>
                       <TableCell className="text-end tabular-nums text-destructive">+{(row.delta * 100).toFixed(0)}%</TableCell>
