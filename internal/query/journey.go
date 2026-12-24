@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/api"
-	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
 	"supermetry/internal/session"
@@ -61,7 +60,7 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 	if err != nil {
 		return api.JourneyResponse{}, err
 	}
-	querySQL, args, err := buildJourneySQLFor(req, site.Retention, classes, site.TZ, e.reportNow(), closedThrough, site.Kind == sites.KindApp)
+	querySQL, args, err := buildJourneySQLFor(req, classes, site.TZ, e.reportNow(), closedThrough, site.Kind == sites.KindApp)
 	if err != nil {
 		return api.JourneyResponse{}, err
 	}
@@ -112,13 +111,13 @@ func validateJourneyRequest(req api.JourneyRequest, site sites.Site, now time.Ti
 	return validateReportRange(req.SiteId, req.DateRange, filtersFrom(req.Filters), site)
 }
 
-func buildJourneySQL(req api.JourneyRequest, retention db.RetentionClass, location *time.Location, now, closedThrough time.Time) (string, []any, error) {
-	return buildJourneySQLFor(req, retention, nil, location, now, closedThrough, false)
+func buildJourneySQL(req api.JourneyRequest, location *time.Location, now, closedThrough time.Time) (string, []any, error) {
+	return buildJourneySQLFor(req, nil, location, now, closedThrough, false)
 }
 
 // buildJourneySQLFor builds the journey query. With app set, visitors are
 // installs counted across the whole range rather than daily identities.
-func buildJourneySQLFor(req api.JourneyRequest, retention db.RetentionClass, classes []int16, location *time.Location, now, closedThrough time.Time, app bool) (string, []any, error) {
+func buildJourneySQLFor(req api.JourneyRequest, classes []int16, location *time.Location, now, closedThrough time.Time, app bool) (string, []any, error) {
 	builder := &sqlBuilder{classes: classes}
 	from, to := civilDate(req.DateRange.From.Time), civilDate(req.DateRange.To.Time)
 	if location == nil {
@@ -155,14 +154,13 @@ group by s.day,s.visitor_id,s.session_id`)
 		if err != nil {
 			return "", nil, err
 		}
-		retentionArg := builder.arg(retention)
 		fromArg, toArg := builder.arg(dateParam(hotFrom)), builder.arg(dateParam(to))
 		startTS := time.Date(hotFrom.Year(), hotFrom.Month(), hotFrom.Day(), 0, 0, 0, 0, location)
 		endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
 		startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 		endedBeforeArg := builder.arg(now.Add(-session.IdleTimeout))
 		conditions = constrainReportEventTimes(conditions, startArg, endArg)
-		where := "s.site_id=" + siteArg + " and s.retention_class=" + retentionArg +
+		where := "s.site_id=" + siteArg + " and " + builder.inClasses("s") +
 			" and s.local_day between " + fromArg + "::date and " + toArg + "::date" +
 			" and s.start >= " + startArg + " and s.start < " + endArg + andSQL(conditions)
 		hotCTEs = append(hotCTEs, `selected_sessions as (
@@ -175,7 +173,7 @@ group by s.day,s.visitor_id,s.session_id`)
          lag(e.path_id) over (partition by e.site_id,e.session_id order by e.ts,e.path_id desc) as previous_path
   from selected_sessions ss
   join events e on e.site_id=ss.site_id and e.session_id=ss.session_id
-  where e.site_id=`+siteArg+` and e.retention_class=`+retentionArg+`
+  where e.site_id=`+siteArg+` and `+builder.inClasses("e")+`
     and e.local_day between `+fromArg+`::date and `+toArg+`::date
     and e.ts>=`+startArg+` and e.ts<`+endArg+` and e.kind=0 and e.path_id>0
 )`)
@@ -290,7 +288,7 @@ func buildJourneyTierConditions(builder *sqlBuilder, filters []api.Filter, close
 		if closed {
 			conditions = append(conditions, "exists (select 1 from unnest(s.seq) u(code) where u.code>0 and "+matches[0]+")")
 		} else {
-			conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and pe.retention_class=s.retention_class and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
+			conditions = append(conditions, "exists (select 1 from events pe where pe.site_id=s.site_id and pe.session_id=s.session_id and "+builder.inClasses("pe")+" and pe.local_day=s.local_day and pe.kind=0 and "+matches[0]+")")
 		}
 	}
 	var specialConditions []string
@@ -536,7 +534,7 @@ func filtersFrom(filters *[]api.Filter) []api.Filter {
 
 func constrainReportEventConditions(conditions []string) []string {
 	for index := range conditions {
-		conditions[index] = strings.ReplaceAll(conditions[index], "ce.session_id=s.session_id and", "ce.session_id=s.session_id and ce.retention_class=s.retention_class and ce.local_day=s.local_day and")
+		conditions[index] = strings.ReplaceAll(conditions[index], "ce.session_id=s.session_id and", "ce.session_id=s.session_id and ce.local_day=s.local_day and")
 	}
 	return conditions
 }
