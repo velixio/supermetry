@@ -1,6 +1,6 @@
 import { useId, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
-import { SearchIcon } from 'lucide-react'
+import { DownloadIcon, SearchIcon } from 'lucide-react'
 
 import { Breadcrumbs } from './Breadcrumbs'
 import { ContextPanelToggle } from './context-panel'
@@ -61,8 +61,12 @@ function UpdateNotice({ instanceAdmin }: { instanceAdmin: boolean }) {
   if (!instanceAdmin || status.isError || !updateActive && !status.data?.update_available) return null
   return (
     <span role="status" aria-atomic="true">
-      <Badge asChild variant="secondary" className="min-h-6">
-        <Link to="/app/admin/update">{updateActive ? en.admin.updateInProgress : en.admin.updateAvailable}</Link>
+      {/* On a phone an icon: the words would push the page name out of the bar. */}
+      <Badge asChild variant="secondary" className="min-h-6 max-sm:size-[min(2rem,10vw)] max-sm:p-0 [&>svg]:size-4">
+        <Link to="/app/admin/update">
+          <DownloadIcon aria-hidden="true" className="sm:hidden" />
+          <span className="max-sm:sr-only">{updateActive ? en.admin.updateInProgress : en.admin.updateAvailable}</span>
+        </Link>
       </Badge>
     </span>
   )
@@ -100,7 +104,7 @@ export function AppHeader({
   toolbarRef?: Ref<HTMLDivElement>
 }) {
   return (
-    <header aria-label={en.a11y2.applicationHeader} className="group/header sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 bg-background px-4">
+    <header aria-label={en.a11y2.applicationHeader} className="group/header sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 bg-background px-[min(1rem,5vw)]">
       <div className="flex min-w-0 shrink items-center gap-2">
         <SidebarTrigger aria-label={en.navigation.collapse} />
         <Breadcrumbs membership={membership} />
@@ -115,7 +119,8 @@ export function AppHeader({
         role="group"
         aria-label={ui.appShell.pageControls}
       />
-      <div className="flex shrink-0 items-center gap-1">
+      {/* The gaps do not grow with the text on a phone, or a waiting update makes the page too wide at 200%. */}
+      <div className="flex shrink-0 items-center gap-[min(0.25rem,1.25vw)]">
         {/* One search field for the command palette. The shortcut hint sits beside the button's text,
             not inside it, so the button's name is exactly its visible text. */}
         <span className="relative inline-flex">
@@ -124,7 +129,7 @@ export function AppHeader({
             type="button"
             variant="ghost"
             size="sm"
-            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-8 max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
+            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-[min(2rem,10vw)] max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+K Meta+K"
             aria-label={ui.palette.searchField}

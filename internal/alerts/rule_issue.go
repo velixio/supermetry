@@ -30,7 +30,7 @@ func (e *RuleEvaluator) evalIssue(ctx context.Context, alert Alert, site sites.S
 	for _, on := range rule.Trigger.Issue.On {
 		switch on {
 		case "new":
-			issues, err := e.app.NewIssues(ctx, site.ID, since, filters.Kinds, appCandidateLimit)
+			issues, err := e.app.NewIssues(ctx, site.ID, alert.ID, since, filters, appCandidateLimit)
 			if err != nil {
 				return nil, err
 			}

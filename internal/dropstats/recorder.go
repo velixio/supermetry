@@ -3,7 +3,6 @@ package dropstats
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime"
 	"sort"
@@ -13,11 +12,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/outage"
 )
 
 const (
 	defaultMaxSites    = 10_000
 	defaultFlushEvery  = 30 * time.Second
+	flushTimeout       = 10 * time.Second
 	maxDaysPerSite     = 3
 	maxBotRules        = 20
 	maxRuleBytes       = 160
@@ -577,19 +579,28 @@ func (r *Recorder) restoreRule(delta ruleDelta) {
 func (r *Recorder) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.flushEvery)
 	defer ticker.Stop()
+	trouble := outage.Log{Start: "drop statistics cannot be stored; the counts wait in memory", Still: "drop statistics still cannot be stored",
+		End: "drop statistics can be stored again"}
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := r.Flush(flushCtx)
-			cancel()
-			return err
+			return r.flushWithin(context.Background())
 		case <-ticker.C:
-			if err := r.Flush(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				return err
+			// The counts of a failed flush stay for the next one.
+			if err := r.flushWithin(ctx); err == nil {
+				trouble.Ended()
+			} else if ctx.Err() == nil {
+				trouble.Failed(err)
 			}
 		}
 	}
+}
+
+// flushWithin does not wait for a connection that stays silent.
+func (r *Recorder) flushWithin(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	return r.Flush(ctx)
 }
 
 // SiteDay identifies a site's current local day.

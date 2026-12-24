@@ -45,6 +45,7 @@ import (
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
+	"supermetry/internal/problemcode"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/replay"
@@ -287,6 +288,7 @@ type handler struct {
 	adminLimits     map[int64]adminRateWindow
 	downloadMu      sync.Mutex
 	downloads       map[int64]struct{} // organizations with a running or waiting export download
+	updateTurn      chan struct{}      // full while an update gets its number; see startUpdate
 	systemMu        sync.Mutex
 	systemFlight    singleflight.Group
 	systemCache     adminSystemResponse
@@ -324,6 +326,7 @@ func New(deps Deps) http.Handler {
 		deps.Shares.SetCookieSecret(deps.SecretKey)
 	}
 	h := &handler{
+		updateTurn:      make(chan struct{}, 1),
 		deps:            deps,
 		iconDiscoveries: make(chan struct{}, 4),
 		iconRefetched:   make(map[int32]time.Time),
@@ -346,6 +349,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/private/admin/users/{user}", h.adminUpdateUser)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/sessions/revoke", h.adminRevokeUserSessions)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/password-reset", h.adminStartPasswordReset)
+	mux.HandleFunc("GET /api/private/admin/users/{user}/password-reset/{reset}", h.adminPasswordLinkState)
 	mux.HandleFunc("GET /api/private/admin/system", h.adminSystem)
 	mux.HandleFunc("DELETE /api/private/admin/users/{user}", h.adminDeleteUser)
 	mux.HandleFunc("POST /api/private/admin/users/{user}/impersonate", h.adminImpersonateUser)
@@ -1028,6 +1032,8 @@ type problem struct {
 	// Code is a stable machine-readable reason ("reauth_required"); empty for
 	// problems that have none.
 	Code string `json:"code,omitempty"`
+	// Params are the values in the text of a problem with a code.
+	Params map[string]string `json:"params,omitempty"`
 	// Position is where a syntax error is, for problems about a search.
 	Position *int `json:"position,omitempty"`
 }
@@ -1046,9 +1052,10 @@ func writeSearchProblem(w http.ResponseWriter, err *search.ParseError) {
 func writeProblem(w http.ResponseWriter, status int, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
+	code, params := problemcode.Of(detail)
 	_ = json.NewEncoder(w).Encode(problem{
 		Type:  "https://supermetry.com/problems/" + strings.ReplaceAll(strings.ToLower(title), " ", "-"),
-		Title: title, Status: status, Detail: detail,
+		Title: title, Status: status, Detail: detail, Code: code, Params: params,
 	})
 }
 

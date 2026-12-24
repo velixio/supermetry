@@ -775,7 +775,8 @@ func coreSite(row store.Site) (coresites.Site, error) {
 	}
 	exclusions, err := coresites.CompileExclusions(row.ExcludeIPs, row.ExcludePaths, row.ExcludeCountries)
 	if err != nil {
-		return coresites.Site{}, fmt.Errorf("load exclusions for site %d: %w", row.ID, err)
+		// err has the entry, which can be an IP address, and this ends in the log.
+		return coresites.Site{}, fmt.Errorf("site %d has an excluded IP address, path or country that cannot be read", row.ID)
 	}
 	tracker := ParseStoredTracker(row.ID, row.Tracker)
 	return coresites.Site{

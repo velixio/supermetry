@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/platform/mail"
@@ -19,9 +22,17 @@ import (
 const (
 	digestTopIssues  = 5
 	digestTitleSize  = 80
-	digestLocalDay   = time.Monday
-	digestLocalHour  = 9
+	digestLocalHour  = 9 // on Monday
 	digestSubjectMax = 60
+	// digestWindow is how long after that a digest can still go out.
+	digestWindow = 24 * time.Hour
+	// digestRetry is the pause after the first failure. It doubles each time, up
+	// to digestRetryMax: the pause is for all projects of a user, and the window of
+	// one in another time zone can begin meanwhile.
+	digestRetry    = 5 * time.Minute
+	digestRetryMax = 2 * time.Hour
+	// digestOverdue is the pause when a run did not get to a retry that is due.
+	digestOverdue = time.Minute
 )
 
 // emailPattern finds addresses an error title may have picked up from user
@@ -51,31 +62,68 @@ type Digest struct {
 	HasPriorCrashFree   bool
 }
 
-// Digester mails the weekly digest. On Monday between 09:00 and 09:59 in a
-// project's time zone, each member who switched the digest on for that project
-// and can still read it gets one mail covering the week that just closed
-// (Monday to Sunday, in the project's time zone) with the week before for
-// comparison. The ISO week is claimed on the preference row before sending, so
-// a second run, a second instance or a retry never mails the same week twice;
-// a failed send releases the claim.
+// Digester mails the weekly digest. From Monday 09:00 in a project's time zone,
+// each member who switched the digest on for that project and can still read it
+// gets one mail covering the week that just closed (Monday to Sunday, in the
+// project's time zone) with the week before for comparison. A mail that fails is
+// tried again with growing pauses for 24 hours.
+//
+// The ISO week is claimed on the preference row just before sending, so a second
+// run, a second instance or a retry never mails the same week twice; a failed
+// send releases the claim. If nobody can tell whether the mail went out, because
+// the process was killed or the mail server did not answer at the end, the claim
+// stays: no digest is better than two.
 type Digester struct {
 	pool    *pgxpool.Pool
 	sender  mail.Sender
 	baseURL string
 	now     func() time.Time
+	// failed is by user. A restart forgets it and tries again earlier. Only one
+	// run at a time uses it.
+	failed map[int64]digestFailure
+	// unreleased are the claims of failed digests that are certainly still there.
+	// Only one run at a time uses it.
+	unreleased []digestClaim
+}
+
+type digestFailure struct {
+	week  string
+	next  time.Time
+	pause time.Duration
+}
+
+type digestClaim struct {
+	user  int64
+	week  string
+	sites []int32
+	at    time.Time
 }
 
 // NewDigester returns the digest job; baseURL is the public base URL used for
 // the project links.
 func NewDigester(pool *pgxpool.Pool, sender mail.Sender, baseURL string, now func() time.Time) *Digester {
-	return &Digester{pool: pool, sender: sender, baseURL: strings.TrimRight(baseURL, "/"), now: now}
+	return &Digester{pool: pool, sender: sender, baseURL: strings.TrimRight(baseURL, "/"), now: now, failed: map[int64]digestFailure{}}
 }
 
-// Job returns the hourly scheduler entry.
+// Job returns the scheduler entry. It runs hourly, or earlier for a retry.
 func (d *Digester) Job() scheduler.Job {
 	return scheduler.Job{Name: "app-weekly-digest", Every: time.Hour, Run: func(ctx context.Context) error {
 		_, err := d.Run(ctx)
-		return err
+		pause, retry := time.Hour, false
+		for _, f := range d.failed {
+			wait := f.next.Sub(d.now())
+			if wait <= 0 { // for example because the recipients could not be read
+				wait = digestOverdue
+			}
+			pause, retry = min(pause, wait), true
+		}
+		if len(d.unreleased) > 0 {
+			pause, retry = min(pause, digestRetry), true
+		}
+		if !retry {
+			return err
+		}
+		return scheduler.Again(pause, err)
 	}}
 }
 
@@ -86,8 +134,6 @@ type digestTarget struct {
 	site     string
 	orgSlug  string
 	siteSlug string
-	loc      *time.Location
-	last     *string
 	week     string // ISO week being mailed, such as 2026-W47
 	start    time.Time
 }
@@ -101,7 +147,16 @@ func isoWeek(t time.Time) string {
 // Run sends the digests that are due and returns how many mails went out.
 func (d *Digester) Run(ctx context.Context) (int, error) {
 	if d.sender == nil || !d.sender.Enabled() {
+		clear(d.failed)
 		return 0, nil
+	}
+	now := d.now()
+	unreleased := d.unreleased
+	d.unreleased = nil
+	for _, claim := range unreleased {
+		if now.Sub(claim.at) < digestWindow {
+			d.release(ctx, claim)
+		}
 	}
 	rows, err := d.pool.Query(ctx, `
 select p.user_id, u.email, s.id, s.name, o.slug, s.slug, s.timezone, p.last_digest_week
@@ -116,12 +171,12 @@ order by p.user_id, s.id`)
 	if err != nil {
 		return 0, fmt.Errorf("find digest recipients: %w", err)
 	}
-	now := d.now()
 	var due []digestTarget
 	for rows.Next() {
 		var t digestTarget
 		var tz string
-		if err := rows.Scan(&t.userID, &t.email, &t.siteID, &t.site, &t.orgSlug, &t.siteSlug, &tz, &t.last); err != nil {
+		var last *string
+		if err := rows.Scan(&t.userID, &t.email, &t.siteID, &t.site, &t.orgSlug, &t.siteSlug, &tz, &last); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -130,20 +185,30 @@ order by p.user_id, s.id`)
 			loc = time.UTC
 		}
 		local := now.In(loc)
-		if local.Weekday() != digestLocalDay || local.Hour() != digestLocalHour {
+		monday := local.Day() - (int(local.Weekday())+6)%7
+		from := time.Date(local.Year(), local.Month(), monday, digestLocalHour, 0, 0, 0, loc)
+		if now.Before(from) || !now.Before(from.Add(digestWindow)) {
 			continue
 		}
-		t.loc, t.week = loc, isoWeek(local)
-		if t.last != nil && *t.last == t.week {
+		t.week = isoWeek(local)
+		if last != nil && *last == t.week {
 			continue
 		}
-		monday := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-		t.start = monday.AddDate(0, 0, -7)
+		if f, ok := d.failed[t.userID]; ok && f.week == t.week && now.Before(f.next) {
+			continue
+		}
+		t.start = time.Date(local.Year(), local.Month(), monday-7, 0, 0, 0, 0, loc)
 		due = append(due, t)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
+	}
+	for user, f := range d.failed {
+		// Not due any more, for example switched off or after the window.
+		if !now.Before(f.next) && !slices.ContainsFunc(due, func(t digestTarget) bool { return t.userID == user }) {
+			delete(d.failed, user)
+		}
 	}
 
 	sent := 0
@@ -169,44 +234,87 @@ order by p.user_id, s.id`)
 	return sent, result
 }
 
-// mailUser claims, builds and sends one user's digest for the given projects.
-func (d *Digester) mailUser(ctx context.Context, targets []digestTarget) (bool, error) {
-	var claimed []digestTarget
-	release := func() {
-		for _, t := range claimed {
-			// Best effort: a failed release only delays the retry to next week.
-			_, _ = d.pool.Exec(context.WithoutCancel(ctx), `update user_notification_prefs set last_digest_week = $4
-where user_id = $1 and site_id = $2 and last_digest_week = $3`, t.userID, t.siteID, t.week, t.last)
+// mailUser builds, claims and sends one user's digest for the given projects. They
+// all have the same week: in no two time zones do the windows of two weeks overlap.
+func (d *Digester) mailUser(ctx context.Context, targets []digestTarget) (sent bool, err error) {
+	user, week := targets[0].userID, targets[0].week
+	var claimed []int32
+	defer func() {
+		if err == nil {
+			delete(d.failed, user)
+			return
 		}
-	}
+		f := d.failed[user]
+		if f.week != week {
+			f = digestFailure{week: week, pause: digestRetry}
+		} else {
+			f.pause = min(2*f.pause, digestRetryMax)
+		}
+		f.next = d.now().Add(f.pause)
+		d.failed[user] = f
+		if len(claimed) > 0 {
+			d.release(ctx, digestClaim{user: user, week: week, sites: claimed, at: d.now()})
+		}
+	}()
+
+	digests := make(map[int32]Digest, len(targets))
+	ids := make([]int32, 0, len(targets))
 	for _, t := range targets {
-		tag, err := d.pool.Exec(ctx, `update user_notification_prefs set last_digest_week = $3
-where user_id = $1 and site_id = $2 and weekly_digest and last_digest_week is distinct from $3`, t.userID, t.siteID, t.week)
+		digest, err := d.BuildDigest(ctx, t.siteID, t.start)
 		if err != nil {
-			release()
 			return false, err
 		}
-		if tag.RowsAffected() == 1 {
-			claimed = append(claimed, t)
-		}
+		digests[t.siteID], ids = digest, append(ids, t.siteID)
+	}
+	rows, err := d.pool.Query(ctx, `update user_notification_prefs set last_digest_week = $3
+where user_id = $1 and site_id = any($2) and weekly_digest and last_digest_week is distinct from $3
+returning site_id`, user, ids, week)
+	if err != nil {
+		return false, fmt.Errorf("claim digest: %w", err)
+	}
+	if claimed, err = pgx.CollectRows(rows, pgx.RowTo[int32]); err != nil {
+		claimed = nil
+		return false, fmt.Errorf("claim digest: %w", err)
 	}
 	if len(claimed) == 0 {
 		return false, nil
 	}
-	digests := make([]Digest, 0, len(claimed))
-	for _, t := range claimed {
-		digest, err := d.BuildDigest(ctx, t.siteID, t.start)
-		if err != nil {
-			release()
-			return false, err
+	var parts []Digest
+	for _, id := range ids {
+		if slices.Contains(claimed, id) {
+			parts = append(parts, digests[id])
 		}
-		digests = append(digests, digest)
 	}
-	if err := d.sender.Send(ctx, d.notice(digests).Message(claimed[0].email)); err != nil {
-		release()
-		return false, err
+	err = d.sender.Send(ctx, d.notice(parts).Message(targets[0].email))
+	if mail.MaybeSent(err) {
+		slog.Warn("weekly digest may not have been sent; it is not repeated", "user", user)
+		return false, nil
 	}
-	return true, nil
+	return err == nil, err
+}
+
+// release lets a later run send the week, also while the server stops. A claim that
+// is certainly still there is released by a later run. If nobody can tell, because
+// the answer of the database is lost, it is left alone: another server may have
+// claimed the week again and sent the digest.
+func (d *Digester) release(ctx context.Context, claim digestClaim) {
+	ctx, cancel := mail.SaveContext(ctx)
+	defer cancel()
+	conn, err := d.pool.Acquire(ctx)
+	if err == nil {
+		defer conn.Release()
+		if _, err = conn.Exec(ctx, `update user_notification_prefs set last_digest_week = null
+where user_id = $1 and site_id = any($2) and last_digest_week = $3`, claim.user, claim.sites, claim.week); err == nil {
+			return
+		}
+		// After "FATAL", the server ended the connection, perhaps after the commit.
+		var refused *pgconn.PgError
+		if !pgconn.SafeToRetry(err) && !(errors.As(err, &refused) && refused.SeverityUnlocalized == "ERROR") {
+			slog.Error("weekly digest may stay unsent: the answer of the database is lost", "user", claim.user, "err", err)
+			return
+		}
+	}
+	d.unreleased = append(d.unreleased, claim)
 }
 
 // BuildDigest collects the project's week starting at weekStart (a local

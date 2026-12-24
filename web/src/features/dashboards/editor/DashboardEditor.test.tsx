@@ -96,7 +96,7 @@ describe('DashboardEditor', () => {
   })
 
   it('saves with the loaded version and then reports a stale version as a conflict', async () => {
-    mocks.save.mockRejectedValueOnce({ status: 409, detail: 'the dashboard changed since it was loaded; reload and retry' })
+    mocks.save.mockRejectedValueOnce({ status: 409, code: 'dashboard_changed', detail: 'the dashboard changed since it was loaded; reload and retry' })
     render(<DashboardEditor {...props()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove: one' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -154,10 +154,10 @@ describe('DashboardEditor', () => {
 
 describe('conflictKind', () => {
   it('tells a stale version from a taken name and the dashboard limit', () => {
-    const problem = (detail: string) => ({ type: 't', title: 'Conflict', status: 409, detail })
-    expect(conflictKind(problem('the dashboard changed since it was loaded; reload and retry'))).toBe('stale')
-    expect(conflictKind(problem('a dashboard with this name already exists'))).toBe('name')
-    expect(conflictKind(problem('a site can keep at most 50 dashboards'))).toBe('limit')
+    const problem = (code: string) => ({ type: 't', title: 'Conflict', status: 409, code })
+    expect(conflictKind(problem('dashboard_changed'))).toBe('stale')
+    expect(conflictKind(problem('dashboard_name_taken'))).toBe('name')
+    expect(conflictKind(problem('dashboard_limit'))).toBe('limit')
     expect(conflictKind({ type: 't', title: 'Bad', status: 400 })).toBeUndefined()
   })
 })

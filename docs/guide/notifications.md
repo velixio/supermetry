@@ -4,6 +4,16 @@ Organization owners and admins can create notification channels under **Organiza
 
 Creating a channel does not subscribe it to existing alerts. Add it explicitly to each alert that should use it. Disabling a channel pauses automatic delivery without removing it from alert rules. The **Send test** action is manual and remains available while a channel is disabled so its configuration can be checked before enabling it.
 
+**Send test** sends an example of an alert rule message through the channel, with your message template if you saved one. The preview under **Message templates** shows the same text. A webhook channel gets a JSON test with `"alert": "traffic_spike"` and `"test": true` instead; real alerts have no `test` field.
+
+## Messages and templates
+
+Without a template of your own, each alert sends a text that fits what happened. These messages have no link previews in Slack, Discord and Telegram.
+
+A template under **Organization settings → Notifications → Message templates** replaces that text for every alert on this type of channel. Links in it get previews as the chat service decides. An email template without a subject gets the subject of the standard message.
+
+A long message is cut at the end instead of refused: after 2,000 characters for Discord, which takes no more, and after 4,096 bytes for a customized template on any channel. It is never cut inside a link. A template that is too long with the example data of the preview cannot be saved.
+
 ## Telegram
 
 Supermetry uses Telegram's HTTPS Bot API `sendMessage` method at the fixed `api.telegram.org` endpoint. It sends plain text only; alert text is limited to Telegram's 4,096-character maximum. Supermetry does not accept a custom Telegram API URL.
@@ -33,7 +43,7 @@ When SMTP is configured, Supermetry sends these emails. Each one is a multipart 
 | Email | Subject | Sent when |
 |---|---|---|
 | Password reset | Reset your Supermetry password | Someone requests a reset. The link works once and expires in 1 hour. |
-| Invitation | You are invited to join {organization} on Supermetry | A member invites an address. Names the organization, who invited, the role, and the 7-day expiry. |
+| Invitation | You are invited to join {organization} on Supermetry | A member invites an address. Names the organization, who invited, the role, and the 7-day expiry. Once sent, it replaces an open invitation to the same address in that organization. |
 | Welcome | Welcome to Supermetry | Once, after an account is created by signup or by accepting an invitation. Sent in the background; a slow or failing mail server never delays or fails the request. |
 | Confirm new email | Confirm your new Supermetry email | A user changes their address. Sent to the new address, valid for 1 hour. |
 | Email changed | Your Supermetry email was changed | After the change is confirmed. Sent to the old address. |

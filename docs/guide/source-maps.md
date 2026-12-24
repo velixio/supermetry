@@ -33,6 +33,9 @@ lets the build succeed. To make the build fail instead, add
 
 `SENTRY_URL` is only needed with a plain API key (scope `releases:write`) instead
 of an upload token; set it to your server's address without a path.
+With such a key, always name the project: if a key for the whole organization uploads
+without one, the source maps are available to all projects of the organization, and a
+later upload does not change that.
 
 With Vite, `@sentry/vite-plugin` injects the debug IDs and uploads during the build. Set
 `SENTRY_AUTH_TOKEN` in the environment and use the same release as your SDK:

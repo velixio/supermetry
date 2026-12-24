@@ -28,9 +28,9 @@ const mounts = vi.hoisted(() => ({ count: 0 }))
 vi.mock('./TestReportCheck', async () => {
   const { useEffect } = await import('react')
   return {
-    TestReportCheck: ({ appId }: { appId: string }) => {
+    TestReportCheck: ({ appId, dsn }: { appId: string; dsn?: string }) => {
       useEffect(() => { mounts.count += 1 }, [])
-      return <p>check for {appId}</p>
+      return <p>check for {appId} with {dsn}</p>
     },
   }
 })
@@ -81,6 +81,8 @@ describe('AppInstallationPage', () => {
     // The Sentry setup comes first: DSN with copy, snippets that set only dsn and release.
     expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
     expect(screen.getByRole('button', { name: 'Copy DSN' })).toBeInTheDocument()
+    // Tracing speaks of the DSN and release "as above", so it follows the SDK setup.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent).slice(0, 3)).toEqual(['Your DSN', 'Add your SDK', 'Performance and traces'])
     expect(screen.getByText(/Without it, crash-free rates fall back to error events\./)).toBeInTheDocument()
     expect(screen.getByText(/Sentry SDKs count an app open per session when/)).toHaveTextContent('Use track() and screen() from the Supermetry kits for custom events and screens.')
     expect(screen.getByLabelText('JavaScript (browser) setup')).toHaveTextContent(`dsn: "${dsnKey.dsn}"`)
@@ -90,10 +92,10 @@ describe('AppInstallationPage', () => {
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()
     // After a rotation the old key is listed with its end date.
     expect(screen.getByText('smk_old00000…')).toBeInTheDocument()
-    expect(screen.getByText(`valid until ${new Date('2026-11-22T00:00:00Z').toLocaleDateString()}`)).toBeInTheDocument()
+    expect(screen.getByText('valid until Nov 22, 2026')).toBeInTheDocument()
     expect(screen.getAllByText(/^valid until/)).toHaveLength(1)
     expect(screen.getByRole('link', { name: 'Rotate the key in App settings' })).toHaveAttribute('href', '/app/acme/desktop/settings/app')
-    expect(screen.getByText('check for 6quqxuelthfz')).toBeInTheDocument()
+    expect(screen.getByText(`check for 6quqxuelthfz with ${dsnKey.dsn}`)).toBeInTheDocument()
     // The old kits live in a collapsed section.
     const legacy = screen.getByText('Legacy kits').closest('details')!
     expect(legacy).not.toHaveAttribute('open')
@@ -102,7 +104,18 @@ describe('AppInstallationPage', () => {
     expect(screen.getByLabelText('TypeScript install')).toHaveTextContent('npm run build && npm pack')
   })
 
-  it('restarts the first-report check when the app changes', () => {
+  it('leaves the check out while there is no DSN key to send with', async () => {
+    request.mockImplementation(async () => ({ keys: [] }))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('No DSN key yet. Create one below.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Check it works' })).not.toBeInTheDocument()
+  })
+
+  it('restarts the first-report check when the app changes', async () => {
     const client = new QueryClient()
     const page = (siteId: number, publicId: string) => (
       <QueryClientProvider client={client}>
@@ -112,8 +125,10 @@ describe('AppInstallationPage', () => {
     mounts.count = 0
     const { rerender } = render(page(19, 'appone000001'))
     rerender(page(19, 'appone000001'))
+    expect(await screen.findByText(/check for appone000001/)).toBeInTheDocument()
     expect(mounts.count).toBe(1)
     rerender(page(20, 'apptwo000002'))
+    expect(await screen.findByText(/check for apptwo000002/)).toBeInTheDocument()
     expect(mounts.count).toBe(2)
   })
 
@@ -202,7 +217,19 @@ describe('AppInstallationPage', () => {
   })
 
   it('lists a snippet for every supported SDK', () => {
-    expect(sdkSnippets('https://k@h/1').map((sdk) => sdk.value)).toEqual(['browser', 'node', 'electron', 'python', 'go', 'android', 'cocoa'])
-    for (const sdk of sdkSnippets('https://k@h/1')) expect(sdk.code).toContain('https://k@h/1')
+    expect(sdkSnippets('https://k@h/1').map((sdk) => sdk.value)).toEqual(['browser', 'react', 'node', 'electron', 'python', 'go', 'php', 'java', 'dotnet', 'ruby', 'android', 'cocoa'])
+    for (const sdk of sdkSnippets('https://k@h/1')) {
+      expect(sdk.code).toContain('https://k@h/1')
+      expect(sdk.code).toContain('my-app@1.0.0')
+    }
+  })
+
+  it('writes the names of PHP with single backslashes and ends the server languages with a test error', () => {
+    const code = (value: string) => sdkSnippets('https://k@h/1').find((sdk) => sdk.value === value)!.code
+    expect(code('php')).toContain("\\Sentry\\init([\n    'dsn' => 'https://k@h/1',")
+    for (const value of ['react', 'php', 'java', 'dotnet']) expect(code(value).split('\n').at(-1)).toMatch(/captureException.*Test error/i)
+    // PHP prints a file without the tag; Ruby records a stack only for an error that was raised.
+    expect(code('php')).toMatch(/^<\?php\n/)
+    expect(code('ruby')).toContain("raise 'Test error'\nrescue => error\n  Sentry.capture_exception(error)")
   })
 })

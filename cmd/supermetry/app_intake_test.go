@@ -208,7 +208,6 @@ select 42,id,'appsite00042','App','UTC',30,'app' from orgs where slug='org'`); e
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Header.Set("User-Agent", "sentry.go/0.30.0") // Go's default counts as a crawler
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)

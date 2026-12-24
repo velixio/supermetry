@@ -292,3 +292,166 @@ func TestReportTimeDoesNotCountTheWait(t *testing.T) {
 		t.Errorf("next read of the report: %v, want a timeout", err)
 	}
 }
+
+// A report that is ready but for an optional read is answered without it, before
+// its first client is refused.
+func TestOptionalReadStopsWaitingInTimeForTheReport(t *testing.T) {
+	pool := smallPool(t, 2) // 1 place
+	places := NewPlaces(2)
+	web := places.Website(0)
+	web.wait = 2 * time.Second
+	read := func(ctx context.Context) (any, error) {
+		if err := pgSleep(Optional(ctx), web, pool, "0"); IsBusy(err) {
+			return "without", nil
+		} else if err != nil {
+			return nil, err
+		}
+		return "with", nil
+	}
+	var flights, inner Flights
+	within := func(ctx context.Context) (any, error) { // as the report to compare with
+		return inner.Do(ctx, web, "inner", time.Minute, read)
+	}
+	_, done := begin(t, places.App(time.Minute), pool, "other")
+	for name, fn := range map[string]func(context.Context) (any, error){"direct": read, "within another": within} {
+		person := ask(context.Background(), &flights, web, fn)
+		eventually(t, name+": the read waits", func() bool { _, n := places.state(); return n == 1 })
+		export := ask(Patient(context.Background()), &flights, web, fn) // shares the run
+		for client, answer := range map[string]<-chan result{"person": person, "export": export} {
+			if got := <-answer; got.err != nil || got.value != "without" {
+				t.Errorf("%s, %s: %v, %v; want the report without the read", name, client, got.value, got.err)
+			}
+		}
+	}
+	// Who may wait without a limit gets the read as well.
+	export := ask(Patient(context.Background()), &flights, web, within)
+	select {
+	case got := <-export:
+		t.Fatalf("export alone: %v, %v; want it to wait", got.value, got.err)
+	case <-time.After(web.wait + 200*time.Millisecond):
+	}
+	done()
+	if got := <-export; got.err != nil || got.value != "with" {
+		t.Errorf("export alone: %v, %v; want the report with the read", got.value, got.err)
+	}
+}
+
+func TestOptionalEnd(t *testing.T) {
+	now := time.Now()
+	for left, want := range map[time.Duration]time.Duration{
+		30 * time.Second:       29 * time.Second,
+		time.Second:            250 * time.Millisecond,
+		100 * time.Millisecond: 50 * time.Millisecond,
+		-time.Second:           -500 * time.Millisecond,
+	} {
+		if got := optionalEnd(now, now.Add(left)).Sub(now); got != want {
+			t.Errorf("%v left: gives up after %v, want %v", left, got, want)
+		}
+	}
+}
+
+// waited is a context of a request whose reads have waited so long already.
+func waited(d time.Duration) context.Context {
+	r := &request{}
+	r.waited = d
+	return context.WithValue(context.Background(), scopeKey{}, scope(r))
+}
+
+func TestOptionalReadTakesAFreePlace(t *testing.T) {
+	pool := smallPool(t, 2) // 1 place
+	places := NewPlaces(2)
+	short := places.Website(10 * time.Second).Within(time.Second) // the shortest wait
+	long := places.Website(0)
+	if short.wait != time.Second {
+		t.Fatalf("shortest wait = %v", short.wait)
+	}
+	if err := pgSleep(context.Background(), long, pool, "0"); err != nil { // opens a connection
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		limiter *Limiter
+		waited  time.Duration
+	}{
+		"shortest wait":     {short, 0},
+		"after a long wait": {long, maxWait - 800*time.Millisecond},
+	} {
+		if err := pgSleep(Optional(waited(tc.waited)), tc.limiter, pool, "0"); err != nil {
+			t.Errorf("%s, free place: %v", name, err)
+		}
+		_, done := begin(t, places.App(time.Minute), pool, "other")
+		var flights Flights
+		got := <-ask(waited(tc.waited), &flights, tc.limiter, func(ctx context.Context) (any, error) {
+			if err := pgSleep(Optional(ctx), tc.limiter, pool, "0"); !IsBusy(err) {
+				t.Errorf("%s, no place: %v, want busy", name, err)
+			}
+			return "answer", nil
+		})
+		if got.err != nil || got.value != "answer" {
+			t.Errorf("%s, no place: report = %v, %v; want it without the read", name, got.value, got.err)
+		}
+		done()
+	}
+}
+
+// Somebody with less time left who joins before the optional read starts sets
+// how long it waits.
+func TestOptionalReadHeedsWhoJoinedLater(t *testing.T) {
+	pool := smallPool(t, 2)
+	places := NewPlaces(2)
+	web := places.Website(0)
+	_, done := begin(t, places.App(time.Minute), pool, "other")
+	defer done()
+	var flights Flights
+	joined := make(chan struct{})
+	fn := func(ctx context.Context) (any, error) {
+		<-joined
+		if err := pgSleep(Optional(ctx), web, pool, "0"); !IsBusy(err) {
+			return nil, err
+		}
+		return "without", nil
+	}
+	start := time.Now()
+	first := ask(context.Background(), &flights, web, fn)
+	eventually(t, "the first client asks", func() bool { return flights.clients() == 1 })
+	second := ask(waited(maxWait-2*time.Second), &flights, web, fn)
+	eventually(t, "the second client joins", func() bool { return flights.clients() == 2 })
+	close(joined)
+	for name, answer := range map[string]<-chan result{"first": first, "second": second} {
+		if got := <-answer; got.err != nil || got.value != "without" {
+			t.Errorf("%s: %v, %v; want the report without the read", name, got.value, got.err)
+		}
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("answered after %v, want the shorter wait of the second client", took)
+	}
+}
+
+func TestOptionalReadEndsWithItsRequest(t *testing.T) {
+	pool := smallPool(t, 2)
+	places := NewPlaces(2)
+	web := places.Website(0)
+	_, done := begin(t, places.App(time.Minute), pool, "other")
+	ctx, leave := context.WithCancel(context.Background())
+	var flights Flights
+	ended := make(chan error, 1)
+	answer := ask(ctx, &flights, web, func(ctx context.Context) (any, error) {
+		err := pgSleep(Optional(ctx), web, pool, "0")
+		ended <- err
+		return "without", err
+	})
+	eventually(t, "the read waits", func() bool { _, n := places.state(); return n == 1 })
+	leave()
+	if got := <-answer; !errors.Is(got.err, context.Canceled) {
+		t.Errorf("request: %v, %v; want cancelled", got.value, got.err)
+	}
+	if err := <-ended; !errors.Is(err, context.Canceled) || IsBusy(err) {
+		t.Errorf("read: %v, want cancelled and not busy", err)
+	}
+	if _, n := places.state(); n != 0 {
+		t.Errorf("%d reads still wait", n)
+	}
+	done()
+	if free, _ := places.state(); free != 1 {
+		t.Errorf("%d places free, want 1", free)
+	}
+}

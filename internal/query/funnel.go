@@ -86,6 +86,10 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 	if err != nil {
 		return api.FunnelResponse{}, fmt.Errorf("resolve funnel steps: %w", err)
 	}
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.FunnelResponse{}, err
+	}
 	counts := make([]int64, len(matchers))
 	var mu sync.Mutex
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -96,7 +100,7 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 	for _, dateRange := range ranges {
 		dateRange := dateRange
 		group.Go(func() error {
-			querySQL, args := buildFunnelSQLFor(req.SiteId, dateRange[0], dateRange[1], closedThrough, matchers, countBy, window, site.Kind == sites.KindApp)
+			querySQL, args := buildFunnelSQLFor(req.SiteId, classes, dateRange[0], dateRange[1], closedThrough, matchers, countBy, window, site.Kind == sites.KindApp)
 			local := make([]int64, len(matchers))
 			queryErr := e.read(groupCtx, func(tx pgx.Tx) error {
 				destinations := make([]any, len(local))
@@ -178,14 +182,14 @@ func funnelStep(step api.FunnelStep) (funnelMatcher, funnelLookup, error) {
 }
 
 func buildFunnelSQL(siteID int32, from, to, closedThrough time.Time, matchers []funnelMatcher, countBy api.FunnelRequestCountBy, window api.FunnelRequestWindow) (string, []any) {
-	return buildFunnelSQLFor(siteID, from, to, closedThrough, matchers, countBy, window, false)
+	return buildFunnelSQLFor(siteID, nil, from, to, closedThrough, matchers, countBy, window, false)
 }
 
 // buildFunnelSQLFor builds the funnel query. With app set, count_by=visitors
 // counts distinct installs (the stable visitor id) across the whole range
 // instead of daily identities or profiles.
-func buildFunnelSQLFor(siteID int32, from, to, closedThrough time.Time, matchers []funnelMatcher, countBy api.FunnelRequestCountBy, window api.FunnelRequestWindow, app bool) (string, []any) {
-	builder := &sqlBuilder{}
+func buildFunnelSQLFor(siteID int32, classes []int16, from, to, closedThrough time.Time, matchers []funnelMatcher, countBy api.FunnelRequestCountBy, window api.FunnelRequestWindow, app bool) (string, []any) {
+	builder := &sqlBuilder{classes: classes}
 	siteArg := builder.arg(siteID)
 	propertyCTEs, propertyNames := funnelPropertyCTEs(builder, siteArg, from, to, matchers)
 	if window == api.FunnelWindowSession {
@@ -311,8 +315,8 @@ where site_id=`+siteArg+` and day between `+builder.arg(dateParam(from))+`::date
        array_agg(e.props order by e.ts,(case when e.kind=0 then e.path_id << 2 else -e.name_id end) desc) as props,
        true as exact_props
 from sessions s join events e on e.site_id=s.site_id and e.session_id=s.session_id
-where s.site_id=`+siteArg+` and s.local_day between `+builder.arg(dateParam(hotFrom))+`::date and `+builder.arg(dateParam(to))+`::date
-  and e.site_id=`+siteArg+` and e.ts>=`+eventStartArg+` and e.ts<`+eventEndArg+` and `+codeFilter+`
+where s.site_id=`+siteArg+` and `+builder.inClasses("s")+` and s.local_day between `+builder.arg(dateParam(hotFrom))+`::date and `+builder.arg(dateParam(to))+`::date
+  and e.site_id=`+siteArg+` and `+builder.inClasses("e")+` and e.ts>=`+eventStartArg+` and e.ts<`+eventEndArg+` and `+codeFilter+`
 group by s.local_day,s.visitor_id,s.session_id`)
 	}
 	if len(sequences) == 0 {
@@ -372,8 +376,8 @@ where s.site_id=`+siteArg+` and s.day between `+builder.arg(dateParam(from))+`::
          (case when e.kind=0 then e.path_id << 2 else -e.name_id end) desc)::int8 as local_order,
        case when e.kind=0 then e.path_id << 2 else -e.name_id end as code,e.props,true as exact_props
 from sessions s join events e on e.site_id=s.site_id and e.session_id=s.session_id
-where s.site_id=`+siteArg+` and s.local_day between `+builder.arg(dateParam(hotFrom))+`::date and `+builder.arg(dateParam(to))+`::date
-  and e.site_id=`+siteArg+` and e.ts>=`+eventStartArg+` and e.ts<`+eventEndArg+` and `+codeFilter)
+where s.site_id=`+siteArg+` and `+builder.inClasses("s")+` and s.local_day between `+builder.arg(dateParam(hotFrom))+`::date and `+builder.arg(dateParam(to))+`::date
+  and e.site_id=`+siteArg+` and `+builder.inClasses("e")+` and e.ts>=`+eventStartArg+` and e.ts<`+eventEndArg+` and `+codeFilter)
 	}
 	if len(events) == 0 {
 		events = append(events, "select null::date day,0::int8 visitor_id,0::int8 session_id,null::int8 profile_id,null::timestamptz occurred_at,0::int8 local_order,0::int4 code,null::jsonb props,false exact_props where false")

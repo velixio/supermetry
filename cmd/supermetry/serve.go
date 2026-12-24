@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,6 +127,9 @@ type serveOptions struct {
 	clock     clock
 	geoUpdate geoUpdateFunc
 	listen    func(network, address string) (net.Listener, error)
+	// How often the recordings' index entries and the counts of dropped events are stored.
+	replayIndexEvery, dropStatsEvery time.Duration
+	diskLow                          func(directory string) bool
 }
 
 type serveOption func(*serveOptions)
@@ -148,6 +152,18 @@ func withGeoUpdate(value geoUpdateFunc) serveOption {
 	}
 }
 
+// withFlushEvery makes the test of a database outage shorter.
+func withFlushEvery(every time.Duration) serveOption {
+	return func(options *serveOptions) {
+		options.replayIndexEvery, options.dropStatsEvery = every, every
+	}
+}
+
+// withFreeDisk lets a test record visits however full the disk is.
+func withFreeDisk() serveOption {
+	return func(options *serveOptions) { options.diskLow = func(string) bool { return false } }
+}
+
 func withListen(value func(network, address string) (net.Listener, error)) serveOption {
 	return func(options *serveOptions) {
 		if value != nil {
@@ -163,7 +179,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	logTrackingMode(slog.Default(), cfg.Tracking)
 	warnLocalURLPortMismatch(slog.Default(), cfg.BaseURL, cfg.Listen)
 	warnPublicSignup(ctx, slog.Default(), cfg.Signup)
-	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen}
+	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen, diskLow: replay.DiskLow}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -202,12 +218,12 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err != nil {
 		return fmt.Errorf("initialize replay %s storage: %w", replayStorage.Backend.V, err)
 	}
-	replayIndex := replay.NewIndexWriter(pool, 5*time.Second, func() { health.ReplayDropped.Add(1) })
+	replayIndex := replay.NewIndexWriter(pool, cmp.Or(settings.replayIndexEvery, 5*time.Second), func() { health.ReplayDropped.Add(1) })
 	var replayDiskLow atomic.Bool
 	var refreshReplayDiskGuard func()
 	if replayStorage.Backend.V == "disk" {
 		refreshReplayDiskGuard = func() {
-			low := replay.DiskLow(replayStorage.Dir.V)
+			low := settings.diskLow(replayStorage.Dir.V)
 			replayDiskLow.Store(low)
 			if low {
 				health.ReplayDiskLow.Store(1)
@@ -248,13 +264,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		return fmt.Errorf("load salts: %w", err)
 	}
 	now := settings.clock.Now()
-	if err := ensureSpanPartitions(ctx, pool, now, 13); err != nil {
-		return fmt.Errorf("ensure startup span partitions: %w", err)
-	}
-	if err := ensureLogPartitions(ctx, pool, now); err != nil {
-		return fmt.Errorf("ensure startup log partitions: %w", err)
-	}
-	if err := ensureEventPartitions(ctx, pool, now); err != nil {
+	if err := ensureStartupPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
 	}
 	enricher := geo.enricher
@@ -567,7 +577,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	ipRate, siteRate, globalRate := clampIngestRates(slog.Default(), cfg.IngestRateIP, cfg.IngestRateSite, cfg.IngestRateGlobal)
 	intakeLimiter := ingest.NewIngestRateLimiter(ipRate, siteRate, globalRate)
-	dropRecorder := dropstats.New(pool, dropstats.Options{})
+	dropRecorder := dropstats.New(pool, dropstats.Options{FlushEvery: settings.dropStatsEvery})
 	nativeCache := sentryapi.CacheBuilder{Version: symcache.Version, Build: symcache.BuildFunc(filepath.Join(cfg.DataDir, "symcache-tmp"))}
 	sentryAPI := sentryapi.New(sentryapi.Deps{Pool: pool, Keys: keyService, Sites: registry, Blobs: replayStore, Now: settings.clock.Now, BaseURL: cfg.BaseURL, TempDir: filepath.Join(cfg.DataDir, "sentry-upload-tmp"),
 		IPPerMin: cfg.SentryAPIIPPerMin, TokenPerMin: cfg.SentryAPITokenPerMin, TrustedProxies: cfg.TrustedProxies, OrgCapBytes: cfg.SentryOrgCapBytes, DIFMaxBytes: int64(cfg.DIFMaxMB) << 20,
@@ -798,7 +808,12 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}()
 
 	schedulerCtx, cancelScheduler := context.WithCancel(context.Background())
-	jobs := scheduledJobs(pool, registry, refreshRegistry, dictionary, saltStore, sessions, closed, reportService, alertEvaluator, geo, replayStore, cfg.Replay, cfg.DataDir, cfg.SecretKey, refreshReplayDiskGuard, cfg.OpenCounters, settings.clock, engine.InvalidateSite)
+	// The database registry refreshes itself, on every server.
+	refreshSites := func() error { return nil }
+	if compatibility != nil {
+		refreshSites = compatibility.Refresh
+	}
+	jobs := scheduledJobs(pool, registry, refreshSites, dictionary, saltStore, sessions, closed, reportService, alertEvaluator, geo, replayStore, cfg.Replay, cfg.DataDir, cfg.SecretKey, refreshReplayDiskGuard, cfg.OpenCounters, settings.clock, engine.InvalidateSite)
 	if replayStore != nil {
 		jobs = append(jobs, scheduler.Job{Name: "remote-symbols-sweep", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := sentryapi.SweepRemoteSymbols(ctx, pool, replayStore, settings.clock.Now(), int64(cfg.RemoteSymbolsMB)<<20)
@@ -970,27 +985,28 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		cause = errors.Join(cause, <-appWriterDone)
 	}
 	cause = errors.Join(cause, <-appBodiesDone, <-appReportsDone, <-appFeedbackDone)
+	// These do not need each other, so their last attempts share the time.
 	cancelDropStats()
+	cancelLinkStats()
+	cancelPixelStats()
+	cancelPixelRegistry()
+	cancelCounterStats()
+	cancelReplayIndex()
 	if dropStatsDone != nil {
 		cause = errors.Join(cause, <-dropStatsDone)
 	}
-	cancelLinkStats()
 	if linkStatsDone != nil {
 		cause = errors.Join(cause, <-linkStatsDone)
 	}
-	cancelPixelStats()
 	if pixelStatsDone != nil {
 		cause = errors.Join(cause, <-pixelStatsDone)
 	}
-	cancelPixelRegistry()
 	if pixelRegistryDone != nil {
 		cause = errors.Join(cause, <-pixelRegistryDone)
 	}
-	cancelCounterStats()
 	if counterStatsDone != nil {
 		cause = errors.Join(cause, <-counterStatsDone)
 	}
-	cancelReplayIndex()
 	if replayIndexDone != nil {
 		cause = errors.Join(cause, <-replayIndexDone)
 	}
@@ -1449,14 +1465,7 @@ func scheduledJobs(
 			return err
 		}},
 		{Name: "partitions", Every: time.Hour, Run: func(ctx context.Context) error {
-			now := clk.Now()
-			if err := ensureSpanPartitions(ctx, pool, now, 1); err != nil {
-				return err
-			}
-			if err := ensureLogPartitions(ctx, pool, now); err != nil {
-				return err
-			}
-			return ensureEventPartitions(ctx, pool, now)
+			return ensureAllPartitions(ctx, pool, clk.Now(), 1)
 		}},
 		{Name: "retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := retention.Run(ctx, pool, clk.Now())
@@ -1833,6 +1842,43 @@ func civilDay(value time.Time) time.Time {
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// ensureStartupPartitions is the partition job at the start. Another program can
+// hold a lock on the tables for long, for example a backup. The server then starts
+// all the same if today and tomorrow have their partitions; the hourly job makes
+// the others.
+func ensureStartupPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	err := ensureAllPartitions(ctx, pool, now, 13)
+	if err == nil || !db.IsLockError(err) {
+		return err
+	}
+	var needed []string
+	for _, day := range []time.Time{now, now.AddDate(0, 0, 1)} {
+		for _, class := range db.RetentionClasses() {
+			needed = append(needed, db.RawPartitionName("events", class, day), db.RawPartitionName("sessions", class, day))
+		}
+		for _, table := range []string{"spans", "metric_points", "logs"} {
+			needed = append(needed, table+"_"+day.UTC().Format("20060102"))
+		}
+	}
+	if exist, checkErr := db.HasTables(ctx, pool, needed...); checkErr != nil || !exist {
+		return errors.Join(err, checkErr)
+	}
+	slog.Warn("cannot create partitions because of a lock on the tables; those of today and tomorrow exist, and the hourly job tries again", "error", err)
+	return nil
+}
+
+// ensureAllPartitions creates the daily partitions around now, those of the spans
+// from spanDays days ago on.
+func ensureAllPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time, spanDays int) error {
+	if err := ensureSpanPartitions(ctx, pool, now, spanDays); err != nil {
+		return err
+	}
+	if err := ensureLogPartitions(ctx, pool, now); err != nil {
+		return err
+	}
+	return ensureEventPartitions(ctx, pool, now)
+}
+
 // ensureSpanPartitions pre-creates the daily spans and metric_points partitions from daysBack
 // days ago to 3 days ahead. Startup goes 13 days back (late spans are accepted
 // that long); the hourly job only 1, so retention is not undone every hour.
@@ -1846,14 +1892,44 @@ func ensureSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time
 	return db.EnsureDailyPartitions(ctx, pool, "metric_points", from, to)
 }
 
-// ensureEventPartitions creates the event partitions of the days around now, and
-// those missed while the server was down or its machine was suspended.
+// ensureEventPartitions creates the event partitions of the days around now, those
+// missed while the server was down or its machine was suspended, and those before
+// the first start from which apps may still send events.
 func ensureEventPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
 	from := now.AddDate(0, 0, -2)
 	if err := db.EnsurePartitions(ctx, pool, from, now.Add(partitionLookahead)); err != nil {
 		return err
 	}
-	return db.FillRawPartitionGap(ctx, pool, from, lateEventDays)
+	if err := db.FillRawPartitionGap(ctx, pool, from, lateEventDays); err != nil {
+		return err
+	}
+	rows, err := pool.Query(ctx, `select retention_class, settings->'app' from sites where kind='app' and deleted_at is null`)
+	if err != nil {
+		return fmt.Errorf("list apps for their partitions: %w", err)
+	}
+	days := map[db.RetentionClass]int{}
+	var class db.RetentionClass
+	var raw []byte
+	if _, err := pgx.ForEachRow(rows, []any{&class, &raw}, func() error {
+		settings, err := sites.ParseAppSettings(raw)
+		if err != nil {
+			return nil // the project list reports it
+		}
+		age := settings.MaxReportAgeDays
+		if class != db.RetForever {
+			age = min(age, int(class))
+		}
+		days[class] = max(days[class], age)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("read apps for their partitions: %w", err)
+	}
+	for class, age := range days {
+		if err := db.EnsureClassPartitions(ctx, pool, class, now.AddDate(0, 0, -age), from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ensureLogPartitions pre-creates the daily logs partitions from yesterday to

@@ -24,7 +24,21 @@ export function queryBody(query: StatsQuery) {
   }
 }
 
-export async function downloadStatsCSV(query: StatsQuery): Promise<void> {
+/** The rows of a CSV file after its first line. A quoted cell can have line breaks. */
+export function csvRows(text: string): number {
+  let lines = 0
+  let quoted = false
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text.charCodeAt(i)
+    if (char === 34) quoted = !quoted
+    else if (char === 10 && !quoted) lines += 1
+  }
+  if (text !== '' && !text.endsWith('\n')) lines += 1
+  return Math.max(lines - 1, 0)
+}
+
+/** Saves the file. Returns the server's row limit if the file reaches it, because rows can be missing then. */
+export async function downloadStatsCSV(query: StatsQuery): Promise<number | undefined> {
   const { data, error, response } = await api.POST('/api/private/query', {
     body: queryBody(query),
     headers: { Accept: 'text/csv' },
@@ -32,7 +46,7 @@ export async function downloadStatsCSV(query: StatsQuery): Promise<void> {
     parseAs: 'text',
   })
   if (error) throw apiProblem(response, error)
-  if (typeof data !== 'string' || typeof URL.createObjectURL !== 'function') return
+  if (typeof data !== 'string' || typeof URL.createObjectURL !== 'function') return undefined
 
   const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
@@ -42,4 +56,6 @@ export async function downloadStatsCSV(query: StatsQuery): Promise<void> {
   link.download = filename ?? `${query.dimensions?.[0] ?? 'analytics'}${verified ? '-verified-only' : ''}.csv`
   link.click()
   URL.revokeObjectURL(url)
+  const limit = Number(response.headers.get('X-Supermetry-Row-Limit'))
+  return limit > 0 && csvRows(data) >= limit ? limit : undefined
 }

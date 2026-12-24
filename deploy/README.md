@@ -505,6 +505,15 @@ else
 fi
 ```
 
+If the last line says that the database has only a part of the backup, remove the cause.
+Then delete the new database, create it again and repeat the restore. The changed
+database stays aside as `supermetry_failed`:
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+  -c 'DROP DATABASE supermetry' -c 'CREATE DATABASE supermetry'
+```
+
 Only if you see `Restore completed`, start Supermetry:
 
 ```sh
@@ -517,7 +526,9 @@ When everything works and you need nothing more from the changed database, delet
 docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_failed'
 ```
 
-The update page keeps asking for the recovery. Install the next version with the installer.
+The update page asks for the recovery until the version of the failed update, or a newer
+one, runs. Install the next version with the installer; after that, updates from the page
+work again.
 
 ### Binary install: update from the dashboard
 
@@ -542,8 +553,9 @@ link `/opt/supermetry/current` to it.
 - **You step in during an update:** the updater leaves alone what you install or start
   meanwhile. If you only stop the new version, this looks like a crash to the updater, and
   it starts the previous one after about 30 seconds. If the service runs a script of your
-  own instead of `/opt/supermetry/current/supermetry`, the updater cannot tell which
-  version runs. It then stops nothing, and you go back by hand.
+  own, or a copy outside `/opt/supermetry/versions`, instead of
+  `/opt/supermetry/current/supermetry`, the updater cannot tell which version runs. It then
+  stops nothing, and you go back by hand.
 
 ### Binary install: when an update stops after changing the database
 
@@ -601,16 +613,38 @@ cd / && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
 and run the block again. If `supermetry_failed` already exists, it is left from an earlier
 recovery and may hold data that you still need: give it another name first.
 
-Restore the backup. This runs only if the new database is still empty:
+Restore the backup. This runs only if the database in the settings file, into which
+`restore` writes, is empty:
 
 ```sh
-tables=$(sudo -u postgres psql -d supermetry -Atc \
-  "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
-if [ "$tables" = 0 ]; then
-  SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore "$BACKUP" --yes
+lines=$(grep -c '^[^#]*SUPERMETRY_DATABASE_URL[[:space:]]*=' /etc/supermetry/supermetry.env)
+url=$(sed -n "s/^SUPERMETRY_DATABASE_URL=[\"']\{0,1\}\([^\"']*\).*/\1/p" /etc/supermetry/supermetry.env |
+  sed 's/pool_[a-z_]*=[^&]*&\{0,1\}//g')
+tables=$(sudo -u postgres psql -XAtq -v ON_ERROR_STOP=1 -d postgres <<END
+\connect '$url'
+SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');
+END
+)
+if [ "$lines" != 1 ]; then
+  echo "Not restored: the settings file has $lines lines with SUPERMETRY_DATABASE_URL, and there must be one."
+elif [ -n "$url" ] && [ "$tables" = 0 ]; then
+  env -u SUPERMETRY_DATABASE_URL SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env \
+    /opt/supermetry/current/supermetry restore "$BACKUP" --yes
 else
-  echo 'Not restored: the database is not empty. Set it aside first, as above.'
+  echo 'Not restored: the database in the settings file is not empty, or it does not answer.'
 fi
+```
+
+If you see `Not restored`, open `/etc/supermetry/supermetry.env`. It must have exactly one
+line that sets `SUPERMETRY_DATABASE_URL`, and that line must name the new, empty database.
+
+If the last line says that the database has only a part of the backup, remove the cause.
+Then delete the new database, create it again and repeat the restore. The changed
+database stays aside as `supermetry_failed`:
+
+```sh
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+  -c 'DROP DATABASE supermetry' -c 'CREATE DATABASE supermetry OWNER supermetry'
 ```
 
 Only if you see `Restore completed`, start Supermetry:
@@ -625,7 +659,9 @@ When everything works and you need nothing more from the changed database, delet
 sudo -u postgres psql -d postgres -c 'DROP DATABASE supermetry_failed'
 ```
 
-The update page keeps asking for the recovery. Install the next version with the installer.
+The update page asks for the recovery until the version of the failed update, or a newer
+one, runs. Install the next version with the installer; after that, updates from the page
+work again.
 
 ### From a checkout
 
@@ -675,8 +711,27 @@ read.
 **Restore deletes the current data.** Everything recorded after the backup was made is
 lost, and this cannot be undone. Back up the current database under another file name
 first. Restore accepts archives from the same or an older version of Supermetry, not
-from a newer one. Restore only into a database used by nothing else, with Supermetry
-stopped.
+from a newer one, and does not replace a database that a newer version has used. Stop
+Supermetry first, on every server that uses the database.
+
+Restore replaces all of Supermetry's tables at once, at the end. If anything fails
+before, or you press Ctrl+C, the database stays as it was. Until the end, the old and
+the new data need disk space at the same time. If the disk fills up, PostgreSQL itself can
+stop: free some space and start it again. The restore has then not taken effect.
+
+**Most installs need one more step to restore over existing data**, because PostgreSQL's
+default setting does not allow enough locks. Restore says so before it changes anything;
+the steps are in [When PostgreSQL cannot keep enough
+locks](#when-postgresql-cannot-keep-enough-locks).
+
+An empty database may get the backup in steps instead, if PostgreSQL cannot keep enough
+locks for all of it. Restore says so at the start. If it then stops before the end, the
+new database has only a part of the backup: delete it, create it again and repeat the
+restore. Supermetry does not start with such a database.
+
+Only Supermetry's own tables are replaced. Other schemas, tables and views in the same
+database stay as they are, and restore names what the backup has of them; see
+[below](#other-data-in-the-same-database).
 
 On a new server, first put the old `SUPERMETRY_SECRET_KEY` in the settings file.
 
@@ -703,8 +758,10 @@ docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
 must be percent-encoded; the `password` line does that. If you set
 `SUPERMETRY_DATABASE_URL` for your own PostgreSQL, that address is used instead.
 
-Start Supermetry only if you see `Restore completed`. If the restore failed, the
-database may be incomplete: keep Supermetry stopped, fix the cause and restore again.
+Start Supermetry if you see `Restore completed`. Otherwise read the last lines. If they
+say `Nothing was changed`, fix the cause and restore again, or start Supermetry with the
+old data. If something other than Ctrl+C ended `docker compose run`, look with `docker ps`
+whether its container still restores, and wait until it has ended.
 
 ```sh
 sudo systemctl start supermetry        # binary install
@@ -713,6 +770,85 @@ sudo systemctl start supermetry        # binary install
 ```sh
 docker compose up -d supermetry        # Docker
 ```
+
+### When PostgreSQL cannot keep enough locks
+
+PostgreSQL locks every table, index and constraint that a restore replaces. Its default
+setting is not enough to replace a database that is in use, even a new one. Restore then
+stops before it changes anything and names two ways.
+
+**Restore into a new database.** This works with the default setting, and the old
+database stays until you delete it. The commands are for a database and a role named `supermetry`;
+change them if yours have other names. Stop Supermetry as above. Then set the old
+database aside as `supermetry_before` and create an empty one.
+
+Binary install, with PostgreSQL on the same server:
+
+```sh
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+  -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+  -c 'CREATE DATABASE supermetry OWNER supermetry'
+```
+
+Docker:
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+  -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+  -c 'CREATE DATABASE supermetry'
+```
+
+If it says `is being accessed by other users`, something is still connected, and nothing
+was changed. Now run the restore command from above again and start Supermetry. Rights of
+other roles on the database itself, and other data in it, stay with the old database.
+
+When everything works, delete the old database:
+
+```sh
+sudo -u postgres psql -d postgres -c 'DROP DATABASE supermetry_before'        # binary install
+```
+
+```sh
+docker compose exec -T postgres psql -U supermetry -d postgres -c 'DROP DATABASE supermetry_before'        # Docker
+```
+
+To go back to it instead, stop Supermetry, rename `supermetry` to another name and
+`supermetry_before` to `supermetry` in the same way, and start Supermetry.
+
+**Or raise the setting.** Restore prints the value; put it in place of `NUMBER`. This
+needs a superuser and a restart of PostgreSQL. Managed databases have a page for
+`max_locks_per_transaction` instead.
+
+Binary install:
+
+```sh
+sudo -u postgres psql -c 'ALTER SYSTEM SET max_locks_per_transaction = NUMBER'
+sudo systemctl restart postgresql
+```
+
+Docker:
+
+```sh
+docker compose exec -T postgres psql -U supermetry -d postgres \
+  -c 'ALTER SYSTEM SET max_locks_per_transaction = NUMBER'
+docker compose restart postgres
+```
+
+The higher setting costs little memory: about 25 MB for a value of 512, which is enough for
+about 90 days of data, if the other settings of PostgreSQL are at their defaults.
+
+### Other data in the same database
+
+A backup contains the whole database, but restore puts back only Supermetry's part. For
+another schema, take the dump out of the archive and use `pg_restore` with the address of
+your database. If the schema exists already, remove or rename it first:
+
+```sh
+tar -xzOf backup-DATE.tar.gz database.dump > database.dump
+pg_restore --exit-on-error --single-transaction --no-owner --schema NAME --dbname "$DATABASE_URL" database.dump
+```
+
+`pg_restore --schema` does not create the schema itself; run `CREATE SCHEMA NAME` before.
 
 ## Reverse proxy
 
@@ -755,6 +891,18 @@ Supermetry does not compress responses itself, so keep `encode` (nginx: `gzip on
 Caddy manages HTTPS automatically. The installer configures either proxy when
 selected, but never installs proxy packages.
 
+### Request size
+
+A proxy must let request bodies of 33 MB through. Source map uploads take up to
+that much, error reports up to 20 MB.
+
+- **nginx:** its default is 1 MB, and larger requests get a 413 that Supermetry never
+  sees. The example sets `client_max_body_size 33m`. To import a file of up to
+  512 MB from another analytics product, raise it to `513m`.
+- **ingress-nginx (Kubernetes):** set the annotation
+  `nginx.ingress.kubernetes.io/proxy-body-size: 33m` in `ingress.annotations`.
+- **Caddy and Traefik:** no limit unless you set one.
+
 ### Live updates
 
 Supermetry serves live updates over long-lived responses (server-sent events,
@@ -787,14 +935,15 @@ replay turned on in each project's settings. Apply the server setting as describ
 - **S3:** set `SUPERMETRY_REPLAY_S3_URL=https://ACCESS_KEY:SECRET_KEY@host/bucket[/prefix]?region=REGION`
   (percent-encode special characters in the keys). The older separate `SUPERMETRY_REPLAY_S3_ENDPOINT`,
   `_BUCKET`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY` and `_PREFIX` variables still work. Uploads collect in
-  `$SUPERMETRY_DATA_DIR/replay-spill` until each session ends.
+  `$SUPERMETRY_DATA_DIR/replay-spill` until each session ends. On AWS, the key also needs the right to list
+  the bucket (`s3:ListBucket`): without it, AWS answers 403 for a new recording, and its upload fails.
 - **Limits:** 15% of sessions sampled, 30-day retention and a 5 GB quota per site by
   default (oldest deleted first). Any `SUPERMETRY_REPLAY_*` value set in the environment wins
   over the dashboard; see `.env.example`.
 - **Backups:** `supermetry backup` leaves replay files out; back up the replay directory or
   bucket separately if you need them.
 - **Reverse proxy:** replay uploads are at most 256 KB per chunk and 1 MiB per
-  stylesheet, so the default `client_max_body_size 1m` is enough.
+  stylesheet. See [Request size](#request-size) for what other uploads need.
 
 ## Troubleshooting
 

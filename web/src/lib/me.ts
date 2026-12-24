@@ -39,6 +39,10 @@ export type Membership = {
   sites: Site[]
 }
 
+export function canCreateSites(role: Role): boolean {
+  return role === 'owner' || role === 'admin'
+}
+
 export type Me = {
   user: { id: number; name: string; email: string; totp_enabled?: boolean; instance_admin?: boolean }
   memberships: Membership[]

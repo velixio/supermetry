@@ -5,7 +5,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import type { AppOverviewData } from './api'
-import { formatRate } from './format'
+import { formatRate, tooltipStyles } from './format'
 
 /** Session status counts: healthy is what is left after errored, abnormal and crashed. Abnormal (ANR, hang) is not a crash. */
 export function statusBreakdown(data: Pick<AppOverviewData, 'sessions' | 'crash_free_sessions' | 'abnormal_sessions' | 'errored_sessions'>) {
@@ -32,13 +32,13 @@ export function ReleaseHealth({ data }: { data: AppOverviewData }) {
         </CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.health.noSessions}</p> : (
-            <div className="h-56" role="img" aria-label={t.health.chart}>
+            <div dir="ltr" className="h-56" role="img" aria-label={t.health.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
+                  <Tooltip {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
                   <Line dataKey="crash_free_sessions" name={t.common.crashFreeSessions} stroke="var(--chart-3)" dot={false} connectNulls />
                 </LineChart>
               </ResponsiveContainer>
@@ -63,12 +63,12 @@ export function ReleaseHealth({ data }: { data: AppOverviewData }) {
         <Card>
           <CardHeader><CardTitle>{t.health.handledVsUnhandled}</CardTitle><CardDescription>{t.health.errorCount(fmt.number(errorTotal))}</CardDescription></CardHeader>
           <CardContent>
-            <div className="h-20" role="img" aria-label={t.health.errorsChart(data.handled_errors, data.unhandled_errors)}>
+            <div dir="ltr" className="h-20" role="img" aria-label={t.health.errorsChart(data.handled_errors, data.unhandled_errors)}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart accessibilityLayer layout="vertical" data={[{ name: t.health.errors, handled: data.handled_errors, unhandled: data.unhandled_errors }]}>
                   <XAxis type="number" hide />
                   <YAxis type="category" dataKey="name" hide />
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} />
                   <Bar dataKey="handled" name={t.health.handled} stackId="e" fill="var(--chart-2)" />
                   <Bar dataKey="unhandled" name={t.health.unhandled} stackId="e" fill="var(--chart-1)" />
                 </BarChart>

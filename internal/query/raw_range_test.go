@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,7 +99,7 @@ func setupRawSite(t *testing.T, options rawSite) *Engine {
 	if err := dictionary.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	site := sites.Site{ID: 1, PublicID: "rawrange0001", TZ: location, Retention: options.current, ProfilesEnabled: true, RevenueCurrency: "USD"}
+	site := sites.Site{ID: 1, PublicID: "rawrange0001", TZ: location, Retention: options.current, ProfilesEnabled: true, RevenueCurrency: "USD", RevenueCurrencyState: sites.RevenueCurrencyConfigured}
 	engine := NewEngine(pool, dictionary, vitalsRegistry{site: site})
 	engine.SetTrackingMode(privacy.Identified)
 	engine.now = func() time.Time { return options.now }
@@ -174,6 +175,15 @@ func rawReports(engine *Engine) map[string]func(from, to string) error {
 		},
 		"web vitals": func(from, to string) error {
 			_, err := engine.Vitals(ctx, api.VitalsRequest{SiteId: 1, DateRange: rawRange(from, to)})
+			return err
+		},
+		"revenue by hour": func(from, to string) error {
+			request := rawQuery(from, to, "hour")
+			request.Metrics = []api.Metric{api.TotalRevenue}
+			response, err := engine.Query(ctx, request)
+			if err == nil && response.Totals["total_revenue"] == 0 {
+				err = errors.New("no revenue")
+			}
 			return err
 		},
 		"by hour":      query("hour"),
@@ -454,18 +464,19 @@ func TestRawCoverageIsLoadedAgainAfterAChange(t *testing.T) {
 	}
 }
 
-// The lookup of the classes needs one place, but may not lock the partitions of
-// all classes at the same time.
-func TestUsedClassesKeepsNoLocks(t *testing.T) {
+// The lookups share one place, but may not lock the partitions of all classes and
+// months at the same time.
+func TestRawLookupsKeepNoLocks(t *testing.T) {
 	engine := setupRawSite(t, rawSite{first: "2026-10-25", last: "2026-10-31", now: at("2026-10-31 12:00"),
 		classes: "case when ts<'2026-10-28' then 90 else 30 end"})
-	err := engine.read(context.Background(), func(tx pgx.Tx) error {
-		classes, err := usedClasses(context.Background(), tx, 1)
-		if err != nil {
-			return err
-		}
-		if fmt.Sprint(classes) != "[30 90]" {
-			t.Errorf("classes = %v, want 30 and 90", classes)
+	partitions, err := engine.currentRawPartitions(context.Background(), engine.rawMemo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = engine.read(context.Background(), func(tx pgx.Tx) error {
+		days := []time.Time{dateForTest("2026-10-28"), dateForTest("2026-10-27")}
+		if lost, err := lastLostActivity(context.Background(), tx, 1, days, partitions); err != nil || !lost.IsZero() {
+			t.Errorf("lost activity = %v, %v; want none", lost, err)
 		}
 		var locked int
 		err = tx.QueryRow(context.Background(), `select count(*) from pg_locks l join pg_class c on c.oid=l.relation
@@ -625,5 +636,45 @@ func TestExpiredSessionTimelineNamesTheFirstDay(t *testing.T) {
 	var refused *api.RawRangeError
 	if !errors.As(err, &refused) || !errors.Is(err, api.ErrSessionRawExpired) || refused.AvailableFrom.Format(time.DateOnly) != "2026-09-30" {
 		t.Fatalf("error = %v, want an expired timeline available from 2026-09-30", err)
+	}
+}
+
+// A site that keeps its data forever has every closed day looked at, a month at
+// a time. On a server with one place the lookup waits in the queue once, not
+// again for each month.
+func TestRawCoverageWaitsForOnePlace(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-08-01", last: "2026-10-31", now: at("2026-10-31 12:00"), classes: "0", current: -1})
+	site, _ := engine.registry.Site(1)
+	engine.SetLimiter(querylimit.NewPlaces(2).Website(0))
+	const readers, each = 16, 50 * time.Millisecond
+	stop := make(chan struct{})
+	var running sync.WaitGroup
+	for range readers {
+		running.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if err := engine.read(context.Background(), func(pgx.Tx) error { time.Sleep(each); return nil }); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	time.Sleep(5 * each) // all of them wait in the queue
+	start := time.Now()
+	coverage, err := engine.rawCoverage(context.Background(), site)
+	took := time.Since(start)
+	close(stop)
+	running.Wait()
+	if err != nil || !coverage.availableFrom.IsZero() {
+		t.Fatalf("coverage = %+v, %v; want nothing missing", coverage, err)
+	}
+	t.Logf("first lookup with one place and %d readers: %s", readers, took)
+	if limit := 2 * readers * each; took > limit {
+		t.Errorf("the lookup took %s, want one turn in the queue, less than %s", took, limit)
 	}
 }

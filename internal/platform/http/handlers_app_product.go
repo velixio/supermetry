@@ -75,7 +75,16 @@ func (h *handler) getAppAdoption(w http.ResponseWriter, r *http.Request) {
 		appProductError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"by": by, "series": series, "totals": totals})
+	body := map[string]any{"by": by, "series": series, "totals": totals}
+	from, err := h.appQuerier().AdoptionAvailableFrom(r.Context(), appScope(site), f)
+	if err != nil {
+		appProductError(w, r, err)
+		return
+	}
+	if from != "" {
+		body["data_available_from"] = from
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (h *handler) getAppEngagement(w http.ResponseWriter, r *http.Request) {

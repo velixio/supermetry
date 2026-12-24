@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"supermetry/internal/apprelease"
 )
 
 const (
@@ -191,9 +193,7 @@ func (q *Querier) introducedIn(ctx context.Context, scope Scope, d *IssueDetail)
 	err := q.db.QueryRow(ctx, `
 select min(d.at) from app_deploys d join app_releases r on r.id = d.release_id
 where d.org_id = $1 and r.version = $2
-  and (case when cardinality(d.site_ids) > 0 then $3 = any(d.site_ids)
-            when cardinality(r.site_ids) > 0 then $3 = any(r.site_ids)
-            else true end)`, scope.OrgID, d.FirstRelease, scope.SiteID).Scan(&at)
+  and `+apprelease.DeployApplies("$3::int"), scope.OrgID, d.FirstRelease, scope.SiteID).Scan(&at)
 	if err != nil {
 		return err
 	}
@@ -206,8 +206,7 @@ where d.org_id = $1 and r.version = $2
 		return nil
 	}
 	var has bool
-	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_releases r join app_release_commits rc on rc.release_id = r.id
-where r.org_id = $1 and r.version = $2 and (cardinality(r.site_ids) = 0 or $3 = any(r.site_ids)))`, scope.OrgID, d.FirstRelease, scope.SiteID).Scan(&has); err != nil || !has {
+	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_release_commits where release_id = `+apprelease.SiteRow("$1", "$2", "$3")+`)`, scope.OrgID, d.FirstRelease, scope.SiteID).Scan(&has); err != nil || !has {
 		return err
 	}
 	ev, err := q.Event(ctx, scope, d.LatestEvents[0].EventID)
@@ -225,25 +224,23 @@ where r.org_id = $1 and r.version = $2 and (cardinality(r.site_ids) = 0 or $3 = 
 	return nil
 }
 
-// CommitRef is one commit of a release with the paths it changed. It matches
-// sentryapi.CommitRef, which this package cannot import (import cycle through
-// appingest); it carries no author email.
+// CommitRef is one commit of a release with the paths it changed. It carries no
+// author email.
 type CommitRef struct {
 	SHA, Repository, Message, AuthorName string
 	At                                   *time.Time
 	Paths                                []string
 }
 
-// loadCommits returns up to limit commits of an org's release, newest first
+// loadCommits returns up to limit commits of the project's release, newest first
 // (payload order), each with at most 1,000 changed paths.
 func (q *Querier) loadCommits(ctx context.Context, scope Scope, version string, limit int) ([]CommitRef, error) {
 	rows, err := q.db.Query(ctx, `
 select c.id, c.sha, r.name, c.message, c.author_name, c.committed_at
-from app_releases rel
-join app_release_commits rc on rc.release_id = rel.id
+from app_release_commits rc
 join app_commits c on c.id = rc.commit_id
 join app_repositories r on r.id = c.repository_id
-where rel.org_id = $1 and rel.version = $2 and (cardinality(rel.site_ids) = 0 or $4 = any(rel.site_ids))
+where rc.release_id = `+apprelease.SiteRow("$1", "$2", "$4")+`
 order by rc.position limit $3`, scope.OrgID, version, limit, scope.SiteID)
 	if err != nil {
 		return nil, err

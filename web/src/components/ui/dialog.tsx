@@ -8,6 +8,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { OverlayBody } from "@/components/ui/overlay-body"
+import { RememberFocus, useReturnFocus } from "@/lib/returnFocus"
 
 function Dialog({
   ...props
@@ -55,6 +56,7 @@ function DialogContent({
   showCloseButton = true,
   scroll = true,
   step,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -63,17 +65,21 @@ function DialogContent({
   /** Identifies the step of a dialog with several steps; a new one starts at the top. */
   step?: React.Key
 }) {
+  const focus = useReturnFocus(onCloseAutoFocus)
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={focus.memory.content}
         data-slot="dialog-content"
         className={cn(
           "fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-32px)] w-full max-w-[calc(100%-32px)] flex-col translate-x-[-50%] translate-y-[-50%] rounded-lg border bg-background shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className
         )}
         {...props}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
       >
+        <RememberFocus {...focus.memory} />
         {scroll ? (
           <OverlayBody
             step={step}

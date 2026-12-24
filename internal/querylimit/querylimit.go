@@ -57,22 +57,21 @@ func IsTimeout(err error) bool {
 	return errors.As(err, &pgError) && pgError.Code == "57014"
 }
 
-// SetTimeout limits each later statement of tx to timeout.
-func SetTimeout(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
-	return set(ctx, tx, timeout, "")
-}
-
 // customPlans makes PostgreSQL plan each statement for its own values. By
 // default it changes to one plan for all values after a statement has run five
 // times on a connection. That plan does not know the site, the period or which
-// filters are empty, and is much slower for the App Monitoring reads.
+// filters are empty, and is much slower for the App Monitoring reads. For a
+// table of raw rows it also opens the partitions of all retention classes and
+// days, and the connection keeps what it learned about them in memory.
 const customPlans = "; set local plan_cache_mode = force_custom_plan"
 
-func set(ctx context.Context, tx pgx.Tx, timeout time.Duration, more string) error {
+// SetTimeout limits each later statement of tx to timeout, and has each planned
+// for its own values.
+func SetTimeout(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
 	// Rounded up: the time of a report must be used up when its last statement
 	// ends at the limit, and 0 would mean no limit.
 	ms := max((timeout + time.Millisecond - 1).Milliseconds(), 1)
-	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"+more); err != nil {
+	if _, err := tx.Exec(ctx, "set local statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'"+customPlans); err != nil {
 		return fmt.Errorf("set query statement timeout: %w", err)
 	}
 	return nil
@@ -267,7 +266,7 @@ func (r *read) arm(ctx context.Context) error {
 	if r.set != 0 && r.set-left <= r.slack {
 		return nil
 	}
-	if err := set(ctx, r.tx, left, customPlans); err != nil {
+	if err := SetTimeout(ctx, r.tx, left); err != nil {
 		return err
 	}
 	r.set = left

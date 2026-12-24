@@ -100,6 +100,8 @@ func TestNormaliseFixtures(t *testing.T) {
 		"browser/breadcrumbs":         {"error", "web", false},
 		"python/unhandled-exception":  {"error", "other", false},
 		"python/logging-error":        {"error", "other", true},
+		"python3/unhandled-exception": {"error", "other", false},
+		"python3/logging-error":       {"error", "other", true},
 		"go/captured-exception":       {"error", "linux", true},
 		"go/recovered-panic":          {"crash", "linux", false},
 		"android/jvm-crash":           {"crash", "android", false},
@@ -205,6 +207,35 @@ func TestNormaliseBrowserBreadcrumbs(t *testing.T) {
 	}
 	if strings.Contains(dumpAll(t, ev, body), "Mozilla") {
 		t.Fatal("raw user agent survived")
+	}
+}
+
+// The request that brings a server's error carries the name of the SDK, which is
+// not a browser. A browser that sends its own errors keeps its card.
+func TestNormaliseBrowserContextNeedsABrowser(t *testing.T) {
+	payload := `{"event_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","platform":"python","exception":{"values":[{"type":"ValueError","value":"x"}]}}`
+	for _, tc := range []struct{ ua, browser string }{
+		{"sentry.python/2.20.0", ""},
+		{"sentry.javascript.node/9.1.0", ""},
+		{"python-urllib3/2.2.1", ""},
+		{"node", ""},
+		{"okhttp/4.12.0", ""},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", "Chrome"},
+		{"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", "Firefox"},
+	} {
+		ev, body := normalise(t, payload, func(c *EventContext) { c.UserAgent = tc.ua })
+		if name, _ := body.Contexts["browser"]["name"].(string); name != tc.browser || (tc.browser == "") != (body.Contexts["browser"] == nil) {
+			t.Errorf("%s: browser context %v", tc.ua, body.Contexts["browser"])
+		}
+		if tc.browser == "" && ev.Runtime != "" {
+			t.Errorf("%s: runtime %q", tc.ua, ev.Runtime)
+		}
+	}
+
+	// A browser that the event itself names stays, whoever sent it.
+	named := `{"event_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","platform":"python","message":"x","contexts":{"browser":{"name":"Safari","version":"18"}}}`
+	if _, body := normalise(t, named, func(c *EventContext) { c.UserAgent = "sentry.python/2.20.0" }); body.Contexts["browser"]["name"] != "Safari" {
+		t.Errorf("browser named by the event: %v", body.Contexts)
 	}
 }
 

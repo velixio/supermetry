@@ -33,7 +33,8 @@ const (
 	DefaultStagingDir = "/var/lib/supermetry-updater/staging"
 	systemctlPath     = "/usr/bin/systemctl"
 	maxBinaryBytes    = int64(512 << 20)
-	maxLooks          = 10
+	maxUnclearLooks   = 10
+	maxLookTime       = 30 * time.Second // a way back that gives up leaves the new version running
 )
 
 var ErrRecoveryRequired = updatehelper.ErrRecoveryRequired
@@ -270,11 +271,17 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	case service.running:
 		return unsafe(errNotOurs)
 	case service.link == b.activated(job) && job.State != updatehelper.StateStopping:
+		if err := b.expectLink(service.link); err != nil {
+			return err
+		}
 		if err := b.switchCurrent(job, state.OldTarget); err != nil {
 			return fmt.Errorf("restore previous version: %w", err)
 		}
 	case service.link != state.OldTarget:
 		return unsafe(errors.New("the version link points to another version"))
+	}
+	if err := b.expectLink(state.OldTarget); err != nil {
+		return err
 	}
 	if err := b.service(ctx, "start"); err != nil {
 		return err
@@ -367,13 +374,20 @@ var (
 	errNotOurs      = errors.New("another version runs, or it is not clear which one; it was not stopped")
 )
 
-// look asks a few times until it is clear what runs. A process that has just been
-// started, for example, is not Supermetry yet.
+// look asks a few times until it is clear what runs, and longer if systemd does
+// not answer. A process that has just been started, for example, is not
+// Supermetry yet.
 func (b *Backend) look(ctx context.Context, job updatehelper.Job, state persistedState) (runningService, error) {
-	for tries := 1; ; tries++ {
+	deadline := b.now().Add(maxLookTime)
+	for unclear := 0; ; {
 		found, err := b.lookOnce(ctx, job, state)
-		clear := !found.running || found.version == state.OldTarget || found.version == b.activated(job)
-		if err == nil && clear || errors.Is(err, ErrRecoveryRequired) || tries == maxLooks {
+		if err == nil {
+			if !found.running || found.version == state.OldTarget || found.version == b.activated(job) {
+				return found, nil
+			}
+			unclear++
+		}
+		if unclear == maxUnclearLooks || errors.Is(err, ErrRecoveryRequired) || !b.now().Before(deadline) {
 			return found, err
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {

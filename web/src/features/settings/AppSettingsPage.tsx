@@ -1,12 +1,14 @@
 import { uiFlows } from '@/messages/uiFlows'
 import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -15,8 +17,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { AppRulesSection } from '@/features/settings/AppRulesSection'
 import { privateRequest } from '@/features/settings/privateApi'
 import { IssueWebhooks } from '@/features/settings/IssueWebhooks'
+import { fmt } from '@/lib/format'
+import { focusInstead } from '@/lib/returnFocus'
 import { AppKeyDialog } from '@/features/sites/AppKeyDialog'
 import { rotateAppIngestKey } from '@/features/sites/api'
+import { ui } from '@/messages/ui'
 
 type AppSettings = {
   tag_allowlist: string[]
@@ -44,9 +49,8 @@ const ERASURE_POLL_MS = 2000
 type IngestKey = { prefix: string; created_at: string; expires_at: string | null }
 
 const toList = (text: string) => [...new Set(text.split(/[,\n]/).map((item) => item.trim()).filter(Boolean))]
-const date = (value: string) => new Date(value).toLocaleDateString()
 
-export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: number; siteId: number; publicId: string; role?: string }) {
+export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { orgId: number; siteId: number; publicId: string; timezone: string; role?: string }) {
   const client = useQueryClient()
   const base = `/api/private/sites/${siteId}`
   const settings = useQuery({ queryKey: ['app-settings', siteId], queryFn: () => privateRequest<AppSettings>('GET', `${base}/app-settings`, { orgId }) })
@@ -55,6 +59,15 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   const [age, setAge] = useState('7')
   const [environments, setEnvironments] = useState('')
   const [confirming, setConfirming] = useState(false)
+  // Each step of rotating the key replaces or disables the button just used, so the focus moves to the note and back.
+  const rotateNote = useRef<HTMLParagraphElement>(null)
+  const rotateButton = useRef<HTMLButtonElement>(null)
+  const wasConfirming = useRef(false)
+  useLayoutEffect(() => {
+    if (wasConfirming.current === confirming) return
+    wasConfirming.current = confirming
+    ;(confirming ? rotateNote : rotateButton).current?.focus()
+  }, [confirming])
   const [issued, setIssued] = useState('')
   const [extensions, setExtensions] = useState(true)
   const [crawlers, setCrawlers] = useState(true)
@@ -67,6 +80,9 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   const [localhostTouched, setLocalhostTouched] = useState(false)
   const [eraseId, setEraseId] = useState('')
   const [erasing, setErasing] = useState(false)
+  // The button stays disabled while the server erases, so the focus goes to the title of its section.
+  const eraseTitle = useRef<HTMLHeadingElement>(null)
+  const eraseSent = useRef(false)
   const [erasureId, setErasureId] = useState<number | null>(null)
   const canErase = role === 'owner' || role === 'admin'
 
@@ -101,7 +117,8 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   const rotate = useMutation({
     mutationFn: () => rotateAppIngestKey(siteId, orgId),
     onSuccess: (result) => {
-      setConfirming(false)
+      // The button is back, with the focus, before the dialog opens: the dialog then returns to it.
+      flushSync(() => setConfirming(false))
       setIssued(result.key)
       void client.invalidateQueries({ queryKey: ['app-ingest-keys', siteId] })
     },
@@ -134,8 +151,10 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   }
 
   const m = pagesSettingsApp
+  const date = (value: string) => fmt.date(value, timezone)
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader title={ui.sidebar.subPages.app} />
       <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
         <FieldGroup>
           <Field>
@@ -188,7 +207,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
       <IssueWebhooks orgId={orgId} siteId={siteId} canEdit={role === 'owner' || role === 'admin' || role === 'editor'} />
 
       <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.ingestKeys.title}>
-        <h3 className="text-sm font-medium">{m.ingestKeys.title}</h3>
+        <h2 className="text-sm font-medium">{m.ingestKeys.title}</h2>
         <ul className="text-sm">
           {(keys.data?.keys ?? []).map((key) => (
             <li key={key.prefix} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -201,18 +220,18 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
         </ul>
         {confirming ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm">{m.ingestKeys.rotateNote}</p>
-            <Button type="button" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{m.ingestKeys.rotate}</Button>
+            <p ref={rotateNote} tabIndex={-1} className="text-sm">{m.ingestKeys.rotateNote}</p>
+            <Button type="button" disabled={rotate.isPending} onClick={() => { rotateNote.current?.focus(); rotate.mutate() }}>{m.ingestKeys.rotate}</Button>
             <Button type="button" variant="outline" onClick={() => setConfirming(false)}>{uiFlows.common.cancel}</Button>
           </div>
         ) : (
-          <div><Button type="button" variant="outline" onClick={() => setConfirming(true)}>{m.ingestKeys.rotateKey}</Button></div>
+          <div><Button ref={rotateButton} type="button" variant="outline" onClick={() => setConfirming(true)}>{m.ingestKeys.rotateKey}</Button></div>
         )}
         {rotate.error ? <p role="alert" className="text-sm text-destructive">{rotate.error.message}</p> : null}
       </section>
       {canErase ? (
         <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.erase.title}>
-          <h3 className="text-sm font-medium">{m.erase.title}</h3>
+          <h2 ref={eraseTitle} tabIndex={-1} className="text-sm font-medium">{m.erase.title}</h2>
           <p className="text-sm text-muted-foreground">
             {m.erase.description}
           </p>
@@ -243,7 +262,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
             </p>
           ) : null}
           <AlertDialog open={erasing} onOpenChange={setErasing}>
-            <AlertDialogContent>
+            <AlertDialogContent onCloseAutoFocus={(event) => { focusInstead(event, eraseSent.current ? eraseTitle.current : null); eraseSent.current = false }}>
               <AlertDialogHeader>
                 <AlertDialogTitle>{m.erase.confirmTitle}</AlertDialogTitle>
                 <AlertDialogDescription>
@@ -252,7 +271,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={() => erase.mutate()}>{m.erase.confirm}</AlertDialogAction>
+                <AlertDialogAction variant="destructive" onClick={() => { eraseSent.current = true; erase.mutate() }}>{m.erase.confirm}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>

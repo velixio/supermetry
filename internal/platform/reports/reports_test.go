@@ -68,6 +68,20 @@ func TestJobSendsEachPeriodOnce(t *testing.T) {
 	}
 }
 
+func TestJobDoesNotRepeatAReportAfterAStop(t *testing.T) {
+	service, sender, _, _, _ := newReportsTest(t, true)
+	service.now = func() time.Time { return time.Date(2026, 10, 5, 8, 15, 0, 0, time.UTC) }
+	ctx, stop := context.WithCancel(context.Background())
+	sender.onSend = stop // the server stops when the mail server has the email
+	_ = service.Job().Run(ctx)
+	if err := service.Job().Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.Sent) != 1 {
+		t.Fatalf("sent messages = %d, want 1", len(sender.Sent))
+	}
+}
+
 func TestJobSkipsDisabledMail(t *testing.T) {
 	service, sender, engine, _, _ := newReportsTest(t, false)
 
@@ -87,6 +101,7 @@ type fakeSender struct {
 	enabled  bool
 	failTo   map[string]error
 	attempts []string
+	onSend   func()
 }
 
 func (f *fakeSender) Enabled() bool { return f.enabled }
@@ -95,6 +110,9 @@ func (f *fakeSender) Send(ctx context.Context, message mail.Message) error {
 	f.attempts = append(f.attempts, message.To)
 	if err := f.failTo[message.To]; err != nil {
 		return err
+	}
+	if f.onSend != nil {
+		f.onSend()
 	}
 	return f.Fake.Send(ctx, message)
 }

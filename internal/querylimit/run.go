@@ -12,6 +12,7 @@ import (
 type (
 	backgroundKey struct{}
 	patientKey    struct{}
+	optionalKey   struct{}
 )
 
 // Background marks the website reads under ctx as work of the server itself,
@@ -28,6 +29,34 @@ func Background(ctx context.Context) context.Context {
 func Patient(ctx context.Context) context.Context {
 	ctx = context.WithValue(ctx, scopeKey{}, scope(&request{}))
 	return context.WithValue(ctx, patientKey{}, true)
+}
+
+// optionalMargin is what an optional read leaves of the wait, so that the report
+// can still be answered without it.
+const optionalMargin = time.Second
+
+// optionalLeast is how long an optional read may wait even if that uses up the
+// margin, so that it takes a place that is free right now.
+const optionalLeast = 250 * time.Millisecond
+
+// optionalEnd is when an optional read that starts to wait now gives up, if the
+// report is refused at refusal. It is before refusal as long as that is ahead.
+func optionalEnd(now, refusal time.Time) time.Time {
+	least := now.Add(min(optionalLeast, refusal.Sub(now)/2))
+	if end := refusal.Add(-optionalMargin); end.After(least) {
+		return end
+	}
+	return least
+}
+
+// Optional marks the reads under ctx as ones that a finished report can do
+// without. They stop waiting shortly before the first of the people who wait for
+// the report would be refused, but take a place that is free at once even when
+// little of the wait is left. The caller gets the error of a wait that took too
+// long (see IsBusy) and answers without the read. Start them after all reads that
+// the report needs.
+func Optional(ctx context.Context) context.Context {
+	return context.WithValue(ctx, optionalKey{}, true)
 }
 
 // Run runs fn in a transaction whose statements may each take timeout; 0 means
@@ -70,7 +99,13 @@ func (l *Limiter) connect(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Con
 
 // waitContext ends when a read of s that starts to wait now is refused.
 func waitContext(ctx context.Context, s scope, l *Limiter) (context.Context, context.CancelFunc) {
-	if until := s.until(ctx, l); !until.IsZero() {
+	until := s.until(ctx, l)
+	if ctx.Value(optionalKey{}) != nil {
+		if until = s.refusal(ctx, l); !until.IsZero() {
+			until = optionalEnd(time.Now(), until)
+		}
+	}
+	if !until.IsZero() {
 		return context.WithDeadline(ctx, until)
 	}
 	return ctx, func() {}

@@ -9,10 +9,26 @@ DSN), with the Supermetry client kits, or over plain HTTP.
 
 Create an app project (**Add project**, **App**). **Settings, Installation** shows your
 DSN, which looks like `https://<public key>@<your host>/<project id>`, with a
-copy button and a snippet per SDK: JavaScript (browser), Node, Electron, Python,
-Go, Android and Cocoa. Every snippet sets only two options, `dsn` and `release`.
-Keep the SDK's default settings; its automatic capture of errors, breadcrumbs
-and sessions works as is.
+copy button and a snippet per SDK: JavaScript (browser), React, Node, Electron,
+Python, Go, PHP, Java, .NET, Ruby, Android and Cocoa. Every snippet sets only two
+options, `dsn` and `release`. The snippets for React, PHP, Java, .NET and Ruby end
+with a test error; remove it once it has arrived.
+Keep the SDK's default settings; its automatic capture of errors and breadcrumbs
+works as is.
+
+Not every SDK sends sessions by itself, which crash-free rates by session need:
+
+| SDK | Sessions |
+|---|---|
+| JavaScript (browser), React, Electron, Android, Cocoa | Sent automatically |
+| Node | Sent automatically, for the process or for each HTTP request |
+| Python, Ruby | Sent automatically for the requests of supported web frameworks, not by a script |
+| .NET | On by default in Android and iOS apps, while the app is in the foreground. Elsewhere only with `options.AutoSessionTracking = true`, one session from start to shutdown; meant for client apps, not for web servers |
+| Java | Only where your code calls `Sentry.startSession()` and `Sentry.endSession()` |
+| Go, PHP | None |
+
+A Ruby script that ends right after an error waits only one second for it to be sent; in
+short scripts on a slow connection, set `config.background_worker_threads = 0` to send at once.
 
 ```js
 Sentry.init({
@@ -21,7 +37,11 @@ Sentry.init({
 });
 ```
 
-**Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.**
+In React, an error boundary keeps the errors it catches to itself. To report these too,
+use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
+`onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
+
+**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, crash-free rates fall back to error events.**
 
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
@@ -210,7 +230,7 @@ switch under **Settings, Inbound filters** of the app project (owner or admin):
 | Filter | What it drops | Default |
 |---|---|---|
 | Browser extensions | Events with a stack frame from a `chrome-extension://`, `moz-extension://` or `safari-extension://` file | On |
-| Crawlers | Events sent with a crawler or bot User-Agent. `curl` counts as one, so use `curl -A my-test` for a test | On |
+| Crawlers | Events with the User-Agent of a search engine or another bot, for example when Googlebot opens a page and it fails. SDKs, HTTP libraries and tools such as `curl` do not count | On |
 | Localhost | Events whose request URL is `localhost`, a `.localhost` name or a loopback address | The server's `SUPERMETRY_SENTRY_FILTER_LOCALHOST` (off unless set) |
 
 The localhost switch follows the server-wide setting until you change it for a
@@ -379,7 +399,7 @@ App projects notify you through **alert rules** under Settings, Alerts. A rule i
 
 ### Triggers
 
-- **Issue**: an issue is new, regressed or escalated.
+- **Issue**: an issue is new, regressed or escalated. New counts from the arrival of its first event, also when that event happened days before.
 - **Issue events**: an issue gets more than N events (or affects more than N users) in a window of 5 to 1,440 minutes, or spikes against its usual rate for that hour of the day. A rule notifies at most once per issue per frequency period (default 60 minutes).
 - **Metric**: error count, crash-free sessions, crash-free users, transaction count, transaction failure rate, or transaction duration p50, p75, p95 and p99 crosses a threshold, either a static value or a percent change against the same window a day or a week earlier. A warning level and a resolve level are optional. Crash-free and transaction metrics read whole closed hours (windows of 60 to 1,440 minutes in steps of 60) and need a minimum sample, so a quiet hour does not fire. A percent change with no baseline never fires.
 - **Cron monitor**: a monitor misses its check-in, reports an error or runs past its maximum runtime. See [Cron monitors](#cron-monitors).
@@ -400,12 +420,12 @@ A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. 
 
 ### Messages
 
-A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone.
+A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone. Names and titles over 200 characters are cut in Supermetry's own messages.
 
 Webhook channels receive JSON:
 
 - **Issue and issue event rules**: `type`, `rule`, `issue`, `value`, `threshold`, `project`, `reason` (`new`, `regressed`, `escalated`, `frequency` or `spike`) and `message`. `issue.url` is the path and `issue.link` the full link.
-- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1.
+- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1. `monitor.status` is `missed`, `error` or `timeout` when it fails, `ok` when it works again and `disabled` when monitoring was turned off.
 
 Titles come from your app's events. Webhook bodies carry them unchanged, so escape them before you show them.
 
@@ -444,7 +464,7 @@ def nightly_export():
     ...
 ```
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
 ## Checking delivery
 
@@ -520,7 +540,7 @@ An archived issue escalates back to open (activity "escalated", by System) when 
 
 ### Email notifications
 
-Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone.
+Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone. If the mail server or Supermetry is down then, it goes out later, up to 24 hours after that time.
 
 ## Issue webhooks
 
@@ -566,7 +586,7 @@ The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetr
 An issue can carry one link to an existing GitHub issue, `https://github.com/<owner>/<repo>/issues/<number>`. Other addresses are refused. Supermetry stores the link and never calls GitHub. Linking (not unlinking) can also be sent as a `github_linked` issue webhook.
 ### Merging and unmerging issues
 
-Two issues that are really the same bug can be merged. Open the issue you want to keep, type the ids of the others in "Merged issues" and choose Merge. Owners, admins and editors can merge; viewers can read the list.
+Two issues that are really the same bug can be merged. Open the issue you want to keep, type the numbers of the others in "Merged issues" (each issue page shows its own, such as #123) and choose Merge. Owners, admins and editors can merge; viewers can read the list.
 
 - The merged issues' events, fingerprints and daily and hourly counts move to the kept issue, whose counts are recomputed from its events. The merged issues disappear from the issue list, and their detail page says which issue they were merged into.
 - New events that arrive with a merged issue's fingerprint land on the kept issue; they never create the old issue again. Merging a kept issue into a third one moves everything to the third, so a merge is always one level deep.
@@ -631,7 +651,7 @@ For `release:`, `environment:`, `platform:`, `process:` and `level:` the search 
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
 
 These commands use the names of version 3. Version 4 still accepts them and prints a warning with the new name.
 
@@ -642,9 +662,18 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them. A token that is limited to some projects cannot delete a release that also belongs to others: the answer is that the release was not found.
 
-**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
+**Several projects can release the same version.** What a command changes depends on the token:
+
+- A token for one project, as **Settings** creates it, has a release of its own for that project. Two projects with a token each can both release `1.4.0`; commits, deploys and `releases delete` stay separate.
+- A key for the whole organization shares one release between the projects you name when it creates the release. Later, `sentry-cli` 2.x and 3.x add another project when `releases finalize` names it, and 2.x also when `releases new` or `set-commits` names only that one. `sentry-cli` 4.x does not add projects to a release that exists.
+- If both kinds release the same version: once a key for the organization adds another project to the release of a token like this, that token can only add deploys to it. Its other commands answer that the release was not found, until the next `releases new` with that token, which creates its own release.
+- If an organization key names a version that has several releases, it gets the one that belongs to the named project alone or with the fewest others. Without a project, it gets the release for the whole organization, else the one with the most projects, else the oldest. `sentry-cli` 4.x names the project only in `releases new`, so use one kind of key for a version.
+
+A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.
+
+**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Of one commit, Supermetry keeps the first 1,000 files, and of one command 100,000 files in all, starting with the newest commit. If the oldest commit of a list has more than 1,000 files, none of them are kept: the first release of a repository often lists every file there, although that commit did not change them. It leaves out paths of more than 1,024 characters or 2,600 bytes. Suspect commits look only at the files that are kept. A list of more than 8 MB is refused with status 413. For a first release, send fewer commits then, for example with `--initial-depth 1` (sentry-cli sends 20). The checkout needs at least two commits for this (GitHub Actions: `fetch-depth: 2`); with only one, sentry-cli lists every file of the repository. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
 In the dashboard:
 
@@ -763,8 +792,8 @@ and rollups catch up; a hit older than the limit is dropped as `too_old`.
 | Metric | Definition |
 |---|---|
 | Daily, weekly, monthly active installs | Distinct installs with a hit in the site's local day, in the 7 and 30 local days ending that day. Counts are never summed across days, so a range total is the distinct installs of the range |
-| Stickiness | Mean daily active installs over the range divided by the distinct installs of the range |
-| New installs | Installs whose first active day inside the retention window is that day |
+| Stickiness | Mean daily active installs over the days of the range that are still stored, divided by the distinct installs of the range |
+| New installs | Installs whose first active day inside the retention window is that day. An install that returns after its earlier days are deleted counts as new again |
 | Release, platform, country, OS, device adoption | Installs per value and their share of the active installs. An install that used two values in the period counts once in each, so shares can add up to more than 100% |
 | Engagement | Sessions, sessions per install, mean and median session length, screens per session |
 | Funnels | Ordered screens and events inside one session. Count by installs counts the installs with any session that reached the step; count by sessions counts sessions |

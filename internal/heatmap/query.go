@@ -31,6 +31,8 @@ type Service struct {
 // reports. The analytics engine is one.
 type Reader interface {
 	Read(ctx context.Context, fn func(pgx.Tx) error) error
+	// RawClasses lists the retention classes that hold raw rows of the site.
+	RawClasses(ctx context.Context, site sites.Site) ([]int16, error)
 }
 
 // New constructs a heatmap query service.
@@ -51,6 +53,9 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 	}
 	normalized, err := normalize(req, site)
 	if err != nil {
+		return response, err
+	}
+	if normalized.classes, err = s.reads.RawClasses(ctx, site); err != nil {
 		return response, err
 	}
 
@@ -79,14 +84,14 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 }
 
 type normalizedRequest struct {
-	siteID         int32
-	retentionClass int16
-	from           time.Time
-	to             time.Time
-	fromTimestamp  time.Time
-	toTimestamp    time.Time
-	path           string
-	device         int16
+	siteID        int32
+	classes       []int16
+	from          time.Time
+	to            time.Time
+	fromTimestamp time.Time
+	toTimestamp   time.Time
+	path          string
+	device        int16
 }
 
 func inputError(detail string) error { return &api.QueryInputError{Detail: detail} }
@@ -115,14 +120,13 @@ func normalize(req api.HeatmapRequest, site sites.Site) (normalizedRequest, erro
 		location = time.UTC
 	}
 	return normalizedRequest{
-		siteID:         req.SiteId,
-		retentionClass: int16(site.Retention),
-		from:           from,
-		to:             to,
-		fromTimestamp:  time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location),
-		toTimestamp:    time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1),
-		path:           req.Path,
-		device:         device,
+		siteID:        req.SiteId,
+		from:          from,
+		to:            to,
+		fromTimestamp: time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location),
+		toTimestamp:   time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1),
+		path:          req.Path,
+		device:        device,
 	}, nil
 }
 
@@ -195,7 +199,7 @@ with closed_samples as (
 ), hot_pageviews as materialized (
   select session_id,ts,path_id,device
   from events
-  where site_id=$1 and retention_class=$2
+  where site_id=$1 and retention_class=any($2)
     and ts >= $3 and ts < $4 and local_day between $5 and $6 and kind=0
     and local_day not in (select day from day_close where site_id=$1 and status='done')
 ), hot_matches as (
@@ -219,7 +223,7 @@ with closed_samples as (
     union all
     select session_id,ts,kind,0,0::smallint,scroll_pct
     from events
-    where site_id=$1 and retention_class=$2 and kind=2
+    where site_id=$1 and retention_class=any($2) and kind=2
       and ts >= (select min(ts) from hot_matches)
       and session_id in (select session_id from hot_matches)
   ) rows
@@ -256,7 +260,7 @@ func queryScroll(ctx context.Context, tx pgx.Tx, req normalizedRequest, pathID i
 }
 
 func scanScroll(ctx context.Context, tx pgx.Tx, query string, req normalizedRequest, pathID int32, response *api.HeatmapResponse) error {
-	rows, err := tx.Query(ctx, query, req.siteID, req.retentionClass, req.fromTimestamp, req.toTimestamp, req.from, req.to, pathID, req.device)
+	rows, err := tx.Query(ctx, query, req.siteID, req.classes, req.fromTimestamp, req.toTimestamp, req.from, req.to, pathID, req.device)
 	if err != nil {
 		return fmt.Errorf("query heatmap scroll bands: %w", err)
 	}

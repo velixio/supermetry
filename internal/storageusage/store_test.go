@@ -111,9 +111,18 @@ func TestStoreManifestIsImmutableAndResumable(t *testing.T) {
 	if err := store.SaveManifest(ctx, run.ID, units[:1]); !errors.Is(err, ErrManifestImmutable) {
 		t.Fatalf("changed manifest error = %v", err)
 	}
-	got, ready, err := store.LoadManifest(ctx, run.ID)
-	if err != nil || !ready || len(got) != 2 || got[0] != units[0] || got[1] != units[1] {
-		t.Fatalf("manifest = %+v ready=%v err=%v", got, ready, err)
+	if ready, err := store.ManifestReady(ctx, run.ID); err != nil || !ready {
+		t.Fatalf("ready=%v err=%v", ready, err)
+	}
+	for i, cursor := range []string{"", "a", "b"} {
+		got, left, err := store.NextWork(ctx, run.ID, cursor)
+		var want WorkUnit
+		if i < len(units) {
+			want = units[i]
+		}
+		if err != nil || got != want || left != len(units)-i {
+			t.Fatalf("after %q: %+v, %d left, %v", cursor, got, left, err)
+		}
 	}
 }
 

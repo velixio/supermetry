@@ -108,7 +108,7 @@ type deliveryRow struct {
 
 func deliveryRows(t *testing.T, f *ruleFixture, alertID int64) map[ChannelKind]deliveryRow {
 	t.Helper()
-	rows, err := f.service.ListHistory(context.Background(), f.principal, f.siteID, HistoryFilter{AlertID: alertID})
+	rows, _, err := f.service.ListHistory(context.Background(), f.principal, f.siteID, HistoryFilter{AlertID: alertID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func trafficFixture(t *testing.T, server *slowMailServer, limits deliveryLimits,
 	}
 	row = func(alert Alert) DeliveryRecord {
 		t.Helper()
-		rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{AlertID: alert.ID})
+		rows, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{AlertID: alert.ID})
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("history = %+v, %v", rows, err)
 		}
@@ -456,6 +456,57 @@ func TestAlertsThatCannotBeLoadedAreAPlainError(t *testing.T) {
 	repo.loadErr = errors.New("database is down")
 	if err := e.Job().Run(context.Background()); err == nil || err.Error() != "load alerts: database is down" || e.pause != 0 {
 		t.Fatalf("%v, pause %s", err, e.pause)
+	}
+}
+
+// An alert that fails each time is tried soon again, but never keeps the others waiting
+// longer than usual.
+func TestSteadyErrorsDoNotSlowTheJob(t *testing.T) {
+	e := NewEvaluator(&fakeRepository{}, &fakeMetricSource{}, staticRegistry{}, &fakeActiveVisitors{}, &fakeDeliverer{}, nil)
+	var pauses []time.Duration
+	for range 8 {
+		if err := e.nextRun(time.Now(), time.Minute, errors.New("alert 1 fails")); err == nil {
+			t.Fatal("no error")
+		}
+		pauses = append(pauses, e.pause/time.Second)
+	}
+	if !slices.Equal(pauses, []time.Duration{1, 2, 4, 8, 16, 32, 60, 60}) {
+		t.Fatalf("pauses %v", pauses)
+	}
+	if err := e.nextRun(time.Now(), time.Minute, nil); err != nil || e.retry != 0 {
+		t.Fatalf("%v, retry %s", err, e.retry)
+	}
+}
+
+// The history row remembers who has the email. It is written again when the server
+// stopped before it was there.
+func TestDeliveryWithoutAHistoryRowSendsOnce(t *testing.T) {
+	server := &slowMailServer{}
+	server.stalls.Store(1)
+	limits := defaultDeliveryLimits
+	limits.email.Each = time.Second
+	f, first, second, _, run := slowMailFixture(t, server, limits)
+	ctx := context.Background()
+	channel, err := f.service.CreateChannel(ctx, f.principal, ChannelInput{Kind: ChannelEmail, Name: "Two", Recipients: []string{"good@example.test", "bad@example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`update alerts set enabled=false where id=$1`, second.ID)
+	exec(`update alerts set channel_ids=array[$2::bigint] where id=$1`, first.ID, channel.ID)
+	_ = run() // nobody gets it
+	exec(`delete from alert_delivery_log where alert_id=$1`, first.ID)
+	exec(`update alerts set delivery_state=delivery_state-'attempt_counts' where id=$1`, first.ID)
+	for range 3 {
+		_ = run()
+	}
+	if got := server.received("good@example.test"); got != 1 {
+		t.Fatalf("%d emails, want 1", got)
 	}
 }
 

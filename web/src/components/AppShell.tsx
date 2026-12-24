@@ -26,6 +26,8 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useManagedState } from '@/lib/instanceConfig'
+import { dismissCopyMessage } from '@/lib/copyWithToast'
+import { keepFocus, pageChanged } from '@/lib/returnFocus'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useTheme } from '@/lib/theme'
 import { en } from '@/messages/en'
@@ -73,11 +75,12 @@ export function AppShell({
   const [sidebarOpen] = useState(() => sidebarStartsOpen(document.cookie, window.innerWidth))
   // The palette's switch commands keep the current page, like the sidebar switchers.
   const currentRoute = useCurrentRoute()
-  const { pathname, requestedSite, renderedPathnames } = useRouterState({
+  const { pathname, shownPathname, requestedSite, renderedPathnames } = useRouterState({
     select: (state) => {
       const params = state.matches.at(-1)?.params
       return {
         pathname: state.location.pathname,
+        shownPathname: state.resolvedLocation?.pathname,
         requestedSite: params && 'site' in params ? params.site : undefined,
         // Location advances before Outlet commits its active matches. Cover
         // both snapshots so back/forward cannot briefly mount a blocked page.
@@ -117,6 +120,11 @@ export function AppShell({
     void privateRequest('PATCH', '/api/private/me', { body: { preferences: { last_site_id: scopedSite.id } } }).catch(() => undefined)
   }, [scopedSite])
 
+  // The text of a failed copy belongs to the page it was on.
+  useEffect(() => dismissCopyMessage, [pathname])
+
+  useEffect(() => { if (shownPathname) pageChanged(shownPathname) }, [shownPathname])
+
   const openPalette = () => {
     setPaletteLoaded(true)
     setPaletteOpen(true)
@@ -125,7 +133,11 @@ export function AppShell({
   const runPaletteCommand = (command: PaletteCommand) => {
     setPaletteOpen(false)
     recordRecentCommand(me.user.id, command.id)
-    if (command.kind === 'navigate') router.history.push(command.href)
+    if (command.kind === 'navigate') {
+      // The same page again is no change of page, but its button in the palette is gone too.
+      if (new URL(command.href, window.location.origin).pathname === window.location.pathname) keepFocus()
+      router.history.push(command.href)
+    }
     else if (command.action === 'theme') toggle()
     else if (command.action === 'help') setHelpOpen(true)
     else if (command.action === 'about') setAboutOpen(true)

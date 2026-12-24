@@ -3,6 +3,7 @@ package replay
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -137,17 +138,28 @@ type fakeS3 struct {
 	server    *httptest.Server
 	mu        sync.Mutex
 	objects   map[string][]byte
+	metadata  map[string]string // the names of the parts, by object
 	pageSize  int
 	listCalls int
+	before    func(http.ResponseWriter, *http.Request) bool // answers instead, if it returns true
 }
 
 func newFakeS3(t *testing.T) *fakeS3 {
 	t.Helper()
-	fake := &fakeS3{t: t, objects: make(map[string][]byte)}
+	fake := &fakeS3{t: t, objects: make(map[string][]byte), metadata: make(map[string]string)}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serveHTTP))
 	t.Cleanup(fake.server.Close)
 	return fake
 }
+
+// intercept sets what comes before each request. It runs without the lock.
+func (f *fakeS3) intercept(before func(http.ResponseWriter, *http.Request) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.before = before
+}
+
+func fakeETag(body []byte) string { return fmt.Sprintf(`"%x"`, md5.Sum(body)) }
 
 func (f *fakeS3) URL() string { return f.server.URL }
 
@@ -176,6 +188,19 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.TrimPrefix(r.URL.EscapedPath(), "/replays/")
 	key, _ = strings.CutSuffix(key, "/")
+	f.mu.Lock()
+	before := f.before
+	f.mu.Unlock()
+	if before != nil && before(w, r) {
+		return
+	}
+	var sent []byte
+	if r.Method == http.MethodPut {
+		var err error
+		if sent, err = io.ReadAll(r.Body); err != nil {
+			return // the client gave up: nothing is stored
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -212,19 +237,24 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPut:
-		if r.Header.Get("If-None-Match") == "*" {
-			if _, exists := f.objects[key]; exists {
+		stored, exists := f.objects[key]
+		if match := r.Header.Get("If-Match"); match != "" {
+			if !exists {
+				http.NotFound(w, r)
+				return
+			}
+			if match != fakeETag(stored) {
 				w.WriteHeader(http.StatusPreconditionFailed)
 				return
 			}
 		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			f.t.Errorf("read PUT: %v", err)
-			http.Error(w, "read", http.StatusInternalServerError)
+		if r.Header.Get("If-None-Match") == "*" && exists {
+			w.WriteHeader(http.StatusPreconditionFailed)
 			return
 		}
-		f.objects[key] = body
+		f.objects[key] = sent
+		f.metadata[key] = r.Header.Get("X-Amz-Meta-" + partsMetadata)
+		w.Header().Set("ETag", fakeETag(sent))
 		w.WriteHeader(http.StatusOK)
 	case http.MethodGet:
 		body, exists := f.objects[key]
@@ -234,7 +264,8 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 		w.Header().Set("Last-Modified", "Thu, 08 Oct 2026 00:00:00 GMT")
-		w.Header().Set("ETag", `"fake-etag"`)
+		w.Header().Set("ETag", fakeETag(body))
+		w.Header().Set("X-Amz-Meta-"+partsMetadata, f.metadata[key])
 		_, _ = w.Write(body)
 	case http.MethodHead:
 		body, exists := f.objects[key]
@@ -244,7 +275,8 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 		w.Header().Set("Last-Modified", "Thu, 08 Oct 2026 00:00:00 GMT")
-		w.Header().Set("ETag", `"fake-etag"`)
+		w.Header().Set("ETag", fakeETag(body))
+		w.Header().Set("X-Amz-Meta-"+partsMetadata, f.metadata[key])
 	case http.MethodDelete:
 		delete(f.objects, key)
 		w.WriteHeader(http.StatusNoContent)

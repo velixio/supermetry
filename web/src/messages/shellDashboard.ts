@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // Strings of the dashboard's shared components: main chart, CSV export menu, world map and date picker.
 // Split from shell.ts so the initial bundle does not carry them. Read them when rendering, never at module scope.
@@ -19,6 +19,7 @@ export const shellDashboard = {
     exportCsv: 'Export CSV',
     exporting: 'Exporting…',
     failed: 'CSV export failed.',
+    limited: fmt('The file ends at the limit of {rows} rows, so some may be missing. Choose a shorter period or add a filter.', (rows: string) => ({ rows })),
     safeOnly: 'Safe aggregate categories only.',
     verifiedPages: 'Verified pages (partial)',
     options: {

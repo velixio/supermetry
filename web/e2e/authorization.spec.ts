@@ -28,7 +28,8 @@ async function createMember(
   expect(token, 'issued invitation must contain a query token').toBeTruthy()
   const accepted = await request.post(
     `/api/private/invitations/${encodeURIComponent(token!)}/accept`,
-    { data: { name: 'Authorization test', password } },
+    // From another address: the server checks only 40 passwords a minute for each, and the tests need more on a fast machine.
+    { headers: { 'X-Forwarded-For': '203.0.113.10' }, data: { name: 'Authorization test', password } },
   )
   expect(accepted.ok(), await accepted.text()).toBe(true)
   return ((await accepted.json()) as { user_id: number }).user_id

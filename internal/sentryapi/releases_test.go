@@ -178,10 +178,10 @@ func TestRepostExistingReleaseAppliesStatus(t *testing.T) {
 	if s != 208 || rel["status"] != "open" {
 		t.Fatalf("restore repost = %d %v", s, rel)
 	}
-	// A restricted key that cannot use the release changes nothing.
+	// A key that cannot use the release gets one of its own and leaves this one alone.
 	narrow := e.svc(t, e.owner, []string{Scope}, []int32{20})
-	if s, _ := e.json(t, "POST", relBase, narrow, map[string]any{"version": "1.0.0", "status": "archived"}); s != 404 {
-		t.Fatalf("foreign repost = %d", s)
+	if s, rel := e.json(t, "POST", relBase, narrow, map[string]any{"version": "1.0.0", "status": "archived"}); s != 201 || rel["status"] != "archived" {
+		t.Fatalf("foreign repost = %d %v", s, rel)
 	}
 	if _, rel = e.json(t, "GET", relBase+"1.0.0/", token, nil); rel["status"] != "open" {
 		t.Fatalf("status after foreign repost = %v", rel["status"])

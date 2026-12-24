@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/appmonitors"
 	"supermetry/internal/sites"
 )
 
@@ -85,7 +86,7 @@ func TestBuildPagerDutyEventKeyedCandidateAndSummaryLimit(t *testing.T) {
 func TestPagerDutyKeyOfIssueAlerts(t *testing.T) {
 	at := time.Date(2026, 11, 18, 9, 30, 0, 123456789, time.UTC)
 	notification := func(issue int64) Notification {
-		return Notification{AlertID: 5, Kind: AlertAppNewIssue, FiredAt: at, App: &AppNotification{IssueID: issue}}
+		return Notification{AlertID: 5, Kind: AlertAppNewIssue, FiredAt: time.Now(), From: at, App: &AppNotification{IssueID: issue}}
 	}
 	first, second := pagerDutyDedupKey(notification(7)), pagerDutyDedupKey(notification(8))
 	if first != "supermetry-5-1794994200-issue-7" || first == second {
@@ -185,6 +186,9 @@ func TestPagerDutyChannelTestResolvesItself(t *testing.T) {
 	if first.Rule.Status != ruleStatusFiring || second.Rule.Status != ruleStatusResolve || first.Rule.Key != second.Rule.Key || first.Rule.Key == "" {
 		t.Fatalf("test notifications = %+v / %+v", first.Rule, second.Rule)
 	}
+	if got := pagerDutySeverity(first); got != "error" {
+		t.Errorf("severity = %s", got)
+	}
 }
 
 func TestPagerDutyBlocksPrivateEndpointByDefault(t *testing.T) {
@@ -241,6 +245,74 @@ func TestServicePagerDutyChannelSealsAndNeverReturnsKey(t *testing.T) {
 
 // A metric incident pages with a trigger and, once resolved, a resolve with the
 // same dedup key, sent only to the PagerDuty channels that took the trigger.
+// The recovery of a cron monitor closes the incident that its failure opened, also
+// after a retry, after more than a day, and with a failure in between.
+func TestPagerDutyMonitorOutageIsOneIncident(t *testing.T) {
+	for name, outage := range map[string]time.Duration{"short": 10 * time.Minute, "two days": 48 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			f := newRuleFixture(t)
+			ctx := context.Background()
+			srv := newPDServer(500)
+			defer srv.Close()
+			dispatcher := NewDispatcher(nil, NewWebhookClient(WebhookOptions{AllowPrivate: true}), nil)
+			dispatcher.SetPagerDuty(srv.URL, "https://stats.example.test")
+			channel, err := f.service.CreateChannel(ctx, f.principal, ChannelInput{Kind: ChannelPagerDuty, Name: "Primary", RoutingKey: testRoutingKey})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule := monitorRule(f, "missed")
+			rule.Actions = chanAction(channel.ID)
+			alert := f.newRule(t, "Nightly job", rule)
+			store := appmonitors.NewStore(f.pool, func() time.Time { return f.now })
+			run := func() {
+				ev := NewRuleEvaluator(f.service, f.service, f.source, NewAppStore(f.pool), dispatcher, staticRegistryFor(f), func() time.Time { return f.now }).WithMonitors(store)
+				_ = ev.Run(ctx) // fails while the test server does
+			}
+			checkIn := func(id string) {
+				t.Helper()
+				if err := store.Record(ctx, appmonitors.CheckIn{SiteID: f.siteID, Slug: "nightly", Environment: "production", ID: id, Status: appmonitors.StatusOK, At: f.now,
+					Config: &appmonitors.Config{ScheduleType: appmonitors.ScheduleInterval, Schedule: "1 hour", MarginMinutes: 1}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.now = f.now.Add(time.Minute)
+			checkIn(monitorCheckin1)
+			f.now = f.now.Add(time.Hour + 3*time.Minute)
+			if _, _, err := store.Sweep(ctx, f.now); err != nil {
+				t.Fatal(err)
+			}
+			run()
+			srv.setStatus(202)
+			run()
+			f.now = f.now.Add(outage)
+			if _, _, err := store.Sweep(ctx, f.now); err != nil {
+				t.Fatal(err)
+			}
+			run()
+			checkIn(monitorCheckin2)
+			srv.setStatus(500)
+			run()
+			srv.setStatus(202)
+			run()
+			run()
+			events := srv.events(t)
+			var actions []string
+			for _, event := range events {
+				actions = append(actions, event["event_action"].(string))
+				if event["dedup_key"] != events[0]["dedup_key"] {
+					t.Errorf("key %v, want %v", event["dedup_key"], events[0]["dedup_key"])
+				}
+			}
+			if got := strings.Join(actions, " "); got != "trigger trigger resolve resolve" {
+				t.Errorf("events: %s", got)
+			}
+			if key, _ := events[0]["dedup_key"].(string); !strings.HasPrefix(key, "supermetry-"+itoa(alert.ID)+"-monitor:") {
+				t.Errorf("key %q", key)
+			}
+		})
+	}
+}
+
 func TestPagerDutyTriggerAndResolveRouting(t *testing.T) {
 	f := newRuleFixture(t)
 	ctx := context.Background()

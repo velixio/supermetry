@@ -82,6 +82,17 @@ func TestWorkerDeletesMatchingSessionsOnly(t *testing.T) {
 	if err := worker.RunOnce(ctx); err != nil {
 		t.Fatalf("idle run: %v", err)
 	}
+	// Its visits stay known for two days, for events that had to wait in the writer.
+	for _, passed := range []time.Duration{47 * time.Hour, 49 * time.Hour} {
+		worker.now = func() time.Time { return time.Now().Add(passed) }
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var known int
+		if err := pool.QueryRow(ctx, `select count(*) from data_purge_sessions`).Scan(&known); err != nil || (known > 0) != (passed < keepSessions) {
+			t.Errorf("after %v: %d known visits, %v", passed, known, err)
+		}
+	}
 }
 
 func TestWorkerCountryFilterAndUnknownSource(t *testing.T) {
