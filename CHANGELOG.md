@@ -170,6 +170,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
 - An email template without a subject gets the subject of the standard message instead of none.
+- The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 
 ## v0.1.38 (2026-12-22)
 
