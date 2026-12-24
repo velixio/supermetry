@@ -5,9 +5,10 @@ import { InfoTip } from '@/components/InfoTip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { copyText } from '@/lib/clipboard'
+import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 import { en } from '@/messages/en'
+import { uiFlows } from '@/messages/uiFlows'
 
 import { EVENTS_PAGE, useIssueEvents, type AppIssueEvents, type EventOrder } from './api'
 import type { AppSearch } from './search'
@@ -41,13 +42,23 @@ function EventRow({ event, org, site, siteId, issueId, initiallyOpen }: { event:
               <EventStack siteId={siteId} eventId={event.event_id} org={org} site={site} fallback={<PlainFrames frames={event.frames} />} />
             </Suspense>
           ) : <PlainFrames frames={event.frames} />}
-          {event.frames ? <div><Button type="button" size="sm" variant="outline" onClick={() => void copyText(event.frames)}>{t.detail.copyFrames}</Button></div> : null}
+          {event.frames ? <CopyFrames frames={event.frames} /> : null}
           {event.event_id ? (
             <div><Link className="text-sm font-medium underline" to="/app/$org/$site/issues/$issue/events/$event" params={{ org, site, issue: String(issueId), event: event.event_id }}>{t.detail.fullEvent}</Link></div>
           ) : null}
         </div>
       ) : null}
     </li>
+  )
+}
+
+function CopyFrames({ frames }: { frames: string }) {
+  const { copied, copy } = useCopyStatus()
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="button" size="sm" variant="outline" onClick={() => void copy(frames)}>{t.detail.copyFrames}</Button>
+      {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
+    </div>
   )
 }
 

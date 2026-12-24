@@ -3,7 +3,7 @@ import { CheckIcon, CopyIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { copyText } from '@/lib/clipboard'
-import { showTextToCopy } from '@/lib/copyWithToast'
+import { dismissCopyMessage, showTextToCopy } from '@/lib/copyWithToast'
 import { en } from '@/messages/en'
 
 /** Copies text and says whether it worked. The text is not always on the page, so a message shows it on failure. */
@@ -15,8 +15,9 @@ export function CopyButton({ text, label, children }: { text: string; label: str
     window.clearTimeout(timer.current)
     const ok = await copyText(text)
     setCopied(ok)
-    if (ok) timer.current = window.setTimeout(() => setCopied(false), 4000)
-    else showTextToCopy(text, label)
+    if (!ok) return showTextToCopy(text, label)
+    dismissCopyMessage()
+    timer.current = window.setTimeout(() => setCopied(false), 4000)
   }
   return (
     <>
