@@ -56,6 +56,20 @@ describe('LogSearch', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument())
   })
 
+  it('searches up to now each time, not up to the moment the page was opened', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-18T10:00:30Z'))
+    privateRequest.mockResolvedValue({ data: [log()], next_cursor: null })
+    renderWithQuery(<LogSearch org="acme" site="desk" siteId={7} timezone="UTC" />)
+    await screen.findByText('payment failed')
+    const ends = () => privateRequest.mock.calls.map(([, path]) => new URLSearchParams(String(path).split('?')[1]).get('to'))
+    fireEvent.click(screen.getByRole('button', { name: 'Search logs' }))
+    await waitFor(() => expect(ends()).toEqual(['2026-11-18T10:01:00.000Z', '2026-11-18T10:01:00.000Z']))
+    now.mockReturnValue(Date.parse('2026-11-18T10:07:30Z'))
+    fireEvent.click(screen.getByRole('button', { name: 'Search logs' }))
+    await waitFor(() => expect(ends().at(-1)).toBe('2026-11-18T10:08:00.000Z'))
+    now.mockRestore()
+  })
+
   it('shows the setup hint when there are no logs', async () => {
     privateRequest.mockResolvedValue({ data: [], next_cursor: null })
     renderWithQuery(<LogSearch org="acme" site="desk" siteId={7} timezone="UTC" />)

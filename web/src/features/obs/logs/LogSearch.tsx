@@ -24,19 +24,24 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
   const [draft, setDraft] = useState(initialQuery)
   const [q, setQ] = useState(initialQuery)
   const [range, setRange] = useState<LogRange>('24h')
-  const [window] = useState(() => floorMinute(Date.now()))
-  const to = new Date(window + 60_000).toISOString()
-  const from = new Date(window + 60_000 - spans[range]).toISOString()
+  // The end of the range: now, when the page opens and each time the reader searches or changes the range.
+  const [end, setEnd] = useState(() => floorMinute(Date.now()))
+  const to = new Date(end + 60_000).toISOString()
+  const from = new Date(end + 60_000 - spans[range]).toISOString()
   const logs = useObsLogSearch(siteId, q, from, to)
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    const now = floorMinute(Date.now())
+    // The same search within the same minute has the same address, so it is asked again.
+    if (draft === q && now === end) void logs.refetch()
     setQ(draft)
+    setEnd(now)
     onQueryChange?.(draft.trim())
   }
 
   const rows = logs.data?.pages.flatMap((page) => page.data) ?? []
-  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(logs, rows.length, JSON.stringify([siteId, q, range]))
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(logs, rows.length, JSON.stringify([siteId, q, range, end]))
   const problem = listError instanceof ApiProblem && listError.status === 400 ? listError : null
 
   return (
@@ -51,7 +56,7 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
         </Field>
         <Field className="sm:w-44">
           <FieldLabel htmlFor="log-range">{t.range}</FieldLabel>
-          <Select value={range} onValueChange={(value) => setRange(value as LogRange)}>
+          <Select value={range} onValueChange={(value) => { setRange(value as LogRange); setEnd(floorMinute(Date.now())) }}>
             <SelectTrigger className="max-sm:min-h-11 w-full sm:min-h-9" id="log-range"><SelectValue /></SelectTrigger>
             <SelectContent><SelectGroup>
               {(Object.keys(spans) as LogRange[]).map((key) => <SelectItem key={key} value={key}>{t.ranges[key]}</SelectItem>)}
