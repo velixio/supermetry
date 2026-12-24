@@ -37,7 +37,7 @@ func (d *Dispatcher) DeliverMessage(ctx context.Context, channel DeliveryChannel
 		if d.telegram == nil {
 			return errors.New("Telegram delivery is unavailable")
 		}
-		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, escapeTemplateValue(channel.Kind, text))
+		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, escapeTemplateValue(channel.Kind, text), false)
 	case ChannelPagerDuty:
 		return d.DeliverPagerDuty(ctx, channel, PagerDutyMessage{
 			Key: messageKey(kind, subject, text, time.Now()), Summary: subject, Severity: "info", Text: text,
@@ -90,10 +90,11 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 	notification = withLink(notification, d.baseURL)
 	var message RenderedMessage
 	var err error
-	if channel.Template.Body == "" {
-		message, err = renderDefault(channel.Kind, notification)
-	} else {
+	customized := channel.Template.Body != ""
+	if customized {
 		message, err = RenderTemplate(channel.Kind, channel.Template, notification)
+	} else {
+		message, err = renderDefault(channel.Kind, notification)
 	}
 	if err != nil {
 		return err
@@ -112,12 +113,12 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 			return errors.New("webhook delivery is unavailable")
 		}
 		return d.webhooks.sendRendered(ctx, channel.Kind, channel.URL, channel.Secret, notification, message.Body,
-			messageStyle{markup: channel.Template.Body != "", mentions: templateMentions(channel.Template.Body)})
+			messageStyle{customized: customized, mentions: templateMentions(channel.Template.Body)})
 	case ChannelTelegram:
 		if d.telegram == nil {
 			return errors.New("Telegram delivery is unavailable")
 		}
-		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, message.Body)
+		return d.telegram.SendMessage(ctx, channel.BotToken, channel.ChatID, message.Body, customized)
 	case ChannelPagerDuty:
 		body, err := BuildPagerDutyEvent(channel.RoutingKey, notification, message.Body, d.baseURL)
 		if err != nil {

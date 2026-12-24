@@ -186,6 +186,9 @@ func TestPagerDutyChannelTestResolvesItself(t *testing.T) {
 	if first.Rule.Status != ruleStatusFiring || second.Rule.Status != ruleStatusResolve || first.Rule.Key != second.Rule.Key || first.Rule.Key == "" {
 		t.Fatalf("test notifications = %+v / %+v", first.Rule, second.Rule)
 	}
+	if got := pagerDutySeverity(first); got != "error" {
+		t.Errorf("severity = %s", got)
+	}
 }
 
 func TestPagerDutyBlocksPrivateEndpointByDefault(t *testing.T) {

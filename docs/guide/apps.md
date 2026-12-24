@@ -400,7 +400,7 @@ A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. 
 
 ### Messages
 
-A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone.
+A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone. Names and titles over 200 characters are cut in Supermetry's own messages.
 
 Webhook channels receive JSON:
 

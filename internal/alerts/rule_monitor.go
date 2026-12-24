@@ -16,7 +16,7 @@ import (
 // MonitorSource lists the threshold crossings of cron monitors. The
 // appmonitors Store implements it.
 type MonitorSource interface {
-	AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]appmonitors.AlertEvent, error)
+	AlertEvents(ctx context.Context, q appmonitors.AlertQuery) ([]appmonitors.AlertEvent, error)
 }
 
 // WithMonitors sets the source monitor rules read; without one a monitor rule
@@ -37,7 +37,7 @@ func monitorTriggerName(status string) string {
 // monitorCandidates turns the monitor crossings of the last day (or since the
 // rule was created) into candidates. A crossing is recorded once by the
 // monitor state machine, which applies the failure and recovery thresholds, so
-// this only filters and keys: see eventKey and failureKeys.
+// this only filters and keys: see AlertEvent.Key and failureKeys.
 func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site sites.Site, now time.Time) ([]Candidate, error) {
 	if e.monitors == nil {
 		return nil, nil
@@ -48,7 +48,13 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	if alert.CreatedAt.After(since) {
 		since = alert.CreatedAt
 	}
-	events, err := e.monitors.AlertEvents(ctx, site.ID, since, appCandidateLimit)
+	q := appmonitors.AlertQuery{SiteID: site.ID, AlertID: alert.ID, Since: since, Slugs: trig.Slugs, Environments: rule.Filters.Environments, Limit: appCandidateLimit}
+	for _, status := range []string{appmonitors.StatusError, appmonitors.StatusMissed, appmonitors.StatusTimeout} {
+		if slices.Contains(trig.On, monitorTriggerName(status)) {
+			q.Failures = append(q.Failures, status)
+		}
+	}
+	events, err := e.monitors.AlertEvents(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -67,12 +73,6 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	failed := map[int64]string{}
 	var out []Candidate
 	for i, ev := range events {
-		if len(trig.Slugs) > 0 && !slices.Contains(trig.Slugs, ev.Slug) {
-			continue
-		}
-		if len(rule.Filters.Environments) > 0 && !slices.Contains(rule.Filters.Environments, ev.Environment) {
-			continue
-		}
 		id := strconv.FormatInt(ev.MonitorID, 10)
 		var key, status, severity, openedBy string
 		var when time.Time
@@ -84,11 +84,11 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			// A recovery that was not reported in time is dropped once a later failure
 			// was: it would read as the end of an outage that is still going on.
 			if !notifyResolve || slices.ContainsFunc(events[i+1:], func(later appmonitors.AlertEvent) bool {
-				return !later.Ends() && later.MonitorID == ev.MonitorID && failures[eventKey(later)].fired
+				return !later.Ends() && later.MonitorID == ev.MonitorID && failures[later.Key()].fired
 			}) {
 				continue
 			}
-			if !known { // the outage began before the time these events are from
+			if !known { // the outage began before these events
 				if openedBy, err = e.openFailure(ctx, alert.ID, "monitor:"+id+":"); err != nil {
 					return nil, err
 				}
@@ -96,18 +96,15 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			if openedBy == "" {
 				continue
 			}
-			key, status, when = eventKey(ev), ruleStatusResolve, ev.At
+			key, status, when = ev.Key(), ruleStatusResolve, ev.At
 		default:
 			openedBy = failed[ev.MonitorID]
 			failed[ev.MonitorID] = openedBy
-			if !slices.Contains(trig.On, monitorTriggerName(ev.Status)) {
-				continue
-			}
 			when = ev.At
 			if ev.ExpectedAt != nil {
 				when = *ev.ExpectedAt
 			}
-			failure := failures[eventKey(ev)]
+			failure := failures[ev.Key()]
 			key, status, severity = failure.key, ruleStatusFiring, "critical"
 			if openedBy == "" && !failure.withheld {
 				failed[ev.MonitorID] = key
@@ -151,7 +148,7 @@ type monitorFailure struct {
 	withheld bool // committed without being sent (silenced, or no enabled channel)
 }
 
-// failureKeys looks up the failure events by their eventKey, which is also the key
+// failureKeys looks up the failure events by their Key, which is also the key
 // they fire with. Releases up to v0.1.38 used the expected time instead
 // (slotKey), so that a second failure of the same slot was lost. A failure they
 // have reported keeps that key: it is not reported again, and its recovery
@@ -160,7 +157,7 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 	var keys []string
 	for _, ev := range events {
 		if !ev.Ends() {
-			keys = append(keys, eventKey(ev), suppressedKeyPrefix+eventKey(ev))
+			keys = append(keys, ev.Key(), suppressedKeyPrefix+ev.Key())
 			if ev.OldAt != nil {
 				keys = append(keys, slotKey(ev), suppressedKeyPrefix+slotKey(ev))
 			}
@@ -178,7 +175,7 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 		if ev.Ends() {
 			continue
 		}
-		f := monitorFailure{key: eventKey(ev)}
+		f := monitorFailure{key: ev.Key()}
 		// A failure after the notice is another one of the same slot.
 		if ev.OldAt != nil {
 			if at, ok := seen[slotKey(ev)]; ok && !ev.OldAt.After(at) {
@@ -187,25 +184,9 @@ func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events [
 		}
 		_, f.fired = seen[f.key]
 		_, f.withheld = seen[suppressedKeyPrefix+f.key]
-		out[eventKey(ev)] = f
+		out[ev.Key()] = f
 	}
 	return out, nil
-}
-
-// eventKey has the id of the event, because several events of a monitor can have the
-// same time: monitor:<id>:event<event id>:<status, or resolved for an end>. An event
-// with OldAt keeps the key that earlier releases gave it, with microseconds for a
-// failure and seconds for an end.
-func eventKey(ev appmonitors.AlertEvent) string {
-	switch {
-	case ev.OldAt != nil && ev.Ends():
-		return fmt.Sprintf("monitor:%d:%d:resolved", ev.MonitorID, ev.OldAt.Unix())
-	case ev.OldAt != nil:
-		return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, ev.OldAt.UnixMicro(), ev.Status)
-	case ev.Ends():
-		return fmt.Sprintf("monitor:%d:event%d:resolved", ev.MonitorID, ev.ID)
-	}
-	return fmt.Sprintf("monitor:%d:event%d:%s", ev.MonitorID, ev.ID, ev.Status)
 }
 
 // slotKey is for an event with OldAt.
