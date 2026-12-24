@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	maxRevenueOrders      = 20000
+	maxRevenueOrders      = api.MaxRevenueOrders
 	maxRevenueTouches     = 200000
 	defaultRevenueRows    = 50
 	maxRevenueRows        = 500

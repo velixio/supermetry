@@ -144,11 +144,17 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, RevenueCustomersResponse{Data: customers})
 }
 
+// MaxRevenueOrders is how many orders one revenue report reads.
+const MaxRevenueOrders = 20000
+
 func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="revenue-`+report.Breakdown+`.csv"`)
 	if report.VisitsAvailableFrom != nil {
 		w.Header().Set("X-Supermetry-Visits-Available-From", report.VisitsAvailableFrom.Format(time.DateOnly))
+	}
+	if report.Truncated {
+		w.Header().Set("X-Supermetry-Order-Limit", strconv.Itoa(MaxRevenueOrders))
 	}
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{report.Breakdown, "orders", "revenue", "average_order_value", "unique_customers", "repeat_customers", "repeat_rate"})

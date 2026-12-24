@@ -4156,6 +4156,8 @@ export interface paths {
          *     a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
          *     currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
          *     which needs the `data:export` scope. An export without `limit` has every row.
+         *     When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header
+         *     `X-Supermetry-Order-Limit` with that number.
          */
         get: operations["getRevenueReport"];
         put?: never;

@@ -104,6 +104,18 @@ func TestRevenueReportEndpoint(t *testing.T) {
 		}
 	})
 
+	t.Run("csv export names the order limit when it cut the report", func(t *testing.T) {
+		exporter := api.Principal{OrgID: 7, Scopes: []string{"stats:read", "data:export"}, SiteIDs: []int32{1}}
+		for truncated, want := range map[bool]string{true: "20000", false: ""} {
+			cut := *stub
+			cut.report.Truncated = truncated
+			response := revenueRequest(t, &cut, exporter, revenueQuery, "Accept", "text/csv")
+			if got := response.Header().Get("X-Supermetry-Order-Limit"); response.Code != http.StatusOK || got != want {
+				t.Errorf("truncated %v: status = %d, X-Supermetry-Order-Limit = %q, want %q", truncated, response.Code, got, want)
+			}
+		}
+	})
+
 	t.Run("authorization and validation", func(t *testing.T) {
 		calls := stub.calls
 		for name, tt := range map[string]struct {
