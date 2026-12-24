@@ -321,3 +321,32 @@ func TestAppExportIsScopedToItsSite(t *testing.T) {
 		t.Fatalf("site 9 events rows = %d", got)
 	}
 }
+
+// A version can have several releases. The export has the one that the project uses.
+func TestAppExportHasOneReleaseOfAVersion(t *testing.T) {
+	e, ctx, pool := newAppExportPool(t)
+	if _, err := pool.Exec(ctx, `insert into app_releases(id,org_id,version,site_ids,date_created) overriding system value values
+ (11,1,'1.1.0','{8}','2026-10-02T08:00:00Z'),(12,1,'1.1.0','{7}','2026-10-02T08:00:00Z');
+insert into app_deploys(id,release_id,org_id,environment,date_created) overriding system value values
+ (11,11,1,'theirs','2026-10-02T08:31:00Z'),(12,12,1,'ours','2026-10-02T08:31:00Z');
+insert into app_release_commits(release_id,commit_id,position) values (11,2,0),(12,2,0)`); err != nil {
+		t.Fatal(err)
+	}
+	files, _, _ := exportFiles(t, e, ctx, 7)
+	column := func(file string, column int) string {
+		var out []string
+		for _, row := range files[file][1:] {
+			out = append(out, row[column])
+		}
+		return strings.Join(out, " ")
+	}
+	if got := column("app_releases.csv", 0); got != "12" {
+		t.Errorf("releases = %s, want 12", got)
+	}
+	if got := column("app_deploys.csv", 0); got != "4 12" { // 4 names the project
+		t.Errorf("deploys = %s, want 4 12", got)
+	}
+	if got := column("app_commits.csv", 2); got != "abcd0002" {
+		t.Errorf("commits = %s, want abcd0002", got)
+	}
+}

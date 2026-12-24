@@ -3,6 +3,8 @@ package appquery
 import (
 	"context"
 	"time"
+
+	"supermetry/internal/apprelease"
 )
 
 // maxDeploys bounds one deploy-marker read.
@@ -20,10 +22,8 @@ type Deploy struct {
 }
 
 // Deploys lists the deploys that apply to the site and fall inside the range
-// (site time zone, clamped to retention), newest first. A deploy applies to
-// the projects it names; one naming none applies to its release's projects,
-// and an org-wide release applies to every project of the org. Filter
-// environment and an exact release narrow the list.
+// (site time zone, clamped to retention), newest first. Filter environment and
+// an exact release narrow the list.
 func (q *Querier) Deploys(ctx context.Context, scope Scope, f Filter, release string) ([]Deploy, error) {
 	w, err := q.window(scope, f)
 	if err != nil {
@@ -42,9 +42,7 @@ where d.org_id = $1
   and d.at >= $2 and d.at < $3
   and ($4 = '' or d.environment = $4)
   and ($5 = '' or r.version = $5)
-  and (case when cardinality(d.site_ids) > 0 then $6 = any(d.site_ids)
-            when cardinality(r.site_ids) > 0 then $6 = any(r.site_ids)
-            else true end)
+  and `+apprelease.DeployApplies("$6::int")+`
 order by d.at desc, d.id desc
 limit $7`, scope.OrgID, w.start, w.end, f.Environment, release, scope.SiteID, maxDeploys)
 	if err != nil {
