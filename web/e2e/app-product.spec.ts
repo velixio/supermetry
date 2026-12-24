@@ -62,10 +62,11 @@ test('app project: product screens feed the Users page (DAU 1 today, MAU 4)', as
   await page.goto(`/app/${owner.orgSlug}/${site.slug}/users`)
   await expect(page.getByRole('heading', { name: 'Sessions & users' })).toBeVisible()
   const tiles = page.getByLabel('Active installs', { exact: true })
+  const value = (label: string) => tiles.locator('section', { hasText: label }).getByRole('heading')
   await expect(async () => {
     await page.reload()
-    await expect(tiles.locator('div', { hasText: 'DAU (latest day)' }).first()).toContainText('1')
-    await expect(tiles.locator('div', { hasText: 'MAU' }).first()).toContainText('4')
+    await expect(value('DAU (latest day)')).toHaveText('1')
+    await expect(value('MAU')).toHaveText('4')
   }).toPass({ timeout: 15_000 })
 
   await page.getByRole('tab', { name: 'Platform' }).click()
