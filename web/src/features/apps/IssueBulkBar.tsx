@@ -1,9 +1,11 @@
 import { Button } from '@/components/ui/button'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
+import { ActionSelect } from './ActionSelect'
 import { useAppAssignees, useBulkIssues, type AppIssueChange, type BulkTarget } from './api'
 
-const selectClass = 'h-9 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
+type Priority = keyof typeof t.common.priority
+const PRIORITIES: Priority[] = ['high', 'medium', 'low']
 
 /** Actions on the checked issues, or on every issue the current search matches. */
 export function IssueBulkBar({ siteId, count, matching, target, onDone }: {
@@ -31,17 +33,10 @@ export function IssueBulkBar({ siteId, count, matching, target, onDone }: {
       <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'resolved' })}>{t.bulk.resolve}</Button>
       <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ status: 'ignored' })}>{t.bulk.ignore}</Button>
       <Button size="sm" variant="outline" disabled={bulk.isPending} onClick={() => run({ archive: true })}>{t.bulk.archive}</Button>
-      <select className={selectClass} aria-label={t.bulk.assignLabel} value="" disabled={bulk.isPending}
-        onChange={(event) => { if (event.target.value !== '') run({ assignee: Number(event.target.value) }) }}>
-        <option value="">{t.bulk.assignTo}</option>
-        <option value={0}>{t.common.unassigned}</option>
-        {(assignees.data?.members ?? []).map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}
-      </select>
-      <select className={selectClass} aria-label={t.bulk.priorityLabel} value="" disabled={bulk.isPending}
-        onChange={(event) => { if (event.target.value !== '') run({ priority: event.target.value as 'high' | 'medium' | 'low' }) }}>
-        <option value="">{t.bulk.priority}</option>
-        <option value="high">{t.common.priority.high}</option><option value="medium">{t.common.priority.medium}</option><option value="low">{t.common.priority.low}</option>
-      </select>
+      <ActionSelect label={t.bulk.assignLabel} value="" placeholder={t.bulk.assignTo} busy={bulk.isPending} onChoose={(value) => run({ assignee: Number(value) })}
+        options={[{ value: '0', label: t.common.unassigned }, ...(assignees.data?.members ?? []).map((member) => ({ value: String(member.user_id), label: member.name }))]} />
+      <ActionSelect label={t.bulk.priorityLabel} value="" placeholder={t.bulk.priority} busy={bulk.isPending} onChoose={(value) => run({ priority: value as Priority })}
+        options={PRIORITIES.map((value) => ({ value, label: t.common.priority[value] }))} />
       {bulk.isError ? <span role="alert" className="text-destructive">{bulk.error.message}</span> : null}
     </div>
   )

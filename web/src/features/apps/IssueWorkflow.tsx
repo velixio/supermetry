@@ -1,11 +1,12 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
+import { ActionSelect } from './ActionSelect'
 import { minuteInZone, safeGitHubUrl } from './format'
 import { useAppAssignees, useUpdateIssue, type AppIssueDetailData } from './api'
 
-const selectClass = 'h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
-
+type Priority = keyof typeof t.common.priority
+const PRIORITIES: Priority[] = ['high', 'medium', 'low']
 const HOUR = 3_600_000
 type SnoozeKey = keyof typeof t.workflow.snoozes
 // The labels are in the catalogue under the same keys.
@@ -28,31 +29,29 @@ export function IssueWorkflow({ siteId, timezone, issue, canEdit }: { siteId: nu
     <Card>
       <CardHeader><CardTitle className="text-base">{t.workflow.title}</CardTitle></CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex max-w-full items-center gap-2">
+        <div className="flex max-w-full items-center gap-2">
           <span className="text-muted-foreground">{t.workflow.assignee}</span>
-          <select className={selectClass} aria-label={t.workflow.assignee} disabled={!canEdit || update.isPending} value={issue.assignee_user_id ?? 0}
-            onChange={(event) => update.mutate({ assignee: Number(event.target.value) })}>
-            <option value={0}>{t.common.unassigned}</option>
-            {issue.assignee_user_id && !known ? <option value={issue.assignee_user_id}>{issue.assignee_name || t.workflow.formerMember}</option> : null}
-            {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-          </select>
-        </label>
-        <label className="flex max-w-full items-center gap-2">
+          <ActionSelect label={t.workflow.assignee} disabled={!canEdit} busy={update.isPending} value={String(issue.assignee_user_id ?? 0)}
+            onChoose={(value) => update.mutate({ assignee: Number(value) })}
+            options={[
+              { value: '0', label: t.common.unassigned },
+              ...(issue.assignee_user_id && !known ? [{ value: String(issue.assignee_user_id), label: issue.assignee_name || t.workflow.formerMember }] : []),
+              ...members.map((m) => ({ value: String(m.user_id), label: m.name })),
+            ]} />
+        </div>
+        <div className="flex max-w-full items-center gap-2">
           <span className="text-muted-foreground">{t.workflow.priority}</span>
-          <select className={selectClass} aria-label={t.workflow.priority} disabled={!canEdit} value={issue.priority}
-            onChange={(event) => update.mutate({ priority: event.target.value as 'high' | 'medium' | 'low' })}>
-            <option value="high">{t.common.priority.high}</option><option value="medium">{t.common.priority.medium}</option><option value="low">{t.common.priority.low}</option>
-          </select>
-        </label>
+          <ActionSelect label={t.workflow.priority} disabled={!canEdit} value={issue.priority}
+            onChoose={(value) => update.mutate({ priority: value as Priority })}
+            options={PRIORITIES.map((value) => ({ value, label: t.common.priority[value] }))} />
+        </div>
         {canEdit && !closed ? (
-          <label className="flex max-w-full items-center gap-2">
+          <div className="flex max-w-full items-center gap-2">
             <span className="text-muted-foreground">{t.workflow.snooze}</span>
-            <select className={selectClass} aria-label={t.workflow.snooze} value="" disabled={update.isPending}
-              onChange={(event) => { const preset = SNOOZES[event.target.value as SnoozeKey]; if (preset) update.mutate({ snooze: preset(Date.now()) }) }}>
-              <option value="">{t.workflow.choose}</option>
-              {(Object.keys(SNOOZES) as SnoozeKey[]).map((key) => <option key={key} value={key}>{t.workflow.snoozes[key]}</option>)}
-            </select>
-          </label>
+            <ActionSelect label={t.workflow.snooze} value="" placeholder={t.workflow.choose} busy={update.isPending}
+              onChoose={(value) => update.mutate({ snooze: SNOOZES[value as SnoozeKey](Date.now()) })}
+              options={(Object.keys(SNOOZES) as SnoozeKey[]).map((key) => ({ value: key, label: t.workflow.snoozes[key] }))} />
+          </div>
         ) : null}
         {issue.snooze_until || issue.snooze_events || issue.snooze_users ? (
           <span className="text-muted-foreground">

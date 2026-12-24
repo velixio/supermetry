@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
-import { issueRow, renderWithQuery } from './testing'
+import { choose, issueRow, renderWithQuery } from './testing'
 
 function Harness({ initial = parseAppIssuesSearch({}), canEdit = true, canSearchUsers = true }: { initial?: AppIssuesSearch; canEdit?: boolean; canSearchUsers?: boolean }) {
   const [search, setSearch] = useState(initial)
@@ -121,7 +121,7 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all issues on this page' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all 120 matching issues' }))
     expect(screen.getByText('All 120 matching issues')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Set priority of selected'), { target: { value: 'high' } })
+    await choose('Set priority of selected', 'High')
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     const [, path, options] = bulkCalls()[0]
     expect(options).toEqual({ body: { query: 'level:fatal', change: { priority: 'high' } } })
