@@ -21,17 +21,20 @@ var (
 	fourNumbers = regexp.MustCompile(`\d\.\d+\.\d+\.\d`)
 
 	javaProperty = regexp.MustCompile(`(?:^|[^\w.-])java(?:\.(?:vm|runtime))?\.version(?:\\?["'])? {0,3}[=:] {0,3}(?:\\?["'])?$`)
-	runtimeName  = regexp.MustCompile(`(?:^|[^\w.@/-])(?:Eclipse Adoptium|Eclipse Temurin|OpenJDK|\.NET(?: Core| Framework)?) $`)
 
 	// versionValue is a whole value. Its end cannot hold another address.
 	versionValue = regexp.MustCompile(`^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\.\d{1,3})?([+-][0-9A-Za-z-]{1,31})?$`)
 	camelCase    = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 )
 
+var runtimeNames = []string{"Eclipse Adoptium ", "Eclipse Temurin ", "OpenJDK ", ".NET ", ".NET Core ", ".NET Framework "}
+
 const (
 	// A longer text may have been cut before it came here, and john@1.0.0 at its end may
-	// have been john@1.0.0.example.com.
-	maxUncutText = 200
+	// have been john@1.0.0.example.com. The shortest cut is at 200 bytes, less a letter.
+	maxUncutText = 190
+	// A longer name or value of a field is not looked at.
+	maxVersionField = 64
 	// No runtime has so high a major version, but most addresses start so.
 	maxRuntimeMajor = 40
 	versionLookback = 64
@@ -151,7 +154,20 @@ func isRuntimeVersion(s string, from, to int) bool {
 	if err != nil || addr.As4()[0] >= maxRuntimeMajor || addr.As4()[0] == 10 { // 10.0.0.0/8 is private
 		return false
 	}
-	return javaProperty.MatchString(before) || runtimeName.MatchString(before)
+	// The expression is slow, and in a long list of addresses none has these signs before it.
+	if sign := strings.TrimRight(before, ` "'\\`); strings.HasSuffix(sign, "=") || strings.HasSuffix(sign, ":") {
+		return javaProperty.MatchString(before)
+	}
+	return endsWithRuntime(before)
+}
+
+func endsWithRuntime(before string) bool {
+	for _, name := range runtimeNames {
+		if rest, ok := strings.CutSuffix(before, name); ok {
+			return rest == "" || !isWord(rest[len(rest)-1]) && strings.IndexByte(".@/-", rest[len(rest)-1]) < 0
+		}
+	}
+	return false
 }
 
 // isLocalAddress is true for the private networks, without 10.0.0.0/8: 10 is a common
@@ -164,6 +180,9 @@ func isLocalAddress(addr netip.Addr) bool {
 // because its name says so: java.version, app_version, runtimeVersion. Such a value is
 // kept as it is; ScrubText would take it for an IP address.
 func VersionField(key, value string) bool {
+	if len(key) > maxVersionField || len(value) > maxVersionField {
+		return false
+	}
 	parts := versionValue.FindStringSubmatch(value)
 	if parts == nil || !isVersionKey(key) || scrubText(parts[2], textProse) != parts[2] {
 		return false
@@ -178,8 +197,8 @@ func isVersionKey(key string) bool {
 		return false
 	}
 	for _, word := range words {
-		switch word {
-		case "ip", "ipv4", "ipv6", "addr", "address":
+		// clientip, ipaddr, ipv4: also zip, whose version is then replaced.
+		if strings.HasPrefix(word, "ip") || strings.HasSuffix(word, "ip") || strings.Contains(word, "addr") {
 			return false
 		}
 	}

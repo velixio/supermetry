@@ -33,7 +33,7 @@ var hiddenAddresses = map[string]string{
 	// not three numbers
 	`my-app@1.0`: "my-app", `john@1.2`: "john", `root@10.0.0.1`: "root", `root@8.8.8.8`: "8.8.8.8", `my-app@1.2.3.4`: "1.2.3.4", `root@10.0.0.1.5`: "root", `john@v1.0.0`: "john",
 	// a cut text
-	`john@1.0.0...`: "john", "john@1.0.0\u2026": "john", `john@1.0.0 {snip}`: "john", strings.Repeat("x ", 100) + `john@1.0.0`: "john", strings.Repeat("x ", 100) + `john@1.0.0.`: "john",
+	`john@1.0.0...`: "john", "john@1.0.0\u2026": "john", `john@1.0.0 {snip}`: "john", strings.Repeat("x ", 100) + `john@1.0.0`: "john", strings.Repeat("x", 189) + ` john@1.0.0`: "john", strings.Repeat("x", 181) + ` john@1.0.0`: "john", strings.Repeat("x ", 100) + `john@1.0.0.`: "john",
 	// an address before the version
 	`john%40example.com@1.0.0`: "john", `john+tag@1.0.0`: "john", `o'neil@1.0.0`: "neil", `'o'neil@1.0.0'`: "neil", `john@example.com@1.0.0`: "john", `john@1.0.0@example.com`: "john",
 	`john&#64;example.com@1.0.0`: "example.com", `john=40example.com@1.0.0`: "example.com", `john\u0040example.com@1.0.0`: "example.com", `john\x40example.com@1.0.0`: "example.com",
@@ -73,7 +73,7 @@ func TestVersionsStayAndAddressesGo(t *testing.T) {
 func TestVersionField(t *testing.T) {
 	for key, value := range map[string]string{
 		"version": "21.0.5.1", "java.version": "21.0.10.0.1", "app_version": "1.2.3.4", "runtimeVersion": "10.0.0.0", "os.version": "11.0.9.1+1-LTS",
-		"kernel_version": "6.1.0.23-amd64", "process.runtime.version": "21.0.5.1+11", "browser-version": "143.0.0.0",
+		"kernel_version": "6.1.0.23-amd64", "process.runtime.version": "21.0.5.1+11", "browser-version": "143.0.0.0", "script.version": "1.2.3.4", strings.Repeat("a", 56) + ".version": "1.2.3.4",
 	} {
 		if !VersionField(key, value) {
 			t.Errorf("%s = %s is a version", key, value)
@@ -81,7 +81,8 @@ func TestVersionField(t *testing.T) {
 	}
 	for _, c := range [][2]string{
 		{"host", "21.0.5.1"}, {"build", "21.0.5.1"}, {"versions", "21.0.5.1"}, {"conversion", "21.0.5.1"}, {"", "21.0.5.1"}, {"ip_version", "21.0.5.1"}, {"ipVersion", "21.0.5.1"},
-		{"address.version", "21.0.5.1"}, {"version.host", "21.0.5.1"}, {"version", "192.168.1.5"}, {"version", "172.20.0.1"}, {"version", "169.254.0.1"}, {"version", "21.0.5.1:80"},
+		{"address.version", "21.0.5.1"}, {"clientip_version", "21.0.5.1"}, {"ipaddr.version", "21.0.5.1"}, {"remoteAddrVersion", "21.0.5.1"}, {"zip.version", "21.0.5.1"},
+		{strings.Repeat("a", 57) + ".version", "21.0.5.1"}, {strings.Repeat("aB", 400<<10) + "Version", "21.0.5.1"}, {"version", "21.0.5.1+" + strings.Repeat("a", 400<<10)}, {"version.host", "21.0.5.1"}, {"version", "192.168.1.5"}, {"version", "172.20.0.1"}, {"version", "169.254.0.1"}, {"version", "21.0.5.1:80"},
 		{"version", "21.0.5.0/24"}, {"version", "21.0.5.1 8.8.8.8"}, {"version", "21.0.5.1-8.8.8.8"}, {"version", "john@example.com"}, {"version", "21.0.5.1+1234567"},
 		{"version", "from 21.0.5.1"}, {"version", "21.0.5.1.example.com"}, {"version", "1.2.3"}, {"version", "2001:db8::1"},
 	} {

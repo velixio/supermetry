@@ -222,10 +222,12 @@ to a name such as `password`, `secret`, `token`, `api_key`, `authorization`,
 one, such as `password = getPassword()`, stays readable. This catches common
 forms, not every secret, so keep secrets out of messages and source code.
 
-Versions stay readable where they cannot be an address: a package with a version of
-three numbers (`my-app@1.0.0`), and four numbers in a field named as a version
-(`java.version`, `app_version`) or right after a runtime's name (`OpenJDK 21.0.5.1`).
-Any other four numbers are replaced like an IP address, also in `my-app@1.2.3.4`.
+Versions stay readable where the text says that they are versions: a package with a
+version of three numbers (`my-app@1.0.0`), and four numbers in a field named as a
+version (`java.version`, `app_version`) or right after a runtime's name
+(`OpenJDK 21.0.5.1`). Any other four numbers are replaced like an IP address, also in
+`my-app@1.2.3.4`. Do not put IP addresses in a field named as a version, because they
+are kept.
 
 An event with very long source lines keeps those of its innermost frames only.
 
