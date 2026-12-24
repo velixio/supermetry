@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -100,6 +101,11 @@ func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName,
 			cancel()
 		}
 		waitErr := cmd.Wait()
+		if exit := (*exec.ExitError)(nil); readErr != nil && errors.As(waitErr, &exit) && !exit.Exited() {
+			// Ended by a signal: from this program because of readErr, or from
+			// outside, and then what has arrived may end in the middle of a command.
+			return fmt.Errorf("%w (%w)", readErr, postgresClientError("pg_restore", waitErr, stderr.String()))
+		}
 		if waitErr != nil && (readErr == nil || errors.Is(readErr, io.ErrUnexpectedEOF)) {
 			return postgresClientError("pg_restore", waitErr, stderr.String())
 		}

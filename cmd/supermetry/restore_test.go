@@ -435,7 +435,7 @@ func TestRestoreInSteps(t *testing.T) {
 		if err := db.Migrate(t.Context(), d.pool); err == nil {
 			t.Errorf("%s: Supermetry takes the unfinished database", name)
 		}
-		if _, err := d.restore(t.Context(), archive); err == nil || !strings.Contains(err.Error(), "a part of Supermetry's tables") {
+		if _, err := d.restore(t.Context(), archive); err == nil || !strings.Contains(err.Error(), "an empty list of migrations") {
 			t.Errorf("%s: a second restore into it: %v", name, err)
 		}
 	}

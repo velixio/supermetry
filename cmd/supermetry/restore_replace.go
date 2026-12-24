@@ -701,6 +701,9 @@ func (r *restore) commit(ctx context.Context, config *pgx.ConnConfig) error {
 // explain adds what a person can do about an error of the database.
 func (r *restore) explain(ctx context.Context, err error, doing string) error {
 	var pgErr *pgconn.PgError
+	if ctx.Err() == nil && r.conn.IsClosed() {
+		return fmt.Errorf("the connection to the database was lost; look at the log of PostgreSQL: %s: %w", doing, err)
+	}
 	if !errors.As(err, &pgErr) || ctx.Err() != nil {
 		return fmt.Errorf("%s: %w", doing, err)
 	}
