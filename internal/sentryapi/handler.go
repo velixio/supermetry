@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -141,7 +142,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tooManyRequests(w, retry)
 		return
 	}
+	// No name has a NUL byte or invalid UTF-8, and PostgreSQL refuses to look for one.
+	if !storable(r.URL.Path) {
+		notFound(w)
+		return
+	}
+	for _, values := range r.URL.Query() {
+		if !storable(values...) {
+			writeDetail(w, http.StatusBadRequest, "invalid query parameter")
+			return
+		}
+	}
 	h.mux.ServeHTTP(w, r)
+}
+
+// storable reports whether PostgreSQL can hold all of these texts.
+func storable(texts ...string) bool {
+	for _, s := range texts {
+		if !utf8.ValidString(s) || strings.Contains(s, "\x00") {
+			return false
+		}
+	}
+	return true
 }
 
 // call is the authenticated context of one request.

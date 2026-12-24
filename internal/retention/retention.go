@@ -36,6 +36,7 @@ var eraseTables = []string{
 	"app_sessions",
 	"app_checkins",
 	"app_monitors",
+	"app_monitor_events",
 	"app_session_daily",
 	"app_issue_webhook_outbox",
 	"app_issue_webhooks",
@@ -104,6 +105,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 	// of silence ends them whatever the retention class.
 	if _, err := pool.Exec(ctx, "delete from app_missing_debug_files where last_seen < $1", now.AddDate(0, 0, -30)); err != nil {
 		return nil, fmt.Errorf("delete stale missing debug files: %w", err)
+	}
+	// Alert rules look back one day; 30 days is also how long they know what they sent.
+	if _, err := pool.Exec(ctx, "delete from app_monitor_events where at < $1", now.AddDate(0, 0, -30)); err != nil {
+		return nil, fmt.Errorf("delete old monitor events: %w", err)
 	}
 	var expired []db.Partition
 	for _, table := range []string{"events", "sessions"} {
