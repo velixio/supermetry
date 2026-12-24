@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "共有リンクの設定を確認してください。埋め込み用のアドレスはhttps://example.comの形式で、末尾にスラッシュを付けません。",
   "serverErrors.invitation_details_invalid": "招待のメールアドレス、役割、プロジェクトを確認してください。",
   "serverErrors.saved_view_owner_only": "この保存済みのビューを変更できるのは、所有者または管理者のみです。",
+  "serverErrors.user_session_required": "この操作を行うには、アカウントにサインインしてください。APIキーや共有リンクでは実行できません。",
   "shell.unknown": "不明",
   "shell.errorState.fallback": "このデータを読み込めませんでした。",
   "shell.errorState.retry": "再試行",

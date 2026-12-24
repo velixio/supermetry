@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "Paylaşılan bağlantının ayarlarını kontrol edin. Yerleştirme adresleri, sonunda eğik çizgi olmadan https://example.com biçimindedir.",
   "serverErrors.invitation_details_invalid": "Davetin e-posta adresini, rolünü ve projelerini kontrol edin.",
   "serverErrors.saved_view_owner_only": "Bu kayıtlı görünümü yalnızca sahibi veya bir yönetici değiştirebilir.",
+  "serverErrors.user_session_required": "Bunu yapmak için hesabınıza giriş yapın. API anahtarıyla veya paylaşılan bağlantıyla yapılamaz.",
   "shell.unknown": "Bilinmiyor",
   "shell.errorState.fallback": "Bu veriler yüklenemedi.",
   "shell.errorState.retry": "Tekrar dene",

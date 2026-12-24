@@ -558,7 +558,7 @@ func TestCSRFRejectsMissingToken(t *testing.T) {
 		if res.Code != http.StatusForbidden || res.Header().Get("Content-Type") != "application/problem+json" {
 			t.Fatalf("status/content-type = %d/%q", res.Code, res.Header().Get("Content-Type"))
 		}
-		if !strings.Contains(res.Body.String(), `"status":403`) {
+		if body := res.Body.String(); !strings.Contains(body, `"status":403`) || !strings.Contains(body, `"code":"csrf_invalid"`) {
 			t.Fatalf("body = %s", res.Body.String())
 		}
 	})

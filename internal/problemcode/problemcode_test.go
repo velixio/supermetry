@@ -24,6 +24,7 @@ func TestOf(t *testing.T) {
 		`invalid site: invalid host "a b"`:             "site_domain_invalid map[]",
 		"invalid shared link or password":              "share_settings_invalid map[]",
 		"invalid shared dashboard or password":         "share_password_wrong map[]",
+		"a user session is required":                   "user_session_required map[]",
 		"invalid invitation":                           "invitation_details_invalid map[]",
 		"the invitation is invalid or expired":         "invitation_invalid map[]",
 		"site limit reached: this organization already has 50 sites; ask an instance admin to add more": "project_limit map[]",

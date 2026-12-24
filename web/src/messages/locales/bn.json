@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "শেয়ার করা লিংকের সেটিংস যাচাই করুন। এমবেড করার ঠিকানা https://example.com এর মতো হয়, শেষে স্ল্যাশ ছাড়া।",
   "serverErrors.invitation_details_invalid": "আমন্ত্রণের ইমেল ঠিকানা, ভূমিকা ও প্রকল্পগুলি যাচাই করুন।",
   "serverErrors.saved_view_owner_only": "শুধু এই সংরক্ষিত ভিউয়ের মালিক বা একজন অ্যাডমিন এটি বদলাতে পারেন।",
+  "serverErrors.user_session_required": "এটি করতে আপনার অ্যাকাউন্টে সাইন ইন করুন। API কী বা শেয়ার করা লিংক দিয়ে এটি করা যায় না।",
   "shell.unknown": "অজানা",
   "shell.errorState.fallback": "এই ডেটা লোড করা যায়নি।",
   "shell.errorState.retry": "আবার চেষ্টা করুন",

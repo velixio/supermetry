@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "Controlla le impostazioni del link condiviso. Gli indirizzi per l’incorporamento hanno la forma https://example.com, senza barra finale.",
   "serverErrors.invitation_details_invalid": "Controlla l’indirizzo e-mail, il ruolo e i progetti dell’invito.",
   "serverErrors.saved_view_owner_only": "Solo il proprietario di questa vista salvata o un amministratore può modificarla.",
+  "serverErrors.user_session_required": "Accedi al tuo account per farlo. Non è possibile con una chiave API o un link condiviso.",
   "shell.unknown": "Sconosciuto",
   "shell.errorState.fallback": "Impossibile caricare questi dati.",
   "shell.errorState.retry": "Riprova",

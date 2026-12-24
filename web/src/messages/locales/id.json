@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "Periksa pengaturan tautan berbagi. Alamat untuk penyematan berbentuk https://example.com, tanpa garis miring di akhir.",
   "serverErrors.invitation_details_invalid": "Periksa alamat email, peran, dan proyek dalam undangan.",
   "serverErrors.saved_view_owner_only": "Hanya pemilik tampilan tersimpan ini atau administrator yang dapat mengubahnya.",
+  "serverErrors.user_session_required": "Masuk ke akun Anda untuk melakukan ini. Ini tidak dapat dilakukan dengan kunci API atau tautan berbagi.",
   "shell.unknown": "Tidak diketahui",
   "shell.errorState.fallback": "Data ini tidak dapat dimuat.",
   "shell.errorState.retry": "Coba lagi",

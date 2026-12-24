@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "Vérifiez les réglages du lien partagé. Les adresses pour l’intégration ont la forme https://example.com, sans barre oblique à la fin.",
   "serverErrors.invitation_details_invalid": "Vérifiez l’adresse e-mail, le rôle et les projets de l’invitation.",
   "serverErrors.saved_view_owner_only": "Seul le propriétaire de cette vue enregistrée ou un administrateur peut la modifier.",
+  "serverErrors.user_session_required": "Connectez-vous à votre compte pour effectuer cette action. Elle n’est pas possible avec une clé API ou un lien partagé.",
   "shell.unknown": "Inconnu",
   "shell.errorState.fallback": "Impossible de charger ces données.",
   "shell.errorState.retry": "Réessayer",
