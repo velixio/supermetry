@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Revisa los ajustes del enlace compartido. Las direcciones para insertarlo tienen la forma https://example.com, sin barra al final.",
   "serverErrors.invitation_details_invalid": "Revisa la dirección de correo, el rol y los proyectos de la invitación.",
   "serverErrors.saved_view_owner_only": "Solo el propietario de esta vista guardada o un administrador puede cambiarla.",
+  "serverErrors.user_session_required": "Inicia sesión en tu cuenta para hacer esto. No es posible con una clave de API ni con un enlace compartido.",
   "shell.unknown": "Desconocido",
   "shell.errorState.fallback": "No se pudieron cargar estos datos.",
   "shell.errorState.retry": "Reintentar",

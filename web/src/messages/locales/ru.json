@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Проверьте настройки общей ссылки. Адреса для встраивания имеют вид https://example.com, без косой черты в конце.",
   "serverErrors.invitation_details_invalid": "Проверьте адрес электронной почты, роль и проекты в приглашении.",
   "serverErrors.saved_view_owner_only": "Изменить это сохранённое представление может только его владелец или администратор.",
+  "serverErrors.user_session_required": "Для этого войдите в свой аккаунт. С ключом API или по общей ссылке это невозможно.",
   "shell.unknown": "Неизвестно",
   "shell.errorState.fallback": "Не удалось загрузить эти данные.",
   "shell.errorState.retry": "Повторить",

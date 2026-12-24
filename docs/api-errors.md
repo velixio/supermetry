@@ -183,6 +183,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `updates_unavailable` | this deployment is not managed by the Supermetry updater |
 | `user_search_anonymous` | searching by user is not available in anonymous tracking mode |
 | `user_search_forbidden` | searching by user needs the permission to read profiles |
+| `user_session_required` | a user session is required |
 | `visit_not_found` | session not found |
 | `wrong_password` | current password is invalid |
 | `wrong_password_or_code` | password or verification code is invalid |

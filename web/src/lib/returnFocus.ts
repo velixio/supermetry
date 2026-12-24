@@ -162,6 +162,8 @@ export function keepFocus(points: Focusable[] = []) {
     else if (lost()) later()
     else since = 0
   }
+  // The check runs only now and then: without this, two short losses, such as two dialogs that close, would be one long one.
+  const found = () => { since = 0 }
   const watch = new MutationObserver(later)
   const last = wait(() => check(), KEEP_MS)
   const onKey = (event: KeyboardEvent) => { if (event.key === 'Tab') wait(() => { if (lost()) stop() }, 0) }
@@ -169,11 +171,13 @@ export function keepFocus(points: Focusable[] = []) {
     watch.disconnect()
     clearTimeout(timer)
     clearTimeout(last)
+    document.removeEventListener('focusin', found, true)
     document.removeEventListener('pointerdown', stop, true)
     document.removeEventListener('keydown', onKey, true)
     removeEventListener('focus', later)
   }
   stopKeeping = stop
+  document.addEventListener('focusin', found, true)
   document.addEventListener('pointerdown', stop, true)
   document.addEventListener('keydown', onKey, true)
   addEventListener('focus', later)

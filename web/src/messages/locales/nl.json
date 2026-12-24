@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Controleer de instellingen van de gedeelde link. Adressen voor insluiten hebben de vorm https://example.com, zonder schuine streep aan het eind.",
   "serverErrors.invitation_details_invalid": "Controleer het e-mailadres, de rol en de projecten van de uitnodiging.",
   "serverErrors.saved_view_owner_only": "Alleen de eigenaar van deze opgeslagen weergave of een beheerder kan deze wijzigen.",
+  "serverErrors.user_session_required": "Log hiervoor in op je account. Het kan niet met een API-sleutel of een gedeelde link.",
   "shell.unknown": "Onbekend",
   "shell.errorState.fallback": "Deze gegevens konden niet worden geladen.",
   "shell.errorState.retry": "Opnieuw proberen",

@@ -187,6 +187,21 @@ for (const loading of [true, false]) {
   })
 }
 
+test('a tab that is reloading during a logout opens the plain sign-in page', async ({ page, owner }) => {
+  const { other } = await twoTabs(page, owner, 'reload-logout')
+  let load!: () => void
+  const loaded = new Promise<void>((resolve) => { load = resolve })
+  // The new page listens for messages only once its scripts run, after the logout.
+  await other.route(/\/assets\/.*\.js/, async (route) => { await loaded; await route.continue() })
+  await other.reload({ waitUntil: 'commit' })
+  await logout(page)
+  await expect(page).toHaveURL('/login')
+  load()
+  await expect(other).toHaveURL('/login')
+  await expect(other.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
+  await other.close()
+})
+
 test('a session that only expired leads back to its page', async ({ page, owner }) => {
   const { other, ask } = await twoTabs(page, owner, 'expired-session')
   await page.context().clearCookies()

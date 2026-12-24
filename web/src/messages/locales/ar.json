@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "تحقق من إعدادات الرابط المشترك. تكون عناوين التضمين بالشكل https://example.com، من دون شرطة مائلة في النهاية.",
   "serverErrors.invitation_details_invalid": "تحقق من عنوان البريد الإلكتروني والدور والمشاريع في الدعوة.",
   "serverErrors.saved_view_owner_only": "يمكن لمالك هذا العرض المحفوظ أو لمسؤول فقط تغييره.",
+  "serverErrors.user_session_required": "سجّل الدخول إلى حسابك للقيام بذلك. لا يمكن ذلك باستخدام مفتاح API أو رابط مشترك.",
   "shell.unknown": "غير معروف",
   "shell.errorState.fallback": "تعذر تحميل هذه البيانات.",
   "shell.errorState.retry": "إعادة المحاولة",

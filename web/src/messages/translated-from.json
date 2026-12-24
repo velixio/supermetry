@@ -4215,6 +4215,7 @@
   "serverErrors.share_settings_invalid": "Check the settings of the shared link. Addresses for embedding look like https://example.com, without a slash at the end.",
   "serverErrors.invitation_details_invalid": "Check the email address, the role and the projects of the invitation.",
   "serverErrors.saved_view_owner_only": "Only the owner of this saved view or an administrator can change it.",
+  "serverErrors.user_session_required": "Sign in to your account to do this. It is not possible with an API key or a shared link.",
   "shell.unknown": "Unknown",
   "shell.errorState.fallback": "This data could not be loaded.",
   "shell.errorState.retry": "Retry",

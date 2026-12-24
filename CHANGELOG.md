@@ -13,7 +13,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - `SUPERMETRY_DATABASE_MAX_CONNS` sets the number of PostgreSQL connections for receiving data, signing in and reports, from 2 to 200; reports use at most half of them. The default is higher now, so that reports keep as many as before: two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each). Before, it was one for each CPU, but at least 4. Scheduled jobs still have their own pool; with the setting it has at most the same size, so Supermetry can open up to twice the number. If PostgreSQL or the database role allows only a few connections, such as 20 or 25, the server takes fewer on its own, but not fewer than before, and writes a line in the log. Commands such as `supermetry backup` keep the number from before. `pool_max_conns` in `SUPERMETRY_DATABASE_URL` still works, and an explicit number always wins.
 - Data health now also counts, for app projects, events dropped by an inbound filter, requests with a refused key or origin, requests over the limit per IP address, requests that were too large or came while the server was busy, and cron check-ins that were invalid or named an unknown monitor without a schedule. Before, these left no trace in the dashboard.
 - The dashboard shows errors of the server in your language, for example when a name is already in use, a limit is reached or an item was deleted. Before, most of them were in English. An error that the dashboard does not know yet is still shown in English.
-- Errors of the API have a stable `code`, for example `cohort_name_taken`, and where useful `params`, for example `{"count":"50"}`. The English `detail` stays as it was, so API clients need no change. `docs/api-errors.md` lists the codes.
+- Errors of the API have a stable `code`, for example `cohort_name_taken`, and where useful `params`, for example `{"count":"50"}`. The English `detail` stays as it was, except for one: changing the saved view of another person now says "only the owner or an admin can change this view", where it spoke of comments. `docs/api-errors.md` lists the codes.
 
 ### Changed
 
@@ -194,9 +194,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The charts of the App Monitoring overview and of GitHub stars have a grid line for each number of the axis.
 - "Revenue over time" shows every day of the period. Days without revenue were left out, so the bars after them stood on the wrong day and the comparison could show another day. The chart has dates and amounts on its axes.
 - Journeys say "1 visitor", not "1 visitors", and the other languages use their plural forms too. The values of the Web Vitals cards stay on one line.
-- After a logout in one tab, another tab whose session was already over opens the plain sign-in page. It could keep the address of its last page, and the next person who signed in there landed on it.
+- After a logout in one tab, another tab whose session was already over opens the plain sign-in page. It could keep the address of its last page, and the next person who signed in there landed on it. The same holds for a tab that is reloading during the logout.
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
+- When two dialogs close shortly after each other, the keyboard focus returns to the button that opened the second one. Now and then it went to the title of the page.
 - The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
 - Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
 - App Monitoring: an event and its breadcrumbs show their time in the time zone of the project, on the page of the event and in the list of events of an issue. Before, the breadcrumbs were in UTC and the event in the time zone of the server.
@@ -212,6 +213,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this.
+- Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 
 ## v0.1.38 (2026-12-22)
 

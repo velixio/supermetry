@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Prüfen Sie die Einstellungen des geteilten Links. Adressen zum Einbetten haben die Form https://example.com, ohne Schrägstrich am Ende.",
   "serverErrors.invitation_details_invalid": "Prüfen Sie die E-Mail-Adresse, die Rolle und die Projekte der Einladung.",
   "serverErrors.saved_view_owner_only": "Nur die Person, der die gespeicherte Ansicht gehört, oder ein Administrator kann sie ändern.",
+  "serverErrors.user_session_required": "Melden Sie sich dafür mit Ihrem Konto an. Mit einem API-Schlüssel oder einem geteilten Link ist das nicht möglich.",
   "shell.unknown": "Unbekannt",
   "shell.errorState.fallback": "Diese Daten konnten nicht geladen werden.",
   "shell.errorState.retry": "Erneut versuchen",

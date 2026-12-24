@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "请检查共享链接的设置。用于嵌入的地址格式如 https://example.com，末尾不带斜杠。",
   "serverErrors.invitation_details_invalid": "请检查邀请中的电子邮件地址、角色和项目。",
   "serverErrors.saved_view_owner_only": "只有此已保存视图的所有者或管理员才能更改它。",
+  "serverErrors.user_session_required": "请登录账户后再执行此操作。使用 API 密钥或共享链接无法执行。",
   "shell.unknown": "未知",
   "shell.errorState.fallback": "无法加载此数据。",
   "shell.errorState.retry": "重试",

@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "शेयर किए गए लिंक की सेटिंग जाँचें। एम्बेड करने के पते https://example.com जैसे होते हैं, आख़िर में स्लैश के बिना।",
   "serverErrors.invitation_details_invalid": "आमंत्रण का ईमेल पता, भूमिका और प्रोजेक्ट जाँचें।",
   "serverErrors.saved_view_owner_only": "इस सेव किए व्यू को केवल इसका मालिक या कोई एडमिन बदल सकता है।",
+  "serverErrors.user_session_required": "यह करने के लिए अपने खाते में साइन इन करें। API की या शेयर किए गए लिंक से यह नहीं हो सकता।",
   "shell.unknown": "अज्ञात",
   "shell.errorState.fallback": "यह डेटा लोड नहीं हो सका।",
   "shell.errorState.retry": "फिर से कोशिश करें",

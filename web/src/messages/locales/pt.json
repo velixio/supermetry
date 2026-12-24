@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Confira as configurações do link compartilhado. Os endereços para incorporação têm o formato https://example.com, sem barra no final.",
   "serverErrors.invitation_details_invalid": "Confira o endereço de e-mail, a função e os projetos do convite.",
   "serverErrors.saved_view_owner_only": "Somente o proprietário desta visualização salva ou um administrador pode alterá-la.",
+  "serverErrors.user_session_required": "Entre na sua conta para fazer isso. Não é possível com uma chave de API nem com um link compartilhado.",
   "shell.unknown": "Desconhecido",
   "shell.errorState.fallback": "Não foi possível carregar estes dados.",
   "shell.errorState.retry": "Tentar novamente",

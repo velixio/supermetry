@@ -1,7 +1,8 @@
 [
   ["forbidden", "the principal cannot perform this action", "the principal cannot create sites", "the principal cannot delete the organization", "the principal cannot export this data", "the principal cannot list deleted sites", "the principal cannot manage API keys", "the principal cannot manage members", "the principal cannot read site analytics", "the principal cannot read the audit log", "the principal cannot rename the organization", "the principal cannot restore sites"],
   ["instance_admin_required", "instance administration is required"],
-  ["authentication_required", "valid authentication is required", "authentication is required", "a user session is required", "current session is required"],
+  ["authentication_required", "valid authentication is required", "authentication is required", "current session is required"],
+  ["user_session_required", "a user session is required"],
   ["rate_limited", "retry after the indicated delay", "too many authentication attempts"],
   ["server_busy", "the server is busy; retry after the indicated delay"],
   ["internal_error", "the request could not be completed"],

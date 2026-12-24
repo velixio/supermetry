@@ -4216,6 +4216,7 @@
   "serverErrors.share_settings_invalid": "Sprawdź ustawienia udostępnionego linku. Adresy do osadzania mają postać https://example.com, bez ukośnika na końcu.",
   "serverErrors.invitation_details_invalid": "Sprawdź adres e-mail, rolę i projekty w zaproszeniu.",
   "serverErrors.saved_view_owner_only": "Tylko właściciel tego zapisanego widoku lub administrator może go zmienić.",
+  "serverErrors.user_session_required": "Aby to zrobić, zaloguj się na swoje konto. Nie jest to możliwe za pomocą klucza API ani udostępnionego linku.",
   "shell.unknown": "Nieznane",
   "shell.errorState.fallback": "Nie udało się załadować tych danych.",
   "shell.errorState.retry": "Ponów",

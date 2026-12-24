@@ -488,6 +488,83 @@ func TestMonitorLimit(t *testing.T) {
 	}
 }
 
+func TestMonitorLimitForParallelCheckIns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const parallel = 8
+	for round := range 5 {
+		if _, err := f.pool.Exec(ctx, `delete from app_monitors where site_id = 7`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `insert into app_monitors(site_id, slug, schedule_type, schedule)
+  select 7, 'm' || g, 'interval', '1 hour' from generate_series(1, $1) g`, MaxMonitorsPerSite-1); err != nil {
+			t.Fatal(err)
+		}
+		errs := make([]error, parallel)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				<-start
+				errs[i] = f.store.Record(ctx, CheckIn{SiteID: 7, Slug: fmt.Sprintf("new-%d", i), Environment: "production",
+					ID: fmt.Sprintf("%08d-0000-4000-8000-%012d", round, i), Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)})
+			})
+		}
+		close(start)
+		wg.Wait()
+		stored := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				stored++
+			case !errors.Is(err, ErrMonitorLimit):
+				t.Fatalf("round %d: err = %v, want ErrMonitorLimit", round, err)
+			}
+		}
+		var count int
+		if err := f.pool.QueryRow(ctx, `select count(*) from app_monitors where site_id = 7`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if stored != 1 || count != MaxMonitorsPerSite {
+			t.Fatalf("round %d: %d check-ins stored and %d monitors, want 1 and %d", round, stored, count, MaxMonitorsPerSite)
+		}
+	}
+}
+
+// Only a check-in that creates a monitor waits for another one that does.
+func TestCheckInsThatCreateNothingDoNotWait(t *testing.T) {
+	f := newFixture(t)
+	if err := f.checkin(t, "2026-11-20T09:00:00Z", id1, StatusOK, intervalCfg("1 hour", 1, 30)); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(context.Background(), `select pg_advisory_xact_lock(hashtextextended($1, 0))`, createLock(7)); err != nil {
+		t.Fatal(err)
+	}
+	record := func(slug, id string, wait time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		return f.store.Record(ctx, CheckIn{SiteID: 7, Slug: slug, Environment: "production", ID: id, Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)})
+	}
+	if err := record("nightly", id2, 20*time.Second); err != nil {
+		t.Fatalf("a known monitor: %v", err)
+	}
+	if err := record("new", id3, time.Second); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a new monitor: err = %v, want a wait for the lock", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `insert into app_monitors(site_id, slug, schedule_type, schedule)
+  select 7, 'm' || g, 'interval', '1 hour' from generate_series(2, $1) g`, MaxMonitorsPerSite); err != nil {
+		t.Fatal(err)
+	}
+	if err := record("new", id3, 20*time.Second); !errors.Is(err, ErrMonitorLimit) {
+		t.Fatalf("a new monitor at the limit: err = %v, want ErrMonitorLimit", err)
+	}
+}
+
 func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
