@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/platform/mail"
@@ -25,9 +26,13 @@ const (
 	digestSubjectMax = 60
 	// digestWindow is how long after that a digest can still go out.
 	digestWindow = 24 * time.Hour
-	// digestRetry is the pause after the first failure. It doubles each time, so
-	// the last attempt within the window is after about 21 hours.
-	digestRetry = 5 * time.Minute
+	// digestRetry is the pause after the first failure. It doubles each time, up
+	// to digestRetryMax: the pause is for all projects of a user, and the window of
+	// one in another time zone can begin meanwhile.
+	digestRetry    = 5 * time.Minute
+	digestRetryMax = 2 * time.Hour
+	// digestOverdue is the pause when a run did not get to a retry that is due.
+	digestOverdue = time.Minute
 )
 
 // emailPattern finds addresses an error title may have picked up from user
@@ -76,14 +81,22 @@ type Digester struct {
 	// failed is by user. A restart forgets it and tries again earlier. Only one
 	// run at a time uses it.
 	failed map[int64]digestFailure
+	// unreleased are the claims of failed digests that are certainly still there.
+	// Only one run at a time uses it.
+	unreleased []digestClaim
 }
 
 type digestFailure struct {
 	week  string
 	next  time.Time
 	pause time.Duration
-	// claimed are projects whose claim could not be released.
-	claimed []int32
+}
+
+type digestClaim struct {
+	user  int64
+	week  string
+	sites []int32
+	at    time.Time
 }
 
 // NewDigester returns the digest job; baseURL is the public base URL used for
@@ -98,10 +111,14 @@ func (d *Digester) Job() scheduler.Job {
 		_, err := d.Run(ctx)
 		pause, retry := time.Hour, false
 		for _, f := range d.failed {
-			// One in the past is not due any more, for example switched off.
-			if wait := f.next.Sub(d.now()); wait > 0 {
-				pause, retry = min(pause, wait), true
+			wait := f.next.Sub(d.now())
+			if wait <= 0 { // for example because the recipients could not be read
+				wait = digestOverdue
 			}
+			pause, retry = min(pause, wait), true
+		}
+		if len(d.unreleased) > 0 {
+			pause, retry = min(pause, digestRetry), true
 		}
 		if !retry {
 			return err
@@ -130,16 +147,15 @@ func isoWeek(t time.Time) string {
 // Run sends the digests that are due and returns how many mails went out.
 func (d *Digester) Run(ctx context.Context) (int, error) {
 	if d.sender == nil || !d.sender.Enabled() {
+		clear(d.failed)
 		return 0, nil
 	}
 	now := d.now()
-	for user, f := range d.failed {
-		if len(f.claimed) > 0 && d.release(ctx, user, f.week, f.claimed) == nil {
-			f.claimed = nil
-			d.failed[user] = f
-		}
-		if now.Sub(f.next) > digestWindow {
-			delete(d.failed, user)
+	unreleased := d.unreleased
+	d.unreleased = nil
+	for _, claim := range unreleased {
+		if now.Sub(claim.at) < digestWindow {
+			d.release(ctx, claim)
 		}
 	}
 	rows, err := d.pool.Query(ctx, `
@@ -188,6 +204,12 @@ order by p.user_id, s.id`)
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	for user, f := range d.failed {
+		// Not due any more, for example switched off or after the window.
+		if !now.Before(f.next) && !slices.ContainsFunc(due, func(t digestTarget) bool { return t.userID == user }) {
+			delete(d.failed, user)
+		}
+	}
 
 	sent := 0
 	var result error
@@ -226,13 +248,13 @@ func (d *Digester) mailUser(ctx context.Context, targets []digestTarget) (sent b
 		if f.week != week {
 			f = digestFailure{week: week, pause: digestRetry}
 		} else {
-			f.pause *= 2
+			f.pause = min(2*f.pause, digestRetryMax)
 		}
-		f.next, f.claimed = d.now().Add(f.pause), nil
-		if len(claimed) > 0 && d.release(ctx, user, week, claimed) != nil {
-			f.claimed = claimed
-		}
+		f.next = d.now().Add(f.pause)
 		d.failed[user] = f
+		if len(claimed) > 0 {
+			d.release(ctx, digestClaim{user: user, week: week, sites: claimed, at: d.now()})
+		}
 	}()
 
 	digests := make(map[int32]Digest, len(targets))
@@ -271,13 +293,28 @@ returning site_id`, user, ids, week)
 	return err == nil, err
 }
 
-// release lets a later run send the week, also while the server stops.
-func (d *Digester) release(ctx context.Context, userID int64, week string, siteIDs []int32) error {
+// release lets a later run send the week, also while the server stops. A claim that
+// is certainly still there is released by a later run. If nobody can tell, because
+// the answer of the database is lost, it is left alone: another server may have
+// claimed the week again and sent the digest.
+func (d *Digester) release(ctx context.Context, claim digestClaim) {
 	ctx, cancel := mail.SaveContext(ctx)
 	defer cancel()
-	_, err := d.pool.Exec(ctx, `update user_notification_prefs set last_digest_week = null
-where user_id = $1 and site_id = any($2) and last_digest_week = $3`, userID, siteIDs, week)
-	return err
+	conn, err := d.pool.Acquire(ctx)
+	if err == nil {
+		defer conn.Release()
+		if _, err = conn.Exec(ctx, `update user_notification_prefs set last_digest_week = null
+where user_id = $1 and site_id = any($2) and last_digest_week = $3`, claim.user, claim.sites, claim.week); err == nil {
+			return
+		}
+		// After "FATAL", the server ended the connection, perhaps after the commit.
+		var refused *pgconn.PgError
+		if !pgconn.SafeToRetry(err) && !(errors.As(err, &refused) && refused.SeverityUnlocalized == "ERROR") {
+			slog.Error("weekly digest may stay unsent: the answer of the database is lost", "user", claim.user, "err", err)
+			return
+		}
+	}
+	d.unreleased = append(d.unreleased, claim)
 }
 
 // BuildDigest collects the project's week starting at weekStart (a local

@@ -75,7 +75,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- The weekly digest of App Monitoring is tried again for 24 hours, with growing pauses, when it cannot be sent, and goes out late when the server was down on Monday at 9:00. Before, it was left out for that week unless it worked by 9:59. If you switch it on within these 24 hours, you get the one for the week before at once.
+- The weekly digest of App Monitoring is tried again for 24 hours, with growing pauses, when it cannot be sent, and goes out late when the server was down on Monday at 9:00. Before, it was left out for that week unless it worked by 9:59. If you switch it on within these 24 hours, you get the one for the week before within an hour.
 - A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
   - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
   - If the database refuses one entry of a recording, only that one is left out, and the server log says how many. If only the table partition is missing, up to 10,000 entries wait for it, for up to a day.
