@@ -32,7 +32,7 @@ func TestBufferedIdentityRecheckedOnRetry(t *testing.T) {
 			}
 			batch := []Event{*<-w.ch}
 			attempts := 0
-			err := w.retryEvents(context.Background(), context.Background(), batch, func(_ context.Context, events []Event) error {
+			_, err := w.retryEvents(context.Background(), context.Background(), batch, func(_ context.Context, events []Event) error {
 				attempts++
 				e := events[0]
 				if attempts == 1 {
@@ -64,7 +64,7 @@ func TestBufferedIdentityRecheckedOnRetry(t *testing.T) {
 func TestWriterDefaultsAnonymous(t *testing.T) {
 	w := New(nil, nil, 1, time.Hour, time.Hour)
 	events := []Event{{Hit: session.Hit{SiteID: 1}, ProfileExternalID: "forged", ProfileID: 9, ProfileTraits: map[string]string{"name": "secret"}, Props: map[string]string{"identity": "secret"}}}
-	if err := w.retryEvents(context.Background(), context.Background(), events, func(_ context.Context, batch []Event) error {
+	if _, err := w.retryEvents(context.Background(), context.Background(), events, func(_ context.Context, batch []Event) error {
 		e := batch[0]
 		if e.ProfileExternalID != "" || e.ProfileID != 0 || e.ProfileTraits != nil || e.Props != nil {
 			t.Fatalf("default writer retained identity: %+v", e)

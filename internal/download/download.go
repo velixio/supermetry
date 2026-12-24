@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -76,11 +78,31 @@ func (p policy) once(client *http.Client, request *http.Request) (*http.Response
 	body.timer.Stop()
 	if err != nil {
 		cancel()
-		return nil, body.explain(err)
+		return nil, body.explain(withoutQuery(err))
 	}
 	body.ReadCloser = response.Body
 	response.Body = body
 	return response, nil
+}
+
+// withoutQuery shortens the address in an error. GitHub redirects a download to
+// an address whose query is a signature, and errors end up in logs.
+func withoutQuery(err error) error {
+	var failed *url.Error
+	if !errors.As(err, &failed) {
+		return err
+	}
+	if address, parseErr := url.Parse(failed.URL); parseErr == nil {
+		address.RawQuery, address.Fragment, address.User = "", "", nil
+		failed.URL = address.String()
+	} else {
+		failed.URL = "the download address"
+	}
+	// Go quotes a redirect address that it cannot read.
+	if strings.Contains(failed.Err.Error(), "parse Location header") {
+		failed.Err = errors.New("the server redirected to an address that is not valid")
+	}
+	return err
 }
 
 type watchedBody struct {

@@ -327,19 +327,21 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 		case event := <-w.ch:
 			batch = w.take(batch, event)
 			if len(batch) == batchSize {
-				if err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write); err != nil {
-					return w.shutdownEvents(batch, write)
+				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
+				w.release(batch[:done])
+				if err != nil {
+					return w.shutdownEvents(batch[done:], write)
 				}
-				w.release(batch)
 				batch = batch[:0]
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
 			if len(batch) != 0 {
-				if err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write); err != nil {
-					return w.shutdownEvents(batch, write)
+				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
+				w.release(batch[:done])
+				if err != nil {
+					return w.shutdownEvents(batch[done:], write)
 				}
-				w.release(batch)
 				batch = batch[:0]
 			} else {
 				batch = nil // a quiet interval: give a burst's buffer back
@@ -358,14 +360,15 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 
 	for {
 		if len(batch) != 0 {
-			if err := w.retryEvents(shutdownCtx, shutdownCtx, batch, write); err != nil {
-				abandoned := int64(len(batch) + len(w.ch))
+			done, err := w.retryEvents(shutdownCtx, shutdownCtx, batch, write)
+			w.release(batch[:done])
+			if err != nil {
+				abandoned := int64(len(batch) - done + len(w.ch))
 				ShutdownAbandoned.Add(abandoned)
 				health.WriterShutdownAbandoned.Add(uint64(abandoned))
 				slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
 				return fmt.Errorf("flush events at shutdown: %w", err)
 			}
-			w.release(batch)
 			batch = batch[:0]
 		}
 
@@ -401,21 +404,23 @@ func (w *Writer) stopAccepting() {
 	w.inflight.Wait()
 }
 
-func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) error {
-	before := PoisonDropped.Load()
-	err := retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error {
-		w.suppressRestrictedIdentity(batch)
-		return write(ctx, batch)
+// retryEvents returns how many events from the start of the batch are done. After
+// an error the caller must not write those again.
+func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
+	done, invalid, err := writeRows(waitCtx, attemptCtx, batch, func(ctx context.Context, rows []Event) error {
+		w.suppressRestrictedIdentity(rows)
+		return write(ctx, rows)
 	})
-	if err == nil || !isPermanentWriteError(err) {
-		return err
-	}
-	err = w.writeEventsBisected(waitCtx, attemptCtx, batch, write)
-	if count := PoisonDropped.Load() - before; count > 0 {
+	countInvalid(invalid, "event rows")
+	return done, err
+}
+
+func countInvalid(count int, what string) {
+	if count > 0 {
+		PoisonDropped.Add(int64(count))
 		health.WriterPoisonDropped.Add(uint64(count))
-		slog.Warn("dropped permanently invalid event rows", "count", count)
+		slog.Warn("dropped permanently invalid "+what, "count", count)
 	}
-	return err
 }
 
 func isPermanentWriteError(err error) bool {
@@ -427,28 +432,28 @@ func isPermanentWriteError(err error) bool {
 	return len(code) >= 2 && (code[:2] == "22" || code[:2] == "23" || code[:2] == "42")
 }
 
-func (w *Writer) writeEventsBisected(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) error {
-	if len(batch) == 1 {
-		PoisonDropped.Add(1)
-		return nil
+// writeRows writes rows in one piece, and in ever smaller parts if one of them is
+// invalid, which it leaves out. The rows are done from the start: after an error,
+// the first done rows are written or left out, and none of the others is.
+func writeRows[T any](waitCtx, attemptCtx context.Context, rows []T, write func(context.Context, []T) error) (done, invalid int, err error) {
+	err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, rows) })
+	switch {
+	case err == nil:
+		return len(rows), 0, nil
+	case !isPermanentWriteError(err):
+		return 0, 0, err
+	case len(rows) == 1:
+		return 1, 1, nil
 	}
-	mid := len(batch) / 2
-	for _, part := range [][]Event{batch[:mid], batch[mid:]} {
-		err := write(attemptCtx, part)
-		if err == nil {
-			continue
-		}
-		if isPermanentWriteError(err) {
-			if err = w.writeEventsBisected(waitCtx, attemptCtx, part, write); err != nil {
-				return err
-			}
-			continue
-		}
-		if err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, part) }); err != nil {
-			return err
+	mid := len(rows) / 2
+	for _, part := range [][]T{rows[:mid], rows[mid:]} {
+		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, part, write)
+		done, invalid = done+partDone, invalid+partInvalid
+		if err != nil {
+			return done, invalid, err
 		}
 	}
-	return nil
+	return done, invalid, nil
 }
 
 func retryOperation(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
@@ -493,7 +498,8 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 	w.stopAccepting()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if _, err := w.flushSessions(shutdownCtx, pending); err != nil {
+	pending, err := w.flushSessions(shutdownCtx, pending)
+	if err != nil {
 		abandoned := int64(len(pending))
 		ShutdownAbandoned.Add(abandoned)
 		health.WriterShutdownAbandoned.Add(uint64(abandoned))
@@ -511,36 +517,13 @@ func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) 
 				return nil, nil
 			}
 		}
-		if err := w.retrySessions(ctx, pending); err != nil {
-			return pending, err
+		done, invalid, err := writeRows(ctx, ctx, pending, w.upsertSessions)
+		countInvalid(invalid, "session snapshots")
+		if err != nil {
+			return pending[done:], err
 		}
 		clear(pending)
 		pending = nil
-	}
-}
-
-func (w *Writer) retrySessions(ctx context.Context, snapshots []session.Snapshot) error {
-	backoff := initialBackoff
-	for {
-		if err := w.upsertSessions(ctx, snapshots); err == nil {
-			return nil
-		} else if isPermanentWriteError(err) {
-			if len(snapshots) == 1 {
-				PoisonDropped.Add(1)
-				health.WriterPoisonDropped.Add(1)
-				slog.Warn("dropping permanently invalid session snapshot", "count", 1)
-				return nil
-			}
-			mid := len(snapshots) / 2
-			if err = w.retrySessions(ctx, snapshots[:mid]); err != nil {
-				return err
-			}
-			return w.retrySessions(ctx, snapshots[mid:])
-		}
-		if err := waitBackoff(ctx, backoff); err != nil {
-			return err
-		}
-		backoff = min(backoff*2, maximumBackoff)
 	}
 }
 

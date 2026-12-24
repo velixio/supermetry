@@ -38,6 +38,14 @@ if ((active_key_is_trusted == 0)); then
     exit 1
 fi
 
+# The installer compares the source of a local Docker build with this. Only the
+# release job of the repository that the installer downloads from sets it, so
+# that a fork or a build of one's own is not refused.
+source_tree=""
+if [[ "${GITHUB_REPOSITORY:-}" == velixio/supermetry && "${GITHUB_REF:-}" == refs/tags/* ]]; then
+    source_tree="$(git rev-parse --verify "refs/tags/v$version^{tree}")"
+fi
+
 command -v bun >/dev/null 2>&1 || {
     echo "release.sh: bun is required" >&2
     exit 1
@@ -97,7 +105,7 @@ for target in $targets; do
     fi
     CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
         go build -tags embedui -trimpath \
-        -ldflags "-s -w -X main.version=$version -X main.releaseArch=$release_arch -X main.releaseTrustedPublicKeys=$release_trusted_public_keys" \
+        -ldflags "-s -w -X main.version=$version -X main.releaseArch=$release_arch -X main.sourceTree=$source_tree -X main.releaseTrustedPublicKeys=$release_trusted_public_keys" \
         -o "$package_dir/$binary" ./cmd/supermetry
 
     bare="supermetry_${version}_${goos}_${release_arch}"
