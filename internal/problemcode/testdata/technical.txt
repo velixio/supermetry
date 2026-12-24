@@ -80,6 +80,7 @@ limit=all requires a CSV response
 link patch must include at least one field
 linked must be true or false
 locale must be empty, en, es, de, bn, hi, ru, zh, fr, pt, it, nl, pl, tr, id, ja, ko, ar or en-XA
+login is invalid
 members_limit is invalid
 min_duration must not exceed max_duration
 name must not exceed 2000 characters

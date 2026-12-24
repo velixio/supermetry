@@ -10222,7 +10222,7 @@ components:
         code:
           type: string
           description: >-
-            A stable name of the reason, for example `issue_not_found`. Problems about a malformed request have none.
+            A stable name of the reason, for example `issue_not_found`. Some problems have none.
             The detail can change, the code does not.
         params:
           type: object

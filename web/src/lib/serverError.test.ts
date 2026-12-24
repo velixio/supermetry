@@ -31,6 +31,10 @@ describe('serverErrorText', () => {
   })
 
   it('leaves unknown codes, missing values and other answers alone', () => {
+    for (const params of [{}, null, 'x', { count: '' }, { count: 'many' }, { count: 50 }, { date: '' }, { date: '2026-13-45' }, { date: '2026-02-30' }, { date: 'today' }]) {
+      expect(serverErrorText({ code: 'link_limit', params })).toBeUndefined()
+      expect(serverErrorText({ code: 'import_duplicate', params })).toBeUndefined()
+    }
     for (const body of [{ code: 'something_new', detail: 'x' }, { code: 'toString' }, { code: 'link_limit' }, { detail: 'x' }, 'x', null, undefined]) {
       expect(serverErrorText(body)).toBeUndefined()
     }

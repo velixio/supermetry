@@ -165,6 +165,9 @@ export const serverErrors = {
   site_currency_permanent: 'The revenue currency cannot be changed any more.',
   site_slug_invalid: 'The short name can have 1 to 63 lowercase letters, digits and single hyphens, and must not be reserved.',
   site_domain_invalid: 'Enter at least one valid domain, for example example.com.',
+  share_settings_invalid: 'Check the settings of the shared link. Addresses for embedding look like https://example.com, without a slash at the end.',
+  invitation_details_invalid: 'Check the email address, the role and the projects of the invitation.',
+  saved_view_owner_only: 'Only the owner of this saved view or an administrator can change it.',
 }
 
 registerCatalogue('serverErrors', serverErrors)

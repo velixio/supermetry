@@ -6047,7 +6047,7 @@ type Problem struct {
 	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
 	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
 
-	// Code A stable name of the reason, for example `issue_not_found`. Problems about a malformed request have none. The detail can change, the code does not.
+	// Code A stable name of the reason, for example `issue_not_found`. Some problems have none. The detail can change, the code does not.
 	Code     *string            `json:"code,omitempty"`
 	Detail   *string            `json:"detail,omitempty"`
 	Errors   *[]ValidationError `json:"errors,omitempty"`

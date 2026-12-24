@@ -17,12 +17,18 @@ import (
 
 func TestOf(t *testing.T) {
 	for text, want := range map[string]string{
-		"issue not found":                                       "issue_not_found map[]",
-		"a site can have at most 500 links":                     "link_limit map[count:500]",
-		"this file was already imported on 2026-10-01":          "import_duplicate map[date:2026-10-01]",
-		"limit must be between 1 and 100":                       " map[]",
-		`invalid site: invalid host "a b"`:                      "site_domain_invalid map[]",
-		"xa site can have at most 500 links or issue not found": " map[]",
+		"issue not found":                              "issue_not_found map[]",
+		"a site can have at most 500 links":            "link_limit map[count:500]",
+		"this file was already imported on 2026-10-01": "import_duplicate map[date:2026-10-01]",
+		"limit must be between 1 and 100":              " map[]",
+		`invalid site: invalid host "a b"`:             "site_domain_invalid map[]",
+		"invalid shared link or password":              "share_settings_invalid map[]",
+		"invalid shared dashboard or password":         "share_password_wrong map[]",
+		"invalid invitation":                           "invitation_details_invalid map[]",
+		"the invitation is invalid or expired":         "invitation_invalid map[]",
+		"site limit reached: this organization already has 50 sites; ask an instance admin to add more": "project_limit map[]",
+		"ghstars: repository limit reached: this organization may track 1 repository":                   "repository_limit map[]",
+		"xa site can have at most 500 links or issue not found":                                         " map[]",
 	} {
 		code, params := Of(text)
 		if params == nil {
@@ -54,6 +60,93 @@ func TestCodesAreUnique(t *testing.T) {
 				t.Errorf("%q is in codes.json twice", text)
 			}
 			seen[text] = true
+		}
+	}
+}
+
+// The codes that handlers of the platform give themselves, with writeProblemCode.
+func ownCodes(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("../platform/http/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	constants, codes := map[string]string{}, []string{}
+	var given []ast.Expr
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ValueSpec:
+				for i, name := range node.Names {
+					if i < len(node.Values) {
+						if literal, ok := node.Values[i].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+							constants[name.Name], _ = strconv.Unquote(literal.Value)
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if name, ok := node.Fun.(*ast.Ident); ok && name.Name == "writeProblemCode" && len(node.Args) == 5 {
+					given = append(given, node.Args[4])
+				}
+			}
+			return true
+		})
+	}
+	for _, argument := range given {
+		code := ""
+		switch argument := argument.(type) {
+		case *ast.BasicLit:
+			code, _ = strconv.Unquote(argument.Value)
+		case *ast.Ident:
+			code = constants[argument.Name]
+		}
+		if code == "" {
+			t.Errorf("a code given to writeProblemCode is neither a text nor a constant")
+		}
+		codes = append(codes, code)
+	}
+	return codes
+}
+
+// docs/api-errors.md promises that a code keeps its name and its meaning.
+func TestDocsListEachCode(t *testing.T) {
+	page, err := os.ReadFile("../../docs/api-errors.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	promised := map[string]string{}
+	for _, row := range regexp.MustCompile("(?m)^\\| `([a-z0-9_]+)` \\| (.+) \\|$").FindAllStringSubmatch(string(page), -1) {
+		promised[row[1]] = row[2]
+	}
+	var entries [][]string
+	if err := json.Unmarshal(source, &entries); err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{}
+	for _, entry := range entries {
+		known[entry[0]] = true
+		if text, ok := promised[entry[0]]; !ok {
+			t.Errorf("docs/api-errors.md does not list %s", entry[0])
+		} else if !slices.Contains(entry[1:], text) {
+			t.Errorf("docs/api-errors.md: %q is not a text of %s", text, entry[0])
+		}
+	}
+	for _, code := range ownCodes(t) {
+		known[code] = true
+		if _, ok := promised[code]; !ok {
+			t.Errorf("docs/api-errors.md does not list %s", code)
+		}
+	}
+	for code := range promised {
+		if !known[code] {
+			t.Errorf("the code %s is in docs/api-errors.md, but the server has it no more: API clients may use it, so do not rename or remove it", code)
 		}
 	}
 }
