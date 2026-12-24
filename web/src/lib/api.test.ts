@@ -53,6 +53,14 @@ describe('api client', () => {
     expect(error).toMatchObject({ available_from: '2026-10-01', detail: 'Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.' })
   })
 
+  it('puts errors with a code in the language of the user and keeps the headers', async () => {
+    const api = createApi({ fetch: vi.fn().mockImplementation(async () => Response.json({ status: 429, code: 'integration_rate_limited', detail: 'integration request rate limit exceeded' }, { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '7' } })) })
+    const { error, response } = await api.POST('/api/private/vitals/query', { body: {} as never })
+    expect(response.status).toBe(429)
+    expect(response.headers.get('Retry-After')).toBe('7')
+    expect(error).toMatchObject({ code: 'integration_rate_limited', detail: 'Too many requests for this integration. Try again in a few minutes.' })
+  })
+
   it('keeps the detail of other bad requests', async () => {
     const api = createApi({ fetch: vi.fn().mockImplementation(async () => Response.json({ detail: 'limit must be between 1 and 100' }, { status: 400 })) })
     const { error } = await api.POST('/api/private/vitals/query', { body: {} as never })

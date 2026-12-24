@@ -1,6 +1,6 @@
 import { registerPrivateTask } from "@/lib/session-lifecycle";
 import { api } from "@/lib/api";
-import { apiProblem } from "@/lib/apiProblem";
+import { apiProblem, localDetail } from "@/lib/apiProblem";
 import { dataErrors } from "@/messages/dataErrors";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -142,7 +142,8 @@ export function uploadSiteImport<T>(
 
 function problemDetail(text: string): string | undefined {
   try {
-    const detail = (JSON.parse(text) as { detail?: unknown }).detail;
+    const body = JSON.parse(text) as { detail?: unknown };
+    const detail = localDetail(body) ?? body.detail;
     return typeof detail === "string" && detail ? detail : undefined;
   } catch {
     return undefined;
