@@ -15,6 +15,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Data health now also counts, for app projects, requests that were too large or came while the server was busy.
 - The dashboard shows errors of the server in your language, for example when a name is already in use, a limit is reached or an item was deleted. Before, most of them were in English. An error that the dashboard does not know yet is still shown in English.
 - Errors of the API have a stable `code`, for example `cohort_name_taken`, and where useful `params`, for example `{"count":"50"}`. The English `detail` stays as it was, except for one: changing the saved view of another person now says "only the owner or an admin can change this view", where it spoke of comments. `docs/api-errors.md` lists the codes.
+- Goals and funnels can be deleted. The question before it says what happens: the visits and events stay, and alerts for a goal are deleted with it.
 
 ### Changed
 
@@ -74,6 +75,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: assignee, priority and snooze of an issue are sent only when an option is chosen, no longer while you move through the options with the keyboard.
 - App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
 - App Monitoring: deleting a saved view or a comment asks first. The menu of saved views applies a view only when you choose it, no longer while you move through it with the keyboard.
+- Before a share link or a session is revoked, and before an alert, a notification channel, a chart annotation or a saved notification template is deleted, the dashboard asks and names it. When the server refuses, for example because an alert still uses the channel, the question shows the reason.
+- Shared dashboards: the list shows when each link was created and marks revoked links. The address of a new link goes away when you revoke that link.
+- Alerts for a goal show the name of the goal in the list.
+- While the range is only today, the dashboard shows no percentage against the day before, because the day is not over. It says that the comparison follows.
 
 ### Fixed
 
@@ -220,6 +225,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 - **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
+- The date range changes the page only when both days are chosen, days in the future cannot be chosen, and the comparison is offered only on the page that uses it.
+- Saving a funnel twice changes it instead of adding a second one, and **New funnel** starts another. When the funnels or a result cannot be loaded, the page says so and has a button to try again. Before, it showed no funnels.
+- The list of events names the rows "Time on page". Before, their name was empty.
+- In Arabic, code to copy reads from left to right.
+- The README of `@supermetry/express` names your own proxy in `trust proxy`. With `true`, Express takes any address that a visitor sends for the real one.
 
 ## v0.1.39 (2026-12-24)
 
