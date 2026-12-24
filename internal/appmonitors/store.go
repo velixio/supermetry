@@ -74,10 +74,16 @@ func (m Monitor) limits() Limits {
 }
 func (m Monitor) margin() time.Duration { return time.Duration(m.MarginMinutes) * time.Minute }
 
+// checkinLockWait is how long a check-in waits for a lock. All check-ins of a server are
+// recorded one after the other, so without a limit another server that hangs while it holds
+// the lock of one monitor would stop them all.
+const checkinLockWait = 3 * time.Second
+
 // Store reads and writes monitors and check-ins.
 type Store struct {
-	pool *pgxpool.Pool
-	now  func() time.Time
+	pool     *pgxpool.Pool
+	now      func() time.Time
+	lockWait time.Duration
 
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
@@ -89,7 +95,7 @@ func NewStore(pool *pgxpool.Pool, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{pool: pool, now: now, partitions: map[time.Time]struct{}{}}
+	return &Store{pool: pool, now: now, lockWait: checkinLockWait, partitions: map[time.Time]struct{}{}}
 }
 
 func (s *Store) ensurePartition(ctx context.Context, at time.Time) error {
@@ -299,7 +305,8 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err := s.ensurePartition(ctx, ci.At); err != nil {
 		return err
 	}
-	tx, err := s.pool.Begin(ctx)
+	// Both statements go to the database at once.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d", s.lockWait.Milliseconds())})
 	if err != nil {
 		return err
 	}
