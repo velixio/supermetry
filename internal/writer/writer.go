@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/dict"
@@ -107,6 +106,8 @@ type Writer struct {
 	accepting bool
 	inflight  sync.WaitGroup
 	started   atomic.Bool
+
+	eventRows, sessionRows, heatmapRows *stream
 }
 
 // New constructs a writer. Run must be called exactly once to consume queued
@@ -122,7 +123,7 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 	if sessionFlush <= 0 {
 		sessionFlush = 10 * time.Second
 	}
-	return &Writer{
+	w := &Writer{
 		ch:           make(chan *Event, size),
 		slots:        make(chan struct{}, size),
 		heatmapCh:    make(chan HeatmapEvent, min(size, 1024)),
@@ -134,6 +135,10 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		clock:        wallClock{},
 		accepting:    true,
 	}
+	w.eventRows = w.newStream("event rows")
+	w.sessionRows = w.newStream("session snapshots")
+	w.heatmapRows = w.newStream("heatmap cells")
+	return w
 }
 
 // RejectEventIfUnavailable rejects known-full or stopped intake without reserving
@@ -407,42 +412,43 @@ func (w *Writer) stopAccepting() {
 // retryEvents returns how many events from the start of the batch are done. After
 // an error the caller must not write those again.
 func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
-	done, invalid, err := writeRows(waitCtx, attemptCtx, batch, func(ctx context.Context, rows []Event) error {
+	done, invalid, err := writeRows(waitCtx, attemptCtx, w.eventRows, batch, eventPartition, func(ctx context.Context, rows []Event) error {
 		w.suppressRestrictedIdentity(rows)
 		return write(ctx, rows)
 	})
-	countInvalid(invalid, "event rows")
+	w.eventRows.countInvalid(invalid)
 	return done, err
 }
 
-func countInvalid(count int, what string) {
-	if count > 0 {
-		PoisonDropped.Add(int64(count))
-		health.WriterPoisonDropped.Add(uint64(count))
-		slog.Warn("dropped permanently invalid "+what, "count", count)
-	}
-}
+func eventPartition(event *Event) partition { return rawPartition(event.Retention, event.TS) }
 
-func isPermanentWriteError(err error) bool {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		return false
-	}
-	code := pgErr.Code
-	return len(code) >= 2 && (code[:2] == "22" || code[:2] == "23" || code[:2] == "42")
+func sessionPartition(snapshot *session.Snapshot) partition {
+	return rawPartition(snapshot.Retention, snapshot.Start)
 }
 
 // writeRows writes rows in one piece, and in ever smaller parts if one of them is
 // invalid, which it leaves out. The rows are done from the start: after an error,
 // the first done rows are written or left out, and none of the others is.
-func writeRows[T any](waitCtx, attemptCtx context.Context, rows []T, write func(context.Context, []T) error) (done, invalid int, err error) {
-	err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, rows) })
+func writeRows[T any](waitCtx, attemptCtx context.Context, s *stream, rows []T, place func(*T) partition, write func(context.Context, []T) error) (done, invalid int, err error) {
+	needs := func() []partition {
+		var found []partition
+		seen := map[partition]bool{}
+		for i := range rows {
+			if p := place(&rows[i]); !seen[p] {
+				seen[p] = true
+				found = append(found, p)
+			}
+		}
+		return found
+	}
+	err = s.try(waitCtx, attemptCtx, needs, func(ctx context.Context) error { return write(ctx, rows) })
 	switch {
 	case err == nil:
 		return len(rows), 0, nil
 	case !isPermanentWriteError(err):
 		return 0, 0, err
 	case len(rows) == 1:
+		s.leaveOut(err, needs())
 		return 1, 1, nil
 	}
 	mid := len(rows) / 2
@@ -451,28 +457,13 @@ func writeRows[T any](waitCtx, attemptCtx context.Context, rows []T, write func(
 		if err := waitCtx.Err(); err != nil {
 			return done, invalid, err
 		}
-		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, part, write)
+		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, s, part, place, write)
 		done, invalid = done+partDone, invalid+partInvalid
 		if err != nil {
 			return done, invalid, err
 		}
 	}
 	return done, invalid, nil
-}
-
-func retryOperation(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
-	backoff := initialBackoff
-	for {
-		if err := operation(attemptCtx); err == nil {
-			return nil
-		} else if isPermanentWriteError(err) || attemptCtx.Err() != nil {
-			return err
-		}
-		if err := waitBackoff(waitCtx, backoff); err != nil {
-			return err
-		}
-		backoff = min(backoff*2, maximumBackoff)
-	}
 }
 
 func (w *Writer) runSessions(ctx context.Context) error {
@@ -521,8 +512,8 @@ func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) 
 				return nil, nil
 			}
 		}
-		done, invalid, err := writeRows(ctx, ctx, pending, w.upsertSessions)
-		countInvalid(invalid, "session snapshots")
+		done, invalid, err := writeRows(ctx, ctx, w.sessionRows, pending, sessionPartition, w.upsertSessions)
+		w.sessionRows.countInvalid(invalid)
 		if err != nil {
 			return pending[done:], err
 		}

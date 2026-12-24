@@ -10081,7 +10081,7 @@ components:
     DataHealthResponse:
       type: object
       additionalProperties: false
-      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, rollup_backfill, site_drops, instance_scope]
+      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
       properties:
         ingest_rate:
           type: number
@@ -10122,6 +10122,10 @@ components:
         instance_scope:
           type: boolean
           description: True when the instance-wide counters in this response are populated (admin:read); false when only site_drops is filled for the caller's sites.
+        writer_problem:
+          type: string
+          enum: [none, permission, partition, database]
+          description: Why website statistics cannot be stored at the moment. The server keeps trying. Always none without instance_scope.
     SiteDropHealth:
       type: object
       additionalProperties: false

@@ -275,6 +275,7 @@ func Snapshot() map[string]float64 {
 		"realtime_frames_dropped_total":              float64(RealtimeFramesDropped.Load()),
 		"realtime_tick_seconds":                      RealtimeTickSeconds.Load(),
 		"writer_queue_depth":                         WriterQueueDepth.Load(),
+		"writer_blocked":                             writerBlocked(),
 		"writer_poison_dropped_total":                float64(WriterPoisonDropped.Load()),
 		"writer_queue_full_dropped_total":            float64(WriterQueueFullDropped.Load()),
 		"writer_shutdown_abandoned_total":            float64(WriterShutdownAbandoned.Load()),

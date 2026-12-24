@@ -8735,6 +8735,11 @@ export interface components {
             site_drops: components["schemas"]["SiteDropHealth"][];
             /** @description True when the instance-wide counters in this response are populated (admin:read); false when only site_drops is filled for the caller's sites. */
             instance_scope: boolean;
+            /**
+             * @description Why website statistics cannot be stored at the moment. The server keeps trying. Always none without instance_scope.
+             * @enum {string}
+             */
+            writer_problem: "none" | "permission" | "partition" | "database";
         };
         SiteDropHealth: {
             /** Format: int32 */

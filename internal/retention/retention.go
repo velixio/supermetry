@@ -85,6 +85,12 @@ func HeatmapStart(now time.Time) time.Time {
 	return cutoff.AddDate(0, 0, 1-cutoff.Day())
 }
 
+// RawExpired says whether Run drops a partition that ends at to. The class must
+// not be db.RetForever.
+func RawExpired(class db.RetentionClass, to, now time.Time) bool {
+	return to.Before(now.AddDate(0, 0, -int(class)-1))
+}
+
 // Run drops expired hot-tier leaf partitions. A retention class keeps its
 // configured number of days plus one day of closing slack.
 func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, error) {
@@ -115,8 +121,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 			if partition.Class == db.RetForever {
 				continue
 			}
-			cutoff := now.AddDate(0, 0, -int(partition.Class)-1)
-			if partition.To.Before(cutoff) {
+			if RawExpired(partition.Class, partition.To, now) {
 				expired = append(expired, partition)
 			}
 		}

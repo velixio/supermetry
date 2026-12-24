@@ -175,6 +175,31 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 	return nil
 }
 
+// EnsureRawPartition creates the events and sessions partitions of one class that
+// hold the UTC day.
+func EnsureRawPartition(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, day time.Time) error {
+	for _, table := range []string{"events", "sessions"} {
+		if err := ensureTablePartitions(ctx, stepwise{pool: pool}, table, class, day, day.Add(time.Nanosecond)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RawPartitionName is the name of the partition of table that holds the UTC day.
+func RawPartitionName(table string, class RetentionClass, day time.Time) string {
+	layout := "20060102"
+	if class == RetForever {
+		layout = "200601"
+	}
+	return table + retentionSuffix(class) + "_" + day.UTC().Format(layout)
+}
+
+// EnsureHeatmapPartition creates the heatmap_cells partition of the day's month.
+func EnsureHeatmapPartition(ctx context.Context, pool *pgxpool.Pool, day time.Time) error {
+	return ensureMonthlyDayPartitions(ctx, stepwise{pool: pool}, "heatmap_cells", day, day.Add(time.Nanosecond))
+}
+
 // EnsureClosedPartitions creates the monthly partitions of the closed tier
 // covering [from, to). Rebuilding a closed day needs only these: creating the
 // hot-tier partitions of a day past its retention would leave empty tables for

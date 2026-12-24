@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -79,8 +80,8 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 		if len(pending) == 0 {
 			return nil
 		}
-		invalid, err := writeHeatmaps(waitCtx, attemptCtx, pending, write)
-		countInvalid(invalid, "heatmap cells")
+		invalid, err := writeHeatmaps(waitCtx, attemptCtx, w.heatmapRows, pending, write)
+		w.heatmapRows.countInvalid(invalid)
 		if err != nil {
 			return err
 		}
@@ -130,8 +131,8 @@ func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, wri
 		if len(pending) == 0 {
 			return nil
 		}
-		invalid, err := writeHeatmaps(shutdownCtx, shutdownCtx, pending, write)
-		countInvalid(invalid, "heatmap cells")
+		invalid, err := writeHeatmaps(shutdownCtx, shutdownCtx, w.heatmapRows, pending, write)
+		w.heatmapRows.countInvalid(invalid)
 		if err != nil {
 			abandoned := int64(len(pending))
 			ShutdownAbandoned.Add(abandoned)
@@ -149,8 +150,15 @@ func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, wri
 // writeHeatmaps writes the cells and removes those that are done, so that nobody
 // adds their clicks a second time. It leaves out each invalid cell alone and
 // returns their number.
-func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]int32, write func(context.Context, map[heatmapCell]int32) error) (invalid int, err error) {
-	err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, cells) })
+func writeHeatmaps(waitCtx, attemptCtx context.Context, s *stream, cells map[heatmapCell]int32, write func(context.Context, map[heatmapCell]int32) error) (invalid int, err error) {
+	needs := func() []partition {
+		seen := map[partition]bool{}
+		for cell := range cells {
+			seen[heatmapPartition(cell.day)] = true
+		}
+		return slices.Collect(maps.Keys(seen))
+	}
+	err = s.try(waitCtx, attemptCtx, needs, func(ctx context.Context) error { return write(ctx, cells) })
 	switch {
 	case err == nil:
 		clear(cells)
@@ -158,6 +166,7 @@ func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]in
 	case !isPermanentWriteError(err):
 		return 0, err
 	case len(cells) == 1:
+		s.leaveOut(err, needs())
 		clear(cells)
 		return 1, nil
 	}
@@ -173,7 +182,7 @@ func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]in
 		part[cell] = clicks
 		delete(cells, cell)
 	}
-	invalid, err = writeHeatmaps(waitCtx, attemptCtx, part, write)
+	invalid, err = writeHeatmaps(waitCtx, attemptCtx, s, part, write)
 	if err == nil {
 		err = waitCtx.Err()
 	}
@@ -181,7 +190,7 @@ func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]in
 		maps.Copy(cells, part)
 		return invalid, err
 	}
-	rest, err := writeHeatmaps(waitCtx, attemptCtx, cells, write)
+	rest, err := writeHeatmaps(waitCtx, attemptCtx, s, cells, write)
 	return invalid + rest, err
 }
 
