@@ -227,6 +227,10 @@ func (r *restore) refuseOtherProgram(ctx context.Context) error {
 	}
 	const advice = "Nothing in it is replaced. Restore into a new, empty database"
 	latest := slices.Max(slices.Collect(maps.Keys(r.applied)))
+	if latest == 1 {
+		// Migration 1 makes only the list itself, so there is no table to look for.
+		return errors.New("the database has a list with only the first migration. No release of Supermetry leaves that, so it belongs to another program or is not complete. " + advice)
+	}
 	for version := range r.plan.objects.Versions {
 		if version < latest && !r.applied[version] {
 			return fmt.Errorf("the database has a list of migrations up to %d without number %d, so it belongs to another program or is not complete. "+advice, latest, version)

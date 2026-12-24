@@ -614,7 +614,7 @@ Restore the backup. This runs only if the database in the settings file, into wh
 `restore` writes, is empty:
 
 ```sh
-lines=$(grep -c '^[^#]*SUPERMETRY_DATABASE_URL *=' /etc/supermetry/supermetry.env)
+lines=$(grep -c '^[^#]*SUPERMETRY_DATABASE_URL[[:space:]]*=' /etc/supermetry/supermetry.env)
 url=$(sed -n "s/^SUPERMETRY_DATABASE_URL=[\"']\{0,1\}\([^\"']*\).*/\1/p" /etc/supermetry/supermetry.env |
   sed 's/pool_[a-z_]*=[^&]*&\{0,1\}//g')
 tables=$(sudo -u postgres psql -XAtq -v ON_ERROR_STOP=1 -d postgres <<END
@@ -625,7 +625,8 @@ END
 if [ "$lines" != 1 ]; then
   echo "Not restored: the settings file has $lines lines with SUPERMETRY_DATABASE_URL, and there must be one."
 elif [ -n "$url" ] && [ "$tables" = 0 ]; then
-  SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env /opt/supermetry/current/supermetry restore "$BACKUP" --yes
+  env -u SUPERMETRY_DATABASE_URL SUPERMETRY_ENV_FILE=/etc/supermetry/supermetry.env \
+    /opt/supermetry/current/supermetry restore "$BACKUP" --yes
 else
   echo 'Not restored: the database in the settings file is not empty, or it does not answer.'
 fi

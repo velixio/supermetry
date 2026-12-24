@@ -286,6 +286,8 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		"pg_restore ends":                  `pg_restore "$@" | head -c 200000; exit 1`,
 		"pg_restore ends without an error": `pg_restore "$@" | head -c 200000`,
 		"a command fails":                  `pg_restore "$@"; echo 'select 1/0;'`,
+		"an early command fails":           `echo 'select 1/0;'; exec sleep 60`,
+		"pg_restore is killed":             `pg_restore "$@" | head -c 200000; kill -9 $$`,
 		"Ctrl+C":                           `pg_restore "$@" | head -c 200000; echo; exec sleep 60`,
 		"connection lost":                  `pg_restore "$@" | head -c 200000; echo; echo "select pg_catalog.pg_terminate_backend(pg_catalog.pg_backend_pid());"; pg_restore "$@"`,
 	} {
@@ -305,6 +307,10 @@ func TestInterruptedRestoreChangesNothing(t *testing.T) {
 		cancel()
 		if err == nil || !strings.HasSuffix(err.Error(), "Nothing was changed: the database is as it was before") || strings.Contains(output, "completed") {
 			t.Errorf("%s: %v\n%s", name, err, output)
+		}
+		// Only a signal from outside is a reason.
+		if err != nil && strings.Contains(err.Error(), "signal: killed") != (name == "pg_restore is killed") {
+			t.Errorf("%s: %v", name, err)
 		}
 		if d.state() != before {
 			t.Errorf("%s: the database was changed", name)
@@ -337,6 +343,8 @@ func TestRestoreLeavesTheDatabaseOfAnotherProgramAlone(t *testing.T) {
 		"all numbers":               {"insert into schema_migrations select version from unnest(array[" + d.text("select string_agg(version::text, ',') from schema_migrations") + "]) version", "not the tables of Supermetry"},
 		"a gap":                     {"insert into schema_migrations values (1),(3)", "without number 2"},
 		"one number":                {"insert into schema_migrations values (12)", "without number"},
+		"only the first number":     {"insert into schema_migrations values (1)", "only the first migration"},
+		"golang-migrate":            {"alter table schema_migrations alter version type bigint, add dirty boolean; insert into schema_migrations values (1, false)", "only the first migration"},
 		"an empty list":             {"select 1", "an empty list of migrations"},
 		"a name that is not a list": {"alter table schema_migrations rename column version to name", "with names that the backup needs"},
 	} {

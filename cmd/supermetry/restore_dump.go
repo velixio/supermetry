@@ -75,6 +75,18 @@ func parseDumpEntry(line string) (dumpEntry, bool) {
 	return dumpEntry{line: line, rest: match[1]}, true
 }
 
+// endedReader remembers whether the output has ended.
+type endedReader struct {
+	io.Reader
+	ended bool
+}
+
+func (r *endedReader) Read(buffer []byte) (int, error) {
+	n, err := r.Reader.Read(buffer)
+	r.ended = r.ended || err != nil
+	return n, err
+}
+
 // readRestorePlan reads the backup without a connection to the target database.
 func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName, schema string, pgEnv map[string]string) (restorePlan, error) {
 	objects, err := db.OwnObjects()
@@ -96,14 +108,16 @@ func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName,
 		if err := cmd.Start(); err != nil {
 			return postgresClientError("pg_restore", err, stderr.String())
 		}
-		readErr := read(stdout)
+		output := &endedReader{Reader: stdout}
+		readErr := read(output)
 		if readErr != nil {
 			cancel()
 		}
 		waitErr := cmd.Wait()
-		if exit := (*exec.ExitError)(nil); readErr != nil && errors.As(waitErr, &exit) && !exit.Exited() {
-			// Ended by a signal: from this program because of readErr, or from
-			// outside, and then what has arrived may end in the middle of a command.
+		if exit := (*exec.ExitError)(nil); output.ended && readErr != nil && errors.As(waitErr, &exit) && !exit.Exited() {
+			// Ended by a signal from outside: what has arrived may end in the
+			// middle of a command. Without an end, readErr came first, and this
+			// program ended pg_restore.
 			return fmt.Errorf("%w (%w)", readErr, postgresClientError("pg_restore", waitErr, stderr.String()))
 		}
 		if waitErr != nil && (readErr == nil || errors.Is(readErr, io.ErrUnexpectedEOF)) {
