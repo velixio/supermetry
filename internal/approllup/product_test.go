@@ -9,6 +9,7 @@ import (
 
 	"supermetry/internal/appfixture"
 	"supermetry/internal/approllup"
+	"supermetry/internal/db"
 )
 
 const activeDay = `select day, visitor_id, release, platform, country, device, events, screens, sessions, engagement_ms from app_active_day order by 1,2`
@@ -157,5 +158,67 @@ values (7,90,'2026-09-26','2026-09-26 10:00+00',5,5,0,0)`); err != nil {
 	recomputeDays(t, p, "2026-09-26")
 	if got := countByDay(t, p)["2026-09-26"]; got != 1 {
 		t.Fatalf("rows = %d, want 1", got)
+	}
+}
+
+// A project that sends only product events has nothing in app_events.
+func TestRecomputeAllRebuildsProductDays(t *testing.T) {
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true)
+	days, err := approllup.RecomputeAll(context.Background(), p.Pool, p.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"2026-10-06": 3, "2026-10-07": 2, "2026-10-08": 2, "2026-10-09": 1}
+	if got := countByDay(t, p); days != 4 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%d days, rows per day = %v, want 4 days, %v", days, got, want)
+	}
+}
+
+// The raw data of a day can have expired in one source and not in the other.
+func TestRecomputeAllKeepsDaysWithoutRawData(t *testing.T) {
+	for _, test := range []struct {
+		name, appEvent, keep, stored string
+		days                         int
+	}{
+		{"active installs before the first product event", "2026-10-03", "2026-10-04",
+			`insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
+values (7, '2026-10-04', 5, '', '', '', 0, 0, 0, 1, 1, 0)`, 7},
+		{"releases before the first app event", "2026-10-08", "2026-10-07",
+			`insert into app_release_daily (site_id, day, release, platform, events, crashes, installs, crashed_installs, sessions, crashed_sessions)
+values (7, '2026-10-07', '1.0.0', 'ios', 1, 0, 1, 0, 0, 0)`, 4},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			p := appfixture.NewProduct(t, "UTC")
+			p.AddDataset(t, true)
+			if err := db.EnsureAppEventPartitions(ctx, p.Pool, day("2026-10-01"), day("2026-11-01")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Pool.Exec(ctx, `insert into app_events (site_id, ts, received_at, event_id, kind, release, platform)
+values (7, $1, $1, 'e1', 'error', '1.0.0', 'ios')`, day(test.appEvent).Add(12*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Pool.Exec(ctx, test.stored); err != nil {
+				t.Fatal(err)
+			}
+			days, err := approllup.RecomputeAll(ctx, p.Pool, p.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if days != test.days {
+				t.Errorf("days = %d, want %d", days, test.days)
+			}
+			var kept, rebuiltProduct, rebuiltApp int
+			if err := p.Pool.QueryRow(ctx, `select
+  (select count(*) from app_active_day where day = $1 and day < '2026-10-06') + (select count(*) from app_release_daily where day = $1),
+  (select count(*) from app_active_day where day >= '2026-10-06'),
+  (select count(*) from app_release_daily where day = $2)`, day(test.keep), day(test.appEvent)).Scan(&kept, &rebuiltProduct, &rebuiltApp); err != nil {
+				t.Fatal(err)
+			}
+			if kept != 1 || rebuiltProduct != 8 || rebuiltApp != 1 {
+				t.Errorf("kept %d, active installs %d, releases %d, want 1, 8, 1", kept, rebuiltProduct, rebuiltApp)
+			}
+		})
 	}
 }

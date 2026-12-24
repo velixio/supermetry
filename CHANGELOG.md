@@ -73,6 +73,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- `supermetry recompute-rollups` now also rebuilds the active installs of app projects that send product events but no errors, and of days before the first error. Counts of days whose raw data has expired stay as they are; before, the command could delete them.
 - A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
   - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
   - If the database refuses one entry of a recording, only that one is left out, and the server log says how many. If only the table partition is missing, up to 10,000 entries wait for it, for up to a day.
