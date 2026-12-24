@@ -131,7 +131,7 @@ let stopKeeping = () => {}
  * there by then. It never moves a focus that is somewhere else, also in the controls of the browser. A press with the mouse
  * or a finger ends it, and so does Tab past the last control or before the first one.
  */
-export function keepFocus(points: Focusable[] = []) {
+export function keepFocus(points: Focusable[] = [], nearTakesFocus: () => boolean = () => false) {
   stopKeeping()
   const end = Date.now() + KEEP_MS
   let since = 0
@@ -154,7 +154,7 @@ export function keepFocus(points: Focusable[] = []) {
     }
     // Disabled while its request runs.
     const waiting = points.some((point) => point.isConnected && point.matches(':disabled'))
-    if (!points.some(takesFocus)) {
+    if (!points.some(takesFocus) && !nearTakesFocus()) {
       const heading = title() ?? (over || Date.now() - since >= TITLE_MS ? anyHeading() : null)
       if (heading && (!waiting || over)) placeOnTitle(heading)
     }
@@ -183,6 +183,39 @@ export function keepFocus(points: Focusable[] = []) {
   addEventListener('focus', later)
   watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] })
   later()
+}
+
+const cards = 'section,article,aside,[data-slot=card]'
+
+/**
+ * As keepFocus, for a control that goes away inside a card: the focus goes to the heading of that card, or to the card
+ * if it has only a name, so that the reader does not lose their place on a long page. Call it while the control is still there.
+ */
+export function keepFocusInCard(control: Element) {
+  const around: HTMLElement[] = []
+  for (let card = control.closest<HTMLElement>(cards); card; card = card.parentElement?.closest<HTMLElement>(cards) ?? null) around.push(card)
+  // Looked up each time: the card may draw its heading anew when its data arrives.
+  keepFocus([], () => {
+    for (const card of around) {
+      if (!card.isConnected) continue
+      // A section around the whole page is no card: its title is the place then.
+      if (card.querySelector('h1')) return false
+      // Not the heading of another card inside this one.
+      const heading = [...card.querySelectorAll<HTMLElement>('h2,h3,h4,h5,h6')].find((item) => item.closest(cards) === card)
+      const place = heading ?? (card.matches('[aria-label],[aria-labelledby]') ? card : null)
+      if (!place) continue
+      const added = !place.hasAttribute('tabindex')
+      if (added) place.tabIndex = -1
+      if (takesFocus(place)) {
+        if (heading) showFocusedTitle(heading)
+        // Otherwise a later click on any text of the card would focus all of it.
+        else if (added) card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true })
+        return true
+      }
+      if (added) place.removeAttribute('tabindex')
+    }
+    return false
+  })
 }
 
 /**

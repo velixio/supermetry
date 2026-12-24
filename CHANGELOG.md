@@ -239,6 +239,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: charts and traces read from left to right in Arabic too.
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
+- **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
 
 ## v0.1.38 (2026-12-22)
 
