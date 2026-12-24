@@ -8,7 +8,7 @@ type Status = 'active' | 'pending' | 'failed' | 'leaving'
 const signalKey = 'supermetry-session-change'
 /** In localStorage: a new value for each deliberate logout in this browser. */
 const logoutKey = 'supermetry-logout'
-/** In sessionStorage: the logout that this tab knew when it left for the sign-in page. */
+/** In sessionStorage: the latest logout before this tab was last known to be signed in. */
 const knownLogoutKey = 'supermetry-known-logout'
 const aborted = () => new DOMException('Session changed', 'AbortError')
 
@@ -21,8 +21,12 @@ type Dependencies = {
   broadcast: () => void
   /** Notes a deliberate logout for tabs that cannot hear the broadcast, because they are just loading. */
   markLogout?: () => void
-  /** True if another tab has logged out since this page loaded. If not, notes that for the next page. */
+  /** True if another tab has logged out since this tab was signed in. If not, notes that for the next page. */
   loggedOutElsewhere?: () => boolean
+  /** The latest logout in this browser. */
+  latestLogout?: () => string
+  /** The server knew the session of this tab after the given logout. */
+  signedInAfter?: (logout: string) => void
 }
 
 // A separate controller makes lifecycle and late-response behavior testable without navigation.
@@ -66,6 +70,8 @@ export function createSessionLifecycle(deps: Dependencies) {
     if (originalSignal?.aborted) abort()
     originalSignal?.addEventListener('abort', abort, { once: true })
     controllers.add(controller)
+    // Read before the request: a logout that comes while it runs is a new one, even if the answer still says signed in.
+    const logout = url.pathname === '/api/private/me' ? deps.latestLogout?.() : undefined
     const check = () => { if (started !== epoch || controller.signal.aborted) throw aborted() }
     const release = () => {
       controllers.delete(controller)
@@ -74,6 +80,7 @@ export function createSessionLifecycle(deps: Dependencies) {
     try {
       const response = await deps.fetch(input, { ...init, signal: controller.signal })
       check()
+      if (logout !== undefined && response.ok) deps.signedInAfter?.(logout)
       if (!response.body) release()
       // Check after body decoding too: headers may arrive before an account changes.
       const guardResponse = (value: Response): Response => new Proxy(value, {
@@ -165,6 +172,8 @@ export function installSessionLifecycle() {
     },
     markLogout: logouts.mark,
     loggedOutElsewhere: logouts.elsewhere,
+    latestLogout: logouts.latest,
+    signedInAfter: logouts.signedInAfter,
   })
   globalThis.fetch = lifecycle.fetch
   watchSessionChanges(window, () => lifecycle?.sessionChanged(), channel)
@@ -173,24 +182,33 @@ export function installSessionLifecycle() {
 }
 
 /**
- * Finds a logout in another tab that sent its message while this tab went from an expired page to the sign-in page,
- * when neither page listened.
+ * Finds a logout in another tab that sent its message while no page of this tab listened: while an app page loaded, or
+ * on the way from an expired page to the sign-in page.
  */
 export function watchLogouts(target: Window) {
   const read = () => { try { return target.localStorage.getItem(logoutKey) ?? '' } catch { return '' } }
-  const loaded = read()
+  const remember = (logout: string) => {
+    try { target.sessionStorage.setItem(knownLogoutKey, logout) } catch { /* Storage may be disabled. */ }
+  }
   let known: string | null = null
   try {
     known = target.sessionStorage.getItem(knownLogoutKey)
     // Once only: a later visit of the sign-in page has nothing to do with it.
-    target.sessionStorage.removeItem(knownLogoutKey)
+    if (target.location.pathname === '/login') target.sessionStorage.removeItem(knownLogoutKey)
   } catch { /* Storage may be disabled. */ }
+  // A tab that was never signed in can only tell the logouts after its page loaded.
+  let before = known ?? read()
   return {
     mark() { try { target.localStorage.setItem(logoutKey, crypto.randomUUID()) } catch { /* Storage may be disabled. */ } },
     elsewhere(): boolean {
-      if (read() !== loaded) return true
-      try { target.sessionStorage.setItem(knownLogoutKey, loaded) } catch { /* Storage may be disabled. */ }
+      if (read() !== before) return true
+      remember(before)
       return false
+    },
+    latest: read,
+    signedInAfter(logout: string) {
+      before = logout
+      remember(logout)
     },
     missed: () => known !== null && target.location.pathname === '/login' && new URLSearchParams(target.location.search).has('next') && read() !== known,
   }

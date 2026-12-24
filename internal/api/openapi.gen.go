@@ -6046,9 +6046,15 @@ type PowerUsers struct {
 type Problem struct {
 	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
 	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
-	Detail        *string             `json:"detail,omitempty"`
-	Errors        *[]ValidationError  `json:"errors,omitempty"`
-	Instance      *string             `json:"instance,omitempty"`
+
+	// Code A stable name of the reason, for example `issue_not_found`. Some problems have none. The detail can change, the code does not.
+	Code     *string            `json:"code,omitempty"`
+	Detail   *string            `json:"detail,omitempty"`
+	Errors   *[]ValidationError `json:"errors,omitempty"`
+	Instance *string            `json:"instance,omitempty"`
+
+	// Params The values in the detail of a problem with a code, for example the `count` of a limit.
+	Params *map[string]string `json:"params,omitempty"`
 
 	// Position For a rejected search, the character offset of the problem.
 	Position *int   `json:"position,omitempty"`
