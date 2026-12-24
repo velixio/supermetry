@@ -217,7 +217,19 @@ describe('AppInstallationPage', () => {
   })
 
   it('lists a snippet for every supported SDK', () => {
-    expect(sdkSnippets('https://k@h/1').map((sdk) => sdk.value)).toEqual(['browser', 'node', 'electron', 'python', 'go', 'android', 'cocoa'])
-    for (const sdk of sdkSnippets('https://k@h/1')) expect(sdk.code).toContain('https://k@h/1')
+    expect(sdkSnippets('https://k@h/1').map((sdk) => sdk.value)).toEqual(['browser', 'react', 'node', 'electron', 'python', 'go', 'php', 'java', 'dotnet', 'ruby', 'android', 'cocoa'])
+    for (const sdk of sdkSnippets('https://k@h/1')) {
+      expect(sdk.code).toContain('https://k@h/1')
+      expect(sdk.code).toContain('my-app@1.0.0')
+    }
+  })
+
+  it('writes the names of PHP with single backslashes and ends the server languages with a test error', () => {
+    const code = (value: string) => sdkSnippets('https://k@h/1').find((sdk) => sdk.value === value)!.code
+    expect(code('php')).toContain("\\Sentry\\init([\n    'dsn' => 'https://k@h/1',")
+    for (const value of ['react', 'php', 'java', 'dotnet']) expect(code(value).split('\n').at(-1)).toMatch(/captureException.*Test error/i)
+    // PHP prints a file without the tag; Ruby records a stack only for an error that was raised.
+    expect(code('php')).toMatch(/^<\?php\n/)
+    expect(code('ruby')).toContain("raise 'Test error'\nrescue => error\n  Sentry.capture_exception(error)")
   })
 })

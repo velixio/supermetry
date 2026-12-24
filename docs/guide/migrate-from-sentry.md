@@ -124,7 +124,8 @@ export SENTRY_RELEASE="my-app@1.0.0"
 export SENTRY_ENVIRONMENT="production"
 ```
 
-The **Installation** page also has snippets for Electron, Android and Cocoa.
+The **Installation** page also has snippets for React, Electron, PHP,
+Java, .NET, Ruby, Android and Cocoa.
 
 **Browser apps: allowed origins.** The DSN is public, because it is part of your
 JavaScript. Under **DSN keys** you can create a key with **Allowed origins**, for

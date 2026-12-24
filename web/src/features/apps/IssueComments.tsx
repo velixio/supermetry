@@ -4,9 +4,11 @@ import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { keepFocus } from '@/lib/returnFocus'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useCommentMutations, useIssueComments } from './api'
+import { ConfirmDelete } from './ConfirmDelete'
 import { minuteInZone } from './format'
 
 const MAX_COMMENT = 10000
@@ -28,7 +30,10 @@ export function IssueComments({ siteId, timezone, issueId, canEdit }: { siteId: 
             <li key={comment.id} className="rounded-lg bg-card p-3 text-sm">
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span><strong className="font-medium text-foreground">{comment.author_name || t.comments.removedUser}</strong> · {minuteInZone(comment.created_at, timezone)}{comment.edited_at ? t.comments.editedSuffix : ''}</span>
-                {canEdit ? <Button type="button" size="sm" variant="ghost" aria-label={t.comments.deleteLabel(comment.id)} disabled={remove.isPending} onClick={() => remove.mutate(comment.id)}>{t.comments.delete}</Button> : null}
+                {canEdit ? (
+                  <ConfirmDelete size="sm" variant="ghost" label={t.comments.delete} name={t.comments.deleteLabel(comment.id)} title={t.comments.deleteTitle} description={t.comments.deleteDescription}
+                    pending={remove.isPending} onConfirm={() => remove.mutate(comment.id, { onSuccess: () => keepFocus() })} />
+                ) : null}
               </div>
               <p className="whitespace-pre-wrap break-words">{comment.body}</p>
             </li>

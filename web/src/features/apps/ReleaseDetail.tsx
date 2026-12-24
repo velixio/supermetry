@@ -76,15 +76,15 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
   // At the same place in every state: after a filter that fails, the filters are the way out.
   const actions = <>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>
-  if (detail.isPending) return <PageContainer><PageHeader title={release} actions={actions} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer><PageHeader title={release} actions={actions} /><ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
+  if (detail.isPending) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
+  if (detail.isError) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   const fromEvents = data.health_source === 'events'
   const note = fromEvents ? <span className="block text-xs font-normal text-muted-foreground">{t.common.eventsNote}</span> : null
   const health = data.health
   return (
     <PageContainer>
-      <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
+      <PageHeader titleIsData title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
       <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{t.detail.status[data.status]}</Badge>

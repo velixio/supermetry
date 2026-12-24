@@ -3,12 +3,12 @@ import { TriangleAlertIcon } from 'lucide-react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { privateRequest } from '@/features/settings/privateApi'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 import type { components } from '@/lib/api.gen'
 import { keepFocus } from '@/lib/returnFocus'
+import { ConfirmDelete } from '../ConfirmDelete'
 import { formatInZone } from './maintenance'
 
 export type AppMonitor = components['schemas']['AppMonitor']
@@ -87,20 +87,8 @@ export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; ti
             {canEdit ? (
               <div className="flex gap-2">
                 <Button variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate(m)}>{m.status === 'disabled' ? t.monitors.enable : t.monitors.disable}</Button>
-                {/* Not disabled while a deletion runs: that would lose the focus, which must come back here if it fails. */}
-                <AlertDialog>
-                  <AlertDialogTrigger asChild><Button variant="outline" aria-disabled={remove.isPending} onClick={(event) => { if (remove.isPending) event.preventDefault() }} aria-label={t.monitors.deleteNamed(fullName(m))}>{t.common.delete}</Button></AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle className="wrap-anywhere">{t.monitors.deleteNamed(fullName(m))}</AlertDialogTitle>
-                      <AlertDialogDescription>{t.monitors.deleteDescription}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => remove.mutate(m, { onSuccess: () => keepFocus() })}>{t.common.delete}</AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                <ConfirmDelete variant="outline" label={t.common.delete} name={t.monitors.deleteNamed(fullName(m))} title={t.monitors.deleteNamed(fullName(m))} description={t.monitors.deleteDescription}
+                  pending={remove.isPending} onConfirm={() => remove.mutate(m, { onSuccess: () => keepFocus() })} />
               </div>
             ) : null}
           </section>
