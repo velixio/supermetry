@@ -29,6 +29,8 @@ var allowed = map[string]string{
 	"internal/query/raw_range.go rawSamplesSQL":        "finds the class of a visit, within one month",
 	"internal/query/retention.go appRetentionSQL":      "its caller puts the class into where",
 	"internal/query/retention.go buildRetentionSQLFor": "two queries share one where with the class",
+	"internal/writer/deletions.go deleteVisits":        "a deletion must reach all classes, within a few days",
+	"internal/writer/writer.go newVisitDays":           "looks up one row by its whole key, which has the class",
 }
 
 var (
