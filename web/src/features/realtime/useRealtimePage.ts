@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 
-import { settlePoll, usePollingNeeded } from './liveConnection'
+import { refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
 import { liveSummaryKey } from './liveSummaryKey'
 import { realtimePageKey } from './realtimePageKey'
 import { dataErrors } from '@/messages/dataErrors'
@@ -31,7 +31,10 @@ export function useRealtimePage(siteId: number) {
       const { data, error, response } = await realtimeApi.GET('/api/private/realtime', {
         params: { query: { site_id: siteId } },
       })
-      if (error) throw apiProblem(response, error)
+      if (error) {
+        refusePoll(siteId, response.status, requestedAt)
+        throw apiProblem(response, error)
+      }
       if (!data) throw new Error(dataErrors.realtime.empty)
       queryClient.setQueryData(liveSummaryKey(siteId), settlePoll('summary', siteId, {
         active_visitors: data.active_visitors,
