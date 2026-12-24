@@ -719,8 +719,9 @@ type AlertQuery struct {
 // more event of each monitor than the limit says.
 //
 // The end of an outage that the alert reported is listed even if the alert was changed
-// since and no longer covers the monitor or the kind. Events copied from an earlier
-// release can have two ends in a row; then the second one is listed too.
+// since and no longer covers the monitor or the kind. So is an end whose outage began
+// before Since: the alert has to know itself whether it reported it. Events copied from
+// an earlier release can have two ends in a row; then the second one is listed too.
 func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, error) {
 	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at from (
   select *, lag(status) over w as before, lag(reported, 1, false) over w as before_reported, max(id) filter (where reported) over (partition by monitor_id) as done
@@ -731,7 +732,7 @@ func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, er
     from app_monitor_events v where site_id=$1 and at >= $2
   ) all_events window w as (partition by monitor_id order by id)
 ) e where (done is null or id > done) and case
-  when status in ('ok', 'disabled') then before_reported or covered and (before is null or before in ('ok', 'disabled') or before = any($6))
+  when status in ('ok', 'disabled') then before_reported or before is null or covered and (before in ('ok', 'disabled') or before = any($6))
   else covered and status = any($6) end
 order by id limit $7`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...), q.Failures, q.Limit+MaxMonitorsPerSite)
 	if err != nil {

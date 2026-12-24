@@ -803,23 +803,26 @@ func TestMonitorRuleChangedDuringAnOutage(t *testing.T) {
 		"monitor":     `jsonb_set(rule, '{trigger,monitor,slugs}', '["other"]')`,
 		"environment": `jsonb_set(rule, '{filters}', '{"environments":["staging"]}')`,
 	} {
-		t.Run(name, func(t *testing.T) {
-			p := newMonitorPlay(t, "missed", "timeout", "failed")
-			p.do(t, monitorStep{do: "rule"})
-			p.do(t, monitorStep{at: h, do: "error"})
-			p.runRule(t)
-			if tag, err := p.pool.Exec(context.Background(), `update alerts set rule = `+change+` where id = $1`, p.alert.ID); err != nil || tag.RowsAffected() != 1 {
-				t.Fatalf("change the rule: %v, %v", tag, err)
-			}
-			for i, do := range []string{"ok", "error", "ok"} {
-				p.do(t, monitorStep{at: time.Duration(i+2) * h, do: do})
+		// The rule looks at the events of a day, so it no longer sees the start of the second.
+		for _, outage := range []time.Duration{h, 26 * h} {
+			t.Run(fmt.Sprint(name, " ", outage), func(t *testing.T) {
+				p := newMonitorPlay(t, "missed", "timeout", "failed")
+				p.do(t, monitorStep{do: "rule"})
+				p.do(t, monitorStep{at: h, do: "error"})
 				p.runRule(t)
-				p.runRule(t)
-			}
-			if got := p.sent(t); got != "firing resolved" {
-				t.Errorf("sent %q, want the end of the first outage only", got)
-			}
-		})
+				if tag, err := p.pool.Exec(context.Background(), `update alerts set rule = `+change+` where id = $1`, p.alert.ID); err != nil || tag.RowsAffected() != 1 {
+					t.Fatalf("change the rule: %v, %v", tag, err)
+				}
+				for i, do := range []string{"ok", "error", "ok"} {
+					p.do(t, monitorStep{at: h + outage + time.Duration(i)*h, do: do})
+					p.runRule(t)
+					p.runRule(t)
+				}
+				if got := p.sent(t); got != "firing resolved" {
+					t.Errorf("sent %q, want the end of the first outage only", got)
+				}
+			})
+		}
 	}
 }
 
