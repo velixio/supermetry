@@ -136,12 +136,12 @@ test('account, organization and administration pages fit a 320 px window while a
     ]) {
       await page.goto(path)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
-      await expect(page.locator('main h1')).toHaveCount(1)
       await expect(page.locator('header.sticky a[href="/app/admin/update"]')).toBeVisible()
       await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined)
       // Room for a longer highlight in the card of a project.
       if (path.endsWith('/sites')) await page.getByTestId('site-overview-card').first().locator('p').first().evaluate((text) => { text.style.cssText = 'height: 6rem; white-space: normal' })
-      const found = [...await tooWide(page), ...await outOfPlace(page)]
+      const headings = await page.locator('main h1').count()
+      const found = [...await tooWide(page), ...await outOfPlace(page), ...headings === 1 ? [] : [`${headings} h1`]]
       if (found.length) problems[`${path}, ${locale}`] = found
     }
   }
