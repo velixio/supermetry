@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "এখনও মনিটর নেই। Sentry SDK-র মনিটর হেল্পার দিয়ে একটি জব মুড়ুন; প্রথম চেক-ইনের পর দেখা যাবে।",
   "uiAlerts.monitors.loading": "মনিটর লোড হচ্ছে…",
   "uiAlerts.monitors.deleteNamed": "মনিটর {slug} মুছুন",
-  "uiAlerts.monitors.deleteDescription": "এর চেক-ইনের ইতিহাসও মুছে যায়। এটি ব্যর্থ অবস্থায় থাকলে এর খোলা ঘটনাটি বন্ধ হয়ে যায়। পরে সময়সূচিসহ কোনো চেক-ইন এলে মনিটরটি আবার তৈরি হয়।",
+  "uiAlerts.monitors.deleteDescription": "এর চেক-ইনের ইতিহাসও মুছে যায়। এটি ব্যর্থ অবস্থায় থাকলে এর খোলা ঘটনাটি কেবল তখনই বন্ধ হয়, যখন অ্যালার্টের নিয়মটি সমাধান হলেও জানায়। পরে সময়সূচিসহ কোনো চেক-ইন এলে মনিটরটি আবার তৈরি হয়।",
   "uiAlerts.monitors.monitorAria": "মনিটর {slug}",
   "uiAlerts.monitors.status.ok": "সুস্থ",
   "uiAlerts.monitors.status.missed": "বাদ পড়েছে",

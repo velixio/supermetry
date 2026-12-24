@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "لا يوجد مراقبون بعد. غلّف مهمة بأداة مراقب Sentry SDK؛ يظهر بعد أول تسجيل حضور له.",
   "uiAlerts.monitors.loading": "جارٍ تحميل المراقبين…",
   "uiAlerts.monitors.deleteNamed": "حذف المراقب {slug}",
-  "uiAlerts.monitors.deleteDescription": "يُحذف سجل تسجيلات الحضور أيضًا. إذا كان المراقب في حالة فشل، تُغلق حادثته المفتوحة. أي تسجيل حضور لاحق يتضمن جدولًا ينشئ المراقب من جديد.",
+  "uiAlerts.monitors.deleteDescription": "يُحذف سجل تسجيلات الحضور أيضًا. إذا كان المراقب في حالة فشل، فلا تُغلق حادثته المفتوحة إلا إذا كانت قاعدة التنبيه ترسل إشعارًا عند المعالجة أيضًا. أي تسجيل حضور لاحق يتضمن جدولًا ينشئ المراقب من جديد.",
   "uiAlerts.monitors.monitorAria": "المراقب {slug}",
   "uiAlerts.monitors.status.ok": "سليم",
   "uiAlerts.monitors.status.missed": "فائت",

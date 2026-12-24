@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "아직 모니터가 없습니다. Sentry SDK 모니터 도우미로 작업을 감싸면 첫 체크인 후에 표시됩니다.",
   "uiAlerts.monitors.loading": "모니터를 불러오는 중…",
   "uiAlerts.monitors.deleteNamed": "모니터 {slug} 삭제",
-  "uiAlerts.monitors.deleteDescription": "체크인 기록도 삭제됩니다. 실패 중이면 열려 있는 인시던트가 닫힙니다. 이후 일정이 포함된 체크인이 오면 모니터가 다시 생성됩니다.",
+  "uiAlerts.monitors.deleteDescription": "체크인 기록도 삭제됩니다. 실패 중이면 알림 규칙이 해결될 때도 알리는 경우에만 열려 있는 인시던트가 닫힙니다. 이후 일정이 포함된 체크인이 오면 모니터가 다시 생성됩니다.",
   "uiAlerts.monitors.monitorAria": "모니터 {slug}",
   "uiAlerts.monitors.status.ok": "정상",
   "uiAlerts.monitors.status.missed": "누락",

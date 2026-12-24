@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "अभी तक कोई मॉनिटर नहीं। किसी जॉब को अपने Sentry SDK के मॉनिटर हेल्पर से लपेटें; पहले चेक-इन के बाद वह दिखाई देगा।",
   "uiAlerts.monitors.loading": "मॉनिटर लोड हो रहे हैं…",
   "uiAlerts.monitors.deleteNamed": "मॉनिटर {slug} डिलीट करें",
-  "uiAlerts.monitors.deleteDescription": "इसके चेक-इन का इतिहास भी डिलीट हो जाता है। अगर यह विफल हो रहा है, तो इसकी खुली घटना बंद हो जाती है। शेड्यूल वाला अगला चेक-इन मॉनिटर को फिर से बना देता है।",
+  "uiAlerts.monitors.deleteDescription": "इसके चेक-इन का इतिहास भी डिलीट हो जाता है। अगर यह विफल हो रहा है, तो इसकी खुली घटना तभी बंद होती है जब अलर्ट नियम सुलझने पर भी सूचित करता हो। शेड्यूल वाला अगला चेक-इन मॉनिटर को फिर से बना देता है।",
   "uiAlerts.monitors.monitorAria": "मॉनिटर {slug}",
   "uiAlerts.monitors.status.ok": "स्वस्थ",
   "uiAlerts.monitors.status.missed": "छूटा",

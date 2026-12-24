@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "Мониторов пока нет. Оберните задание вспомогательной функцией мониторинга в вашем Sentry SDK; монитор появится после первого check-in.",
   "uiAlerts.monitors.loading": "Загрузка мониторов…",
   "uiAlerts.monitors.deleteNamed": "Удалить монитор {slug}",
-  "uiAlerts.monitors.deleteDescription": "История его check-in тоже удаляется. Если монитор сейчас в состоянии сбоя, его открытый инцидент закрывается. Последующий check-in с расписанием создаст монитор снова.",
+  "uiAlerts.monitors.deleteDescription": "История его check-in тоже удаляется. Если монитор сейчас в состоянии сбоя, его открытый инцидент закрывается, только если правило оповещения уведомляет и о решении. Последующий check-in с расписанием создаст монитор снова.",
   "uiAlerts.monitors.monitorAria": "Монитор {slug}",
   "uiAlerts.monitors.status.ok": "Работает",
   "uiAlerts.monitors.status.missed": "Пропущен",

@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "暂无监控项。请用 Sentry SDK 的监控辅助方法包装任务；首次签到后它就会出现。",
   "uiAlerts.monitors.loading": "正在加载监控项…",
   "uiAlerts.monitors.deleteNamed": "删除监控项 {slug}",
-  "uiAlerts.monitors.deleteDescription": "其签到历史也会被删除。如果它正处于故障状态，其未关闭的事件会被关闭。之后包含计划的签到会重新创建该监控项。",
+  "uiAlerts.monitors.deleteDescription": "其签到历史也会被删除。如果它正处于故障状态，只有当告警规则在问题解决时也通知，其未关闭的事件才会被关闭。之后包含计划的签到会重新创建该监控项。",
   "uiAlerts.monitors.monitorAria": "监控项 {slug}",
   "uiAlerts.monitors.status.ok": "正常",
   "uiAlerts.monitors.status.missed": "漏掉",

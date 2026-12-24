@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "Ainda não há monitores. Envolva uma tarefa com o auxiliar de monitor do seu SDK do Sentry; ela aparece após o primeiro check-in.",
   "uiAlerts.monitors.loading": "Carregando monitores…",
   "uiAlerts.monitors.deleteNamed": "Excluir o monitor {slug}",
-  "uiAlerts.monitors.deleteDescription": "O histórico de check-ins também é excluído. Se ele estiver falhando, o incidente aberto é encerrado. Um check-in posterior com um agendamento cria o monitor novamente.",
+  "uiAlerts.monitors.deleteDescription": "O histórico de check-ins também é excluído. Se ele estiver falhando, o incidente aberto só é encerrado se a regra de alerta também notificar quando for resolvido. Um check-in posterior com um agendamento cria o monitor novamente.",
   "uiAlerts.monitors.monitorAria": "Monitor {slug}",
   "uiAlerts.monitors.status.ok": "Saudável",
   "uiAlerts.monitors.status.missed": "Perdido",

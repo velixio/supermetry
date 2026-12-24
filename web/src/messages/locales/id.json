@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "Belum ada monitor. Bungkus pekerjaan dengan helper monitor SDK Sentry Anda; monitor muncul setelah check-in pertamanya.",
   "uiAlerts.monitors.loading": "Memuat monitor…",
   "uiAlerts.monitors.deleteNamed": "Hapus monitor {slug}",
-  "uiAlerts.monitors.deleteDescription": "Riwayat check-in-nya juga dihapus. Jika monitor sedang gagal, insidennya yang terbuka ditutup. Check-in berikutnya yang berisi jadwal akan membuat monitor ini lagi.",
+  "uiAlerts.monitors.deleteDescription": "Riwayat check-in-nya juga dihapus. Jika monitor sedang gagal, insidennya yang terbuka hanya ditutup jika aturan peringatan juga memberi tahu saat terselesaikan. Check-in berikutnya yang berisi jadwal akan membuat monitor ini lagi.",
   "uiAlerts.monitors.monitorAria": "Monitor {slug}",
   "uiAlerts.monitors.status.ok": "Sehat",
   "uiAlerts.monitors.status.missed": "Terlewat",

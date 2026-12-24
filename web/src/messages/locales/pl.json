@@ -4914,7 +4914,7 @@
   "uiAlerts.monitors.empty": "Brak monitorów. Opakuj zadanie pomocnikiem monitora swojego SDK Sentry; pojawi się po pierwszym zgłoszeniu.",
   "uiAlerts.monitors.loading": "Ładowanie monitorów…",
   "uiAlerts.monitors.deleteNamed": "Usuń monitor {slug}",
-  "uiAlerts.monitors.deleteDescription": "Historia jego zgłoszeń również zostanie usunięta. Jeśli monitor zgłasza awarię, jego otwarty incydent zostanie zamknięty. Późniejsze zgłoszenie z harmonogramem utworzy monitor ponownie.",
+  "uiAlerts.monitors.deleteDescription": "Historia jego zgłoszeń również zostanie usunięta. Jeśli monitor zgłasza awarię, jego otwarty incydent zostanie zamknięty tylko wtedy, gdy reguła alertu powiadamia także po rozwiązaniu. Późniejsze zgłoszenie z harmonogramem utworzy monitor ponownie.",
   "uiAlerts.monitors.monitorAria": "Monitor {slug}",
   "uiAlerts.monitors.status.ok": "Zdrowy",
   "uiAlerts.monitors.status.missed": "Pominięty",
