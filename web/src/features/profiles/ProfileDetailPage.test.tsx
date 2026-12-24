@@ -50,6 +50,16 @@ function renderPage(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner') {
 }
 
 describe('ProfileDetailPage', () => {
+  it('names events without a name in the chosen language', () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
+    const fixture = profileFixture()
+    const event = { ts: '2026-10-08T10:00:00Z', name: '', path: '/', session_id: 'a', has_replay: false }
+    useProfile.mockReturnValue({ ...fixture, data: { ...fixture.data, timeline: [{ ...event, kind: 0 }, { ...event, kind: 1 }] } })
+    renderPage()
+    expect(screen.getByRole('cell', { name: 'Pageview' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Time on page' })).toBeVisible()
+  })
+
   it('does not render a cached profile from a different site', () => {
     useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
     useProfile.mockReturnValue({ data: { id: 12, site_id: 99, external_id: 'FOREIGN_PROFILE', traits: { email: 'private@example.test' }, timeline: [] }, isPending: false, isError: false })

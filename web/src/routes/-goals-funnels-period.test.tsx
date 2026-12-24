@@ -74,6 +74,13 @@ describe('period of goals and funnels', () => {
     expect(screen.getByRole('button', { name: /Last 7 days/ })).toBeVisible()
   })
 
+  it.each(['goals', 'funnels', 'funnels/4'])('%s drops filters from the address, which it does not apply', async (page) => {
+    const router = await renderPath(`/app/acme/example/${page}?period=7d&f=country%3Ais%3ADE`)
+    expect(router.state.location.search).toMatchObject({ period: '7d' })
+    expect(router.state.location.href).toContain('period=7d')
+    expect(router.state.location.href).not.toContain('country')
+  })
+
   it('starts with 30 days and says so', async () => {
     await renderPath('/app/acme/example/goals')
     expect(screen.getByRole('button', { name: /Last 30 days/ })).toBeVisible()

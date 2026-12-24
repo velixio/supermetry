@@ -219,7 +219,7 @@ function ProfileDetailPageContent({
                 {profile.data.timeline.map((event, index) => (
                   <TableRow key={`${event.ts}-${event.name}-${index}`}>
                     <TableCell>{fmt.dateTime(event.ts, timeZone)}</TableCell>
-                    <TableCell className="font-medium">{event.name || event.kind}</TableCell>
+                    <TableCell className="font-medium">{event.name || (event.kind === 0 ? pagesSiteProfiles.events.kinds.pageview : pagesSiteProfiles.events.timeOnPage)}</TableCell>
                     <TableCell>{event.path || '—'}</TableCell>
                     {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={event.has_replay} org={org} site={site} sessionId={event.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
                   </TableRow>

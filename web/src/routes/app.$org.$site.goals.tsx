@@ -2,13 +2,13 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
 import { GoalsPage } from '@/features/goals/GoalsPage'
-import { dashboardSearch, resolveRange } from '@/lib/search'
+import { periodSearch, resolveRange } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
 
 export const Route = createFileRoute('/app/$org/$site/goals')({
-  validateSearch: (search) => dashboardSearch.parse(search),
+  validateSearch: (search) => periodSearch.parse(search),
   component: GoalsRoute,
 })
 
