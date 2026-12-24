@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -31,7 +30,17 @@ const (
 	BotSpamReferrer
 )
 
-var headlessPattern = regexp.MustCompile(`(?i)(?:HeadlessChrome|PhantomJS|Electron/|puppeteer)`)
+// headlessTexts are looked for in the folded user agent.
+var headlessTexts = []string{"headlesschrome", "phantomjs", "electron/", "puppeteer"}
+
+func isHeadless(folded []byte) bool {
+	for _, text := range headlessTexts {
+		if bytes.Contains(folded, []byte(text)) {
+			return true
+		}
+	}
+	return false
+}
 
 //go:embed lists/crawler-user-agents.json
 var crawlerUserAgentsJSON []byte
@@ -39,40 +48,8 @@ var crawlerUserAgentsJSON []byte
 //go:embed lists/referrer-spam.txt
 var referrerSpam []byte
 
-type crawlerMatcher struct {
-	pattern *regexp.Regexp
-	// rules names the pattern that matched. Building them costs about
-	// 1 ms and 0.7 MiB, so that waits for the first bot.
-	rules func() []crawlerRule
-}
-
-// crawlerRule matches one pattern of the list. Three quarters of them are plain
-// text, which needs no compiled expression: lower holds the lower-case text then.
-type crawlerRule struct {
-	name    string
-	lower   string
-	pattern *regexp.Regexp
-}
-
-func (r crawlerRule) match(ua, folded string) bool {
-	if r.pattern == nil {
-		return strings.Contains(folded, r.lower)
-	}
-	return r.pattern.MatchString(ua)
-}
-
-// foldUA lower-cases like the (?i) flag does for ASCII patterns, where U+017F
-// also matches "s".
-func foldUA(ua string) string {
-	return strings.ToLower(strings.ReplaceAll(ua, "\u017f", "s"))
-}
-
 type crawlerEntry struct {
 	Pattern string `json:"pattern"`
-}
-
-func (m crawlerMatcher) match(ua string) bool {
-	return ua == "" || m.pattern.MatchString(ua)
 }
 
 // maxBotUA is how much of a user agent the bot filter reads, in bytes.
@@ -97,10 +74,12 @@ func (e *Enricher) Bot(ua string, ip netip.Addr, referrer string) BotReason {
 // BotWithBlockedReferrers applies the global and per-site spam-referrer lists.
 func (e *Enricher) BotWithBlockedReferrers(ua string, ip netip.Addr, referrer string, blocked []string) BotReason {
 	ua = botUA(ua)
+	var room [maxBotUA]byte
+	folded := foldUA(room[:0], ua)
 	switch {
-	case headlessPattern.MatchString(ua):
+	case isHeadless(folded):
 		return BotHeadless
-	case e.crawler.match(ua):
+	case ua == "" || e.crawlers.find(ua, folded) >= 0:
 		return BotUserAgent
 	case e.isSpamReferrer(referrer, blocked):
 		return BotSpamReferrer
@@ -119,11 +98,9 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 		return "spam_referrer"
 	case BotUserAgent:
 		ua = botUA(ua)
-		folded := foldUA(ua)
-		for _, rule := range e.crawler.rules() {
-			if rule.match(ua, folded) {
-				return rule.name
-			}
+		var room [maxBotUA]byte
+		if found := e.crawlers.find(ua, foldUA(room[:0], ua)); found >= 0 {
+			return e.crawlers.names[found]
 		}
 		return "crawler_list"
 	default:
@@ -264,43 +241,15 @@ func crawlerPatterns() ([]string, error) {
 	return patterns, nil
 }
 
-func compileCrawlers(patterns []string) (*regexp.Regexp, error) {
-	pattern, err := regexp.Compile(`(?i)(?:` + strings.Join(patterns, "|") + `)`)
-	if err != nil {
-		return nil, fmt.Errorf("compile crawler list: %w", err)
-	}
-	return pattern, nil
-}
-
 // loadCrawlers builds the crawler matcher once per process; it is immutable and
 // shared by every Enricher.
-var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
+var loadCrawlers = sync.OnceValues(func() (*patternSet, error) {
 	patterns, err := crawlerPatterns()
 	if err != nil {
-		return crawlerMatcher{}, err
+		return nil, err
 	}
-	pattern, err := compileCrawlers(patterns)
-	if err != nil {
-		return crawlerMatcher{}, err
-	}
-	return crawlerMatcher{pattern: pattern, rules: sync.OnceValue(func() []crawlerRule { return crawlerRules(patterns) })}, nil
+	return newPatternSet(patterns)
 })
-
-// crawlerRules compiles the embedded list one pattern at a time. It cannot fail in
-// a build whose tests pass: TestCrawlerRulesCompile compiles all of them.
-func crawlerRules(patterns []string) []crawlerRule {
-	rules := make([]crawlerRule, 0, len(patterns))
-	for _, pattern := range patterns {
-		rule := crawlerRule{name: pattern}
-		if regexp.QuoteMeta(pattern) == pattern {
-			rule.lower = strings.ToLower(pattern)
-		} else {
-			rule.pattern = regexp.MustCompile(`(?i)(?:` + pattern + `)`)
-		}
-		rules = append(rules, rule)
-	}
-	return rules
-}
 
 func loadSpamReferrers() (map[string]struct{}, error) {
 	spam := make(map[string]struct{})
@@ -317,8 +266,8 @@ func loadSpamReferrers() (map[string]struct{}, error) {
 	return spam, nil
 }
 
-// loadAppCrawlers builds the expression of IsCrawlerUA with the first app event.
-var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
+// loadAppCrawlers builds the patterns of IsCrawlerUA with the first app event.
+var loadAppCrawlers = sync.OnceValues(func() (*patternSet, error) {
 	patterns, err := crawlerPatterns()
 	if err != nil {
 		return nil, err
@@ -332,7 +281,7 @@ var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
 			kept = append(kept, pattern)
 		}
 	}
-	return compileCrawlers(kept)
+	return newPatternSet(kept)
 })
 
 // IsCrawlerUA reports whether an app event with this user agent comes from a
@@ -342,9 +291,14 @@ var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
 // test runs report their own errors.
 func IsCrawlerUA(ua string) bool {
 	ua = botUA(ua)
-	if ua == "" || strings.HasPrefix(ua, "sentry.") || strings.HasPrefix(ua, "sentry-") || headlessPattern.MatchString(ua) {
+	if ua == "" || strings.HasPrefix(ua, "sentry.") || strings.HasPrefix(ua, "sentry-") {
+		return false
+	}
+	var room [maxBotUA]byte
+	folded := foldUA(room[:0], ua)
+	if isHeadless(folded) {
 		return false
 	}
 	crawlers, err := loadAppCrawlers()
-	return err == nil && crawlers.MatchString(ua)
+	return err == nil && crawlers.find(ua, folded) >= 0
 }
