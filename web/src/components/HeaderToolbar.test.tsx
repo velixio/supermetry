@@ -42,6 +42,14 @@ describe('HeaderToolbar', () => {
     expect(slot).toContainElement(screen.getByRole('button', { name: 'Filter' }))
   })
 
+  it.each([1440, 400])('keeps a title from the app visible that has the breadcrumb in it, %i px', (width) => {
+    window.innerWidth = width
+    renderInShell(<PageHeader titleIsData title="Could not load user details" description={<span>3 events</span>} />, 'Detail')
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveClass('sr-only')
+    // Below 768 px the header leaves the facts to the page.
+    expect(screen.getByText('3 events').parentElement).toHaveClass('max-md:hidden')
+  })
+
   it('keeps a title that differs from the breadcrumb visible', () => {
     window.innerWidth = 1440
     renderInShell(<PageHeader title="Checkout funnel" />, 'Funnels')

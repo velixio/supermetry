@@ -231,6 +231,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: the issues list keeps the keyboard focus when you change the page and after an action on several issues. The buttons of log entries have different names for screen readers, text attachments can be scrolled by keyboard, and the compatibility table marks a low rate with a sign, not only with a colour.
 - App Monitoring: charts and traces read from left to right in Arabic too.
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
+- App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 
 ## v0.1.38 (2026-12-22)
 

@@ -101,6 +101,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
     <PageContainer>
       <PageHeader
         title={data.title}
+        titleIsData
         description={facts}
         actions={canEdit ? (
           <IssueActions
