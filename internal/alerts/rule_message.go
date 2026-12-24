@@ -75,7 +75,7 @@ func ruleMessage(kind ChannelKind, n Notification) (headline string, details []s
 			details = append(details, seen)
 		}
 	case app.MonitorSlug != "":
-		headline = "Cron monitor " + text(app.MonitorSlug) + " in " + project + " " + monitorVerb(app.MonitorStatus, resolved)
+		headline = "Cron monitor " + text(app.MonitorSlug) + " in " + project + monitorVerb(app.MonitorStatus, resolved)
 		if !resolved && app.MonitorStatus == appmonitors.StatusMissed {
 			line("Expected", messageTime(n.From))
 		}
@@ -120,14 +120,16 @@ func measureName(measure string) string {
 
 func monitorVerb(status string, resolved bool) string {
 	switch {
+	case status == appmonitors.StatusDisabled:
+		return ": monitoring was turned off"
 	case resolved:
-		return "recovered"
+		return " recovered"
 	case status == appmonitors.StatusMissed:
-		return "missed its check-in"
+		return " missed its check-in"
 	case status == appmonitors.StatusTimeout:
-		return "ran past its maximum runtime"
+		return " ran past its maximum runtime"
 	default:
-		return "reported an error"
+		return " reported an error"
 	}
 }
 

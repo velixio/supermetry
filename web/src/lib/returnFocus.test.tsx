@@ -83,6 +83,18 @@ it('goes to the title when the button is disabled', async () => {
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Page' })).toHaveFocus())
 })
 
+it('waits for a button that is enabled again only a while after the dialog has closed', async () => {
+  render(<Example />)
+  press(button('Open'))
+  const opener = screen.getByText('Open')
+  opener.setAttribute('disabled', '')
+  escape()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+  expect(screen.getByRole('heading', { name: 'Page' })).not.toHaveFocus()
+  opener.removeAttribute('disabled')
+  await waitFor(() => expect(opener).toHaveFocus())
+})
+
 it('goes to the first heading of a page without a title', async () => {
   render(<Example gone />)
   screen.getByText('Page').outerHTML = '<h3>Part</h3>'
