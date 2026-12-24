@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "Die Vorlage der Benachrichtigung ist ungültig.",
   "serverErrors.channel_invalid": "Prüfen Sie die Felder des Benachrichtigungskanals.",
   "serverErrors.channel_in_use": "Mindestens ein Alarm nutzt diesen Benachrichtigungskanal. Ändern Sie zuerst den Alarm.",
+  "serverErrors.channel_in_use_issues": "Die Problem-Webhooks mindestens eines App-Projekts nutzen diesen Benachrichtigungskanal. Ändern Sie zuerst diese.",
+  "serverErrors.channel_in_use_stars": "Die Stern-Alarme mindestens eines GitHub-Repositorys nutzen diesen Benachrichtigungskanal. Ändern Sie zuerst diese.",
   "serverErrors.channel_test_failed": "Die Testbenachrichtigung konnte nicht zugestellt werden. Prüfen Sie die Zugangsdaten und das Ziel des Kanals.",
   "serverErrors.channel_test_rate_limited": "Zu viele Testbenachrichtigungen. Warten Sie eine Minute und versuchen Sie es dann erneut.",
   "serverErrors.goal_currency_mismatch": "Die Währung des Ziels muss die Umsatzwährung des Projekts sein.",

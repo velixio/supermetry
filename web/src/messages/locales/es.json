@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "La plantilla de la notificación no es válida.",
   "serverErrors.channel_invalid": "Revisa los campos del canal de notificación.",
   "serverErrors.channel_in_use": "Al menos una alerta usa este canal de notificación. Cambia antes la alerta.",
+  "serverErrors.channel_in_use_issues": "Los webhooks de incidencias de al menos un proyecto de aplicación usan este canal de notificación. Cámbialos antes.",
+  "serverErrors.channel_in_use_stars": "Las alertas de estrellas de al menos un repositorio de GitHub usan este canal de notificación. Cámbialas antes.",
   "serverErrors.channel_test_failed": "No se pudo entregar la notificación de prueba. Revisa las credenciales y el destino del canal.",
   "serverErrors.channel_test_rate_limited": "Demasiadas notificaciones de prueba. Espera un minuto e inténtalo de nuevo.",
   "serverErrors.goal_currency_mismatch": "La moneda del objetivo debe ser la moneda de los ingresos del proyecto.",

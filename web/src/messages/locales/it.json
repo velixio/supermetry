@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "Il modello della notifica non è valido.",
   "serverErrors.channel_invalid": "Controlla i campi del canale di notifica.",
   "serverErrors.channel_in_use": "Almeno un avviso usa questo canale di notifica. Modifica prima l’avviso.",
+  "serverErrors.channel_in_use_issues": "I webhook dei problemi di almeno un progetto app usano questo canale di notifica. Modificali prima.",
+  "serverErrors.channel_in_use_stars": "Gli avvisi sulle stelle di almeno un repository GitHub usano questo canale di notifica. Modificali prima.",
   "serverErrors.channel_test_failed": "Non è stato possibile consegnare la notifica di prova. Controlla le credenziali e la destinazione del canale.",
   "serverErrors.channel_test_rate_limited": "Troppe notifiche di prova. Attendi un minuto e riprova.",
   "serverErrors.goal_currency_mismatch": "La valuta dell’obiettivo deve essere la valuta dei ricavi del progetto.",

@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "Szablon powiadomienia jest nieprawidłowy.",
   "serverErrors.channel_invalid": "Sprawdź pola kanału powiadomień.",
   "serverErrors.channel_in_use": "Co najmniej jeden alert używa tego kanału powiadomień. Najpierw zmień alert.",
+  "serverErrors.channel_in_use_issues": "Webhooki problemów co najmniej jednego projektu aplikacji używają tego kanału powiadomień. Najpierw je zmień.",
+  "serverErrors.channel_in_use_stars": "Alerty o gwiazdkach co najmniej jednego repozytorium GitHub używają tego kanału powiadomień. Najpierw je zmień.",
   "serverErrors.channel_test_failed": "Nie udało się dostarczyć powiadomienia testowego. Sprawdź dane logowania i miejsce docelowe kanału.",
   "serverErrors.channel_test_rate_limited": "Zbyt wiele powiadomień testowych. Poczekaj minutę i spróbuj ponownie.",
   "serverErrors.goal_currency_mismatch": "Waluta celu musi być walutą przychodów projektu.",

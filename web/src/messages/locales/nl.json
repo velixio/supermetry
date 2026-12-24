@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "De sjabloon van de melding is ongeldig.",
   "serverErrors.channel_invalid": "Controleer de velden van het meldingskanaal.",
   "serverErrors.channel_in_use": "Minstens één melding gebruikt dit meldingskanaal. Wijzig eerst de melding.",
+  "serverErrors.channel_in_use_issues": "De webhooks voor problemen van minstens één appproject gebruiken dit meldingskanaal. Wijzig die eerst.",
+  "serverErrors.channel_in_use_stars": "De stermeldingen van minstens één GitHub-repository gebruiken dit meldingskanaal. Wijzig die eerst.",
   "serverErrors.channel_test_failed": "De testmelding kon niet worden bezorgd. Controleer de inloggegevens en de bestemming van het kanaal.",
   "serverErrors.channel_test_rate_limited": "Te veel testmeldingen. Wacht een minuut en probeer het opnieuw.",
   "serverErrors.goal_currency_mismatch": "De valuta van het doel moet de omzetvaluta van het project zijn.",

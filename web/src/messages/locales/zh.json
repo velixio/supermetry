@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "通知模板无效。",
   "serverErrors.channel_invalid": "请检查通知渠道的各个字段。",
   "serverErrors.channel_in_use": "至少有一个告警正在使用此通知渠道。请先更改该告警。",
+  "serverErrors.channel_in_use_issues": "至少有一个应用项目的问题 Webhook 正在使用此通知渠道。请先更改这些 Webhook。",
+  "serverErrors.channel_in_use_stars": "至少有一个 GitHub 仓库的星标告警正在使用此通知渠道。请先更改这些告警。",
   "serverErrors.channel_test_failed": "测试通知无法送达。请检查渠道的凭据和目标地址。",
   "serverErrors.channel_test_rate_limited": "测试通知过多。请等待一分钟再试。",
   "serverErrors.goal_currency_mismatch": "目标的货币必须与项目的收入货币一致。",

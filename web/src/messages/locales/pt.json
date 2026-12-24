@@ -4228,6 +4228,8 @@
   "serverErrors.alert_template_invalid": "O modelo da notificação não é válido.",
   "serverErrors.channel_invalid": "Confira os campos do canal de notificação.",
   "serverErrors.channel_in_use": "Pelo menos um alerta usa este canal de notificação. Altere o alerta primeiro.",
+  "serverErrors.channel_in_use_issues": "Os webhooks de problemas de pelo menos um projeto de aplicativo usam este canal de notificação. Altere-os primeiro.",
+  "serverErrors.channel_in_use_stars": "Os alertas de estrelas de pelo menos um repositório do GitHub usam este canal de notificação. Altere-os primeiro.",
   "serverErrors.channel_test_failed": "Não foi possível entregar a notificação de teste. Confira as credenciais e o destino do canal.",
   "serverErrors.channel_test_rate_limited": "Muitas notificações de teste. Aguarde um minuto e tente novamente.",
   "serverErrors.goal_currency_mismatch": "A moeda da meta deve ser a moeda da receita do projeto.",

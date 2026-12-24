@@ -101,6 +101,7 @@ export function AnnotationManager({
           title={pagesReportMisc.annotations.deleteTitle}
           description={pagesReportMisc.annotations.deleteBody(deleting.text)}
           confirmLabel={pagesReportMisc.annotations.deleteConfirm}
+          showError
           onConfirm={() => remove.mutateAsync(deleting.id)}
         />
       ) : null}
