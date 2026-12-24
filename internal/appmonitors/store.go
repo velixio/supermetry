@@ -772,7 +772,7 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 		case m.Status == StatusDisabled:
 			sched, err := m.schedule()
 			if err != nil {
-				return Monitor{}, err
+				return Monitor{}, fmt.Errorf("%w: the monitor cannot be enabled: %v; send a check-in with a time zone and a schedule that this server can use", ErrInvalidConfig, err)
 			}
 			next := sched.After(now)
 			m.Status, m.Failures, m.OKs, m.NextExpectedAt = StatusOK, 0, 0, &next

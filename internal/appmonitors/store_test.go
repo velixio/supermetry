@@ -477,3 +477,25 @@ func TestMonitorLimit(t *testing.T) {
 		t.Fatalf("err = %v, want ErrMonitorLimit", err)
 	}
 }
+
+func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.checkin(t, "2026-11-20T10:00:00Z", id1, StatusOK, intervalCfg("1 hour", 1, 5)); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := f.pool.QueryRow(ctx, `update app_monitors set tz = 'Mars/Base', status = 'disabled' returning id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	on := false
+	if _, err := f.store.Update(ctx, 7, id, Patch{Disabled: &on}); !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), `unknown time zone "Mars/Base"`) {
+		t.Fatalf("enable: %v", err)
+	}
+	if err := f.checkin(t, "2026-11-20T11:00:00Z", id2, StatusOK, &Config{TZ: "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := f.store.Update(ctx, 7, id, Patch{Disabled: &on}); err != nil || m.Status != StatusOK {
+		t.Fatalf("enable after a check-in with a usable zone: %+v, %v", m, err)
+	}
+}

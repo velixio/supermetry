@@ -117,8 +117,9 @@ type AppNotification struct {
 // AppSource reads the candidates the app alerts evaluate.
 type AppSource interface {
 	Site(ctx context.Context, siteID int32) (AppSite, error)
-	// NewIssues lists issues first seen at or after since; kinds filters when non-empty.
-	NewIssues(ctx context.Context, siteID int32, since time.Time, kinds []string, limit int) ([]AppIssue, error)
+	// NewIssues lists issues first seen, or created, at or after since that match
+	// the filters and that the alert has not sent yet, the last created first.
+	NewIssues(ctx context.Context, siteID int32, alertID int64, since time.Time, f Filters, limit int) ([]AppIssue, error)
 	// RegressedIssues lists issues regressed at or after since.
 	RegressedIssues(ctx context.Context, siteID int32, since time.Time, limit int) ([]AppIssue, error)
 	// LatestRelease returns the newest release with at least minInstalls installs
@@ -187,7 +188,7 @@ func (e *Evaluator) evaluateApp(ctx context.Context, alert Alert, site sites.Sit
 	var candidates []appCandidate
 	switch alert.Kind {
 	case AlertAppNewIssue:
-		issues, err := e.app.NewIssues(ctx, site.ID, since, cfg.Kinds, appCandidateLimit)
+		issues, err := e.app.NewIssues(ctx, site.ID, alert.ID, since, Filters{Kinds: cfg.Kinds}, appCandidateLimit)
 		if err != nil {
 			return err
 		}
