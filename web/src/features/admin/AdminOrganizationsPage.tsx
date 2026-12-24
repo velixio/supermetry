@@ -7,11 +7,12 @@ import {
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminOrganization, type AdminSort, useAdminOrganizations, useDeleteAdminOrganization, useRestoreAdminOrganization, type AdminOrganization, type AdminOrganizationDetail } from './adminApi'
-import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, rowFocusClass, tableClass, useAdminSearch } from './AdminCommon'
 import { StorageUsage } from './StorageUsage'
 
 function DeleteOrganization({ organization, onDeleted }: { organization: AdminOrganizationDetail; onDeleted: (name: string) => void }) {
@@ -108,6 +109,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
   const [notice, setNotice] = useState('')
   const [sort, setSort] = useAdminSort(urlSort, onSort)
   const organizations = useAdminOrganizations(search, sort)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(organizations, organizations.data?.data.length ?? 0, JSON.stringify([search, sort]))
   const detailsButtons = useRef(new Map<number, HTMLButtonElement>())
   const close = () => {
     const id = selected
@@ -117,7 +119,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
   return (
     <AdminPage title={en.admin.organizations}>
       <SearchForm onSearch={setSearch} initial={search} />
-      <ErrorLine error={organizations.error} />
+      <ErrorLine error={listError} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {organizations.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {organizations.data && organizations.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
@@ -128,9 +130,9 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr><SortHeader field="name" label={pagesAdmin.organizations.column} sort={sort} onSort={setSort} /><SortHeader field="members" label={en.admin.members} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.quota}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}><span className="sr-only">{en.admin.details}</span></th></tr>
             </thead>
-            <tbody>
+            <tbody ref={list}>
               {organizations.data.data.map((org) => (
-                <tr key={org.id}>
+                <tr key={org.id} tabIndex={-1} className={rowFocusClass}>
                   <td className={cellClass}><div className="font-medium">{org.name}</div><div className="text-muted-foreground">{org.slug}</div>{deletionAttribution(org) ? <div className="text-muted-foreground">{deletionAttribution(org)}</div> : null}</td>
                   <td className={cellClass}>{org.member_count}</td>
                   <td className={cellClass}>{org.site_count} / {org.site_limit}</td>
@@ -150,7 +152,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
           </table>
         </div>
       ) : null}
-      <LoadMore query={organizations} />
+      <LoadMore query={organizations} loadMore={loadMore} error={loadMoreError} />
       {selected !== null ? <OrganizationDetail id={selected} onClose={close} onDeleted={(name) => { setSelected(null); setNotice(uiFlows.admin.deleted(name)) }} onRestored={(name) => { setSelected(null); setNotice(uiFlows.admin.restored(name)) }} /> : null}
     </AdminPage>
   )

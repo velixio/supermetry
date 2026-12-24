@@ -9,8 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
-import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
+import { ErrorLine, formatDate, rowFocusClass } from '@/features/admin/AdminCommon'
 import { useEraseStarsUser, useStarsEvents } from './githubStarsApi'
 import { useStarsOrg } from './starsOrg'
 
@@ -24,6 +25,7 @@ export function StarsEvents({ repoId }: { repoId: number }) {
   const [target, setTarget] = useState<string | null>(null)
   const [done, setDone] = useState<number | null>(null)
   const rows = events.data?.pages.flatMap((page) => page.data) ?? []
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(events, rows.length, String(repoId))
   const validLogin = loginPattern.test(login.trim())
   const ask = (value: string) => { erase.reset(); setDone(null); setTarget(value) }
   const submit = (event: FormEvent) => {
@@ -37,7 +39,7 @@ export function StarsEvents({ repoId }: { repoId: number }) {
   return (
     <section aria-labelledby="stars-events" className="flex min-w-0 flex-col gap-3">
       <h2 id="stars-events" className="text-base font-semibold">{en.githubStars.events}</h2>
-      {events.isError ? <ErrorLine error={events.error} /> : null}
+      <ErrorLine error={listError} />
       {events.isSuccess && rows.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{en.githubStars.eventsEmpty}</EmptyTitle><EmptyDescription>{en.githubStars.eventsEmptyHint}</EmptyDescription></EmptyHeader></Empty>
       ) : rows.length > 0 ? (
@@ -50,9 +52,9 @@ export function StarsEvents({ repoId }: { repoId: number }) {
                 {canManage ? <TableHead><span className="sr-only">{en.githubStars.erase}</span></TableHead> : null}
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody ref={list}>
               {rows.map((row) => (
-                <TableRow key={row.id}>
+                <TableRow key={row.id} tabIndex={-1} className={rowFocusClass}>
                   <TableCell className="font-medium">{row.login}</TableCell>
                   <TableCell><Badge variant={row.action === 'starred' ? 'secondary' : 'outline'}>{row.action === 'starred' ? en.githubStars.starred : en.githubStars.unstarred}</Badge></TableCell>
                   <TableCell>{formatDate(row.occurred_at)}</TableCell>
@@ -67,9 +69,12 @@ export function StarsEvents({ repoId }: { repoId: number }) {
         </div>
       ) : null}
       {events.hasNextPage ? (
-        <Button type="button" variant="outline" className="max-sm:min-h-11 self-start" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-          {events.isFetchingNextPage ? en.githubStars.loadingMore : en.githubStars.loadMore}
-        </Button>
+        <div className="flex flex-col gap-2">
+          <ErrorLine error={loadMoreError} />
+          <Button type="button" variant="outline" className="max-sm:min-h-11 self-start" aria-disabled={events.isFetchingNextPage} onClick={() => void loadMore()}>
+            {events.isFetchingNextPage ? en.githubStars.loadingMore : en.githubStars.loadMore}
+          </Button>
+        </div>
       ) : null}
 
       {canManage ? <form className="flex flex-col gap-2 rounded-md bg-muted/40 p-3" onSubmit={submit}>

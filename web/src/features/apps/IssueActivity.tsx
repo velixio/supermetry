@@ -1,6 +1,7 @@
 import { InfoTip } from '@/components/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useAppAssignees, useIssueActivity, type AppIssueActivity } from './api'
@@ -37,22 +38,28 @@ export function IssueActivity({ siteId, timezone, issueId }: { siteId: number; t
   const members = useAppAssignees(siteId)
   const nameOf = (id: unknown) => members.data?.members.find((m) => m.user_id === id)?.name || t.activity.teammate
   const rows = activity.data?.pages.flatMap((page) => page.activity) ?? []
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLOListElement>(activity, rows.length, JSON.stringify([siteId, issueId]))
   return (
     <Card>
       <CardHeader><CardTitle>{t.activity.title} <InfoTip label={t.activity.about}>{t.activity.tip}</InfoTip></CardTitle></CardHeader>
       <CardContent>
         {activity.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.activity.loading}</p> : null}
-        {activity.isError ? <p role="alert" className="text-sm text-destructive">{activity.error.message}</p> : null}
+        {listError ? <p role="alert" className="text-sm text-destructive">{listError.message}</p> : null}
         {activity.isSuccess && rows.length === 0 ? <p className="text-sm text-muted-foreground">{t.activity.empty}</p> : null}
-        <ol aria-label={t.activity.timeline} className="flex flex-col gap-2">
+        <ol ref={list} aria-label={t.activity.timeline} className="flex flex-col gap-2">
           {rows.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <li key={a.id} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-2 rounded-sm text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
               <time dateTime={a.at} className="tabular-nums text-xs text-muted-foreground">{minuteInZone(a.at, timezone)}</time>
               <span className="wrap-anywhere"><strong className="font-medium">{a.actor_name || t.activity.system}</strong> {describeActivity(a, nameOf, timezone)}</span>
             </li>
           ))}
         </ol>
-        {activity.hasNextPage ? <div className="mt-3"><Button type="button" size="sm" variant="outline" disabled={activity.isFetchingNextPage} onClick={() => void activity.fetchNextPage()}>{t.activity.loadOlder}</Button></div> : null}
+        {activity.hasNextPage ? (
+          <div className="mt-3 flex flex-col gap-2">
+            {loadMoreError ? <p role="alert" className="text-sm text-destructive">{loadMoreError.message}</p> : null}
+            <Button type="button" size="sm" variant="outline" className="self-start" aria-disabled={activity.isFetchingNextPage} onClick={() => void loadMore()}>{activity.isFetchingNextPage ? t.activity.loading : t.activity.loadOlder}</Button>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )
