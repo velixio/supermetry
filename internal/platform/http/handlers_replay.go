@@ -20,6 +20,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/replay"
 	coresites "supermetry/internal/sites"
 )
@@ -83,8 +84,13 @@ func (h *handler) listReplays(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
+	classes, err := rawclass.For(h.deps.Store.Pool).Classes(r.Context(), site.ID, site.Retention)
+	if err != nil {
+		reportError(w, err)
+		return
+	}
 	filter := replay.ListFilter{
-		SiteID: site.ID, UserID: principal.UserID, Retention: int16(site.Retention), From: from, To: to, Limit: limit,
+		SiteID: site.ID, UserID: principal.UserID, Classes: classes, From: from, To: to, Limit: limit,
 		Query: query, MinDuration: minDuration, MaxDuration: maxDuration, HasEvents: hasEvents, Saved: saved, TotalCap: listResultTotalCap,
 	}
 	if hasCursor {

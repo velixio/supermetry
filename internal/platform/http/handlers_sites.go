@@ -175,7 +175,7 @@ func (h *handler) listStoredSites(r *http.Request, principal authz.Principal, li
 		item.response.Timezone = timezone
 		item.response.RetentionDays = int(db.RetentionClass(retention))
 		if item.response.LastSeenAt == nil {
-			item.response.LastSeenAt, err = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, item.response.ID, db.RetentionClass(retention), h.deps.Now())
+			item.response.LastSeenAt, err = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, item.response.ID, db.RetentionClass(retention))
 			if err != nil {
 				return nil, "", err
 			}
@@ -457,7 +457,7 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
 			Scan(&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt)
 		if response.LastSeenAt == nil {
-			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, h.deps.Now())
+			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention)
 		}
 		response.InstallStatus = coresites.InstallStatusAt(response.LastSeenAt, h.deps.Now())
 		if !strings.HasPrefix(r.URL.Path, "/api/public/v1/") {
