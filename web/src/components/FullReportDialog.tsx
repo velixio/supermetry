@@ -13,6 +13,7 @@ import { countryLabel } from '@/lib/country'
 import { downloadStatsCSV, queryBody } from '@/lib/csv'
 import { fmt } from '@/lib/format'
 import { useStats, type StatsQuery } from '@/lib/stats'
+import { focusIsFree } from '@/lib/useLoadMore'
 import { fullReport as t } from '@/messages/fullReport'
 
 import { EmptyState } from './EmptyState'
@@ -51,7 +52,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   const region = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLTableSectionElement>(null)
   // The rows of a page that has just arrived. The first one shown takes the focus, as the button may be gone.
-  const arrived = useRef<Row[] | null>(null)
+  const arrived = useRef<{ rows: Row[]; atPress: Element | null } | null>(null)
   const [chosen, setChosen] = useState<string[]>([dimension, ...metrics])
   const [busy, setBusy] = useState<'csv' | 'json' | null>(null)
   const [status, setStatus] = useState<{ ok: boolean; text: string }>()
@@ -78,9 +79,10 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   }, [allowSearch, dimension, loaded, search, sort])
 
   useEffect(() => {
-    const added = arrived.current
-    if (!added) return
+    if (!arrived.current) return
+    const { rows: added, atPress } = arrived.current
     arrived.current = null
+    if (!focusIsFree(atPress)) return
     const first = rows.findIndex((row) => added.includes(row))
     // None of them matches the search: the focus stays on the button or, without one, goes to the table.
     if (first >= 0) (body.current?.children[first] as HTMLElement | undefined)?.focus()
@@ -89,13 +91,14 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return
+    const atPress = document.activeElement
     setLoadingMore(true)
     setStatus(undefined)
     try {
       const { data, error, response } = await api.POST('/api/private/query', { body: queryBody({ ...reportQuery, cursor: nextCursor }) })
       if (error || !data || typeof data === 'string') throw apiProblem(response, error, 'empty response')
       const added = (data.rows ?? []) as Row[]
-      arrived.current = added
+      arrived.current = { rows: added, atPress }
       setExtra((previous) => [...previous, ...added])
       setCursor(data.next_cursor ?? null)
     } catch {

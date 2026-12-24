@@ -67,3 +67,14 @@ it('keeps the focus on the button while loading and after an error', async () =>
   expect(await screen.findByRole('alert')).toHaveTextContent('This data could not be loaded.')
   expect(button).toHaveFocus()
 })
+
+it('leaves the focus where the person has moved it while the rows load', async () => {
+  let answered!: (value: unknown) => void
+  post.mockReturnValueOnce(new Promise((resolve) => { answered = resolve }))
+  open()
+  press()
+  screen.getByRole('searchbox').focus()
+  await act(async () => answered(answer([['Opera', 7]], null)))
+  expect(await screen.findByText('Opera')).toBeInTheDocument()
+  expect(screen.getByRole('searchbox')).toHaveFocus()
+})
