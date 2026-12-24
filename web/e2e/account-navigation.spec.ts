@@ -156,6 +156,21 @@ for (const [name, noSites] of [['with projects', false], ['without projects', tr
   })
 }
 
+test('"Try again" opens the page once the server answers again', async ({ page, owner }) => {
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)
+  let down = true
+  await page.route('**/api/private/me', (route) => down ? route.fulfill({ status: 500, body: '{}' }) : route.continue())
+  await page.goto('/app')
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.waitForTimeout(2_000)
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  down = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page).toHaveURL(url => url.pathname === `/app/${owner.orgSlug}/${owner.siteSlug}`)
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+})
+
 for (const failure of ['network', 'server', 'csrf'] as const) {
   test(`logout ${failure} failure is honest and retry succeeds`, async ({ page, owner }) => {
     const user = await member(page.request, owner, 'admin', `logout-${failure}`)
