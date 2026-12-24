@@ -76,6 +76,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
 - App Monitoring: deleting a saved view or a comment asks first. The menu of saved views applies a view only when you choose it, no longer while you move through it with the keyboard.
 - Before a share link or a session is revoked, and before an alert, a notification channel, a chart annotation or a saved notification template is deleted, the dashboard asks and names it. When the server refuses, for example because an alert still uses the channel, the question shows the reason.
+- A notification channel that star alerts of a GitHub repository or issue webhooks of an app project still use can no longer be deleted. Before, they lost it without a word.
 - Shared dashboards: the list shows when each link was created and marks revoked links. The address of a new link goes away when you revoke that link.
 - Alerts for a goal show the name of the goal in the list.
 - While the range is only today, the dashboard shows no percentage against the day before, because the day is not over. It says that the comparison follows.

@@ -416,6 +416,54 @@ func TestServiceDeleteChannelRejectsChannelInUse(t *testing.T) {
 	}
 }
 
+func TestServiceDeleteChannelRejectsOtherUses(t *testing.T) {
+	service, pool, principal, siteID, _ := newServiceTest(t)
+	ctx := context.Background()
+	for name, tt := range map[string]struct {
+		use, release string
+		want         error
+	}{
+		"star alerts": {
+			`with r as (insert into github_star_repos(org_id,public_id,repo,webhook_secret_enc) select org_id,'repoabcdefgh','example/repo','x' from sites where id=$2::int returning id)
+			 insert into github_star_alert_channels(repo_id,channel_id) select r.id,$1::bigint from r`,
+			`delete from github_star_alert_channels`, ErrChannelInUseByStars,
+		},
+		"issue webhooks": {
+			`insert into app_issue_webhooks(site_id,channel_ids,kinds) values ($2,array[$1::bigint],'{created}')
+			 on conflict (site_id) do update set channel_ids=excluded.channel_ids`,
+			`update app_issue_webhooks set channel_ids='{}'`, ErrChannelInUseByIssues,
+		},
+		"issue webhooks of a deleted project": {
+			`with s as (update sites set deleted_at=now() where id=$2 returning id)
+			 insert into app_issue_webhooks(site_id,channel_ids,kinds) select id,array[$1::bigint],'{created}' from s
+			 on conflict (site_id) do update set channel_ids=excluded.channel_ids`,
+			`update sites set deleted_at=null`, nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			channel, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelEmail, Name: name, Recipients: []string{"owner@example.test"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, tt.use, channel.ID, siteID); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.DeleteChannel(ctx, principal, channel.ID); !errors.Is(err, tt.want) {
+				t.Errorf("DeleteChannel() error = %v, want %v", err, tt.want)
+			}
+			if _, err := pool.Exec(ctx, tt.release); err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == nil {
+				return
+			}
+			if err := service.DeleteChannel(ctx, principal, channel.ID); err != nil {
+				t.Errorf("DeleteChannel() when nothing uses it = %v", err)
+			}
+		})
+	}
+}
+
 func TestServiceRetryDeliveryTransitionsFailedToSucceeded(t *testing.T) {
 	deliverer := &fakeDeliverer{}
 	service, pool, principal, siteID, _ := newServiceTestWithDeliverer(t, deliverer)

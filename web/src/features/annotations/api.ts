@@ -96,7 +96,6 @@ export function useDeleteAnnotation(siteId: number) {
       })
       if (result.error) throw apiProblem(result.response, result.error, dataErrors.annotations.remove)
     },
-    onError: toastError,
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: annotationKeys.all(siteId) })
     },

@@ -4221,6 +4221,8 @@
   "serverErrors.alert_template_invalid": "알림 템플릿이 올바르지 않습니다.",
   "serverErrors.channel_invalid": "알림 채널의 입력란을 확인하세요.",
   "serverErrors.channel_in_use": "하나 이상의 알림이 이 알림 채널을 사용하고 있습니다. 먼저 해당 알림을 변경하세요.",
+  "serverErrors.channel_in_use_issues": "하나 이상의 앱 프로젝트의 이슈 웹훅이 이 알림 채널을 사용하고 있습니다. 먼저 해당 웹훅을 변경하세요.",
+  "serverErrors.channel_in_use_stars": "하나 이상의 GitHub 저장소의 스타 알림이 이 알림 채널을 사용하고 있습니다. 먼저 해당 알림을 변경하세요.",
   "serverErrors.channel_test_failed": "테스트 알림을 전달할 수 없습니다. 채널의 인증 정보와 대상을 확인하세요.",
   "serverErrors.channel_test_rate_limited": "테스트 알림이 너무 많습니다. 1분 기다린 후 다시 시도하세요.",
   "serverErrors.goal_currency_mismatch": "목표의 통화는 프로젝트의 매출 통화와 같아야 합니다.",

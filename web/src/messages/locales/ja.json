@@ -4221,6 +4221,8 @@
   "serverErrors.alert_template_invalid": "通知のテンプレートが無効です。",
   "serverErrors.channel_invalid": "通知チャネルの各項目を確認してください。",
   "serverErrors.channel_in_use": "この通知チャネルを使っているアラートがあります。先にアラートを変更してください。",
+  "serverErrors.channel_in_use_issues": "この通知チャネルを課題のWebhookで使っているアプリプロジェクトがあります。先にそちらを変更してください。",
+  "serverErrors.channel_in_use_stars": "この通知チャネルをスターのアラートで使っているGitHubリポジトリがあります。先にそちらを変更してください。",
   "serverErrors.channel_test_failed": "テスト通知を配信できませんでした。チャネルの認証情報と送信先を確認してください。",
   "serverErrors.channel_test_rate_limited": "テスト通知が多すぎます。1分待ってからもう一度お試しください。",
   "serverErrors.goal_currency_mismatch": "ゴールの通貨は、プロジェクトの収益の通貨と同じにしてください。",

@@ -59,7 +59,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false }:
     <PageContainer>
       <PageHeader title={pagesReportFunnels.page.title} description={app ? pagesReportFunnels.page.descriptionApp : pagesReportFunnels.page.description} />
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.5fr)]">
-        <section className="flex flex-col gap-4 rounded-lg bg-card p-4">
+        <section className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">{pagesReportFunnels.page.saved}</h2>
             {funnels.data?.length || selectedId !== undefined ? (

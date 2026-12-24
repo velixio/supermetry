@@ -530,7 +530,7 @@ func alertServiceError(w http.ResponseWriter, err error, resource string) {
 		writeProblem(w, http.StatusNotFound, "Not found", resource+" not found")
 	case errors.Is(err, alerts.ErrForbidden):
 		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-	case errors.Is(err, alerts.ErrChannelInUse):
+	case errors.Is(err, alerts.ErrChannelInUse), errors.Is(err, alerts.ErrChannelInUseByStars), errors.Is(err, alerts.ErrChannelInUseByIssues):
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 	case errors.Is(err, alerts.ErrInvalid):
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
