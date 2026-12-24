@@ -387,7 +387,7 @@ func TestTickBusyStopsWhenNotWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForRecentEvents(t, f, site.ID, now.Add(-5*time.Minute))
-	before := busyEventCount(t, f, site.ID)
+	before := settledBusyEventCount(t, f, site.ID)
 
 	now = now.Add(heartbeatTTL + time.Second)
 	f.clock.Set(now)
@@ -481,6 +481,23 @@ func waitForNoDuplicateEvents(t *testing.T, f *liveFixture, siteID int32) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// settledBusyEventCount waits until the writer has stored the whole tick: no new events for half a second.
+func settledBusyEventCount(t *testing.T, f *liveFixture, siteID int32) int {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	count, since := busyEventCount(t, f, siteID), time.Now()
+	for time.Since(since) < 500*time.Millisecond {
+		if time.Now().After(deadline) {
+			t.Fatalf("events still arrive after 10 s: %d", count)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if got := busyEventCount(t, f, siteID); got != count {
+			count, since = got, time.Now()
+		}
+	}
+	return count
 }
 
 func busyEventCount(t *testing.T, f *liveFixture, siteID int32) int {

@@ -631,7 +631,6 @@ func TestLockLimitStaysInItsTransaction(t *testing.T) {
 	}
 	pid, limit := backend()
 	store := NewStore(one, func() time.Time { return f.now })
-	store.lockWait = 100 * time.Millisecond
 	ci := CheckIn{SiteID: 7, Slug: "nightly", Environment: "production", ID: id1, Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)}
 	if err := store.Record(ctx, ci); err != nil {
 		t.Fatal(err)
@@ -647,6 +646,7 @@ func TestLockLimitStaysInItsTransaction(t *testing.T) {
 	if _, err := tx.Exec(ctx, `select 1 from app_monitors for update`); err != nil {
 		t.Fatal(err)
 	}
+	store.lockWait = 100 * time.Millisecond // not before: the first check-in also creates the partition
 	ci.ID = id2
 	if err := store.Record(ctx, ci); !db.IsLockError(err) {
 		t.Fatalf("err = %v, want the end of the wait for the lock", err)
