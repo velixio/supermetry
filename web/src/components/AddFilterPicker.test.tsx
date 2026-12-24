@@ -172,6 +172,21 @@ describe('AddFilterPicker', () => {
     useSuggestions.mockReturnValue({ data: [] })
   })
 
+  it('takes the country of a city from the suggestion', () => {
+    useSuggestions.mockReturnValue({ data: [{ value: 'Paris', count: 4, country: 'FR' }, { value: 'Paris', count: 1, country: 'US' }, { value: 'Atlantis', count: 1 }] } as never)
+    const onAdd = vi.fn()
+    render(<AddFilterPicker siteId={7} orgId={3} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} onAdd={onAdd} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    fireEvent.change(screen.getByLabelText('Dimension'), { target: { value: 'city' } })
+    expect(screen.getByRole('button', { name: 'Paris (France), 4 events' })).toHaveTextContent('Paris (France)')
+    fireEvent.click(screen.getByRole('button', { name: 'Paris (United States), 1 events' }))
+    expect(screen.getByLabelText('Country')).toHaveDisplayValue('United States')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }))
+    expect(onAdd).toHaveBeenCalledWith({ dimension: 'city', operator: 'is', values: ['Paris', 'US'] })
+    useSuggestions.mockReturnValue({ data: [] })
+  })
+
   it('offers fixed screen-size buckets and adds the selected bucket', async () => {
     const onAdd = vi.fn()
     render(

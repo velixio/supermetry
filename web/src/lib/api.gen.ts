@@ -8657,6 +8657,11 @@ export interface components {
             value: string;
             /** Format: int64 */
             count: number;
+            /**
+             * @description Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+             *     countries are two suggestions. Left out for other dimensions and when the country is unknown.
+             */
+            country?: string;
         };
         TopPage: {
             page: string;

@@ -7048,8 +7048,12 @@ type StripeIntegrationUpdate struct {
 
 // Suggestion defines model for Suggestion.
 type Suggestion struct {
-	Count int64  `json:"count"`
-	Value string `json:"value"`
+	Count int64 `json:"count"`
+
+	// Country Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+	// countries are two suggestions. Left out for other dimensions and when the country is unknown.
+	Country *string `json:"country,omitempty"`
+	Value   string  `json:"value"`
 }
 
 // TopPage defines model for TopPage.

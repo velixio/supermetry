@@ -9923,6 +9923,11 @@ components:
       properties:
         value: { type: string }
         count: { type: integer, format: int64, minimum: 0 }
+        country:
+          type: string
+          description: |-
+            Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+            countries are two suggestions. Left out for other dimensions and when the country is unknown.
     TopPage:
       type: object
       additionalProperties: false

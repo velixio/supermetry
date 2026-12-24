@@ -212,12 +212,16 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 	if err != nil {
 		return nil, err
 	}
+	countrySQL := "''"
+	if req.Dimension == "region" || req.Dimension == "city" {
+		countrySQL = "trim(coalesce(e.country,''))" // their filter takes the name and the country
+	}
 	queryArg := builder.arg(strings.ToLower(req.Query))
-	querySQL := `select ` + valueSQL + ` as value,count(*)::int8
+	querySQL := `select ` + valueSQL + ` as value,` + countrySQL + ` as country,count(*)::int8
 from events e ` + joinSQL + `
 where ` + where + extraWhere + ` and (` + queryArg + `='' or position(` + queryArg + ` in lower(` + valueSQL + `))>0)
-group by value
-order by (position(` + queryArg + ` in lower(` + valueSQL + `))=1) desc,count(*) desc,value
+group by 1,2
+order by (position(` + queryArg + ` in lower(` + valueSQL + `))=1) desc,count(*) desc,1,2
 limit ` + builder.arg(suggestionCap)
 	result := make([]api.Suggestion, 0, suggestionCap)
 	err = e.read(ctx, func(tx pgx.Tx) error {
@@ -228,8 +232,12 @@ limit ` + builder.arg(suggestionCap)
 		defer rows.Close()
 		for rows.Next() {
 			var item api.Suggestion
-			if scanErr := rows.Scan(&item.Value, &item.Count); scanErr != nil {
+			var country string
+			if scanErr := rows.Scan(&item.Value, &country, &item.Count); scanErr != nil {
 				return scanErr
+			}
+			if country != "" {
+				item.Country = &country
 			}
 			result = append(result, item)
 		}

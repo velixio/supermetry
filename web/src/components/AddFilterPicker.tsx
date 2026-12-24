@@ -223,18 +223,22 @@ export function AddFilterPicker({
                 </div>
               ) : suggestions.data && suggestions.data.length > 0 ? (
                 <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
-                  {suggestions.data.filter((suggestion) => !isCountry || suggestion.value !== '').map((suggestion) => (
-                    <Button
-                      key={suggestion.value}
-                      aria-label={interpolate(t.suggestionCount, { value: isCountry ? countryName(suggestion.value) : suggestion.value, count: suggestion.count })}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setValue(suggestion.value)}
-                    >
-                      {isCountry ? countryName(suggestion.value) : suggestion.value}
-                    </Button>
-                  ))}
+                  {suggestions.data.filter((suggestion) => !isCountry || suggestion.value !== '').map((suggestion) => {
+                    const country = placeNeedsCountry ? suggestion.country : undefined
+                    const label = isCountry ? countryName(suggestion.value) : country ? `${suggestion.value} (${countryName(country)})` : suggestion.value
+                    return (
+                      <Button
+                        key={`${suggestion.value}|${country ?? ''}`}
+                        aria-label={interpolate(t.suggestionCount, { value: label, count: suggestion.count })}
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                        onClick={() => { setValue(suggestion.value); if (country) setCountryCode(country) }}
+                      >
+                        {label}
+                      </Button>
+                    )
+                  })}
                 </div>
               ) : null}
             </Field>
