@@ -112,7 +112,7 @@ Dashboard session endpoints (not part of the public API-key surface):
 | GET | `/api/private/sites/{site}/revenue/report` | Orders, revenue, average order value, revenue per visitor and, in identified mode with profiles, unique customers and repeat-purchase rate, by `breakdown` = `country`, `region`, `source`, `campaign`, `page` or `product` |
 | GET | `/api/private/sites/{site}/revenue/customers` | Identified customers by revenue with search; needs `profiles:read` because external ids can be personal data |
 
-Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit`. Send `Accept: text/csv` to export, which needs the `data:export` scope.
+Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit` (1 to 500, default 50). Send `Accept: text/csv` to export, which needs the `data:export` scope. An export without `limit` has every row. When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header `X-Supermetry-Order-Limit` with that number.
 
 How the numbers are computed:
 

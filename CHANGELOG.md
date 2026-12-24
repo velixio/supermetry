@@ -201,6 +201,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
 - When two dialogs close shortly after each other, the keyboard focus returns to the button that opened the second one. Now and then it went to the title of the page.
+- The CSV export of the revenue breakdown has every row of the report (it reads at most 20,000 orders). Before, it ended after 500 rows, or after 50 in the API without `limit`, and did not say so. With `limit`, the API still gives that many.
 - The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
 - On a busy server, a revenue report that is ready is shown even if the check for left-out events gets no turn in time. It then has the note "Partial: legacy events are excluded." for a few seconds. Before, the whole report was refused because too many other queries were running.
 - Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
