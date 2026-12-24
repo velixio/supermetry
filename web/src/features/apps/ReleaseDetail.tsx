@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -26,7 +27,7 @@ export function ReleaseIssueList({ org, site, title, description, issues, empty 
           <ul className="flex flex-col gap-1 text-sm" aria-label={title}>
             {issues.map((issue) => (
               <li key={issue.id} className="flex items-baseline justify-between gap-3">
-                <Link className="min-w-0 truncate underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }}>{issue.title}</Link>
+                <Link className="min-w-0 wrap-anywhere underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }}>{issue.title}</Link>
                 <span className="tabular-nums text-muted-foreground">{fmt.number(issue.events)}</span>
               </li>
             ))}
@@ -73,18 +74,20 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
 }) {
   const detail = useAppRelease(siteId, release, search, timezone)
   const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
-  if (detail.isPending) return <PageContainer><PageHeader title={release} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer><PageHeader title={release} actions={back} /><p role="alert" className="text-sm text-destructive">{detail.error.message}</p></PageContainer>
+  // At the same place in every state: after a filter that fails, the filters are the way out.
+  const actions = <>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>
+  if (detail.isPending) return <PageContainer><PageHeader title={release} actions={actions} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
+  if (detail.isError) return <PageContainer><PageHeader title={release} actions={actions} /><ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   const fromEvents = data.health_source === 'events'
   const note = fromEvents ? <span className="block text-xs font-normal text-muted-foreground">{t.common.eventsNote}</span> : null
   const health = data.health
   return (
     <PageContainer>
-      <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
+      <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
       <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{data.status}</Badge>
+        <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{t.detail.status[data.status]}</Badge>
         {data.ref ? <span className="wrap-anywhere text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}
         <span className="text-muted-foreground">{data.commit_count === 0 ? t.detail.noCommits : t.detail.commits(data.commit_count, fmt.number(data.commit_count))}</span>
       </div>

@@ -43,6 +43,37 @@ func TestFilterEvent(t *testing.T) {
 	}
 }
 
+// Sentry SDKs outside browsers name themselves. Older ones, and proxies in front of
+// them, send what their HTTP library sets.
+func TestSDKsAndHTTPLibrariesAreNoCrawlers(t *testing.T) {
+	on := filterSet{crawlers: true}
+	for _, ua := range []string{
+		"sentry.go/0.46.0", "sentry.python/2.48.0", "sentry.python.django/2.48.0", "sentry.php/4.19.1",
+		"sentry.php.laravel/4.20.0", "sentry.php.wordpress/8.12.0", "sentry-ruby/6.2.0", "sentry.java/8.29.0", "sentry.java.android/8.29.0",
+		"sentry.dotnet.aspnetcore/6.0.0", "sentry.rust/0.46.0", "sentry-elixir/11.0.4", "sentry.dart.flutter/9.9.0",
+		"sentry.native/0.12.2", "sentry.cocoa/9.1.0", "sentry-cli/2.58.4", "Relay/25.12.0",
+		"node", "Deno/2.6.0", "Bun/1.3.4", "Dart/3.10 (dart:io)", "okhttp/4.12.0", "Shop/12 CFNetwork/3860.200.71 Darwin/25.1.0",
+		"Dalvik/2.1.0 (Linux; U; Android 16; Pixel 10 Build/BP3A)", "Java/21.0.1", "Go-http-client/1.1", "Go-http-client/2.0",
+		"Python/3.14 aiohttp/3.13.2", "python-requests/2.32.5", "python-httpx/0.28.1", "python-urllib3/2.6.0",
+		"Python-urllib/3.14", "axios/1.13.2", "node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", "curl/8.17.0",
+		"AHC/2.1", "Jetty/12.0.5",
+	} {
+		if got := filterEvent([]byte(`{"message":"hi"}`), ua, on); got != "" {
+			t.Errorf("sent by %q: filterEvent = %q", ua, got)
+		}
+		// An API on a server failed on the request of such a client.
+		event := `{"message":"hi","request":{"headers":{"User-Agent":"` + ua + `"}}}`
+		if got := filterEvent([]byte(event), "sentry.go/0.46.0", on); got != "" {
+			t.Errorf("request by %q: filterEvent = %q", ua, got)
+		}
+	}
+	// A proxy sends the event of a browser with its own user agent.
+	const crawled = `{"message":"hi","request":{"headers":{"User-Agent":"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}}}`
+	if got := filterEvent([]byte(crawled), "Go-http-client/2.0", on); got != filterCrawler {
+		t.Errorf("crawler behind a proxy: filterEvent = %q", got)
+	}
+}
+
 func TestLocalhostFilterIsOffUnlessEnabled(t *testing.T) {
 	payload := []byte(`{"request":{"url":"http://localhost:3000/a"}}`)
 	if got := filterEvent(payload, "", filterSet{true, true, false}); got != "" {

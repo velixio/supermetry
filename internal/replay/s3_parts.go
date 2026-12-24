@@ -27,6 +27,12 @@ const (
 	uploadTries = 5
 )
 
+var errStaleObject = errors.New("the storage says that the object has changed, but still returns the same one; does a cache or proxy stand before it?")
+
+// strongETag returns the ETag as the storage compares it. A proxy that compresses
+// makes it weak: W/"x", of which the client leaves W/"x.
+func strongETag(etag string) string { return strings.Trim(strings.TrimPrefix(etag, "W/"), `"`) }
+
 // storedPart is the beginning of a spill, up to size, that an object contains.
 type storedPart struct {
 	size int64
@@ -88,7 +94,9 @@ func matchParts(spill io.Reader, size int64, parts []storedPart) (stored int64, 
 
 // getObject opens one version of an object. found is false if there is none.
 func (s *S3Store) getObject(ctx context.Context, key string) (body io.ReadCloser, info minio.ObjectInfo, found bool, err error) {
-	body, info, _, err = minio.Core{Client: s.client}.GetObject(ctx, s.bucket, s.objectKey(key), minio.GetObjectOptions{})
+	var opts minio.GetObjectOptions
+	opts.Set("Cache-Control", "no-cache")
+	body, info, _, err = minio.Core{Client: s.client}.GetObject(ctx, s.bucket, s.objectKey(key), opts)
 	if isS3Missing(err) {
 		return nil, minio.ObjectInfo{}, false, nil
 	}
@@ -148,8 +156,9 @@ func (s *S3Store) uploadSpill(ctx context.Context, spill *spillFile) error {
 		return err
 	}
 	defer file.Close()
+	var last refusal
 	for range uploadTries {
-		again, err := s.putAfterStored(ctx, spill.key, file)
+		again, err := s.putAfterStored(ctx, spill.key, file, &last)
 		if err != nil {
 			return fmt.Errorf("upload replay spill: %w", err)
 		}
@@ -160,15 +169,29 @@ func (s *S3Store) uploadSpill(ctx context.Context, spill *spillFile) error {
 	return errors.New("upload replay spill: the object changed during every try")
 }
 
+// refusal is the answer of the storage to the last try of an upload with a condition.
+type refusal struct {
+	status int    // 0 before the first refusal
+	etag   string // of the object that the condition named, empty for none
+	// noConditions: the storage may not support conditions.
+	noConditions bool
+}
+
 // putAfterStored returns again if it has to be called once more, with the object as it
 // is then. The object passes through; it is never in memory as a whole.
-func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFile) (again bool, err error) {
+func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFile, last *refusal) (again bool, err error) {
 	object, info, found, err := s.getObject(ctx, key)
 	if err != nil {
 		return false, err
 	}
 	if found {
 		defer object.Close()
+	}
+	etag := strongETag(info.ETag)
+	if last.status == http.StatusPreconditionFailed && last.etag == etag {
+		// This may be an old answer from a cache: without the condition, the upload
+		// could replace parts that it does not show. The spill waits for the next try.
+		return false, errStaleObject
 	}
 	parts := partsOf(info)
 	stored, whole, err := matchParts(io.NewSectionReader(file, 0, file.size), file.size, parts)
@@ -186,14 +209,19 @@ func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFil
 		DisableMultipart: true, DisableContentSha256: true,
 		UserMetadata: map[string]string{partsMetadata: formatParts(append(parts, whole))},
 	}
-	conditional := !s.noConditions.Load()
+	conditional := !last.noConditions && !s.noConditions.Load()
 	if conditional && found {
-		opts.SetMatchETag(info.ETag)
+		opts.SetMatchETag(etag)
 	} else if conditional {
 		opts.SetMatchETagExcept("*")
 	}
 	_, err = s.client.PutObject(ctx, s.bucket, s.objectKey(key), body, info.Size+file.size-stored, opts)
 	if err == nil {
+		// Without a condition, only two servers that upload the same recording at the
+		// same moment can still replace each other's part.
+		if last.noConditions && !s.noConditions.Swap(true) {
+			slog.WarnContext(ctx, "the storage for recordings does not support conditional uploads", "status", last.status)
+		}
 		return false, nil
 	}
 	answer := minio.ToErrorResponse(err)
@@ -202,14 +230,11 @@ func (s *S3Store) putAfterStored(ctx context.Context, key string, file *sizedFil
 		return false, err
 	case answer.StatusCode == http.StatusPreconditionFailed, answer.StatusCode == http.StatusConflict,
 		found && answer.StatusCode == http.StatusNotFound:
+		*last = refusal{status: answer.StatusCode, etag: etag}
 		return true, nil
 	case answer.StatusCode == http.StatusNotImplemented, answer.Code == "NotImplemented",
 		answer.Code == "InvalidRequest", answer.Code == "InvalidArgument":
-		// Without a condition, only two servers that upload the same recording at the
-		// same moment can still replace each other's part.
-		if !s.noConditions.Swap(true) {
-			slog.WarnContext(ctx, "the storage for recordings does not support conditional uploads", "status", answer.StatusCode)
-		}
+		*last = refusal{status: answer.StatusCode, noConditions: true}
 		return true, nil
 	}
 	return false, err

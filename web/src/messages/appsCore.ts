@@ -161,6 +161,8 @@ export const appsCore = {
     downloadNamed: fmt('Download {name}', (name: string) => ({ name })),
   },
   compatibility: {
+    // How a crash-free rate is judged; read out with it.
+    tones: { good: 'Good', warn: 'Needs a look', bad: 'Bad' },
     title: 'Compatibility',
     description: 'Crashes and installs by platform, OS version, architecture and device class.',
     platform: 'Platform',

@@ -1,5 +1,6 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -37,7 +38,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   const availableFrom = active.data && !engagement.isPending ? days.sort().at(-1) : undefined
   const header = <><PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={availableFrom} text={t.activeUsers.availableFrom} /></>
   if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.activeUsers.loading}</p></PageContainer>
-  if (active.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{active.error.message}</p></PageContainer>
+  if (active.isError) return <PageContainer>{header}<ErrorState level="page" detail={active.error.message} onRetry={() => void active.refetch()} /></PageContainer>
   const data = active.data
   const last = data.series.at(-1)
   const chart = data.series.map((point) => ({ ...point, day: formatDay(point.day) }))
@@ -56,7 +57,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
         <CardHeader><CardTitle>{t.activeUsers.activeInstalls} <InfoTip label={t.activeUsers.aboutActiveInstalls}>{t.activeUsers.activeInstallsTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {chart.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.activeUsers.empty}</p> : (
-            <div className="h-64" role="img" aria-label={t.activeUsers.chart}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.activeUsers.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />

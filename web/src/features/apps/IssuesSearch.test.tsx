@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
-import { issueRow, renderWithQuery } from './testing'
+import { choose, issueRow, renderWithQuery } from './testing'
 
 function Harness({ initial = parseAppIssuesSearch({}), canEdit = true, canSearchUsers = true }: { initial?: AppIssuesSearch; canEdit?: boolean; canSearchUsers?: boolean }) {
   const [search, setSearch] = useState(initial)
@@ -77,6 +77,7 @@ describe('issue search, saved views and bulk actions', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(text)
     expect(alert).not.toHaveTextContent('server text')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('shows the syntax error and marks its position', async () => {
@@ -89,6 +90,20 @@ describe('issue search, saved views and bulk actions', () => {
     expect(alert).toHaveTextContent('unknown search key "bogus"')
     expect(alert.querySelector('mark')).toHaveTextContent('b')
     expect(alert.querySelector('mark')?.parentElement?.textContent).toBe('timeout bogus:1')
+  })
+
+  it('offers to load the list again after an error of the server', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    let fail = true
+    privateRequest.mockImplementation((method: string, path: string) => fail && path.includes('/issues?') ? Promise.reject(new ApiProblem(503, { detail: 'This took too long' })) : answer(method, path))
+    renderWithQuery(<Harness />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
+    fail = false
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
   })
 
   it('applies a saved view and saves the current query as a new one', async () => {
@@ -112,7 +127,9 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0]).toEqual(['POST', '/api/private/sites/7/issues/bulk'.replace('/issues', '/app/issues'), { body: { ids: [11, 12], change: { status: 'resolved' } } }])
-    expect(await screen.findByText('Updated 2.')).toBeInTheDocument()
+    const note = await screen.findByText('Updated 2.')
+    expect(note).toHaveAttribute('role', 'status')
+    expect(note).toHaveFocus()
     expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument()
   })
 
@@ -121,7 +138,8 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all issues on this page' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all 120 matching issues' }))
     expect(screen.getByText('All 120 matching issues')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Set priority of selected'), { target: { value: 'high' } })
+    expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus()
+    await choose('Set priority of selected', 'High')
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     const [, path, options] = bulkCalls()[0]
     expect(options).toEqual({ body: { query: 'level:fatal', change: { priority: 'high' } } })

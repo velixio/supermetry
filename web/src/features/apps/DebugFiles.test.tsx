@@ -30,7 +30,7 @@ describe('DebugFiles', () => {
     renderWithQuery(<DebugFiles siteId={7} timezone="UTC" role="owner" />)
     const missing = await screen.findByRole('table', { name: 'Missing symbols' })
     expect(within(missing).getByText('Fix')).toBeInTheDocument()
-    expect(within(missing).getByText('de7fada3…')).toBeInTheDocument()
+    expect(within(missing).getByText('de7fada3-56f7-3ce7-b81e-0b6e964459c1')).toBeInTheDocument()
     const files = screen.getByRole('table', { name: 'Debug files' })
     expect(within(files).getByText('libfixture.so')).toBeInTheDocument()
     expect(within(files).getByText('org-wide')).toBeInTheDocument()

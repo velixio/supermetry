@@ -73,11 +73,16 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Reports open only the raw data partitions of the retention settings that hold data, instead of those of all five settings. A database connection that runs reports needs less memory, and PostgreSQL plans the queries faster. The numbers stay the same, also after a change of the retention.
 - Alert messages and issue notices that Supermetry writes have no link previews in Slack, Discord and Telegram any more. Message templates of your own keep them.
 - Settings, Message templates shows the text that alerts send without a template, and Send test sends that text. Before, both showed a general text that no alert rule sent. The test for webhook channels stays as it was and has the new field `"test": true`.
+- App Monitoring: an issue shows its number, for example #123. Merging issues asks for these numbers and takes them with or without the #.
+- App Monitoring: the setup page shows tracing after the setup of the SDK.
+- App Monitoring: assignee, priority and snooze of an issue are sent only when an option is chosen, no longer while you move through the options with the keyboard.
+- App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
 
 ### Fixed
 
 - The weekly digest of App Monitoring is tried again for 24 hours, with growing pauses, when it cannot be sent, and goes out late when the server was down on Monday at 9:00. Before, it was left out for that week unless it worked by 9:59. If you switch it on within these 24 hours, you get the one for the week before within an hour.
 - With S3 storage, a recording that goes on after a pause or a restart of the server keeps its first part. Before, only the later part was left.
+- With S3 storage, a part of a recording that arrives while the earlier ones are uploaded is no longer refused.
 - The later part of a recording that runs past midnight can be watched. Before, playback ended 30 minutes after midnight in the time zone of the project. With a sample rate below 100 %, a visit that was chosen before midnight is also accepted after that time. This applies to new recordings.
 - `supermetry recompute-rollups` now also rebuilds the active installs of app projects that send product events but no errors, and of days before the first error. Stored daily counts of active installs older than seven days are kept, because part of their raw data may have expired; before, the command could lower or delete them.
 - When a CSV export of a report reaches the limit of 100,000 rows, the dashboard says that rows may be missing. So does the JSON download when a report has more than 200,000 rows. API clients find the limit in the header `X-Supermetry-Row-Limit`. Before, such a file looked complete.
@@ -198,6 +203,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
 - App Monitoring: an event and its breadcrumbs show their time in the time zone of the project, on the page of the event and in the list of events of an issue. Before, the breadcrumbs were in UTC and the event in the time zone of the server.
 - App Monitoring: all days and times are in the time zone of the project: issues, comments, activity, snoozes, releases, traces, slow transactions, missing debug files, monitors, incidents, silences, sent notifications and the expiry of keys. Some were in the zone of the server, of the browser or in UTC. The start and end of a new silence are read in the zone of the project too, and the form says so.
+- App Monitoring: the **Crawlers** filter no longer drops events that were sent with an HTTP library or tool, such as Go's `net/http`, OkHttp, `aiohttp`, `axios` or `curl`, or errors of a server that such a client caused. Search engines and other bots are still filtered. The bot filter of websites stays as it is.
 - App Monitoring: new errors from a server no longer show the name of the SDK as the browser.
 - App Monitoring: an event no longer asks for source maps when its frames already show readable source lines.
 - The heading of the first column of many tables stands over the start of its values instead of in the middle, also in languages written from right to left.
@@ -218,6 +224,14 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that could not be assembled is removed after 7 days, with the space it takes. Uploading it again still works.
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
 - Notification history: **Load more** shows older deliveries. Before, the list ended after the newest 50. In the API, `next_cursor` and `cursor` page through it.
+- App Monitoring: "Check it works" on the setup page now needs only the DSN. The command sends one test error the way a Sentry SDK does; before, it asked for the ingest key of the older kits.
+- App Monitoring: the source map commands on the setup page were incomplete. They now add debug IDs and name the project and the release, as in the guide.
+- App Monitoring: searching the logs again finds entries that arrived after the page was opened.
+- App Monitoring: long queries, addresses, file names and debug IDs can be read in full by keyboard and on a phone.
+- App Monitoring: pages that could not load offer to try again and then keep the keyboard focus on the page, and the page of a release keeps its filters.
+- App Monitoring: the status, kind and priority of issues and the status of releases are translated.
+- App Monitoring: the issues list keeps the keyboard focus when you change the page and after an action on several issues. The buttons of log entries have different names for screen readers, text attachments can be scrolled by keyboard, and the compatibility table marks a low rate with a sign, not only with a colour.
+- App Monitoring: charts and traces read from left to right in Arabic too.
 
 ## v0.1.38 (2026-12-22)
 

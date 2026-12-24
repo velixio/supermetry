@@ -53,8 +53,13 @@ describe('IssuesTable', () => {
   it('pages with the offset the API returns', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    const next = screen.getByRole('button', { name: 'Next page' })
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true')
+    next.focus()
+    fireEvent.click(next)
     await waitFor(() => expect(issueCalls().some((path) => path.includes('offset=50'))).toBe(true))
+    await screen.findByRole('link', { name: 'Segfault in renderer' })
+    expect(next).toHaveFocus()
   })
 
   it('filters by Electron process through the search query', async () => {

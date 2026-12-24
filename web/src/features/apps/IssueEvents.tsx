@@ -12,6 +12,7 @@ import { uiFlows } from '@/messages/uiFlows'
 
 import { EVENTS_PAGE, useIssueEvents, type AppIssueEvents, type EventOrder } from './api'
 import { timeInZone } from './format'
+import { PageButton } from './PageButton'
 import type { AppSearch } from './search'
 
 const EventStack = lazy(() => import('./EventStack').then((module) => ({ default: module.EventStack })))
@@ -61,14 +62,6 @@ function CopyFrames({ frames }: { frames: string }) {
       {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
     </div>
   )
-}
-
-/**
- * A paging button that keeps the keyboard focus when it has nowhere to go: a disabled button would lose it to the
- * page, and the reader would start again from the top.
- */
-function PageButton({ off, onClick, children }: { off: boolean; onClick: () => void; children: string }) {
-  return <Button type="button" size="sm" variant="outline" aria-disabled={off} onClick={() => { if (!off) onClick() }}>{children}</Button>
 }
 
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */

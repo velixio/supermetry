@@ -15,7 +15,7 @@ vi.mock('@tanstack/react-router', () => ({
 import { ApiProblem } from '@/lib/apiProblem'
 
 import { IssueDetail } from './IssueDetail'
-import { renderWithQuery } from './testing'
+import { choose, renderWithQuery } from './testing'
 
 const detail = (status = 'open') => ({
   id: 11, title: 'Segfault in renderer', kind: 'crash', error_type: 'SIGSEGV', status,
@@ -116,15 +116,15 @@ describe('IssueDetail', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const page = (platform?: string) => <QueryClientProvider client={client}><IssueDetail {...props} search={{ period: '30d', platform }} canEdit /></QueryClientProvider>
     const { rerender } = render(page())
-    await screen.findByRole('option', { name: 'Grace' })
+    await screen.findByLabelText('Assignee')
     rerender(page('linux'))
     await screen.findByText('This took too long')
 
-    fireEvent.change(screen.getByLabelText('Assignee'), { target: { value: '4' } })
-    await waitFor(() => expect(screen.getByLabelText('Assignee')).toHaveValue('4'))
-    await waitFor(() => expect(screen.getByLabelText('Assignee')).toBeEnabled())
-    expect(screen.getByLabelText('Assignee')).toHaveValue('4')
-    fireEvent.change(screen.getByLabelText('Snooze'), { target: { value: 'e100' } })
+    await choose('Assignee', 'Grace')
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).toHaveTextContent('Grace'))
+    await waitFor(() => expect(screen.getByLabelText('Assignee')).not.toHaveAttribute('aria-disabled'))
+    expect(screen.getByLabelText('Assignee')).toHaveTextContent('Grace')
+    await choose('Snooze', 'Until 100 more events')
     expect(await screen.findByRole('button', { name: 'Reopen' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Archive until escalating' }))
@@ -209,7 +209,7 @@ describe('IssueDetail', () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeInTheDocument()
-    expect(screen.getByText('crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
+    expect(screen.getByText('Crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
     expect(screen.getByText('1.1.0')).toBeInTheDocument()
     expect(screen.getByText('channel')).toBeInTheDocument()
     // The newest event is open from the start.
@@ -288,13 +288,13 @@ describe('IssueDetail', () => {
       return answer(method, path)
     })
     renderWithQuery(<IssueDetail {...props} canEdit />)
-    await screen.findByRole('option', { name: 'Grace' })
-    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'high' } })
+    await screen.findByLabelText('Assignee')
+    await choose('Priority', 'High')
     await waitFor(() => expect(fail.priority).toBeDefined())
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     await screen.findByRole('button', { name: 'Reopen' })
     fail.priority(new Error('busy'))
-    await waitFor(() => expect(screen.getByLabelText('Priority')).toHaveValue('medium'))
+    await waitFor(() => expect(screen.getByLabelText('Priority')).toHaveTextContent('Medium'))
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
   })
 
@@ -321,15 +321,38 @@ describe('IssueDetail', () => {
     for (const name of ['Resolve', 'Resolve in next release', 'Ignore', 'Reopen']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
+  it('shows the number that merging asks for', async () => {
+    mockApi(() => Promise.resolve({}))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText('Issue #11')).toBeInTheDocument()
+    expect(screen.getByText(/their numbers, for example #12, #15/)).toBeInTheDocument()
+  })
+
   it('assigns the issue to a member and changes the priority', async () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)
     await screen.findByRole('heading', { name: 'Segfault in renderer' })
-    await screen.findByRole('option', { name: 'Grace' })
-    fireEvent.change(screen.getByLabelText('Assignee'), { target: { value: '4' } })
+    await screen.findByLabelText('Assignee')
+    await choose('Assignee', 'Grace')
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/sites/7/app/issues/11', { body: { assignee: 4 } }))
-    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'high' } })
+    await choose('Priority', 'High')
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/sites/7/app/issues/11', { body: { priority: 'high' } }))
+  })
+
+  it('sends nothing while a keyboard user moves through the choices, only the one that is chosen', async () => {
+    mockApi(() => Promise.resolve({}))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    const assignee = await screen.findByRole('combobox', { name: 'Assignee' })
+    const patches = () => privateRequest.mock.calls.filter(([method]) => method === 'PATCH')
+    fireEvent.keyDown(assignee, { key: 'g' })
+    fireEvent.keyDown(assignee, { key: 'ArrowDown' })
+    const list = await screen.findByRole('listbox')
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(patches()).toHaveLength(0)
+    await choose('Assignee', 'Grace')
+    await waitFor(() => expect(patches()).toHaveLength(1))
   })
 
   it('archives and snoozes from the status controls', async () => {
@@ -338,7 +361,7 @@ describe('IssueDetail', () => {
     await screen.findByRole('heading', { name: 'Segfault in renderer' })
     fireEvent.click(screen.getByRole('button', { name: 'Archive until escalating' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', expect.any(String), { body: { archive: true } }))
-    fireEvent.change(screen.getByLabelText('Snooze'), { target: { value: 'u10' } })
+    await choose('Snooze', 'Until 10 more users')
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', expect.any(String), { body: { snooze: { users: 10 } } }))
   })
 
@@ -360,8 +383,8 @@ describe('IssueDetail', () => {
     const timeline = screen.getByRole('list', { name: 'Activity timeline' })
     const text = timeline.textContent ?? ''
     for (const expected of [
-      'changed the status from open to resolved in the next release', 'assigned the issue to Grace', 'removed the assignee',
-      'changed the priority from medium to high', 'snoozed the issue until 2026-11-15 08:30 or for 10 more users',
+      'changed the status from Open to Resolved in the next release', 'assigned the issue to Grace', 'removed the assignee',
+      'changed the priority from Medium to High', 'snoozed the issue until 2026-11-15 08:30 or for 10 more users',
       'archived the issue until it escalates', 'commented', 'regressed in 1.2.0', 'first seen in 1.0.0',
     ]) expect(text).toContain(expected)
     expect(text).toContain('System regressed')

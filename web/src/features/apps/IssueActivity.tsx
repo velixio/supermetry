@@ -6,6 +6,7 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useAppAssignees, useIssueActivity, type AppIssueActivity } from './api'
 import { minuteInZone } from './format'
+import { issueStatusLabel, priorityLabel } from './labels'
 
 type Data = Record<string, unknown>
 
@@ -16,10 +17,10 @@ export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => s
   const d = (a.data ?? {}) as Data
   const m = t.activity.kinds
   switch (a.kind) {
-    case 'status': return m.status(text(d.from), text(d.to), d.resolved_in_release ? text(d.resolved_in_release) : null, Boolean(d.resolved_next))
+    case 'status': return m.status(issueStatusLabel(text(d.from)), issueStatusLabel(text(d.to)), d.resolved_in_release ? text(d.resolved_in_release) : null, Boolean(d.resolved_next))
     case 'assigned': return m.assigned(nameOf(d.assignee))
     case 'unassigned': return m.unassigned
-    case 'priority': return m.priority(text(d.from), text(d.to))
+    case 'priority': return m.priority(priorityLabel(text(d.from)), priorityLabel(text(d.to)))
     case 'snoozed': return m.snoozed(d.until ? minuteInZone(text(d.until), timezone) : null, d.events ? text(d.events) : null, d.users ? text(d.users) : null)
     case 'archived': return d.archived === false ? m.unarchived : m.archived
     case 'escalated': return m.escalated
