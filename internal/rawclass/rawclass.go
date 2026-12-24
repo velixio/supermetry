@@ -25,7 +25,8 @@ import (
 // A set may name a class without rows, which costs a little time. It must never
 // miss one with rows. What this process writes is noted before it is written
 // (see Note), so only rows of another process, for example of a server that is
-// just being replaced, can go unseen, and at most for ttl.
+// just being replaced, can go unseen, and for less than twice ttl: the set of a
+// site can be made just before the classes with any data are looked up again.
 const (
 	ttl = 10 * time.Minute
 	// A lookup that finds no answer within lookLimit gives all classes, and
