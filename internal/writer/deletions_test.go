@@ -362,3 +362,60 @@ func TestALongVisitDoesNotCloseItsDayAgainAndAgain(t *testing.T) {
 		t.Errorf("the day was closed %d times, want 3", closed)
 	}
 }
+
+// A purge finds visits that it does not know one by one, on one connection. From the
+// sixth on, PostgreSQL would also plan for all partitions and lock them.
+func TestLateVisitsLockOnlyThePartitionsOfTheirDays(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(0, 0, -20), day); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`insert into dict(id,kind,value) overriding system value values (101,` + strconv.Itoa(int(dict.Source)) + `,'spam.test')`,
+		`create table locks_seen(source text, partitions int)`,
+		// Runs at the commit, when the transaction holds all its locks.
+		`create function see_locks() returns trigger language plpgsql as $$ begin
+		  insert into locks_seen select tg_table_name, count(distinct c.oid) from pg_locks l join pg_class c on c.oid=l.relation
+		  where l.pid=pg_backend_pid() and l.locktype='relation' and l.database=(select oid from pg_database where datname=current_database())
+		    and c.relispartition and c.relkind='r';
+		  return null; end $$`,
+		`create constraint trigger see_purge after insert on data_purge_sessions deferrable initially deferred for each row execute function see_locks()`,
+		`create constraint trigger see_visit after insert on sessions deferrable initially deferred for each row execute function see_locks()`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `insert into data_purge_requests(site_id,from_day,to_day,source,status,requested_by,completed_at) values (1,$1,$1,'spam.test','done','user:1',now()-interval '10 minutes')`, day); err != nil {
+		t.Fatal(err)
+	}
+	at, received := day.Add(9*time.Hour), time.Now().Add(-time.Hour)
+	var visits []session.Snapshot
+	for id := int64(1); id <= 8; id++ {
+		visits = append(visits, session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Source: 101, Pageviews: 1, Received: received})
+	}
+	if err := w.upsertSessions(ctx, visits); err != nil {
+		t.Fatal(err)
+	}
+	// A visit of an earlier day that no deletion covers.
+	if err := w.upsertSessions(ctx, []session.Snapshot{{SiteID: 1, SessionID: 9, VisitorID: 9, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Pageviews: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	// For the purge three days of events and visits in five retention classes, and up to
+	// two months of three closed tables. For the visit only its own partition. There are
+	// more than 150 partitions.
+	for source, expected := range map[string]struct{ rows, partitions int }{"data_purge_sessions": {8, 36}, "sessions_r30_%": {1, 1}} {
+		var seen, most int
+		if err := pool.QueryRow(ctx, `select count(*), coalesce(max(partitions),0) from locks_seen where source like $1`, source).Scan(&seen, &most); err != nil {
+			t.Fatal(err)
+		}
+		if seen != expected.rows || most == 0 || most > expected.partitions {
+			t.Errorf("%s: %d rows seen, %d partitions locked; want %d, and 1 to %d", source, seen, most, expected.rows, expected.partitions)
+		}
+	}
+	var known, left int
+	if err := pool.QueryRow(ctx, `select (select count(*) from data_purge_sessions), (select count(*) from sessions)`).Scan(&known, &left); err != nil || known != 8 || left != 1 {
+		t.Errorf("the purge knows %d visits and %d are left, %v; want 8 and 1", known, left, err)
+	}
+}

@@ -129,6 +129,32 @@ func TestJobRunsImmediatelyWhenRequested(t *testing.T) {
 	}
 }
 
+// A daily job runs an hour after the start and then each day, so that it also runs on a
+// server that starts again every day.
+func TestDailyJobRunsAnHourAfterTheStart(t *testing.T) {
+	pool, _ := testpg.New(t)
+	clk := newFakeClock()
+	var runs atomic.Int32
+	s := New(pool, clk, Job{Name: "daily", Every: 24 * time.Hour, Run: func(context.Context) error {
+		runs.Add(1)
+		return nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runScheduler(s, ctx)
+	for i, pause := range []time.Duration{time.Hour, 24 * time.Hour, 24 * time.Hour} {
+		eventually(t, func() bool { return clk.hasTickerIn(pause) })
+		if got := int(runs.Load()); got != i {
+			t.Fatalf("%d runs before pause %d", got, i)
+		}
+		clk.Advance(pause)
+		eventually(t, func() bool { return int(runs.Load()) == i+1 })
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A job that asks for it runs again after its own pause, also after an error, and the
 // lock is free in between.
 func TestJobRunsAgainWhenItAsks(t *testing.T) {
