@@ -132,6 +132,9 @@ func (s *Store) loadOrCreate(ctx context.Context, tx pgx.Tx, ci CheckIn) (m Moni
 		ci.SiteID, ci.Slug, ci.Environment))
 	if errors.Is(err, pgx.ErrNoRows) {
 		m, err = s.create(ctx, tx, ci)
+		if errors.Is(err, errCreatedMeanwhile) {
+			return s.loadOrCreate(ctx, tx, ci)
+		}
 		return m, nil, err
 	}
 	if err != nil {
@@ -229,6 +232,9 @@ func pick(v, current int) int {
 	return current
 }
 
+// errCreatedMeanwhile: a check-in at the same time created the monitor first.
+var errCreatedMeanwhile = errors.New("monitor created by another check-in")
+
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
 	if ci.Config == nil {
 		return Monitor{}, ErrUnknownMonitor
@@ -256,10 +262,14 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 	}
 	m, err := scanMonitor(tx.QueryRow(ctx, `insert into app_monitors (site_id, slug, environment, schedule_type, schedule, tz,
   checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, created_at, updated_at)
-  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning `+monitorColumns,
+  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
+  on conflict (site_id, slug, environment) do nothing returning `+monitorColumns,
 		ci.SiteID, ci.Slug, ci.Environment, sched.Type, sched.Value, sched.TZ,
 		clampMinutes(c.MarginMinutes, 1), clampMinutes(c.MaxRuntimeMinutes, 30),
 		min(max(c.FailureThreshold, 1), 100), min(max(c.RecoveryThreshold, 1), 100), ci.At))
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = errCreatedMeanwhile
+	}
 	return m, err
 }
 

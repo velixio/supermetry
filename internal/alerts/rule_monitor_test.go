@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/appmonitors"
 )
@@ -663,11 +662,7 @@ func TestMonitorIncidentsWithParallelSteps(t *testing.T) {
 		wg.Wait()
 		log = append(log, at.String()+" "+strings.Join(steps, ", "))
 		for i, err := range errs {
-			var pgErr *pgconn.PgError
-			switch {
-			case err == nil, errors.Is(err, appmonitors.ErrNotFound), errors.Is(err, pgx.ErrNoRows): // deleted in the meantime
-			case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.TableName == "app_monitors": // another one created it
-			default:
+			if err != nil && !errors.Is(err, appmonitors.ErrNotFound) && !errors.Is(err, pgx.ErrNoRows) { // deleted in the meantime
 				t.Fatalf("%s: %v\n%s", steps[i], err, log[len(log)-1])
 			}
 		}
