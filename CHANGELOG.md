@@ -143,6 +143,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the browser refuses to copy a webhook secret or a new API key, the page says how to copy it by hand. The copy menus of pixels and projects say whether copying worked; if it did not, they show the text.
 - The ingest key dialog of an app says whether copying worked, and only its Close button closes it, because the key cannot be shown again. The copy buttons of share links, short links, pixels and the test report also say so when the browser refuses; for links and pixels a message shows the text to copy. A new message replaces the one before.
 - Cancelling a second password reset for a user keeps the link shown before.
+- Correction: the explanation of the project setting **Enable profiles** and the privacy guide were wrong about paths. They said that a server with `SUPERMETRY_TRACKING_MODE=identified` stores new paths as `/[redacted]` in projects without profiles. In fact the real paths of the pages were stored, without query and fragment, and they still are. Only the texts change. To keep real paths out, set `SUPERMETRY_TRACKING_MODE=anonymous`: then only paths that you declare as public are stored.
 - After any dialog or side panel closes, the keyboard focus returns to the button that opened it, also from a menu or from a dialog over another dialog, such as the password dialog over the API key wizard. If that button is gone or disabled, also a moment later because its row was deleted, the focus goes to the dialog below, to the title of the page or, on a page without one, to its first heading. After sending a password reset it goes to the copy button of the new link.
 - After a change of page, the title of the new page gets the keyboard focus if the control used is gone, for example after the command palette. A title that is not visible shows in the header while it has the keyboard focus.
 - When a request from a dialog fails, the button used gets the keyboard focus back. A new webhook secret of a GitHub stars repository gets the focus, after adding the repository and after a rotation.
@@ -181,6 +182,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - On a narrow phone, Sessions & users, an event with long tags or breadcrumbs, Realtime, Goals and, in German, Session replays no longer scroll sideways as a whole page; the goals table scrolls by itself. The filters of the Issues page also fit with text twice as large.
 - In the charts of App Monitoring, the label of a deploy shows only the version, for example of `shop@release-1.2.3`, `App 1.2.3 (4.5)` or `Shop 1.2.3 for iOS 17.0`, and no longer lies over the numbers of the axis, in Arabic too. The list below the chart has the full names.
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
+- App Monitoring: when the server has no room for the screens and custom events sent to `/api/public/v1/app-events`, the answer is now `503` with `Retry-After` and nothing of the request is stored. The TypeScript and Python clients then send it again; their limit of 100 waiting events and the limit for each key stay. Before, the answer was `202` with the reason `rate_limited`, and the clients did not try again. A client of your own must send the whole request again after a `503`, also for the errors in it.
+- `SUPERMETRY_QUEUE_SIZE` is at least 20, the largest number of events in one request of an app. The server uses 20 for a smaller value and says so in the log at the start.
 - App Monitoring: a new issue sends its "new issue" alert also when its first event is more than a day old on arrival, for example from a device that was offline. Before, only the issue webhook was sent.
 - Emails are no longer sent twice when the server stops right after the mail server took one. This applies to reports, issue notifications and notices about a deletion.
 - Cron monitors: enabling a monitor whose time zone the server does not know says so with status `400`, instead of a general error.
@@ -236,6 +239,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: charts and traces read from left to right in Arabic too.
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
+- **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
 
 ## v0.1.38 (2026-12-22)
 

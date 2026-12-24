@@ -1497,7 +1497,8 @@ export interface paths {
          *
          *     Request-level problems fail the whole request: 400 for a bad method, body size or JSON, 401
          *     for an unknown app or a wrong, expired or malformed key (the same body for every cause),
-         *     429 for the per-address limit. Otherwise the reply is 202 and lists every dropped event with
+         *     429 for the per-address limit, 503 when there is no room for the screens and custom events in
+         *     it: send the whole request again after `Retry-After`. Otherwise the reply is 202 and lists every dropped event with
          *     its reason (`too_old`, `invalid`, `rate_limited`, `duplicate`). Tags outside the app's allowlist
          *     are removed, the event is kept, and a warning names each tag. Drops also appear under dropped
          *     traffic in the site health page.
@@ -12245,6 +12246,13 @@ export interface operations {
             };
             /** @description More than 60 requests per minute from one client address. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no room for the screens and custom events in the request, and nothing of it was taken. Send it again after `Retry-After`. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

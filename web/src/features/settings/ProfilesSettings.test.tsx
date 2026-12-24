@@ -16,8 +16,8 @@ describe('ProfilesSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'About profiles' }))
     expect((await screen.findAllByText(/controls this project's effective collection mode/i)).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/stored as \/\[redacted\]/i).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/permits identifiable data and original paths from new events to be stored/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/new events keep their real paths, without query string and fragment/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/permits identifiable data from new events to be stored/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/previously redacted paths cannot be restored/i).length).toBeGreaterThan(0)
     expect(onChange).not.toHaveBeenCalled()
   })

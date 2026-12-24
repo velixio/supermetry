@@ -182,7 +182,11 @@ A wrong type, an over-long value or an unknown enum value drops that event as
 Problems with the request as a whole fail it: `400` for a bad method, a body over
 16 KB or bad JSON, `401` for an unknown app, a project that is not an app, or a
 missing, malformed, wrong or expired key (every cause gives the same response),
-and `429` when one client address sends more than 60 requests a minute.
+`429` when one client address sends more than 60 requests a minute, and `503` when
+the server has no room for the screens and custom events in it. After a `503`, send
+the whole request again when the time in `Retry-After` has passed; nothing of it was
+taken. The TypeScript and Python clients do this. A client of your own must do it too,
+or the errors in the request are lost with the rest.
 
 Otherwise the reply is `202`, and says what happened to each event:
 
@@ -196,8 +200,8 @@ Otherwise the reply is `202`, and says what happened to each event:
 
 Drop reasons: `too_old` (older than the project's max report age or retention,
 whichever is shorter), `invalid`, `rate_limited` (more than 600 events a minute
-for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher, or the intake queue is
-full), and `duplicate`. If the project has a
+for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher, or the queue for errors
+and other reports is full), and `duplicate`. If the project has a
 tag allowlist, other tags are removed, the event is kept, and a warning names
 each tag. At most 1,000 distinct values per tag key are kept per day; later ones
 are stored as `(other)`. Every drop also appears on the **Data health** page, as do

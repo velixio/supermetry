@@ -39,6 +39,16 @@ func TestClampIngestRatesPreservesOrderingAndWarnsOnce(t *testing.T) {
 	}
 }
 
+func TestRaiseQueueSize(t *testing.T) {
+	for configured, want := range map[int]int{1: 20, 19: 20, 20: 20, 65536: 65536} {
+		var output bytes.Buffer
+		got := raiseQueueSize(slog.New(slog.NewTextHandler(&output, nil)), configured)
+		if got != want || strings.Contains(output.String(), "level=WARN") != (got != configured) {
+			t.Errorf("size %d = %d with log %q, want %d", configured, got, output.String(), want)
+		}
+	}
+}
+
 func TestLogAdminSetup(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, nil))
