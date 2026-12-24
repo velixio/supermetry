@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -42,7 +43,7 @@ export function NotificationTemplates({ orgId, canManage }: { orgId: number; can
     return () => { active = false; window.clearTimeout(timer) }
   }, [body, kind, orgId, subject, template])
 
-  const error = templates.error ?? save.error ?? reset.error ?? saveSettings.error
+  const error = templates.error ?? save.error ?? saveSettings.error
   return (
     <section aria-labelledby="notification-templates-heading" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -64,7 +65,19 @@ export function NotificationTemplates({ orgId, canManage }: { orgId: number; can
           {template && !body ? <p id="template-standard-note" className="text-sm text-muted-foreground">{t.templates.standardNote}</p> : null}
           <div className="flex flex-wrap gap-2">
             <Button className="max-sm:min-h-11" disabled={!canManage || !body || save.isPending} onClick={() => save.mutate({ kind, input: { subject: kind === 'email' ? subject : undefined, body } })}>{t.templates.save}</Button>
-            <Button className="max-sm:min-h-11" variant="outline" disabled={!canManage || reset.isPending} onClick={() => reset.mutate(kind)}>{t.templates.reset}</Button>
+            {template?.body ? (
+              <ConfirmDangerDialog
+                trigger={<Button className="max-sm:min-h-11" variant="outline" disabled={!canManage}>{t.templates.reset}</Button>}
+                title={t.templates.resetTitle(t.common.channelKind[kind])}
+                description={t.templates.resetBody}
+                confirmLabel={t.templates.resetConfirm}
+                showError
+                onConfirm={async () => { await reset.mutateAsync(kind) }}
+              />
+            ) : (
+              // Nothing is saved: only the text typed here goes.
+              <Button className="max-sm:min-h-11" variant="outline" disabled={!canManage} onClick={() => { setSubject(template?.subject ?? ''); setBody('') }}>{t.templates.reset}</Button>
+            )}
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-4 rounded-lg bg-muted/30 p-4">

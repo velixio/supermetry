@@ -1,3 +1,4 @@
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -39,9 +40,9 @@ export function NotificationsPage({ orgId, canManage = true }: { orgId: number; 
         title={t.channels.title}
         actions={canManage ? <Button onClick={() => setEditing(null)}>{t.channels.add}</Button> : undefined}
       />
-      {channels.error || remove.error || test.error ? (
+      {channels.error || test.error ? (
         <p role="alert" className="text-sm text-destructive">
-          {channels.error?.message ?? remove.error?.message ?? test.error?.message}
+          {channels.error?.message ?? test.error?.message}
         </p>
       ) : null}
       {sent ? <p role="status" className="text-sm text-muted-foreground">{sent}</p> : null}
@@ -61,8 +62,15 @@ export function NotificationsPage({ orgId, canManage = true }: { orgId: number; 
                 <Button variant="secondary" size="sm" className="max-md:min-h-11" disabled={test.isPending} aria-label={t.channels.sendTest(channel.name)} onClick={() => sendTest(channel)}>
                   {t.channels.test}
                 </Button>
-                {channel.kind === 'email' || channel.kind === 'telegram' || channel.kind === 'pagerduty' ? <Button variant="secondary" size="sm" className="max-md:min-h-11" onClick={() => setEditing(channel)}>{t.common.edit}</Button> : null}
-                <Button variant="secondary" size="sm" className="max-md:min-h-11" disabled={remove.isPending} onClick={() => remove.mutate(channel.id)}>{t.common.delete}</Button>
+                {channel.kind === 'email' || channel.kind === 'telegram' || channel.kind === 'pagerduty' ? <Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.editNamed(channel.name)} onClick={() => setEditing(channel)}>{t.common.edit}</Button> : null}
+                <ConfirmDangerDialog
+                  trigger={<Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.deleteNamed(channel.name)}>{t.common.delete}</Button>}
+                  title={t.channels.deleteTitle(channel.name)}
+                  description={t.channels.deleteBody}
+                  confirmLabel={t.channels.deleteConfirm}
+                  showError
+                  onConfirm={() => remove.mutateAsync(channel.id)}
+                />
               </div>
             ) : null}
           </li>

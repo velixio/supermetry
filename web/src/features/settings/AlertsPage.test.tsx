@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { del, get, patch, post, useGoals } = vi.hoisted(() => ({
@@ -73,6 +73,31 @@ describe('AlertsPage', () => {
         },
       }),
     ))
+  })
+
+  it('names an alert by its goal and deletes it only after a question', async () => {
+    let alerts = [
+      { id: 4, kind: 'goal_reached', goal_id: 11, threshold: 25, channel_ids: [8], enabled: true },
+      { id: 5, kind: 'traffic_spike', threshold: 2, channel_ids: [8], enabled: true },
+    ]
+    get.mockImplementation(async (path: string) => ({ data: { data: path.endsWith('/alerts') ? alerts : [] }, response: { ok: true, status: 200 } }))
+    del.mockResolvedValueOnce({ error: { detail: 'The server is busy' }, response: { ok: false, status: 503 } })
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Goal reached: Signup complete' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Edit Traffic spike, threshold 2' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Goal reached: Signup complete, threshold 25' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the alert "Goal reached: Signup complete, threshold 25"?' })
+    expect(dialog).toHaveTextContent('Its past deliveries stay')
+    expect(del).not.toHaveBeenCalled()
+
+    // A failure shows in the question, not behind it.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete alert' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The server is busy')
+    alerts = alerts.slice(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete alert' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Goal reached/ })).not.toBeInTheDocument())
+    expect(del).toHaveBeenLastCalledWith('/api/private/sites/7/alerts/4', expect.anything())
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
   })
 
   it('labels disabled notification channels without selecting them automatically', async () => {

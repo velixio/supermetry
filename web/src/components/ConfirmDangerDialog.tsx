@@ -27,6 +27,8 @@ type ConfirmDangerDialogProps = {
   onConfirm: () => void | Promise<void>
   /** When set, the danger button stays disabled until the user types exactly this text. */
   confirmText?: string
+  /** Show the message of what `onConfirm` threw in the dialog. Leave it out when the action reports its errors itself. */
+  showError?: boolean
   /** Controlled open state (optional). */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -39,31 +41,36 @@ export function ConfirmDangerDialog({
   confirmLabel,
   onConfirm,
   confirmText,
+  showError = false,
   open: openProp,
   onOpenChange,
 }: ConfirmDangerDialogProps) {
   const [innerOpen, setInnerOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const open = openProp ?? innerOpen
 
   function setOpen(next: boolean) {
     if (busy) return
     if (!next) setTyped('')
+    setError('')
     setInnerOpen(next)
     onOpenChange?.(next)
   }
 
   async function confirm() {
     setBusy(true)
+    setError('')
     try {
       await onConfirm()
       setBusy(false)
       setTyped('')
       setInnerOpen(false)
       onOpenChange?.(false)
-    } catch {
+    } catch (reason) {
       setBusy(false)
+      if (showError && reason instanceof Error) setError(reason.message)
     }
   }
 
@@ -76,6 +83,7 @@ export function ConfirmDangerDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </AlertDialogHeader>
         {confirmText !== undefined ? (
           <div className="grid gap-2">

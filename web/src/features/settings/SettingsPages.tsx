@@ -1,4 +1,5 @@
 import { pagesSettingsSite } from "@/messages/pagesSettingsSite";
+import { ConfirmDangerDialog } from "@/components/ConfirmDangerDialog";
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import type { TrackingPolicy } from "@/features/sites/types";
@@ -79,6 +80,7 @@ type Share = {
   password_protected: boolean;
   expires_at?: string | null;
   revoked_at?: string;
+  created_at?: string;
   config?: ShareConfig;
 };
 type ShareSection = "kpis" | "chart" | "pages" | "sources" | "locations" | "devices" | "where" | "weekly_rhythm" | "goals";
@@ -452,6 +454,7 @@ export function SharesPage({
 }) {
   const queryClient = useQueryClient();
   const [createdLink, setCreatedLink] = useState("");
+  const [createdId, setCreatedId] = useState<number>();
   const [expiresInDays, setExpiresInDays] = useState<number | null>(90);
   const [sections, setSections] = useState<ShareSection[]>(
     shareSectionOptions.map(({ value }) => value),
@@ -488,13 +491,14 @@ export function SharesPage({
   });
   const create = useMutation({
     mutationFn: ({ password, expiresInDays, config }: { password: string; expiresInDays: number | null; config: ShareConfig }) =>
-      privateRequest<{ slug: string }>(
+      privateRequest<{ slug: string; share?: Share }>(
         "POST",
         `/api/private/sites/${siteId}/shares`,
         { orgId, body: { password, expires_in_days: expiresInDays, config } },
       ),
     onSuccess: (data) => {
       setCreatedLink(`${window.location.origin}/share/${data.slug}`);
+      setCreatedId(data.share?.id);
       void queryClient.invalidateQueries({ queryKey: key });
     },
   });
@@ -505,7 +509,11 @@ export function SharesPage({
         `/api/private/sites/${siteId}/shares/${id}`,
         { orgId },
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onSuccess: (_, id) => {
+      // Its address is of no use any more.
+      if (id === createdId) setCreatedLink("");
+      return queryClient.invalidateQueries({ queryKey: key });
+    },
     onError: toastError,
   });
   const extend = useMutation({
@@ -692,7 +700,9 @@ export function SharesPage({
                   {share.password_protected ? ` · ${m.passwordProtected}` : ""}
                 </span>
                 {share.config ? <Badge variant="outline">{m.sectionsCount(share.config.sections.length)} · {share.config.theme}</Badge> : null}
-                {share.expires_at ? (
+                {share.revoked_at ? (
+                  <Badge variant="destructive">{m.revoked}</Badge>
+                ) : share.expires_at ? (
                   new Date(share.expires_at).getTime() <= Date.now() ? (
                     <Badge variant="destructive">{m.expired}</Badge>
                   ) : (
@@ -701,6 +711,7 @@ export function SharesPage({
                 ) : (
                   <Badge variant="outline">{m.neverExpires}</Badge>
                 )}
+                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</span> : null}
               </div>
               <div className="flex gap-2">
                 {share.expires_at && !share.revoked_at ? (
@@ -708,19 +719,21 @@ export function SharesPage({
                     size="sm"
                     variant="secondary"
                     disabled={extend.isPending}
+                    aria-label={m.extendNamed(share.id)}
                     onClick={() => extend.mutate(share.id)}
                   >
                     {m.extend}
                   </Button>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={Boolean(share.revoked_at) || revoke.isPending}
-                  onClick={() => revoke.mutate(share.id)}
-                >
-                  {m.revoke}
-                </Button>
+                {share.revoked_at ? null : (
+                  <ConfirmDangerDialog
+                    trigger={<Button size="sm" variant="secondary" aria-label={m.revokeNamed(share.id)}>{m.revoke}</Button>}
+                    title={m.revokeTitle(share.id)}
+                    description={m.revokeBody}
+                    confirmLabel={m.revokeConfirm}
+                    onConfirm={() => revoke.mutateAsync(share.id)}
+                  />
+                )}
               </div>
             </li>
           ))}

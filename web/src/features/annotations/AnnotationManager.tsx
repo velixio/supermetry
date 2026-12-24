@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { PlusIcon } from 'lucide-react'
 
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { Button } from '@/components/ui/button'
 
 import { AnnotationEditor } from './AnnotationEditor'
@@ -40,6 +41,8 @@ export function AnnotationManager({
   const remove = useDeleteAnnotation(siteId)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Annotation>()
+  const [asking, setAsking] = useState(false)
+  const [deleting, setDeleting] = useState<Annotation>()
 
   const startAdd = () => {
     setEditing(undefined)
@@ -60,7 +63,8 @@ export function AnnotationManager({
   }
   const deleteAnnotation = (annotation: Annotation) => {
     if (!canEdit) return
-    remove.mutate(annotation.id)
+    setDeleting(annotation)
+    setAsking(true)
   }
 
   const addButton = canEdit ? (
@@ -87,6 +91,17 @@ export function AnnotationManager({
           error={create.error ?? update.error}
           onOpenChange={setOpen}
           onSave={save}
+        />
+      ) : null}
+      {deleting ? (
+        <ConfirmDangerDialog
+          trigger={<span hidden />}
+          open={asking}
+          onOpenChange={setAsking}
+          title={pagesReportMisc.annotations.deleteTitle}
+          description={pagesReportMisc.annotations.deleteBody(deleting.text)}
+          confirmLabel={pagesReportMisc.annotations.deleteConfirm}
+          onConfirm={() => remove.mutateAsync(deleting.id)}
         />
       ) : null}
     </>

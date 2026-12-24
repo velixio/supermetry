@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { Flag } from '@/components/Flag'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -64,7 +65,7 @@ export function AccountSessionsPage() {
   })
   const revoke = useMutation({
     mutationFn: (id: string) => privateRequest<void>('DELETE', `/api/private/me/sessions/${encodeURIComponent(id)}`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: sessionsKey }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionsKey }),
   })
   const revokeOthers = useMutation({
     mutationFn: () => privateRequest<void>('DELETE', '/api/private/me/sessions'),
@@ -107,7 +108,6 @@ export function AccountSessionsPage() {
         </AlertDialog>
         {sessions.isPending && <p role="status">{uiAccount.sessions.loading}</p>}
         {sessions.isError && <div role="alert" className="flex flex-wrap items-center gap-3"><p>{uiAccount.sessions.loadFailed}</p><Button variant="outline" size="sm" onClick={() => void sessions.refetch()}>{uiAccount.sessions.tryAgain}</Button></div>}
-        {revoke.isError && <p role="alert" className="mb-4 text-sm text-destructive">{uiAccount.sessions.revokeFailed}</p>}
         {sessions.isSuccess && ordered.length === 0 && <p className="text-sm text-muted-foreground">{uiAccount.sessions.none}</p>}
         <ul aria-label={uiAccount.sessions.listLabel}>
           {ordered.map((session) => (
@@ -122,9 +122,14 @@ export function AccountSessionsPage() {
                     <p className="mt-1 break-words text-sm text-muted-foreground">{session.DeviceLabel.trim()}</p>
                   )}
                 </div>
-                <Button size="sm" variant="secondary" className="max-md:min-h-11" disabled={revoke.isPending || !session.ID} onClick={() => revoke.mutate(session.ID)} aria-label={session.Current ? uiAccount.sessions.revokeCurrent : uiAccount.sessions.revokeAria(session.Browser || uiAccount.sessions.unknownBrowser.toLowerCase(), session.IPAddress ?? '')}>
-                  {revoke.isPending && revoke.variables === session.ID ? uiAccount.sessions.revoking : uiAccount.sessions.revoke}
-                </Button>
+                <ConfirmDangerDialog
+                  trigger={<Button size="sm" variant="secondary" className="max-md:min-h-11" disabled={!session.ID} aria-label={session.Current ? uiAccount.sessions.revokeCurrent : uiAccount.sessions.revokeAria(session.Browser || uiAccount.sessions.unknownBrowser.toLowerCase(), session.IPAddress ?? '')}>{uiAccount.sessions.revoke}</Button>}
+                  title={session.Current ? uiAccount.sessions.revokeCurrentTitle : uiAccount.sessions.revokeTitle(session.Browser || uiAccount.sessions.unknownBrowser, session.IPAddress ?? '')}
+                  description={session.Current ? uiAccount.sessions.revokeCurrentBody : uiAccount.sessions.revokeBody}
+                  confirmLabel={revoke.isPending ? uiAccount.sessions.revoking : uiAccount.sessions.revokeConfirm}
+                  showError
+                  onConfirm={() => revoke.mutateAsync(session.ID).catch(() => { throw new Error(uiAccount.sessions.revokeFailed) })}
+                />
               </div>
               <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 <div className="min-w-0"><dt className="mb-0.5 text-xs text-muted-foreground">{uiAccount.sessions.ip}</dt><dd className="break-all">{session.IPAddress || <span className="text-muted-foreground">{uiAccount.sessions.unknown}</span>}</dd></div>

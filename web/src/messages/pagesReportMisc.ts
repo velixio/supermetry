@@ -21,6 +21,9 @@ export const pagesReportMisc = {
     text: 'Annotation',
     save: 'Save annotation',
     add: 'Add annotation',
+    deleteTitle: 'Delete this annotation?',
+    deleteBody: fmt('"{text}" disappears from the chart for everyone and cannot be restored.', (text: string) => ({ text })),
+    deleteConfirm: 'Delete annotation',
   },
   auth: {
     // "New to Supermetry? <link>Create an account</link>"

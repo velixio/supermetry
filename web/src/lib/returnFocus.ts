@@ -209,7 +209,15 @@ export function keepFocusInCard(control: Element) {
       if (takesFocus(place)) {
         if (heading) showFocusedTitle(heading)
         // Otherwise a later click on any text of the card would focus all of it.
-        else if (added) card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true })
+        else if (added) {
+          const left = () => {
+            // Only the window has lost the focus: the card has it again when the person comes back.
+            if (document.activeElement === card) return
+            card.removeEventListener('blur', left)
+            card.removeAttribute('tabindex')
+          }
+          card.addEventListener('blur', left)
+        }
         return true
       }
       if (added) place.removeAttribute('tabindex')

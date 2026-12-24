@@ -1,3 +1,4 @@
+import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Link } from '@tanstack/react-router'
@@ -28,15 +29,21 @@ export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?
   const remove = useDeleteAlert(siteId, orgId)
   const [editing, setEditing] = useState<AlertRule | null | undefined>(undefined)
 
+  const nameOf = (alert: AlertRule) => {
+    const kind = labels[alert.kind as WebAlertKind] ?? alert.kind
+    const goal = goals.data?.find((item) => item.id === alert.goal_id)?.name
+    return goal ? t.alerts.kindOf(kind, goal) : kind
+  }
+
   return (
     <PageContainer width="narrow">
       <PageHeader
         title={t.alerts.title}
         actions={<Button onClick={() => setEditing(null)}>{t.alerts.create}</Button>}
       />
-      {alerts.error || channels.error || remove.error ? (
+      {alerts.error || channels.error ? (
         <p role="alert" className="text-sm text-destructive">
-          {alerts.error?.message ?? channels.error?.message ?? remove.error?.message}
+          {alerts.error?.message ?? channels.error?.message}
         </p>
       ) : null}
       {alerts.data?.data.length === 0 ? <p className="rounded-md bg-muted/50 p-4 text-sm text-muted-foreground">{t.alerts.empty}</p> : null}
@@ -44,12 +51,19 @@ export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?
         {alerts.data.data.map((alert) => (
           <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={alert.id}>
             <div>
-              <h2 className="text-sm font-medium">{labels[alert.kind as WebAlertKind] ?? alert.kind}</h2>
+              <h2 className="text-sm font-medium">{nameOf(alert)}</h2>
               <p className="text-sm text-muted-foreground">{t.alerts.threshold(alert.threshold ?? '')} · {alert.enabled ? t.common.enabled : t.common.disabled}</p>
             </div>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" className="max-md:min-h-11" onClick={() => setEditing(alert)}>{t.common.edit}</Button>
-              <Button variant="secondary" size="sm" className="max-md:min-h-11" disabled={remove.isPending} onClick={() => remove.mutate(alert.id)}>{t.common.delete}</Button>
+              <Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.editNamed(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))} onClick={() => setEditing(alert)}>{t.common.edit}</Button>
+              <ConfirmDangerDialog
+                trigger={<Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.deleteNamed(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))}>{t.common.delete}</Button>}
+                title={t.alerts.deleteTitle(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))}
+                description={t.alerts.deleteBody}
+                confirmLabel={t.alerts.deleteConfirm}
+                showError
+                onConfirm={() => remove.mutateAsync(alert.id)}
+              />
             </div>
           </li>
         ))}

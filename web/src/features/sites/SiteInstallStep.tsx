@@ -26,7 +26,7 @@ function CopyBlock({ label, ariaLabel, value }: { label: string; ariaLabel: stri
   const text = uiOnboarding.install
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={ariaLabel}><code>{value}</code></pre>
+      <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={ariaLabel}><code>{value}</code></pre>
       <div className="flex items-center gap-3">
         <Button type="button" variant="outline" size="sm" onClick={() => void copy(value)}>
           {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}

@@ -12,7 +12,7 @@ const templateData = { data: [
 vi.mock('./notificationTemplatesApi', () => ({
   useNotificationTemplates: () => ({ data: templateData, error: null }),
   useSaveNotificationTemplate: () => ({ mutate: save, isPending: false, error: null }),
-  useResetNotificationTemplate: () => ({ mutate: reset, isPending: false, error: null }),
+  useResetNotificationTemplate: () => ({ mutateAsync: reset, isPending: false, error: null }),
   useSaveNotificationSettings: () => ({ mutate: saveSettings, isPending: false, error: null }),
   previewNotificationTemplate: (_org: number, _kind: string, input: { body: string }) =>
     Promise.resolve(input.body ? { subject: 'Alert', body: 'Site 7' } : { body: 'Error count in Test project' }),
@@ -30,7 +30,11 @@ describe('NotificationTemplates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(save).toHaveBeenCalledWith({ kind: 'email', input: { subject: 'Alert', body: 'Value {{.value}}' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
-    expect(reset).toHaveBeenCalledWith('email')
+    expect(screen.getByRole('alertdialog', { name: 'Reset the template for Email?' })).toBeVisible()
+    expect(reset).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset template' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(reset).toHaveBeenCalledExactlyOnceWith('email')
     fireEvent.change(screen.getByLabelText('Keep delivery history'), { target: { value: '90' } })
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ history_retention_days: 90 }))
   })
@@ -43,5 +47,10 @@ describe('NotificationTemplates', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('')
     expect(screen.getByLabelText('Message')).toHaveAccessibleDescription(/each alert sends its own text/)
     expect(screen.getByRole('button', { name: 'Save template' })).toBeDisabled()
+    // Nothing is saved, so there is nothing to ask: only the draft goes.
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('')
   })
 })
