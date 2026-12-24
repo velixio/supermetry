@@ -146,6 +146,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
 - Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
+- The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
 
 ## v0.1.38 (2026-12-22)
 
