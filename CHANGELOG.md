@@ -67,6 +67,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - After an older backup was restored, an update from the dashboard could be refused, and the page showed the result of an earlier update with the same number. The update now gets a number that the updater does not know.
 - Without email, the admin pages show a one-time password link only while it works; then they say that it was used or has expired. The "Add user" dialog no longer closes on Escape or a click beside it while it shows the link.
 - A new invitation replaces an open one to the same address in the same organization, once its email was sent. The audit log has an entry for the replaced one.
+- Reports open only the raw data partitions of the retention settings that hold data, instead of those of all five settings. A database connection that runs reports needs less memory, and PostgreSQL plans the queries faster. The numbers stay the same, also after a change of the retention.
 
 ### Fixed
 
