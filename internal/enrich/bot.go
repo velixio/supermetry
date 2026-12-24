@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -190,12 +191,37 @@ var crawlerPatternOverrides = map[string]string{
 	"WhatsApp": "^WhatsApp/",
 }
 
-// loadCrawlers builds the crawler matcher once per process; it is immutable and
-// shared by every Enricher and by IsCrawlerUA.
-var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
+// httpClientPatterns are the patterns of the list that name an HTTP library or tool
+// and not a crawler. Servers, apps and scripts report their own errors with them.
+var httpClientPatterns = map[string]bool{
+	"[wW]get":               true,
+	"^Apache-HttpClient":    true,
+	"^HTTPie\\/":            true,
+	"^PHP-Curl-Class":       true,
+	"^curl":                 true,
+	"CustomAsyncHttpClient": true,
+	"Fetch\\/":              true, // also matches node-fetch/1.0
+	"Go-http-client":        true,
+	"HttpUrlConnection":     true,
+	"Indy Library":          true,
+	"Pcore-HTTP":            true,
+	"Python-urllib":         true,
+	"aiohttp":               true,
+	"axios":                 true,
+	"http_get":              true,
+	"httpx":                 true,
+	"libwww-perl":           true,
+	"lwp-trivial":           true,
+	"node-fetch":            true,
+	"okhttp":                true,
+	"python-requests":       true,
+	"sindresorhus\\/got":    true,
+}
+
+func crawlerPatterns() ([]string, error) {
 	var crawlers []crawlerEntry
 	if err := json.Unmarshal(crawlerUserAgentsJSON, &crawlers); err != nil {
-		return crawlerMatcher{}, fmt.Errorf("parse crawler list: %w", err)
+		return nil, fmt.Errorf("parse crawler list: %w", err)
 	}
 	patterns := make([]string, 0, len(crawlers))
 	for _, crawler := range crawlers {
@@ -207,9 +233,27 @@ var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
 			patterns = append(patterns, pattern)
 		}
 	}
+	return patterns, nil
+}
+
+func compileCrawlers(patterns []string) (*regexp.Regexp, error) {
 	pattern, err := regexp.Compile(`(?i)(?:` + strings.Join(patterns, "|") + `)`)
 	if err != nil {
-		return crawlerMatcher{}, fmt.Errorf("compile crawler list: %w", err)
+		return nil, fmt.Errorf("compile crawler list: %w", err)
+	}
+	return pattern, nil
+}
+
+// loadCrawlers builds the crawler matcher once per process; it is immutable and
+// shared by every Enricher.
+var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
+	patterns, err := crawlerPatterns()
+	if err != nil {
+		return crawlerMatcher{}, err
+	}
+	pattern, err := compileCrawlers(patterns)
+	if err != nil {
+		return crawlerMatcher{}, err
 	}
 	return crawlerMatcher{pattern: pattern, rules: sync.OnceValue(func() []crawlerRule { return crawlerRules(patterns) })}, nil
 })
@@ -245,14 +289,24 @@ func loadSpamReferrers() (map[string]struct{}, error) {
 	return spam, nil
 }
 
-// IsCrawlerUA reports whether a user agent matches the crawler list. Unlike
-// Bot it needs no Enricher and treats an empty user agent as not a crawler,
-// because SDKs outside browsers may send none, and a headless browser is not
-// one either (automated test runs report their own errors).
+// loadAppCrawlers builds the expression of IsCrawlerUA with the first app event.
+var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
+	patterns, err := crawlerPatterns()
+	if err != nil {
+		return nil, err
+	}
+	return compileCrawlers(slices.DeleteFunc(patterns, func(pattern string) bool { return httpClientPatterns[pattern] }))
+})
+
+// IsCrawlerUA reports whether an app event with this user agent comes from a
+// crawler. Unlike Bot it needs no Enricher and treats an empty user agent as not
+// a crawler, because SDKs outside browsers may send none. HTTP libraries and
+// headless browsers are none either: servers, scripts and automated test runs
+// report their own errors.
 func IsCrawlerUA(ua string) bool {
 	if ua == "" || headlessPattern.MatchString(ua) {
 		return false
 	}
-	crawler, err := loadCrawlers()
-	return err == nil && crawler.pattern.MatchString(ua)
+	crawlers, err := loadAppCrawlers()
+	return err == nil && crawlers.MatchString(ua)
 }
