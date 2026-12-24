@@ -93,7 +93,8 @@ describe('AdminUsersPage', () => {
     expect(await within(dialog).findByText('This link was used. The password is set.')).toBeVisible()
     expect(dialog).not.toHaveTextContent('https://supermetry.example/reset/abc')
     expect(dialog).not.toHaveTextContent('Share this one-time link.')
-    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0])
+    expect(dialog).not.toHaveAttribute('aria-describedby')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 

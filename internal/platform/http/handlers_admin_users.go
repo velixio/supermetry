@@ -102,10 +102,10 @@ func (h *handler) adminPasswordLinkState(w http.ResponseWriter, r *http.Request)
 		writeProblem(w, http.StatusBadRequest, "Bad request", "user is invalid")
 		return
 	}
-	state, err := h.deps.Admin.PasswordLinkState(r.Context(), userID, r.PathValue("reset"))
+	link, err := h.deps.Admin.PasswordLinkState(r.Context(), userID, r.PathValue("reset"))
 	if err != nil {
 		adminError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"state": state})
+	writeJSON(w, http.StatusOK, link)
 }

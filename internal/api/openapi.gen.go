@@ -3241,7 +3241,9 @@ type AdminOrganizationsResponse struct {
 
 // AdminPasswordLinkState defines model for AdminPasswordLinkState.
 type AdminPasswordLinkState struct {
-	State AdminPasswordLinkStateState `json:"state"`
+	// ExpiresIn Seconds until an open link expires.
+	ExpiresIn *int64                      `json:"expires_in,omitempty"`
+	State     AdminPasswordLinkStateState `json:"state"`
 }
 
 // AdminPasswordLinkStateState defines model for AdminPasswordLinkState.State.

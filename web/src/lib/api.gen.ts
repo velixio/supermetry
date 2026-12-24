@@ -5480,6 +5480,11 @@ export interface components {
         AdminPasswordLinkState: {
             /** @enum {string} */
             state: "open" | "used" | "expired";
+            /**
+             * Format: int64
+             * @description Seconds until an open link expires.
+             */
+            expires_in?: number;
         };
         AdminSystemDisk: {
             path: string;

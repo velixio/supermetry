@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 
 import type { components } from '@/lib/api.gen'
+import { ApiProblem } from '@/lib/apiProblem'
 import { privateRequest } from '@/features/settings/privateApi'
 
 type Schemas = components['schemas']
@@ -220,14 +222,32 @@ export function useSendPasswordReset() {
   })
 }
 
-/** Whether a one-time password link still works, asked again until it does not. */
-export function usePasswordLinkState(userId: number, resetId: string | undefined) {
-  return useQuery({
+/**
+ * Whether a one-time password link still works, asked again until it does not. A link
+ * whose time is over has expired, also when the server does not answer then.
+ */
+export function usePasswordLinkState(userId: number, resetId: string | undefined): AdminPasswordLinkState['state'] {
+  const { data, dataUpdatedAt } = useQuery({
     queryKey: ['admin', 'password-link', userId, resetId ?? ''] as const,
     enabled: Boolean(resetId),
-    queryFn: () => privateRequest<AdminPasswordLinkState>('GET', `${base}/users/${userId}/password-reset/${resetId}`),
+    queryFn: async (): Promise<AdminPasswordLinkState> => {
+      try {
+        return await privateRequest<AdminPasswordLinkState>('GET', `${base}/users/${userId}/password-reset/${resetId}`)
+      } catch (error) {
+        if (error instanceof ApiProblem && error.status === 404) return { state: 'expired' } // the user was deleted
+        throw error
+      }
+    },
     refetchInterval: (query) => (query.state.data && query.state.data.state !== 'open' ? false : 15_000),
   })
+  const ends = data?.expires_in ? dataUpdatedAt + data.expires_in * 1000 : 0
+  const [ended, setEnded] = useState(0)
+  useEffect(() => {
+    if (!ends) return
+    const timer = setTimeout(() => setEnded(ends), Math.max(0, ends - Date.now()))
+    return () => clearTimeout(timer)
+  }, [ends])
+  return ends && ended === ends ? 'expired' : data?.state ?? 'open'
 }
 
 export function useUpdateStatus(enabled: boolean) {

@@ -467,15 +467,15 @@ func TestPasswordLinkState(t *testing.T) {
 		if _, err := data.Pool.Exec(ctx, step.change); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.PasswordLinkState(ctx, memberID, res.ResetID); err != nil || got != step.want {
-			t.Fatalf("after %q: state = %q, error %v, want %q", step.change, got, err, step.want)
+		if got, err := s.PasswordLinkState(ctx, memberID, res.ResetID); err != nil || got.State != step.want || (got.ExpiresIn > 3590 && got.ExpiresIn <= 3600) != (step.want == PasswordLinkOpen) {
+			t.Fatalf("after %q: state = %+v, error %v, want %q", step.change, got, err, step.want)
 		}
 	}
 	if _, err := data.Pool.Exec(ctx, `insert into password_resets(token_hash,user_id,expires_at) values ($1,$2,now()+interval '1 hour')`, platformcrypto.HashToken(token), memberID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.PasswordLinkState(ctx, actorID, res.ResetID); err != nil || got != PasswordLinkExpired {
-		t.Fatalf("link of another user: state = %q, error %v", got, err)
+	if got, err := s.PasswordLinkState(ctx, actorID, res.ResetID); err != nil || got.State != PasswordLinkExpired {
+		t.Fatalf("link of another user: state = %+v, error %v", got, err)
 	}
 	if _, err := s.PasswordLinkState(ctx, 999999, res.ResetID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown user error = %v", err)

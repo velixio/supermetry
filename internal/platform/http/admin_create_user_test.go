@@ -118,7 +118,7 @@ func TestAdminCreateUserResetURLWithoutMail(t *testing.T) {
 	request.Header.Set("X-Test-Actor", "admin")
 	state := httptest.NewRecorder()
 	e.handler.ServeHTTP(state, request)
-	if state.Code != http.StatusOK || strings.TrimSpace(state.Body.String()) != `{"state":"open"}` {
+	if state.Code != http.StatusOK || !strings.HasPrefix(state.Body.String(), `{"state":"open","expires_in":`) {
 		t.Fatalf("link state = %d %s", state.Code, state.Body)
 	}
 	if !strings.HasPrefix(body.ResetURL, "https://app.example.test/reset/") || len(body.ResetURL) < 80 {

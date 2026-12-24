@@ -8,13 +8,13 @@ import { usePasswordLinkState } from './adminApi'
 /** A one-time password link to pass on. It goes away once it was used or has expired. */
 export function OneTimeLink({ userId, url, resetId, hintId, copyRef }: { userId: number; url: string; resetId?: string; hintId?: string; copyRef?: RefObject<HTMLButtonElement | null> }) {
   const { copied, copy } = useCopyStatus()
-  const state = usePasswordLinkState(userId, resetId).data?.state ?? 'open'
+  const state = usePasswordLinkState(userId, resetId)
   const ended = useRef<HTMLParagraphElement>(null)
   // The copy button may have had the focus; the message in its place takes it, so that it is not lost.
   useEffect(() => { if (state !== 'open' && document.activeElement === document.body) ended.current?.focus({ preventScroll: true }) }, [state])
   return (
     <div className="flex flex-col gap-3">
-      <p ref={ended} role="status" tabIndex={-1} className="text-sm text-muted-foreground outline-none empty:hidden">
+      <p ref={ended} role="status" tabIndex={-1} className="text-sm text-muted-foreground outline-none empty:-mb-3">
         {state === 'used' ? uiFlows.admin.linkUsed : state === 'expired' ? uiFlows.admin.linkExpired : null}
       </p>
       {state === 'open' ? (

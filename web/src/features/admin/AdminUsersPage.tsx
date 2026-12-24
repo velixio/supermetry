@@ -18,7 +18,7 @@ import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import {
-  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, useUpdateAdminUser,
+  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, usePasswordLinkState, useUpdateAdminUser,
   type AdminUser, type AdminUserCreated, type AdminUserPatch,
 } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
@@ -30,6 +30,8 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   const create = useCreateAdminUser()
   const [sendReset, setSendReset] = useState(true)
   const [created, setCreated] = useState<AdminUserCreated | null>(null)
+  const linkState = usePasswordLinkState(created?.id ?? 0, created?.reset_id)
+  const linkOpen = created !== null && linkState === 'open'
   const close = (next: boolean) => {
     if (create.isPending) return
     if (!next) {
@@ -58,10 +60,10 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         step={created ? 'link' : 'form'}
-        {...(created ? { 'aria-describedby': 'one-time-link-hint' } : {})}
+        {...(created ? { 'aria-describedby': linkOpen ? 'one-time-link-hint' : undefined } : {})}
         // The link is shown only once, so a stray key or click must not close it.
-        onEscapeKeyDown={(event) => { if (created) event.preventDefault() }}
-        onInteractOutside={(event) => { if (created) event.preventDefault() }}
+        onEscapeKeyDown={(event) => { if (linkOpen) event.preventDefault() }}
+        onInteractOutside={(event) => { if (linkOpen) event.preventDefault() }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>

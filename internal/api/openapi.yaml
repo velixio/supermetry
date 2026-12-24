@@ -6331,6 +6331,7 @@ components:
       required: [state]
       properties:
         state: { type: string, enum: [open, used, expired] }
+        expires_in: { type: integer, format: int64, description: Seconds until an open link expires. }
     AdminSystemDisk:
       type: object
       additionalProperties: false

@@ -176,22 +176,31 @@ func passwordLinkID(link string) string {
 	return hex.EncodeToString(platformcrypto.HashToken(path.Base(parsed.Path)))
 }
 
+// PasswordLink is the state of a one-time password link. ExpiresIn is how many
+// seconds an open one has left; unlike a time it does not depend on the clock of
+// the browser.
+type PasswordLink struct {
+	State     string `json:"state"`
+	ExpiresIn int64  `json:"expires_in,omitempty"`
+}
+
 // PasswordLinkState tells whether a password link handed to an administrator
 // still works.
-func (s *Service) PasswordLinkState(ctx context.Context, userID int64, resetID string) (string, error) {
+func (s *Service) PasswordLinkState(ctx context.Context, userID int64, resetID string) (PasswordLink, error) {
 	hash, err := hex.DecodeString(resetID)
 	if err != nil || len(hash) != sha256.Size {
-		return "", ErrInvalid
+		return PasswordLink{}, ErrInvalid
 	}
-	var state string
+	var link PasswordLink
 	err = s.store.Pool.QueryRow(ctx, `
-		select case when r.used_at is not null then 'used' when r.expires_at>now() then 'open' else 'expired' end
+		select case when r.used_at is not null then 'used' when r.expires_at>now() then 'open' else 'expired' end,
+		       case when r.used_at is null and r.expires_at>now() then ceil(extract(epoch from r.expires_at-now()))::bigint else 0 end
 		from users u left join password_resets r on r.user_id=u.id and r.token_hash=$2
-		where u.id=$1 and u.deleted_at is null and not u.is_system`, userID, hash).Scan(&state)
+		where u.id=$1 and u.deleted_at is null and not u.is_system`, userID, hash).Scan(&link.State, &link.ExpiresIn)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return PasswordLink{}, ErrNotFound
 	}
-	return state, err
+	return link, err
 }
 
 // SetPasswordResetStarter wires the sender used by StartPasswordReset. Call it
