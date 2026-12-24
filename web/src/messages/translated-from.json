@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Enabled",
   "main.linksUi.fields.expires": "Expires",
   "main.linksUi.fields.expiresHint": "Optional. Link stops redirecting then.",
+  "main.linksUi.fields.expiresSkipped": "This time does not exist: the clocks skip it on that day. Choose another time.",
   "main.linksUi.fields.clickLimit": "Click limit",
   "main.linksUi.fields.clickLimitHint": "Optional. Stops redirecting after this many clicks.",
   "main.linksUi.copy": "Copy",

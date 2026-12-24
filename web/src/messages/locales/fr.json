@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Activé",
   "main.linksUi.fields.expires": "Expire",
   "main.linksUi.fields.expiresHint": "Facultatif. Le lien cesse alors de rediriger.",
+  "main.linksUi.fields.expiresSkipped": "Cette heure n'existe pas : les horloges la sautent ce jour-là. Choisissez une autre heure.",
   "main.linksUi.fields.clickLimit": "Limite de clics",
   "main.linksUi.fields.clickLimitHint": "Facultatif. Cesse de rediriger après ce nombre de clics.",
   "main.linksUi.copy": "Copier",

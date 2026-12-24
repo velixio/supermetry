@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { buildInput, toLocalInput } from './LinkDialog'
+import { buildInput, expirySkipped, toLocalInput } from './LinkDialog'
 import LinkQr, { qrSvg } from './LinkQr'
 import type { ShortLink } from './types'
 
@@ -31,6 +31,28 @@ describe('buildInput', () => {
     expect(buildInput({ ...form, expires: '2030-05-07T00:38' }, null, 'Asia/Kolkata')).toHaveProperty('expires_at', iso)
     expect(toLocalInput(null, 'UTC')).toBe('')
     expect(toLocalInput('garbage', 'UTC')).toBe('')
+  })
+})
+
+describe('the expiry around a change of the clocks', () => {
+  // 01:30 comes twice on this night in New York; the input cannot say which one it is, nor the seconds.
+  const existing = { slug: 'keep', expires_at: '2030-11-03T06:30:45Z' } as ShortLink
+  const zone = 'America/New_York'
+
+  it('is sent on edit only when the field was changed', () => {
+    const shown = toLocalInput(existing.expires_at, zone)
+    expect(shown).toBe('2030-11-03T01:30')
+    expect(buildInput({ ...form, expires: shown }, existing, zone)).not.toHaveProperty('expires_at')
+    expect(buildInput({ ...form, expires: '2030-11-04T01:30' }, existing, zone)).toHaveProperty('expires_at', '2030-11-04T06:30:00.000Z')
+    expect(buildInput({ ...form, expires: '' }, existing, zone)).toHaveProperty('expires_at', null)
+  })
+
+  it('knows a time that the clocks skip', () => {
+    expect(expirySkipped('2030-03-10T02:30', zone)).toBe(true)
+    expect(expirySkipped('2030-03-10T03:00', zone)).toBe(false)
+    expect(expirySkipped('2030-11-03T01:30', zone)).toBe(false)
+    expect(expirySkipped('2030-03-10T02:30', 'UTC')).toBe(false)
+    expect(expirySkipped('', zone)).toBe(false)
   })
 })
 

@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Ingeschakeld",
   "main.linksUi.fields.expires": "Verloopt",
   "main.linksUi.fields.expiresHint": "Optioneel. De link stuurt daarna niet meer door.",
+  "main.linksUi.fields.expiresSkipped": "Dit tijdstip bestaat niet: de klok slaat het die dag over. Kies een ander tijdstip.",
   "main.linksUi.fields.clickLimit": "Kliklimiet",
   "main.linksUi.fields.clickLimitHint": "Optioneel. Stuurt na dit aantal klikken niet meer door.",
   "main.linksUi.copy": "Kopiëren",

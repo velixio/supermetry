@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "有効",
   "main.linksUi.fields.expires": "有効期限",
   "main.linksUi.fields.expiresHint": "任意です。この時点でリダイレクトが停止します。",
+  "main.linksUi.fields.expiresSkipped": "この時刻は存在しません。この日は時計が進められ、この時刻が飛ばされます。別の時刻を選択してください。",
   "main.linksUi.fields.clickLimit": "クリック数の上限",
   "main.linksUi.fields.clickLimitHint": "任意です。この回数に達するとリダイレクトが停止します。",
   "main.linksUi.copy": "コピー",

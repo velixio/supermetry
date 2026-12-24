@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "चालू",
   "main.linksUi.fields.expires": "समाप्ति",
   "main.linksUi.fields.expiresHint": "वैकल्पिक। इसके बाद लिंक रीडायरेक्ट करना बंद कर देता है।",
+  "main.linksUi.fields.expiresSkipped": "यह समय होता ही नहीं: उस दिन घड़ियाँ इसे छोड़कर आगे बढ़ जाती हैं। कोई दूसरा समय चुनें।",
   "main.linksUi.fields.clickLimit": "क्लिक सीमा",
   "main.linksUi.fields.clickLimitHint": "वैकल्पिक। इतने क्लिक के बाद रीडायरेक्ट करना बंद हो जाता है।",
   "main.linksUi.copy": "कॉपी करें",

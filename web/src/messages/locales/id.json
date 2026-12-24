@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Diaktifkan",
   "main.linksUi.fields.expires": "Kedaluwarsa",
   "main.linksUi.fields.expiresHint": "Opsional. Setelah itu tautan berhenti mengalihkan.",
+  "main.linksUi.fields.expiresSkipped": "Waktu ini tidak ada: jam melewatinya pada hari itu. Pilih waktu lain.",
   "main.linksUi.fields.clickLimit": "Batas klik",
   "main.linksUi.fields.clickLimitHint": "Opsional. Berhenti mengalihkan setelah jumlah klik ini.",
   "main.linksUi.copy": "Salin",

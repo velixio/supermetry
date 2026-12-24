@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Включена",
   "main.linksUi.fields.expires": "Истекает",
   "main.linksUi.fields.expiresHint": "Необязательно. После этого ссылка перестанет перенаправлять.",
+  "main.linksUi.fields.expiresSkipped": "Такого времени нет: в этот день часы переводят вперёд. Выберите другое время.",
   "main.linksUi.fields.clickLimit": "Лимит кликов",
   "main.linksUi.fields.clickLimitHint": "Необязательно. Ссылка перестанет перенаправлять после стольких кликов.",
   "main.linksUi.copy": "Копировать",

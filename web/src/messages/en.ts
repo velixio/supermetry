@@ -687,6 +687,7 @@ export const en = {
       enabled: 'Enabled',
       expires: 'Expires',
       expiresHint: 'Optional. Link stops redirecting then.',
+      expiresSkipped: 'This time does not exist: the clocks skip it on that day. Choose another time.',
       clickLimit: 'Click limit',
       clickLimitHint: 'Optional. Stops redirecting after this many clicks.',
     },

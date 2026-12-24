@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "مفعّل",
   "main.linksUi.fields.expires": "ينتهي في",
   "main.linksUi.fields.expiresHint": "اختياري. يتوقف الرابط عن إعادة التوجيه حينها.",
+  "main.linksUi.fields.expiresSkipped": "هذا الوقت غير موجود: تتخطاه الساعات في ذلك اليوم. اختر وقتًا آخر.",
   "main.linksUi.fields.clickLimit": "حد النقرات",
   "main.linksUi.fields.clickLimitHint": "اختياري. يتوقف عن إعادة التوجيه بعد هذا العدد من النقرات.",
   "main.linksUi.copy": "نسخ",

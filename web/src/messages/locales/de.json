@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Aktiviert",
   "main.linksUi.fields.expires": "Läuft ab",
   "main.linksUi.fields.expiresHint": "Optional. Danach leitet der Link nicht mehr weiter.",
+  "main.linksUi.fields.expiresSkipped": "Diese Uhrzeit gibt es nicht: Die Uhr wird an diesem Tag vorgestellt. Wählen Sie eine andere Zeit.",
   "main.linksUi.fields.clickLimit": "Klicklimit",
   "main.linksUi.fields.clickLimitHint": "Optional. Nach so vielen Klicks keine Weiterleitung mehr.",
   "main.linksUi.copy": "Kopieren",

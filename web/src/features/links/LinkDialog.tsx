@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -51,8 +51,13 @@ function fromLink(link: ShortLink | null, timezone: string): FormState {
   }
 }
 
+/** Whether the clocks of the zone skip this time, as on the day that summer time starts. */
+export function expirySkipped(value: string, timezone: string): boolean {
+  const instant = localInstant(value, knownZone(timezone))
+  return instant !== undefined && toLocalInput(instant, timezone) !== value.slice(0, 16)
+}
+
 export function buildInput(form: FormState, existing: ShortLink | null, timezone: string): Partial<LinkInput> {
-  const expires = localInstant(form.expires, knownZone(timezone)) ?? null
   const clickLimit = form.clickLimit.trim() === '' ? null : Number(form.clickLimit)
   const input: Partial<LinkInput> = {
     name: form.name.trim(),
@@ -63,8 +68,11 @@ export function buildInput(form: FormState, existing: ShortLink | null, timezone
     utm_term: form.utm_term.trim(),
     utm_content: form.utm_content.trim(),
     enabled: form.enabled,
-    expires_at: expires,
     click_limit: clickLimit,
+  }
+  // Only a changed expiry: the field knows no seconds, nor which of the two times it is when the clocks go back.
+  if (!existing || form.expires !== toLocalInput(existing.expires_at, timezone)) {
+    input.expires_at = localInstant(form.expires, knownZone(timezone)) ?? null
   }
   const slug = form.slug.trim()
   if (!existing && slug) input.slug = slug
@@ -90,11 +98,18 @@ export function LinkDialog({ link, timezone, error, pending, onClose, onSave }: 
 
 function LinkForm({ link, timezone, error, pending, onClose, onSave }: Omit<Props, 'link'> & { link: ShortLink | null }) {
   const [form, setForm] = useState<FormState>(() => fromLink(link, timezone))
+  const [skipped, setSkipped] = useState(false)
+  const expires = useRef<HTMLInputElement>(null)
   const set = (key: keyof FormState) => (event: { target: { value: string } }) =>
     setForm((value) => ({ ...value, [key]: event.target.value }))
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (expirySkipped(form.expires, timezone)) {
+      setSkipped(true)
+      expires.current?.focus()
+      return
+    }
     void onSave(buildInput(form, link, timezone)).catch(() => undefined)
   }
 
@@ -145,10 +160,14 @@ function LinkForm({ link, timezone, error, pending, onClose, onSave }: Omit<Prop
               </div>
             </FieldSet>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
+              <Field data-invalid={skipped || undefined}>
                 <FieldLabel htmlFor="link-expires">{t.fields.expires}</FieldLabel>
-                <Input id="link-expires" aria-describedby="link-expires-hint" className="max-sm:min-h-11" type="datetime-local" value={form.expires} onChange={set('expires')} />
+                <Input
+                  id="link-expires" ref={expires} aria-describedby={skipped ? 'link-expires-hint link-expires-error' : 'link-expires-hint'} aria-invalid={skipped || undefined}
+                  className="max-sm:min-h-11" type="datetime-local" value={form.expires} onChange={(event) => { setSkipped(false); set('expires')(event) }}
+                />
                 <FieldDescription id="link-expires-hint">{t.fields.expiresHint} {uiFlows.common.timesIn(knownZone(timezone))}</FieldDescription>
+                {skipped ? <FieldError id="link-expires-error">{t.fields.expiresSkipped}</FieldError> : null}
               </Field>
               <Field>
                 <FieldLabel htmlFor="link-limit">{t.fields.clickLimit}</FieldLabel>

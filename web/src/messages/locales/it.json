@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Attivato",
   "main.linksUi.fields.expires": "Scade",
   "main.linksUi.fields.expiresHint": "Facoltativo. Da quel momento il link non reindirizza più.",
+  "main.linksUi.fields.expiresSkipped": "Questa ora non esiste: quel giorno gli orologi la saltano. Scegli un'altra ora.",
   "main.linksUi.fields.clickLimit": "Limite di clic",
   "main.linksUi.fields.clickLimitHint": "Facoltativo. Smette di reindirizzare dopo questo numero di clic.",
   "main.linksUi.copy": "Copia",

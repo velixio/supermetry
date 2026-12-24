@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "已启用",
   "main.linksUi.fields.expires": "到期时间",
   "main.linksUi.fields.expiresHint": "可选。到期后链接将停止跳转。",
+  "main.linksUi.fields.expiresSkipped": "该时间不存在：当天时钟会拨快并跳过这一时间。请选择其他时间。",
   "main.linksUi.fields.clickLimit": "点击上限",
   "main.linksUi.fields.clickLimitHint": "可选。达到此点击次数后将停止跳转。",
   "main.linksUi.copy": "复制",

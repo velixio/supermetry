@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Etkin",
   "main.linksUi.fields.expires": "Son kullanma",
   "main.linksUi.fields.expiresHint": "İsteğe bağlı. Bağlantı bundan sonra yönlendirmeyi durdurur.",
+  "main.linksUi.fields.expiresSkipped": "Böyle bir saat yok: saatler o gün bu saati atlıyor. Başka bir saat seçin.",
   "main.linksUi.fields.clickLimit": "Tıklama sınırı",
   "main.linksUi.fields.clickLimitHint": "İsteğe bağlı. Bu kadar tıklamadan sonra yönlendirmeyi durdurur.",
   "main.linksUi.copy": "Kopyala",

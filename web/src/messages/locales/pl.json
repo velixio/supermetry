@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "Włączony",
   "main.linksUi.fields.expires": "Wygasa",
   "main.linksUi.fields.expiresHint": "Opcjonalne. Po tym czasie link przestaje przekierowywać.",
+  "main.linksUi.fields.expiresSkipped": "Ta godzina nie istnieje: tego dnia zegary ją pomijają. Wybierz inną godzinę.",
   "main.linksUi.fields.clickLimit": "Limit kliknięć",
   "main.linksUi.fields.clickLimitHint": "Opcjonalne. Po tylu kliknięciach link przestaje przekierowywać.",
   "main.linksUi.copy": "Kopiuj",

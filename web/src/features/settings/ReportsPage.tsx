@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -34,11 +34,22 @@ export function ReportsPage({ siteId, orgId, timezone }: { siteId: number; orgId
     onError: toastError,
   })
   const [removed, setRemoved] = useState<number[]>([])
+  // The list in memory still has the people who were removed here: take them out when the page is left.
+  const forget = useRef(() => {})
+  forget.current = () => {
+    if (!removed.length) return
+    queryClient.setQueryData<ReportList>(key, (old) => old && { ...old, data: old.data.filter((report) => !removed.includes(report.id)) })
+    void queryClient.invalidateQueries({ queryKey: key, refetchType: 'none' })
+  }
+  useEffect(() => () => forget.current(), [])
   const remove = useMutation({
     mutationFn: (report: Report) => privateRequest<void>('DELETE', `${path}/${report.id}`, { orgId }),
     // The row of another person stays until the list is loaded again: the focus keeps its place, and the
     // second click of a double click does not reach the next person.
-    onSuccess: (_, report) => report.user_id === me?.id ? refresh() : setRemoved((ids) => [...ids, report.id]),
+    onSuccess: (_, report) => report.user_id === me?.id ? refresh() : (
+      setRemoved((ids) => [...ids, report.id]),
+      queryClient.invalidateQueries({ queryKey: key, refetchType: 'none' })
+    ),
     onError: toastError,
   })
   const busy = subscribe.isPending || remove.isPending

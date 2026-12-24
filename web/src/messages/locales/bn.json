@@ -653,6 +653,7 @@
   "main.linksUi.fields.enabled": "সক্রিয়",
   "main.linksUi.fields.expires": "মেয়াদ শেষ",
   "main.linksUi.fields.expiresHint": "ঐচ্ছিক। তখন লিংক রিডাইরেক্ট বন্ধ করে।",
+  "main.linksUi.fields.expiresSkipped": "এই সময়টি নেই: সেদিন ঘড়ি এগিয়ে দেওয়ায় এটি বাদ পড়ে। অন্য সময় বাছুন।",
   "main.linksUi.fields.clickLimit": "ক্লিকের সীমা",
   "main.linksUi.fields.clickLimitHint": "ঐচ্ছিক। এত ক্লিকের পর রিডাইরেক্ট বন্ধ।",
   "main.linksUi.copy": "কপি করুন",
