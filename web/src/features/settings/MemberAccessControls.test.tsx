@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { manifest, pickerLocales, switchLocale } from '@/lib/i18n'
+import type { MessageTree } from '@/lib/i18n/catalogue'
+
 import { MemberAccessControls, type MemberAccess } from './MemberAccessControls'
 
 const sites = [
@@ -104,4 +108,24 @@ describe('member access controls', () => {
     for (const name of [/Read profiles/, /Watch replays/, /Export data/])
       expect(screen.getByRole('checkbox', { name })).not.toBeChecked()
   })
+})
+
+// Members and Invitations both show their permissions with this component.
+it.each(pickerLocales.filter((code) => code !== 'en'))('names every permission in the language of the page: %s', async (code) => {
+  const read = () => screen.getAllByRole('checkbox').map((box) => box.closest('label')!.textContent)
+  const show = () => render(<MemberAccessControls value={viewer} actorRole="owner" sites={sites} onChange={vi.fn()} />)
+  try {
+    show()
+    const english = read()
+    expect(english).toHaveLength(3)
+    cleanup()
+    await switchLocale(code)
+    show()
+    const access = (await manifest[code].load()).pagesSettingsMembers!.access as MessageTree
+    const grants = Object.values(access.grants as MessageTree) as { label: string; description: string }[]
+    expect(read()).toEqual(grants.map(({ label, description }) => label + description))
+    read().forEach((text, index) => expect(text).not.toBe(english[index]))
+  } finally {
+    await switchLocale('en')
+  }
 })

@@ -18,7 +18,10 @@ describe('English catalogues', () => {
   })
 
   it('never put a dot in a key, because the language files join paths with dots', () => {
-    expect([...english.keys()].filter((path) => path.split('.').some((part) => part === ''))).toEqual([])
+    const dotted = (node: unknown): string[] => node && typeof node === 'object' && !Array.isArray(node)
+      ? Object.entries(node).flatMap(([key, value]) => [...key.includes('.') ? [key] : [], ...dotted(value)])
+      : []
+    expect(Object.values(englishFiles).flatMap((module) => Object.values(module)).flatMap(dotted)).toEqual([])
   })
 
   it('record which English every translation was made from', () => {
