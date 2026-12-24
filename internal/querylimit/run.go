@@ -35,9 +35,24 @@ func Patient(ctx context.Context) context.Context {
 // can still be answered without it.
 const optionalMargin = time.Second
 
+// optionalLeast is how long an optional read may wait even if that uses up the
+// margin, so that it takes a place that is free right now.
+const optionalLeast = 250 * time.Millisecond
+
+// optionalEnd is when an optional read that starts to wait now gives up, if the
+// report is refused at refusal. It is before refusal as long as that is ahead.
+func optionalEnd(now, refusal time.Time) time.Time {
+	least := now.Add(min(optionalLeast, refusal.Sub(now)/2))
+	if end := refusal.Add(-optionalMargin); end.After(least) {
+		return end
+	}
+	return least
+}
+
 // Optional marks the reads under ctx as ones that a finished report can do
 // without. They stop waiting shortly before the first of the people who wait for
-// the report would be refused. The caller gets the error of a wait that took too
+// the report would be refused, but take a place that is free at once even when
+// little of the wait is left. The caller gets the error of a wait that took too
 // long (see IsBusy) and answers without the read. Start them after all reads that
 // the report needs.
 func Optional(ctx context.Context) context.Context {
@@ -87,7 +102,7 @@ func waitContext(ctx context.Context, s scope, l *Limiter) (context.Context, con
 	until := s.until(ctx, l)
 	if ctx.Value(optionalKey{}) != nil {
 		if until = s.refusal(ctx, l); !until.IsZero() {
-			until = until.Add(-optionalMargin)
+			until = optionalEnd(time.Now(), until)
 		}
 	}
 	if !until.IsZero() {

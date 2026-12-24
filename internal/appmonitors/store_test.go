@@ -610,10 +610,139 @@ func TestAHangingServerDoesNotStopCheckIns(t *testing.T) {
 	if len(ids) != 1 || ids[0] != id3 {
 		t.Errorf("recorded = %v, want only the one of the free monitor", ids)
 	}
-	// The limit is for this transaction only, not for the connection.
-	var left string
-	if err := f.pool.QueryRow(ctx, `show lock_timeout`).Scan(&left); err != nil || left != "0" {
-		t.Errorf("lock_timeout after the check-ins = %q, %v", left, err)
+}
+
+// The limit is for the transaction of a check-in, not for the connection.
+func TestLockLimitStaysInItsTransaction(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	config := f.pool.Config()
+	config.MaxConns, config.MinConns = 1, 0
+	one, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	backend := func() (pid int, limit string) {
+		if err := one.QueryRow(ctx, `select pg_backend_pid(), current_setting('lock_timeout')`).Scan(&pid, &limit); err != nil {
+			t.Fatal(err)
+		}
+		return pid, limit
+	}
+	pid, limit := backend()
+	store := NewStore(one, func() time.Time { return f.now })
+	ci := CheckIn{SiteID: 7, Slug: "nightly", Environment: "production", ID: id1, Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)}
+	if err := store.Record(ctx, ci); err != nil {
+		t.Fatal(err)
+	}
+	if p, l := backend(); p != pid || l != limit {
+		t.Errorf("after a check-in: connection %d with lock_timeout %s, before: %d with %s", p, l, pid, limit)
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from app_monitors for update`); err != nil {
+		t.Fatal(err)
+	}
+	store.lockWait = 100 * time.Millisecond // not before: the first check-in also creates the partition
+	ci.ID = id2
+	if err := store.Record(ctx, ci); !db.IsLockError(err) {
+		t.Fatalf("err = %v, want the end of the wait for the lock", err)
+	}
+	if p, l := backend(); p != pid || l != limit {
+		t.Errorf("after a wait: connection %d with lock_timeout %s, before: %d with %s", p, l, pid, limit)
+	}
+}
+
+// Another session holds the lock for creating partitions.
+func TestCheckInsDoNotWaitForThePartitionLock(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.store.lockWait = 200 * time.Millisecond
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+		t.Fatal(err)
+	}
+	limited, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ci := CheckIn{SiteID: 7, Slug: "nightly", Environment: "production", ID: id1, Status: StatusOK, At: f.now.AddDate(3, 0, 0), Config: intervalCfg("1 hour", 1, 30)}
+	if err := f.store.Record(limited, ci); !errors.Is(err, context.DeadlineExceeded) || limited.Err() != nil {
+		t.Errorf("a month without a partition: err = %v, want the end of the wait", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Record(ctx, ci); err != nil {
+		t.Fatalf("after the lock: %v", err)
+	}
+
+	// With the partition there, nothing waits, also in a new process.
+	if tx, err = f.pool.Begin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+		t.Fatal(err)
+	}
+	f.store.forgetPartitions()
+	ci.ID = id2
+	if err := f.store.Record(limited, ci); err != nil {
+		t.Errorf("a month with a partition: %v", err)
+	}
+}
+
+// The sweep leaves a locked monitor for the next time and goes on with the others.
+func TestSweepSkipsLockedMonitors(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for slug, id := range map[string]string{"held": id1, "free": id2} {
+		if err := f.store.Record(ctx, CheckIn{SiteID: 7, Slug: slug, Environment: "production", ID: id, Status: StatusInProgress, At: ts("2026-11-20T10:00:00Z"),
+			Config: &Config{ScheduleType: ScheduleCrontab, Schedule: "0 * * * *", TZ: "UTC", MarginMinutes: 5, MaxRuntimeMinutes: 5}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As a release up to v0.1.37 left them.
+	if _, err := f.pool.Exec(ctx, `update app_monitors set next_expected_at = next_expected_at + interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, `select 1 from app_monitors where slug = 'held' for update`); err != nil {
+		t.Fatal(err)
+	}
+	sweep := func(step string, want int) {
+		t.Helper()
+		if _, timeouts, err := f.store.Sweep(ctx, ts("2026-11-20T10:06:00Z")); err != nil || timeouts != want {
+			t.Fatalf("%s: %d timeouts, %v, want %d", step, timeouts, err, want)
+		}
+	}
+	slot := func(slug string) time.Time {
+		t.Helper()
+		var at time.Time
+		if err := f.pool.QueryRow(ctx, `select next_expected_at from app_monitors where slug = $1`, slug).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at.UTC()
+	}
+	sweep("one is locked", 1)
+	if got := slot("free"); !got.Equal(ts("2026-11-20T11:00:00Z")) {
+		t.Errorf("slot of the free monitor = %v, want 11:00", got)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sweep("none is locked", 1)
+	if got := slot("held"); !got.Equal(ts("2026-11-20T11:00:00Z")) {
+		t.Errorf("slot of the monitor that was locked = %v, want 11:00", got)
 	}
 }
 

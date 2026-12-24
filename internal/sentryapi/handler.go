@@ -403,6 +403,10 @@ func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) boo
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil {
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			writeDetail(w, http.StatusRequestEntityTooLarge, "request body is too large")
+			return false
+		}
 		writeDetail(w, http.StatusBadRequest, "invalid JSON body")
 		return false
 	}

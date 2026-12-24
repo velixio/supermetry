@@ -162,8 +162,8 @@ func TestSlotCorrectionIsCareful(t *testing.T) {
 	ms, _ := f.store.ListMonitors(ctx, 7)
 	f.mustCheckin(t, "2026-12-23T03:00:01Z", id2, StatusOK, nil)
 	f.wantNext(t, "2026-12-24T03:00:00Z")
-	if err := f.store.pullBackSlot(ctx, ms[0].ID, ts("2026-12-22T03:00:01Z"), ts("2026-12-23T03:00:00Z")); err != nil {
-		t.Fatal(err)
+	if done, err := f.store.pullBackSlot(ctx, ms[0].ID, ts("2026-12-22T03:00:01Z"), ts("2026-12-23T03:00:00Z")); err != nil || !done {
+		t.Fatalf("done = %v, %v", done, err)
 	}
 	f.wantNext(t, "2026-12-24T03:00:00Z")
 }
