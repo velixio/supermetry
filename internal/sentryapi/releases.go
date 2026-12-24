@@ -147,13 +147,19 @@ const (
 // whole organization. pgx.ErrNoRows also stands for a release that the key may not
 // use, so that callers answer 404 and do not reveal it.
 func (h *Handler) findRelease(ctx context.Context, q rowQuerier, c *call, version string, projects []int32, shared bool) (releaseRow, error) {
+	return h.selectRelease(ctx, q, c, version, projects, shared, "")
+}
+
+// selectRelease is findRelease with a locking clause. PostgreSQL checks the condition
+// again if it had to wait for the lock and the release was changed in the meantime.
+func (h *Handler) selectRelease(ctx context.Context, q rowQuerier, c *call, version string, projects []int32, shared bool, lock string) (releaseRow, error) {
 	if projects == nil && c.site != 0 {
 		projects = []int32{c.site}
 	}
 	where, order := apprelease.KeyRow("$3::int[]", "$4::int[]", shared)
 	var rel releaseRow
 	err := rel.scan(q.QueryRow(ctx, `select `+releaseColumns+` from app_releases
-where org_id=$1 and version=$2 and `+where+` order by `+order+` limit 1`, c.orgID, version, c.principal.SiteIDs, projects))
+where org_id=$1 and version=$2 and `+where+` order by `+order+` limit 1 `+lock, c.orgID, version, c.principal.SiteIDs, projects))
 	return rel, err
 }
 
@@ -178,9 +184,12 @@ func addSites(param string) string {
 			else site_ids || array(select distinct id from unnest(` + param + `::int[]) id where not id = any(site_ids)) end`
 }
 
-// createOrReuse returns the release that the request means, with the named projects
-// added to it, or creates it. Requests for one version run one after the other, so
-// that they do not create it twice; the lock is the first one of the transaction.
+// createOrReuse returns the release that the request means or creates it. If none has
+// the named projects, it is the one that the request would mean without them; only
+// the project of a project route is added to that one. Requests for one version run
+// one after the other, so that they do not create it twice; the lock is the first one
+// of the transaction. The release is locked too, because other requests change it
+// without that lock.
 func (h *Handler) createOrReuse(ctx context.Context, c *call, body releaseBody, siteIDs, named []int32) (rel releaseRow, created bool, err error) {
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
@@ -190,19 +199,22 @@ func (h *Handler) createOrReuse(ctx context.Context, c *call, body releaseBody, 
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, fmt.Sprintf("app-release:%d:%s", c.orgID, body.Version)); err != nil {
 		return rel, false, err
 	}
-	rel, err = h.findRelease(ctx, tx, c, body.Version, named, ownRelease)
+	const lock = "for no key update"
+	rel, err = h.selectRelease(ctx, tx, c, body.Version, named, ownRelease, lock)
 	if errors.Is(err, pgx.ErrNoRows) && named != nil {
-		// None has these projects yet: add them to the one the key would use.
 		org := *c
 		org.site = 0
-		rel, err = h.findRelease(ctx, tx, &org, body.Version, nil, ownRelease)
+		rel, err = h.selectRelease(ctx, tx, &org, body.Version, nil, ownRelease, lock)
 	}
 	if err == nil {
+		var add []int32
+		if c.site != 0 {
+			add = []int32{c.site}
+		}
 		// sentry-cli archive and restore POST the release again with a status.
 		err = rel.scan(tx.QueryRow(ctx, `update app_releases set site_ids = `+addSites("$2")+`, status = coalesce($3, status) where id=$1 returning `+releaseColumns,
-			rel.id, named, body.Status))
-	}
-	if errors.Is(err, pgx.ErrNoRows) { // or it was deleted in the meantime
+			rel.id, add, body.Status))
+	} else if errors.Is(err, pgx.ErrNoRows) {
 		created = true
 		err = rel.scan(tx.QueryRow(ctx, `
 			insert into app_releases(org_id, version, site_ids, url, ref, status, date_released, date_started)

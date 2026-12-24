@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // rows lists the releases with a version, oldest first: their projects, the number
@@ -144,8 +145,9 @@ func TestWhichReleaseARequestMeans(t *testing.T) {
 	}
 }
 
-// A key for every project shares one release between them. A token limited to one
-// of them can no longer use it, and gets its own with its next `releases new`.
+// A key for every project does not add a project to a release that exists, except on
+// a project route. A token limited to one project can then no longer use it, and gets
+// its own with its next `releases new`.
 func TestSharedReleaseAndALimitedToken(t *testing.T) {
 	e := newEnv(t, nil)
 	full, ten := e.svc(t, e.owner, []string{Scope}, nil), e.svc(t, e.owner, []string{Scope}, []int32{10})
@@ -159,7 +161,15 @@ func TestSharedReleaseAndALimitedToken(t *testing.T) {
 		}
 	}
 	create(ten, 201, "{10} 0 -", 10)
-	create(full, 208, "{10,20} 0 -", 20) // sentry-cli 4.x adds a project like this
+	create(full, 208, "{10} 0 -", 20) // as sentry-cli 4.x
+	create(full, 208, "{10} 0 -", 10, 20)
+	if s, _ := e.json(t, "PUT", relBase+"1.0/", ten, map[string]any{"ref": "x"}); s != 200 {
+		t.Fatalf("update of its own release = %d", s)
+	}
+	// sentry-cli 2.x and 3.x with one project
+	if s, _ := e.json(t, "POST", projBase+"20/releases/", full, map[string]any{"version": "1.0", "projects": []int{20}}); s != 208 || e.rows(t, "1.0") != "{10,20} 0 -" {
+		t.Fatalf("create on a project route = %d, %s", s, e.rows(t, "1.0"))
+	}
 	if s, _ := e.json(t, "PUT", relBase+"1.0/", ten, map[string]any{"ref": "x"}); s != 404 {
 		t.Fatalf("update of a shared release = %d", s)
 	}
@@ -170,6 +180,66 @@ func TestSharedReleaseAndALimitedToken(t *testing.T) {
 	create(full, 208, "{10,20} 0 production; {10} 0 -", 20)
 	create(full, 208, "{10,20} 0 production; {10} 0 -", 10, 20)
 	create(full, 208, "{10,20} 0 production; {10} 0 -")
+}
+
+// The projects of a release change after a token found it and before it is changed.
+func TestReleaseChangesWhileATokenCreatesIt(t *testing.T) {
+	ctx := context.Background()
+	for name, change := range map[string]string{
+		"shared":  `update app_releases set site_ids='{10,20}', ref='other' where version='1.0'`,
+		"deleted": `delete from app_releases where version='1.0'`,
+		"nothing": `update app_releases set ref='own' where version='1.0'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			ten := e.svc(t, e.owner, []string{Scope}, []int32{10})
+			if s, _ := e.json(t, "POST", relBase, ten, map[string]any{"version": "1.0"}); s != 201 {
+				t.Fatalf("create = %d", s)
+			}
+			tx, err := e.deps.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, change); err != nil {
+				t.Fatal(err)
+			}
+			var status int
+			var rel map[string]any
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				status, rel = e.json(t, "POST", relBase, ten, map[string]any{"version": "1.0", "status": "archived"})
+			})
+			for waiting, start := 0, time.Now(); waiting < 1; time.Sleep(5 * time.Millisecond) {
+				if time.Since(start) > 30*time.Second {
+					t.Fatal("the request does not wait")
+				}
+				if _, err := tx.Exec(ctx, `select pg_stat_clear_snapshot()`); err != nil {
+					t.Fatal(err)
+				}
+				if err := tx.QueryRow(ctx, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			wg.Wait()
+			var got string
+			if err := e.deps.Pool.QueryRow(ctx, `select string_agg(site_ids::text||' '||status||' '||ref, '; ' order by id) from app_releases`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			want, code, ref := map[string]string{
+				"shared": "{10,20} open other; {10} archived ", "deleted": "{10} archived ", "nothing": "{10} archived own",
+			}[name], 201, any(nil)
+			if name == "nothing" {
+				code, ref = 208, "own"
+			}
+			if got != want || status != code || rel["ref"] != ref {
+				t.Errorf("%d %v, releases %q, want %d %v %q", status, rel["ref"], got, code, ref, want)
+			}
+		})
+	}
 }
 
 // Requests for one version at the same time: one release for each token.

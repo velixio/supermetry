@@ -647,8 +647,8 @@ sentry-cli deploys new -r 1.4.0 -e production
 **Several projects can release the same version.** What a command changes depends on the token:
 
 - A token for one project, as **Settings** creates it, has a release of its own for that project. Two projects with a token each can both release `1.4.0`; commits, deploys and `releases delete` stay separate.
-- A key for the whole organization shares one release between the projects you name.
-- If both kinds release the same version: once the key for the organization adds another project to the release of a token, that token can only add deploys to it. Its other commands answer that the release was not found, until the next `releases new` with that token, which creates its own release.
+- A key for the whole organization shares one release between the projects you name when it creates the release. Later, `sentry-cli` 2.x and 3.x add a further project if `releases new` names only that one; other `releases new` commands leave the projects as they are.
+- If both kinds release the same version: once a key for the organization adds another project to the release of a token like this, that token can only add deploys to it. Its other commands answer that the release was not found, until the next `releases new` with that token, which creates its own release.
 - If an organization key names a version that has several releases, it gets the one that belongs to the named project alone or with the fewest others. Without a project, it gets the release for the whole organization, else the one with the most projects, else the oldest. `sentry-cli` 4.x names the project only in `releases new`, so use one kind of key for a version.
 
 A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.

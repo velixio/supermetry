@@ -72,6 +72,7 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 		where org_id = $1
 		  and ($2::bigint = 0 or id < $2::bigint)
 		  and ($3::text = '' or position(lower($3) in lower(version)) > 0)
+		  and ($4::int is null or site_ids = '{}' or $4 = any(site_ids))
 		  and ($4::int is null or id = `+apprelease.SiteRow("rel.org_id", "rel.version", "$4::int")+`)
 		  and ($5::int[] is null or (site_ids <> '{}' and site_ids <@ $5))
 		order by id desc limit $6`,
