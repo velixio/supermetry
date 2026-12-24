@@ -391,6 +391,31 @@ func TestTheSizeOfARecordingThatGoesOnHasAllParts(t *testing.T) {
 	want("uploaded during the listing", 10)
 }
 
+// InvalidRequest can have another cause than the condition.
+func TestAnotherFaultDoesNotStopTheConditions(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.add(t, f.S3Store, "one ")
+	f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPut {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `<Error><Code>InvalidRequest</Code><Message>no checksum</Message></Error>`)
+		return true
+	})
+	if err := f.CloseSession(context.Background(), f.key); err == nil {
+		t.Fatal("no error for a refused upload")
+	}
+	if f.noConditions.Load() {
+		t.Error("one fault stopped the conditions")
+	}
+	f.fake.intercept(nil)
+	f.upload(t, f.S3Store)
+	f.want(t, f.S3Store, "one ", "one ")
+}
+
 func TestAStopThatRunsOutOfTimeLeavesTheSpills(t *testing.T) {
 	t.Parallel()
 	f := newPartsFixture(t)
