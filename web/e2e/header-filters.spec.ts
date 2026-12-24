@@ -87,6 +87,46 @@ for (const locale of ['en', 'de', 'ar']) {
   })
 }
 
+for (const locale of ['en', 'de', 'ar']) {
+  test(`the date is not cut off while there is room (${locale})`, async ({ page, owner }) => {
+    await useLocale(page, locale)
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(address(owner, 1))
+      await expect(page.getByTestId('filters-trailing').getByRole('button')).toHaveCount(3)
+      const label = page.locator('[data-slot=header-toolbar] button').first().locator('span:visible')
+      const [text, room] = await label.evaluate((node) => [node.scrollWidth, node.clientWidth])
+      expect(room, `${locale}, ${width} px`).toBeGreaterThan(0)
+      expect(text, `${locale}, ${width} px`).toBeLessThanOrEqual(room)
+    }
+  })
+}
+
+const longPath = `/blog/${'how-to-measure-visitors-'.repeat(5)}`.slice(0, 120)
+
+for (const locale of ['en', 'ar']) {
+  test(`a long filter is not wider than the page (${locale})`, async ({ page, owner }) => {
+    await useLocale(page, locale)
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 })
+      const filters = [`page:is:${longPath}`, 'country:is:DE,FR,GB,US']
+      await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}?period=30d${filters.map((filter) => `&f=${encodeURIComponent(filter)}`).join('')}`)
+      const chips = page.getByTestId('filter-chips').getByRole('button')
+      await expect(chips).toHaveCount(2)
+      await expect(page.getByTestId('filters-trailing')).toBeVisible()
+      const place = `${locale}, ${width} px`
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), place).toBeLessThanOrEqual(width)
+      for (const chip of await chips.all()) {
+        expect(await visiblePart(chip.getByText('×', { exact: true })), `${place}: ×`).toBe(1)
+      }
+      await chips.first().focus()
+      await expect(page.getByRole('tooltip')).toContainText(longPath)
+    }
+  })
+}
+
 test('the focus stays on Add filter when its first chip gets a row, and as an icon it has a tooltip', async ({ page, owner }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}`)

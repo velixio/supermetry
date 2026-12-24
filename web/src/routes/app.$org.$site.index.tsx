@@ -9,7 +9,7 @@ import { DeferredContent } from '../components/DeferredContent'
 import { CompareSelect, DatePicker } from '../components/DatePicker'
 import { SiteIcon } from '@/components/SiteIcon'
 import { DashboardExportMenu } from '../components/DashboardExportMenu'
-import { FilterBar, FilterChips, InvalidFilterNotice } from '../components/FilterBar'
+import { FilterBar, FilterChip, FilterChips, InvalidFilterNotice } from '../components/FilterBar'
 import { DashboardNoDataBanner } from '../components/NoDataBanner'
 import { GettingStartedChecklist } from '@/features/onboarding/GettingStartedChecklist'
 import { StatsStrip } from '../components/StatsStrip'
@@ -334,7 +334,7 @@ function WebDashboardStateRoute() {
           />}
           chips={filters.length === 0 ? null : <div className="flex flex-wrap items-center gap-2">
             {anonymous
-              ? filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => removeFilterAt(index)} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)
+              ? filters.map((filter, index) => <FilterChip key={index} filter={filter} label={removeFilterText(filter)} size="sm" text={filterText(filter)} variant="outline" onRemove={() => removeFilterAt(index)} />)
               : <FilterChips filters={filters} siteId={site.id} onRemove={removeFilterAt} />}
           </div>}
         />

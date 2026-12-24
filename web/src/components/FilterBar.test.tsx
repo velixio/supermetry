@@ -78,6 +78,16 @@ describe('saved segments', () => {
     expect(chip.querySelector('img')).toHaveAttribute('src', '/flags/in.svg')
   })
 
+  it('has the whole text of a chip in a tooltip for the keyboard, and the sign to remove it outside the part that is cut off', async () => {
+    const path = `/blog/${'long-'.repeat(20)}end`
+    renderBar({ current: [{ dimension: 'page', operator: 'is', values: [path] }] })
+
+    const chip = await screen.findByRole('button', { name: `Remove filter: Page is ${path}` })
+    expect(chip.querySelector('[data-control-label]')).toHaveTextContent(new RegExp(`^Page is ${path}$`))
+    fireEvent.focus(chip)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(`Page is ${path}`)
+  })
+
   it('applies a saved segment and shows its name when active', async () => {
     const { onApply } = renderBar()
 

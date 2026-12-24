@@ -88,27 +88,54 @@ export function InvalidFilterNotice({ children }: { children: string }) {
   )
 }
 
+/** A country filter shows at most this many flags, so that its text and the sign to remove it always have room. */
+const maxFlags = 4
+
+type FilterChipProps = {
+  filter: Filter
+  text: string
+  /** The spoken label, with the whole text. */
+  label: string
+  onRemove: () => void
+  size?: 'sm'
+  variant: 'secondary' | 'outline'
+}
+
+/** One active filter; pressing it removes it. It is never wider than the page: a longer text is cut off and in the tooltip. */
+export function FilterChip({ filter, text, label, onRemove, size, variant }: FilterChipProps) {
+  return (
+    <HeaderControlTip label={text}>
+      <Button aria-label={label} className="max-w-full" size={size} type="button" variant={variant} onClick={onRemove}>
+        {filter.dimension === 'country' ? (
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
+            {filter.values.slice(0, maxFlags).map((code) => <Flag key={code} code={code} />)}
+          </span>
+        ) : null}
+        {/* In the filter sheet of a phone the text takes more lines instead. */}
+        <span className="truncate in-data-[slot=overlay-body]:whitespace-normal" data-control-label>{text}</span>
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground">×</span>
+      </Button>
+    </HeaderControlTip>
+  )
+}
+
 /** The active filters; pressing one removes it. */
 export function FilterChips({ siteId, filters, onRemove }: Pick<FilterBarProps, 'siteId' | 'filters' | 'onRemove'>) {
   const t = shellFilters.bar
   const cohortName = useCohortFilterName(siteId, filters)
-  return filters.map((filter, index) => (
-    <Button
-      key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
-      aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeFilterText(filter)}
-      type="button"
-      variant="secondary"
-      onClick={() => onRemove(index)}
-    >
-      {filter.dimension === 'country' ? (
-        <span aria-hidden="true" className="flex items-center gap-1">
-          {filter.values.map((code) => <Flag key={code} code={code} />)}
-        </span>
-      ) : null}
-      {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterText(filter)}
-      <span aria-hidden="true" className="text-muted-foreground">×</span>
-    </Button>
-  ))
+  return filters.map((filter, index) => {
+    const cohort = isCohortFilter(filter) ? { name: cohortName(filter) } : undefined
+    return (
+      <FilterChip
+        key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
+        filter={filter}
+        label={cohort ? interpolate(t.removeCohortFilter, cohort) : removeFilterText(filter)}
+        text={cohort ? interpolate(t.cohortFilter, cohort) : filterText(filter)}
+        variant="secondary"
+        onRemove={() => onRemove(index)}
+      />
+    )
+  })
 }
 
 export function FilterBar({
@@ -177,7 +204,7 @@ export function FilterBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       {dropped.length > 0 && !controlsOnly ? <InvalidFilterNotice>{invalidNotice}</InvalidFilterNotice> : null}
       <DropdownMenu>
         <HeaderControlTip label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}>

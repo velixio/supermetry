@@ -106,7 +106,8 @@ export function DatePicker({ search, timezone, dateRange, labels, onChange, show
   }
 
   return (
-    <div className="-m-1 flex max-w-full min-w-0 items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0">
+    // The margin and the padding give the focus ring room; without the 0.5rem they would take 8px from the date.
+    <div className="-m-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0">
       <Popover onOpenChange={(open) => { if (!open) setDraftFrom(undefined) }}>
         <PopoverTrigger asChild>
           <Button aria-label={`${en.polish.chooseRange}: ${rangeLabel(search, labels, dateRange)}`} className={cn('max-sm:min-h-11 justify-start', shorten && '@min-[1px]/filters:min-w-0 @min-[1px]/filters:shrink!')} size="sm" title={shorten ? rangeLabel(search, labels, dateRange) : undefined} type="button" variant="ghost">

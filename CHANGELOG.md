@@ -260,6 +260,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Creating a project no longer returns to the empty form when the list of projects is loaded again, which could lead to the same project being created twice.
 - The install recipes for curl, Go and Node.js work as copied: they use a host that the project accepts, the curl example is no longer ignored as a bot, and the other two are complete.
 - **Skip for now** on the offer of sample data closes only the offer. Before, it also left the form for the first project.
+- A long filter no longer makes a page scroll sideways on a phone or tablet. Its text is cut off, and a tooltip shows all of it.
 
 ## v0.1.39 (2026-12-24)
 

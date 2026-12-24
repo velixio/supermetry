@@ -41,12 +41,17 @@ export function ReportsPage({ siteId, orgId, timezone }: { siteId: number; orgId
     queryClient.setQueryData<ReportList>(key, (old) => old && { ...old, data: old.data.filter((report) => !removed.includes(report.id)) })
     void queryClient.invalidateQueries({ queryKey: key, refetchType: 'none' })
   }
-  useEffect(() => () => forget.current(), [])
+  const left = useRef(false)
+  useEffect(() => {
+    left.current = false
+    return () => { left.current = true; forget.current() }
+  }, [])
   const remove = useMutation({
     mutationFn: (report: Report) => privateRequest<void>('DELETE', `${path}/${report.id}`, { orgId }),
     // The row of another person stays until the list is loaded again: the focus keeps its place, and the
-    // second click of a double click does not reach the next person.
-    onSuccess: (_, report) => report.user_id === me?.id ? refresh() : (
+    // second click of a double click does not reach the next person. After leaving, that row is gone; a list that
+    // was opened again before the answer is loaded once more.
+    onSuccess: (_, report) => left.current || report.user_id === me?.id ? refresh() : (
       setRemoved((ids) => [...ids, report.id]),
       queryClient.invalidateQueries({ queryKey: key, refetchType: 'none' })
     ),

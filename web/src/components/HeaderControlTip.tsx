@@ -6,17 +6,20 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 export const headerIconButton = '@max-[55rem]/filters:size-9 @max-[55rem]/filters:p-0!'
 export const headerIconLabel = '@max-[55rem]/filters:hidden'
 
-/** The tooltip of a header button; it shows only while the label (`data-control-label`) is hidden. */
+/** The tooltip of a header button; it shows only while the label (`data-control-label`) is hidden or cut off. */
 export function HeaderControlTip({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLSpanElement>(null)
-  const labelHidden = () => root.current?.querySelector('[data-control-label]')?.getClientRects().length === 0
+  const labelIncomplete = () => {
+    const text = root.current?.querySelector('[data-control-label]')
+    return Boolean(text) && (text!.getClientRects().length === 0 || text!.scrollWidth > text!.clientWidth)
+  }
   return (
     <span ref={root} className="contents">
       <TooltipProvider>
-        <Tooltip open={open} onOpenChange={(next) => setOpen(next && labelHidden())}>
+        <Tooltip open={open} onOpenChange={(next) => setOpen(next && labelIncomplete())}>
           <TooltipTrigger asChild>{children}</TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
+          <TooltipContent className="max-w-[min(24rem,calc(100vw-2rem))] wrap-anywhere">{label}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
     </span>

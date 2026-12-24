@@ -112,6 +112,26 @@ describe('ReportsPage', () => {
     expect(privateRequest.mock.calls.length).toBe(loads + 1)
   })
 
+  it('loads the list again when a removal is answered after leaving and coming back', async () => {
+    let list = [{ id: 8, user_id: 9, cadence: 'monthly', email: 'bob@example.test' }, { id: 9, user_id: 10, cadence: 'weekly', email: 'eve@example.test' }]
+    let removed = () => {}
+    privateRequest.mockImplementation((method: string) => method === 'GET'
+      ? Promise.resolve({ data: list, mail_enabled: true })
+      : new Promise<void>((resolve) => { removed = resolve }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+    const open = () => renderWithRouter(<ReportsPage siteId={7} orgId={1} timezone="Asia/Kolkata" />, client)
+    const first = await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove bob@example.test, Monthly' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', expect.anything(), expect.anything()))
+    first.unmount()
+    await open()
+    expect(await screen.findByText(/bob@example\.test/)).toBeVisible()
+    list = list.slice(1)
+    removed()
+    await waitFor(() => expect(screen.queryByText(/bob@example\.test/)).toBeNull())
+    expect(screen.getByText(/eve@example\.test/)).toBeVisible()
+  })
+
   it('offers to try again after an error', async () => {
     answer = () => Promise.reject(new Error('Down for a moment'))
     await mount()
