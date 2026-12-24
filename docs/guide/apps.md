@@ -631,7 +631,7 @@ For `release:`, `environment:`, `platform:`, `process:` and `level:` the search 
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
 
 These commands use the names of version 3. Version 4 still accepts them and prints a warning with the new name.
 
@@ -643,6 +643,15 @@ sentry-cli deploys new -r 1.4.0 -e production
 ```
 
 `releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+
+**Several projects can release the same version.** What a command changes depends on the token:
+
+- A token for one project, as **Settings** creates it, has a release of its own for that project. Two projects with a token each can both release `1.4.0`; commits, deploys and `releases delete` stay separate.
+- A key for the whole organization shares one release between the projects you name.
+- If both kinds release the same version: once the key for the organization adds another project to the release of a token, that token can only add deploys to it. Its other commands answer that the release was not found, until the next `releases new` with that token, which creates its own release.
+- If an organization key names a version that has several releases, it gets the one that belongs to the named project alone or with the fewest others. Without a project, it gets the release for the whole organization, else the one with the most projects, else the oldest. `sentry-cli` 4.x names the project only in `releases new`, so use one kind of key for a version.
+
+A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.
 
 **Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
