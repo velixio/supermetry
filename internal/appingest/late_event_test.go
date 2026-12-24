@@ -431,7 +431,6 @@ func (tx failRegressTx) Exec(ctx context.Context, sql string, args ...any) (pgco
 func TestARolledBackBatchRemembersNoOldBuild(t *testing.T) {
 	pool, w := oldBuildFixture(t)
 	ctx := context.Background()
-	w.retryDelay = time.Millisecond
 	other := NewWriter(pool, NewIntake(Config{QueueSize: 10}), WriterConfig{}) // a second server
 	// The first attempt looks at the release for one issue and fails at the next one.
 	if err := w.flush(ctx, []Queued{queued("z", "fp-z", "b81e004", testNow.Add(-2*time.Hour), 1)}); err != nil {
@@ -454,7 +453,11 @@ func TestARolledBackBatchRemembersNoOldBuild(t *testing.T) {
 		}
 		return err
 	}
-	if err := w.flushRetry(ctx, []Queued{queued("new", "fp", "c3d4e5f", testNow.Add(-90*time.Minute), 1), queued("new-z", "fp-z", "c3d4e5f", testNow, 1)}); err != nil {
+	batch := []Queued{queued("new", "fp", "c3d4e5f", testNow.Add(-90*time.Minute), 1), queued("new-z", "fp-z", "c3d4e5f", testNow, 1)}
+	if err := w.flush(ctx, batch); err == nil {
+		t.Fatal("expected an error")
+	}
+	if err := w.flush(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
 	if got := readIssue(t, pool, "fp").Status; calls != 2 || got != "regressed" {
@@ -470,7 +473,7 @@ func TestARolledBackBatchRemembersNoOldBuild(t *testing.T) {
 		}
 		return errors.New("injected: reply lost after commit")
 	}
-	if err := w.flushRetry(ctx, []Queued{queued("old build", "fp", "d4e5f6a", testNow.Add(-20*time.Hour), 1)}); err == nil {
+	if err := w.flush(ctx, []Queued{queued("old build", "fp", "d4e5f6a", testNow.Add(-20*time.Hour), 1)}); err == nil {
 		t.Error("expected an error")
 	}
 	if len(w.oldBuilds.until) != 0 {

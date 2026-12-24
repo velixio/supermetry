@@ -2890,7 +2890,7 @@
   "pagesReportHealth.explanations.too_old": "ইভেন্টের টাইমস্ট্যাম্প 24 ঘণ্টার বেশি পুরোনো ছিল (অফলাইনে বেশিক্ষণ সারিতে ছিল)।",
   "pagesReportHealth.explanations.app_invalid": "একটি অ্যাপ রিপোর্ট যাচাইয়ে ব্যর্থ হয়েছে (ভুল টাইপ, অতি দীর্ঘ মান বা অজানা enum মান)।",
   "pagesReportHealth.explanations.app_duplicate": "একটি অ্যাপ রিপোর্ট আগেই পাওয়া ইভেন্ট id আবার পাঠিয়েছে।",
-  "pagesReportHealth.explanations.app_rate_limited": "একটি অ্যাপ তার কী-এর ইভেন্টসীমা ছাড়িয়েছে, অথবা ত্রুটি ও অন্যান্য রিপোর্টের সারি পূর্ণ ছিল।",
+  "pagesReportHealth.explanations.app_rate_limited": "একটি অ্যাপ তার কী-এর ইভেন্টসীমা ছাড়িয়েছে, ত্রুটি ও অন্যান্য রিপোর্টের সারি পূর্ণ ছিল, অথবা রিপোর্টটি সংরক্ষণ করার আগেই সার্ভার বন্ধ হয়ে গেছে।",
   "pagesReportHealth.explanations.app_filtered": "প্রকল্পের একটি ইনবাউন্ড ফিল্টার ইভেন্টটি বাদ দিয়েছে (ব্রাউজার এক্সটেনশন, ক্রলার বা localhost)।",
   "pagesReportHealth.explanations.app_key_refused": "একটি অনুরোধে কী ছিল না, অথবা কী-টি ভুল, মেয়াদোত্তীর্ণ বা বাতিল। অনুরোধ গোনা হয়, ইভেন্ট নয়।",
   "pagesReportHealth.explanations.app_origin_refused": "একটি অনুরোধ এমন পেজ থেকে এসেছে যা কী-এর অনুমোদিত অরিজিনে নেই। অনুরোধ গোনা হয়, ইভেন্ট নয়।",

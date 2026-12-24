@@ -2890,7 +2890,7 @@
   "pagesReportHealth.explanations.too_old": "der Zeitstempel des Ereignisses war älter als 24 Stunden (zu lange offline in der Warteschlange).",
   "pagesReportHealth.explanations.app_invalid": "ein App-Bericht hat die Prüfung nicht bestanden (falscher Typ, zu langer Wert oder unbekannter Enum-Wert).",
   "pagesReportHealth.explanations.app_duplicate": "ein App-Bericht wiederholte eine bereits empfangene Ereignis-ID.",
-  "pagesReportHealth.explanations.app_rate_limited": "eine App hat das Ereigniskontingent ihres Schlüssels überschritten, oder die Warteschlange für Fehler und andere Berichte war voll.",
+  "pagesReportHealth.explanations.app_rate_limited": "eine App hat das Ereigniskontingent ihres Schlüssels überschritten, die Warteschlange für Fehler und andere Berichte war voll, oder der Server wurde beendet, bevor er den Bericht speichern konnte.",
   "pagesReportHealth.explanations.app_filtered": "ein Eingangsfilter des Projekts hat das Ereignis verworfen (Browser-Erweiterung, Crawler oder localhost).",
   "pagesReportHealth.explanations.app_key_refused": "eine Anfrage hatte keinen Schlüssel, oder er ist falsch, abgelaufen oder widerrufen. Gezählt werden Anfragen, nicht Ereignisse.",
   "pagesReportHealth.explanations.app_origin_refused": "eine Anfrage kam von einer Seite, die nicht zu den erlaubten Origins des Schlüssels gehört. Gezählt werden Anfragen, nicht Ereignisse.",

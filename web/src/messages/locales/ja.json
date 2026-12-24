@@ -2890,7 +2890,7 @@
   "pagesReportHealth.explanations.too_old": "イベントのタイムスタンプが24時間より古いものでした（オフラインでキューに長く滞留）。",
   "pagesReportHealth.explanations.app_invalid": "アプリのレポートが検証に失敗しました（型の誤り、長すぎる値、不明な列挙値など）。",
   "pagesReportHealth.explanations.app_duplicate": "アプリのレポートが、すでに受信したイベントIDを繰り返しました。",
-  "pagesReportHealth.explanations.app_rate_limited": "アプリがキーのイベント許容量を超えたか、エラーなどのレポートのキューが満杯でした。",
+  "pagesReportHealth.explanations.app_rate_limited": "アプリがキーのイベント許容量を超えたか、エラーなどのレポートのキューが満杯だったか、レポートを保存する前にサーバーが停止しました。",
   "pagesReportHealth.explanations.app_filtered": "プロジェクトの受信フィルターがイベントを破棄しました（ブラウザ拡張機能、クローラー、localhost）。",
   "pagesReportHealth.explanations.app_key_refused": "リクエストにキーがないか、キーが誤っている、期限切れ、または失効しています。イベントではなくリクエストを数えます。",
   "pagesReportHealth.explanations.app_origin_refused": "キーの許可済みオリジンにないページからリクエストが届きました。イベントではなくリクエストを数えます。",

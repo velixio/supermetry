@@ -461,6 +461,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Before anything of the request is stored, so a sender that is told to try
+	// later can send all of it again.
+	places, ok := h.reserve(site, env, cspEvents, now)
+	if !ok {
+		hdr.Set("Retry-After", "5")
+		h.fail(w, http.StatusServiceUnavailable, "ingest queue full")
+		return
+	}
+	defer places.Release()
 	if !h.spike.take(site.ID, events, now) {
 		for range events {
 			h.intake.Drop(site, now, dropstats.AppRateLimited)
@@ -472,7 +481,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := h.process(site, key, env, cspEvents, req, now)
+	out := h.process(site, key, env, cspEvents, req, places, now)
 	switch {
 	case out.accepted == 0 && out.queueFull > 0:
 		h.countBusy(site, now, out)
@@ -575,7 +584,22 @@ type outcome struct {
 	eventID                          string
 }
 
-func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp []appingest.Event, req RequestMeta, now time.Time) outcome {
+// reserve holds room in the event queue for all events of a request, those that
+// session totals become included.
+func (h *Handler) reserve(site sites.Site, env Envelope, csp []appingest.Event, now time.Time) (*appingest.Places, bool) {
+	n := len(csp)
+	for _, it := range env.Items {
+		switch it.Type {
+		case "event":
+			n++
+		case "session", "sessions":
+			n += sessionEventCount(it.Payload)
+		}
+	}
+	return h.intake.Reserve(site, now, n)
+}
+
+func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp []appingest.Event, req RequestMeta, places *appingest.Places, now time.Time) outcome {
 	var out outcome
 	budgetKey := "dsn:" + key.PublicKey
 	count := func(res appingest.Outcome) bool {
@@ -592,7 +616,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 		return false
 	}
 	for _, ev := range csp {
-		count(h.intake.Accept(site, budgetKey, now, ev))
+		count(places.Accept(site, budgetKey, now, ev))
 		if out.eventID == "" {
 			out.eventID = ev.ID
 		}
@@ -683,16 +707,19 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				}
 				body.Attachments, body.Files = h.symbolicationAttachments(prep)
 				site, now := site, now
+				place := places.Split() // the sender gets its answer now, so the room must last
 				if h.symb.SubmitWith(ev, body, body.Row.SDKFingerprint, func(ev appingest.Event, body appingest.Body) {
-					if h.intake.Accept(site, budgetKey, now, ev).Reason == "" && h.bodies != nil && !h.bodies.Enqueue(body) {
+					defer place.Release()
+					if place.Accept(site, budgetKey, now, ev).Reason == "" && h.bodies != nil && !h.bodies.Enqueue(body) {
 						h.stats.Add("body_queue_full", 1)
 					}
 				}) {
 					continue
 				}
+				places.Join(place)
 			}
 			body.Minidump = nil // not processed: the dump is dropped, never stored
-			if count(h.intake.Accept(site, budgetKey, now, ev)) && h.bodies != nil {
+			if count(places.Accept(site, budgetKey, now, ev)) && h.bodies != nil {
 				body.Attachments, body.Files = prep.Metas, prep.Files
 				if !h.bodies.Enqueue(body) {
 					h.stats.Add("body_queue_full", 1)
@@ -707,7 +734,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			}
 			var evRes appingest.Outcome
 			for _, ev := range events {
-				evRes = h.intake.Accept(site, budgetKey, now, ev)
+				evRes = places.Accept(site, budgetKey, now, ev)
 				count(evRes)
 			}
 			h.productSession(site, start, evRes, len(events) == 1)

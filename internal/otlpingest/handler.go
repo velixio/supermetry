@@ -268,6 +268,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	done()
 	h.count("span_invalid", rejected)
 
+	places, ok := h.reserve(site, now, len(events))
+	if !ok {
+		h.dedup.release(digest)
+		hdr.Set("Retry-After", "5")
+		fail(w, http.StatusServiceUnavailable, "ingest queue full")
+		return
+	}
+	defer places.Release()
 	if n := len(batch); n > 0 && h.budget != nil {
 		fit := h.budget.Take(site.ID, n, now)
 		if fit < n {
@@ -290,17 +298,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "ingest queue full")
 		return
 	}
-	if h.intake != nil {
-		budgetKey := "dsn:" + key.PublicKey
-		for _, ev := range events {
-			h.intake.Accept(site, budgetKey, now, ev)
-		}
+	budgetKey := "dsn:" + key.PublicKey
+	for _, ev := range events {
+		places.Accept(site, budgetKey, now, ev)
 	}
 	msg := ""
 	if rejected > 0 {
 		msg = "some spans were rejected (invalid, too old, over a limit or over budget)"
 	}
 	h.respond(w, ct, rejected, msg)
+}
+
+// reserve holds room in the event queue for the errors of a request, before its
+// spans or logs are queued: an exporter that is told to try later sends the whole
+// request again.
+func (h *Handler) reserve(site sites.Site, now time.Time, events int) (*appingest.Places, bool) {
+	if h.intake == nil {
+		return nil, true
+	}
+	return h.intake.Reserve(site, now, events)
 }
 
 // respond writes the ExportTraceServiceResponse in the request's encoding.

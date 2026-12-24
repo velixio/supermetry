@@ -33,6 +33,7 @@ func drain(in *Intake) []Queued {
 		select {
 		case q := <-in.ch:
 			out = append(out, q)
+			in.settle(1) // as the writer does
 		default:
 			return out
 		}

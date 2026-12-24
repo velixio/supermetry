@@ -130,8 +130,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	budgetKey := string(hash[:])
 	parsed := parseEvents(events)
-	// Without room for a screen or custom event the whole request is refused before
-	// anything of it is taken, so the sender can try all of it again.
+	// Without room for one of the events the whole request is refused before anything
+	// of it is taken, so the sender can try all of it again. Screens and custom events
+	// have a queue of their own.
+	reports := 0
+	for _, one := range parsed {
+		if one.ok && !one.IsProduct() {
+			reports++
+		}
+	}
+	places, ok := h.intake.Reserve(site, now, reports)
+	if !ok {
+		w.Header().Set("Retry-After", "5")
+		h.reply(w, http.StatusServiceUnavailable, unavailableBody)
+		return
+	}
+	defer places.Release()
 	products := h.newProducts(site, budgetKey, now, len(parsed))
 	defer products.cancel()
 	if !products.prepare(r.Context(), parsed) {
@@ -157,7 +171,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		outcome := h.intake.Accept(site, budgetKey, now, event)
+		outcome := places.Accept(site, budgetKey, now, event)
 		for _, tag := range outcome.Stripped {
 			out.Warnings = append(out.Warnings, warning{Index: index, Reason: ReasonTagNotAllowed, Tag: tag})
 		}
