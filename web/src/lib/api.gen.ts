@@ -1581,7 +1581,7 @@ export interface paths {
         put?: never;
         /**
          * Run an analytics query
-         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file.
+         * @description Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. The header X-Supermetry-Row-Limit names that number; a file with as many rows can lack the rest. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file.
          */
         post: operations["query"];
         delete?: never;

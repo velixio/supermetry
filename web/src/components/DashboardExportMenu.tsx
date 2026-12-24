@@ -49,12 +49,13 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
     if (anonymous && option.dimension === 'page' && query.filters.length > 0) return
     setExporting(true)
     try {
-      await downloadStatsCSV({
+      const limit = await downloadStatsCSV({
         ...query,
         dimensions: [option.dimension],
         metrics: [option.metric],
         ...(anonymous && option.dimension === 'page' ? { includeImported: false } : {}),
       })
+      if (limit) toast.warning(t.limited(limit))
     } catch (problem) {
       toast.error(problem instanceof ApiProblem ? problem.message : t.failed)
     } finally {

@@ -4262,6 +4262,7 @@
   "shellDashboard.exportMenu.exportCsv": "Export CSV",
   "shellDashboard.exportMenu.exporting": "Exporting…",
   "shellDashboard.exportMenu.failed": "CSV export failed.",
+  "shellDashboard.exportMenu.limited": "The file ends at the limit of {rows} rows, so some may be missing. Choose a shorter period or add a filter.",
   "shellDashboard.exportMenu.safeOnly": "Safe aggregate categories only.",
   "shellDashboard.exportMenu.verifiedPages": "Verified pages (partial)",
   "shellDashboard.exportMenu.options.time": "Timeseries",

@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "CSV एक्सपोर्ट करें",
   "shellDashboard.exportMenu.exporting": "एक्सपोर्ट हो रहा है…",
   "shellDashboard.exportMenu.failed": "CSV एक्सपोर्ट विफल रहा।",
+  "shellDashboard.exportMenu.limited": "फ़ाइल {rows} पंक्तियों की सीमा पर ख़त्म होती है, इसलिए कुछ पंक्तियाँ छूट सकती हैं। छोटी अवधि चुनें या फ़िल्टर जोड़ें।",
   "shellDashboard.exportMenu.safeOnly": "सिर्फ़ सुरक्षित समग्र श्रेणियाँ।",
   "shellDashboard.exportMenu.verifiedPages": "सत्यापित पेज (आंशिक)",
   "shellDashboard.exportMenu.options.time": "टाइमसीरीज़",

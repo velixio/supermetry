@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "CSV exporteren",
   "shellDashboard.exportMenu.exporting": "Exporteren…",
   "shellDashboard.exportMenu.failed": "CSV-export mislukt.",
+  "shellDashboard.exportMenu.limited": "Het bestand eindigt bij de limiet van {rows} rijen, dus er kunnen rijen ontbreken. Kies een kortere periode of voeg een filter toe.",
   "shellDashboard.exportMenu.safeOnly": "Alleen veilige geaggregeerde categorieën.",
   "shellDashboard.exportMenu.verifiedPages": "Geverifieerde pagina’s (gedeeltelijk)",
   "shellDashboard.exportMenu.options.time": "Tijdreeks",

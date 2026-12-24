@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "Экспорт в CSV",
   "shellDashboard.exportMenu.exporting": "Экспортируем…",
   "shellDashboard.exportMenu.failed": "Не удалось выполнить экспорт в CSV.",
+  "shellDashboard.exportMenu.limited": "Файл заканчивается на ограничении по числу строк ({rows}), поэтому некоторых строк может не хватать. Выберите более короткий период или добавьте фильтр.",
   "shellDashboard.exportMenu.safeOnly": "Только безопасные агрегированные категории.",
   "shellDashboard.exportMenu.verifiedPages": "Проверенные страницы (частично)",
   "shellDashboard.exportMenu.options.time": "Временной ряд",

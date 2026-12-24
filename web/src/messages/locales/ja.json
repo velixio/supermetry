@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "CSVをエクスポート",
   "shellDashboard.exportMenu.exporting": "エクスポート中…",
   "shellDashboard.exportMenu.failed": "CSVのエクスポートに失敗しました。",
+  "shellDashboard.exportMenu.limited": "ファイルは上限の{rows}行で終わっているため、一部の行が含まれていない可能性があります。期間を短くするか、フィルターを追加してください。",
   "shellDashboard.exportMenu.safeOnly": "安全な集計カテゴリのみです。",
   "shellDashboard.exportMenu.verifiedPages": "検証済みのページ（一部）",
   "shellDashboard.exportMenu.options.time": "時系列",

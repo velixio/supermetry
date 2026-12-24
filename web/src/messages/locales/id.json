@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "Ekspor CSV",
   "shellDashboard.exportMenu.exporting": "Mengekspor…",
   "shellDashboard.exportMenu.failed": "Ekspor CSV gagal.",
+  "shellDashboard.exportMenu.limited": "File berakhir pada batas {rows} baris, jadi mungkin ada baris yang tidak disertakan. Pilih periode yang lebih pendek atau tambahkan filter.",
   "shellDashboard.exportMenu.safeOnly": "Hanya kategori agregat yang aman.",
   "shellDashboard.exportMenu.verifiedPages": "Halaman terverifikasi (sebagian)",
   "shellDashboard.exportMenu.options.time": "Deret waktu",

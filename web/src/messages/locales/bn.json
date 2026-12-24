@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "CSV রপ্তানি করুন",
   "shellDashboard.exportMenu.exporting": "রপ্তানি হচ্ছে…",
   "shellDashboard.exportMenu.failed": "CSV রপ্তানি ব্যর্থ হয়েছে।",
+  "shellDashboard.exportMenu.limited": "ফাইলটি {rows} সারির সীমায় শেষ হয়েছে, তাই কিছু সারি বাদ পড়ে থাকতে পারে। ছোট সময়কাল বেছে নিন বা একটি ফিল্টার যোগ করুন।",
   "shellDashboard.exportMenu.safeOnly": "শুধু নিরাপদ সমষ্টিগত বিভাগ।",
   "shellDashboard.exportMenu.verifiedPages": "যাচাইকৃত পেজ (আংশিক)",
   "shellDashboard.exportMenu.options.time": "টাইমসিরিজ",

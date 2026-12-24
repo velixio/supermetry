@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "Eksportuj CSV",
   "shellDashboard.exportMenu.exporting": "Eksportowanie…",
   "shellDashboard.exportMenu.failed": "Eksport CSV nie powiódł się.",
+  "shellDashboard.exportMenu.limited": "Plik kończy się na limicie wierszy ({rows}), więc niektórych może brakować. Wybierz krótszy okres lub dodaj filtr.",
   "shellDashboard.exportMenu.safeOnly": "Tylko bezpieczne kategorie zbiorcze.",
   "shellDashboard.exportMenu.verifiedPages": "Zweryfikowane strony (częściowe)",
   "shellDashboard.exportMenu.options.time": "Szereg czasowy",

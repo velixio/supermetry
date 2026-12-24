@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "CSV dışa aktar",
   "shellDashboard.exportMenu.exporting": "Dışa aktarılıyor…",
   "shellDashboard.exportMenu.failed": "CSV dışa aktarma başarısız oldu.",
+  "shellDashboard.exportMenu.limited": "Dosya {rows} satır sınırında bitiyor, bu nedenle bazı satırlar eksik olabilir. Daha kısa bir dönem seçin veya bir filtre ekleyin.",
   "shellDashboard.exportMenu.safeOnly": "Yalnızca güvenli toplu kategoriler.",
   "shellDashboard.exportMenu.verifiedPages": "Doğrulanmış sayfalar (kısmi)",
   "shellDashboard.exportMenu.options.time": "Zaman serisi",

@@ -18,6 +18,7 @@ import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { downloadStatsJSON } from './fullReportExport'
 import { shell } from '@/messages/shell'
+import { shellDashboard } from '@/messages/shellDashboard'
 
 type Row = Record<string, unknown>
 
@@ -99,8 +100,8 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
     try {
       const exportQuery = { ...reportQuery, metrics: (exportMetrics.length > 0 ? exportMetrics : [sortMetric]) as StatsQuery['metrics'], limit: undefined }
       if (kind === 'csv') {
-        await downloadStatsCSV(exportQuery)
-        setStatus({ ok: true, text: t.exported('CSV') })
+        const limit = await downloadStatsCSV(exportQuery)
+        setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(limit) : t.exported('CSV') })
       } else {
         const name = await downloadStatsJSON(exportQuery, dimension, exportColumns)
         setStatus({ ok: true, text: t.exported(name) })

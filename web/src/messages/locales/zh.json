@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "导出 CSV",
   "shellDashboard.exportMenu.exporting": "正在导出…",
   "shellDashboard.exportMenu.failed": "CSV 导出失败。",
+  "shellDashboard.exportMenu.limited": "文件在 {rows} 行的上限处结束，因此可能缺少部分行。请选择更短的时间段或添加筛选条件。",
   "shellDashboard.exportMenu.safeOnly": "仅限安全的汇总类别。",
   "shellDashboard.exportMenu.verifiedPages": "已验证页面（部分）",
   "shellDashboard.exportMenu.options.time": "时间序列",

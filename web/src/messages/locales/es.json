@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "Exportar CSV",
   "shellDashboard.exportMenu.exporting": "Exportando…",
   "shellDashboard.exportMenu.failed": "La exportación CSV falló.",
+  "shellDashboard.exportMenu.limited": "El archivo termina en el límite de {rows} filas, así que pueden faltar algunas. Elige un período más corto o añade un filtro.",
   "shellDashboard.exportMenu.safeOnly": "Solo categorías agregadas seguras.",
   "shellDashboard.exportMenu.verifiedPages": "Páginas verificadas (parcial)",
   "shellDashboard.exportMenu.options.time": "Serie temporal",

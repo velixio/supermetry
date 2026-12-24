@@ -4263,6 +4263,7 @@
   "shellDashboard.exportMenu.exportCsv": "تصدير CSV",
   "shellDashboard.exportMenu.exporting": "جارٍ التصدير…",
   "shellDashboard.exportMenu.failed": "فشل تصدير CSV.",
+  "shellDashboard.exportMenu.limited": "ينتهي الملف عند الحد الأقصى لعدد الصفوف ({rows})، لذا قد تكون بعض الصفوف ناقصة. اختر فترة أقصر أو أضف عامل تصفية.",
   "shellDashboard.exportMenu.safeOnly": "فئات مجمّعة آمنة فقط.",
   "shellDashboard.exportMenu.verifiedPages": "الصفحات الموثّقة (جزئي)",
   "shellDashboard.exportMenu.options.time": "السلسلة الزمنية",
