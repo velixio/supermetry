@@ -166,7 +166,7 @@ func TestSharedReleaseAndALimitedToken(t *testing.T) {
 	if s, _ := e.json(t, "PUT", relBase+"1.0/", ten, map[string]any{"ref": "x"}); s != 200 {
 		t.Fatalf("update of its own release = %d", s)
 	}
-	// sentry-cli 2.x and 3.x with one project
+	// sentry-cli 2.x with one project
 	if s, _ := e.json(t, "POST", projBase+"20/releases/", full, map[string]any{"version": "1.0", "projects": []int{20}}); s != 208 || e.rows(t, "1.0") != "{10,20} 0 -" {
 		t.Fatalf("create on a project route = %d, %s", s, e.rows(t, "1.0"))
 	}
