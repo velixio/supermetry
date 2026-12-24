@@ -174,6 +174,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: the label of a deploy in a chart shows the version of names such as `App 1.2.3 (4.5)`, `Shop 1.2.3 for iOS 17.0` or `shop@release-1.2.3`, not the build number, the system or a part of the name.
 - On a phone, the columns of the revenue tables no longer touch with large amounts, the result of an update is fully visible in the update history, and with text at 200% the pages keep the width of the screen while an update is available.
 - The charts of the App Monitoring overview and of GitHub stars have a grid line for each number of the axis.
+- "Revenue over time" shows every day of the period. Days without revenue were left out, so the bars after them stood on the wrong day and the comparison could show another day. The chart has dates and amounts on its axes.
+- Journeys say "1 visitor", not "1 visitors", and the other languages use their plural forms too. The values of the Web Vitals cards stay on one line.
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.

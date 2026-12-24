@@ -51,6 +51,12 @@ test('Web Vitals diagnostic breakdowns work at desktop and mobile widths', async
   await expect(page.getByRole('region', { name: 'First Contentful Paint' })).toContainText('1.9 s')
   await expect(page.getByRole('region', { name: 'Time to First Byte' })).toContainText('Poor')
 
+  // The five values stand on one line, also when the text above one of them needs two lines.
+  const values = page.getByRole('region', { name: /Paint|Shift|Byte/ }).locator('strong')
+  await expect(values).toHaveCount(5)
+  const tops = await values.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)))
+  expect(new Set(tops).size).toBe(1)
+
   const breakdown = page.getByRole('tablist', { name: 'Vitals breakdown' })
   for (const label of ['Page', 'Device', 'Country', 'Browser']) {
     await expect(breakdown.getByRole('tab', { name: label })).toBeVisible()

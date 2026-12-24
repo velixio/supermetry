@@ -96,9 +96,10 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
   const state = rating(metric, value.p75)
   return (
     <Card aria-label={name} role="region">
-      <CardHeader>
+      {/* `grow`: the values of all cards stay on one line when a longer language needs two lines here. */}
+      <CardHeader className="grow">
         <CardTitle>{name}</CardTitle>
-        <CardDescription>{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
+        <CardDescription className="text-xs">{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">

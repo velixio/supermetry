@@ -39,6 +39,11 @@ test('revenue breakdown, attribution and customers', async ({ page, owner }) => 
   await owner.login(page, url)
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  // The answer has one day of three; the chart and its table show all three, with dates and amounts on the axes.
+  const trend = page.getByRole('region', { name: 'Revenue over time' })
+  await expect(trend.getByRole('row')).toHaveText([/Date/, /Sep 28, 2026\$40\.00/, /Sep 29, 2026\$0\.00/, /Sep 30, 2026\$0\.00/])
+  await expect(trend.locator('.recharts-xAxis-tick-labels text')).toHaveText(['Sep 28', 'Sep 29', 'Sep 30'])
+  await expect(trend.locator('.recharts-yAxis-tick-labels text').last()).toHaveText('$40')
   await expect(page.getByRole('heading', { name: 'Revenue by breakdown' })).toBeVisible()
   await expect(page.getByRole('rowheader', { name: /Direct or unknown/ })).toBeVisible()
   await expect(page.getByText(/capped at 20,000 orders/i)).toBeVisible()
