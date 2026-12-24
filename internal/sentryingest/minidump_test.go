@@ -215,12 +215,15 @@ func FuzzMinidumpForm(f *testing.F) {
 	boundary := strings.TrimPrefix(ct, "multipart/form-data; boundary=")
 	f.Add(body.Bytes(), boundary)
 	f.Add([]byte("--b\r\nContent-Disposition: form-data; name=\"upload_file_minidump\"\r\n\r\nMDMP\r\n--b--"), "b")
+	inParts, ct := multipartBody(f, formPart{"sentry__2", "", []byte(`"r"}`)}, formPart{"sentry__1", "", []byte(`{"release":`)}, formPart{"sentry__1", "", []byte("x")},
+		formPart{"sentry___initialScope", "", []byte(`{"tags":{"a":"b"}}`)})
+	f.Add(inParts.Bytes(), strings.TrimPrefix(ct, "multipart/form-data; boundary="))
 	f.Fuzz(func(t *testing.T, data []byte, boundary string) {
 		if len(data) > 1<<20 {
 			return
 		}
 		form, _ := parseMinidumpForm(data, boundary)
-		total := len(form.file) + len(form.sentry)
+		total := len(form.file) + len(form.sentry) + len(form.scope)
 		for k, v := range form.fields {
 			total += len(k) + len(v)
 		}

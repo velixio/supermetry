@@ -27,6 +27,9 @@ const (
 	maxMinidumpParts    = 100
 	maxMinidumpFieldLen = 1 << 10
 	minidumpFileField   = "upload_file_minidump"
+	// initialScopeField is what the Electron SDK knows at the start of the app: release,
+	// environment, user and tags. A crash of a renderer has no event, only this.
+	initialScopeField = "sentry___initialScope"
 	// maxMinidumpRequests bounds the /minidump/ bodies held in memory at once:
 	// each can take up to twice the dump size while it is parsed.
 	maxMinidumpRequests = 4
@@ -39,8 +42,10 @@ var errMinidumpForm = errors.New("malformed minidump form")
 // minidumpForm is what the allowlisted parts of a Crashpad upload hold.
 type minidumpForm struct {
 	file   []byte
-	sentry []byte            // the "sentry" JSON event
+	sentry []byte            // the "sentry" JSON event, or the one sent in parts
+	scope  []byte            // the JSON of initialScopeField
 	fields map[string]string // sentry[...] and Crashpad annotations, by field name
+	lost   bool              // the event came in parts that do not make one
 }
 
 // parseMinidumpForm reads the multipart body. Only the dump, the sentry event
@@ -56,9 +61,15 @@ func readMinidumpForm(body []byte, boundary string, lease *bodyLease) (minidumpF
 	f := minidumpForm{fields: map[string]string{}}
 	mr := multipart.NewReader(bytes.NewReader(body), boundary)
 	fieldBytes := 0
+	var parts eventParts
 	for i := 0; ; i++ {
 		part, err := mr.NextPart()
 		if err == io.EOF {
+			if f.sentry == nil {
+				f.sentry, err = parts.join(lease)
+				f.lost = err == nil && f.sentry == nil && parts.seen
+				return f, err
+			}
 			return f, nil
 		}
 		if err != nil || i >= maxMinidumpParts {
@@ -91,8 +102,33 @@ func readMinidumpForm(body []byte, boundary string, lease *bodyLease) (minidumpF
 			}
 			if err == nil && json.Valid(data) {
 				f.sentry = data
+				parts.drop(lease)
 			} else {
 				lease.release(int64(cap(data)))
+			}
+		case name == initialScopeField:
+			if f.scope != nil {
+				continue
+			}
+			data, err := io.ReadAll(io.LimitReader(part, maxMinidumpFields+1))
+			if err != nil {
+				return f, errMinidumpForm
+			}
+			f.scope = []byte{}
+			if fieldBytes+len(data) <= maxMinidumpFields {
+				fieldBytes += len(data)
+				f.scope = data
+			}
+		case eventPartNumber(name) > 0:
+			if f.sentry != nil {
+				continue
+			}
+			err := parts.read(eventPartNumber(name), part, lease)
+			if errors.Is(err, errBodyBudget) {
+				return f, err
+			}
+			if err != nil {
+				return f, errMinidumpForm
 			}
 		case minidumpFieldAllowed(name):
 			data, err := io.ReadAll(io.LimitReader(part, maxMinidumpFieldLen))
@@ -121,10 +157,21 @@ func minidumpFieldAllowed(name string) bool {
 // minidumpEvent builds the event JSON of an upload: the sentry JSON when sent,
 // overlaid with the bracket fields and the Crashpad annotations.
 func minidumpEvent(f minidumpForm, id string) ([]byte, error) {
-	m := map[string]any{}
-	if len(f.sentry) > 0 {
-		if err := json.Unmarshal(f.sentry, &m); err != nil || m == nil {
-			m = map[string]any{}
+	m, err := decodeObject(f.sentry)
+	if err != nil {
+		m = map[string]any{}
+	}
+	tags := tagPairs(m["tags"])
+	if scope, err := decodeObject(f.scope); err == nil {
+		for _, key := range []string{"release", "environment", "user"} {
+			if m[key] == nil && scope[key] != nil {
+				m[key] = scope[key]
+			}
+		}
+		for k, v := range tagPairs(scope["tags"]) {
+			if _, ok := tags[k]; !ok {
+				tags[k] = v
+			}
 		}
 	}
 	m["event_id"] = id
@@ -143,7 +190,6 @@ func minidumpEvent(f minidumpForm, id string) ([]byte, error) {
 	if _, ok := m["release"]; !ok {
 		set("release", "ver")
 	}
-	tags := tagPairs(m["tags"])
 	for name, v := range f.fields {
 		if k, ok := strings.CutPrefix(name, "sentry[tags]["); ok {
 			tags[strings.TrimSuffix(k, "]")] = v
@@ -301,6 +347,13 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 
 	id := newEventID()
 	payload, err := minidumpEvent(form, id)
+	if len(form.sentry) > 0 && (err != nil || len(payload) > MaxEventBytes) { // the crash counts without its event
+		form.sentry, form.lost = nil, true
+		payload, err = minidumpEvent(form, id)
+	}
+	if form.lost {
+		h.stats.Add("minidump_event_dropped", 1)
+	}
 	if err != nil || len(payload) > MaxEventBytes {
 		h.minidumpFail(w, http.StatusBadRequest, "invalid event")
 		return
