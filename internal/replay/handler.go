@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,7 +231,8 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if Sampled(current, settings.SampleRate.V) || previous != 0 && Sampled(previous, settings.SampleRate.V) {
+	visit, _ := h.visit(site, current, previous, h.clock.Now())
+	if chosen(settings, current, previous, visit.VisitorID) {
 		response.Mode = "full"
 	}
 	writeStart(w, response)
@@ -319,10 +321,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 			h.byteBudget.Refund(site.ID, int64(len(body)))
 		}
 	}()
-	visit, found := h.deps.Sessions.JoinSnapshot(session.Hit{
-		SiteID: site.ID, Retention: site.Retention, TS: now, LocalDay: salts.LocalDay(now, site.TZ),
-		VisitorID: current, PrevVisitorID: previous, JoinOnly: true,
-	})
+	visit, found := h.visit(site, current, previous, now)
 	if !found {
 		health.ReplayNoSession.Add(1)
 		w.WriteHeader(http.StatusAccepted)
@@ -343,8 +342,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		h.drop(w)
 		return
 	}
-	sampled := Sampled(current, settings.SampleRate.V) || previous != 0 && Sampled(previous, settings.SampleRate.V)
-	if !sampled {
+	if !chosen(settings, current, previous, visit.VisitorID) {
 		h.reject(w, http.StatusBadRequest)
 		return
 	}
@@ -397,6 +395,23 @@ func (h *Handler) site(publicID string) (sites.Site, bool) {
 	}
 	site, ok := h.deps.Sites.ByPublicID(publicID)
 	return site, ok && site.TZ != nil && !site.Demo
+}
+
+// visit returns the visit that is going on. It keeps the visitor number that it
+// began with, also after midnight.
+func (h *Handler) visit(site sites.Site, current, previous int64, now time.Time) (session.Snapshot, bool) {
+	return h.deps.Sessions.JoinSnapshot(session.Hit{
+		SiteID: site.ID, Retention: site.Retention, TS: now, LocalDay: salts.LocalDay(now, site.TZ),
+		VisitorID: current, PrevVisitorID: previous, JoinOnly: true,
+	})
+}
+
+// chosen says whether the sample rate selects one of the visitor numbers. With the
+// first number of the visit, a recording that was chosen goes on after midnight.
+func chosen(settings SiteSettings, numbers ...int64) bool {
+	return slices.ContainsFunc(numbers, func(number int64) bool {
+		return number != 0 && Sampled(number, settings.SampleRate.V)
+	})
 }
 
 func (h *Handler) visitorIDs(site sites.Site, ip netip.Addr, userAgent string, now time.Time) (int64, int64, bool) {
