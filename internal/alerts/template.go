@@ -97,10 +97,58 @@ func RenderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 		}
 		out.Subject = standard.Subject
 	}
-	if kind == ChannelDiscord {
-		out.Body = clipDiscord(out.Body)
-	}
+	out.Body = clipTemplateBody(kind, out.Body)
 	return out, nil
+}
+
+// checkTemplate renders a template with the example alert. Unlike RenderTemplate, it
+// refuses a text that is too long.
+func checkTemplate(kind ChannelKind, input TemplateInput, example Notification) (RenderedMessage, error) {
+	full, err := renderTemplate(kind, input, example, true)
+	if err != nil || len(full.Body) > MaxTemplateBodyBytes {
+		return RenderedMessage{}, ErrInvalidTemplate
+	}
+	return RenderTemplate(kind, input, example)
+}
+
+// clipTemplateBody shortens the text of a customized template, because long names and
+// titles must not keep an alert from being sent.
+func clipTemplateBody(kind ChannelKind, body string) string {
+	if len(body) > MaxTemplateBodyBytes {
+		body = clipBefore(kind, body, len(clipBytes(body, MaxTemplateBodyBytes))-len("…"))
+	}
+	if kind == ChannelDiscord {
+		body = clipDiscord(body)
+	}
+	return body
+}
+
+var (
+	// These parts of a message are useless or wrong when they are cut: links, and by
+	// channel tags, entities, links with a text and characters after a backslash.
+	wholeLink    = regexp.MustCompile(`https?://[^\s<>]+`)
+	wholeSlack   = regexp.MustCompile(`<[^<>\n]*>|&(?:amp|lt|gt);|` + wholeLink.String())
+	wholeDiscord = regexp.MustCompile(`\[[^\[\]\n]*\]\([^()\s]*\)|<[^<>\s]*>|\\[!-/:-@\[-` + "`" + `{-~]|` + wholeLink.String())
+)
+
+// clipBefore cuts the text at a byte and adds an ellipsis. If that is inside a part
+// that has to stay whole, it cuts before the part.
+func clipBefore(kind ChannelKind, text string, cut int) string {
+	whole := wholeLink
+	switch kind {
+	case ChannelSlack:
+		whole = wholeSlack
+	case ChannelDiscord:
+		whole = wholeDiscord
+	}
+	for _, part := range whole.FindAllStringIndex(text, -1) {
+		// An ellipsis right after a link would become part of it.
+		if part[0] < cut && (cut < part[1] || cut == part[1] && text[part[0]] == 'h') {
+			cut = part[0]
+			break
+		}
+	}
+	return text[:cut] + "…"
 }
 
 func renderTemplate(kind ChannelKind, input TemplateInput, notification Notification, customized bool) (RenderedMessage, error) {
@@ -118,8 +166,6 @@ func renderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 	if err != nil {
 		return RenderedMessage{}, ErrInvalidTemplate
 	}
-	// Long names and titles must not keep an alert from being sent.
-	body = clipBytes(body, MaxTemplateBodyBytes)
 	subject := ""
 	if input.Subject != "" {
 		subject, err = executeTemplate("subject", input.Subject, values)

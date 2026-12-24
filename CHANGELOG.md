@@ -68,7 +68,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Without email, the admin pages show a one-time password link only while it works; then they say that it was used or has expired. The "Add user" dialog no longer closes on Escape or a click beside it while it shows the link.
 - A new invitation replaces an open one to the same address in the same organization, once its email was sent. The audit log has an entry for the replaced one.
 - Alert messages and issue notices that Supermetry writes have no link previews in Slack, Discord and Telegram any more. Message templates of your own keep them.
-- Settings, Message templates shows the text that alerts send without a template, and Send test sends that text. Before, both showed a general text that no alert rule sent. For webhook channels the test now has the `app_rule` format, with the same fields as before and the ones of a metric rule.
+- Settings, Message templates shows the text that alerts send without a template, and Send test sends that text. Before, both showed a general text that no alert rule sent. The test for webhook channels stays as it was and has the new field `"test": true`.
 
 ### Fixed
 

@@ -4587,7 +4587,7 @@ export interface paths {
         put?: never;
         /**
          * Validate and preview a template with sample alert data
-         * @description The result is what a channel test sends. An empty body previews the text that is sent without a template.
+         * @description The example is an alert of a metric rule. An empty body previews the text that is sent without a template.
          */
         post: operations["previewNotificationTemplate"];
         delete?: never;

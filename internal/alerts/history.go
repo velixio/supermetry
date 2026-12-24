@@ -300,7 +300,7 @@ func (s *Service) SaveTemplate(ctx context.Context, principal authz.Principal, k
 	if !authz.Can(principal, authz.ActionChannelsManage, 0) {
 		return MessageTemplate{}, ErrForbidden
 	}
-	if _, err := RenderTemplate(kind, input, sampleNotification(s.now())); err != nil {
+	if _, err := checkTemplate(kind, input, sampleNotification(s.now())); err != nil {
 		return MessageTemplate{}, err
 	}
 	var item MessageTemplate
@@ -329,8 +329,8 @@ func (s *Service) ResetTemplate(ctx context.Context, principal authz.Principal, 
 	return MessageTemplate{Kind: kind, IsDefault: true}, err
 }
 
-// PreviewTemplate shows what Send test sends with a template, or with an empty
-// body what it sends without one.
+// PreviewTemplate shows an alert of a metric rule with a template, or with an empty
+// body without one. Send test sends the same, except to webhook channels.
 func (s *Service) PreviewTemplate(_ context.Context, principal authz.Principal, kind ChannelKind, input TemplateInput) (RenderedMessage, error) {
 	if !authz.Can(principal, authz.ActionChannelsRead, 0) {
 		return RenderedMessage{}, ErrForbidden
@@ -339,7 +339,7 @@ func (s *Service) PreviewTemplate(_ context.Context, principal authz.Principal, 
 	if input.Body == "" && validChannelKind(kind) {
 		return renderDefault(kind, sample)
 	}
-	return RenderTemplate(kind, input, sample)
+	return checkTemplate(kind, input, sample)
 }
 
 func (s *Service) SaveSettings(ctx context.Context, principal authz.Principal, retentionDays int) (NotificationSettings, error) {
@@ -382,8 +382,8 @@ func (s *Service) RetentionJob() scheduler.Job {
 	}}
 }
 
-// sampleNotification is what previews show and Send test sends: a metric rule that
-// fired. The fields of an issue are there for customized templates; without an
+// sampleNotification is what previews show and Send test sends to people: a metric
+// rule that fired. The fields of an issue are there for customized templates; without an
 // issue id the default message does not use them.
 func sampleNotification(now time.Time) Notification {
 	to := now.UTC().Truncate(time.Minute)

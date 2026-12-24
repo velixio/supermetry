@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf16"
 
@@ -168,6 +167,7 @@ type webhookPayload struct {
 	Threshold float64   `json:"threshold"`
 	FiredAt   time.Time `json:"fired_at"`
 	Message   string    `json:"message"`
+	Test      bool      `json:"test,omitempty"`
 	*webhookRule
 }
 
@@ -245,14 +245,13 @@ const (
 // clipDiscord shortens a message to Discord's limit. Discord does not say how it
 // counts characters outside the basic plane, so they count as two.
 func clipDiscord(text string) string {
-	units, cut := 0, 0
+	units, cut := 0, 0 // cut is a byte
 	for i, r := range text {
 		if units < discordMessageMax {
 			cut = i // the text before it and an ellipsis fit
 		}
 		if units += utf16.RuneLen(r); units > discordMessageMax {
-			// A backslash left alone would escape the ellipsis.
-			return strings.TrimRight(text[:cut], "\\") + "…"
+			return clipBefore(ChannelDiscord, text, cut)
 		}
 	}
 	return text
@@ -312,7 +311,7 @@ func webhookBodyRendered(kind ChannelKind, notification Notification, message st
 		return json.Marshal(webhookPayload{
 			Alert: notification.Kind, Site: notification.SiteID, Value: notification.Value,
 			Threshold: notification.Threshold, FiredAt: notification.FiredAt, Message: message,
-			webhookRule: newWebhookRule(notification),
+			Test: notification.Test, webhookRule: newWebhookRule(notification),
 		})
 	case ChannelSlack:
 		body := slackMessage{Text: message, Mrkdwn: style.customized}
