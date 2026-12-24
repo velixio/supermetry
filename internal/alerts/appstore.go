@@ -52,10 +52,14 @@ func scanIssueInto(row rowScanner, i *AppIssue, extra ...any) error {
 	return row.Scan(append(dest, extra...)...)
 }
 
+// NewIssues goes by the time the issue was created too: its first event can have
+// happened long before it arrived, for example on a device without a connection.
 func (s *AppStore) NewIssues(ctx context.Context, siteID int32, since time.Time, kinds []string, limit int) ([]AppIssue, error) {
 	rows, err := s.pool.Query(ctx, `
 select `+issueSelect("first_release")+` from app_issues i
-where i.site_id = $1 and i.merged_into is null and i.first_seen >= $2 and (coalesce(cardinality($3::text[]), 0) = 0 or i.kind = any($3))
+where i.site_id = $1 and i.merged_into is null
+  and (i.first_seen >= $2 or i.id in (select a.issue_id from app_issue_activity a where a.site_id = $1 and a.kind = 'first_seen' and a.at >= $2))
+  and (coalesce(cardinality($3::text[]), 0) = 0 or i.kind = any($3))
 order by i.first_seen, i.id limit $4`, siteID, since, kinds, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read new app issues: %w", err)

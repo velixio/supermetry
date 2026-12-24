@@ -181,6 +181,8 @@ func (r *Reports) deliver(ctx context.Context, subscription Subscription, sentAt
 	if err := r.mailer.Send(ctx, message); err != nil {
 		return fmt.Errorf("send report subscription %d: %w", subscription.ID, err)
 	}
+	ctx, cancel := mail.SaveContext(ctx)
+	defer cancel()
 	if err := store.MarkReportSent(ctx, r.store, subscription.ID, sentAt); err != nil {
 		return fmt.Errorf("mark report subscription %d sent: %w", subscription.ID, err)
 	}

@@ -117,7 +117,7 @@ type AppNotification struct {
 // AppSource reads the candidates the app alerts evaluate.
 type AppSource interface {
 	Site(ctx context.Context, siteID int32) (AppSite, error)
-	// NewIssues lists issues first seen at or after since; kinds filters when non-empty.
+	// NewIssues lists issues first seen, or created, at or after since; kinds filters when non-empty.
 	NewIssues(ctx context.Context, siteID int32, since time.Time, kinds []string, limit int) ([]AppIssue, error)
 	// RegressedIssues lists issues regressed at or after since.
 	RegressedIssues(ctx context.Context, siteID int32, since time.Time, limit int) ([]AppIssue, error)

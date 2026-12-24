@@ -148,6 +148,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - On a narrow phone, Sessions & users, an event with long tags or breadcrumbs, Realtime, Goals and, in German, Session replays no longer scroll sideways as a whole page; the goals table scrolls by itself. The filters of the Issues page also fit with text twice as large.
 - In the charts of App Monitoring, the label of a deploy shows the version without the package name and no longer lies over the numbers of the axis, in Arabic too. The list below the chart has the full names.
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
+- App Monitoring: a new issue sends its "new issue" alert also when its first event is more than a day old on arrival, for example from a device that was offline. Before, only the issue webhook was sent.
+- Emails are no longer sent twice when the server stops right after the mail server took one. This applies to reports, issue notifications and notices about a deletion.
+- Cron monitors: enabling a monitor whose time zone the server does not know says so with status `400`, instead of a general error.
 - Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
