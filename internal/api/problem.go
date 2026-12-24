@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"supermetry/internal/problemcode"
 	"supermetry/internal/reqlog"
 )
 
@@ -20,6 +21,14 @@ func newProblem(status int, problemType, title, detail string) Problem {
 func writeProblem(w http.ResponseWriter, problem Problem) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(problem.Status)
+	if problem.Code == nil && problem.Detail != nil {
+		if code, params := problemcode.Of(*problem.Detail); code != "" {
+			problem.Code = &code
+			if params != nil {
+				problem.Params = &params
+			}
+		}
+	}
 	_ = json.NewEncoder(w).Encode(problem)
 }
 

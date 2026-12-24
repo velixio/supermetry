@@ -10215,6 +10215,16 @@ components:
           maximum: 599
         detail:
           type: string
+        code:
+          type: string
+          description: >-
+            A stable name of the reason, for example `issue_not_found`. Problems about a malformed request have none.
+            The detail can change, the code does not.
+        params:
+          type: object
+          additionalProperties:
+            type: string
+          description: The values in the detail of a problem with a code, for example the `count` of a limit.
         position:
           type: integer
           minimum: 0
