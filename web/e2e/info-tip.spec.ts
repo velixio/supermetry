@@ -131,7 +131,7 @@ test('an entry of the collapsed sidebar shows its name in a tooltip', async ({ p
   await page.mouse.move(900, 500, { steps: 5 })
   await expect(page.locator('[data-slot=sidebar][data-state=collapsed]')).toHaveCount(1)
   await expect(page.locator('[data-slot=sidebar][data-peek=true]')).toHaveCount(0)
-  const entry = page.locator('[data-sidebar=menu-button][href$="/sessions"]').first()
+  const entry = page.locator('[data-sidebar=menu-button][href*="/sessions?"]').first()
   // The sidebar opens after 300 ms under the pointer and the tooltip goes, so the page itself notes what it showed.
   await page.evaluate(() => {
     const seen: string[] = []
