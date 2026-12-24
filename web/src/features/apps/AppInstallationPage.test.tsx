@@ -81,6 +81,8 @@ describe('AppInstallationPage', () => {
     // The Sentry setup comes first: DSN with copy, snippets that set only dsn and release.
     expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
     expect(screen.getByRole('button', { name: 'Copy DSN' })).toBeInTheDocument()
+    // Tracing speaks of the DSN and release "as above", so it follows the SDK setup.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent).slice(0, 3)).toEqual(['Your DSN', 'Add your SDK', 'Performance and traces'])
     expect(screen.getByText(/Without it, crash-free rates fall back to error events\./)).toBeInTheDocument()
     expect(screen.getByText(/Sentry SDKs count an app open per session when/)).toHaveTextContent('Use track() and screen() from the Supermetry kits for custom events and screens.')
     expect(screen.getByLabelText('JavaScript (browser) setup')).toHaveTextContent(`dsn: "${dsnKey.dsn}"`)

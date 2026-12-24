@@ -122,6 +122,32 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
         {dsnKeys.isSuccess && !primary ? <p className="text-sm text-muted-foreground">{t.dsn.none}</p> : null}
       </section>
 
+      <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
+        <h2 id="app-sdk-title" className="text-lg font-semibold">{t.sdk.title}</h2>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.intro.beforeRelease} <code>release</code> {t.sdk.intro.beforeInit} <code>Sentry.init</code>{t.sdk.intro.afterInit}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
+        </p>
+        <Tabs defaultValue="browser" className="min-w-0">
+          <TabsList className="h-auto flex-wrap justify-start">
+            {sdks.map((sdk) => <TabsTrigger key={sdk.value} value={sdk.value}>{sdk.label}</TabsTrigger>)}
+          </TabsList>
+          {sdks.map((sdk) => (
+            <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
+              <p className="text-sm text-muted-foreground">{sdk.note}</p>
+              <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
+              <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
+            </TabsContent>
+          ))}
+        </Tabs>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.migration.beforeLink}{' '}
+          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">{t.sdk.migration.link}</a>{t.sdk.migration.afterLink}
+        </p>
+      </section>
+
       <section aria-labelledby="app-traces-title" className="flex min-w-0 flex-col gap-3">
         <h2 id="app-traces-title" className="text-lg font-semibold">{t.traces.title}</h2>
         <OtlpSetup endpoint={otlpEndpoint(host, siteId)} apiKey={primary?.public_key} />
@@ -151,32 +177,6 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
             </TabsContent>
           ))}
         </Tabs>
-      </section>
-
-      <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-sdk-title" className="text-lg font-semibold">{t.sdk.title}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.intro.beforeRelease} <code>release</code> {t.sdk.intro.beforeInit} <code>Sentry.init</code>{t.sdk.intro.afterInit}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
-        </p>
-        <Tabs defaultValue="browser" className="min-w-0">
-          <TabsList className="h-auto flex-wrap justify-start">
-            {sdks.map((sdk) => <TabsTrigger key={sdk.value} value={sdk.value}>{sdk.label}</TabsTrigger>)}
-          </TabsList>
-          {sdks.map((sdk) => (
-            <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
-              <p className="text-sm text-muted-foreground">{sdk.note}</p>
-              <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
-              <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
-            </TabsContent>
-          ))}
-        </Tabs>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.migration.beforeLink}{' '}
-          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">{t.sdk.migration.link}</a>{t.sdk.migration.afterLink}
-        </p>
       </section>
 
       <section aria-labelledby="app-keys-title" className="flex min-w-0 flex-col gap-3">
