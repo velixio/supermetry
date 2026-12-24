@@ -49,6 +49,7 @@ import { Route as AppOrgSiteEventsRouteImport } from './routes/app.$org.$site.ev
 import { Route as AppOrgSiteFeedbackRouteImport } from './routes/app.$org.$site.feedback'
 import { Route as AppOrgSiteGoalsRouteImport } from './routes/app.$org.$site.goals'
 import { Route as AppOrgSiteHeatmapsRouteImport } from './routes/app.$org.$site.heatmaps'
+import { Route as AppOrgSiteInstallRouteImport } from './routes/app.$org.$site.install'
 import { Route as AppOrgSiteJourneysRouteImport } from './routes/app.$org.$site.journeys'
 import { Route as AppOrgSiteRealtimeRouteImport } from './routes/app.$org.$site.realtime'
 import { Route as AppOrgSiteReleasesRouteImport } from './routes/app.$org.$site.releases'
@@ -310,6 +311,11 @@ const AppOrgSiteGoalsRoute = AppOrgSiteGoalsRouteImport.update({
 const AppOrgSiteHeatmapsRoute = AppOrgSiteHeatmapsRouteImport.update({
   id: '/$site/heatmaps',
   path: '/$site/heatmaps',
+  getParentRoute: () => AppOrgRoute,
+} as any)
+const AppOrgSiteInstallRoute = AppOrgSiteInstallRouteImport.update({
+  id: '/$site/install',
+  path: '/$site/install',
   getParentRoute: () => AppOrgRoute,
 } as any)
 const AppOrgSiteJourneysRoute = AppOrgSiteJourneysRouteImport.update({
@@ -686,6 +692,7 @@ export interface FileRoutesByFullPath {
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
+  '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
   '/app/$org/$site/realtime': typeof AppOrgSiteRealtimeRoute
   '/app/$org/$site/releases': typeof AppOrgSiteReleasesRoute
@@ -786,6 +793,7 @@ export interface FileRoutesByTo {
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
+  '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
   '/app/$org/$site/realtime': typeof AppOrgSiteRealtimeRoute
   '/app/$org/$site/releases': typeof AppOrgSiteReleasesRoute
@@ -890,6 +898,7 @@ export interface FileRoutesById {
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
+  '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
   '/app/$org/$site/journeys': typeof AppOrgSiteJourneysRoute
   '/app/$org/$site/realtime': typeof AppOrgSiteRealtimeRoute
   '/app/$org/$site/releases': typeof AppOrgSiteReleasesRoute
@@ -996,6 +1005,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
+    | '/app/$org/$site/install'
     | '/app/$org/$site/journeys'
     | '/app/$org/$site/realtime'
     | '/app/$org/$site/releases'
@@ -1096,6 +1106,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
+    | '/app/$org/$site/install'
     | '/app/$org/$site/journeys'
     | '/app/$org/$site/realtime'
     | '/app/$org/$site/releases'
@@ -1199,6 +1210,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/feedback'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
+    | '/app/$org/$site/install'
     | '/app/$org/$site/journeys'
     | '/app/$org/$site/realtime'
     | '/app/$org/$site/releases'
@@ -1557,6 +1569,13 @@ declare module '@tanstack/react-router' {
       path: '/$site/heatmaps'
       fullPath: '/app/$org/$site/heatmaps'
       preLoaderRoute: typeof AppOrgSiteHeatmapsRouteImport
+      parentRoute: typeof AppOrgRoute
+    }
+    '/app/$org/$site/install': {
+      id: '/app/$org/$site/install'
+      path: '/$site/install'
+      fullPath: '/app/$org/$site/install'
+      preLoaderRoute: typeof AppOrgSiteInstallRouteImport
       parentRoute: typeof AppOrgRoute
     }
     '/app/$org/$site/journeys': {
@@ -2094,6 +2113,7 @@ interface AppOrgRouteChildren {
   AppOrgSiteFeedbackRoute: typeof AppOrgSiteFeedbackRoute
   AppOrgSiteGoalsRoute: typeof AppOrgSiteGoalsRoute
   AppOrgSiteHeatmapsRoute: typeof AppOrgSiteHeatmapsRoute
+  AppOrgSiteInstallRoute: typeof AppOrgSiteInstallRoute
   AppOrgSiteJourneysRoute: typeof AppOrgSiteJourneysRoute
   AppOrgSiteRealtimeRoute: typeof AppOrgSiteRealtimeRoute
   AppOrgSiteReleasesRoute: typeof AppOrgSiteReleasesRoute
@@ -2139,6 +2159,7 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgSiteFeedbackRoute: AppOrgSiteFeedbackRoute,
   AppOrgSiteGoalsRoute: AppOrgSiteGoalsRoute,
   AppOrgSiteHeatmapsRoute: AppOrgSiteHeatmapsRoute,
+  AppOrgSiteInstallRoute: AppOrgSiteInstallRoute,
   AppOrgSiteJourneysRoute: AppOrgSiteJourneysRoute,
   AppOrgSiteRealtimeRoute: AppOrgSiteRealtimeRoute,
   AppOrgSiteReleasesRoute: AppOrgSiteReleasesRoute,

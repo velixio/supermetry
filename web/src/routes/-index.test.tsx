@@ -90,11 +90,8 @@ describe('onboarding', () => {
         revenue_currency: 'USD',
       }),
     )
-    // The install step replaces the form: snippet tabs and the waiting status, no redirect.
-    expect(await screen.findByRole('heading', { name: 'Install the tracker' })).toBeInTheDocument()
-    expect(screen.getByRole('tablist', { name: 'Installation method' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/app/acme/site_public_123')
-    expect(navigate).not.toHaveBeenCalledWith('/app/acme/site_public_123/settings/installation')
+    // The install step has its own address and replaces the form in the history.
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/app/acme/site_public_123/install', true))
   })
 
   it('skips site creation and opens the organization empty state', () => {
