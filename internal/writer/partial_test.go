@@ -103,8 +103,11 @@ func TestAnInvalidRowAfterATemporaryErrorDoesNotEndTheWriter(t *testing.T) {
 			t.Fatal("rows are missing")
 		}
 	}
-	if !w.Enqueue(Event{SessionID: 5}) {
-		t.Fatal("the writer does not take events any more")
+	// The batch gives its places in the queue back just after its last write.
+	for deadline := time.Now().Add(5 * time.Second); !w.Enqueue(Event{SessionID: 5}); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the writer does not take events any more")
+		}
 	}
 	if id := <-written; id != 5 {
 		t.Fatalf("row %d was written again", id)
