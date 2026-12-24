@@ -26,6 +26,8 @@ export const dashboardView = {
     deltaNone: 'no previous data to compare',
     /** Today alone, when there is nothing to compare a part of a day with. */
     dayOpen: 'Compared when the day is over',
+    /** The figures are there, the ones to compare them with are not. */
+    comparisonFailed: 'The comparison could not be loaded',
     deltaUnchanged: 'unchanged',
     up: 'up',
     down: 'down',

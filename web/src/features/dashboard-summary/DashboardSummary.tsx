@@ -125,11 +125,11 @@ function LeadText({ summary, compact }: { summary: Summary; compact: boolean }) 
 
 /** Anonymous mode has no source or page breakdowns, so only the totals are used. */
 function TotalsLead(props: Props) {
-  const { reference, until, dayOpen, current, previous, comparisonLoading } = useStripStats(props.query, props.compare)
+  const { reference, until, dayOpen, current, previous } = useStripStats(props.query, props.compare)
   const totals = totalsOf(current.data?.totals)
   return (
     <Lead compact={props.compact} onFailed={props.onFailed} summary={{
-      loading: current.isLoading || comparisonLoading,
+      loading: current.isLoading,
       failed: current.isError,
       sentences: totals ? buildSummary({ ...props, reference, until, dayOpen, totals, previous: totalsOf(previous) }) : undefined,
     }} />
@@ -138,11 +138,12 @@ function TotalsLead(props: Props) {
 
 /** Also reads the first tabs of the Pages and Sources cards, again with the cards' own query shape. */
 function FullLead(props: Props) {
-  const { reference, until, dayOpen, current, previous, comparisonLoading } = useStripStats(props.query, props.compare)
+  const { reference, until, dayOpen, current, previous } = useStripStats(props.query, props.compare)
   const sources = useStats({ ...props.query, metrics: ['visitors'], dimensions: ['source'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
   const pages = useStats({ ...props.query, metrics: ['visitors', 'pageviews', 'time_on_page', 'exit_rate'], dimensions: ['page'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
   const totals = totalsOf(current.data?.totals)
-  const loading = current.isLoading || comparisonLoading || sources.isLoading || pages.isLoading
+  // It does not wait for the comparison, which can take long: the sentence gets the change when it is there.
+  const loading = current.isLoading || sources.isLoading || pages.isLoading
   // A failed breakdown only drops its sentence; the totals decide whether there is a summary at all.
   const comparisonRows = sources.data?.comparison?.rows
   return (

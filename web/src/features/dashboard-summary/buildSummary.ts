@@ -52,8 +52,8 @@ function lengthDays(from: string, to: string): number {
 function mover(input: SummaryInput): Sentence | undefined {
   const { sources, previous } = input
   if (!sources?.previousRows || !comparable(previous)) return undefined
-  // The sources are those of whole days, which says nothing about a part of one day.
-  if (input.until && input.range.from === input.range.to) return undefined
+  // The sources are those of whole days. In a short range that does not go with a total up to the same hour.
+  if (input.until && lengthDays(input.range.from, input.range.to) <= 7) return undefined
   const total = input.totals.visitors - previous.visitors
   if (total === 0) return undefined
   const before = new Map(sources.previousRows.map((row) => [row.name, row.visitors]))

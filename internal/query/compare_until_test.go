@@ -245,6 +245,11 @@ func checkTotals(t *testing.T, got, want map[string]float64) {
 	if want["visits"] < 5 {
 		t.Fatalf("only %v visits before the cut: the test shows nothing", want["visits"])
 	}
+	checkFewTotals(t, got, want)
+}
+
+func checkFewTotals(t *testing.T, got, want map[string]float64) {
+	t.Helper()
 	for _, metric := range cutMetrics {
 		if math.Abs(got[string(metric)]-want[string(metric)]) > 0.001 {
 			t.Errorf("%s = %v, want %v", metric, got[string(metric)], want[string(metric)])
@@ -268,6 +273,7 @@ func TestComparisonUntilTheSameHour(t *testing.T) {
 		"the clocks went back today":         {"Europe/Berlin", "2026-10-23", "2026-10-25T09:00:00+01:00", "2026-10-25", "2026-10-25", api.PreviousPeriod, "2026-10-24", "2026-10-24", "2026-10-24T09:00:00+02:00"},
 		"the clocks went forward yesterday":  {"Europe/Berlin", "2026-03-28", "2026-03-30T09:00:00+02:00", "2026-03-30", "2026-03-30", api.PreviousPeriod, "2026-03-29", "2026-03-29", "2026-03-29T09:00:00+02:00"},
 		"the clocks went forward today":      {"Europe/Berlin", "2026-03-27", "2026-03-29T09:00:00+02:00", "2026-03-29", "2026-03-29", api.PreviousPeriod, "2026-03-28", "2026-03-28", "2026-03-28T09:00:00+01:00"},
+		"a zone with a half hour":            {"Asia/Kolkata", "2026-10-05", "2026-10-07T09:33:00+05:30", "2026-10-07", "2026-10-07", api.PreviousPeriod, "2026-10-06", "2026-10-06", "2026-10-06T09:30:00+05:30"},
 		"UTC+14":                             {"Pacific/Kiritimati", "2026-10-05", "2026-10-07T06:00:00+14:00", "2026-10-07", "2026-10-07", api.PreviousPeriod, "2026-10-06", "2026-10-06", "2026-10-06T06:00:00+14:00"},
 		"UTC-11":                             {"Pacific/Pago_Pago", "2026-10-05", "2026-10-07T20:00:00-11:00", "2026-10-07", "2026-10-07", api.PreviousPeriod, "2026-10-06", "2026-10-06", "2026-10-06T20:00:00-11:00"},
 		"previous year: 28 February in 2028": {"Europe/Berlin", "2027-02-26", "2028-02-29T10:00:00+01:00", "2028-02-28", "2028-02-29", api.PreviousYear, "2027-02-28", "2027-02-28", "2027-02-28T10:00:00+01:00"},
@@ -302,6 +308,57 @@ func TestComparisonUntilTheSameHour(t *testing.T) {
 			cut, _ := time.Parse(time.RFC3339, tt.cut)
 			checkTotals(t, got.Comparison.Totals, site.want(tt.wantFrom, tt.wantTo, cut, everyone))
 		})
+	}
+}
+
+func TestComparisonUntilRightAfterMidnight(t *testing.T) {
+	berlin := mustLocation(t, "Europe/Berlin")
+	site := setupCutSite(t, "Europe/Berlin", "2026-10-05", "2026-10-07", time.Date(2026, 10, 7, 2, 0, 0, 0, berlin))
+	for _, minutes := range []int{0, 3, 6, 34} {
+		now := time.Date(2026, 10, 7, 0, minutes, 0, 0, berlin)
+		site.engine.now = func() time.Time { return now }
+		cut := time.Date(2026, 10, 6, 0, minutes-minutes%5, 0, 0, berlin)
+		got := site.query(t, "2026-10-07", "2026-10-07", api.PreviousPeriod)
+		if got.Comparison == nil || got.Comparison.Until == nil || !got.Comparison.Until.Equal(cut) {
+			t.Fatalf("%d minutes after midnight: comparison = %+v, want a cut at %v", minutes, got.Comparison, cut)
+		}
+		checkFewTotals(t, got.Comparison.Totals, site.want("2026-10-06", "2026-10-06", cut, func(cutVisit) bool { return true }))
+	}
+}
+
+// The stored days stay those of the zone that the site had then.
+func TestComparisonUntilAfterTheZoneWasChanged(t *testing.T) {
+	for _, tt := range []struct{ old, zone, now string }{
+		{"Europe/Berlin", "America/New_York", "2026-10-07T09:00:00-04:00"},
+		{"America/New_York", "Europe/Berlin", "2026-10-07T15:00:00+02:00"},
+		{"Pacific/Kiritimati", "Pacific/Pago_Pago", "2026-10-07T09:00:00-11:00"},
+	} {
+		t.Run(tt.old+" to "+tt.zone, func(t *testing.T) {
+			t.Parallel()
+			now, err := time.Parse(time.RFC3339, tt.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := setupCutSite(t, tt.old, "2026-10-04", "2026-10-07", now)
+			site.engine.registry = vitalsRegistry{site: sites.Site{ID: 1, PublicID: "cutsite00001", TZ: mustLocation(t, tt.zone), Retention: db.RetForever}}
+			got := site.query(t, "2026-10-07", "2026-10-07", api.PreviousPeriod)
+			checkTotals(t, got.Comparison.Totals, site.want("2026-10-06", "2026-10-06", now.AddDate(0, 0, -1), func(cutVisit) bool { return true }))
+		})
+	}
+}
+
+// An event may arrive late and be older than the first one of its visit.
+func TestComparisonUntilCountsALateEvent(t *testing.T) {
+	now := time.Date(2026, 10, 7, 13, 0, 0, 0, time.UTC)
+	site := setupCutSite(t, "UTC", "2026-10-05", "2026-10-07", now)
+	if _, err := site.engine.pool.Exec(context.Background(), `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id)
+		select site_id,retention_class,local_day,start-interval '29 minutes',visitor_id,session_id,0,0,1 from sessions where local_day='2026-10-06' order by start limit 1`); err != nil {
+		t.Fatal(err)
+	}
+	want := site.want("2026-10-06", "2026-10-06", now.AddDate(0, 0, -1), func(cutVisit) bool { return true })
+	got := site.query(t, "2026-10-07", "2026-10-07", api.PreviousPeriod).Comparison.Totals
+	if got["pageviews"] != want["pageviews"]+1 {
+		t.Errorf("pageviews = %v, want %v", got["pageviews"], want["pageviews"]+1)
 	}
 }
 

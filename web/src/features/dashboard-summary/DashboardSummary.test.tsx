@@ -102,6 +102,20 @@ describe('DashboardSummary', () => {
     }
   })
 
+  it('does not wait for a slow comparison', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-18T07:02:00Z'), toFake: ['Date'] })
+    try {
+      const range = { from: '2026-11-18', to: '2026-11-18' }
+      useStats.mockImplementation((request: StatsQuery) => request.compareUntilNow
+        ? { data: undefined, isLoading: true, isError: false }
+        : ok(request.dimensions ? {} : { visitors: 65, bounce_rate: 50, visit_duration: 100 }))
+      renderSummary({ period: 'today', range, query: { ...query, dateRange: range } })
+      expect(screen.getByTestId('dashboard-summary-text')).toHaveTextContent(/^65 people visited today\.$/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('adds the biggest source mover and the top page from the cards queries', () => {
     serve({
       sources: ok({}, [{ source: 'google.com', visitors: 400 }], [{ source: 'google.com', visitors: 300 }]),

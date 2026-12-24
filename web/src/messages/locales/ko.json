@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "참여 시간",
   "dashboardView.kpi.deltaNone": "비교할 이전 데이터 없음",
   "dashboardView.kpi.dayOpen": "하루가 끝나면 비교합니다",
+  "dashboardView.kpi.comparisonFailed": "비교를 불러오지 못했습니다",
   "dashboardView.kpi.deltaUnchanged": "변화 없음",
   "dashboardView.kpi.up": "증가",
   "dashboardView.kpi.down": "감소",

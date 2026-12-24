@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "エンゲージメント時間",
   "dashboardView.kpi.deltaNone": "比較できる過去のデータがありません",
   "dashboardView.kpi.dayOpen": "1日が終わってから比較します",
+  "dashboardView.kpi.comparisonFailed": "比較を読み込めませんでした",
   "dashboardView.kpi.deltaUnchanged": "変化なし",
   "dashboardView.kpi.up": "増加",
   "dashboardView.kpi.down": "減少",

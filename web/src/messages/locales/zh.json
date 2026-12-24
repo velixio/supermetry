@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "互动时长",
   "dashboardView.kpi.deltaNone": "没有可对比的先前数据",
   "dashboardView.kpi.dayOpen": "当天结束后对比",
+  "dashboardView.kpi.comparisonFailed": "无法加载对比数据",
   "dashboardView.kpi.deltaUnchanged": "无变化",
   "dashboardView.kpi.up": "上升",
   "dashboardView.kpi.down": "下降",

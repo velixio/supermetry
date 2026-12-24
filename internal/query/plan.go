@@ -42,6 +42,7 @@ type Part struct {
 	Route    Route
 	From, To time.Time
 	Until    time.Time // if set, only what happened before it (raw rows only)
+	Since    time.Time // if set, no event of these days is older; else a safe start is used
 }
 
 var (
@@ -511,6 +512,9 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 	var comparisonErr error
 	if !comparisonNormalized.cut.IsZero() {
 		comparisonErr = e.requireCutDay(ctx, comparisonNormalized, site)
+		if comparisonErr == nil {
+			comparisonNormalized.cutSince, comparisonErr = e.firstEventOf(ctx, comparisonNormalized)
+		}
 	}
 	var comparisonResponse api.QueryResponse
 	var provisional bool

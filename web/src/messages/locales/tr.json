@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Etkileşim süresi",
   "dashboardView.kpi.deltaNone": "karşılaştırılacak önceki veri yok",
   "dashboardView.kpi.dayOpen": "Gün bitince karşılaştırılır",
+  "dashboardView.kpi.comparisonFailed": "Karşılaştırma yüklenemedi",
   "dashboardView.kpi.deltaUnchanged": "değişmedi",
   "dashboardView.kpi.up": "artış",
   "dashboardView.kpi.down": "azalış",

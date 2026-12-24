@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Betrokkenheidstijd",
   "dashboardView.kpi.deltaNone": "geen eerdere gegevens om mee te vergelijken",
   "dashboardView.kpi.dayOpen": "Vergeleken als de dag voorbij is",
+  "dashboardView.kpi.comparisonFailed": "De vergelijking kon niet worden geladen",
   "dashboardView.kpi.deltaUnchanged": "ongewijzigd",
   "dashboardView.kpi.up": "omhoog",
   "dashboardView.kpi.down": "omlaag",

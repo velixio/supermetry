@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Engagement time",
   "dashboardView.kpi.deltaNone": "no previous data to compare",
   "dashboardView.kpi.dayOpen": "Compared when the day is over",
+  "dashboardView.kpi.comparisonFailed": "The comparison could not be loaded",
   "dashboardView.kpi.deltaUnchanged": "unchanged",
   "dashboardView.kpi.up": "up",
   "dashboardView.kpi.down": "down",

@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "एंगेजमेंट समय",
   "dashboardView.kpi.deltaNone": "तुलना के लिए पिछला डेटा नहीं है",
   "dashboardView.kpi.dayOpen": "दिन पूरा होने पर तुलना",
+  "dashboardView.kpi.comparisonFailed": "तुलना लोड नहीं हो सकी",
   "dashboardView.kpi.deltaUnchanged": "अपरिवर्तित",
   "dashboardView.kpi.up": "बढ़ा",
   "dashboardView.kpi.down": "घटा",

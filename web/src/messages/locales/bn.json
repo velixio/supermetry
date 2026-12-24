@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "সম্পৃক্ততার সময়",
   "dashboardView.kpi.deltaNone": "তুলনা করার মতো আগের ডেটা নেই",
   "dashboardView.kpi.dayOpen": "দিন শেষ হলে তুলনা",
+  "dashboardView.kpi.comparisonFailed": "তুলনা লোড করা যায়নি",
   "dashboardView.kpi.deltaUnchanged": "অপরিবর্তিত",
   "dashboardView.kpi.up": "বেড়েছে",
   "dashboardView.kpi.down": "কমেছে",

@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Waktu keterlibatan",
   "dashboardView.kpi.deltaNone": "tidak ada data sebelumnya untuk dibandingkan",
   "dashboardView.kpi.dayOpen": "Dibandingkan setelah hari berakhir",
+  "dashboardView.kpi.comparisonFailed": "Perbandingan tidak dapat dimuat",
   "dashboardView.kpi.deltaUnchanged": "tidak berubah",
   "dashboardView.kpi.up": "naik",
   "dashboardView.kpi.down": "turun",

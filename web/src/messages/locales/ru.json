@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Время вовлечённости",
   "dashboardView.kpi.deltaNone": "нет предыдущих данных для сравнения",
   "dashboardView.kpi.dayOpen": "Сравнение после окончания дня",
+  "dashboardView.kpi.comparisonFailed": "Не удалось загрузить сравнение",
   "dashboardView.kpi.deltaUnchanged": "без изменений",
   "dashboardView.kpi.up": "рост",
   "dashboardView.kpi.down": "снижение",

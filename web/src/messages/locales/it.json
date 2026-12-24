@@ -1972,6 +1972,7 @@
   "dashboardView.kpi.labels.engagement_time": "Tempo di coinvolgimento",
   "dashboardView.kpi.deltaNone": "nessun dato precedente da confrontare",
   "dashboardView.kpi.dayOpen": "Confronto a giornata finita",
+  "dashboardView.kpi.comparisonFailed": "Impossibile caricare il confronto",
   "dashboardView.kpi.deltaUnchanged": "invariato",
   "dashboardView.kpi.up": "in aumento del",
   "dashboardView.kpi.down": "in calo del",

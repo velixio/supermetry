@@ -251,7 +251,11 @@ func hotEventRangeArgs(builder *sqlBuilder, part Part) (string, string) {
 	if !part.Until.IsZero() {
 		end = part.Until
 	}
-	return builder.arg(part.From.AddDate(0, 0, -1)), builder.arg(end)
+	start := part.From.AddDate(0, 0, -1)
+	if part.Since.After(start) {
+		start = part.Since
+	}
+	return builder.arg(start), builder.arg(end)
 }
 
 func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {

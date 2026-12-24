@@ -6,7 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/api"
+	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
 
@@ -78,7 +81,7 @@ func cutLastDay(req Normalized, parts []Part) []Part {
 	if last.From.Before(last.To) {
 		parts = append(parts, Part{Route: last.Route, From: last.From, To: last.To.AddDate(0, 0, -1)})
 	}
-	return append(parts, Part{Route: RouteHot, From: req.To, To: req.To, Until: req.cut})
+	return append(parts, Part{Route: RouteHot, From: req.To, To: req.To, Until: req.cut, Since: req.cutSince})
 }
 
 // requireCutDay refuses a cut when the raw rows of its day are gone, or when the
@@ -104,6 +107,22 @@ func (e *Engine) requireCutDay(ctx context.Context, req Normalized, site sites.S
 		return &api.RawRangeError{AvailableFrom: req.To.AddDate(0, 0, 1)}
 	}
 	return nil
+}
+
+// firstEventOf is a time that no event of the visits on the cut day is before, or
+// zero when the day has no visits. Local midnight will not do: the stored days are
+// those of the time zone the site had then.
+func (e *Engine) firstEventOf(ctx context.Context, req Normalized) (time.Time, error) {
+	builder := &sqlBuilder{classes: req.classes}
+	query := `select min(v.start) from sessions v where v.site_id=` + builder.arg(req.SiteID) + ` and ` + builder.inClasses("v") +
+		` and v.local_day=` + builder.arg(dateParam(req.To)) + `::date and v.start>=` + builder.arg(req.To.AddDate(0, 0, -1)) + ` and v.start<` + builder.arg(req.cut)
+	var first *time.Time
+	err := e.read(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, query, builder.args...).Scan(&first) })
+	if err != nil || first == nil {
+		return time.Time{}, err
+	}
+	// An event that arrived late may be this much older than its visit.
+	return first.Add(-session.IdleTimeout), nil
 }
 
 // visitColumns are the columns of a visit that no later event changes.

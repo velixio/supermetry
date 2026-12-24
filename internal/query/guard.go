@@ -87,6 +87,8 @@ type Normalized struct {
 	classes []int16
 	// cut ends the last day early, for a comparison (see comparisonCut).
 	cut time.Time
+	// cutSince is before every event of that last day (see firstEventOf).
+	cutSince time.Time
 }
 
 // Normalize validates req and resolves its date range in the requested time

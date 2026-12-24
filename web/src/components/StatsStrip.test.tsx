@@ -36,9 +36,12 @@ function mockQuery(
   current: Record<string, number>,
   comparison: Record<string, number>,
 ) {
-  useStats
-    .mockReturnValueOnce(result(current))
-    .mockReturnValueOnce(result(comparison))
+  let range: string | undefined
+  // The first request is for the figures themselves; the comparison has other dates.
+  useStats.mockImplementation((request: StatsQuery) => {
+    range ??= JSON.stringify(request.dateRange)
+    return result(JSON.stringify(request.dateRange) === range ? current : comparison)
+  })
 }
 
 describe('StatsStrip', () => {
@@ -67,14 +70,18 @@ describe('StatsStrip', () => {
       const answer = result(totals)
       return { ...answer, data: { ...answer.data, comparison: { date_range: today.dateRange, rows: [], totals: previous, until: '2026-12-22T22:00:00-05:00' } } }
     }
+    /** The figures at once, and what the request with the comparison has so far. */
+    const serve = (figures: object, comparison: object) => useStats.mockImplementation((request: StatsQuery) => request.compareUntilNow ? comparison : figures)
+    const loading = { data: undefined, isLoading: true, isError: false }
     const reference = () => screen.getByTestId('kpi-reference').textContent?.replace(/\s/g, ' ')
 
-    it('compares today with yesterday until the same hour, with one request', () => {
-      useStats.mockReturnValue(withComparison({ visitors: 65 }, { visitors: 50 }))
+    it('compares today with yesterday until the same hour, and asks for the figures by themselves', () => {
+      serve(result({ visitors: 65 }), withComparison({ visitors: 66 }, { visitors: 50 }))
       render(<StatsStrip query={today} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
       expect(screen.getByRole('button', { name: /^Visitors 65 \+30%, up 30% vs yesterday until 10:00.PM$/ })).toBeVisible()
       expect(reference()).toBe('Changes vs yesterday until 10:00 PM')
-      expect(new Set(useStats.mock.calls.map(([request]) => JSON.stringify(request))).size).toBe(1)
+      expect(new Set(useStats.mock.calls.map(([request]) => JSON.stringify(request))).size).toBe(2)
+      expect((useStats.mock.calls[0]![0] as StatsQuery).compare).toBeUndefined()
       expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ dateRange: today.dateRange, compare: 'previous_period', compareUntilNow: true }))
     })
 
@@ -84,7 +91,30 @@ describe('StatsStrip', () => {
       expect(reference()).toBe('Changes vs previous 7 days until 10:00 PM')
       view.rerender(<StatsStrip query={week} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
       expect(reference()).toBe('Changes vs same dates last year until 10:00 PM')
-      expect(useStats).toHaveBeenLastCalledWith(expect.objectContaining({ compare: 'previous_year', compareUntilNow: true }))
+      expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ compare: 'previous_year', compareUntilNow: true }))
+    })
+
+    it.each([['today', today], ['the last 7 days', week]])('shows the figures of %s while the comparison loads, and claims nothing about it', (_, range) => {
+      serve(result({ visitors: 65 }), loading)
+      render(<StatsStrip query={range} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByRole('button', { name: 'Visitors 65' })).toBeVisible()
+      expect(reference()).toBe('')
+      expect(screen.queryByText('Compared when the day is over')).toBeNull()
+    })
+
+    it.each([['today', today], ['the last 7 days', week]])('keeps the figures of %s when the comparison fails, and says so', (_, range) => {
+      serve(result({ visitors: 65 }), { data: undefined, isLoading: false, isError: true, error: { detail: 'query timed out' }, refetch: vi.fn() })
+      render(<StatsStrip query={range} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByRole('button', { name: 'Visitors 65 \u2014, The comparison could not be loaded' })).toBeVisible()
+      expect(reference()).toBe('The comparison could not be loaded')
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByText('query timed out')).toBeNull()
+    })
+
+    it('says nothing about the comparison while everything loads', () => {
+      useStats.mockReturnValue(loading)
+      render(<StatsStrip query={today} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(reference()).toBe('')
     })
 
     it('does not compare today with a whole day when the hours are gone, and says why', () => {
@@ -100,7 +130,7 @@ describe('StatsStrip', () => {
       render(<StatsStrip query={week} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
       expect(screen.getByText('\u221250%')).toBeVisible()
       expect(reference()).toBe('Changes vs same dates last year')
-      const request = useStats.mock.calls[1]![0] as StatsQuery
+      const request = (useStats.mock.calls as Array<[StatsQuery]>).map(([asked]) => asked).find((asked) => asked.dateRange.from === '2025-12-17')!
       expect(request.dateRange).toEqual({ from: '2025-12-17', to: '2025-12-23' })
       expect(request.compare).toBeUndefined()
     })
@@ -128,9 +158,7 @@ describe('StatsStrip', () => {
     // A falling bounce rate is good news.
     const down = screen.getByText('\u221220%')
     expect(down).toHaveAttribute('data-trend', 'good')
-    expect(useStats).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
+    expect(useStats).toHaveBeenCalledWith(expect.objectContaining({
         dateRange: { from: '2026-09-24', to: '2026-09-30' },
       }),
     )
@@ -141,7 +169,7 @@ describe('StatsStrip', () => {
     render(<StatsStrip query={query} compare="off" selected="visitors" onSelectMetric={vi.fn()} />)
 
     expect(screen.getByText('\u221210%')).toHaveAttribute('data-trend', 'bad')
-    expect(useStats).toHaveBeenNthCalledWith(2, expect.objectContaining({ dateRange: { from: '2026-09-24', to: '2026-09-30' } }))
+    expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ dateRange: { from: '2026-09-24', to: '2026-09-30' } }))
     expect(screen.getByText('\u221210%')).toHaveAttribute('title', 'vs previous 7 days')
   })
 
@@ -149,7 +177,7 @@ describe('StatsStrip', () => {
     mockQuery({ visitors: 120 }, { visitors: 100 })
     render(<StatsStrip query={query} compare="previous_year" onSelectMetric={vi.fn()} />)
 
-    expect(useStats).toHaveBeenNthCalledWith(2, expect.objectContaining({ dateRange: { from: '2025-10-01', to: '2025-10-07' } }))
+    expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ dateRange: { from: '2025-10-01', to: '2025-10-07' } }))
     expect(screen.getByRole('button', { name: /visitors/i })).toHaveAccessibleName('Visitors 120 +20%, up 20% vs same dates last year')
   })
 
