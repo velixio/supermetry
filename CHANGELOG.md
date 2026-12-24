@@ -70,6 +70,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- The account menu no longer closes by itself when it is opened right after signing in.
+- After a dialog closes, the keyboard focus returns to its button also on a slow device, instead of going to the page title.
 - When the server stops while it writes a batch with an invalid row and the database is failing for a moment, the rows of that batch that are already stored are no longer written a second time, which counted those events twice.
 - An invalid event that arrives while the database is failing for a moment no longer makes the server refuse all further events until a restart. An invalid click count of a heatmap no longer stops the writing of events: it is left out alone, with a line in the server log.
 - The server stops within its time limit while it sorts out a batch with many invalid rows, for example because a partition is missing. Before, that could take more than a minute, and Docker ends the server after 10 seconds, with statistics that were not stored yet. Click counts of heatmaps that cannot be written in time are counted as abandoned, as events are.
