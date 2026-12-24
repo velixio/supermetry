@@ -9079,6 +9079,15 @@ components:
         compare:
           type: string
           enum: [previous_period, previous_year]
+        compare_until:
+          type: string
+          enum: [now]
+          x-enum-varnames: [CompareUntilNow]
+          description: >-
+            With compare, and a range that ends today in the site's time zone: the last day of the comparison period
+            counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is
+            compared with the same part of a day. The comparison then has until. It has no effect on a range that does
+            not end today. Not allowed with dimensions or revenue metrics.
     QueryPrivacy:
       type: object
       additionalProperties: false
@@ -9109,8 +9118,9 @@ components:
           type: string
           format: date
           description: >-
-            Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day
-            query starts before this date, the first with complete raw data.
+            Set, with no comparison in the response, when the comparison needs raw data from before this date: for an
+            hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its
+            last day.
     QueryEventAttribution:
       type: object
       additionalProperties: false
@@ -9166,6 +9176,12 @@ components:
         event_attribution: { $ref: '#/components/schemas/QueryEventAttribution' }
         date_range:
           $ref: '#/components/schemas/DateRange'
+        until:
+          type: string
+          format: date-time
+          description: >-
+            Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset
+            of the site's time zone.
         rows:
           type: array
           items:

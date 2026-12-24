@@ -8048,6 +8048,11 @@ export interface components {
             cursor?: string;
             /** @enum {string} */
             compare?: "previous_period" | "previous_year";
+            /**
+             * @description With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+             * @enum {string}
+             */
+            compare_until?: "now";
         };
         QueryPrivacy: {
             /** @enum {string} */
@@ -8067,7 +8072,7 @@ export interface components {
             imported_included: boolean;
             /**
              * Format: date
-             * @description Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+             * @description Set, with no comparison in the response, when the comparison needs raw data from before this date: for an hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its last day.
              */
             comparison_available_from?: string;
         };
@@ -8140,6 +8145,11 @@ export interface components {
         ComparisonResult: {
             event_attribution?: components["schemas"]["QueryEventAttribution"];
             date_range: components["schemas"]["DateRange"];
+            /**
+             * Format: date-time
+             * @description Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset of the site's time zone.
+             */
+            until?: string;
             rows: {
                 [key: string]: unknown;
             }[];

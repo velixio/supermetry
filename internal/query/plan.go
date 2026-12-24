@@ -41,6 +41,7 @@ const (
 type Part struct {
 	Route    Route
 	From, To time.Time
+	Until    time.Time // if set, only what happened before it (raw rows only)
 }
 
 var (
@@ -64,10 +65,10 @@ func Plan(req Normalized, closedThrough time.Time) []Part {
 }
 
 func (m closeMetadata) plan(req Normalized) []Part {
-	return planParts(req, m.dataStart(req.From), func(day time.Time) bool {
+	return cutLastDay(req, planParts(req, m.dataStart(req.From), func(day time.Time) bool {
 		_, ok := m.closed[day]
 		return ok
-	})
+	}))
 }
 
 func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []Part {
@@ -300,7 +301,7 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 	}
 
 	var cacheKey Key
-	cacheable := e.cache != nil && e.forcedRoute == nil && cacheEligible(normalized, site, now, metadata) && partsExcludeHot(parts)
+	cacheable := e.cache != nil && e.forcedRoute == nil && cacheEligible(normalized, site, now, metadata) && metadata.settled(parts)
 	if cacheable {
 		cacheKey = CacheKey(normalized.SiteID, fmt.Sprintf("tracking:%d:path-v%d:%s:%s", e.trackingMode, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint(), normalizedCacheQuery(normalized)), closedThrough, metadata.maxCloseVersion)
 		if response, provisional, ok := e.cache.get(cacheKey); ok {
@@ -488,6 +489,7 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 	comparisonRequest := req
 	comparisonRequest.Period = nil
 	comparisonRequest.Compare = nil
+	comparisonRequest.CompareUntil = nil
 	comparisonRequest.DateRange = &api.DateRange{
 		From: openapi_types.Date{Time: comparisonFrom},
 		To:   openapi_types.Date{Time: comparisonTo},
@@ -504,7 +506,17 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 			return false, err
 		}
 	}
-	comparisonResponse, provisional, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+	comparisonNormalized.classes = normalized.classes
+	comparisonNormalized.cut = comparisonCut(normalized, site, comparisonTo, now)
+	var comparisonErr error
+	if !comparisonNormalized.cut.IsZero() {
+		comparisonErr = e.requireCutDay(ctx, comparisonNormalized, site)
+	}
+	var comparisonResponse api.QueryResponse
+	var provisional bool
+	if comparisonErr == nil {
+		comparisonResponse, provisional, comparisonErr = e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+	}
 	var refused *api.RawRangeError
 	if errors.As(comparisonErr, &refused) {
 		// The requested range itself is complete: answer it, and say why
@@ -520,6 +532,9 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 		DateRange:        *comparisonRequest.DateRange,
 		Rows:             comparisonResponse.Rows,
 		Totals:           comparisonResponse.Totals,
+	}
+	if !comparisonNormalized.cut.IsZero() {
+		response.Comparison.Until = &comparisonNormalized.cut
 	}
 	return provisional, nil
 }
@@ -633,7 +648,7 @@ func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata clos
 		// Membership moves with the clock and with edits to the saved cohort.
 		return false
 	}
-	if !req.To.Before(today) || !partsExcludeHot(metadata.plan(req)) {
+	if !req.To.Before(today) || !metadata.settled(metadata.plan(req)) {
 		return false
 	}
 	if req.Compare == nil {
@@ -642,12 +657,17 @@ func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata clos
 	from, to := comparisonRange(req.From, req.To, *req.Compare)
 	comparison := req
 	comparison.From, comparison.To = from, to
-	return to.Before(today) && partsExcludeHot(metadata.plan(comparison))
+	return to.Before(today) && metadata.settled(metadata.plan(comparison))
 }
 
-func partsExcludeHot(parts []Part) bool {
+// settled says whether parts read only closed days. The raw rows of a closed day
+// change only together with its close version, so a part with a cut counts too.
+func (m closeMetadata) settled(parts []Part) bool {
 	for _, part := range parts {
-		if part.Route == RouteHot {
+		if part.Route != RouteHot {
+			continue
+		}
+		if _, closed := m.closed[part.To]; part.Until.IsZero() || !closed {
 			return false
 		}
 	}
@@ -657,6 +677,7 @@ func partsExcludeHot(parts []Part) bool {
 func normalizedCacheQuery(req Normalized) string {
 	encoded, _ := json.Marshal(struct {
 		From, To, Timezone string
+		Cut                time.Time
 		Metrics            []api.Metric
 		Dimensions         []string
 		Filters            []api.Filter
@@ -669,6 +690,7 @@ func normalizedCacheQuery(req Normalized) string {
 		RevenueCurrency    string
 	}{
 		From: req.From.Format(time.DateOnly), To: req.To.Format(time.DateOnly), Timezone: req.Location.String(),
+		Cut:     req.cut,
 		Metrics: req.Metrics, Dimensions: req.Dimensions, Filters: req.Filters, OrderBy: req.OrderBy,
 		Limit: req.Limit, Cursor: req.Cursor, Compare: req.Compare, IncludeImported: req.IncludeImported,
 		GoalDefinitions: req.GoalDefinitions,

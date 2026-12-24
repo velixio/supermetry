@@ -76,6 +76,7 @@ type Normalized struct {
 	Limit           int
 	Cursor          *string
 	Compare         *api.QueryRequestCompare
+	CompareUntilNow bool
 	IncludeImported bool
 	GoalDefinitions map[int64]platformgoals.Goal
 	// EventAttribution keeps event-scoped attribution semantics when derived
@@ -84,6 +85,8 @@ type Normalized struct {
 	RevenueCurrency  string
 	// classes are the retention classes to read (see Engine.rawClasses).
 	classes []int16
+	// cut ends the last day early, for a comparison (see comparisonCut).
+	cut time.Time
 }
 
 // Normalize validates req and resolves its date range in the requested time
@@ -200,6 +203,10 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 		return Normalized{}, badQuery(fmt.Sprintf("unknown comparison %q", *req.Compare))
 	}
 
+	if problem := compareUntilProblem(req, dimensions); problem != nil {
+		return Normalized{}, problem
+	}
+
 	orderBy := copyValues(req.OrderBy)
 	for _, order := range orderBy {
 		if order.Direction != nil && !order.Direction.Valid() {
@@ -223,6 +230,7 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 		Limit:            limit,
 		Cursor:           clonePointer(req.Cursor),
 		Compare:          clonePointer(req.Compare),
+		CompareUntilNow:  req.CompareUntil != nil,
 		IncludeImported:  includeImported,
 		EventAttribution: needsEventAttribution(dimensions, filters, req.Metrics),
 		RevenueCurrency:  revenueCurrency,

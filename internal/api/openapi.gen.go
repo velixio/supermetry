@@ -1909,6 +1909,21 @@ func (e QueryRequestCompare) Valid() bool {
 	}
 }
 
+// Defines values for QueryRequestCompareUntil.
+const (
+	CompareUntilNow QueryRequestCompareUntil = "now"
+)
+
+// Valid indicates whether the value is a known member of the QueryRequestCompareUntil enum.
+func (e QueryRequestCompareUntil) Valid() bool {
+	switch e {
+	case CompareUntilNow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReplayRetentionCapSource.
 const (
 	ReplayRetentionCapSourceNone ReplayRetentionCapSource = "none"
@@ -4770,6 +4785,9 @@ type ComparisonResult struct {
 	EventAttribution *QueryEventAttribution   `json:"event_attribution,omitempty"`
 	Rows             []map[string]interface{} `json:"rows"`
 	Totals           map[string]float64       `json:"totals"`
+
+	// Until Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset of the site's time zone.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // CreateAPIKeyRequest defines model for CreateAPIKeyRequest.
@@ -6205,7 +6223,7 @@ type QueryEventAttributionCoverage string
 type QueryMeta struct {
 	Cached bool `json:"cached"`
 
-	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison needs raw data from before this date: for an hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its last day.
 	ComparisonAvailableFrom *openapi_types.Date    `json:"comparison_available_from,omitempty"`
 	EventAttribution        *QueryEventAttribution `json:"event_attribution,omitempty"`
 	ImportedIncluded        bool                   `json:"imported_included"`
@@ -6231,9 +6249,12 @@ type QueryPrivacyView string
 
 // QueryRequest defines model for QueryRequest.
 type QueryRequest struct {
-	Compare   *QueryRequestCompare `json:"compare,omitempty"`
-	Cursor    *string              `json:"cursor,omitempty"`
-	DateRange *DateRange           `json:"date_range,omitempty"`
+	Compare *QueryRequestCompare `json:"compare,omitempty"`
+
+	// CompareUntil With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+	CompareUntil *QueryRequestCompareUntil `json:"compare_until,omitempty"`
+	Cursor       *string                   `json:"cursor,omitempty"`
+	DateRange    *DateRange                `json:"date_range,omitempty"`
 
 	// Dimensions Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
 	Dimensions      *[]string  `json:"dimensions,omitempty"`
@@ -6251,6 +6272,9 @@ type QueryRequest struct {
 
 // QueryRequestCompare defines model for QueryRequest.Compare.
 type QueryRequestCompare string
+
+// QueryRequestCompareUntil With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+type QueryRequestCompareUntil string
 
 // QueryResponse defines model for QueryResponse.
 type QueryResponse struct {
