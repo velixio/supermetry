@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "يبدأ عند",
   "uiAlerts.silences.duration": "المدة (بالدقائق)",
   "uiAlerts.silences.tz": "المنطقة الزمنية",
+  "uiAlerts.silences.zoneNote": "الأوقات بالمنطقة الزمنية للمشروع: {tz}.",
   "uiAlerts.silences.until": "التكرار حتى (اختياري)",
   "uiAlerts.silences.next": "المرات القادمة",
   "uiAlerts.silences.nextTz": "المرات القادمة ({tz})",

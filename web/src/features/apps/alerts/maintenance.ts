@@ -19,6 +19,13 @@ export function zonedInstant(year: number, month: number, day: number, hour: num
   return guess - zoneOffset(first, timeZone)
 }
 
+/** The instant of a datetime-local value ("2026-11-15T08:30"), read as wall-clock time in a zone. */
+export function localInstant(value: string, timeZone: string): string | undefined {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value)?.slice(1).map(Number)
+  if (!parts) return undefined
+  return new Date(zonedInstant(parts[0]!, parts[1]!, parts[2]!, parts[3]!, parts[4]!, timeZone)).toISOString()
+}
+
 export type Occurrence = { start: Date; end: Date }
 
 /**
@@ -40,6 +47,7 @@ export function nextOccurrences(weekdays: number[], startTime: string, durationM
   return out
 }
 
+/** A moment in the project's time zone (or the one of a window), in the chosen language, to the minute. */
 export function formatInZone(date: Date, timeZone: string): string {
   // English keeps the day-first form it has always shown; other languages use their own.
   return new Intl.DateTimeFormat(activeLocaleCode() === 'en' || activeLocaleCode() === 'en-XA' ? 'en-GB' : activeLocale(), { timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)

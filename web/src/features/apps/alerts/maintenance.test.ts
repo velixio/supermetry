@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { nextOccurrences, zonedInstant } from './maintenance'
+import { localInstant, nextOccurrences, zonedInstant } from './maintenance'
+
+describe('localInstant', () => {
+  it('reads the value of a date field as time in the given zone', () => {
+    expect(localInstant('2026-11-15T08:30', 'Asia/Kathmandu')).toBe('2026-11-15T02:45:00.000Z')
+    expect(localInstant('2026-07-15T08:30', 'Europe/Berlin')).toBe('2026-07-15T06:30:00.000Z')
+    expect(localInstant('', 'UTC')).toBeUndefined()
+  })
+})
 
 describe('nextOccurrences', () => {
   it('finds the next two Sunday 02:00 windows in Berlin (winter time)', () => {

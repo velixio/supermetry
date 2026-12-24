@@ -142,6 +142,30 @@ test('app project: an event and its breadcrumbs show the time of the project, no
   await expect(page.getByRole('list', { name: 'Breadcrumbs' })).toContainText(local(at - 2).slice(11))
 })
 
+test('app project: the days and times of an issue are those of the project', async ({ page, owner }) => {
+  const timezone = 'Asia/Kathmandu'
+  // 18:20 UTC yesterday is 00:05 today in Kathmandu, but still yesterday in India and every zone west of it.
+  const at = Math.floor(Date.now() / 86_400_000) * 86_400 - 340 * 60
+  const site = await openNewIssue(page, owner, 'Issue days app', timezone, { timestamp: at })
+  const local = (moment: number | string) => new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(moment))
+  const today = local(at * 1000).slice(0, 10)
+
+  const { issues } = await (await page.request.get(`/api/private/sites/${site.id}/app/issues?period=7d`, { headers: owner.apiHeaders })).json() as { issues: { id: number; first_seen: string }[] }
+  expect(new Date(issues[0]!.first_seen).getTime()).toBe(at * 1000)
+  expect(issues[0]!.first_seen.slice(0, 10)).not.toBe(today)
+  await expect(page.locator('main')).toContainText(`first ${today}, last ${today}`)
+
+  const comment = await page.request.post(`/api/private/sites/${site.id}/app/issues/${issues[0]!.id}/comments`, { headers: owner.apiHeaders, data: { body: 'Looking at it' } })
+  expect(comment.ok(), await comment.text()).toBe(true)
+  const { created_at: written } = await comment.json() as { created_at: string }
+  await page.reload()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Looking at it' })).toContainText(local(written).slice(0, 16))
+  await expect(page.getByRole('list', { name: 'Activity timeline' }).getByRole('listitem').filter({ hasText: 'commented' })).toContainText(local(written).slice(0, 16))
+
+  await page.getByRole('link', { name: 'Issues', exact: true }).first().click()
+  await expect(page.getByRole('row').filter({ hasText: 'TypeError' })).toContainText(`${today} / ${today}`)
+})
+
 test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await openNewIssue(page, owner, 'Double click app')

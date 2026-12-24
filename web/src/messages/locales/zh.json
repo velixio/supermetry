@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "开始于",
   "uiAlerts.silences.duration": "时长（分钟）",
   "uiAlerts.silences.tz": "时区",
+  "uiAlerts.silences.zoneNote": "时间采用项目的时区：{tz}。",
   "uiAlerts.silences.until": "重复至（可选）",
   "uiAlerts.silences.next": "接下来的时间",
   "uiAlerts.silences.nextTz": "接下来的时间（{tz}）",

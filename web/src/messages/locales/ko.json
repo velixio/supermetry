@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "시작 시각",
   "uiAlerts.silences.duration": "지속 시간 (분)",
   "uiAlerts.silences.tz": "시간대",
+  "uiAlerts.silences.zoneNote": "시간은 프로젝트의 시간대({tz}) 기준입니다.",
   "uiAlerts.silences.until": "반복 종료일 (선택)",
   "uiAlerts.silences.next": "다음 발생",
   "uiAlerts.silences.nextTz": "다음 발생 ({tz})",

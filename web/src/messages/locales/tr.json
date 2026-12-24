@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "Başlangıç saati",
   "uiAlerts.silences.duration": "Süre (dakika)",
   "uiAlerts.silences.tz": "Saat dilimi",
+  "uiAlerts.silences.zoneNote": "Saatler projenin saat dilimindedir: {tz}.",
   "uiAlerts.silences.until": "Şu tarihe kadar tekrarla (isteğe bağlı)",
   "uiAlerts.silences.next": "Sonraki oluşumlar",
   "uiAlerts.silences.nextTz": "Sonraki oluşumlar ({tz})",

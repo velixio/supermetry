@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "Begint om",
   "uiAlerts.silences.duration": "Duur (minuten)",
   "uiAlerts.silences.tz": "Tijdzone",
+  "uiAlerts.silences.zoneNote": "De tijden zijn in de tijdzone van het project, {tz}.",
   "uiAlerts.silences.until": "Herhalen tot (optioneel)",
   "uiAlerts.silences.next": "Volgende keren",
   "uiAlerts.silences.nextTz": "Volgende keren ({tz})",

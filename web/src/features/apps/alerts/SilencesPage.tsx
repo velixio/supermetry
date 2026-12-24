@@ -13,7 +13,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 
 import { CheckField, selectClass } from './fieldBits'
-import { formatInZone, nextOccurrences } from './maintenance'
+import { formatInZone, localInstant, nextOccurrences } from './maintenance'
 
 export type AlertSilence = components['schemas']['AlertSilence']
 type SilenceInput = components['schemas']['AlertSilenceInput']
@@ -27,11 +27,8 @@ export function useSilences(siteId: number, orgId: number) {
   return useQuery({ queryKey: keyOf(siteId), queryFn: () => privateRequest<{ data: AlertSilence[] }>('GET', base(siteId), { orgId }) })
 }
 
-/** A datetime-local value (the browser's zone) as an ISO instant. */
-const toIso = (local: string) => (local ? new Date(local).toISOString() : undefined)
-
-export function describeSilence(s: AlertSilence): string {
-  if (s.kind === 'silence') return t.silences.oneOff(new Date(s.starts_at).toLocaleString(), s.ends_at ? new Date(s.ends_at).toLocaleString() : t.silences.furtherNotice)
+export function describeSilence(s: AlertSilence, timezone: string): string {
+  if (s.kind === 'silence') return t.silences.oneOff(formatInZone(new Date(s.starts_at), timezone), s.ends_at ? formatInZone(new Date(s.ends_at), timezone) : t.silences.furtherNotice)
   const when = (s.weekdays ?? []).map(dayName).join(', ')
   return t.silences.recurring(when, s.start_time ?? '', s.duration_minutes ?? 0, s.tz ?? '')
 }
@@ -60,7 +57,7 @@ export function SilencesPage({ siteId, orgId, siteTimezone, canEdit }: { siteId:
                 <Badge variant="secondary">{s.kind === 'silence' ? t.silences.silence : t.silences.maintenance}</Badge>
                 <span className="font-medium">{s.alert_id ? (rules.find((r) => r.id === s.alert_id)?.name ?? t.silences.rule(s.alert_id)) : t.silences.allRules}</span>
               </div>
-              <p className="text-sm text-muted-foreground">{describeSilence(s)}{s.reason ? ` · ${s.reason}` : ''}</p>
+              <p className="text-sm text-muted-foreground">{describeSilence(s, siteTimezone)}{s.reason ? ` · ${s.reason}` : ''}</p>
             </div>
             {canEdit ? <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t.common.delete}</Button> : null}
           </li>
@@ -93,9 +90,9 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
     event.preventDefault()
     const input: SilenceInput = { kind, reason, ...(alertId ? { alert_id: Number(alertId) } : {}) }
     if (kind === 'silence') {
-      Object.assign(input, { starts_at: toIso(starts), ends_at: toIso(ends) })
+      Object.assign(input, { starts_at: localInstant(starts, siteTimezone), ends_at: localInstant(ends, siteTimezone) })
     } else {
-      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: toIso(ends) } : {}) })
+      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: localInstant(ends, validZone(tz) ? tz : siteTimezone) } : {}) })
     }
     void onCreate(input).catch(() => undefined)
   }
@@ -129,6 +126,7 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
               <FieldLabel htmlFor="silence-ends">{t.silences.ends}</FieldLabel>
               <Input id="silence-ends" required type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
             </Field>
+            <FieldDescription className="sm:col-span-2">{t.silences.zoneNote(siteTimezone)}</FieldDescription>
           </div>
         ) : (
           <>
@@ -184,5 +182,14 @@ function safePreview(weekdays: number[], startTime: string, duration: number, tz
     return nextOccurrences(weekdays, startTime, duration, tz, new Date())
   } catch {
     return []
+  }
+}
+
+/** The server refuses an unknown zone; until then the project's zone is good enough to read the date. */
+function validZone(timeZone: string): boolean {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en', { timeZone }))
+  } catch {
+    return false
   }
 }

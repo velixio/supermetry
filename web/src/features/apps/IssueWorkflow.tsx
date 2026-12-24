@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
-import { formatMinute, safeGitHubUrl } from './format'
+import { minuteInZone, safeGitHubUrl } from './format'
 import { useAppAssignees, useUpdateIssue, type AppIssueDetailData } from './api'
 
 const selectClass = 'h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50'
@@ -18,7 +18,7 @@ const SNOOZES: Record<SnoozeKey, (now: number) => { until?: string; events?: num
 }
 
 /** Assignee, priority and snooze controls. Viewers see the values but cannot change them. */
-export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issue: AppIssueDetailData; canEdit: boolean }) {
+export function IssueWorkflow({ siteId, timezone, issue, canEdit }: { siteId: number; timezone: string; issue: AppIssueDetailData; canEdit: boolean }) {
   const update = useUpdateIssue(siteId, issue.id)
   const assignees = useAppAssignees(siteId)
   const members = assignees.data?.members ?? []
@@ -56,7 +56,7 @@ export function IssueWorkflow({ siteId, issue, canEdit }: { siteId: number; issu
         ) : null}
         {issue.snooze_until || issue.snooze_events || issue.snooze_users ? (
           <span className="text-muted-foreground">
-            {t.workflow.snoozed(issue.snooze_until ? formatMinute(issue.snooze_until) : null, issue.snooze_events || null, issue.snooze_users || null)}
+            {t.workflow.snoozed(issue.snooze_until ? minuteInZone(issue.snooze_until, timezone) : null, issue.snooze_events || null, issue.snooze_users || null)}
           </span>
         ) : null}
         {safeGitHubUrl(issue.github_url) ? <a className="font-medium underline" href={safeGitHubUrl(issue.github_url)!} target="_blank" rel="noreferrer noopener">{t.workflow.githubIssue}</a> : null}

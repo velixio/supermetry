@@ -9,5 +9,5 @@ function MonitorsRoute() {
   const { org, site: slug } = Route.useParams()
   const { membership, site } = useSite(org, slug)
   const canEdit = membership?.role === 'owner' || membership?.role === 'admin' || membership?.role === 'editor'
-  return membership && site ? <MonitorsPage siteId={site.id} canEdit={canEdit} /> : null
+  return membership && site ? <MonitorsPage siteId={site.id} timezone={site.timezone ?? 'UTC'} canEdit={canEdit} /> : null
 }

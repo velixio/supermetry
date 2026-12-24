@@ -174,6 +174,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
 - Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
 - App Monitoring: an event and its breadcrumbs show their time in the time zone of the project, on the page of the event and in the list of events of an issue. Before, the breadcrumbs were in UTC and the event in the time zone of the server.
+- App Monitoring: all days and times are in the time zone of the project: issues, comments, activity, snoozes, releases, traces, slow transactions, missing debug files, monitors, incidents, silences, sent notifications and the expiry of keys. Some were in the zone of the server, of the browser or in UTC. The start and end of a new silence are read in the zone of the project too, and the form says so.
 - App Monitoring: new errors from a server no longer show the name of the SDK as the browser.
 - App Monitoring: an event no longer asks for source maps when its frames already show readable source lines.
 - The heading of the first column of many tables stands over the start of its values instead of in the middle, also in languages written from right to left.

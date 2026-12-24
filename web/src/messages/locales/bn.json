@@ -4711,6 +4711,7 @@
   "uiAlerts.silences.startsAt": "শুরুর সময়",
   "uiAlerts.silences.duration": "সময়কাল (মিনিট)",
   "uiAlerts.silences.tz": "সময় অঞ্চল",
+  "uiAlerts.silences.zoneNote": "সময়গুলো প্রকল্পের টাইম জোন {tz} অনুযায়ী।",
   "uiAlerts.silences.until": "পুনরাবৃত্তি চলবে (ঐচ্ছিক)",
   "uiAlerts.silences.next": "পরবর্তী ঘটনাগুলো",
   "uiAlerts.silences.nextTz": "পরবর্তী ঘটনাগুলো ({tz})",
