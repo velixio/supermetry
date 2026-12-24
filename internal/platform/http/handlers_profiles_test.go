@@ -226,6 +226,24 @@ values ($1,30,'2026-10-09','2026-10-09T08:00:00Z',99,999,1,$2)`, f.siteID, other
 	}
 }
 
+// Events from before a change of the site's retention stay in their old class.
+func TestProfilesCountEventsOfAllRetentionClasses(t *testing.T) {
+	f := newProfileFixture(t)
+	if _, err := f.pool.Exec(context.Background(), `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id)
+		select $1,class,'2026-10-08','2026-10-08T12:00:00Z',10,200+class,1,$2 from unnest(array[0,7,90,365]) class`, f.siteID, f.profileID); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		fmt.Sprintf("/api/private/sites/%d/profiles", f.siteID): `"sessions":6`,
+		fmt.Sprintf("/api/private/profiles/%d", f.profileID):    `"total":7`,
+	} {
+		got := f.request(t, "viewer", http.MethodGet, path)
+		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"events":7`) || !strings.Contains(got.Body.String(), want) {
+			t.Errorf("%s: status %d, want 7 events in 6 sessions: %s", path, got.Code, got.Body.String())
+		}
+	}
+}
+
 func TestProfileListTotalIsStableAcrossPages(t *testing.T) {
 	f := newProfileFixture(t)
 	ctx := context.Background()

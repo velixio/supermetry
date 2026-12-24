@@ -82,6 +82,8 @@ type Normalized struct {
 	// queries (notably totals) remove their displayed dimensions.
 	EventAttribution bool
 	RevenueCurrency  string
+	// classes are the retention classes to read (see Engine.rawClasses).
+	classes []int16
 }
 
 // Normalize validates req and resolves its date range in the requested time

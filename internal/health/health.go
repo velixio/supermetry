@@ -275,6 +275,7 @@ func Snapshot() map[string]float64 {
 		"realtime_frames_dropped_total":              float64(RealtimeFramesDropped.Load()),
 		"realtime_tick_seconds":                      RealtimeTickSeconds.Load(),
 		"writer_queue_depth":                         WriterQueueDepth.Load(),
+		"writer_blocked":                             writerBlocked(),
 		"writer_poison_dropped_total":                float64(WriterPoisonDropped.Load()),
 		"writer_queue_full_dropped_total":            float64(WriterQueueFullDropped.Load()),
 		"writer_shutdown_abandoned_total":            float64(WriterShutdownAbandoned.Load()),
@@ -327,6 +328,7 @@ func WritePrometheus(w io.Writer) {
 	writeFamily(w, snapshot, "ingest_props_truncated_total", "counter")
 	writeFamily(w, snapshot, "ingest_profiles_suppressed_total", "counter")
 	writeFamily(w, snapshot, "ingest_dropped_total", "counter")
+	writeFamily(w, snapshot, "ingest_stale_pings_total", "counter")
 	writeFamily(w, snapshot, "ingest_duplicates_total", "counter")
 	writeFamily(w, snapshot, "ingest_dedup_evicted_total", "counter")
 	writeFamily(w, snapshot, "ingest_late_dropped_total", "counter")
@@ -370,6 +372,7 @@ func WritePrometheus(w io.Writer) {
 	writeFamily(w, snapshot, "realtime_frames_dropped_total", "counter")
 	writeFamily(w, snapshot, "realtime_tick_seconds", "gauge")
 	writeFamily(w, snapshot, "writer_queue_depth", "gauge")
+	writeFamily(w, snapshot, "writer_blocked", "gauge")
 	writeFamily(w, snapshot, "writer_poison_dropped_total", "counter")
 	writeFamily(w, snapshot, "writer_queue_full_dropped_total", "counter")
 	writeFamily(w, snapshot, "writer_shutdown_abandoned_total", "counter")

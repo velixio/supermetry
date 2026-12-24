@@ -1,9 +1,11 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -32,53 +34,54 @@ const partitionAttempts = 6
 // advisory lock, so partition creation never holds a lock on one parent while
 // waiting for another. Lock timeouts and deadlocks are retried with backoff;
 // every statement is idempotent (IF NOT EXISTS).
-type stepwise struct{ pool *pgxpool.Pool }
+type stepwise struct {
+	pool     *pgxpool.Pool
+	attempts int // partitionAttempts if 0
+}
 
 func (s stepwise) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	return s.pool.QueryRow(ctx, sql, args...)
 }
 
-func (s stepwise) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	var tag pgconn.CommandTag
-	var err error
-	for attempt := 1; attempt <= partitionAttempts; attempt++ {
-		tag, err = s.execOnce(ctx, sql, args...)
-		if err == nil || !retryableLockError(err) || attempt == partitionAttempts {
-			return tag, err
-		}
-		select {
-		case <-ctx.Done():
-			return tag, ctx.Err()
-		case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
-		}
-	}
+func (s stepwise) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.CommandTag, err error) {
+	err = underPartitionLock(ctx, s.pool, cmp.Or(s.attempts, partitionAttempts), func(tx pgx.Tx) error {
+		tag, err = tx.Exec(ctx, sql, args...)
+		return err
+	})
 	return tag, err
 }
 
-func (s stepwise) execOnce(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return pgconn.CommandTag{}, fmt.Errorf("begin partition creation: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return pgconn.CommandTag{}, fmt.Errorf("lock partition creation: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, partitionLockTimeout); err != nil {
-		return pgconn.CommandTag{}, fmt.Errorf("set partition lock timeout: %w", err)
-	}
-	tag, err := tx.Exec(ctx, sql, args...)
-	if err != nil {
-		return tag, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return tag, fmt.Errorf("commit partition creation: %w", err)
-	}
-	return tag, nil
+// createPartitions runs create in one transaction under the partition advisory
+// lock.
+func createPartitions(ctx context.Context, pool *pgxpool.Pool, create func(pgx.Tx) error) error {
+	return underPartitionLock(ctx, pool, partitionAttempts, create)
 }
 
-// retryableLockError reports a deadlock (40P01) or lock timeout (55P03).
-func retryableLockError(err error) bool {
+// underPartitionLock tries create again after a lock timeout or a deadlock.
+func underPartitionLock(ctx context.Context, pool *pgxpool.Pool, attempts int, create func(pgx.Tx) error) error {
+	for attempt := 1; ; attempt++ {
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, partitionLockTimeout); err != nil {
+				return fmt.Errorf("set partition lock timeout: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+				return fmt.Errorf("lock partition creation: %w", err)
+			}
+			return create(tx)
+		})
+		if err == nil || !IsLockError(err) || attempt >= attempts {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(min(attempt, 20)) * 100 * time.Millisecond):
+		}
+	}
+}
+
+// IsLockError reports a deadlock (40P01) or lock timeout (55P03).
+func IsLockError(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03")
 }
@@ -175,6 +178,50 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Tim
 	return nil
 }
 
+// EnsureClassPartitions creates the events and sessions partitions of one class
+// covering [from, to).
+func EnsureClassPartitions(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, from, to time.Time) error {
+	return ensureClassPartitions(ctx, stepwise{pool: pool}, class, from, to)
+}
+
+func ensureClassPartitions(ctx context.Context, tx stepwise, class RetentionClass, from, to time.Time) error {
+	for _, table := range []string{"events", "sessions"} {
+		if err := ensureTablePartitions(ctx, tx, table, class, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureRawPartition creates the events and sessions partitions of one class that
+// hold the UTC day. It tries once: the writer comes back later, so that readers
+// do not wait behind it again and again.
+func EnsureRawPartition(ctx context.Context, pool *pgxpool.Pool, class RetentionClass, day time.Time) error {
+	return ensureClassPartitions(ctx, stepwise{pool: pool, attempts: 1}, class, day, day.Add(time.Nanosecond))
+}
+
+// RawPartitionName is the name of the partition of table that holds the UTC day.
+func RawPartitionName(table string, class RetentionClass, day time.Time) string {
+	layout := "20060102"
+	if class == RetForever {
+		layout = "200601"
+	}
+	return table + retentionSuffix(class) + "_" + day.UTC().Format(layout)
+}
+
+// HasTables says whether all the tables exist.
+func HasTables(ctx context.Context, pool *pgxpool.Pool, names ...string) (bool, error) {
+	var all bool
+	err := pool.QueryRow(ctx, `select bool_and(to_regclass(name) is not null) from unnest($1::text[]) name`, names).Scan(&all)
+	return all, err
+}
+
+// EnsureHeatmapPartition creates the heatmap_cells partition of the day's month.
+// It tries once.
+func EnsureHeatmapPartition(ctx context.Context, pool *pgxpool.Pool, day time.Time) error {
+	return ensureMonthlyDayPartitions(ctx, stepwise{pool: pool, attempts: 1}, "heatmap_cells", day, day.Add(time.Nanosecond))
+}
+
 // EnsureClosedPartitions creates the monthly partitions of the closed tier
 // covering [from, to). Rebuilding a closed day needs only these: creating the
 // hot-tier partitions of a day past its retention would leave empty tables for
@@ -234,18 +281,9 @@ func EnsureDailyPartitions(ctx context.Context, pool *pgxpool.Pool, table string
 	if !from.Before(to) {
 		return nil
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin %s partition creation: %w", table, err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return fmt.Errorf("lock partition creation: %w", err)
-	}
-	if err := ensureDailyTimestampPartitions(ctx, tx, table, from, to); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+		return ensureDailyTimestampPartitions(ctx, tx, table, from, to)
+	})
 }
 
 // EnsureMonthlyPartitions creates the monthly partitions (<table>_YYYYMM) of a
@@ -256,18 +294,9 @@ func EnsureMonthlyPartitions(ctx context.Context, pool *pgxpool.Pool, table stri
 	if !from.Before(to) {
 		return nil
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin %s partition creation: %w", table, err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return fmt.Errorf("lock partition creation: %w", err)
-	}
-	if err := ensureMonthlyDayPartitions(ctx, tx, table, from, to); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+		return ensureMonthlyDayPartitions(ctx, tx, table, from, to)
+	})
 }
 
 // ensureDailyIfTable skips tables that older migration-test schemas lack.
@@ -301,29 +330,21 @@ func ensureDailyTimestampPartitions(ctx context.Context, tx partitionExec, table
 
 // EnsureAppEventPartitions creates the monthly app_events partitions covering
 // [from, to). The app event writer calls it for late reports, whose month the
-// regular lookahead may not have created.
+// regular lookahead may not have created. While another session holds a lock, it
+// tries until ctx ends, because the writer gives up a batch after two errors.
 func EnsureAppEventPartitions(ctx context.Context, pool *pgxpool.Pool, from, to time.Time) error {
 	if !from.Before(to) {
 		return nil
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin app event partition creation: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return fmt.Errorf("lock partition creation: %w", err)
-	}
-	if err := ensureMonthlyTimestampPartitions(ctx, tx, "app_events", from, to); err != nil {
-		return err
-	}
-	if err := ensureAppEventBodyPartitions(ctx, tx, from, to); err != nil {
-		return err
-	}
-	if err := ensureAppSessionPartitions(ctx, tx, from, to); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return underPartitionLock(ctx, pool, math.MaxInt, func(tx pgx.Tx) error {
+		if err := ensureMonthlyTimestampPartitions(ctx, tx, "app_events", from, to); err != nil {
+			return err
+		}
+		if err := ensureAppEventBodyPartitions(ctx, tx, from, to); err != nil {
+			return err
+		}
+		return ensureAppSessionPartitions(ctx, tx, from, to)
+	})
 }
 
 // EnsureAppActiveDayPartitions creates the monthly app_active_day partitions
@@ -333,18 +354,9 @@ func EnsureAppActiveDayPartitions(ctx context.Context, pool *pgxpool.Pool, from,
 	if !from.Before(to) {
 		return nil
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin app active day partition creation: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
-		return fmt.Errorf("lock partition creation: %w", err)
-	}
-	if err := ensureMonthlyDayPartitions(ctx, tx, "app_active_day", from, to); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+		return ensureMonthlyDayPartitions(ctx, tx, "app_active_day", from, to)
+	})
 }
 
 // ensureAppSessionPartitions creates the partitions of app_sessions and
@@ -455,6 +467,10 @@ func ensureTablePartitions(ctx context.Context, tx partitionExec, table string, 
 	}
 	return nil
 }
+
+// RawParentName is the table that holds the partitions of a retention class;
+// table is events or sessions.
+func RawParentName(table string, class RetentionClass) string { return table + retentionSuffix(class) }
 
 func retentionSuffix(class RetentionClass) string {
 	if class == RetForever {

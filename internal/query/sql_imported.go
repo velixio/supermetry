@@ -19,7 +19,7 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
 		return nil, false, nil
 	}
 
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	siteArg := builder.arg(req.SiteID)
 	fromArg := builder.arg(dateParam(req.From))
 	toArg := builder.arg(dateParam(req.To))
@@ -100,8 +100,8 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
   where site_id=` + siteArg + ` and day between ` + fromArg + `::date and ` + toArg + `::date
 ), native_days as materialized (
   select day from rollup_day where site_id=` + siteArg + ` and day between ` + fromArg + `::date and ` + toArg + `::date
-  union select local_day from sessions where site_id=` + siteArg + ` and local_day between ` + fromArg + `::date and ` + toArg + `::date
-  union select local_day from events where site_id=` + siteArg + ` and local_day between ` + fromArg + `::date and ` + toArg + `::date
+  union select local_day from sessions s where site_id=` + siteArg + ` and ` + builder.inClasses("s") + ` and local_day between ` + fromArg + `::date and ` + toArg + `::date
+  union select local_day from events e where site_id=` + siteArg + ` and ` + builder.inClasses("e") + ` and local_day between ` + fromArg + `::date and ` + toArg + `::date
     and ts >= (` + fromArg + `::date - 1)::timestamptz and ts < (` + toArg + `::date + 2)::timestamptz
   union select day from sessions_closed where site_id=` + siteArg + ` and day between ` + fromArg + `::date and ` + toArg + `::date
   union select day from custom_closed where site_id=` + siteArg + ` and day between ` + fromArg + `::date and ` + toArg + `::date
@@ -202,7 +202,7 @@ func importedTextMatchPredicate(builder *sqlBuilder, expression, match, value st
 	}
 }
 
-func (e *Engine) firstNativeDay(ctx context.Context, siteID int32) (*time.Time, error) {
+func (e *Engine) firstNativeDay(ctx context.Context, siteID int32, classes []int16) (*time.Time, error) {
 	var day *time.Time
 	err := e.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
@@ -210,10 +210,10 @@ select min(day)::date
 from (
   select min(day) as day from rollup_day where site_id=$1
   union all
-  select min(local_day) as day from sessions where site_id=$1
+  select min(local_day) as day from sessions where site_id=$1 and retention_class=any($2)
   union all
-  select min(local_day) as day from events where site_id=$1 and local_day is not null
-) native`, siteID).Scan(&day)
+  select min(local_day) as day from events where site_id=$1 and retention_class=any($2) and local_day is not null
+) native`, siteID, classes).Scan(&day)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("query first native day: %w", err)

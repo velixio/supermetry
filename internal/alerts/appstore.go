@@ -308,10 +308,11 @@ func (s *AppStore) LastFired(ctx context.Context, alertID int64, prefix string) 
 	return *at, true, nil
 }
 
-// LastFiredKey returns the key with the newest fired_at among those that start with
-// prefix, or "". Of several from the same run it is the one with the highest event
-// id: see appmonitors.AlertEvent.Key. Keys of earlier releases have a time instead and come before
-// those: microseconds for a failure, seconds for an end, and up to v0.1.38 the
+// LastFiredKey returns the last key among those that start with prefix, or "". That is
+// the one with the highest event id, whatever the clock said: see
+// appmonitors.AlertEvent.Key. Keys of earlier releases have a time instead and come
+// before those, in the order of fired_at. Of several from the same run the time counts:
+// microseconds for a failure, seconds for an end, and up to v0.1.38 the
 // expected time in seconds for a failure, which counts as earlier than an end.
 // openedBy is the OpenedBy its notification had, if the history still has it.
 func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix string) (key, openedBy string, err error) {
@@ -319,7 +320,7 @@ func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix strin
   select l.notification->'rule'->>'opened_by' from alert_delivery_log l
   where l.alert_id = f.alert_id and l.fired_at = f.fired_at and l.notification->'rule'->>'key' = f.dedup_key limit 1), '')
 from app_alert_fired f where f.alert_id = $1 and left(f.dedup_key, length($2)) = $2
-order by f.fired_at desc, substring(f.dedup_key from ':event([0-9]+):')::bigint desc nulls last,
+order by substring(f.dedup_key from ':event([0-9]+):')::bigint desc nulls last, f.fired_at desc,
   case when f.dedup_key like '%:event%' then 0 when f.dedup_key like '%:resolved' then split_part(f.dedup_key, ':', 3)::numeric
   when length(split_part(f.dedup_key, ':', 3)) > 12 then trunc(split_part(f.dedup_key, ':', 3)::numeric / 1000000) else 0 end desc,
   right(f.dedup_key, 9) = ':resolved' desc limit 1`, alertID, prefix).Scan(&key, &openedBy)
