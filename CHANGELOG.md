@@ -202,6 +202,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Alert messages: Discord gets at most 2,000 characters; it refused longer ones, so the alert was lost. A customized template with long names or titles is cut at 4,096 bytes instead of failing.
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
+- Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 
 ## v0.1.38 (2026-12-22)
 
