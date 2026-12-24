@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"supermetry/internal/appbackup"
 	"supermetry/internal/db"
 )
@@ -36,14 +34,14 @@ type backupManifest struct {
 }
 
 type backupRuntime struct {
-	lookupPath     func(string) (string, error)
-	command        func(context.Context, string, ...string) *exec.Cmd
-	schemaVersion  func(context.Context, string) (int, error)
-	databaseSize   func(context.Context, string) (int64, error)
-	reachable      func(context.Context, string) error
-	targetSchema   func(context.Context, string) (string, error)
-	prepareRestore func(context.Context, string) error
-	now            func() time.Time
+	lookupPath    func(string) (string, error)
+	command       func(context.Context, string, ...string) *exec.Cmd
+	schemaVersion func(context.Context, string) (int, error)
+	databaseSize  func(context.Context, string) (int64, error)
+	reachable     func(context.Context, string) error
+	targetSchema  func(context.Context, string) (string, error)
+	replace       func(context.Context, string, restorePlan, io.Writer) error
+	now           func() time.Time
 }
 
 func defaultBackupRuntime() backupRuntime {
@@ -94,70 +92,9 @@ func defaultBackupRuntime() backupRuntime {
 			}
 			return schema, nil
 		},
-		prepareRestore: dropInheritedRelations,
-		now:            time.Now,
+		replace: replaceDatabase,
+		now:     time.Now,
 	}
-}
-
-// dropInheritedRelations works around a PostgreSQL restore ordering problem:
-// pg_restore --clean cannot drop constraints inherited by partition children.
-// current_schema() is the safest supported boundary for an app in a shared database.
-func dropInheritedRelations(ctx context.Context, dsn string) error {
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		return errors.New("target database is not reachable")
-	}
-	defer pool.Close()
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin inherited table cleanup: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	rows, err := tx.Query(ctx, `
-WITH RECURSIVE inherited(oid, depth) AS (
-    SELECT inhrelid, 1 FROM pg_inherits
-    UNION ALL
-    SELECT child.inhrelid, parent.depth + 1
-    FROM pg_inherits child
-    JOIN inherited parent ON child.inhparent = parent.oid
-)
-SELECT namespace.nspname, class.relname, max(inherited.depth) AS depth
-FROM inherited
-JOIN pg_class class ON class.oid = inherited.oid
-JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
-WHERE namespace.nspname = current_schema()
-  AND class.relkind IN ('r', 'p')
-GROUP BY namespace.nspname, class.relname
-ORDER BY depth DESC, namespace.nspname, class.relname`)
-	if err != nil {
-		return fmt.Errorf("list inherited tables before restore: %w", err)
-	}
-	defer rows.Close()
-	type relation struct{ schema, name string }
-	var relations []relation
-	for rows.Next() {
-		var item relation
-		var depth int
-		if err := rows.Scan(&item.schema, &item.name, &depth); err != nil {
-			return fmt.Errorf("read inherited table before restore: %w", err)
-		}
-		relations = append(relations, item)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list inherited tables before restore: %w", err)
-	}
-	rows.Close()
-	for _, item := range relations {
-		identifier := pgx.Identifier{item.schema, item.name}.Sanitize()
-		if _, err := tx.Exec(ctx, "DROP TABLE IF EXISTS "+identifier+" CASCADE"); err != nil {
-			return fmt.Errorf("drop inherited table %s before restore: %w", identifier, err)
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit inherited table cleanup: %w", err)
-	}
-	return nil
 }
 
 func backupCommand(ctx context.Context, args []string, output io.Writer, getenv func(string) string) error {
@@ -226,13 +163,28 @@ func restoreCommandWithRuntime(ctx context.Context, args []string, output io.Wri
 	if help {
 		fmt.Fprintln(output, "usage: supermetry restore FILE --yes")
 		fmt.Fprintln(output, "WARNING: restore replaces existing data.")
+		fmt.Fprintln(output, "Only Supermetry's own tables are replaced. Until the end, the old and the new data need disk space at the same time.")
 		fmt.Fprintln(output, "SUPERMETRY_SECRET_KEY is not in the archive; restore it separately to decrypt TOTP secrets.")
 		return nil
 	}
 	if !confirmed {
 		return errors.New("restore replaces existing data; re-run with --yes to confirm")
 	}
+	err = restoreArchive(ctx, archiveName, output, getenv, rt)
+	if err != nil && ctx.Err() != nil {
+		interrupted := errors.New("the restore was interrupted")
+		if errors.Is(err, errRestoreIncomplete) {
+			interrupted = fmt.Errorf("%w\n%w", interrupted, errRestoreIncomplete)
+		}
+		err = interrupted
+	}
+	if err != nil && !errors.Is(err, errRestoreUnclear) && !errors.Is(err, errRestoreIncomplete) {
+		err = fmt.Errorf("%w\nNothing was changed: the database is as it was before", err)
+	}
+	return err
+}
 
+func restoreArchive(ctx context.Context, archiveName string, output io.Writer, getenv func(string) string, rt backupRuntime) error {
 	manifest, dumpName, err := extractBackupArchive(archiveName)
 	if err != nil {
 		return err
@@ -270,18 +222,22 @@ func restoreCommandWithRuntime(ctx context.Context, args []string, output io.Wri
 	if err := dryRunRestoreDump(ctx, rt, pgRestore, dumpName, pgEnv); err != nil {
 		return err
 	}
-
-	fmt.Fprintln(output, "WARNING: restore replaces existing data in the target database.")
-	if err := rt.prepareRestore(ctx, dsn); err != nil {
-		return fmt.Errorf("prepare target database for restore: %w", err)
+	plan, err := readRestorePlan(ctx, rt, pgRestore, dumpName, targetSchema, pgEnv)
+	if err != nil {
+		return err
 	}
-	argv := []string{"--clean", "--if-exists", "--no-owner", "--single-transaction", "--exit-on-error", "--dbname", pgEnv["PGDATABASE"], dumpName}
-	cmd := postgresCommandWithRuntime(ctx, rt, pgRestore, argv, pgEnv)
-	cmd.Stdout = output
-	var commandErrors limitedBuffer
-	cmd.Stderr = &commandErrors
-	if err := cmd.Run(); err != nil {
-		return postgresClientError("pg_restore", err, commandErrors.String())
+
+	fmt.Fprintln(output, "WARNING: restore replaces existing data in the target database. Until the end, the old and the new data need disk space at the same time.")
+	skipped := ""
+	if len(plan.skipped) > 0 {
+		skipped = fmt.Sprintf("Not restored, because it does not belong to Supermetry: %s. Use pg_restore for it; the deployment guide says how.", shortList(plan.skipped, 20))
+		fmt.Fprintln(output, skipped)
+	}
+	if err := rt.replace(ctx, dsn, plan, output); err != nil {
+		return err
+	}
+	if skipped != "" {
+		fmt.Fprintln(output, skipped)
 	}
 	fmt.Fprintln(output, "Restore completed. Ensure SUPERMETRY_SECRET_KEY is restored separately for encrypted TOTP secrets.")
 	return nil

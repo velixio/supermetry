@@ -299,6 +299,9 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	return refused
 }
 
+// lateWindow is how old a row can be that a check-in still completes.
+const lateWindow = 48 * time.Hour
+
 type checkinRow struct {
 	ts      time.Time
 	id      string
@@ -308,7 +311,7 @@ type checkinRow struct {
 
 // apply stores a check-in. Without a usable schedule the next slot stays as it is.
 func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule, usable bool, ci CheckIn) error {
-	lookback := ci.At.Add(-48 * time.Hour)
+	lookback := ci.At.Add(-lateWindow)
 
 	// The same check_in_id again: an in-progress, timed-out or missed row is completed.
 	var row checkinRow
@@ -374,7 +377,7 @@ func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn, 
 		state, outcome = Transition(state, m.limits(), ci.Status)
 	}
 	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, duration_ms=coalesce($5, duration_ms), release=coalesce(nullif($6,''), release),
-  failure_status = coalesce(failure_status, $7), recovery_at = coalesce(recovery_at, $8)
+  failure_status = coalesce($7, failure_status), recovery_at = coalesce(recovery_at, $8)
   where site_id=$1 and checkin_id=$2 and ts=$3`,
 		ci.SiteID, row.id, row.ts, ci.Status, ci.DurationMS, ci.Release, failureStatus(outcome, ci.Status), recoveryAt(outcome, ci.At)); err != nil {
 		return err
@@ -567,7 +570,9 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 		return false, nil
 	}
 	state, outcome := Transition(m.state(), m.limits(), StatusTimeout)
-	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=$4 where site_id=$1 and checkin_id=$2 and ts=$3`,
+	// The row can be a missed one that a late start took over, with a failure of its
+	// own. It gives way only to a new one.
+	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=coalesce($4, failure_status) where site_id=$1 and checkin_id=$2 and ts=$3`,
 		siteID, id, ts, failureStatus(outcome, StatusTimeout)); err != nil {
 		return false, err
 	}
@@ -642,7 +647,8 @@ func recoveryAt(o Outcome, at time.Time) *time.Time {
 
 // AlertEvents lists the crossings of a site's monitors since a time, oldest
 // first: one failure event per row that opened a failure and one recovery
-// event per row that closed it (a late ok yields both from one row).
+// event per row that closed it (a late ok yields both from one row). A check-in
+// can complete a row up to lateWindow old, so recoveries go by their own time.
 func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]AlertEvent, error) {
 	rows, err := s.pool.Query(ctx, `
 select monitor_id, slug, environment, status, recovery, at, expected_at, release from (
@@ -652,8 +658,8 @@ select monitor_id, slug, environment, status, recovery, at, expected_at, release
   union all
   select c.monitor_id, m.slug, m.environment, c.status, true, c.recovery_at, c.expected_at, coalesce(c.release,'')
   from app_checkins c join app_monitors m on m.id = c.monitor_id
-  where c.site_id=$1 and c.ts >= $2 and c.recovery_at is not null
-) e order by at, recovery limit $3`, siteID, since, limit)
+  where c.site_id=$1 and c.ts >= $4 and c.recovery_at >= $2
+) e order by at, recovery limit $3`, siteID, since, limit, since.Add(-lateWindow))
 	if err != nil {
 		return nil, err
 	}
