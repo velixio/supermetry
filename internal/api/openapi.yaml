@@ -5200,9 +5200,10 @@ paths:
     post:
       operationId: previewNotificationTemplate
       summary: Validate and preview a template with sample alert data
+      description: The result is what a channel test sends. An empty body previews the text that is sent without a template.
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateInput' } } }
+        content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateDraft' } } }
       responses:
         '200': { description: Rendered preview, content: { application/json: { schema: { $ref: '#/components/schemas/RenderedNotification' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -6230,15 +6231,22 @@ components:
       properties:
         subject: { type: string, maxLength: 200 }
         body: { type: string, minLength: 1, maxLength: 4096 }
+    NotificationTemplateDraft:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        subject: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 4096 }
     NotificationTemplate:
-      allOf:
-        - $ref: '#/components/schemas/NotificationTemplateInput'
-        - type: object
-          required: [kind, is_default]
-          properties:
-            kind: { $ref: '#/components/schemas/NotificationChannelKind' }
-            is_default: { type: boolean }
-            updated_at: { type: string, format: date-time }
+      type: object
+      required: [kind, body, is_default]
+      properties:
+        kind: { $ref: '#/components/schemas/NotificationChannelKind' }
+        subject: { type: string }
+        body: { type: string, description: 'Empty if is_default is true: each alert then sends its own text.' }
+        is_default: { type: boolean }
+        updated_at: { type: string, format: date-time }
     NotificationSettings:
       type: object
       additionalProperties: false
