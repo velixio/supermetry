@@ -59,7 +59,7 @@ export function hasReadableSource(exceptions: BodyException[]): boolean {
   return relevant.length > 0 && relevant.every((frame) => isReadableLine(frame.context_line))
 }
 
-/** Clock time in the project's time zone, like the event's own time, which the server sends in that zone. */
+/** Clock time in the project's time zone, like the event's own time. */
 export function crumbTime(value: string | number | undefined, timeZone: string): string {
   if (value === undefined || value === '') return ''
   const date = new Date(typeof value === 'number' ? value * 1000 : value)

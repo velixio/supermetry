@@ -109,20 +109,38 @@ test('app project: find an issue by tag and user, page through its events and re
 })
 
 /** Opens the issue page of the first error of a new app project. */
-async function openNewIssue(page: Page, owner: Owner, name: string) {
+async function openNewIssue(page: Page, owner: Owner, name: string, timezone = 'UTC', error: Record<string, unknown> = {}) {
   await owner.login(page, `/app/${owner.orgSlug}/sites`)
-  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: name, kind: 'app', timezone: 'UTC', retention_days: 365 } })
+  const created = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: name, kind: 'app', timezone, retention_days: 365 } })
   expect(created.status(), await created.text()).toBe(201)
   const site = await created.json()
   const { public_key: publicKey } = await (await page.request.post(`/api/private/sites/${site.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })).json()
-  const intake = await page.request.post(`/api/${site.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: errorEnvelope(1) })
+  const intake = await page.request.post(`/api/${site.id}/envelope/?sentry_key=${publicKey}`, { headers: { 'Content-Type': 'application/x-sentry-envelope' }, data: errorEnvelope(1, error) })
   expect(intake.status(), await intake.text()).toBe(200)
   await expect(async () => {
     await page.goto(`/app/${owner.orgSlug}/${site.slug}/issues`)
     await expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
   await page.getByRole('link', { name: /TypeError/ }).click()
+  return site as { id: number }
 }
+
+test('app project: an event and its breadcrumbs show the time of the project, not of the server', async ({ page, owner }) => {
+  const timezone = 'Asia/Kathmandu' // 5 hours 45 minutes ahead of UTC: hardly the zone of a test server.
+  const at = Math.floor(Date.now() / 1000) - 60
+  const site = await openNewIssue(page, owner, 'Zone app', timezone, { timestamp: at, breadcrumbs: [{ timestamp: at - 2, category: 'http', message: 'POST /cart' }] })
+  const local = (seconds: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }).format(seconds * 1000)
+
+  // What the server really sends: the right moment, written in another zone than the project's.
+  const answer = await (await page.request.get(`/api/private/sites/${site.id}/app/events/${'1'.padStart(32, '0')}`, { headers: owner.apiHeaders })).json() as { ts: string }
+  expect(new Date(answer.ts).getTime()).toBe(at * 1000)
+  expect(answer.ts.slice(0, 19).replace('T', ' ')).not.toBe(local(at))
+
+  await expect(page.getByRole('list', { name: 'Events', exact: true }).getByRole('button').first()).toContainText(local(at))
+  await page.getByRole('link', { name: 'Full event detail' }).click()
+  await expect(page.getByText(local(at))).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Breadcrumbs' })).toContainText(local(at - 2).slice(11))
+})
 
 test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {
   await page.setViewportSize({ width: 1280, height: 800 })

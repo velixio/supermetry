@@ -42,6 +42,15 @@ export function dayInZone(iso: string, timezone: string): string {
   }
 }
 
+/** Date and time in the project's time zone, e.g. `2026-11-14 05:00:02`; the server sends any offset. */
+export function timeInZone(iso: string, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: timezone || 'UTC', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(iso))
+  } catch {
+    return iso.slice(0, 19).replace('T', ' ')
+  }
+}
+
 /** The link as a safe href, or null: only https URLs on exactly github.com are ever rendered as links. */
 export function safeGitHubUrl(value: string | null | undefined): string | null {
   if (!value) return null

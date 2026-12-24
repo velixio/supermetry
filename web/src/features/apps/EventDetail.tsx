@@ -14,6 +14,7 @@ import { appsCore } from '@/messages/appsCore'
 
 import { Attachments, type AttachmentSource } from './Attachments'
 import { crumbTime, frameLabel, hasReadableSource, readBody, show, type BodyException, type BodyFrame } from './eventBody'
+import { timeInZone } from './format'
 
 export type AppEventBody = components['schemas']['AppEventBody']
 
@@ -192,7 +193,7 @@ export function EventDetail({ org, site, siteId, issueId, eventId, timezone }: {
   }
   return (
     <PageContainer>
-      <PageHeader title={t.title} description={<span>{event.data.ts.slice(0, 19).replace('T', ' ')} · <span className="font-mono">{event.data.event_id}</span></span>} />
+      <PageHeader title={t.title} description={<span>{timeInZone(event.data.ts, timezone)} · <span className="font-mono">{event.data.event_id}</span></span>} />
       {back}
       {event.data.trace_id ? (
         <div className="flex flex-wrap gap-4">

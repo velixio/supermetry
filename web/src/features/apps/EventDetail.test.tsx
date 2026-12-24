@@ -115,7 +115,7 @@ describe('EventDetail', () => {
   })
 
   it('shows breadcrumbs in the time zone of the project, like the event itself', async () => {
-    privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T05:00:02-05:00', body: { breadcrumbs: [{ timestamp: 1794650401, message: 'to /cart' }, { timestamp: 1794632400, message: 'midnight' }] } })
+    privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T15:45:02+05:45', body: { breadcrumbs: [{ timestamp: 1794650401, message: 'to /cart' }, { timestamp: 1794632400, message: 'midnight' }] } })
     renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="America/New_York" eventId="abc123" />)
     const crumbs = within(await screen.findByLabelText('Breadcrumbs')).getAllByRole('listitem')
     expect(screen.getByText(/2026-11-14 05:00:02/)).toBeInTheDocument()
