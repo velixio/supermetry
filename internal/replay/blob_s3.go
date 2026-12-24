@@ -3,7 +3,6 @@ package replay
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -168,13 +167,17 @@ func (s *S3Store) List(ctx context.Context, prefix string) ([]BlobInfo, error) {
 	return blobs, nil
 }
 
+// Walk visits a recording that goes on after an upload once, with the size of the
+// stored parts and the spill together.
 func (s *S3Store) Walk(ctx context.Context, prefix string, visit func(BlobInfo) error) error {
 	clean, err := validateBlobPath(prefix)
 	if err != nil {
 		return err
 	}
 	prefix = strings.TrimSuffix(filepath.ToSlash(clean), "/") + "/"
-	if err := s.walkSpills(ctx, prefix, visit); err != nil {
+	// First the spills: one that is uploaded during the listing is not missed.
+	spills, err := s.spillInfos(ctx, prefix)
+	if err != nil {
 		return err
 	}
 	objectPrefix := s.objectKey(prefix)
@@ -186,64 +189,65 @@ func (s *S3Store) Walk(ctx context.Context, prefix string, visit func(BlobInfo) 
 		if s.prefix != "" {
 			key = strings.TrimPrefix(key, s.prefix+"/")
 		}
-		if _, ok := s.spills.get(key); ok {
-			continue
+		blob := BlobInfo{Key: key, Size: object.Size, Modified: object.LastModified}
+		if spill, ok := spills[key]; ok {
+			delete(spills, key)
+			// Otherwise the spill was uploaded since and is in the object.
+			if now, _ := s.spills.get(key); now == spill.file {
+				blob.Size += spill.info.Size
+				if spill.info.Modified.After(blob.Modified) {
+					blob.Modified = spill.info.Modified
+				}
+			}
 		}
-		if err := visit(BlobInfo{Key: key, Size: object.Size, Modified: object.LastModified}); err != nil {
+		if err := visit(blob); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 	}
+	for _, spill := range spills {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := visit(spill.info); err != nil {
+			return err
+		}
+	}
 	return ctx.Err()
 }
 
-func (s *S3Store) walkSpills(ctx context.Context, prefix string, visit func(BlobInfo) error) error {
-	dir, err := os.Open(s.spills.dir)
-	if err != nil {
-		return fmt.Errorf("open replay spill directory: %w", err)
+type spillInfo struct {
+	file *spillFile
+	info BlobInfo
+}
+
+func (s *S3Store) spillInfos(ctx context.Context, prefix string) (map[string]spillInfo, error) {
+	infos := make(map[string]spillInfo)
+	for _, key := range s.spills.keys() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		file, ok := s.spills.get(key)
+		if !ok {
+			continue
+		}
+		file.mu.Lock()
+		stat, err := os.Stat(file.path)
+		file.mu.Unlock()
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("stat replay spill: %w", err)
+		}
+		infos[key] = spillInfo{file: file, info: BlobInfo{Key: key, Size: stat.Size(), Modified: stat.ModTime()}}
 	}
-	defer dir.Close()
-	for {
-		entries, err := dir.ReadDir(64)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return fmt.Errorf("scan replay spill directory: %w", err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), spillSuffix) {
-				continue
-			}
-			encoded := strings.TrimSuffix(entry.Name(), spillSuffix)
-			decoded, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
-			if decodeErr != nil || !strings.HasPrefix(string(decoded), prefix) {
-				continue
-			}
-			key := string(decoded)
-			spill, ok := s.spills.get(key)
-			if !ok {
-				continue
-			}
-			spill.mu.Lock()
-			info, statErr := os.Stat(spill.path)
-			spill.mu.Unlock()
-			if errors.Is(statErr, os.ErrNotExist) {
-				continue
-			}
-			if statErr != nil {
-				return fmt.Errorf("stat replay spill: %w", statErr)
-			}
-			if err := visit(BlobInfo{Key: key, Size: info.Size(), Modified: info.ModTime()}); err != nil {
-				return err
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-	}
+	return infos, nil
 }
 
 func (s *S3Store) CloseSession(ctx context.Context, key string) error {
@@ -293,9 +297,7 @@ func (s *S3Store) closeSpill(ctx context.Context, spill *spillFile) error {
 	if err == nil {
 		err = s.spills.remove(spill)
 	}
-	if err != nil {
-		spill.sealed = false
-	}
+	spill.sealed, spill.uploaded = err == nil, err == nil
 	return err
 }
 

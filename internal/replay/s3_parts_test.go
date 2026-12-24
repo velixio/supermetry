@@ -2,12 +2,14 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,6 +233,187 @@ func TestAStorageWithoutConditionsKeepsBothPartsToo(t *testing.T) {
 	if refused != 1 {
 		t.Errorf("the condition was tried %d times, want once", refused)
 	}
+}
+
+func TestAPartThatArrivesDuringAnUploadIsKept(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.add(t, f.S3Store, "one ")
+	added := make(chan error, 1)
+	var once sync.Once
+	f.fake.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodPut {
+			once.Do(func() {
+				go func() {
+					_, err := f.Append(context.Background(), f.key, strings.NewReader("two "))
+					added <- err
+				}()
+				select {
+				case err := <-added:
+					t.Errorf("the part did not wait for the upload: %v", err)
+					added <- err
+				case <-time.After(100 * time.Millisecond):
+				}
+			})
+		}
+		return false
+	})
+	f.upload(t, f.S3Store)
+	if err := <-added; err != nil {
+		t.Fatalf("the part was refused: %v", err)
+	}
+	f.want(t, f.S3Store, "one two ", "one ")
+	f.upload(t, f.S3Store)
+	f.want(t, f.S3Store, "one two ", "one two ")
+}
+
+// A proxy in front of the storage can make the ETag of its answers weak.
+func TestAWeakETagKeepsBothParts(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		object := f.fake.object(f.key)
+		if r.Method != http.MethodGet || object == nil {
+			return false
+		}
+		f.fake.mu.Lock()
+		parts := f.fake.metadata[f.key]
+		f.fake.mu.Unlock()
+		writeFakeObject(w, "W/"+fakeETag(object), parts, object)
+		return true
+	})
+	for _, part := range []string{"one ", "two "} {
+		f.add(t, f.S3Store, part)
+		f.upload(t, f.S3Store)
+	}
+	f.fake.intercept(nil)
+	f.want(t, f.S3Store, "one two ", "one two ")
+	if f.noConditions.Load() {
+		t.Error("the conditions stopped")
+	}
+}
+
+// A cache in front of the storage keeps returning what was there before another server
+// uploaded its part.
+func TestAnOldAnswerFromACacheReplacesNothing(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]string{"no object": "", "the first version": "first "} {
+		t.Run(name, func(t *testing.T) {
+			f := newPartsFixture(t)
+			parts := ""
+			if first != "" {
+				f.add(t, f.S3Store, first)
+				f.upload(t, f.S3Store)
+				f.fake.mu.Lock()
+				parts = f.fake.metadata[f.key]
+				f.fake.mu.Unlock()
+			}
+			other := f.open(t, t.TempDir())
+			f.add(t, other, "b ")
+			f.upload(t, other)
+			f.add(t, f.S3Store, "a ")
+			f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet {
+					return false
+				}
+				if first == "" {
+					http.NotFound(w, r)
+				} else {
+					writeFakeObject(w, fakeETag([]byte(first)), parts, []byte(first))
+				}
+				return true
+			})
+			if err := f.CloseSession(context.Background(), f.key); !errors.Is(err, errStaleObject) {
+				t.Errorf("CloseSession() = %v, want %v", err, errStaleObject)
+			}
+			f.fake.intercept(nil)
+			if f.noConditions.Load() {
+				t.Error("the conditions stopped")
+			}
+			f.want(t, f.S3Store, first+"b a ", first+"b ")
+			f.upload(t, f.S3Store)
+			f.want(t, f.S3Store, first+"b a ", first+"b a ")
+		})
+	}
+}
+
+func writeFakeObject(w http.ResponseWriter, etag, parts string, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set("Last-Modified", "Thu, 08 Oct 2026 00:00:00 GMT")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("X-Amz-Meta-"+partsMetadata, parts)
+	_, _ = w.Write(body)
+}
+
+func TestTheSizeOfARecordingThatGoesOnHasAllParts(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	sizes := func() map[string]int64 {
+		t.Helper()
+		blobs, err := f.List(context.Background(), "replay/7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := make(map[string]int64, len(blobs))
+		for _, blob := range blobs {
+			if _, twice := found[blob.Key]; twice {
+				t.Errorf("%s is listed twice", blob.Key)
+			}
+			found[blob.Key] = blob.Size
+		}
+		return found
+	}
+	want := func(when string, size int64) {
+		t.Helper()
+		if got := sizes(); len(got) != 1 || got[f.key] != size {
+			t.Errorf("%s: %v, want %d bytes", when, got, size)
+		}
+	}
+	f.add(t, f.S3Store, "one ")
+	want("only a spill", 4)
+	f.upload(t, f.S3Store)
+	want("only an object", 4)
+	f.add(t, f.S3Store, "three ")
+	want("both", 10)
+
+	// The upload ends after the spills were read and before the storage answers.
+	var once sync.Once
+	f.fake.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Query().Get("list-type") == "2" {
+			once.Do(func() {
+				if err := f.CloseSession(context.Background(), f.key); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		return false
+	})
+	want("uploaded during the listing", 10)
+}
+
+// InvalidRequest can have another cause than the condition.
+func TestAnotherFaultDoesNotStopTheConditions(t *testing.T) {
+	t.Parallel()
+	f := newPartsFixture(t)
+	f.add(t, f.S3Store, "one ")
+	f.fake.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPut {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `<Error><Code>InvalidRequest</Code><Message>no checksum</Message></Error>`)
+		return true
+	})
+	if err := f.CloseSession(context.Background(), f.key); err == nil {
+		t.Fatal("no error for a refused upload")
+	}
+	if f.noConditions.Load() {
+		t.Error("one fault stopped the conditions")
+	}
+	f.fake.intercept(nil)
+	f.upload(t, f.S3Store)
+	f.want(t, f.S3Store, "one ", "one ")
 }
 
 func TestAStopThatRunsOutOfTimeLeavesTheSpills(t *testing.T) {
