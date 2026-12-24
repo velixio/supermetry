@@ -1,0 +1,124 @@
+# Go tests with the race detector, started by hand for the packages that a change touches:
+#   gh workflow run race.yml --ref <branch> -f packages="./internal/query ./internal/writer"
+# They take several times as long as the normal tests, so CI does not run them on every push.
+name: Race tests
+run-name: "Race tests: ${{ inputs.packages }}"
+
+"on":
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Go packages, separated by spaces, for example ./internal/query
+        required: true
+        type: string
+      run:
+        description: Only tests that match this pattern (go test -run)
+        required: false
+        type: string
+        default: ""
+      count:
+        description: How often each test runs
+        required: false
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  go-race:
+    name: Go tests with the race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: supermetry
+          POSTGRES_PASSWORD: supermetry
+          POSTGRES_DB: supermetry
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supermetry -d supermetry"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SUPERMETRY_TEST_DSN: postgres://supermetry:supermetry@127.0.0.1:5432/supermetry?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Install PostgreSQL 18 client
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/postgresql-pgdg.asc"
+          curl --fail --show-error --silent --retry 5 --retry-all-errors --retry-delay 3 \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            --output "$key"
+          fingerprint="$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$fingerprint" = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+          sudo install -D -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          source /etc/os-release
+          printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+            "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
+
+      - name: Generate deterministic test fixtures
+        run: make fixtures
+
+      # As in deploy/docker-compose.dev-db.yml: a restore over existing data needs
+      # more locks than the default setting gives.
+      - name: Raise the lock setting of PostgreSQL
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U supermetry -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'
+          docker restart "$POSTGRES_CONTAINER"
+          timeout 60 bash -c 'until psql "$SUPERMETRY_TEST_DSN" -XAtc "SELECT 1"; do sleep 1; done'
+          setting="$(psql "$SUPERMETRY_TEST_DSN" -XAtc 'SHOW max_locks_per_transaction')"
+          if [ "$setting" != 256 ]; then
+            echo "::error::max_locks_per_transaction is $setting, not 256"
+            exit 1
+          fi
+
+      # The inputs reach the shell only as variables, and must look like package paths and a test name.
+      - name: Test with the race detector
+        shell: bash
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          RUN: ${{ inputs.run }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          set -euo pipefail
+          read -r -a pkgs <<< "$PACKAGES"
+          if [ "${#pkgs[@]}" -eq 0 ]; then echo "::error::no packages"; exit 1; fi
+          for pkg in "${pkgs[@]}"; do
+            [[ "$pkg" =~ ^\./[A-Za-z0-9_./-]+$ ]] || { echo "::error::not a package path: $pkg"; exit 1; }
+          done
+          [[ "$COUNT" =~ ^[1-9][0-9]?$ ]] || { echo "::error::count must be 1 to 99"; exit 1; }
+          args=(-race -v -p 2 -timeout 50m "-count=$COUNT")
+          if [ -n "$RUN" ]; then args+=(-run "$RUN"); fi
+          status=0
+          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 go test "${args[@]}" "${pkgs[@]}" > "$RUNNER_TEMP/race.log" 2>&1 || status=$?
+          grep -E '^(ok|FAIL|panic:|\?|---? FAIL|--- SKIP)|^ +--- (FAIL|SKIP)|DATA RACE|no tests to run|build failed' "$RUNNER_TEMP/race.log" | head -200 || true
+          # A run in which no test ran proves nothing.
+          passed="$(grep -c '^--- PASS' "$RUNNER_TEMP/race.log" || true)"
+          echo "$passed tests passed, exit status $status"
+          if [ "$status" -ne 0 ]; then tail -n 300 "$RUNNER_TEMP/race.log"; exit "$status"; fi
+          if [ "$passed" -eq 0 ]; then echo "::error::no test ran"; exit 1; fi
