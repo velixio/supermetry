@@ -488,6 +488,135 @@ func TestMonitorLimit(t *testing.T) {
 	}
 }
 
+func TestMonitorLimitForParallelCheckIns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	const parallel = 8
+	for round := range 5 {
+		if _, err := f.pool.Exec(ctx, `delete from app_monitors where site_id = 7`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `insert into app_monitors(site_id, slug, schedule_type, schedule)
+  select 7, 'm' || g, 'interval', '1 hour' from generate_series(1, $1) g`, MaxMonitorsPerSite-1); err != nil {
+			t.Fatal(err)
+		}
+		errs := make([]error, parallel)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				<-start
+				errs[i] = f.store.Record(ctx, CheckIn{SiteID: 7, Slug: fmt.Sprintf("new-%d", i), Environment: "production",
+					ID: fmt.Sprintf("%08d-0000-4000-8000-%012d", round, i), Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)})
+			})
+		}
+		close(start)
+		wg.Wait()
+		stored := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				stored++
+			case !errors.Is(err, ErrMonitorLimit):
+				t.Fatalf("round %d: err = %v, want ErrMonitorLimit", round, err)
+			}
+		}
+		var count int
+		if err := f.pool.QueryRow(ctx, `select count(*) from app_monitors where site_id = 7`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if stored != 1 || count != MaxMonitorsPerSite {
+			t.Fatalf("round %d: %d check-ins stored and %d monitors, want 1 and %d", round, stored, count, MaxMonitorsPerSite)
+		}
+	}
+}
+
+// Only a check-in that creates a monitor waits for another one that does.
+func TestCheckInsThatCreateNothingDoNotWait(t *testing.T) {
+	f := newFixture(t)
+	if err := f.checkin(t, "2026-11-20T09:00:00Z", id1, StatusOK, intervalCfg("1 hour", 1, 30)); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(context.Background(), `select pg_advisory_xact_lock(hashtextextended($1, 0))`, createLock(7)); err != nil {
+		t.Fatal(err)
+	}
+	record := func(slug, id string, wait time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		return f.store.Record(ctx, CheckIn{SiteID: 7, Slug: slug, Environment: "production", ID: id, Status: StatusOK, At: f.now, Config: intervalCfg("1 hour", 1, 30)})
+	}
+	if err := record("nightly", id2, 20*time.Second); err != nil {
+		t.Fatalf("a known monitor: %v", err)
+	}
+	if err := record("new", id3, time.Second); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a new monitor: err = %v, want a wait for the lock", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `insert into app_monitors(site_id, slug, schedule_type, schedule)
+  select 7, 'm' || g, 'interval', '1 hour' from generate_series(2, $1) g`, MaxMonitorsPerSite); err != nil {
+		t.Fatal(err)
+	}
+	if err := record("new", id3, 20*time.Second); !errors.Is(err, ErrMonitorLimit) {
+		t.Fatalf("a new monitor at the limit: err = %v, want ErrMonitorLimit", err)
+	}
+}
+
+// Another server hangs while it holds the locks: the check-ins that need them fail after a
+// moment, and the ones behind them are recorded.
+func TestAHangingServerDoesNotStopCheckIns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.store.lockWait = 100 * time.Millisecond
+	cfg := intervalCfg("1 hour", 1, 30)
+	checkIn := func(slug, id string) CheckIn {
+		return CheckIn{SiteID: 7, Slug: slug, Environment: "production", ID: id, Status: StatusOK, At: f.now, Config: cfg}
+	}
+	for slug, id := range map[string]string{"held": "00000000-0000-4000-8000-000000000001", "free": "00000000-0000-4000-8000-000000000002"} {
+		if err := f.store.Record(ctx, checkIn(slug, id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from app_monitors where slug = 'held' for update`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, createLock(7)); err != nil {
+		t.Fatal(err)
+	}
+	for _, slug := range []string{"held", "new"} {
+		if err := f.store.Record(ctx, checkIn(slug, id1)); !db.IsLockError(err) {
+			t.Errorf("%s: err = %v, want the end of the wait for the lock", slug, err)
+		}
+	}
+	w := NewWriter(f.store, 8, nil)
+	for _, ci := range []CheckIn{checkIn("held", id1), checkIn("new", id2), checkIn("free", id3)} {
+		if !w.Enqueue(ci) {
+			t.Fatal("the queue is full")
+		}
+	}
+	w.Close()
+	var ids []string
+	if err := f.pool.QueryRow(ctx, `select array_agg(checkin_id::text) from app_checkins where checkin_id = any($1::uuid[])`, []string{id1, id2, id3}).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != id3 {
+		t.Errorf("recorded = %v, want only the one of the free monitor", ids)
+	}
+	// The limit is for this transaction only, not for the connection.
+	var left string
+	if err := f.pool.QueryRow(ctx, `show lock_timeout`).Scan(&left); err != nil || left != "0" {
+		t.Errorf("lock_timeout after the check-ins = %q, %v", left, err)
+	}
+}
+
 func TestEnablingAMonitorWithAnUnknownZoneSaysWhy(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

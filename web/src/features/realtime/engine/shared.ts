@@ -35,7 +35,8 @@ export const canShare = () => Boolean(globalThis.navigator?.locks) && typeof Bro
  *
  * Each tab also holds a lock named after its site. The leader reads those names to learn which
  * sites are wanted; a crashed tab disappears from the list by itself. It compares them with the
- * sites it asked for whenever a tab joins and whenever a connection opens.
+ * sites it asked for whenever a tab joins and whenever a connection opens. Before it reconnects for
+ * a new site it asks whether the user may see it, so that a tab without access disturbs no other.
  */
 export function joinStream({ userId, session, orgId, siteId }: LiveScope, handlers: TabHandlers): () => void {
   let stopped = false
@@ -65,38 +66,53 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
 
   // Leader only.
   let asked: number[] = []
+  let connected = false
   const denied = new Set<number>()
   let answer: 'down' | 'refused' | undefined
   let joinTimer: ReturnType<typeof setTimeout> | undefined
   const states = new Map<number, SiteState>()
 
-  async function wantedSites() {
+  async function wantedSites({ withDenied = false } = {}) {
     const wanted = new Set<number>()
     const { held = [] } = await navigator.locks.query()
     for (const lock of held) {
       if (lock.name?.startsWith(siteLock)) wanted.add(parseInt(lock.name.slice(siteLock.length), 10))
     }
-    denied.forEach((site) => wanted.delete(site))
+    if (!withDenied) denied.forEach((site) => wanted.delete(site))
     // Sites already asked for come first, so that more than the limit does not cause endless changes.
     return [...new Set([siteId, ...asked.filter((site) => wanted.has(site)), ...wanted])].slice(0, maxSites)
   }
 
+  /** Asks for the sites of new tabs too, except those that the server refuses. */
   async function reconcile() {
-    const wanted = await wantedSites().catch(() => asked)
-    if (!stopped && wanted.some((site) => !asked.includes(site))) stream?.restart()
+    // Without a connection, the next one that opens comes back here.
+    if (!connected) return
+    const wanted = await wantedSites({ withDenied: true }).catch(() => asked)
+    const added = wanted.filter((site) => !asked.includes(site))
+    if (stopped || added.length === 0) return
+    const refused = await findDenied(added)
+    if (stopped) return
+    // Access may have come back since a site was refused.
+    added.forEach((site) => denied.delete(site))
+    deny(refused)
+    if (added.some((site) => !refused.includes(site) && !asked.includes(site))) stream?.restart()
   }
 
-  /** Which of the asked sites the server refuses. HEAD runs its access checks without opening a stream. */
-  async function findDenied() {
-    if (asked.length === 1) return asked
-    const refused = await Promise.all(asked.map(async (site) => {
+  /** Which of these sites the server refuses. HEAD runs its access checks without opening a stream. */
+  async function findDenied(sites: number[]) {
+    const refused = await Promise.all(sites.map(async (site) => {
       const response = await fetch(`/api/private/realtime/stream?site_id=${site}`, {
         method: 'HEAD', cache: 'no-store', headers: { 'X-Supermetry-Org': String(orgId) }, signal: AbortSignal.timeout(probeMs),
       }).catch(() => undefined)
       return response !== undefined && [400, 403, 404].includes(response.status)
         && response.headers.get('Content-Type') === 'application/problem+json'
     }))
-    return asked.filter((_, index) => refused[index])
+    return sites.filter((_, index) => refused[index])
+  }
+
+  function deny(sites: number[]) {
+    sites.forEach((site) => denied.add(site))
+    if (sites.length > 0) send({ type: 'denied', sites })
   }
 
   function deliver(frame: Frame, frameSites: number[]) {
@@ -106,7 +122,16 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     else if (!frameSites.includes(siteId)) handlers.onDown()
   }
 
+  function refuse() {
+    connected = false
+    states.clear()
+    answer = 'refused'
+    send({ type: 'refused' })
+    handlers.onRefused()
+  }
+
   function down() {
+    connected = false
     states.clear()
     answer = 'down'
     send({ type: 'down' })
@@ -119,6 +144,7 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
       orgId,
       sites: async () => asked = await wantedSites().catch(() => [siteId]),
       onOpen() {
+        connected = true
         states.clear()
         // A tab may have joined while the server took its time to answer.
         void reconcile()
@@ -136,21 +162,22 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
       onDown: down,
       async onRefused(final) {
         if (!final) {
-          states.clear()
-          answer = 'refused'
-          send({ type: 'refused' })
-          handlers.onRefused()
-          return true
+          refuse()
+          return undefined
         }
         // One site that this user may no longer see refuses the whole stream.
         down()
-        const sites = await findDenied()
-        if (stopped) return false
-        sites.forEach((site) => denied.add(site))
-        if (sites.length > 0) send({ type: 'denied', sites })
-        if (!sites.includes(siteId)) return true
-        giveUp()
-        return false
+        const sites = asked.length === 1 ? asked : await findDenied(asked)
+        if (stopped) return undefined
+        deny(sites)
+        if (sites.includes(siteId)) {
+          giveUp()
+          return undefined
+        }
+        if (sites.length > 0) return 'soon'
+        // Refused together, although each site alone is allowed: asking again at once would not help.
+        refuse()
+        return 'later'
       },
     })
   }
@@ -166,8 +193,6 @@ export function joinStream({ userId, session, orgId, siteId }: LiveScope, handle
     const state = states.get(joined)
     if (answer) send({ type: answer })
     else if (state) send({ type: 'frame', frame: { event: 'snapshot', data: state }, sites: asked })
-    // A new tab is a reason to ask again.
-    denied.delete(joined)
     clearTimeout(joinTimer)
     joinTimer = setTimeout(() => void reconcile(), joinDelayMs)
   }

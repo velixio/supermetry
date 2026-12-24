@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('./api', () => ({ api: { POST: post } }))
-import { downloadStatsCSV } from './csv'
+import { csvRows, downloadStatsCSV } from './csv'
 
 const query = { siteId: 1, dateRange: { from: '2026-10-01', to: '2026-10-02' }, dimensions: ['page'], metrics: ['visitors' as const], filters: [] }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -40,5 +40,29 @@ describe('CSV coverage labels', () => {
     await expect(downloadStatsCSV(query)).rejects.toThrow('network error')
     expect(createObjectURL).not.toHaveBeenCalled()
     expect(click).not.toHaveBeenCalled()
+  })
+
+  it('says when the file reaches the row limit of the server', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:test') })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    const answer = (rows: number, headers: Record<string, string>) => ({ data: `page,visitors\r\n${'/public,1\r\n'.repeat(rows)}`, response: new Response(null, { headers }) })
+    for (const [rows, headers, want] of [
+      [2, { 'X-Supermetry-Row-Limit': '3' }, undefined],
+      [3, { 'X-Supermetry-Row-Limit': '3' }, 3],
+      [3, {}, undefined],
+    ] as const) {
+      post.mockResolvedValue(answer(rows, { ...headers }))
+      expect(await downloadStatsCSV(query)).toBe(want)
+    }
+  })
+
+  it.each([
+    ['', 0],
+    ['page\r\n', 0],
+    ['page\r\n/a\r\n/b', 2],
+    ['page\r\n"/a\r\nsecond ""line"""\r\n/b\r\n', 2],
+  ])('counts the rows of %j', (text, want) => {
+    expect(csvRows(text)).toBe(want)
   })
 })

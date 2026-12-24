@@ -12,6 +12,7 @@ import { appsCore } from '@/messages/appsCore'
 
 import { AppEmptyState } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppDeploys, useAppIssues, useAppOverview, useAppPlatforms } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
 import { formatRate, tooltipStyles } from './format'
@@ -40,7 +41,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const active = useActiveUsers(siteId, search, timezone)
   const deploys = useAppDeploys(siteId, search, timezone)
   const top = useAppIssues(siteId, search, timezone, { status: 'open', limit: 10 })
-  const header = <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  const header = <><PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
   if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data

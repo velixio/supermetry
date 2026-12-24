@@ -14,6 +14,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { IssueBulkBar } from './IssueBulkBar'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
@@ -130,6 +131,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
         </>
       ) : null}
       {bulkNote && selected.size === 0 ? <p role="status" className="text-sm text-muted-foreground">{bulkNote}</p> : null}
+      <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
       {issues.data ? (

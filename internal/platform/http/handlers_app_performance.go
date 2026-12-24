@@ -51,7 +51,7 @@ func (h *handler) listAppTransactions(w http.ResponseWriter, r *http.Request) {
 		appQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"transactions": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"transactions": rows})
 }
 
 func (h *handler) getAppTransaction(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +104,7 @@ func (h *handler) getAppRegressions(w http.ResponseWriter, r *http.Request) {
 		appQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"regressions": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"regressions": rows})
 }
 
 func (h *handler) getAppNetworkFailures(w http.ResponseWriter, r *http.Request) {
@@ -121,5 +121,5 @@ func (h *handler) getAppNetworkFailures(w http.ResponseWriter, r *http.Request) 
 		appQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"failures": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"failures": rows})
 }

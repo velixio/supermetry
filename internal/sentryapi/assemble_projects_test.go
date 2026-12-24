@@ -139,6 +139,15 @@ func TestBundleOfASecondProject(t *testing.T) {
 			e.checkBundleBlobs(t)
 		})
 	}
+	t.Run("a key with a project that is gone", func(t *testing.T) {
+		e, token := setup(t)
+		send(t, e, token, 200, twenty)
+		both := e.svc(t, e.owner, []string{Scope}, []int32{10, 20})
+		e.eraseProject(t, 10)
+		e.mustExec(t, `update app_artifact_bundles set site_ids='{20}'`)
+		send(t, e, both, 200)
+		check(t, e, "{20} 20:N")
+	})
 	t.Run("saved by another server", func(t *testing.T) {
 		e, _ := setup(t)
 		ctx := context.Background()
@@ -377,6 +386,39 @@ func TestBundleForAKeyWithoutALivingProject(t *testing.T) {
 	}
 	if n := e.countOf(t, `select count(*) from app_artifact_bundles`); n != 0 {
 		t.Errorf("%d bundles", n)
+	}
+}
+
+// A project that is deleted for good while the server still knows it is not stored with a
+// bundle, neither with a new one nor with one that is assembled again.
+func TestBundleIsNotStoredForAProjectThatIsGone(t *testing.T) {
+	b := fixtureBundle(t)
+	request := map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}}
+	for name, failed := range map[string]string{"new": "", "failed": "{20}", "failed, of a project that is gone": "{10}"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			token := e.svc(t, e.owner, []string{Scope}, []int32{10, 20})
+			e.upload(t, token, "file", sha(b), b)
+			if failed != "" {
+				e.mustExec(t, `insert into app_artifact_bundles(org_id,site_ids,checksum,chunks,state,created_at) values ($1,$2::text::int[],$3,array[$3],'error',now()-interval '2 minutes')`, e.owner.OrgID, failed, sha(b))
+			}
+			e.eraseProject(t, 10)
+			if resp := e.waitState(t, token, request); resp["state"] != "ok" {
+				t.Fatalf("upload = %v", resp)
+			}
+			if got := strings.Fields(e.bundleFiles(t)); len(got) != 2 || got[0] != "{20}" || !strings.HasPrefix(got[1], "20:") {
+				t.Errorf("files = %v, want them for project 20 only", got)
+			}
+			// Without any project left, the empty list must not stand for all of them.
+			e.mustExec(t, `delete from app_artifact_bundles`)
+			e.eraseProject(t, 20)
+			if s, resp := e.json(t, "POST", assemblePath, token, request); s != 404 {
+				t.Errorf("assemble without a living project = %d %v, want 404", s, resp)
+			}
+			if n := e.countOf(t, `select count(*) from app_artifact_bundles`); n != 0 {
+				t.Errorf("%d bundles", n)
+			}
+		})
 	}
 }
 
