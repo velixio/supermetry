@@ -23,12 +23,15 @@ import (
 )
 
 const (
-	batchSize     = 10_000
-	settleDelay   = 2 * time.Minute
-	staleAfter    = 10 * time.Minute
-	maxRangeDays  = 366
-	maxAttempts   = 5
-	sourceMaxLen  = 253
+	batchSize    = 10_000
+	settleDelay  = 2 * time.Minute
+	staleAfter   = 10 * time.Minute
+	maxRangeDays = 366
+	maxAttempts  = 5
+	sourceMaxLen = 253
+	// keepSessions is how long the visits of a finished purge stay known. An event
+	// that had to wait in the writer until then is left out.
+	keepSessions  = 48 * time.Hour
 	statusPending = "pending"
 	statusRunning = "running"
 	statusSettle  = "settling"
@@ -149,6 +152,7 @@ type Worker struct {
 	pool           *pgxpool.Pool
 	invalidateSite func(int32)
 	now            func() time.Time
+	forgotten      time.Time
 }
 
 func NewWorker(pool *pgxpool.Pool, invalidateSite func(int32)) *Worker {
@@ -172,6 +176,9 @@ type claimed struct {
 
 // RunOnce claims and processes at most one request.
 func (w *Worker) RunOnce(ctx context.Context) error {
+	if err := w.forgetSessions(ctx); err != nil {
+		return err
+	}
 	request, ok, err := w.claim(ctx)
 	if err != nil || !ok {
 		return err
@@ -180,6 +187,21 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		slog.ErrorContext(ctx, "data purge failed", "purge_id", request.id, "site_id", request.siteID, "error", err)
 		return w.fail(ctx, request, err)
 	}
+	return nil
+}
+
+// forgetSessions deletes the visits of old purges, about once an hour.
+func (w *Worker) forgetSessions(ctx context.Context) error {
+	now := w.now()
+	if now.Sub(w.forgotten) < time.Hour {
+		return nil
+	}
+	if _, err := w.pool.Exec(ctx, `
+		delete from data_purge_sessions where request_id in (
+			select id from data_purge_requests where status='done' and completed_at < $1)`, now.Add(-keepSessions)); err != nil {
+		return fmt.Errorf("forget the visits of old data purges: %w", err)
+	}
+	w.forgotten = now
 	return nil
 }
 
@@ -410,9 +432,6 @@ func (w *Worker) finish(ctx context.Context, request claimed) error {
 		}
 		if err != nil {
 			return fmt.Errorf("mark data purge done: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `delete from data_purge_sessions where request_id=$1`, request.id); err != nil {
-			return err
 		}
 		principal, err := requestedPrincipal(request.requestedBy, orgID)
 		if err != nil {

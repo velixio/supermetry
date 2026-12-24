@@ -782,6 +782,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 			writeJSON(w, r, http.StatusOK, DataHealthResponse{
 				RollupBackfill: RollupBackfillProgress{Status: "finished"},
 				SiteDrops:      siteDrops,
+				WriterProblem:  string(health.WriterFine),
 			})
 			return
 		}
@@ -831,6 +832,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedErasur
 			RollupBackfill:        backfill,
 			SiteDrops:             siteDrops,
 			InstanceScope:         true,
+			WriterProblem:         string(health.WriterProblem()),
 		})
 	}
 }
@@ -848,6 +850,7 @@ type DataHealthResponse struct {
 	RollupBackfill        RollupBackfillProgress `json:"rollup_backfill"`
 	SiteDrops             []SiteDropHealth       `json:"site_drops"`
 	InstanceScope         bool                   `json:"instance_scope"`
+	WriterProblem         string                 `json:"writer_problem"`
 }
 
 type SiteDropHealth struct {
