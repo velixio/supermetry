@@ -392,3 +392,63 @@ func TestActionWebhookPayloadPrivacy(t *testing.T) {
 		}
 	}
 }
+
+// More issues than one run reads arrive long after their first event, next to one
+// that has just happened.
+func TestLateIssuesDoNotHideANewOne(t *testing.T) {
+	const late = appCandidateLimit + 10
+	arrived := func(f *ruleFixture, n int, environment string, firstSeen time.Time) {
+		t.Helper()
+		ruleSeq++
+		if _, err := f.pool.Exec(context.Background(), `with created as (
+  insert into app_issues(site_id,fingerprint,kind,title,first_seen,last_seen,event_count)
+  select $1,'late'||$2::int||'-'||n,'error',$3::text,$4::timestamptz,$4,1 from generate_series(1,$5::int) n returning id
+), timeline as (
+  insert into app_issue_activity(site_id,issue_id,at,kind) select $1,id,$6,'first_seen' from created
+)
+insert into app_issue_tags(site_id,issue_id,key,value,events,last_seen) select $1,id,'environment',$3,1,$6 from created`,
+			f.siteID, ruleSeq, environment, firstSeen, n, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setup := func(filters Filters) *ruleFixture {
+		f := newRuleFixture(t)
+		f.newRule(t, "New issue", Rule{Trigger: Trigger{Type: TriggerIssue, Issue: &IssueTrigger{On: []string{"new"}}}, Filters: filters, Actions: chanAction(f.channelID)})
+		f.now = f.now.Add(time.Hour)
+		return f
+	}
+	sent := func(f *ruleFixture, runs int) map[string]int {
+		t.Helper()
+		for ; runs > 0; runs-- {
+			f.now = f.now.Add(time.Minute)
+			if err := f.storeEvaluator(t).Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := map[string]int{}
+		for _, n := range f.deliverer.notifications {
+			out[n.App.IssueTitle]++
+		}
+		return out
+	}
+
+	t.Run("without a filter", func(t *testing.T) {
+		f := setup(Filters{})
+		arrived(f, late, "staging", f.now.Add(-72*time.Hour))
+		arrived(f, 1, "production", f.now)
+		if got := sent(f, 1); got["production"] != 1 {
+			t.Fatalf("first run sent %v, want the new issue", got)
+		}
+		if got := sent(f, late/appMaxPerRun+2); got["production"] != 1 || got["staging"] != late {
+			t.Fatalf("all runs sent %v, want each issue once", got)
+		}
+	})
+	t.Run("with a filter", func(t *testing.T) {
+		f := setup(Filters{Environments: []string{"production"}})
+		arrived(f, 1, "production", f.now)
+		arrived(f, late, "staging", f.now.Add(-72*time.Hour))
+		if got := sent(f, 2); got["production"] != 1 || got["staging"] != 0 {
+			t.Fatalf("sent %v, want only the issue in production", got)
+		}
+	})
+}

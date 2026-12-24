@@ -43,11 +43,11 @@ func TestAppStoreReadsCandidatesFromTheFixture(t *testing.T) {
 		t.Fatalf("Site() = %+v, %v", site, err)
 	}
 
-	issues, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), nil, 10)
+	issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{}, 10)
 	if err != nil || len(issues) != 2 {
 		t.Fatalf("NewIssues() = %+v, %v", issues, err)
 	}
-	crashes, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), []string{"crash"}, 10)
+	crashes, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{Kinds: []string{"crash"}}, 10)
 	if err != nil || len(crashes) != 1 || crashes[0].ID != f.Issues["I3"] || crashes[0].Release != "1.10.0" || crashes[0].Events != 1 {
 		t.Fatalf("NewIssues(crash) = %+v, %v", crashes, err)
 	}
@@ -55,7 +55,7 @@ func TestAppStoreReadsCandidatesFromTheFixture(t *testing.T) {
 	// An issue whose first event arrived days later is new when it arrives.
 	old := func() bool {
 		t.Helper()
-		issues, err := store.NewIssues(ctx, f.SiteID, at("2026-11-20", "00:00:00"), nil, 10)
+		issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-20", "00:00:00"), Filters{}, 10)
 		if err != nil || len(issues) > 1 || len(issues) == 1 && issues[0].ID != f.Issues["I3"] {
 			t.Fatalf("NewIssues(late) = %+v, %v", issues, err)
 		}

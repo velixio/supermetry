@@ -54,14 +54,18 @@ func scanIssueInto(row rowScanner, i *AppIssue, extra ...any) error {
 
 // NewIssues goes by the time the issue was created too: its first event can have
 // happened long before it arrived, for example on a device without a connection.
-func (s *AppStore) NewIssues(ctx context.Context, siteID int32, since time.Time, kinds []string, limit int) ([]AppIssue, error) {
+// Everything that keeps an issue from an alert is checked before the limit, so
+// issues that cannot send one do not take the place of those that can.
+func (s *AppStore) NewIssues(ctx context.Context, siteID int32, alertID int64, since time.Time, f Filters, limit int) ([]AppIssue, error) {
+	args := &sqlArgs{}
+	site, from, alert := args.add(siteID), args.add(since), args.add(alertID)
 	rows, err := s.pool.Query(ctx, `
 select `+issueSelect("first_release")+` from app_issues i
-where i.site_id = $1 and i.merged_into is null
-  and i.id in (select n.id from app_issues n where n.site_id = $1 and n.first_seen >= $2
-    union select a.issue_id from app_issue_activity a where a.site_id = $1 and a.kind = 'first_seen' and a.at >= $2)
-  and (coalesce(cardinality($3::text[]), 0) = 0 or i.kind = any($3))
-order by i.first_seen, i.id limit $4`, siteID, since, kinds, limit)
+where i.site_id = `+site+` and i.merged_into is null
+  and i.id in (select n.id from app_issues n where n.site_id = `+site+` and n.first_seen >= `+from+`
+    union select a.issue_id from app_issue_activity a where a.site_id = `+site+` and a.kind = 'first_seen' and a.at >= `+from+`)
+  and not exists (select 1 from app_alert_fired d where d.alert_id = `+alert+` and d.dedup_key = 'issue:' || i.id)`+issueFilterSQL(args, f)+`
+order by i.id desc limit `+args.add(limit), args.values...)
 	if err != nil {
 		return nil, fmt.Errorf("read new app issues: %w", err)
 	}
