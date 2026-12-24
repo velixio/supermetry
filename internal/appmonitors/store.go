@@ -254,8 +254,13 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 		return Monitor{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 	}
 	var count int
-	if err := tx.QueryRow(ctx, `select count(*) from app_monitors where site_id=$1`, ci.SiteID).Scan(&count); err != nil {
+	var exists bool
+	if err := tx.QueryRow(ctx, `select count(*), coalesce(bool_or(slug=$2 and environment=$3), false) from app_monitors where site_id=$1`,
+		ci.SiteID, ci.Slug, ci.Environment).Scan(&count, &exists); err != nil {
 		return Monitor{}, err
+	}
+	if exists {
+		return Monitor{}, errCreatedMeanwhile
 	}
 	if count >= MaxMonitorsPerSite {
 		return Monitor{}, ErrMonitorLimit
@@ -712,16 +717,22 @@ type AlertQuery struct {
 // not yet reported and has no gaps. Of a monitor with nothing to report that is at
 // most the end of an outage that was not reported either, so there is room for one
 // more event of each monitor than the limit says.
+//
+// The end of an outage that the alert reported is listed even if the alert was changed
+// since and no longer covers the monitor or the kind. Events copied from an earlier
+// release can have two ends in a row; then the second one is listed too.
 func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, error) {
 	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at from (
-  select *, lag(status) over (partition by monitor_id order by id) as before, max(id) filter (where reported) over (partition by monitor_id) as done
+  select *, lag(status) over w as before, lag(reported, 1, false) over w as before_reported, max(id) filter (where reported) over (partition by monitor_id) as done
   from (
     select v.*, old_at is null and exists (select 1 from app_alert_fired f where f.alert_id=$3
-      and f.dedup_key = 'monitor:' || monitor_id || ':event' || id || ':' || case when status in ('ok', 'disabled') then 'resolved' else status end) as reported
+      and f.dedup_key = 'monitor:' || monitor_id || ':event' || id || ':' || case when status in ('ok', 'disabled') then 'resolved' else status end) as reported,
+      (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5)) as covered
     from app_monitor_events v where site_id=$1 and at >= $2
-      and (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5))
-  ) all_events
-) e where (done is null or id > done) and case when status in ('ok', 'disabled') then before is null or before = any($6) else status = any($6) end
+  ) all_events window w as (partition by monitor_id order by id)
+) e where (done is null or id > done) and case
+  when status in ('ok', 'disabled') then before_reported or covered and (before is null or before in ('ok', 'disabled') or before = any($6))
+  else covered and status = any($6) end
 order by id limit $7`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...), q.Failures, q.Limit+MaxMonitorsPerSite)
 	if err != nil {
 		return nil, err
