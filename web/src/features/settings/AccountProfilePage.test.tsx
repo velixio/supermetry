@@ -6,6 +6,9 @@ import { AccountProfilePage } from './AccountProfilePage'
 
 afterEach(cleanup)
 
+Element.prototype.scrollIntoView = () => undefined
+Element.prototype.hasPointerCapture = () => false
+
 describe('account profile self-service', () => {
   it('updates identity and confirms account deletion', async () => {
     const request = vi.fn().mockResolvedValue({ name: 'Updated', email: 'owner@example.test' })
@@ -20,7 +23,11 @@ describe('account profile self-service', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('PATCH', '/api/private/me', { name: 'Updated' }))
 
-    fireEvent.change(screen.getByLabelText('After sign in'), { target: { value: 'last_site' } })
+    const landing = screen.getByRole('combobox', { name: 'After sign in' })
+    fireEvent.keyDown(landing, { key: 'l' })
+    fireEvent.keyDown(landing, { key: 'ArrowDown' })
+    expect(request).not.toHaveBeenCalledWith('PATCH', '/api/private/me', expect.objectContaining({ preferences: expect.anything() }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Last visited project' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('PATCH', '/api/private/me', {
       preferences: { landing_page: 'last_site' },
     }))

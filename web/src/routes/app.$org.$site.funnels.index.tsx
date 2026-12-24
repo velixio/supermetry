@@ -31,6 +31,7 @@ function FunnelsRoute() {
       app={site.kind === 'app'}
       dateRange={dateRange}
       siteId={site.id}
+      canEdit={membership?.role !== 'viewer'}
       orgId={membership?.org.id}
     />
   )

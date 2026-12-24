@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
-import { ActionSelect } from './ActionSelect'
+import { ActionSelect } from '@/components/ActionSelect'
 import { useAppAssignees, useBulkIssues, type AppIssueChange, type BulkTarget } from './api'
 
 type Priority = keyof typeof t.common.priority

@@ -8,6 +8,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
+import { ActionSelect } from '@/components/ActionSelect'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -21,7 +22,6 @@ import { privateRequest } from './privateApi'
 import { useSaveLocalePreference } from './useSaveLocalePreference'
 import { uiAccount } from '@/messages/uiAccount'
 import { uiFlows } from '@/messages/uiFlows'
-import { nativeSelectClass } from '@/lib/nativeSelect'
 
 type Method = 'PATCH' | 'POST' | 'DELETE'
 type Request = (method: Method, path: string, body: Record<string, unknown>) => Promise<unknown>
@@ -61,6 +61,7 @@ export function AccountProfilePage({ name, email, totpEnabled, preferences, requ
   const refreshMe = () => void queryClient.invalidateQueries({ queryKey: ['me'] })
   const nameSave = useFormRequest(request, refreshMe)
   const landingSave = useFormRequest(request, refreshMe)
+  const [landing, setLanding] = useState<string>(preferences?.landing_page ?? 'overview')
   const emailChange = useFormRequest(request)
   const passwordChange = useFormRequest(request)
   const accountDelete = useFormRequest(request, () => onDeleted())
@@ -84,14 +85,18 @@ export function AccountProfilePage({ name, email, totpEnabled, preferences, requ
     <Card><CardHeader><CardTitle>{uiAccount.profile.landingTitle}</CardTitle></CardHeader>
       <CardContent><FieldGroup><Field data-invalid={Boolean(landingSave.error) || undefined}>
         <LabelTip htmlFor="landing-page" tipLabel={pagesSettings.labelTip.about(uiAccount.profile.landingTitle)} tip={<>{uiAccount.profile.landingNote} {uiAccount.profile.landingHint}</>}>{uiAccount.profile.afterSignIn}</LabelTip>
-        <select id="landing-page" className={nativeSelectClass} defaultValue={preferences?.landing_page ?? 'overview'} disabled={landingSave.isPending} onChange={(event) => landingSave.mutate({ method: 'PATCH', path: '/api/private/me', body: { preferences: { landing_page: event.target.value } } })}>
-          <option value="overview">{uiAccount.profile.sitesOverview}</option><option value="last_site">{uiAccount.profile.lastSite}</option>
-        </select>
+        <ActionSelect id="landing-page" label={uiAccount.profile.afterSignIn} value={landing} busy={landingSave.isPending}
+          options={[{ value: 'overview', label: uiAccount.profile.sitesOverview }, { value: 'last_site', label: uiAccount.profile.lastSite }]}
+          onChoose={(value) => { setLanding(value); landingSave.mutate({ method: 'PATCH', path: '/api/private/me', body: { preferences: { landing_page: value } } }, { onError: () => setLanding(landing) }) }} />
         {landingSave.error ? <FieldError>{errorText(landingSave.error)}</FieldError> : null}
         {landingSave.done ? <Status>{uiFlows.account.landingSaved}</Status> : null}
       </Field></FieldGroup></CardContent></Card>
     <Card><CardHeader><CardTitle>{en.language.title}</CardTitle></CardHeader>
-      <CardContent><FieldGroup><Field><LabelTip htmlFor="interface-language" tipLabel={pagesSettings.labelTip.about(en.language.title)} tip={<>{en.language.description} {en.language.note}</>}>{en.language.label}{activeLocaleCode() !== 'en' && <span className="text-muted-foreground font-normal" lang="en"> · {languageWordInEnglish}</span>}</LabelTip><select id="interface-language" className={nativeSelectClass} defaultValue={preferences?.locale ?? ''} disabled={localeSave.isPending} onChange={(event) => localeSave.save(event.target.value as LocaleCode | '')}><option value="">{en.language.browserDefault}</option>{pickerLocales.map((code) => <option key={code} value={code}>{localeOptionLabel(code)}{manifest[code].reviewed ? '' : ` ${en.language.machineTranslated}`}</option>)}</select></Field></FieldGroup></CardContent></Card>
+      <CardContent><FieldGroup><Field><LabelTip htmlFor="interface-language" tipLabel={pagesSettings.labelTip.about(en.language.title)} tip={<>{en.language.description} {en.language.note}</>}>{en.language.label}{activeLocaleCode() !== 'en' && <span className="text-muted-foreground font-normal" lang="en"> · {languageWordInEnglish}</span>}</LabelTip>
+        <ActionSelect id="interface-language" label={en.language.label} value={preferences?.locale || 'browser'} busy={localeSave.isPending}
+          options={[{ value: 'browser', label: en.language.browserDefault }, ...pickerLocales.map((code) => ({ value: code, label: `${localeOptionLabel(code)}${manifest[code].reviewed ? '' : ` ${en.language.machineTranslated}`}` }))]}
+          onChoose={(value) => localeSave.save(value === 'browser' ? '' : value as LocaleCode)} />
+      </Field></FieldGroup></CardContent></Card>
     <Card><CardHeader><CardTitle>{uiAccount.profile.emailTitle}</CardTitle><CardDescription>{uiAccount.profile.emailNote(email)}</CardDescription></CardHeader>
       <form onSubmit={(event) => { event.preventDefault(); emailChange.mutate({ method: 'POST', path: '/api/private/me/email', body: fields(event, ['new_email', 'password']) }) }}>
         <CardContent><FieldGroup>

@@ -139,6 +139,7 @@ export const pagesSettingsTracking = {
     consentWarning: 'Identifies individual users. Only enable this if your users have consented to analytics that can identify them.',
     policyOptInOn: fmt('Tracking: {effectiveMode} (instance {instanceMode}, project opt-in on).', (effectiveMode: string, instanceMode: string) => ({ effectiveMode, instanceMode })),
     policyOptInOff: fmt('Tracking: {effectiveMode} (instance {instanceMode}, project opt-in off).', (effectiveMode: string, instanceMode: string) => ({ effectiveMode, instanceMode })),
+    modes: { identified: 'identified', anonymous: 'anonymous' },
     adminMustSelect: 'An instance admin must select identified tracking first.',
     policyUnavailable: 'Tracking policy unavailable. Reload before changing profiles.',
     unauthorized: 'Only owners and admins can change this.',

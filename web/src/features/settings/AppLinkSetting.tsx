@@ -1,9 +1,9 @@
 import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { ActionSelect } from '@/components/ActionSelect'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { privateRequest } from '@/features/settings/privateApi'
-import { nativeSelectClass } from '@/lib/nativeSelect'
 
 type AppLink = { app_site_id: number | null }
 type SiteRow = { id: number; name: string; kind?: string }
@@ -29,18 +29,14 @@ export function AppLinkSetting({ orgId, siteId }: { orgId: number; siteId: numbe
   return (
     <Field>
       <FieldLabel htmlFor="app-link">{pagesSettingsApp.appLink.label}</FieldLabel>
-      <select
+      <ActionSelect
         id="app-link"
-        className={nativeSelectClass}
-        value={current ?? ''}
-        disabled={save.isPending}
-        onChange={(event) => save.mutate(event.target.value === '' ? null : Number(event.target.value))}
-      >
-        <option value="">{pagesSettingsApp.appLink.none}</option>
-        {apps.map((app) => (
-          <option key={app.id} value={app.id}>{app.name}</option>
-        ))}
-      </select>
+        label={pagesSettingsApp.appLink.label}
+        value={String(current ?? 'none')}
+        busy={save.isPending}
+        options={[{ value: 'none', label: pagesSettingsApp.appLink.none }, ...apps.map((app) => ({ value: String(app.id), label: app.name }))]}
+        onChoose={(value) => save.mutate(value === 'none' ? null : Number(value))}
+      />
       <FieldDescription>
         {pagesSettingsApp.appLink.description}
       </FieldDescription>

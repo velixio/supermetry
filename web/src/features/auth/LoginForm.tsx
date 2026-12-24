@@ -14,10 +14,10 @@ import { authProblemMessage } from './api'
 import { safeAuthNext } from './navigation'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
-export type LoginNotice = 'reset' | 'invite' | 'impersonation'
+export type LoginNotice = 'reset' | 'invite' | 'impersonation' | 'setup'
 
 const noticeText = (notice: LoginNotice) =>
-  notice === 'reset' ? uiFlows.auth.resetDone : notice === 'invite' ? uiFlows.auth.inviteDone : uiFlows.auth.impersonationEnded
+  notice === 'reset' ? uiFlows.auth.resetDone : notice === 'invite' ? uiFlows.auth.inviteDone : notice === 'setup' ? uiFlows.auth.setupDone : uiFlows.auth.impersonationEnded
 
 export function LoginForm({ login, next, onSuccess, signup, notice }: {
   login: (credentials: LoginCredentials) => Promise<LoginResult>

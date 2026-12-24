@@ -10,7 +10,7 @@ import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 
-const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation']
+const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation', 'setup']
 
 const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice } => {
   const search = value && typeof value === 'object' ? value as Record<string, unknown> : {}

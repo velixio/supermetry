@@ -239,4 +239,16 @@ describe('GoalsPage', () => {
     expect(useStats.mock.calls.every(([query]) => !query.metrics.includes('total_revenue'))).toBe(true)
   })
 
+
+  it('shows a viewer the goals without the ways to change them', async () => {
+    get.mockReset().mockResolvedValue({ data: [{ id: 11, site_id: 7, kind: 'page', match: 'exact', value: '/thanks', name: 'Signup complete' }], response: { status: 200 } })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} canEdit={false} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Signup complete')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /edit|delete/i })).toBeNull()
+    expect(screen.queryByLabelText('Goal name')).toBeNull()
+  })
 })

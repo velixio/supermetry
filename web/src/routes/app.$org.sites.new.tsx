@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { AppCreateFlow } from '@/features/sites/AppCreateFlow'
 import { KindChoice } from '@/features/sites/KindChoice'
 import { PixelProjectForm } from '@/features/sites/PixelProjectForm'
+import { markCreated } from '@/features/sites/justCreated'
 import { SiteForm } from '@/features/sites/SiteForm'
 import { createSite } from '@/features/sites/api'
 import type { SiteInput, SiteKind } from '@/features/sites/types'
@@ -38,7 +39,10 @@ function NewSiteRoute() {
     // The shell reloads the account for a project it does not know yet. Reloading it here instead would first clear
     // this page, because the list of projects changes. Replaced, so that Back does not return to a sent form.
     if (input.kind === 'pixel') await navigate({ to: '/app/$org/$site', params, search: defaultSearch(), replace: true })
-    else await navigate({ to: '/app/$org/$site/install', params, replace: true })
+    else {
+      markCreated(site.id)
+      await navigate({ to: '/app/$org/$site/install', params, replace: true })
+    }
   }
 
   return (

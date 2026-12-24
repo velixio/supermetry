@@ -1,5 +1,6 @@
 import { pagesSettingsSite } from "@/messages/pagesSettingsSite";
 import { ConfirmDangerDialog } from "@/components/ConfirmDangerDialog";
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import type { TrackingPolicy } from "@/features/sites/types";
@@ -101,7 +102,6 @@ const shareSectionOptions: { value: ShareSection & keyof typeof pagesSettingsSit
   { value: "where" }, { value: "weekly_rhythm" },
   { value: "goals" },
 ];
-type Report = { id: number; cadence: string; last_sent_at?: string };
 type AuditEntry = {
   id: number;
   action: string;
@@ -328,8 +328,10 @@ export function SiteGeneralPage({
               </div>
             ) : null}
           </>
+        ) : site.isError ? (
+          <ErrorState detail={site.error.message} onRetry={() => void site.refetch()} />
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-muted-foreground">
             {pagesSettingsSite.general.loading}
           </p>
         )}
@@ -735,81 +737,6 @@ export function SharesPage({
         {sections.length === 0 ? <p className="mt-4 text-sm text-destructive">{m.preview.noSections}</p> : null}
       </aside>
       </div>
-    </Page>
-  );
-}
-
-export function ReportsPage({
-  siteId,
-  orgId,
-}: {
-  siteId: number;
-  orgId: number;
-}) {
-  const queryClient = useQueryClient();
-  const key = ["reports", siteId];
-  const reports = useQuery({
-    queryKey: key,
-    queryFn: () =>
-      privateRequest<ListResponse<Report>>(
-        "GET",
-        `/api/private/sites/${siteId}/reports`,
-        { orgId },
-      ),
-  });
-  const subscribe = useMutation({
-    mutationFn: (cadence: string) =>
-      privateRequest<void>("POST", `/api/private/sites/${siteId}/reports`, {
-        orgId,
-        body: { cadence },
-      }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
-    onError: toastError,
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) =>
-      privateRequest<void>(
-        "DELETE",
-        `/api/private/sites/${siteId}/reports/${id}`,
-        { orgId },
-      ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
-    onError: toastError,
-  });
-  return (
-    <Page title={pagesSettingsSite.reports.title}>
-      <Surface>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => subscribe.mutate("weekly")}>
-            {pagesSettingsSite.reports.subscribeWeekly}
-          </Button>
-          <Button variant="secondary" onClick={() => subscribe.mutate("monthly")}>
-            {pagesSettingsSite.reports.subscribeMonthly}
-          </Button>
-        </div>
-        <ul className="flex flex-col">
-          {reports.data?.data.map((report) => (
-            <li
-              className="flex items-center justify-between py-2"
-              key={report.id}
-            >
-              <span className="text-sm capitalize">
-                {report.cadence}
-                {report.last_sent_at
-                  ? ` · ${pagesSettingsSite.reports.lastSent(fmt.date(report.last_sent_at, "UTC"))}`
-                  : ""}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => remove.mutate(report.id)}
-              >
-                {pagesSettingsSite.reports.unsubscribe}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Surface>
     </Page>
   );
 }

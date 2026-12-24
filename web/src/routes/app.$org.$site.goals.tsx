@@ -30,6 +30,7 @@ function GoalsRoute() {
       toolbar={<DatePicker timezone={timezone} dateRange={dateRange} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />}
       dateRange={dateRange}
       siteId={site.id}
+      canEdit={membership?.role !== 'viewer'}
       orgId={membership?.org.id}
       timezone={timezone}
       revenueCurrency={site.revenue_currency}

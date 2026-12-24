@@ -94,7 +94,33 @@ describe('import wizard', () => {
       return (method === 'GET' ? [] : undefined) as never
     })
     renderWizard()
-    expect(await screen.findByText('Not available: turned off by the host')).toBeVisible()
+    expect(await screen.findByText('This service cannot be used on this server.')).toBeVisible()
+  })
+
+  it('step 1: names the missing Google settings in words of its own', async () => {
+    mockApi(() => undefined)
+    request.mockImplementation(async (method, path) => {
+      if (path.endsWith('/capabilities')) return { ...capabilities, ga4_api: { available: false, reason: 'English text of the server' } } as never
+      return (method === 'GET' ? [] : undefined) as never
+    })
+    renderWizard()
+    fireEvent.change(await screen.findByLabelText('Service'), { target: { value: 'ga4_api' } })
+    expect(await screen.findByText('SUPERMETRY_GA4_OAUTH_CLIENT_ID')).toBeVisible()
+    expect(screen.queryByText(/English text of the server/)).toBeNull()
+  })
+
+  it('step 1: checks the services again after an error', async () => {
+    let fail = true
+    mockApi(() => undefined)
+    request.mockImplementation(async (method, path) => {
+      if (path.endsWith('/capabilities')) { if (fail) throw new Error('down'); return capabilities as never }
+      return (method === 'GET' ? [] : undefined) as never
+    })
+    renderWizard()
+    const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
+    fail = false
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.queryByText('Could not check which services are available.')).toBeNull())
   })
 
   it('step 2: validates the date range', async () => {

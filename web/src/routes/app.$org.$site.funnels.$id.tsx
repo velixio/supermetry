@@ -33,6 +33,7 @@ function FunnelRoute() {
       dateRange={dateRange}
       funnelId={funnelId}
       siteId={site.id}
+      canEdit={membership?.role !== 'viewer'}
       orgId={membership?.org.id}
     />
   )

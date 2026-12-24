@@ -34,6 +34,7 @@ export const uiFlows = {
     resetting: 'Saving password…',
     resetDone: 'Password updated. Sign in with your new password.',
     inviteDone: 'Invitation accepted. Sign in to open your new organization.',
+    setupDone: 'Your account is ready. Sign in once with the email and password you have just chosen.',
     impersonationEnded: 'The support session has ended. Sign in again to continue with your own account.',
     signupConfigFailed: 'Could not load sign-up settings. Try again.',
     joinHeading: fmt('Join {org}', (org: string) => ({ org })),

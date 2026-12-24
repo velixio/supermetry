@@ -89,7 +89,6 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity, prof
           cohorts={report.data.cohorts}
           identityWindow={report.data.identity_window}
           interval={interval}
-          retentionMode={report.data.retention_mode}
         />
       )}
     </PageContainer>

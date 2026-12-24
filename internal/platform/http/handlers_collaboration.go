@@ -502,12 +502,14 @@ func (h *handler) listReports(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "report")
 		return
 	}
-	query := `select id,site_id,user_id,cadence,last_sent_at from report_subscriptions where site_id=$1 order by id`
-	args := []any{site.ID}
+	// Who gets a report is for the people who also see the list of members; everyone sees their own address.
+	query := `select rs.id,rs.site_id,rs.user_id,rs.cadence,rs.last_sent_at,case when rs.user_id=$2 or $3 then u.email else '' end
+		from report_subscriptions rs join users u on u.id=rs.user_id where rs.site_id=$1`
+	args := []any{site.ID, principal.UserID, authz.Can(principal, authz.ActionMembersManage, 0)}
 	if principal.Role == authz.RoleViewer {
-		query = `select id,site_id,user_id,cadence,last_sent_at from report_subscriptions where site_id=$1 and user_id=$2 order by id`
-		args = append(args, principal.UserID)
+		query += ` and rs.user_id=$2`
 	}
+	query += ` order by rs.id`
 	rows, err := h.deps.Store.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		serviceError(w, err)
@@ -520,11 +522,12 @@ func (h *handler) listReports(w http.ResponseWriter, r *http.Request) {
 		UserID     int64      `json:"user_id"`
 		Cadence    string     `json:"cadence"`
 		LastSentAt *time.Time `json:"last_sent_at,omitempty"`
+		Email      string     `json:"email,omitempty"`
 	}
 	items := make([]report, 0)
 	for rows.Next() {
 		var item report
-		if err := rows.Scan(&item.ID, &item.SiteID, &item.UserID, &item.Cadence, &item.LastSentAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.SiteID, &item.UserID, &item.Cadence, &item.LastSentAt, &item.Email); err != nil {
 			serviceError(w, err)
 			return
 		}
@@ -534,7 +537,7 @@ func (h *handler) listReports(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	writeJSON(w, http.StatusOK, map[string]any{"data": items, "mail_enabled": h.deps.Reports != nil && h.deps.Reports.MailEnabled()})
 }
 
 func (h *handler) deleteReport(w http.ResponseWriter, r *http.Request) {

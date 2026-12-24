@@ -152,7 +152,7 @@ export function EventsPage({
             <TableBody>{(events.data.data as EventRow[]).map((event, index) => (
               <TableRow key={`${event.ts}:${event.name}:${event.page}:${index}`}>
                 <TableCell className="whitespace-nowrap">{fmt.dateTime(event.ts, timeZone)}</TableCell>
-                <TableCell>{event.kind}</TableCell>
+                <TableCell>{(t.kinds as Record<string, string>)[event.kind] ?? event.kind}</TableCell>
                 {/* The signal of the tracker for how long a page was open. It has no name of its own. */}
                 <TableCell>{event.name || (event.kind === 'event' ? <span className="text-muted-foreground">{t.timeOnPage}</span> : null)}</TableCell>
                 <TableCell>{event.page || '—'}</TableCell>

@@ -114,4 +114,17 @@ describe('ReplaySettingsForm', () => {
     for (const control of screen.getAllByRole('switch')) expect(control).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save replay settings' })).not.toBeInTheDocument()
   })
+
+  it('asks for the quota in GiB and keeps the exact bytes until it is changed', () => {
+    const onSave = vi.fn()
+    render(<ReplaySettingsForm settings={{ ...settings(true), configured_enabled: true, instance_enabled: true, quota_bytes: { value: 5_000_000_000, locked: false, maximum: 5_000_000_000 } }} saving={false} onSave={onSave} />)
+    const quota = screen.getByRole('spinbutton', { name: 'Quota (GiB)' })
+    expect(quota).toHaveValue(4.65)
+    expect(screen.getByText(/Instance maximum: 4\.7 GiB/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Save replay settings' }))
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ quota_bytes: expect.objectContaining({ value: 5_000_000_000 }) }))
+    fireEvent.change(quota, { target: { value: '2.5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save replay settings' }))
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ quota_bytes: expect.objectContaining({ value: 2.5 * 1024 ** 3 }) }))
+  })
 })

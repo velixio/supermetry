@@ -19,6 +19,7 @@ export function ProfilesSettings({
   const canManage = role === 'owner' || role === 'admin'
   const canChange = canManage && policy?.instance_mode === 'identified'
   const m = pagesSettingsTracking.profiles
+  const modeName = (mode: string) => (m.modes as Record<string, string>)[mode] ?? mode
   return (
     <Field data-disabled={!canChange} orientation="horizontal" className="rounded-md bg-muted/50 p-3">
       <FieldContent>
@@ -35,7 +36,7 @@ export function ProfilesSettings({
         <FieldDescription>{m.consentWarning}</FieldDescription>
         {policy ? (
           <FieldDescription>
-            {(policy.configured_profiles_enabled ? m.policyOptInOn : m.policyOptInOff)(policy.effective_mode, policy.instance_mode)}
+            {(policy.configured_profiles_enabled ? m.policyOptInOn : m.policyOptInOff)(modeName(policy.effective_mode), modeName(policy.instance_mode))}
             {policy.instance_mode === 'anonymous' ? ` ${m.adminMustSelect}` : ''}
           </FieldDescription>
         ) : <FieldDescription>{m.policyUnavailable}</FieldDescription>}

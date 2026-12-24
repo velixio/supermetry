@@ -36,7 +36,7 @@ const collectionCounters: { key: HealthCounterKey }[] = [
   { key: "clock_skew_clamps" },
 ];
 
-export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: number; version?: string; appSites?: { id: number; name: string }[] } = {}) {
+export function HealthPage({ orgId, version = "dev", appSites = [], siteNames }: { siteNames?: Record<number, string>; orgId?: number; version?: string; appSites?: { id: number; name: string }[] } = {}) {
   const health = useQuery({
     queryKey: ["data-health", orgId],
     queryFn: () =>
@@ -162,7 +162,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           {(health.data?.site_drops ?? []).map((site) => (
-            <DroppedTrafficCard key={site.site_id} site={site} />
+            <DroppedTrafficCard key={site.site_id} site={site} name={siteNames?.[site.site_id]} />
           ))}
         </div>
         {appSites.length ? (

@@ -111,6 +111,7 @@ export const pagesSiteProfiles = {
     loading: 'Loading events',
     // The nameless signal of the tracker, sent when a page is left.
     timeOnPage: 'Time on page',
+    kinds: { pageview: 'Pageview', event: 'Event' },
     noneTitle: 'No events found',
     noneDescription: 'Try another date range, event name, or filter.',
     tableLabel: 'Events',
