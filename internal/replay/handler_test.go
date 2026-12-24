@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -484,6 +485,160 @@ func TestChunkJoinsLiveSessionAcrossMidnight(t *testing.T) {
 	want := SessionKey(7, salts.LocalDay(started, time.UTC), result.SessionID)
 	if len(blob.keys) != 1 || blob.keys[0] != want {
 		t.Fatalf("blob keys = %v, want [%q]", blob.keys, want)
+	}
+}
+
+type movingReplayClock struct{ now time.Time }
+
+func (c *movingReplayClock) Now() time.Time { return c.now }
+
+// A visit from 23:50 to 01:10 has one file, that of the day on which it began.
+func TestChunksAfterMidnightStayInTheFileOfTheVisit(t *testing.T) {
+	kathmandu := time.FixedZone("UTC+5:45", 5*60*60+45*60)
+	newYork := time.FixedZone("UTC-5", -5*60*60)
+	first, second := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		zone    *time.Location
+		restart int // minutes after midnight, 0 for none
+	}{
+		"UTC":                       {time.UTC, 0},
+		"east of UTC":               {kathmandu, 0},
+		"west of UTC":               {newYork, 0},
+		"restart at 00:20":          {time.UTC, 20},
+		"restart at 00:20, in west": {newYork, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			midnight := time.Date(2026, 10, 9, 0, 0, 0, 0, test.zone)
+			clock := &movingReplayClock{}
+			memory := session.NewMemory(4, clock)
+			blob, index := &replayTestBlob{}, &replayTestIndex{}
+			site := sites.Site{ID: 7, PublicID: "site-public", TZ: test.zone, Retention: 30, AllowedHosts: []string{"supermetry.com"}, Replay: replayInput(100)}
+			saltStore := replayTestSalts{first: bytes.Repeat([]byte{2}, 32), second: bytes.Repeat([]byte{1}, 32)}
+			start := func() *Handler {
+				return NewHandler(HandlerDeps{
+					Sites: replayTestRegistry{site: site}, Salts: saltStore, Sessions: memory,
+					Blobs: blob, Index: index, Replay: config.ReplayEnv{Enabled: true},
+				}, WithClock(clock))
+			}
+			h := start()
+			var visit int64
+			chunks := 0
+			for minute := -10; minute <= 70; minute += 10 {
+				clock.now = midnight.Add(time.Duration(minute) * time.Minute)
+				if test.restart != 0 && minute == test.restart {
+					stored := memory.Dirty(10)
+					memory = session.NewMemory(4, clock)
+					memory.Restore(stored)
+					h = start()
+				}
+				hit := session.Hit{SiteID: site.ID, Retention: site.Retention, TS: clock.now, LocalDay: salts.LocalDay(clock.now, site.TZ)}
+				var ok bool
+				if hit.VisitorID, hit.PrevVisitorID, ok = h.visitorIDs(site, netip.MustParseAddr("192.0.2.1"), "test-agent", clock.now); !ok {
+					t.Fatal("no salt")
+				}
+				result := memory.Touch(hit)
+				if visit == 0 {
+					visit = result.SessionID
+				} else if result.SessionID != visit {
+					t.Fatalf("minute %d: another visit began", minute)
+				}
+				response := requestChunk(h, chunks, chunks == 0 || minute == test.restart, "", gzipBody(t, []byte("chunk")), "192.0.2.1:1234", "test-agent")
+				if response.Code != http.StatusAccepted {
+					t.Fatalf("minute %d: status = %d, want 202", minute, response.Code)
+				}
+				chunks++
+			}
+			if len(blob.keys) != chunks || len(index.updates) != chunks {
+				t.Fatalf("%d parts and %d index entries, want %d", len(blob.keys), len(index.updates), chunks)
+			}
+			want := SessionKey(site.ID, first, visit)
+			for i, key := range blob.keys {
+				update := index.updates[i]
+				if key != want || SessionKey(site.ID, update.Day, update.SessionID) != want {
+					t.Errorf("part %d is in %q with the index day %s, want %q", i, key, update.Day.Format(time.DateOnly), want)
+				}
+			}
+		})
+	}
+}
+
+// After 00:30 nobody knows the visitor number of the day before any more. A server
+// that restarts then starts a new visit, which has its own file.
+func TestChunksAfterARestartAt0040BelongToTheNewVisit(t *testing.T) {
+	first, second := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	currentSalt, previousSalt := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	h, sessions, blob, _, visitor := newReplayTestHandlerAt(t, replayInput(100), second.Add(40*time.Minute), currentSalt, previousSalt)
+	sessions.Restore([]session.Snapshot{{
+		SiteID: 7, Retention: 30, SessionID: 99, VisitorID: salts.VisitorID(previousSalt, 7, "192.0.2.1", "test-agent"),
+		Start: second.Add(-10 * time.Minute), Last: second.Add(35 * time.Minute), LocalDay: first, Pageviews: 1,
+	}})
+	send := func() {
+		t.Helper()
+		if response := requestChunk(h, 0, true, "", gzipBody(t, []byte("chunk")), "192.0.2.1:1234", "test-agent"); response.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202", response.Code)
+		}
+	}
+	send()
+	if len(blob.keys) != 0 {
+		t.Fatalf("blob keys = %v before the visit goes on, want none", blob.keys)
+	}
+	visit := sessions.Touch(session.Hit{SiteID: 7, Retention: 30, TS: second.Add(40 * time.Minute), LocalDay: second, VisitorID: visitor})
+	send()
+	if want := SessionKey(7, second, visit.SessionID); len(blob.keys) != 1 || blob.keys[0] != want || visit.SessionID == 99 {
+		t.Fatalf("blob keys = %v, want [%q]", blob.keys, want)
+	}
+}
+
+// The sample rate chooses a visit by the visitor number that it began with, so its
+// recording goes on after 00:30. The number of the new day alone counts as before.
+func TestAChosenVisitIsRecordedAfterMidnightToo(t *testing.T) {
+	const rate = 15
+	midnight := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	currentSalt, previousSalt := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	for name, test := range map[string]struct {
+		before, after bool // whether the numbers of the two days are chosen
+		began         bool // whether the visit began before midnight
+		mode          string
+		status        int
+	}{
+		"chosen before midnight":              {true, false, true, "full", http.StatusAccepted},
+		"not chosen":                          {false, false, true, "off", http.StatusBadRequest},
+		"chosen by the number of the new day": {false, true, true, "full", http.StatusAccepted},
+		"a visit of the new day":              {true, false, false, "off", http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ip string
+			var current, previous int64
+			for candidate := 1; candidate < 255 && ip == ""; candidate++ {
+				address := "192.0.2." + itoa(candidate)
+				current = salts.VisitorID(currentSalt, 7, address, "test-agent")
+				previous = salts.VisitorID(previousSalt, 7, address, "test-agent")
+				if Sampled(previous, rate) == test.before && Sampled(current, rate) == test.after {
+					ip = address
+				}
+			}
+			if ip == "" {
+				t.Fatal("no address fits the case")
+			}
+			now := midnight.Add(45 * time.Minute)
+			h, sessions, blob, _, _ := newReplayTestHandlerAt(t, replayInput(rate), now, currentSalt, previousSalt)
+			day := midnight
+			if test.began {
+				day = midnight.AddDate(0, 0, -1)
+				sessions.Touch(session.Hit{SiteID: 7, Retention: 30, TS: midnight.Add(-10 * time.Minute), LocalDay: day, VisitorID: previous})
+				sessions.Touch(session.Hit{SiteID: 7, Retention: 30, TS: midnight.Add(18 * time.Minute), LocalDay: midnight, VisitorID: current, PrevVisitorID: previous})
+			}
+			visit := sessions.Touch(session.Hit{SiteID: 7, Retention: 30, TS: now, LocalDay: midnight, VisitorID: current})
+			if got := decodeStart(t, requestStart(t, h, "https://supermetry.com/page", ip+":1234", "test-agent")).Mode; got != test.mode {
+				t.Errorf("mode = %q, want %q", got, test.mode)
+			}
+			if got := requestChunk(h, 0, true, "", gzipBody(t, []byte("chunk")), ip+":1234", "test-agent").Code; got != test.status {
+				t.Errorf("status = %d, want %d", got, test.status)
+			}
+			if test.status == http.StatusAccepted && (len(blob.keys) != 1 || blob.keys[0] != SessionKey(7, day, visit.SessionID)) {
+				t.Errorf("blob keys = %v, want the file of the visit on %s", blob.keys, day.Format(time.DateOnly))
+			}
+		})
 	}
 }
 
