@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,15 +20,44 @@ import (
 // eventsLimit bounds the search in the raw events.
 const eventsLimit = 200 * time.Millisecond
 
+// searchAgain is how long a search without a result counts.
+const searchAgain = 10 * time.Minute
+
+type waitingSite struct {
+	pool *pgxpool.Pool
+	id   int32
+}
+
+// waiting holds the sites for which a search found no event, and until when that counts.
+var (
+	waitingMu sync.Mutex
+	waiting   = map[waitingSite]time.Time{}
+)
+
+func (s waitingSite) known(now time.Time) bool {
+	waitingMu.Lock()
+	defer waitingMu.Unlock()
+	return now.Before(waiting[s])
+}
+
+func (s waitingSite) remember(now time.Time) {
+	waitingMu.Lock()
+	defer waitingMu.Unlock()
+	maps.DeleteFunc(waiting, func(_ waitingSite, until time.Time) bool { return !now.Before(until) })
+	waiting[s] = now.Add(searchAgain)
+}
+
 // LastEventAt reads the compact last-event projection. A missing projection
 // row can only predate migration 0049 (or mean the site has never received an
 // accepted event), so it is recovered once from the raw events that are left,
 // also those from before a change of the retention. The visits come first: they
 // have an index on the site. The table events has none, and pages ask again every
 // few seconds while a site waits, so the search there ends after eventsLimit. The
-// site then counts as Waiting too. Future accepted events
-// maintain the row in the batch writer transaction. A truly empty site remains
-// absent and therefore Waiting.
+// site then counts as Waiting too. A truly empty site remains absent and
+// therefore Waiting. Lists of sites ask for each one, so a search without a
+// result is not repeated for searchAgain. The first new event still shows at
+// once: the batch writer stores its row in the transaction of the events, and
+// the row is always read first.
 func LastEventAt(ctx context.Context, pool *pgxpool.Pool, siteID int32, retention db.RetentionClass) (*time.Time, error) {
 	var last time.Time
 	err := pool.QueryRow(ctx, `select last_event_at from site_last_event where site_id=$1`, siteID).Scan(&last)
@@ -37,6 +68,10 @@ func LastEventAt(ctx context.Context, pool *pgxpool.Pool, siteID int32, retentio
 		return nil, fmt.Errorf("read site last event: %w", err)
 	}
 
+	site := waitingSite{pool, siteID}
+	if site.known(time.Now()) {
+		return nil, nil
+	}
 	classes, err := rawclass.For(pool).Classes(ctx, siteID, retention)
 	if err != nil {
 		return nil, fmt.Errorf("recover site last event: %w", err)
@@ -51,6 +86,7 @@ func LastEventAt(ctx context.Context, pool *pgxpool.Pool, siteID int32, retentio
 		}
 	}
 	if recovered == nil {
+		site.remember(time.Now())
 		return nil, nil
 	}
 	if err := pool.QueryRow(ctx, `

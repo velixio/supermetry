@@ -132,3 +132,50 @@ insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,lo
 		t.Errorf("statement_timeout = %s, %v; want it unchanged", limit, err)
 	}
 }
+
+// Lists of sites ask for each site that waits. They do not search the raw events each
+// time, but show the first event at once.
+func TestLastEventAtRemembersThatASiteWaits(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, at, at.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+insert into orgs(id,name,slug) overriding system value values(1,'Status','status');
+insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value values(1,1,'status000001','Status','UTC',30),(2,1,'status000002','Other','UTC',30)`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string, siteID int32, want *time.Time) {
+		t.Helper()
+		got, err := LastEventAt(ctx, pool, siteID, db.Ret30)
+		if err != nil || (got == nil) != (want == nil) || got != nil && !got.Equal(*want) {
+			t.Errorf("%s: last event = %v, %v; want %v", step, got, err, want)
+		}
+	}
+	check("no event", 1, nil)
+	// Raw events alone show whether the search runs again; the writer also stores the row.
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) select site,30,$1::timestamptz::date,$1,1,1,0 from generate_series(1,2) site`, at); err != nil {
+		t.Fatal(err)
+	}
+	check("shortly after", 1, nil)
+	check("another site", 2, &at)
+
+	first := at.Add(time.Minute)
+	if _, err := pool.Exec(ctx, `insert into site_last_event(site_id,last_event_at) values(1,$1)`, first); err != nil {
+		t.Fatal(err)
+	}
+	check("first event of the writer", 1, &first)
+
+	if _, err := pool.Exec(ctx, `delete from site_last_event where site_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	waitingMu.Lock()
+	waiting[waitingSite{pool, 1}] = time.Now()
+	waitingMu.Unlock()
+	check("later", 1, &at)
+}
