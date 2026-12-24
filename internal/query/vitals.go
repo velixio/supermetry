@@ -201,7 +201,7 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now, boundary time.
 }
 
 func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily bool) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.retentionClasses}
 	resolver := vitalsDimensionResolver("e", builder)
 	directFilters, sessionFilters, specialFilters := splitVitalsFilters(req.filters)
 	siteArg := builder.arg(req.siteID)

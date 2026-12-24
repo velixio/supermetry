@@ -21,6 +21,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/sites"
 )
 
@@ -164,6 +165,7 @@ type Engine struct {
 	now          func() time.Time
 	rawMemo      *rawCoverageMemo
 	limit        *querylimit.Limiter
+	allClasses   bool // tests compare with a read of all retention classes
 }
 
 // NewEngine constructs a query engine.
@@ -213,6 +215,7 @@ func (e *Engine) InvalidateSite(siteID int32) {
 	}
 	e.closeMemo.InvalidateSite(siteID)
 	e.rawMemo.invalidate(siteID)
+	rawclass.For(e.pool).ForgetSite(siteID)
 }
 
 // WithForcedRoute returns a shallow test engine that reads the entire range
@@ -330,6 +333,10 @@ type cachedQueryResult struct {
 }
 
 func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, parts []Part) (api.QueryResponse, error) {
+	var err error
+	if normalized.classes, err = e.rawClasses(ctx, site); err != nil {
+		return api.QueryResponse{}, err
+	}
 	if e.trackingMode != privacy.Identified && api.IsVerifiedPathQuery(req) {
 		return e.queryVerifiedPaths(ctx, req, site, normalized, now, metadata)
 	}
@@ -345,7 +352,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 			return api.QueryResponse{}, err
 		}
 		if importsAvailable {
-			firstNative, err = e.firstNativeDay(ctx, normalized.SiteID)
+			firstNative, err = e.firstNativeDay(ctx, normalized.SiteID, normalized.classes)
 			if err != nil {
 				return api.QueryResponse{}, err
 			}

@@ -456,6 +456,10 @@ func ensureTablePartitions(ctx context.Context, tx partitionExec, table string, 
 	return nil
 }
 
+// RawParentName is the table that holds the partitions of a retention class;
+// table is events or sessions.
+func RawParentName(table string, class RetentionClass) string { return table + retentionSuffix(class) }
+
 func retentionSuffix(class RetentionClass) string {
 	if class == RetForever {
 		return "_rf"

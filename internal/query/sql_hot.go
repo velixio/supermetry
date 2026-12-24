@@ -30,7 +30,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 	if hasCustomDimension(req.Dimensions) || hasRevenueMetric(req.Metrics) || req.EventAttribution {
 		return buildCustomHotSQL(req, part)
 	}
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	siteArg := builder.arg(req.SiteID)
 	pageDimension := containsAny(req.Dimensions, "page", "path")
 	pageFilters, remainingFilters := splitPageFilters(req.Filters)
@@ -77,7 +77,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
          `+scrollN+` as scroll_n,
          `+pathIDs+` as path_ids
   from events pe
-  where pe.site_id=`+siteArg+` and pe.ts>=`+startArg+` and pe.ts<`+endArg+andSQL(conditions)+`
+  where pe.site_id=`+siteArg+` and `+builder.inClasses("pe")+` and pe.ts>=`+startArg+` and pe.ts<`+endArg+andSQL(conditions)+`
   group by `+group+`
   having count(*) filter (where pe.kind=0)>0
 )`)
@@ -167,7 +167,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		return "", nil, err
 	}
 	conditions = append(conditions, specialConditions...)
-	where := "s.site_id=" + siteArg + " and s.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions)
+	where := "s.site_id=" + siteArg + " and " + builder.inClasses("s") + " and s.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions)
 
 	pageviews := "s.pageviews"
 	engagement := "s.engagement_ms"
@@ -189,7 +189,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
   select es.site_id, es.session_id, `+engagedExpr+` as engaged_n,
          `+scrollSumExpr+` as scroll_sum, `+scrollNExpr+` as scroll_n
   from events es
-  where es.site_id=`+siteArg+` and es.ts>=`+startArg+` and es.ts<`+endArg+` and es.kind=2
+  where es.site_id=`+siteArg+` and `+builder.inClasses("es")+` and es.ts>=`+startArg+` and es.ts<`+endArg+` and es.kind=2
   group by es.site_id, es.session_id
 )`)
 		from += " left join event_session_stats es on es.site_id=s.site_id and es.session_id=s.session_id"
@@ -247,7 +247,7 @@ func hotEventRangeArgs(builder *sqlBuilder, part Part) (string, string) {
 }
 
 func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	baseResolver := customResolver("e", builder)
 	resolver := func(dimension string) (string, *dict.Kind, error) {
 		switch dimension {
@@ -291,7 +291,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 		return "", nil, err
 	}
 	conditions = append(conditions, presentConditions...)
-	where := "e.site_id=" + builder.arg(req.SiteID) + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.kind=1" + andSQL(conditions)
+	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.kind=1" + andSQL(conditions)
 	visitors := "count(distinct (e.local_day,e.visitor_id))::int8"
 	sums := []string{
 		visitors, "count(distinct e.session_id)::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",
@@ -301,7 +301,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 	}
 	from := "events e"
 	if customQueryNeedsSession(req) {
-		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id"
+		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
 	}
 	if containsDimension(req.Dimensions, "goal") {
 		join, err := goalRowsJoin(builder, req, "e")
@@ -366,7 +366,7 @@ func hotSpecialSemiJoinConditions(builder *sqlBuilder, filters []api.Filter, def
 		if err != nil {
 			return nil, err
 		}
-		conditions = append(conditions, "s.session_id in (select fe.session_id from events fe where fe.site_id="+siteArg+" and fe.ts>="+startArg+" and fe.ts<"+endArg+" and "+predicate+")")
+		conditions = append(conditions, "s.session_id in (select fe.session_id from events fe where fe.site_id="+siteArg+" and "+builder.inClasses("fe")+" and fe.ts>="+startArg+" and fe.ts<"+endArg+" and "+predicate+")")
 	}
 	return conditions, nil
 }
@@ -413,7 +413,7 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 			if err != nil {
 				return nil, err
 			}
-			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and ce.session_id=s.session_id and "+member+")")
+			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and "+builder.inClasses("ce")+" and ce.session_id=s.session_id and "+member+")")
 		case filter.Dimension == "event" || filter.Dimension == "goal":
 			filter.Dimension = "event"
 			matches, err := filterConditions(builder, []api.Filter{filter}, func(string) (string, *dict.Kind, error) {
@@ -422,7 +422,7 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 			if err != nil {
 				return nil, err
 			}
-			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and ce.session_id=s.session_id and ce.kind=1 and "+matches[0]+")")
+			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and "+builder.inClasses("ce")+" and ce.session_id=s.session_id and ce.kind=1 and "+matches[0]+")")
 		case strings.HasPrefix(filter.Dimension, "prop:"):
 			key := strings.TrimPrefix(filter.Dimension, "prop:")
 			if key == "" {
@@ -433,7 +433,7 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 			if err != nil {
 				return nil, err
 			}
-			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and ce.session_id=s.session_id and ce.kind=1 and ce.props ? "+keyArg+" and "+match+")")
+			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and "+builder.inClasses("ce")+" and ce.session_id=s.session_id and ce.kind=1 and ce.props ? "+keyArg+" and "+match+")")
 		case filter.Dimension == "utm_content" || filter.Dimension == "utm_term":
 			column, kind := "ce.utm_content_id", dict.UTMContent
 			if filter.Dimension == "utm_term" {
@@ -445,7 +445,7 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 			if err != nil {
 				return nil, err
 			}
-			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and ce.session_id=s.session_id and "+matches[0]+")")
+			conditions = append(conditions, "exists (select 1 from events ce where ce.site_id=s.site_id and "+builder.inClasses("ce")+" and ce.session_id=s.session_id and "+matches[0]+")")
 		}
 	}
 	return conditions, nil
