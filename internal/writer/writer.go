@@ -447,6 +447,10 @@ func writeRows[T any](waitCtx, attemptCtx context.Context, rows []T, write func(
 	}
 	mid := len(rows) / 2
 	for _, part := range [][]T{rows[:mid], rows[mid:]} {
+		// Many invalid rows take long. After a stop, the caller goes on with a limit.
+		if err := waitCtx.Err(); err != nil {
+			return done, invalid, err
+		}
 		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, part, write)
 		done, invalid = done+partDone, invalid+partInvalid
 		if err != nil {

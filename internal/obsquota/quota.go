@@ -228,8 +228,8 @@ func (t *Tracker) Flush(ctx context.Context) error {
 	if failed == nil {
 		return nil
 	}
-	// Put every delta back; a statement that did succeed is then counted
-	// twice, which only makes the totals slightly high.
+	// Put every delta back: the batch is one transaction, so none was stored.
+	// Only when the connection breaks during the commit can they count twice.
 	t.mu.Lock()
 	for _, it := range batch {
 		c := t.m[it.k]
