@@ -73,6 +73,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Reports open only the raw data partitions of the retention settings that hold data, instead of those of all five settings. A database connection that runs reports needs less memory, and PostgreSQL plans the queries faster. The numbers stay the same, also after a change of the retention.
 - Alert messages and issue notices that Supermetry writes have no link previews in Slack, Discord and Telegram any more. Message templates of your own keep them.
 - Settings, Message templates shows the text that alerts send without a template, and Send test sends that text. Before, both showed a general text that no alert rule sent. The test for webhook channels stays as it was and has the new field `"test": true`.
+- App Monitoring: an issue shows its number, for example #123. Merging issues asks for these numbers and takes them with or without the #.
+- App Monitoring: the setup page shows tracing after the setup of the SDK.
+- App Monitoring: assignee, priority and snooze of an issue are sent only when an option is chosen, no longer while you move through the options with the keyboard.
+- App Monitoring: deleting a cron monitor asks first and says what is deleted with it.
 
 ### Fixed
 
@@ -216,6 +220,14 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that could not be assembled is removed after 7 days, with the space it takes. Uploading it again still works.
 - App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
 - Notification history: **Load more** shows older deliveries. Before, the list ended after the newest 50. In the API, `next_cursor` and `cursor` page through it.
+- App Monitoring: "Check it works" on the setup page now needs only the DSN. The command sends one test error the way a Sentry SDK does; before, it asked for the ingest key of the older kits.
+- App Monitoring: the source map commands on the setup page were incomplete. They now add debug IDs and name the project and the release, as in the guide.
+- App Monitoring: searching the logs again finds entries that arrived after the page was opened.
+- App Monitoring: long queries, addresses, file names and debug IDs can be read in full by keyboard and on a phone.
+- App Monitoring: pages that could not load offer to try again, and the page of a release keeps its filters then.
+- App Monitoring: the status, kind and priority of issues and the status of releases are translated.
+- App Monitoring: the issues list keeps the keyboard focus when you change the page and after an action on several issues. The buttons of log entries have different names for screen readers, text attachments can be scrolled by keyboard, and the compatibility table marks a low rate with a sign, not only with a colour.
+- App Monitoring: charts and traces read from left to right in Arabic too.
 
 ## v0.1.38 (2026-12-22)
 
