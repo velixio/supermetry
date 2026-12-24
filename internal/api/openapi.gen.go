@@ -3599,7 +3599,7 @@ type AnnotationPatch struct {
 
 // AppActiveUsers defines model for AppActiveUsers.
 type AppActiveUsers struct {
-	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low.
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low. New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored.
 	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
 	Distinct          int64               `json:"distinct"`
 	NewInstalls       []AppDayCount       `json:"new_installs"`

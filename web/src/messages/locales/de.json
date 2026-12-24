@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "Eindeutige Installationen pro Tag, in den letzten 7 Tagen und in den letzten 30 Tagen.",
   "appsMoreProduct.activeUsers.empty": "Keine Aktivität in diesem Zeitraum.",
   "appsMoreProduct.activeUsers.chart": "Täglich, wöchentlich und monatlich aktive Installationen",
+  "appsMoreProduct.activeUsers.availableFrom": "Dieser Zeitraum beginnt vor den noch gespeicherten Daten. Ab dem {date} sind die Daten vollständig, die Zahl der neuen Installationen kann aber zu hoch sein: Eine Installation gilt an ihrem ersten gespeicherten Tag als neu.",
   "appsMoreProduct.adoption.dimensions.release": "Release",
   "appsMoreProduct.adoption.dimensions.platform": "Plattform",
   "appsMoreProduct.adoption.dimensions.country": "Land",

@@ -21,6 +21,7 @@ export const appsMoreProduct = {
     activeInstallsTip: 'Distinct installs per day, over the last 7 days and over the last 30 days.',
     empty: 'No activity in this period.',
     chart: 'Daily, weekly and monthly active installs',
+    availableFrom: fmt('This period starts before the data that is still stored. The data is complete from {date}, but the number of new installs can be too high: an install counts as new on its first stored day.', (date: string) => ({ date })),
   },
   adoption: {
     dimensions: { release: 'Release', platform: 'Platform', country: 'Country', os: 'OS', device: 'Device' },

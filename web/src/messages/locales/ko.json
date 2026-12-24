@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "최근 7일 및 최근 30일 동안 일별 고유 설치 수입니다.",
   "appsMoreProduct.activeUsers.empty": "이 기간에는 활동이 없습니다.",
   "appsMoreProduct.activeUsers.chart": "일간, 주간, 월간 활성 설치",
+  "appsMoreProduct.activeUsers.availableFrom": "이 기간은 아직 보관 중인 데이터보다 앞서 시작됩니다. 데이터는 {date}부터 완전하지만, 신규 설치 수는 실제보다 많을 수 있습니다. 설치는 보관된 첫날에 신규로 집계됩니다.",
   "appsMoreProduct.adoption.dimensions.release": "릴리스",
   "appsMoreProduct.adoption.dimensions.platform": "플랫폼",
   "appsMoreProduct.adoption.dimensions.country": "국가",

@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "1日あたりの重複を除いたインストール数を、過去7日間と過去30日間で集計します。",
   "appsMoreProduct.activeUsers.empty": "この期間にアクティビティはありません。",
   "appsMoreProduct.activeUsers.chart": "日次、週次、月次のアクティブなインストール",
+  "appsMoreProduct.activeUsers.availableFrom": "この期間は、まだ保存されているデータより前から始まっています。データは {date} 以降が完全ですが、新規インストール数は実際より多い場合があります。インストールは、保存されている最初の日に新規として数えられます。",
   "appsMoreProduct.adoption.dimensions.release": "リリース",
   "appsMoreProduct.adoption.dimensions.platform": "プラットフォーム",
   "appsMoreProduct.adoption.dimensions.country": "国",

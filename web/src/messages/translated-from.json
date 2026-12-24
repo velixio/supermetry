@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "Distinct installs per day, over the last 7 days and over the last 30 days.",
   "appsMoreProduct.activeUsers.empty": "No activity in this period.",
   "appsMoreProduct.activeUsers.chart": "Daily, weekly and monthly active installs",
+  "appsMoreProduct.activeUsers.availableFrom": "This period starts before the data that is still stored. The data is complete from {date}, but the number of new installs can be too high: an install counts as new on its first stored day.",
   "appsMoreProduct.adoption.dimensions.release": "Release",
   "appsMoreProduct.adoption.dimensions.platform": "Platform",
   "appsMoreProduct.adoption.dimensions.country": "Country",

@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "Günlük tekil kurulumlar; son 7 gün ve son 30 gün üzerinden.",
   "appsMoreProduct.activeUsers.empty": "Bu dönemde etkinlik yok.",
   "appsMoreProduct.activeUsers.chart": "Günlük, haftalık ve aylık etkin kurulumlar",
+  "appsMoreProduct.activeUsers.availableFrom": "Bu dönem, hâlâ saklanan verilerden önce başlıyor. Veriler {date} tarihinden itibaren eksiksizdir, ancak yeni kurulum sayısı olduğundan yüksek olabilir: bir kurulum, saklanan ilk gününde yeni sayılır.",
   "appsMoreProduct.adoption.dimensions.release": "Sürüm",
   "appsMoreProduct.adoption.dimensions.platform": "Platform",
   "appsMoreProduct.adoption.dimensions.country": "Ülke",

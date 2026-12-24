@@ -25,9 +25,10 @@ type ActivePoint struct {
 
 // ActiveUsers is the active-install answer for a range. Distinct counts the
 // installs active at least once in the range; Stickiness is the mean DAU over
-// the elapsed days of the range divided by Distinct (null when nobody was
-// active). NewInstalls counts, per day, installs whose first active day inside
-// the retention window is that day.
+// the elapsed days of the range that are kept divided by Distinct (null when nobody
+// was active). NewInstalls counts, per day, installs whose first active day inside
+// the retention window is that day. On the first kept days these are also
+// installs that return, because their earlier days are deleted.
 type ActiveUsers struct {
 	Series      []ActivePoint `json:"series"`
 	Distinct    int64         `json:"distinct"`
@@ -100,6 +101,8 @@ func (q *Querier) activeSource(w window, lookback int) (string, []any) {
 	return sql, []any{w.scope.SiteID, today, liveStart, liveEnd, from, w.toDay, w.f.Release, w.f.Platform}
 }
 
+// elapsedDays counts the days of the range up to today. Days that are deleted do not
+// count: they would lower a mean per day.
 func (q *Querier) elapsedDays(w window) int {
 	loc := w.scope.loc()
 	now := q.now().In(loc)
@@ -108,7 +111,7 @@ func (q *Querier) elapsedDays(w window) int {
 	if today.Before(to) {
 		to = today
 	}
-	n := int(to.Sub(w.fromDay).Hours()/24) + 1
+	n := int(to.Sub(w.cutoffDay).Hours()/24) + 1
 	return max(n, 0)
 }
 

@@ -1779,6 +1779,7 @@
   "appsMoreProduct.activeUsers.activeInstallsTip": "Instalasi unik per hari, selama 7 hari terakhir dan 30 hari terakhir.",
   "appsMoreProduct.activeUsers.empty": "Tidak ada aktivitas dalam periode ini.",
   "appsMoreProduct.activeUsers.chart": "Instalasi aktif harian, mingguan, dan bulanan",
+  "appsMoreProduct.activeUsers.availableFrom": "Periode ini dimulai sebelum data yang masih disimpan. Datanya lengkap mulai {date}, tetapi jumlah instalasi baru bisa terlalu tinggi: sebuah instalasi dihitung sebagai baru pada hari pertamanya yang masih disimpan.",
   "appsMoreProduct.adoption.dimensions.release": "Rilis",
   "appsMoreProduct.adoption.dimensions.platform": "Platform",
   "appsMoreProduct.adoption.dimensions.country": "Negara",

@@ -210,6 +210,10 @@ The reports under `/api/private/sites/{site}/app/` (overview, issues, compatibil
 - `data_available_from` is the first day, in the project's time zone, with complete numbers. If parts of an answer reach back to different days, it is the latest one: events are deleted by time of day, stored daily totals by whole days.
 - The field is missing when the period starts on that day or later, and when the project is so new that no data was deleted.
 - Weekly and monthly active installs look back up to 29 more days, so right after this day they can still be too low.
+- New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored, also if it was active on days that are deleted.
+- Stickiness is the mean per day over the days that are still stored.
+- The day follows from the retention that is set now. After a longer retention is set, it can be too early for a while, because older days are already deleted.
+- Deploys are not deleted. A period that starts earlier only leaves out the deploys before this day.
 - For one transaction, the span groups and the slowest traces come from the newest samples of the last 15 days at most. The field does not apply to them.
 
 ## Cohorts and power users
