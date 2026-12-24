@@ -67,11 +67,14 @@ const (
 	maxSourceTree    = 1 << 30
 )
 
-func prepareDockerBuildSource(ctx context.Context, opts Options) error {
-	return fetchDockerBuildSource(ctx, http.DefaultClient, opts)
+func prepareDockerBuildSource(ctx context.Context, opts Options, tree string) error {
+	return fetchDockerBuildSource(ctx, http.DefaultClient, opts, tree)
 }
 
-func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Options) error {
+// fetchDockerBuildSource replaces the source in the installation folder. It
+// compares the download with tree, the Git hash of the release's files, if that
+// is known. The source that is there stays until the new one is complete.
+func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Options, tree string) error {
 	_, sourceURL, sourceDir := dockerSource(opts)
 	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
 	defer cancel()
@@ -89,13 +92,31 @@ func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Optio
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download Docker build source: HTTP %d", resp.StatusCode)
 	}
+	if err := os.MkdirAll(opts.Dir, 0o755); err != nil {
+		return fmt.Errorf("create Docker build source directory: %w", err)
+	}
+	fresh, err := os.MkdirTemp(opts.Dir, ".src-")
+	if err != nil {
+		return fmt.Errorf("create Docker build source directory: %w", err)
+	}
+	defer os.RemoveAll(fresh)
+	if err := os.Chmod(fresh, 0o755); err != nil {
+		return fmt.Errorf("create Docker build source directory: %w", err)
+	}
+	got, err := extractSourceArchive(&limitedReader{resp.Body, maxSourceArchive}, fresh)
+	if err != nil {
+		return err
+	}
+	if tree != "" && got != tree {
+		return fmt.Errorf("%w (expected %s, got %s). Nothing was changed", errSourceChanged, tree, got)
+	}
 	if err := os.RemoveAll(sourceDir); err != nil {
 		return fmt.Errorf("replace Docker build source: %w", err)
 	}
-	if err := os.MkdirAll(sourceDir, 0o755); err != nil {
-		return fmt.Errorf("create Docker build source directory: %w", err)
+	if err := os.Rename(fresh, sourceDir); err != nil {
+		return fmt.Errorf("replace Docker build source: %w", err)
 	}
-	return extractSourceArchive(&limitedReader{resp.Body, maxSourceArchive}, sourceDir)
+	return nil
 }
 
 // limitedReader fails after left bytes, unlike io.LimitedReader, which ends the
@@ -130,20 +151,22 @@ func dockerSource(opts Options) (archive, sourceURL, sourceDir string) {
 	return archive, sourceURL, sourceDir
 }
 
-func extractSourceArchive(r io.Reader, destination string) error {
+// extractSourceArchive returns the Git hash of the files it has unpacked.
+func extractSourceArchive(r io.Reader, destination string) (string, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
-		return fmt.Errorf("open source archive: %w", err)
+		return "", fmt.Errorf("open source archive: %w", err)
 	}
 	defer gz.Close()
-	tree := tar.NewReader(&limitedReader{gz, maxSourceTree})
+	archive := tar.NewReader(&limitedReader{gz, maxSourceTree})
+	tree := sourceTree{}
 	for {
-		header, err := tree.Next()
+		header, err := archive.Next()
 		if err == io.EOF {
-			return nil
+			return tree.String(), nil
 		}
 		if err != nil {
-			return fmt.Errorf("read source archive: %w", err)
+			return "", fmt.Errorf("read source archive: %w", err)
 		}
 		_, relative, ok := strings.Cut(filepath.ToSlash(header.Name), "/")
 		if !ok || relative == "" {
@@ -151,40 +174,54 @@ func extractSourceArchive(r io.Reader, destination string) error {
 		}
 		relative = filepath.Clean(filepath.FromSlash(relative))
 		if relative == "." || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe source archive path %q", header.Name)
+			return "", fmt.Errorf("unsafe source archive path %q", header.Name)
 		}
 		target := filepath.Join(destination, relative)
 		switch header.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, os.FileMode(header.Mode)&0o755); err != nil {
-				return err
+				return "", err
 			}
 		case tar.TypeReg, tar.TypeRegA:
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+				return "", err
 			}
 			file, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(header.Mode)&0o755)
 			if err != nil {
-				return err
+				return "", err
 			}
-			_, copyErr := io.Copy(file, tree)
+			hash, copyErr := gitHash("blob", header.Size, archive, file)
 			closeErr := file.Close()
 			if copyErr != nil {
-				return copyErr
+				return "", copyErr
 			}
 			if closeErr != nil {
-				return closeErr
+				return "", closeErr
+			}
+			mode := gitFile
+			if header.Mode&0o100 != 0 {
+				mode = gitProgram
+			}
+			if err := tree.add(filepath.ToSlash(relative), mode, hash); err != nil {
+				return "", err
 			}
 		case tar.TypeSymlink:
 			link := filepath.Clean(filepath.FromSlash(header.Linkname))
 			if filepath.IsAbs(link) || link == ".." || strings.HasPrefix(link, ".."+string(filepath.Separator)) {
-				return fmt.Errorf("unsafe source archive link %q", header.Linkname)
+				return "", fmt.Errorf("unsafe source archive link %q", header.Linkname)
 			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+				return "", err
 			}
 			if err := os.Symlink(link, target); err != nil {
-				return err
+				return "", err
+			}
+			hash, err := gitHash("blob", int64(len(header.Linkname)), strings.NewReader(header.Linkname), io.Discard)
+			if err != nil {
+				return "", err
+			}
+			if err := tree.add(filepath.ToSlash(relative), gitLink, hash); err != nil {
+				return "", err
 			}
 		}
 	}
