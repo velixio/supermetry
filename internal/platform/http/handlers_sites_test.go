@@ -254,6 +254,11 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 
 	assertStatus(waiting.ID, "waiting", nil)
 	lastSeen := now.Add(-time.Hour)
+	// The writer stores this row with the first events.
+	if _, err := pool.Exec(ctx, `insert into site_last_event(site_id,last_event_at) values ($1,$2)`, waiting.ID, lastSeen); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(waiting.ID, "receiving", &lastSeen)
 	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values ($1,30,$2::timestamptz::date,$2::timestamptz,1,1,0)`, site.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}

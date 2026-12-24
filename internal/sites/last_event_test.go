@@ -31,7 +31,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 		t.Fatal(err)
 	}
 
-	got, err := LastEventAt(ctx, pool, 1, db.Ret30)
+	got, err := LastEventAt(ctx, pool, 1, db.Ret30, NewEventSearch())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values(1,30,$1::timestamptz::date,$1,2,2,0)`, newer); err != nil {
 		t.Fatal(err)
 	}
-	got, err = LastEventAt(ctx, pool, 1, db.Ret30)
+	got, err = LastEventAt(ctx, pool, 1, db.Ret30, NewEventSearch())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 			if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values(1,$1,$2::timestamptz::date,$2,1,1,0)`, int16(change.before), last); err != nil {
 				t.Fatal(err)
 			}
-			got, err := LastEventAt(ctx, pool, 1, change.after)
+			got, err := LastEventAt(ctx, pool, 1, change.after, NewEventSearch())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,10 +121,10 @@ insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,lo
 	}
 	short, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if got, err := LastEventAt(short, pool, 1, db.Ret30); err != nil || got == nil || !got.Equal(last) {
+	if got, err := LastEventAt(short, pool, 1, db.Ret30, NewEventSearch()); err != nil || got == nil || !got.Equal(last) {
 		t.Errorf("last event of a site with visits = %v, %v; want %s", got, err, last)
 	}
-	if got, err := LastEventAt(short, pool, 2, db.Ret30); err != nil || got != nil {
+	if got, err := LastEventAt(short, pool, 2, db.Ret30, NewEventSearch()); err != nil || got != nil {
 		t.Errorf("last event of a waiting site = %v, %v; want none", got, err)
 	}
 	var limit string
@@ -152,7 +152,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	}
 	check := func(step string, siteID int32, want *time.Time) {
 		t.Helper()
-		got, err := LastEventAt(ctx, pool, siteID, db.Ret30)
+		got, err := LastEventAt(ctx, pool, siteID, db.Ret30, NewEventSearch())
 		if err != nil || (got == nil) != (want == nil) || got != nil && !got.Equal(*want) {
 			t.Errorf("%s: last event = %v, %v; want %v", step, got, err, want)
 		}
@@ -178,4 +178,70 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	waiting[waitingSite{pool, 1}] = time.Now()
 	waitingMu.Unlock()
 	check("later", 1, &at)
+}
+
+func TestLastEventAtKeepsToTheTimeOfTheRequest(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, at, at.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+insert into orgs(id,name,slug) overriding system value values(1,'Status','status');
+insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value values(1,1,'status000001','Status','UTC',30)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values(1,30,$1::timestamptz::date,$1,1,1,0)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawclass.For(pool).Classes(ctx, 1, db.Ret30); err != nil {
+		t.Fatal(err)
+	}
+	site := waitingSite{pool, 1}
+	look := func(step string, search *EventSearch, want *time.Time) {
+		t.Helper()
+		got, err := LastEventAt(ctx, pool, 1, db.Ret30, search)
+		if err != nil || (got == nil) != (want == nil) || got != nil && !got.Equal(*want) {
+			t.Errorf("%s: last event = %v, %v; want %v", step, got, err, want)
+		}
+		if site.known(time.Now()) {
+			t.Errorf("%s: the site is remembered as waiting", step)
+		}
+	}
+	look("no time left", &EventSearch{}, nil)
+
+	locked, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locked.Rollback(ctx)
+	if _, err := locked.Exec(ctx, `lock table events in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	short := &EventSearch{left: eventsLimit / 2}
+	look("a search cut short", short, nil)
+	if short.left > eventsLimit/4 {
+		t.Errorf("%s are left after a search that took nearly all", short.left)
+	}
+	if err := locked.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	look("the next request", NewEventSearch(), &at)
+}
+
+func TestWaitingSitesAreForgotten(t *testing.T) {
+	now := time.Now()
+	old, recent := waitingSite{nil, 1}, waitingSite{nil, 2}
+	old.remember(now.Add(-searchAgain))
+	recent.remember(now)
+	waitingMu.Lock()
+	_, kept := waiting[old]
+	waitingMu.Unlock()
+	if kept || old.known(now) || !recent.known(now) {
+		t.Errorf("expired entry kept: %t; known: %t and %t, want only the second", kept, old.known(now), recent.known(now))
+	}
 }
