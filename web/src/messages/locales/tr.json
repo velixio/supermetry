@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Belirteci şimdi kopyalayın. Yalnızca bir kez gösterilir.",
   "appsMoreSetup.uploadToken.token": "Yükleme belirteci",
   "appsMoreSetup.uploadToken.copy": "Yükleme belirtecini kopyala",
+  "appsMoreSetup.uploadToken.usage": "Bunu derlemeden sonra ve dosyaları yayımlamadan önce çalıştırın, çünkü inject adımı dosyaları değiştirir. SDK'nızdaki sürümün aynısını kullanın:",
   "appsMoreSetup.uploadToken.command": "Yükleme komutu",
   "appsMoreSetup.uploadToken.create": "Yükleme belirteci oluştur",
   "contextPanel.label": "Sayfa bağlamı",

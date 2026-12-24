@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Kopieer het token nu. Het wordt maar één keer getoond.",
   "appsMoreSetup.uploadToken.token": "Uploadtoken",
   "appsMoreSetup.uploadToken.copy": "Uploadtoken kopiëren",
+  "appsMoreSetup.uploadToken.usage": "Voer dit uit na de build en voordat je de bestanden publiceert, want de stap inject wijzigt ze. Gebruik dezelfde release als in je SDK:",
   "appsMoreSetup.uploadToken.command": "Uploadopdracht",
   "appsMoreSetup.uploadToken.create": "Uploadtoken maken",
   "contextPanel.label": "Paginacontext",

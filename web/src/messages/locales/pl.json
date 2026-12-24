@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Skopiuj token teraz. Jest wyświetlany tylko raz.",
   "appsMoreSetup.uploadToken.token": "Token przesyłania",
   "appsMoreSetup.uploadToken.copy": "Kopiuj token przesyłania",
+  "appsMoreSetup.uploadToken.usage": "Uruchom to po zbudowaniu i przed opublikowaniem plików, ponieważ krok inject je zmienia. Użyj tego samego wydania co w SDK:",
   "appsMoreSetup.uploadToken.command": "Polecenie przesyłania",
   "appsMoreSetup.uploadToken.create": "Utwórz token przesyłania",
   "contextPanel.label": "Kontekst strony",

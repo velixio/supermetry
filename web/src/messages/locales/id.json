@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Salin token sekarang. Token hanya ditampilkan sekali.",
   "appsMoreSetup.uploadToken.token": "Token unggah",
   "appsMoreSetup.uploadToken.copy": "Salin token unggah",
+  "appsMoreSetup.uploadToken.usage": "Jalankan ini setelah build dan sebelum memublikasikan file, karena langkah inject mengubahnya. Gunakan rilis yang sama seperti di SDK Anda:",
   "appsMoreSetup.uploadToken.command": "Perintah unggah",
   "appsMoreSetup.uploadToken.create": "Buat token unggah",
   "contextPanel.label": "Konteks halaman",

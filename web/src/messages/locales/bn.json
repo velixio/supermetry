@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "টোকেনটি এখনই কপি করুন। এটি শুধু একবার দেখানো হয়।",
   "appsMoreSetup.uploadToken.token": "আপলোড টোকেন",
   "appsMoreSetup.uploadToken.copy": "আপলোড টোকেন কপি করুন",
+  "appsMoreSetup.uploadToken.usage": "বিল্ডের পরে এবং ফাইল প্রকাশের আগে এটি চালান, কারণ inject ধাপটি ফাইলগুলো বদলে দেয়। আপনার SDK-এর মতো একই রিলিজ ব্যবহার করুন:",
   "appsMoreSetup.uploadToken.command": "আপলোড কমান্ড",
   "appsMoreSetup.uploadToken.create": "আপলোড টোকেন তৈরি করুন",
   "contextPanel.label": "পৃষ্ঠার প্রসঙ্গ",

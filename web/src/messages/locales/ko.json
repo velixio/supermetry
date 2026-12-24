@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "지금 토큰을 복사하세요. 한 번만 표시됩니다.",
   "appsMoreSetup.uploadToken.token": "업로드 토큰",
   "appsMoreSetup.uploadToken.copy": "업로드 토큰 복사",
+  "appsMoreSetup.uploadToken.usage": "inject 단계가 파일을 변경하므로 빌드 후 파일을 게시하기 전에 실행하세요. SDK와 같은 릴리스를 사용하세요:",
   "appsMoreSetup.uploadToken.command": "업로드 명령",
   "appsMoreSetup.uploadToken.create": "업로드 토큰 만들기",
   "contextPanel.label": "페이지 컨텍스트",

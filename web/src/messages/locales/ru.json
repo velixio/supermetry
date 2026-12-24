@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Скопируйте токен сейчас. Он показывается только один раз.",
   "appsMoreSetup.uploadToken.token": "Токен загрузки",
   "appsMoreSetup.uploadToken.copy": "Скопировать токен загрузки",
+  "appsMoreSetup.uploadToken.usage": "Выполните это после сборки и до публикации файлов, потому что шаг inject их изменяет. Укажите тот же релиз, что и в SDK:",
   "appsMoreSetup.uploadToken.command": "Команда загрузки",
   "appsMoreSetup.uploadToken.create": "Создать токен загрузки",
   "contextPanel.label": "Контекст страницы",

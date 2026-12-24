@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "انسخ الرمز الآن. يُعرض مرة واحدة فقط.",
   "appsMoreSetup.uploadToken.token": "رمز الرفع",
   "appsMoreSetup.uploadToken.copy": "نسخ رمز الرفع",
+  "appsMoreSetup.uploadToken.usage": "نفّذ هذا بعد البناء وقبل نشر الملفات، لأن خطوة inject تغيّرها. استخدم الإصدار نفسه المحدد في SDK:",
   "appsMoreSetup.uploadToken.command": "أمر الرفع",
   "appsMoreSetup.uploadToken.create": "إنشاء رمز رفع",
   "contextPanel.label": "سياق الصفحة",

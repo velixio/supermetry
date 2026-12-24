@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "请立即复制令牌，它只会显示一次。",
   "appsMoreSetup.uploadToken.token": "上传令牌",
   "appsMoreSetup.uploadToken.copy": "复制上传令牌",
+  "appsMoreSetup.uploadToken.usage": "请在构建之后、发布文件之前运行，因为 inject 步骤会修改这些文件。使用与 SDK 中相同的版本：",
   "appsMoreSetup.uploadToken.command": "上传命令",
   "appsMoreSetup.uploadToken.create": "创建上传令牌",
   "contextPanel.label": "页面上下文",

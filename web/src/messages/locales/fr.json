@@ -1908,6 +1908,7 @@
   "appsMoreSetup.uploadToken.copyNow": "Copiez le jeton maintenant. Il n’est affiché qu’une seule fois.",
   "appsMoreSetup.uploadToken.token": "Jeton d’envoi",
   "appsMoreSetup.uploadToken.copy": "Copier le jeton d’envoi",
+  "appsMoreSetup.uploadToken.usage": "Exécutez ceci après le build et avant de publier les fichiers, car l’étape inject les modifie. Utilisez la même release que dans votre SDK :",
   "appsMoreSetup.uploadToken.command": "Commande d’envoi",
   "appsMoreSetup.uploadToken.create": "Créer un jeton d’envoi",
   "contextPanel.label": "Contexte de la page",

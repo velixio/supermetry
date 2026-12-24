@@ -28,6 +28,7 @@ export const appsMoreSetup = {
     copyNow: 'Copy the token now. It is shown only once.',
     token: 'Upload token',
     copy: 'Copy upload token',
+    usage: 'Run this after the build and before you publish the files, because the inject step changes them. Use the same release as in your SDK:',
     command: 'Upload command',
     create: 'Create upload token',
   },
