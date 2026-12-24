@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	"golang.org/x/sync/errgroup"
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
@@ -438,7 +441,10 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		Meta:       api.QueryMeta{SourcesUsed: sources, Cached: false, ImportedIncluded: importedIncluded},
 		NextCursor: nextCursor,
 	}
-	response.Meta.EventAttribution = eventAttributionMeta(normalized, parts)
+	response.Meta.EventAttribution, err = e.eventAttributionMeta(ctx, normalized, parts)
+	if err != nil {
+		return api.QueryResponse{}, err
+	}
 	for _, row := range rows {
 		item := make(map[string]interface{}, len(normalized.Dimensions)+len(normalized.Metrics))
 		for i, dimension := range normalized.Dimensions {
@@ -508,24 +514,87 @@ func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site 
 	return e.requireRawRange(ctx, site, req.From)
 }
 
-func eventAttributionMeta(req Normalized, parts []Part) *api.QueryEventAttribution {
+// noticeTimeout is all that the check for the notice about left-out events may
+// take, with the wait for places. It adds to the time of the report.
+var noticeTimeout = 2 * time.Second
+
+// eventAttributionMeta says whether the answer leaves out events of closed days
+// that were stored before events kept their own source. When the check cannot
+// tell in time, it says so to be on the safe side: the report itself is done and
+// must not fail for a notice. Only the end of ctx is an error.
+func (e *Engine) eventAttributionMeta(ctx context.Context, req Normalized, parts []Part) (*api.QueryEventAttribution, error) {
 	if !req.EventAttribution {
-		return nil
+		return nil, nil
 	}
-	coverage := api.QueryEventAttributionCoverageExact
-	legacyExcluded := false
+	meta := &api.QueryEventAttribution{
+		Basis:    api.QueryEventAttributionBasisEvent,
+		Coverage: api.QueryEventAttributionCoverageExact,
+	}
+	complete, err := e.nothingLeftOut(ctx, req, parts)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "check for events without attribution did not finish", "site_id", req.SiteID, "err", err)
+	}
+	if err != nil || !complete {
+		meta.Coverage = api.QueryEventAttributionCoverageAvailableOnly
+		meta.LegacyExcluded = true
+	}
+	return meta, nil
+}
+
+var errLeftOut = errors.New("an event is left out")
+
+// nothingLeftOut reads the closed days in pieces, as the report does, and stops
+// at the first event that the report leaves out.
+func (e *Engine) nothingLeftOut(ctx context.Context, req Normalized, parts []Part) (bool, error) {
+	var chunks []Part
 	for _, part := range parts {
-		if part.Route != RouteHot {
-			coverage = api.QueryEventAttributionCoverageAvailableOnly
-			legacyExcluded = true
-			break
+		if part.Route == RouteHot {
+			continue
+		}
+		for _, dates := range splitDateRange(part.From, part.To, 8) {
+			chunks = append(chunks, Part{Route: part.Route, From: dates[0], To: dates[1]})
 		}
 	}
-	return &api.QueryEventAttribution{
-		Basis:          api.QueryEventAttributionBasisEvent,
-		Coverage:       coverage,
-		LegacyExcluded: legacyExcluded,
+	if len(chunks) == 0 {
+		return true, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, noticeTimeout)
+	defer cancel()
+	check := func(ctx context.Context, chunk Part) error {
+		querySQL, args, err := buildUnattributedSQL(req, chunk)
+		if err != nil {
+			return err
+		}
+		leftOut := false
+		// A statement ends before ctx does, if it did not wait long: the end of ctx
+		// costs the connection.
+		if err := e.limit.Run(ctx, e.pool, min(queryTimeout, noticeTimeout*3/4), func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, querySQL, args...).Scan(&leftOut)
+		}); err != nil {
+			return fmt.Errorf("query events without attribution: %w", err)
+		}
+		if leftOut {
+			return errLeftOut
+		}
+		return nil
+	}
+	// Such events are from before an update, so the oldest days nearly always have
+	// one if there is any. Read alone, they save the start and stop of the others.
+	err := check(ctx, chunks[0])
+	if err == nil {
+		group, groupCtx := errgroup.WithContext(ctx)
+		for _, chunk := range chunks[1:] {
+			group.Go(func() error { return check(groupCtx, chunk) })
+		}
+		err = group.Wait()
+	}
+	if errors.Is(err, errLeftOut) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata closeMetadata) bool {

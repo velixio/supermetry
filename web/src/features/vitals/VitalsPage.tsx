@@ -103,7 +103,7 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">
-          <strong className="text-3xl font-semibold tabular-nums">{formatP75(metric, value.p75)}</strong>
+          <strong className="text-3xl font-semibold whitespace-nowrap tabular-nums">{formatP75(metric, value.p75)}</strong>
           <span className={cn('text-sm font-medium', state === 'good' && 'text-success', state === 'needsImprovement' && 'text-warning', state === 'poor' && 'text-destructive', state === 'noData' && 'text-muted-foreground')}>{pagesReportVitals.ratings[state]}</span>
         </div>
         <Distribution value={value} />
@@ -145,13 +145,14 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
         </Tabs>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
+        <div dir="ltr" className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="date" axisLine={false} tickLine={false} minTickGap={24} tickFormatter={formatDay} />
-              <YAxis yAxisId="value" axisLine={false} tickLine={false} width={56} tickFormatter={(value: number) => formatP75(metric, value)} />
-              <YAxis yAxisId="samples" hide />
+              <CartesianGrid yAxisId="value" vertical={false} />
+              <XAxis dataKey="date" axisLine={false} tickLine={false} minTickGap={24} fontSize={12} tickFormatter={formatDay} />
+              <YAxis yAxisId="value" axisLine={false} tickLine={false} width={56} fontSize={12} tickFormatter={(value: number) => formatP75(metric, value)} />
+              {/* On the left it would push the numbers of the visible axis out of the chart, although it is hidden. */}
+              <YAxis yAxisId="samples" orientation="right" hide />
               <Tooltip
                 labelFormatter={(value) => formatDay(String(value))}
                 formatter={(value, name) => name === 'samples'
@@ -168,7 +169,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
           </ResponsiveContainer>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="flex flex-wrap items-center gap-3"><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-3 align-middle" />p50</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-1 align-middle" />p75</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-4 align-middle" />p95</span><span><span className="font-medium text-chart-2">{pagesReportVitals.trend.good}</span> ≤ {formatP75(metric, good)} · <span className="font-medium text-destructive">{pagesReportVitals.trend.poor}</span> {'>'} {formatP75(metric, poor)}</span></span>
+          <span className="flex flex-wrap items-center gap-3"><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-3 align-middle" />p50</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-1 align-middle" />p75</span><span><i className="me-1 inline-block h-0.5 w-3 bg-chart-4 align-middle" />p95</span><span><span className="font-medium text-success">{pagesReportVitals.trend.good}</span> ≤ {formatP75(metric, good)} · <span className="font-medium text-destructive">{pagesReportVitals.trend.poor}</span> {'>'} {formatP75(metric, poor)}</span></span>
           <span>{pagesReportVitals.trend.samplesShown(points.reduce((sum, point) => sum + point.samples, 0).toLocaleString())}</span>
         </div>
         <ScreenReaderTable aria-label={pagesReportVitals.trend.tableLabel(pagesReportVitals.metrics[definition.key])}>
