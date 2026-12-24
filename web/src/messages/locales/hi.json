@@ -2780,7 +2780,7 @@
   "pagesReportGoals.page.scrollDescription": "{page} पर स्क्रोल ≥ {threshold}%",
   "pagesReportGoals.page.revenueUnavailable": "इस लक्ष्य के लिए रेवेन्यू उपलब्ध नहीं",
   "pagesReportGoals.page.edit": "बदलें",
-  "pagesReportGoals.page.editNamed": "{name} एडिट करें",
+  "pagesReportGoals.page.editNamed": "{name} बदलें",
   "pagesReportGoals.page.delete": "डिलीट करें",
   "pagesReportGoals.page.deleteNamed": "{name} डिलीट करें",
   "pagesReportGoals.page.deleteTitle": "लक्ष्य “{name}” डिलीट करें?",

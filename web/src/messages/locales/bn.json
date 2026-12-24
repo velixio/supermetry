@@ -2780,7 +2780,7 @@
   "pagesReportGoals.page.scrollDescription": "{page}-এ স্ক্রল ≥ {threshold}%",
   "pagesReportGoals.page.revenueUnavailable": "এই লক্ষ্যের জন্য আয় অনুপলব্ধ",
   "pagesReportGoals.page.edit": "সম্পাদনা করুন",
-  "pagesReportGoals.page.editNamed": "{name} সম্পাদনা",
+  "pagesReportGoals.page.editNamed": "{name} সম্পাদনা করুন",
   "pagesReportGoals.page.delete": "মুছুন",
   "pagesReportGoals.page.deleteNamed": "{name} মুছুন",
   "pagesReportGoals.page.deleteTitle": "লক্ষ্য “{name}” মুছবেন?",
