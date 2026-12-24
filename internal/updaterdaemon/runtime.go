@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/mod/semver"
 
 	"supermetry/internal/appbackup"
@@ -129,7 +130,7 @@ func NewBackendFactory(_ context.Context, config ProductionConfig) (BackendFacto
 		}
 		probe := &binaryProbe{runner: config.Runner, http: config.HTTPClient, databaseURL: databaseURL, executable: filepath.Join(config.Descriptor.CurrentLink, "supermetry")}
 		return func(jobContext context.Context, job updatehelper.Job) (updatehelper.Backend, error) {
-			var currentSchema int64
+			var currentSchema updatehelper.Schema
 			var currentVersion string
 			if job.State == updatehelper.StateRequested { // later, the job has them
 				var err error
@@ -279,10 +280,10 @@ func (p *binaryProbe) Check(ctx context.Context, readinessURL string) (updatebin
 	if err != nil {
 		return updatebinary.HealthStatus{}, err
 	}
-	return updatebinary.HealthStatus{Version: parseVersion(result.Stdout), SchemaVersion: schema}, nil
+	return updatebinary.HealthStatus{Version: parseVersion(result.Stdout), SchemaVersion: schema.Version}, nil
 }
 
-func (p *binaryProbe) CurrentSchema(ctx context.Context) (int64, error) {
+func (p *binaryProbe) CurrentSchema(ctx context.Context) (updatehelper.Schema, error) {
 	return databaseSchema(ctx, p.databaseURL)
 }
 
@@ -371,17 +372,17 @@ func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, er
 	return updatedocker.Container{Image: fields[3], Started: started, Running: fields[0] == "true" && fields[1] == "false", Restarts: restarts}, nil
 }
 
-func (p *dockerProbe) SchemaVersion(ctx context.Context) (int64, error) {
-	query := "select coalesce(max(version),0) from schema_migrations"
+func (p *dockerProbe) Schema(ctx context.Context) (updatehelper.Schema, error) {
+	query := "select version from schema_migrations"
 	result, err := p.runner.Run(ctx, "docker", composeCommand("exec", "-T", "postgres", "psql", "-U", "supermetry", "-d", "supermetry", "-Atc", query), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
 	if err != nil || result.ExitCode != 0 {
-		return 0, errors.New("read Docker database schema")
+		return updatehelper.Schema{}, errors.New("read Docker database schema")
 	}
-	value, err := strconv.ParseInt(strings.TrimSpace(string(result.Stdout)), 10, 64)
-	if err != nil || value < 0 {
-		return 0, errors.New("Docker database returned an invalid schema version")
+	schema, err := updatehelper.ParseSchema(string(result.Stdout))
+	if err != nil {
+		return schema, fmt.Errorf("read Docker database schema: %w", err)
 	}
-	return value, nil
+	return schema, nil
 }
 
 type dockerBackup struct{ runner updatehelper.Runner }
@@ -435,17 +436,21 @@ func ready(ctx context.Context, client *http.Client, endpoint string) error {
 	return nil
 }
 
-func databaseSchema(ctx context.Context, databaseURL string) (int64, error) {
+func databaseSchema(ctx context.Context, databaseURL string) (updatehelper.Schema, error) {
 	pool, err := db.Open(ctx, databaseURL)
 	if err != nil {
-		return 0, errors.New("database is not reachable")
+		return updatehelper.Schema{}, errors.New("database is not reachable")
 	}
 	defer pool.Close()
-	var value int64
-	if err := pool.QueryRow(ctx, `select coalesce(max(version), 0) from schema_migrations`).Scan(&value); err != nil {
-		return 0, errors.New("database schema is unavailable")
+	rows, err := pool.Query(ctx, `select version::bigint from schema_migrations`)
+	if err != nil {
+		return updatehelper.Schema{}, errors.New("database schema is unavailable")
 	}
-	return value, nil
+	migrations, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return updatehelper.Schema{}, errors.New("database schema is unavailable")
+	}
+	return updatehelper.NewSchema(migrations)
 }
 
 func parseVersion(output []byte) string {

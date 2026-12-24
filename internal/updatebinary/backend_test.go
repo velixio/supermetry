@@ -365,7 +365,7 @@ func newFixture(t *testing.T, schema release.Schema) (*Backend, *fixture) {
 	environment := []string{"SUPERMETRY_DATABASE_HOST=db", "SUPERMETRY_DATABASE_USER=supermetry"}
 	backend, err := New(Config{
 		Descriptor: testDescriptor(), Client: source, Keyring: keyring, Runner: runner, Filesystem: fs,
-		Backup: backup, Probe: probe, CurrentVersion: "v1.1.0", CurrentSchema: 149, Environment: environment,
+		Backup: backup, Probe: probe, CurrentVersion: "v1.1.0", CurrentSchema: upTo(149), Environment: environment,
 		GOOS: "linux", GOARCH: "amd64", StagingDir: "/var/lib/supermetry-updater/staging",
 		PollInterval: time.Millisecond, HealthTimeout: 20 * time.Millisecond,
 	})
@@ -501,7 +501,17 @@ func (b *fakeBackup) CreateAndVerify(_ context.Context, request BackupRequest) (
 	return appbackup.Result{Path: request.OutputPath, SchemaVersion: 149}, nil
 }
 
+// upTo is a schema with every migration up to version.
+func upTo(version int64) updatehelper.Schema {
+	schema := updatehelper.Schema{Version: version, Migrations: []int64{}}
+	for n := int64(1); n <= version; n++ {
+		schema.Migrations = append(schema.Migrations, n)
+	}
+	return schema
+}
+
 type fakeProbe struct {
+	applied   func() updatehelper.Schema // instead of every migration up to schema
 	schema    int64
 	schemaErr error
 	schemaOf  func() (int64, error)
@@ -509,11 +519,15 @@ type fakeProbe struct {
 	statuses  []HealthStatus
 }
 
-func (p *fakeProbe) CurrentSchema(context.Context) (int64, error) {
-	if p.schemaOf != nil {
-		return p.schemaOf()
+func (p *fakeProbe) CurrentSchema(context.Context) (updatehelper.Schema, error) {
+	if p.applied != nil {
+		return p.applied(), p.schemaErr
 	}
-	return p.schema, p.schemaErr
+	if p.schemaOf != nil {
+		version, err := p.schemaOf()
+		return upTo(version), err
+	}
+	return upTo(p.schema), p.schemaErr
 }
 func (p *fakeProbe) Check(context.Context, string) (HealthStatus, error) {
 	if p.check != nil {

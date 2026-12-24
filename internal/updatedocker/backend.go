@@ -100,7 +100,7 @@ type Container struct {
 type Probe interface {
 	InspectImage(ctx context.Context, exactRef string) (ImageInfo, error)
 	ReadyVersion(ctx context.Context, readinessURL string) (string, error)
-	SchemaVersion(ctx context.Context) (int64, error)
+	Schema(ctx context.Context) (updatehelper.Schema, error)
 	// Container returns the zero value when Supermetry has no container.
 	Container(ctx context.Context) (Container, error)
 }
@@ -252,9 +252,9 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 	if err != nil {
 		return unsafe(err)
 	}
-	metadata, err := b.readBackupMetadata(job.ID)
+	before, err := b.schemaBefore(job.ID)
 	if err != nil {
-		return unsafe(fmt.Errorf("read backup metadata: %w", err))
+		return unsafe(err)
 	}
 	look := func() (container Container, compose []byte, image string, err error) {
 		if compose, err = b.files.ReadFile(ComposeFilePath); err != nil {
@@ -288,12 +288,12 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		container, _, _, err = look()
 	}
 	if err == nil && !container.Running {
-		var schema int64
+		var schema updatehelper.Schema
 		if schema, err = b.waitForSchema(ctx); err != nil {
 			return err
 		}
-		if schema != metadata.SchemaVersion && (!b.manifest.Schema.RollbackCompatible || schema > b.manifest.Schema.Version) {
-			return unsafe(fmt.Errorf("the schema changed from %d to %d and the release is not rollback compatible", metadata.SchemaVersion, schema))
+		if !before.Same(schema) && (!b.manifest.Schema.RollbackCompatible || schema.Version > b.manifest.Schema.Version) {
+			return unsafe(fmt.Errorf("%s and the release is not rollback compatible", before.Change(schema)))
 		}
 	}
 	var compose []byte
@@ -341,7 +341,7 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, err)
 	}
-	metadata, err := b.readBackupMetadata(job.ID)
+	before, err := b.schemaBefore(job.ID)
 	if err != nil {
 		return errors.Join(updatehelper.ErrRecoveryRequired, err)
 	}
@@ -373,12 +373,12 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err := look(); err != nil { // it may have taken a while
 		return err
 	}
-	latest := b.manifest.Schema.Version
+	ours := before.KeptIn(schema) && schema.Version <= b.manifest.Schema.Version
 	if image == oldImage && !b.manifest.Schema.RollbackCompatible {
-		latest = metadata.SchemaVersion
+		ours = before.Same(schema)
 	}
-	if schema < metadata.SchemaVersion || schema > latest {
-		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema %d belongs to another version", schema))
+	if !ours {
+		return errors.Join(updatehelper.ErrRecoveryRequired, fmt.Errorf("schema %d belongs to another version: %s", schema.Version, before.Change(schema)))
 	}
 	return nil
 }
@@ -398,15 +398,15 @@ func (b *Backend) ownContainer(ctx context.Context, oldImage string) (Container,
 }
 
 // waitForSchema gives the database time to start with the host.
-func (b *Backend) waitForSchema(ctx context.Context) (int64, error) {
+func (b *Backend) waitForSchema(ctx context.Context) (updatehelper.Schema, error) {
 	deadline := b.now().Add(b.healthTimeout)
 	for {
-		schema, err := b.probe.SchemaVersion(ctx)
+		schema, err := b.probe.Schema(ctx)
 		if err == nil || !b.now().Before(deadline) {
 			return schema, err
 		}
 		if err := b.sleep(ctx, b.pollInterval); err != nil {
-			return 0, err
+			return updatehelper.Schema{}, err
 		}
 	}
 }
@@ -431,8 +431,16 @@ func (b *Backend) preflight(ctx context.Context, jobID string) error {
 	if err := b.preserveCompose(jobID); err != nil {
 		return err
 	}
-	if _, err := b.probe.SchemaVersion(ctx); err != nil {
+	schema, err := b.probe.Schema(ctx)
+	if err != nil {
 		return updatehelper.WithCode("database_unavailable", err)
+	}
+	migrations, err := schema.EncodeMigrations()
+	if err != nil {
+		return err
+	}
+	if err := b.files.AtomicWrite(MigrationsPath(jobID), migrations, 0o600); err != nil {
+		return fmt.Errorf("preserve the list of migrations: %w", err)
 	}
 	_, err = b.probe.Container(ctx)
 	return err
@@ -581,14 +589,14 @@ func (b *Backend) waitForVersion(ctx context.Context, expected string, expectedS
 	for {
 		version, err := b.probe.ReadyVersion(ctx, b.descriptor.ReadinessURL)
 		if err == nil && version == expected {
-			schema, schemaErr := b.probe.SchemaVersion(ctx)
-			if schemaErr == nil && (expectedSchema == nil || schema == *expectedSchema) {
+			schema, schemaErr := b.probe.Schema(ctx)
+			if schemaErr == nil && (expectedSchema == nil || schema.Version == *expectedSchema) {
 				return nil
 			}
 			if schemaErr != nil {
 				lastErr = schemaErr
 			} else {
-				lastErr = fmt.Errorf("running schema %d does not match expected %d", schema, *expectedSchema)
+				lastErr = fmt.Errorf("running schema %d does not match expected %d", schema.Version, *expectedSchema)
 			}
 		} else if err != nil {
 			lastErr = err
@@ -680,6 +688,23 @@ func (b *Backend) readBackupMetadata(jobID string) (backupMetadata, error) {
 	return metadata, nil
 }
 
+// schemaBefore is the schema that the previous version ran with.
+func (b *Backend) schemaBefore(jobID string) (updatehelper.Schema, error) {
+	metadata, err := b.readBackupMetadata(jobID)
+	if err != nil {
+		return updatehelper.Schema{}, fmt.Errorf("read backup metadata: %w", err)
+	}
+	before := updatehelper.Schema{Version: metadata.SchemaVersion}
+	data, err := b.files.ReadFile(MigrationsPath(jobID))
+	if errors.Is(err, fs.ErrNotExist) {
+		return before, nil // an older helper began this job
+	}
+	if err != nil {
+		return before, fmt.Errorf("read the preserved list of migrations: %w", err)
+	}
+	return before.WithMigrations(data)
+}
+
 func (b *Backend) stop(ctx context.Context) error {
 	return b.runDocker(ctx, composeArgs("stop", ComposeService)...)
 }
@@ -707,6 +732,9 @@ func composeArgs(args ...string) []string {
 func SnapshotPath(jobID string) string       { return filepath.Join(jobStateDir, jobID+".compose.previous") }
 func SnapshotDigestPath(jobID string) string { return SnapshotPath(jobID) + ".sha256" }
 func backupMetadataPath(jobID string) string { return filepath.Join(jobStateDir, jobID+".backup.json") }
+
+// MigrationsPath has no .json at its end: an older helper takes such files for jobs.
+func MigrationsPath(jobID string) string { return filepath.Join(jobStateDir, jobID+".migrations") }
 
 func DigestBytes(data []byte) string {
 	digest := sha256.Sum256(data)
