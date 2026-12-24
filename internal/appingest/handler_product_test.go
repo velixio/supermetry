@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/appproduct"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/privacy"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -28,6 +29,7 @@ import (
 type productEnv struct {
 	*handlerEnv
 	pool *pgxpool.Pool
+	web  *writer.Writer
 	stop func()
 }
 
@@ -82,7 +84,7 @@ values(7,1,'appsite00001','App','UTC',30,'app')`); err != nil {
 		})
 	}
 	t.Cleanup(stop)
-	return &productEnv{handlerEnv: env, pool: pool, stop: stop}
+	return &productEnv{handlerEnv: env, pool: pool, web: w, stop: stop}
 }
 
 func productJSON(id, kind, extra string) string {
@@ -211,5 +213,70 @@ func TestHandlerProductNoRawInstall(t *testing.T) {
 	}
 	if scalar(t, env.pool, `select count(*) from events where site_id=7`) != 2 {
 		t.Fatal("product events were not stored")
+	}
+}
+
+// Our clients send a request again after a 5xx, with the same event ids. So a request
+// without room for its screens and custom events must leave nothing behind.
+func TestHandlerRefusesAProductRequestWithoutRoom(t *testing.T) {
+	env := newProductEnv(t)
+	drops := dropstats.New(env.pool, dropstats.Options{})
+	env.in.dropStats = drops
+	body := batch(env.site.PublicID,
+		productJSON("e1", "error", `,"error_type":"Boom","frames":"a.go:1 f"`),
+		fmt.Sprintf(`{"id":"old","kind":"screen","ts":%d,"install_id":"i","screen":"home"}`, testNow.AddDate(0, 0, -30).UnixMilli()),
+		productJSON("s1", "screen", `,"screen":"home"`),
+		productJSON("p1", "event", `,"name":"purchase"`),
+	)
+	var held []*writer.EventReservation
+	for {
+		place, ok := env.web.ReserveEvent()
+		if !ok {
+			break
+		}
+		held = append(held, place)
+	}
+	refused := func(why string) {
+		t.Helper()
+		rr := env.post(body, env.key, "203.0.113.1")
+		if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "5" {
+			t.Fatalf("%s: status %d %v: %s", why, rr.Code, rr.Header(), rr.Body)
+		}
+	}
+	refused("full queue")
+	held[0].Cancel()
+	refused("room for one of two")
+	for _, place := range held[1:] {
+		place.Cancel()
+	}
+	if _, err := env.pool.Exec(context.Background(), `alter table dict rename to dict_away`); err != nil {
+		t.Fatal(err)
+	}
+	refused("names cannot be stored")
+	if _, err := env.pool.Exec(context.Background(), `alter table dict_away rename to dict`); err != nil {
+		t.Fatal(err)
+	}
+	if r := decodeReply(t, env.post(body, env.key, "203.0.113.1")); r.Accepted != 3 || len(r.Dropped) != 1 || r.Dropped[0].Reason != ReasonTooOld {
+		t.Fatalf("again = %+v", r)
+	}
+	if r := decodeReply(t, env.post(body, env.key, "203.0.113.1")); r.Accepted != 0 {
+		t.Fatalf("a third time = %+v", r)
+	}
+	env.stop()
+	if n := scalar(t, env.pool, `select count(*) from events where site_id=7`); n != 2 {
+		t.Errorf("events = %d, want 2", n)
+	}
+	if n := scalar(t, env.pool, `select count(*) from app_events`); n != 1 {
+		t.Errorf("app_events = %d, want 1", n)
+	}
+	if err := drops.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := drops.Read(context.Background(), []dropstats.SiteDay{{SiteID: 7, Today: testNow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0].Today; got[dropstats.AppRequestBusy] != 3 || got[dropstats.AppRateLimited] != 0 {
+		t.Errorf("busy %d, rate limited %d; want 3 and 0", got[dropstats.AppRequestBusy], got[dropstats.AppRateLimited])
 	}
 }

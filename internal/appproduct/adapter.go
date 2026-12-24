@@ -112,22 +112,75 @@ func (a *Adapter) Accept(ctx context.Context, site sites.Site, h Hit) Outcome {
 	return a.accept(ctx, site, h, false)
 }
 
-// accept is Accept; system lets the reserved "$app_open" name through.
 func (a *Adapter) accept(ctx context.Context, site sites.Site, h Hit, system bool) Outcome {
+	p := a.prepare(ctx, site, h, system)
+	defer p.Cancel()
+	return p.Commit()
+}
+
+// Prepared is a hit that can be stored without a further failure, or that says
+// why it cannot. Until Commit nothing is counted or stored but the names in the
+// dictionary, so a request can be refused as a whole. Cancel gives its place in
+// the queue back and does nothing after Commit.
+type Prepared struct {
+	a           *Adapter
+	site        sites.Site
+	now         time.Time
+	outcome     Outcome
+	reservation *writer.EventReservation
+	event       writer.Event
+}
+
+// QueueFull reports whether the hit cannot be stored now but could be later.
+func (p *Prepared) QueueFull() bool { return p.outcome.QueueFull }
+
+// Commit stores the hit, or counts the drop.
+func (p *Prepared) Commit() Outcome {
+	if p.outcome.Dropped {
+		return p.a.drop(p.site, p.now, p.outcome.Reason)
+	}
+	if p.outcome.QueueFull {
+		return p.outcome
+	}
+	result := p.a.sess.Touch(p.event.Hit)
+	p.event.SessionID, p.event.VisitorID = result.SessionID, result.VisitorID
+	p.reservation.Commit(p.event)
+	return Outcome{}
+}
+
+// Cancel must follow every Prepare.
+func (p *Prepared) Cancel() { p.reservation.Cancel() }
+
+// Prepare validates one hit and takes a place in the queue for it.
+func (a *Adapter) Prepare(ctx context.Context, site sites.Site, h Hit) *Prepared {
+	return a.prepare(ctx, site, h, false)
+}
+
+// prepare is Prepare; system lets the reserved "$app_open" name through.
+func (a *Adapter) prepare(ctx context.Context, site sites.Site, h Hit, system bool) *Prepared {
 	now := a.now()
+	p := &Prepared{a: a, site: site, now: now}
+	drop := func(reason dropstats.Reason) *Prepared {
+		p.outcome = Outcome{Reason: reason, Dropped: true}
+		return p
+	}
+	full := func() *Prepared {
+		p.outcome = Outcome{QueueFull: true}
+		return p
+	}
 	if site.App == nil || site.TZ == nil {
-		return a.drop(site, now, dropstats.AppInvalid)
+		return drop(dropstats.AppInvalid)
 	}
 	props, ok := buildProps(h)
 	path, validPath := screenPath(h.Screen)
 	if !ok || h.InstallID == "" || (h.Screen == "") == (h.Name == "") ||
 		(h.Name != "" && !(system && h.Name == AppOpenEvent) && !ValidName(h.Name)) || (h.Screen != "" && !validPath) {
-		return a.drop(site, now, dropstats.AppInvalid)
+		return drop(dropstats.AppInvalid)
 	}
 	secret := site.App.HashSecret
 	if len(secret) == 0 {
 		health.AppSecretMissing.Add(1)
-		return Outcome{QueueFull: true}
+		return full()
 	}
 
 	ts := h.TS
@@ -138,20 +191,20 @@ func (a *Adapter) accept(ctx context.Context, site sites.Site, h Hit, system boo
 		ts = now
 	}
 	if salts.LocalDay(ts, site.TZ).Before(salts.LocalDay(now, site.TZ).AddDate(0, 0, -maxAgeDays(site))) {
-		return a.drop(site, now, dropstats.TooOld)
+		return drop(dropstats.TooOld)
 	}
 
 	reservation, ok := a.w.ReserveEvent()
 	if !ok {
 		health.AppIngestQueueFull.Add(1)
-		return Outcome{QueueFull: true}
+		return full()
 	}
-	defer reservation.Cancel()
+	p.reservation = reservation
 
 	localDay := salts.LocalDay(ts, site.TZ)
 	ids, err := a.dimensions(ctx, site.ID, h, path)
 	if err != nil {
-		return Outcome{QueueFull: true}
+		return full()
 	}
 	kind := int16(0)
 	if h.Name != "" {
@@ -164,14 +217,8 @@ func (a *Adapter) accept(ctx context.Context, site sites.Site, h Hit, system boo
 		Region: ids.region, City: ids.city, OS: ids.os, OSVer: ids.osVersion, Hostname: ids.hostname,
 		Device: deviceCode(h.DeviceClass), EngagementMS: max(h.EngagementMS, 0),
 	}
-	result := a.sess.Touch(hit)
-	event := writer.Event{
-		Hit: hit, SessionID: result.SessionID, Props: props,
-		ProfileExternalID: ProfileExternalID(secret, h.InstallID),
-	}
-	event.VisitorID = result.VisitorID
-	reservation.Commit(event)
-	return Outcome{}
+	p.event = writer.Event{Hit: hit, Props: props, ProfileExternalID: ProfileExternalID(secret, h.InstallID)}
+	return p
 }
 
 type dimensionIDs struct {

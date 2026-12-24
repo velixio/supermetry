@@ -21,6 +21,7 @@ const (
 	ipRequestsPerMin = 60
 	unauthorizedBody = `{"error":"unauthorized"}` + "\n"
 	badRequestBody   = `{"error":"bad_request"}` + "\n"
+	unavailableBody  = `{"error":"unavailable"}` + "\n"
 	rateLimitedBody  = `{"error":"rate_limited"}` + "\n"
 	allowedHeaders   = "Content-Type, X-Supermetry-Key"
 	preflightMaxAgeS = "86400"
@@ -42,7 +43,8 @@ type Handler struct {
 // ProductSink takes screen and custom-event reports. Without one, product
 // kinds are dropped as invalid.
 type ProductSink interface {
-	Accept(ctx context.Context, site sites.Site, hit appproduct.Hit) appproduct.Outcome
+	// Prepare must be followed by Cancel; only Commit stores or counts the hit.
+	Prepare(ctx context.Context, site sites.Site, hit appproduct.Hit) *appproduct.Prepared
 }
 
 // WithProduct routes the screen and event kinds to the product adapter.
@@ -127,22 +129,29 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := response{Dropped: []dropped{}, Warnings: []warning{}}
 	budgetKey := string(hash[:])
-	for index, raw := range events {
-		object, isObject := raw.(map[string]any)
-		var event Event
-		var err error
-		if isObject {
-			event, err = ParseEvent(object)
-		}
-		if !isObject || err != nil {
+	parsed := parseEvents(events)
+	// Without room for a screen or custom event the whole request is refused before
+	// anything of it is taken, so the sender can try all of it again.
+	products, ok := h.prepareProducts(r.Context(), site, budgetKey, now, parsed)
+	defer products.cancel()
+	if !ok {
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
+		w.Header().Set("Retry-After", "5")
+		h.reply(w, http.StatusServiceUnavailable, unavailableBody)
+		return
+	}
+
+	out := response{Dropped: []dropped{}, Warnings: []warning{}}
+	for index, one := range parsed {
+		event := one.Event
+		if !one.ok {
 			h.intake.Drop(site, now, dropstats.AppInvalid)
 			out.Dropped = append(out.Dropped, dropped{Index: index, Reason: ReasonInvalid})
 			continue
 		}
 		if event.IsProduct() {
-			if reason := h.acceptProduct(r.Context(), site, budgetKey, now, event); reason != "" {
+			if reason := h.acceptProduct(site, budgetKey, now, event, products[index]); reason != "" {
 				out.Dropped = append(out.Dropped, dropped{Index: index, Reason: reason})
 			} else {
 				out.Accepted++
@@ -167,9 +176,60 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, http.StatusAccepted, string(encoded)+"\n")
 }
 
-// acceptProduct sends one screen or event report to the adapter and returns
-// the wire drop reason, or "" when it was accepted.
-func (h *Handler) acceptProduct(ctx context.Context, site sites.Site, budgetKey string, now time.Time, ev Event) string {
+type parsedEvent struct {
+	Event
+	ok bool
+}
+
+func parseEvents(raw []any) []parsedEvent {
+	out := make([]parsedEvent, len(raw))
+	for i, one := range raw {
+		if object, isObject := one.(map[string]any); isObject {
+			event, err := ParseEvent(object)
+			out[i] = parsedEvent{Event: event, ok: err == nil}
+		}
+	}
+	return out
+}
+
+// preparedProducts holds the screens and custom events of a request by their index.
+type preparedProducts map[int]*appproduct.Prepared
+
+func (p preparedProducts) cancel() {
+	for _, one := range p {
+		one.Cancel()
+	}
+}
+
+// prepareProducts is not ok when a screen or custom event cannot be stored now but
+// could be later. A key without budget is left to acceptProduct: its events must not
+// cost a database read.
+func (h *Handler) prepareProducts(ctx context.Context, site sites.Site, budgetKey string, now time.Time, events []parsedEvent) (preparedProducts, bool) {
+	out := preparedProducts{}
+	if h.product == nil {
+		return out, true
+	}
+	for i, ev := range events {
+		if !ev.ok || !ev.IsProduct() {
+			continue
+		}
+		if len(out) == 0 && !h.intake.budgets.has(budgetKey, now) {
+			return out, true
+		}
+		out[i] = h.product.Prepare(ctx, site, appproduct.Hit{
+			SiteID: site.ID, TS: ev.TS, InstallID: ev.InstallID, Screen: ev.Screen, Name: ev.Name, Props: ev.Props,
+			Release: ev.Release, Platform: ev.Platform, OSVersion: ev.OSVersion, DeviceClass: ev.DeviceClass,
+		})
+		if out[i].QueueFull() {
+			return out, false
+		}
+	}
+	return out, true
+}
+
+// acceptProduct stores one prepared screen or event report and returns the wire
+// drop reason, or "" when it was accepted.
+func (h *Handler) acceptProduct(site sites.Site, budgetKey string, now time.Time, ev Event, prepared *appproduct.Prepared) string {
 	if h.product == nil {
 		h.intake.Drop(site, now, dropstats.AppInvalid)
 		return ReasonInvalid
@@ -178,16 +238,12 @@ func (h *Handler) acceptProduct(ctx context.Context, site sites.Site, budgetKey 
 	if gate.Reason != "" {
 		return gate.Reason
 	}
-	outcome := h.product.Accept(ctx, site, appproduct.Hit{
-		SiteID: site.ID, TS: ev.TS, InstallID: ev.InstallID, Screen: ev.Screen, Name: ev.Name, Props: ev.Props,
-		Release: ev.Release, Platform: ev.Platform, OSVersion: ev.OSVersion, DeviceClass: ev.DeviceClass,
-	})
-	switch {
-	case outcome.QueueFull:
+	if prepared == nil { // the budget was used up a moment ago
 		release()
 		h.intake.Drop(site, now, dropstats.AppRateLimited)
 		return ReasonRateLimited
-	case outcome.Dropped:
+	}
+	if outcome := prepared.Commit(); outcome.Dropped {
 		release()
 		return WireReason(outcome.Reason)
 	}
