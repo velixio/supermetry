@@ -6,7 +6,11 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { timeInZone } from '@/features/apps/format'
+import { localInstant } from '@/features/apps/alerts/maintenance'
+import { knownZone } from '@/lib/format'
 import { en } from '@/messages/en'
+import { uiFlows } from '@/messages/uiFlows'
 
 import type { LinkInput, ShortLink } from './types'
 
@@ -31,30 +35,24 @@ const blank: FormState = {
   enabled: true, expires: '', clickLimit: '',
 }
 
-function pad(value: number) {
-  return String(value).padStart(2, '0')
+/** Formats an ISO timestamp for a datetime-local input, as the time in the zone of the project. */
+export function toLocalInput(iso: string | null, timezone: string): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return ''
+  return timeInZone(iso, knownZone(timezone)).slice(0, 16).replace(' ', 'T')
 }
 
-/** Formats an ISO timestamp for a datetime-local input in the viewer's zone. */
-export function toLocalInput(iso: string | null): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function fromLink(link: ShortLink | null): FormState {
+function fromLink(link: ShortLink | null, timezone: string): FormState {
   if (!link) return blank
   return {
     name: link.name, slug: link.slug, destination: link.destination,
     utm_source: link.utm_source, utm_medium: link.utm_medium, utm_campaign: link.utm_campaign,
     utm_term: link.utm_term, utm_content: link.utm_content,
-    enabled: link.enabled, expires: toLocalInput(link.expires_at), clickLimit: link.click_limit ? String(link.click_limit) : '',
+    enabled: link.enabled, expires: toLocalInput(link.expires_at, timezone), clickLimit: link.click_limit ? String(link.click_limit) : '',
   }
 }
 
-export function buildInput(form: FormState, existing: ShortLink | null): Partial<LinkInput> {
-  const expires = form.expires ? new Date(form.expires).toISOString() : null
+export function buildInput(form: FormState, existing: ShortLink | null, timezone: string): Partial<LinkInput> {
+  const expires = localInstant(form.expires, knownZone(timezone)) ?? null
   const clickLimit = form.clickLimit.trim() === '' ? null : Number(form.clickLimit)
   const input: Partial<LinkInput> = {
     name: form.name.trim(),
@@ -76,6 +74,8 @@ export function buildInput(form: FormState, existing: ShortLink | null): Partial
 
 type Props = {
   link: ShortLink | null | undefined
+  /** Zone of the project. */
+  timezone: string
   error: Error | null
   pending: boolean
   onClose: () => void
@@ -83,19 +83,19 @@ type Props = {
 }
 
 /** Create and edit dialog. `link` is null for a new link and undefined when closed. */
-export function LinkDialog({ link, error, pending, onClose, onSave }: Props) {
+export function LinkDialog({ link, timezone, error, pending, onClose, onSave }: Props) {
   if (link === undefined) return null
-  return <LinkForm key={link?.id ?? 'new'} link={link} error={error} pending={pending} onClose={onClose} onSave={onSave} />
+  return <LinkForm key={link?.id ?? 'new'} link={link} timezone={timezone} error={error} pending={pending} onClose={onClose} onSave={onSave} />
 }
 
-function LinkForm({ link, error, pending, onClose, onSave }: Omit<Props, 'link'> & { link: ShortLink | null }) {
-  const [form, setForm] = useState<FormState>(() => fromLink(link))
+function LinkForm({ link, timezone, error, pending, onClose, onSave }: Omit<Props, 'link'> & { link: ShortLink | null }) {
+  const [form, setForm] = useState<FormState>(() => fromLink(link, timezone))
   const set = (key: keyof FormState) => (event: { target: { value: string } }) =>
     setForm((value) => ({ ...value, [key]: event.target.value }))
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    void onSave(buildInput(form, link)).catch(() => undefined)
+    void onSave(buildInput(form, link, timezone)).catch(() => undefined)
   }
 
   const utmFields = [
@@ -147,8 +147,8 @@ function LinkForm({ link, error, pending, onClose, onSave }: Omit<Props, 'link'>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="link-expires">{t.fields.expires}</FieldLabel>
-                <Input id="link-expires" className="max-sm:min-h-11" type="datetime-local" value={form.expires} onChange={set('expires')} />
-                <FieldDescription>{t.fields.expiresHint}</FieldDescription>
+                <Input id="link-expires" aria-describedby="link-expires-hint" className="max-sm:min-h-11" type="datetime-local" value={form.expires} onChange={set('expires')} />
+                <FieldDescription id="link-expires-hint">{t.fields.expiresHint} {uiFlows.common.timesIn(knownZone(timezone))}</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="link-limit">{t.fields.clickLimit}</FieldLabel>

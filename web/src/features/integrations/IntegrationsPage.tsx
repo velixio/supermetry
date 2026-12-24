@@ -119,8 +119,8 @@ function ConnectForm({
 }
 
 function ProviderCard({
-  entry, canManage, siteId, orgId,
-}: { entry: IntegrationEntry; canManage: boolean; siteId: number; orgId: number }) {
+  entry, canManage, siteId, orgId, timezone,
+}: { entry: IntegrationEntry; canManage: boolean; siteId: number; orgId: number; timezone: string }) {
   const [confirming, setConfirming] = useState(false)
   const disconnect = useDisconnectIntegration(siteId, orgId)
   const state = connectionState(entry.connection)
@@ -145,7 +145,7 @@ function ProviderCard({
           </div>
           <div>
             <dt className="text-muted-foreground">{t.lastSync}</dt>
-            <dd className="font-medium">{connection.last_sync_at ? fmt.date(connection.last_sync_at, 'UTC') : t.never}</dd>
+            <dd className="font-medium">{connection.last_sync_at ? fmt.date(connection.last_sync_at, timezone) : t.never}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">{t.syncedThrough}</dt>
@@ -198,10 +198,12 @@ function ProviderCard({
 }
 
 export function IntegrationsPage({
-  siteId, orgId, role, result, onDismissResult,
+  siteId, orgId, timezone, role, result, onDismissResult,
 }: {
   siteId: number
   orgId: number
+  /** Zone of the project. */
+  timezone: string
   role: string
   result?: IntegrationResult
   onDismissResult?: () => void
@@ -242,12 +244,12 @@ export function IntegrationsPage({
         <section aria-labelledby="integration-providers" className="flex flex-col gap-4">
           <h2 className="text-sm font-medium text-muted-foreground" id="integration-providers">{t.providerHeading}</h2>
           {integrations.data.map((entry) => (
-            <ProviderCard canManage={canManage} entry={entry} key={entry.provider} orgId={orgId} siteId={siteId} />
+            <ProviderCard canManage={canManage} entry={entry} key={entry.provider} orgId={orgId} siteId={siteId} timezone={timezone} />
           ))}
         </section>
       )}
 
-      {role !== 'viewer' ? <StripeCard canManage={canManage} orgId={orgId} siteId={siteId} /> : null}
+      {role !== 'viewer' ? <StripeCard canManage={canManage} orgId={orgId} siteId={siteId} timezone={timezone} /> : null}
 
       {searchConsole?.connection ? <SearchConsoleReport orgId={orgId} siteId={siteId} /> : null}
     </PageContainer>

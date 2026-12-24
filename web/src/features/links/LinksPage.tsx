@@ -26,7 +26,7 @@ import type { LinkStatus, ShortLink } from './types'
 const LinkQr = lazy(() => import('./LinkQr'))
 const t = en.linksUi
 
-type Props = { org: string; siteSlug: string; siteId: number; canManage: boolean }
+type Props = { org: string; siteSlug: string; siteId: number; timezone: string; canManage: boolean }
 
 export function statusVariant(status: LinkStatus): 'default' | 'secondary' | 'outline' | 'destructive' {
   switch (status) {
@@ -43,7 +43,7 @@ export function absoluteShortUrl(link: ShortLink): string {
   return link.short_url || `${window.location.origin}${link.short_path}`
 }
 
-export function LinksPage({ org, siteSlug, siteId, canManage }: Props) {
+export function LinksPage({ org, siteSlug, siteId, timezone, canManage }: Props) {
   const links = useLinks(siteId)
   const save = useSaveLink(siteId)
   const remove = useDeleteLink(siteId)
@@ -133,6 +133,7 @@ export function LinksPage({ org, siteSlug, siteId, canManage }: Props) {
       <LinkDialog
         error={save.error}
         link={editing}
+        timezone={timezone}
         pending={save.isPending}
         onClose={() => setEditing(undefined)}
         onSave={async (input) => {

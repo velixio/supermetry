@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { EventExportFormat, eventExportAccept, isEventExportSource } from '@/features/settings/EventExportFormat'
 import { Ga4Format } from '@/features/settings/Ga4ImportPreview'
 import type { ImportSource } from '@/features/settings/privateApi'
+import { fmt } from '@/lib/format'
 import { importWizard } from '@/messages/importWizard'
 
 import { importKeys, importsApi, type PullMethod } from './api'
@@ -55,6 +56,8 @@ function TextField({ id, label, help, value, onChange, type = 'text', secret = f
 type Props = {
   siteId: number
   orgId: number
+  /** Zone of the project. */
+  timezone: string
   draft: Draft
   onChange: (patch: Partial<Draft>) => void
   /** Starts the Google consent flow (wrapped in step-up by the caller). */
@@ -65,7 +68,7 @@ type Props = {
   ga4Outcome?: 'connected' | 'denied' | 'error'
 }
 
-export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, connecting, connectError, ga4Outcome }: Props) {
+export function SourceStep({ siteId, orgId, timezone, draft, onChange, onConnectGoogle, connecting, connectError, ga4Outcome }: Props) {
   const id = useId()
   const capabilities = useQuery({ queryKey: importKeys.capabilities(siteId), queryFn: () => importsApi.capabilities(siteId, orgId), enabled: draft.mode === 'api' })
   const connections = useQuery({
@@ -117,7 +120,8 @@ export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, co
           {capabilities.isError ? <ErrorState detail={t.capabilitiesFailed} onRetry={() => void capabilities.refetch()} /> : null}
           <SelectField id={`${id}-api-source`} label={t.apiSourceLabel} value={draft.apiMethod} onChange={(value) => chooseMethod(value as PullMethod)}>
             {apiMethods.map((method) => (
-              <option key={method} value={method} disabled={capabilities.data?.[method]?.available === false}>
+              // Google Analytics stays open to choose: the text below says how to set it up, and Next needs a connection.
+              <option key={method} value={method} disabled={method !== 'ga4_api' && capabilities.data?.[method]?.available === false}>
                 {t.apis[method]}
               </option>
             ))}
@@ -157,7 +161,7 @@ export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, co
                   onChange={(value) => onChange({ connectionId: Number(value), property: '' })}>
                   <option value="">{t.ga4Choose}</option>
                   {connections.data.data.map((connection) => (
-                    <option key={connection.id} value={connection.id}>{t.ga4ConnectionOption(connection.id, connection.created_at.slice(0, 10))}</option>
+                    <option key={connection.id} value={connection.id}>{t.ga4ConnectionOption(connection.id, fmt.date(connection.created_at, timezone))}</option>
                   ))}
                 </SelectField>
               ) : connections.isError ? <ErrorState detail={t.ga4ConnectionsFailed} onRetry={() => void connections.refetch()} />

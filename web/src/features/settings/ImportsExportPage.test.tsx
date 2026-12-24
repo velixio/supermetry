@@ -20,13 +20,13 @@ const upload = vi.mocked(uploadSiteImport)
 const download = vi.mocked(downloadSiteExport)
 const preview = vi.mocked(previewSiteImport)
 
-function renderPage() {
+function renderPage(canImport = true) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <ImportsExportPage siteId={7} orgId={3} />
+      <ImportsExportPage siteId={7} orgId={3} timezone="UTC" canImport={canImport} />
     </QueryClientProvider>,
   )
 }
@@ -41,6 +41,14 @@ describe('imports and export', () => {
     expect(importPollInterval([])).toBe(false)
     expect(importPollInterval([{ status: 'completed' }])).toBe(false)
     expect(importPollInterval([{ status: 'running' }])).toBe(2_000)
+  })
+
+  it('says who may import instead of asking the server for what it refuses', () => {
+    renderPage(false)
+    expect(screen.getByText('Only owners and admins can import data.')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Import historical data' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Export project data' })).toBeVisible()
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('uploads a file through the wizard and shows progress', async () => {

@@ -60,6 +60,7 @@ describe('ProfilesPage', () => {
 
     expect(await screen.findByRole('link', { name: 'ada-42' })).toHaveAttribute('href', '/app/acme/docs/profiles/12')
     expect(screen.getByRole('cell', { name: '19' })).toBeVisible()
+    expect(screen.getByText('Times in UTC')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(onNext).toHaveBeenCalledWith('next-1')
   })

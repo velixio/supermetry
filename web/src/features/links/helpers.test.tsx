@@ -13,7 +13,7 @@ const form = {
 
 describe('buildInput', () => {
   it('trims values, omits an empty slug on create and clears optional limits', () => {
-    expect(buildInput(form, null)).toEqual({
+    expect(buildInput(form, null, 'UTC')).toEqual({
       name: 'N', destination: 'https://a.example', utm_source: 's', utm_medium: '', utm_campaign: '', utm_term: '', utm_content: '',
       enabled: false, expires_at: null, click_limit: null,
     })
@@ -21,15 +21,16 @@ describe('buildInput', () => {
 
   it('sends the slug on edit only when it changed', () => {
     const existing = { slug: 'keep' } as ShortLink
-    expect(buildInput({ ...form, slug: 'keep' }, existing)).not.toHaveProperty('slug')
-    expect(buildInput({ ...form, slug: 'moved' }, existing)).toHaveProperty('slug', 'moved')
+    expect(buildInput({ ...form, slug: 'keep' }, existing, 'UTC')).not.toHaveProperty('slug')
+    expect(buildInput({ ...form, slug: 'moved' }, existing, 'UTC')).toHaveProperty('slug', 'moved')
   })
 
-  it('round-trips an expiry through the local datetime input', () => {
-    const iso = new Date('2030-05-06T07:08:00').toISOString()
-    expect(toLocalInput(iso)).toBe('2030-05-06T07:08')
-    expect(toLocalInput(null)).toBe('')
-    expect(toLocalInput('garbage')).toBe('')
+  it('takes an expiry through the input as the time in the zone of the project', () => {
+    const iso = '2030-05-06T19:08:00.000Z'
+    expect(toLocalInput(iso, 'Asia/Kolkata')).toBe('2030-05-07T00:38')
+    expect(buildInput({ ...form, expires: '2030-05-07T00:38' }, null, 'Asia/Kolkata')).toHaveProperty('expires_at', iso)
+    expect(toLocalInput(null, 'UTC')).toBe('')
+    expect(toLocalInput('garbage', 'UTC')).toBe('')
   })
 })
 

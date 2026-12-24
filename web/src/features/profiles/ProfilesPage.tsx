@@ -7,6 +7,7 @@ import { SearchIcon, UserRoundIcon } from 'lucide-react'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
+import { TimesIn } from '@/components/TimesIn'
 import { ListPager } from '@/components/ListPager'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
@@ -99,6 +100,8 @@ function ProfilesPageContent({
               </EmptyHeader>
             </Empty>
           ) : (
+            <>
+            <TimesIn timeZone={timeZone} />
             <div className="rounded-lg bg-card">
               <Table aria-label={t.tableLabel}>
                 <TableHeader>
@@ -125,6 +128,7 @@ function ProfilesPageContent({
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
           <ListPager
             fetching={profiles.isFetching}

@@ -32,7 +32,7 @@ function renderPage(canManage = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return renderWithRouter(
     <QueryClientProvider client={client}>
-      <LinksPage canManage={canManage} org="acme" siteId={7} siteSlug="main" />
+      <LinksPage canManage={canManage} org="acme" siteId={7} siteSlug="main" timezone="Asia/Kolkata" />
     </QueryClientProvider>,
   )
 }
@@ -107,7 +107,7 @@ describe('LinksPage', () => {
     expect(options.body).toMatchObject({
       name: 'Launch', destination: 'https://supermetry.com/launch', slug: 'launch', utm_campaign: 'oct', enabled: true, click_limit: 50,
     })
-    expect(options.body.expires_at).toBe(new Date('2030-01-02T03:04').toISOString())
+    expect(options.body.expires_at).toBe('2030-01-01T21:34:00.000Z')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 

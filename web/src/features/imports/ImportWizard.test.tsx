@@ -54,7 +54,7 @@ function renderWizard(props: { search?: WizardSearch; onSearchChange?: (p: Wizar
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <ImportWizard siteId={7} orgId={3} {...props} />
+      <ImportWizard siteId={7} orgId={3} timezone="Asia/Kolkata" {...props} />
     </QueryClientProvider>,
   )
 }
@@ -104,8 +104,14 @@ describe('import wizard', () => {
       return (method === 'GET' ? [] : undefined) as never
     })
     renderWizard()
-    fireEvent.change(await screen.findByLabelText('Service'), { target: { value: 'ga4_api' } })
+    // Once the answer about the services is here, a person must still be able to choose it.
+    const service = await screen.findByLabelText('Service')
+    await waitFor(() => expect(screen.queryByText('Checking which services can be connected…')).toBeNull())
+    const google = within(service).getByRole<HTMLOptionElement>('option', { name: 'Google Analytics 4' })
+    expect(google).toBeEnabled()
+    fireEvent.change(service, { target: { value: google.value } })
     expect(await screen.findByText('SUPERMETRY_GA4_OAUTH_CLIENT_ID')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
     expect(screen.queryByText(/English text of the server/)).toBeNull()
   })
 
@@ -293,7 +299,7 @@ describe('import wizard', () => {
 
   it('file flow: previews a CSV, confirms replacing a repeated file and shows upload progress', async () => {
     mockApi()
-    filePreview.mockResolvedValue({ ...preview, source: 'ga4', file_name: 'ga4.csv', overlap: { imported_days: 2, live_days: 0, same_file: { import_id: 4, imported_at: '2026-10-01T00:00:00Z' } } } as never)
+    filePreview.mockResolvedValue({ ...preview, source: 'ga4', file_name: 'ga4.csv', overlap: { imported_days: 2, live_days: 0, same_file: { import_id: 4, imported_at: '2026-10-01T20:00:00Z' } } } as never)
     upload.mockImplementation(async (_s, _o, _src, _f, onProgress) => {
       onProgress(42)
       return new Promise(() => {})
@@ -304,7 +310,7 @@ describe('import wizard', () => {
     const file = new File(['Date,Sessions\n20240301,1'], 'ga4.csv', { type: 'text/csv' })
     fireEvent.change(screen.getByLabelText('Import file'), { target: { files: [file] } })
     await toPreview()
-    expect(await screen.findByText(/This exact file was imported on 2026-10-01/)).toBeVisible()
+    expect(await screen.findByText(/This exact file was imported on Oct 2, 2026/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Replace the earlier import' }))
     expect(await screen.findByText('Uploading 42%')).toBeVisible()
     expect(upload).toHaveBeenCalledWith(7, 3, 'ga4', file, expect.any(Function), undefined, true)

@@ -436,9 +436,12 @@ export function InstallationPage({
 export function SharesPage({
   siteId,
   orgId,
+  timezone,
 }: {
   siteId: number;
   orgId: number;
+  /** Zone of the project. */
+  timezone: string;
 }) {
   const queryClient = useQueryClient();
   const [createdLink, setCreatedLink] = useState("");
@@ -693,12 +696,12 @@ export function SharesPage({
                   new Date(share.expires_at).getTime() <= Date.now() ? (
                     <Badge variant="destructive">{m.expired}</Badge>
                   ) : (
-                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</Badge>
+                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, timezone))}</Badge>
                   )
                 ) : (
                   <Badge variant="outline">{m.neverExpires}</Badge>
                 )}
-                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</span> : null}
+                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, timezone))}</span> : null}
               </div>
               <div className="flex gap-2">
                 {share.expires_at && !share.revoked_at ? (

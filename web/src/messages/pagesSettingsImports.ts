@@ -6,6 +6,7 @@ export const pagesSettingsImports = {
   page: {
     title: 'Imports & export',
     description: 'Bring historical aggregate data into this project or download a portable ZIP.',
+    onlyManagers: 'Only owners and admins can import data.',
   },
   export: {
     title: 'Export project data',

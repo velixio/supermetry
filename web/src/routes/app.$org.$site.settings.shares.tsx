@@ -9,6 +9,6 @@ function SharesRoute() {
   const { org, site: slug } = Route.useParams();
   const { membership, site } = useSite(org, slug);
   return membership && site ? (
-    <SharesPage orgId={membership.org.id} siteId={site.id} />
+    <SharesPage orgId={membership.org.id} siteId={site.id} timezone={site.timezone || "UTC"} />
   ) : null;
 }

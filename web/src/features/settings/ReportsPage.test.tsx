@@ -15,6 +15,8 @@ import { ReportsPage } from './ReportsPage'
 let answer: () => Promise<unknown>
 const mount = () => renderWithRouter(<ReportsPage siteId={7} orgId={1} timezone="Asia/Kolkata" />, new QueryClient({ defaultOptions: { queries: { retry: false } } }))
 
+const changes = () => privateRequest.mock.calls.map(([method]) => method as string).filter((method) => method !== 'GET')
+
 describe('ReportsPage', () => {
   beforeEach(() => {
     user.instance_admin = false
@@ -30,13 +32,30 @@ describe('ReportsPage', () => {
     expect(screen.getByText('Every Monday from 08:00 (Asia/Kolkata), about the week before.')).toBeVisible()
     expect(screen.queryByText(/cannot send email/)).toBeNull()
 
+    const subscribe = screen.getByRole('button', { name: 'Subscribe weekly' })
+    const unsubscribe = screen.getByRole('button', { name: 'Unsubscribe from weekly' })
+    expect(unsubscribe).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(unsubscribe)
+    expect(changes()).toEqual([])
+
     subscribed = true
-    fireEvent.click(screen.getByRole('button', { name: 'Subscribe weekly' }))
-    expect(await screen.findByRole('button', { name: 'Unsubscribe from weekly' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Subscribe weekly' })).toBeNull()
-    expect(screen.getByText('Not sent yet')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe from weekly' }))
+    subscribe.focus()
+    fireEvent.click(subscribe)
+    expect(await screen.findByText('Subscribed · Not sent yet')).toBeVisible()
+    expect(subscribe).toHaveFocus()
+    expect(subscribe).toHaveAttribute('aria-disabled', 'true')
+    // The second click of a double click comes when the answer is already there.
+    fireEvent.click(subscribe)
+    expect(changes()).toEqual(['POST'])
+
+    subscribed = false
+    unsubscribe.focus()
+    fireEvent.click(unsubscribe)
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/reports/3', { orgId: 1 }))
+    await waitFor(() => expect(unsubscribe).toHaveAttribute('aria-disabled', 'true'))
+    expect(unsubscribe).toHaveFocus()
+    fireEvent.click(unsubscribe)
+    expect(changes()).toEqual(['POST', 'DELETE'])
   })
 
   it('says that the server cannot send email, with a link for its administrator', async () => {
@@ -56,6 +75,22 @@ describe('ReportsPage', () => {
     expect(await screen.findByRole('button', { name: 'Remove bob@example.test, Monthly' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Remove Another member, Weekly' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeVisible()
+  })
+
+  it('keeps the row and the focus after Remove, so that a second click cannot reach the next person', async () => {
+    let list = [{ id: 8, user_id: 9, cadence: 'monthly', email: 'bob@example.test' }, { id: 9, user_id: 10, cadence: 'weekly', email: 'eve@example.test' }]
+    answer = () => Promise.resolve({ data: list, mail_enabled: true })
+    await mount()
+    const remove = await screen.findByRole('button', { name: 'Remove bob@example.test, Monthly' })
+    list = list.slice(1)
+    remove.focus()
+    fireEvent.click(remove)
+    expect(await screen.findByText(/bob@example\.test · Monthly · No longer gets reports/)).toBeVisible()
+    expect(remove).toHaveFocus()
+    expect(remove).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(remove)
+    expect(changes()).toEqual(['DELETE'])
+    expect(screen.getByRole('button', { name: 'Remove eve@example.test, Weekly' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('offers to try again after an error', async () => {

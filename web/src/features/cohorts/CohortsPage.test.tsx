@@ -45,7 +45,7 @@ beforeEach(() => {
     isPending: false, isError: false,
     data: { metric: 'sessions', min: 2, qualifying: 2, qualifying_capped: false, data: [
       { id: 1, external_id: 'alice', first_seen_at: '2026-09-01T00:00:00Z', last_seen_at: '2026-10-10T11:00:00Z', sessions: 3, events: 6 },
-      { id: 2, external_id: 'bob', first_seen_at: '2026-10-08T00:00:00Z', last_seen_at: '2026-10-09T15:00:00Z', sessions: 2, events: 3 },
+      { id: 2, external_id: 'bob', first_seen_at: '2026-10-08T00:00:00Z', last_seen_at: '2026-10-09T20:00:00Z', sessions: 2, events: 3 },
     ] },
   })
 })
@@ -167,10 +167,12 @@ describe('CohortsPage', () => {
   })
 
   it('lists power users behind the profiles permission and saves a threshold as a cohort', async () => {
-    await show()
+    await show(['profiles.read'], { timeZone: 'Asia/Kolkata' })
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Power users' }), { button: 0 })
     fireEvent.click(screen.getByRole('tab', { name: 'Power users' }))
     expect(await screen.findByRole('cell', { name: 'alice' })).toBeVisible()
+    expect(within(screen.getByRole('row', { name: /bob/ })).getByText('Oct 10, 2026')).toBeVisible()
+    expect(screen.getByText('Times in Asia/Kolkata')).toBeVisible()
     expect(screen.getByText('Profiles reaching the threshold: 2')).toBeVisible()
     fireEvent.change(screen.getByLabelText('At least'), { target: { value: '5' } })
     expect(mocks.usePowerUsers).toHaveBeenLastCalledWith(7, range, 'sessions', 5)

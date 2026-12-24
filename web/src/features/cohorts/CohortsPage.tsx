@@ -319,6 +319,7 @@ export function CohortsPage({ siteId, orgSlug, siteSlug, canEdit, dateRange, tim
             canEdit={canEdit}
             dateRange={dateRange}
             siteId={siteId}
+            timeZone={timeZone}
             onSaveAsCohort={(metric, min) => {
               const draft = blankDraft()
               draft.conditions = [{ ...blankCondition('activity'), metric, minCount: String(min) }]

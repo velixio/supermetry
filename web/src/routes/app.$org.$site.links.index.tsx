@@ -9,5 +9,5 @@ function LinksRoute() {
   const { org, site: slug } = Route.useParams()
   const { membership, site } = useSite(org, slug)
   if (!membership || !site) return null
-  return <LinksPage canManage={membership.role !== 'viewer'} org={org} siteId={site.id} siteSlug={slug} />
+  return <LinksPage canManage={membership.role !== 'viewer'} org={org} siteId={site.id} siteSlug={slug} timezone={site.timezone || 'UTC'} />
 }

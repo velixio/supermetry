@@ -77,7 +77,7 @@ function renderPage(role = 'owner') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <IntegrationsPage orgId={3} role={role} siteId={7} />
+      <IntegrationsPage orgId={3} role={role} siteId={7} timezone="Asia/Kolkata" />
     </QueryClientProvider>,
   )
 }
@@ -119,6 +119,13 @@ describe('stripe card', () => {
     expect(within(card()).getByText('checkout.session.completed')).toBeInTheDocument()
     expect(within(card()).getByText('payment_intent.succeeded')).toBeInTheDocument()
     expect(within(card()).getByText(s.statusPending)).toBeInTheDocument()
+  })
+
+  it('shows the last event in the zone of the project and names it', async () => {
+    serve(active)
+    renderPage()
+    expect(await within(card()).findByText(/Nov 2, 2026, 3:30/)).toBeVisible()
+    expect(within(card()).getByText('Times in Asia/Kolkata')).toBeVisible()
   })
 
   it('validates and saves the signing secret', async () => {

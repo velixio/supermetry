@@ -25,6 +25,7 @@ function IntegrationsRoute() {
       result={search.status}
       role={membership.role}
       siteId={site.id}
+      timezone={site.timezone || 'UTC'}
     />
   ) : null
 }

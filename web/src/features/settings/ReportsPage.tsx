@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -32,9 +33,12 @@ export function ReportsPage({ siteId, orgId, timezone }: { siteId: number; orgId
     onSuccess: refresh,
     onError: toastError,
   })
+  const [removed, setRemoved] = useState<number[]>([])
   const remove = useMutation({
-    mutationFn: (id: number) => privateRequest<void>('DELETE', `${path}/${id}`, { orgId }),
-    onSuccess: refresh,
+    mutationFn: (report: Report) => privateRequest<void>('DELETE', `${path}/${report.id}`, { orgId }),
+    // The row of another person stays until the list is loaded again: the focus keeps its place, and the
+    // second click of a double click does not reach the next person.
+    onSuccess: (_, report) => report.user_id === me?.id ? refresh() : setRemoved((ids) => [...ids, report.id]),
     onError: toastError,
   })
   const busy = subscribe.isPending || remove.isPending
@@ -62,17 +66,19 @@ export function ReportsPage({ siteId, orgId, timezone }: { siteId: number; orgId
                   <div className="flex min-w-0 flex-col">
                     <span className="text-sm font-medium">{t.cadences[cadence]}</span>
                     <span className="text-sm text-muted-foreground">{t.schedule[cadence](timezone)}</span>
-                    {own ? <span className="text-sm text-muted-foreground">{own.last_sent_at ? t.lastSent(fmt.date(own.last_sent_at, timezone)) : t.notSent}</span> : null}
+                    <span aria-live="polite" className="text-sm text-muted-foreground">
+                      {own ? `${t.subscribed} · ${own.last_sent_at ? t.lastSent(fmt.date(own.last_sent_at, timezone)) : t.notSent}` : t.notSubscribed}
+                    </span>
                   </div>
-                  {/* One button for both states, so that the focus stays on it. */}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-disabled={busy || undefined}
-                    onClick={() => { if (busy) return; if (own) remove.mutate(own.id); else subscribe.mutate(cadence) }}
-                  >
-                    {own ? t.unsubscribeNamed[cadence] : t.subscribe[cadence]}
-                  </Button>
+                  {/* Both buttons keep their place and meaning, so that a double click cannot undo itself and the focus stays. */}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" aria-disabled={busy || Boolean(own) || undefined} onClick={() => { if (!busy && !own) subscribe.mutate(cadence) }}>
+                      {t.subscribe[cadence]}
+                    </Button>
+                    <Button size="sm" variant="ghost" aria-disabled={busy || !own || undefined} onClick={() => { if (!busy && own) remove.mutate(own) }}>
+                      {t.unsubscribeNamed[cadence]}
+                    </Button>
+                  </div>
                 </li>
               )
             })}
@@ -82,12 +88,13 @@ export function ReportsPage({ siteId, orgId, timezone }: { siteId: number; orgId
             <ul className="flex flex-col gap-2">
               {others.map((report) => {
                 const name = report.email || t.otherMember
+                const gone = removed.includes(report.id)
                 return (
                   <li className="flex flex-wrap items-center justify-between gap-2" key={report.id}>
-                    <span className="min-w-0 text-sm wrap-anywhere">
-                      {name} · {t.cadences[report.cadence]}{report.last_sent_at ? ` · ${t.lastSent(fmt.date(report.last_sent_at, timezone))}` : ''}
+                    <span aria-live="polite" className="min-w-0 text-sm wrap-anywhere">
+                      {[name, t.cadences[report.cadence], gone ? t.removed : report.last_sent_at ? t.lastSent(fmt.date(report.last_sent_at, timezone)) : ''].filter(Boolean).join(' · ')}
                     </span>
-                    <Button size="sm" variant="secondary" aria-disabled={busy || undefined} aria-label={t.removeNamed(name, t.cadences[report.cadence])} onClick={() => { if (!busy) remove.mutate(report.id) }}>{t.remove}</Button>
+                    <Button size="sm" variant="secondary" aria-disabled={busy || gone || undefined} aria-label={t.removeNamed(name, t.cadences[report.cadence])} onClick={() => { if (!busy && !gone) remove.mutate(report) }}>{t.remove}</Button>
                   </li>
                 )
               })}
