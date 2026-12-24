@@ -89,10 +89,12 @@ func (h *handler) writeUpdateStatus(w http.ResponseWriter, r *http.Request, prin
 // While an update is being started its number can still belong to an old job of the
 // helper, so the database alone answers then, and nobody waits.
 func (h *handler) currentUpdateJob(ctx context.Context, actorID int64) (*admin.UpdateJob, error) {
-	if !h.updateMu.TryLock() {
+	select {
+	case h.updateTurn <- struct{}{}:
+		defer func() { <-h.updateTurn }()
+	default:
 		return h.deps.Admin.LatestUpdateJob(ctx)
 	}
-	defer h.updateMu.Unlock()
 	job, err := h.deps.Admin.LatestUpdateJob(ctx)
 	if err != nil || job == nil || h.deps.UpdateStarter == nil || terminalUpdateStatus(job.Status) {
 		return job, err
@@ -115,7 +117,9 @@ const (
 	// maxUpdateRenumbers is far above the number of updates between a backup and
 	// its restore.
 	maxUpdateRenumbers = 1000
-	// updateStartTimeout limits how long one start keeps others waiting.
+	// A request waits for its turn and then starts the update. Both together stay
+	// below the default write timeout of 60 seconds.
+	updateTurnTimeout  = 20 * time.Second
 	updateStartTimeout = 30 * time.Second
 )
 
@@ -160,12 +164,24 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	h.startUpdate(w, r, principal, request.IdempotencyKey, request.TargetVersion)
 }
 
-// startUpdate holds the lock until the helper has answered. A second request with
+// startUpdate keeps its turn until the helper has answered. A second request with
 // the same key then finds the job known to the helper, instead of starting it too.
+// Once it has begun, it goes on when the client leaves: the job could be left with
+// the number of an old one and take over its result.
 func (h *handler) startUpdate(w http.ResponseWriter, r *http.Request, principal authz.Principal, key, target string) {
-	h.updateMu.Lock()
-	defer h.updateMu.Unlock()
-	ctx, cancel := context.WithTimeout(r.Context(), updateStartTimeout)
+	turn, stopWaiting := context.WithTimeout(r.Context(), updateTurnTimeout)
+	defer stopWaiting()
+	select {
+	case h.updateTurn <- struct{}{}:
+		defer func() { <-h.updateTurn }()
+	case <-turn.Done():
+		writeProblem(w, http.StatusServiceUnavailable, "Updater unavailable", "another update is being started")
+		return
+	}
+	if r.Context().Err() != nil {
+		return // both were ready
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), updateStartTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	job, created, err := h.deps.Admin.RequestUpdate(r.Context(), principal.UserID, admin.UpdateRequest{
@@ -205,7 +221,7 @@ func (h *handler) startUpdate(w http.ResponseWriter, r *http.Request, principal 
 	first := job.ID
 	for renumbered := 0; ; renumbered++ {
 		var answer updatehelper.Response
-		answer, err = h.deps.UpdateStarter.Start(r.Context(), updatehelper.Request{
+		answer, err = h.dispatchUpdate(r.Context(), updatehelper.Request{
 			Version: updatehelper.ProtocolVersion, JobID: strconv.FormatInt(job.ID, 10),
 			TargetVersion: job.TargetVersion, Nonce: nonce,
 		})
@@ -233,6 +249,24 @@ func (h *handler) startUpdate(w http.ResponseWriter, r *http.Request, principal 
 		return
 	}
 	writeJSON(w, http.StatusAccepted, job)
+}
+
+// dispatchUpdate asks again when the answer of the helper is lost. The helper
+// takes the same number, nonce and version for the same update, and reports a
+// conflict if the number belongs to another one.
+func (h *handler) dispatchUpdate(ctx context.Context, request updatehelper.Request) (updatehelper.Response, error) {
+	answer, err := h.deps.UpdateStarter.Start(ctx, request)
+	for range 2 {
+		if err == nil || errors.Is(err, updateclient.ErrRejected) || errors.Is(err, updateclient.ErrUnavailable) || ctx.Err() != nil {
+			break
+		}
+		again, againErr := h.deps.UpdateStarter.Start(ctx, request)
+		if errors.Is(againErr, updateclient.ErrUnavailable) {
+			break // the first call can have started the update all the same
+		}
+		answer, err = again, againErr
+	}
+	return answer, err
 }
 
 func newUpdateNonce() (string, error) {

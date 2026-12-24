@@ -115,7 +115,23 @@ func fetchDockerBuildSource(ctx context.Context, client *http.Client, opts Optio
 	if tree != "" && got != tree {
 		return fmt.Errorf("%w (expected %s, got %s). Nothing was changed", errSourceChanged, tree, got)
 	}
-	return swapFolder(fresh, sourceDir)
+	if err := swapFolder(fresh, sourceDir); err != nil {
+		return err
+	}
+	return ctx.Err() // Ctrl+C during the swap, which did not end it
+}
+
+// leftoverSources lists the folders of installers that were killed while they
+// replaced the source. One of them can be the only copy of the old source.
+func leftoverSources(dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var found []string
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), ".src-") {
+			found = append(found, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return found
 }
 
 // swapFolder puts fresh in the place of current, which stays if that fails.
