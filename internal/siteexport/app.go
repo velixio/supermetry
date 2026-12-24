@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/csvsafe"
 )
 
@@ -125,12 +126,12 @@ order by d.day,d.release,d.environment,d.platform`
 		return err
 	}
 
-	// Releases and deploys belong to the organisation; an empty site_ids list
-	// means every app project of it.
+	// Releases and deploys belong to the organisation; apprelease says which ones
+	// count for the project.
 	releases := `
 select r.id,r.version,r.url,` + utc("r.date_created") + `,` + utc("r.date_released") + `
 from app_releases r
-where r.org_id=$5 and (r.site_ids='{}' or $1=any(r.site_ids)) and ` + inWindow("r.date_created") + `
+where r.org_id=$5 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
 order by r.id`
 	if err := e.writeRows(ctx, archive, "app_releases.csv",
 		[]string{"release_id", "version", "url", "created", "released"},
@@ -177,7 +178,7 @@ order by c.ts,c.checkin_id`
 	deploys := `
 select d.id,r.version,d.environment,d.name,d.url,` + utc("d.date_started") + `,` + utc("d.date_finished") + `,` + utc("d.date_created") + `
 from app_deploys d join app_releases r on r.id=d.release_id
-where d.org_id=$5 and (case when cardinality(d.site_ids)>0 then $1=any(d.site_ids) else (r.site_ids='{}' or $1=any(r.site_ids)) end) and ` + inWindow("d.date_created") + `
+where d.org_id=$5 and ` + apprelease.DeployApplies("$1::int") + ` and ` + inWindow("d.date_created") + `
 order by d.id`
 	if err := e.writeRows(ctx, archive, "app_deploys.csv",
 		[]string{"deploy_id", "release", "environment", "name", "url", "started", "finished", "created"},
@@ -194,7 +195,7 @@ from app_releases r
 join app_release_commits rc on rc.release_id=r.id
 join app_commits c on c.id=rc.commit_id
 join app_repositories p on p.id=c.repository_id
-where r.org_id=$5 and (r.site_ids='{}' or $1=any(r.site_ids)) and ` + inWindow("r.date_created") + `
+where r.org_id=$5 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
 order by r.id,rc.position`
 	if err := e.writeRows(ctx, archive, "app_commits.csv",
 		[]string{"release", "repository", "sha", "message", "author_name", "author_email", "committed_at"},

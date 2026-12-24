@@ -263,13 +263,8 @@ func (h *Handler) releaseCommitSummary(ctx context.Context, releaseID int64) (co
 
 // listCommits serves GET /releases/{version}/commits/.
 func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
-	rel, err := h.loadRelease(r.Context(), c.orgID, r.PathValue("version"))
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !h.canUseRelease(c, rel)) {
-		notFound(w)
-		return
-	}
-	if err != nil {
-		serverError(w, r, err)
+	rel, ok := h.release(w, r, c, nil, ownRelease)
+	if !ok {
 		return
 	}
 	rows, err := h.deps.Pool.Query(r.Context(), `
@@ -308,13 +303,8 @@ func (h *Handler) listCommits(w http.ResponseWriter, r *http.Request, c *call) {
 // the newest older release of the org that shares a site with this one (or is
 // org-wide) and has commits. sentry-cli reads 404 as "no previous release".
 func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c *call) {
-	rel, err := h.loadRelease(r.Context(), c.orgID, r.PathValue("version"))
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !h.canUseRelease(c, rel)) {
-		notFound(w)
-		return
-	}
-	if err != nil {
-		serverError(w, r, err)
+	rel, ok := h.release(w, r, c, nil, ownRelease)
+	if !ok {
 		return
 	}
 	var restrict any // nil: no key restriction
@@ -324,15 +314,15 @@ func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c 
 	var version string
 	var created time.Time
 	var id int64
-	err = h.deps.Pool.QueryRow(r.Context(), `
+	err := h.deps.Pool.QueryRow(r.Context(), `
 		select p.id, p.version, p.date_created
 		from app_releases p
-		where p.org_id=$1 and (p.date_created, p.id) < ($2, $3)
+		where p.org_id=$1 and (p.date_created, p.id) < ($2, $3) and p.version <> $6
 		  and (cardinality(p.site_ids)=0 or coalesce(cardinality($4::int[]),0)=0 or p.site_ids && $4::int[])
 		  and ($5::int[] is null or (cardinality(p.site_ids)>0 and p.site_ids <@ $5::int[]))
 		  and exists (select 1 from app_release_commits rc where rc.release_id=p.id)
 		order by p.date_created desc, p.id desc limit 1`,
-		c.orgID, rel.dateCreated, rel.id, rel.siteIDs, restrict).Scan(&id, &version, &created)
+		c.orgID, rel.dateCreated, rel.id, rel.siteIDs, restrict, rel.version).Scan(&id, &version, &created)
 	if errors.Is(err, pgx.ErrNoRows) {
 		notFound(w)
 		return
@@ -347,69 +337,4 @@ func (h *Handler) previousWithCommits(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version, "dateCreated": created.UTC().Format(time.RFC3339Nano), "lastCommit": last})
-}
-
-// CommitRef is one commit of a release with the paths it changed.
-type CommitRef struct {
-	SHA, Repository, Message, AuthorName string
-	At                                   *time.Time
-	Paths                                []string
-}
-
-// LoadReleaseCommits returns up to limit commits of an org's release, newest
-// first, each with at most 1,000 changed paths. The author email is not part
-// of the result: callers feed it to read models that may reach MCP.
-func LoadReleaseCommits(ctx context.Context, pool *pgxpool.Pool, orgID int64, version string, limit int) ([]CommitRef, error) {
-	if limit < 1 || limit > maxCommitsListed {
-		limit = maxCommitsListed
-	}
-	rows, err := pool.Query(ctx, `
-		select c.id, c.sha, r.name, c.message, c.author_name, c.committed_at
-		from app_releases rel
-		join app_release_commits rc on rc.release_id=rel.id
-		join app_commits c on c.id=rc.commit_id
-		join app_repositories r on r.id=c.repository_id
-		where rel.org_id=$1 and rel.version=$2
-		order by rc.position limit $3`, orgID, version, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CommitRef
-	var ids []int64
-	index := map[int64]int{}
-	for rows.Next() {
-		var id int64
-		var c CommitRef
-		if err := rows.Scan(&id, &c.SHA, &c.Repository, &c.Message, &c.AuthorName, &c.At); err != nil {
-			return nil, err
-		}
-		index[id] = len(out)
-		ids = append(ids, id)
-		out = append(out, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	files, err := pool.Query(ctx, `
-		select commit_id, path from (
-			select commit_id, path, row_number() over (partition by commit_id order by path) as n
-			from app_commit_files where commit_id = any($1)
-		) f where n <= $2 order by commit_id, path`, ids, maxPathsPerCommit)
-	if err != nil {
-		return nil, err
-	}
-	defer files.Close()
-	for files.Next() {
-		var id int64
-		var path string
-		if err := files.Scan(&id, &path); err != nil {
-			return nil, err
-		}
-		out[index[id]].Paths = append(out[index[id]].Paths, path)
-	}
-	return out, files.Err()
 }
