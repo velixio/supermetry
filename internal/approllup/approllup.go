@@ -22,6 +22,11 @@ import (
 // Every is how often the scheduler job reruns the recent days.
 const Every = 10 * time.Minute
 
+// completeDays is how many days back all raw data is still there, whatever the
+// retention: the shortest one is 7 days, less one because a day of the project
+// can begin before the day in UTC.
+const completeDays = 6
+
 // lockClass namespaces the per-site advisory lock that serialises recomputes.
 const lockClass = 0x41524c // "ARL"
 
@@ -106,12 +111,13 @@ func DayBounds(day time.Time, loc *time.Location) (start, end time.Time) {
 // every whole hour the day touches is recomputed from all events in that hour:
 // both neighbouring days then write the same count.
 func RecomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time) error {
-	return recomputeDay(ctx, pool, siteID, day, true, true)
+	return recomputeDay(ctx, pool, siteID, day, true, false)
 }
 
-// recomputeDay replaces the rollups of app events and sessions if health is set,
-// and those of product events if product is set.
-func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, product bool) error {
+// recomputeDay replaces the rollups of app events and sessions if health is set.
+// It replaces the active installs of the day too, but with keepActive it only
+// writes them if the day has none.
+func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, keepActive bool) error {
 	var zone string
 	if err := pool.QueryRow(ctx, `select timezone from sites where id = $1`, siteID).Scan(&zone); err != nil {
 		return fmt.Errorf("load site time zone: %w", err)
@@ -123,10 +129,8 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 		hourTo = hourTo.Add(time.Hour)
 	}
 	date := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-	if product {
-		if err := db.EnsureAppActiveDayPartitions(ctx, pool, date, date.AddDate(0, 0, 1)); err != nil {
-			return err
-		}
+	if err := db.EnsureAppActiveDayPartitions(ctx, pool, date, date.AddDate(0, 0, 1)); err != nil {
+		return err
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
@@ -137,12 +141,14 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 			sql  string
 			args []any
 		}
-		ofProduct := []statement{
-			{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}},
-			{"insert app active day", `
-insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
-select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`, []any{siteID, date, start, end}},
+		var statements []statement
+		if !keepActive {
+			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
 		}
+		statements = append(statements, statement{"insert app active day", `
+insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
+select $1, $2::date, a.* from (` + ActiveDaySelect + `) a
+where not exists (select 1 from app_active_day where site_id = $1 and day = $2::date)`, []any{siteID, date, start, end}})
 		ofHealth := []statement{
 			{"clear issue daily", `delete from app_issue_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert issue daily", `
@@ -227,12 +233,8 @@ where e.site_id = $1 and e.kind <> 'session' and k.value <> '' and e.issue_id in
   select distinct issue_id from app_events where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session')
 group by e.site_id, e.issue_id, k.key, left(k.value, 200)`, []any{siteID, start, end}},
 		}
-		var statements []statement
 		if health {
 			statements = append(statements, ofHealth...)
-		}
-		if product {
-			statements = append(statements, ofProduct...)
 		}
 		for _, s := range statements {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
@@ -301,11 +303,13 @@ func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) sche
 	}}
 }
 
-// RecomputeAll rebuilds the days of every live app project up to today: the
-// rollups of app events and sessions from the first of these, and those of
-// product events from the first product event. Rollups of earlier days stay,
-// because their raw data has expired and nothing could rebuild them. The
-// recompute-rollups command uses it.
+// RecomputeAll rebuilds the days of every live app project from its first raw
+// data to today. Stored daily counts of active installs older than seven days
+// are kept, because part of their raw data may have expired: events keep the
+// retention they were stored with, so the first day can be incomplete and later
+// days can be missing. Such a day is only written if it has no counts. The
+// rollups of app events and sessions are replaced from the first of these on.
+// The recompute-rollups command uses it.
 func RecomputeAll(ctx context.Context, pool *pgxpool.Pool, now time.Time) (int, error) {
 	rows, err := pool.Query(ctx, `
 with app as (
@@ -367,7 +371,7 @@ order by app.id`)
 			if err := ctx.Err(); err != nil {
 				return done, errors.Join(append(errs, err)...)
 			}
-			if err := recomputeDay(ctx, pool, s.id, d, !d.Before(health), !d.Before(product)); err != nil {
+			if err := recomputeDay(ctx, pool, s.id, d, !d.Before(health), d.Before(to.AddDate(0, 0, -completeDays))); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", s.id, d.Format(time.DateOnly), err))
 				continue
 			}

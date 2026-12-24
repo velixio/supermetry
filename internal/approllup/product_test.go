@@ -175,50 +175,64 @@ func TestRecomputeAllRebuildsProductDays(t *testing.T) {
 	}
 }
 
-// The raw data of a day can have expired in one source and not in the other.
-func TestRecomputeAllKeepsDaysWithoutRawData(t *testing.T) {
-	for _, test := range []struct {
-		name, appEvent, keep, stored string
-		days                         int
-	}{
-		{"active installs before the first product event", "2026-10-03", "2026-10-04",
-			`insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
-values (7, '2026-10-04', 5, '', '', '', 0, 0, 0, 1, 1, 0)`, 7},
-		{"releases before the first app event", "2026-10-08", "2026-10-07",
-			`insert into app_release_daily (site_id, day, release, platform, events, crashes, installs, crashed_installs, sessions, crashed_sessions)
-values (7, '2026-10-07', '1.0.0', 'ios', 1, 0, 1, 0, 0, 0)`, 4},
+// Events keep the retention they were stored with. After a project went from 365
+// days to 7 and back, the first day can be incomplete and later days be missing.
+func TestRecomputeAllKeepsStoredActiveInstallsOfOldDays(t *testing.T) {
+	ctx := context.Background()
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true)
+	p.Add(t, appfixture.ProductHit{Install: "A", At: time.Date(2026, 10, 15, 10, 0, 0, 0, time.UTC), Screen: "/home", Platform: "ios"})
+	for d, installs := range map[string]int{
+		"2026-10-06": 5,                  // events of 3 installs are left
+		"2026-10-10": 2, "2026-10-13": 2, // no events are left
+		"2026-10-14": 2, // recent, without events
+		"2026-10-15": 4, // recent, with events of one install
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			ctx := context.Background()
-			p := appfixture.NewProduct(t, "UTC")
-			p.AddDataset(t, true)
-			if err := db.EnsureAppEventPartitions(ctx, p.Pool, day("2026-10-01"), day("2026-11-01")); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Pool.Exec(ctx, `insert into app_events (site_id, ts, received_at, event_id, kind, release, platform)
-values (7, $1, $1, 'e1', 'error', '1.0.0', 'ios')`, day(test.appEvent).Add(12*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Pool.Exec(ctx, test.stored); err != nil {
-				t.Fatal(err)
-			}
-			days, err := approllup.RecomputeAll(ctx, p.Pool, p.Now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if days != test.days {
-				t.Errorf("days = %d, want %d", days, test.days)
-			}
-			var kept, rebuiltProduct, rebuiltApp int
-			if err := p.Pool.QueryRow(ctx, `select
-  (select count(*) from app_active_day where day = $1 and day < '2026-10-06') + (select count(*) from app_release_daily where day = $1),
-  (select count(*) from app_active_day where day >= '2026-10-06'),
-  (select count(*) from app_release_daily where day = $2)`, day(test.keep), day(test.appEvent)).Scan(&kept, &rebuiltProduct, &rebuiltApp); err != nil {
-				t.Fatal(err)
-			}
-			if kept != 1 || rebuiltProduct != 8 || rebuiltApp != 1 {
-				t.Errorf("kept %d, active installs %d, releases %d, want 1, 8, 1", kept, rebuiltProduct, rebuiltApp)
-			}
-		})
+		if _, err := p.Pool.Exec(ctx, `insert into app_active_day (site_id, day, visitor_id, events, screens, sessions, engagement_ms)
+select 7, $1::date, 9000 + n, 0, 1, 1, 0 from generate_series(1, $2::int) n`, day(d), installs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]int{
+		"2026-10-06": 5, "2026-10-10": 2, "2026-10-13": 2, // kept
+		"2026-10-07": 2, "2026-10-08": 2, "2026-10-09": 1, // had none
+		"2026-10-15": 1, // replaced, and nothing for 10-14
+	}
+	for run := range 2 {
+		days, err := approllup.RecomputeAll(ctx, p.Pool, time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := countByDay(t, p); days != 15 || !reflect.DeepEqual(got, want) {
+			t.Fatalf("run %d: %d days, rows per day = %v, want 15 days, %v", run+1, days, got, want)
+		}
+	}
+}
+
+// Product events can reach further back than app events.
+func TestRecomputeAllKeepsReleasesBeforeTheFirstAppEvent(t *testing.T) {
+	ctx := context.Background()
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true)
+	if err := db.EnsureAppEventPartitions(ctx, p.Pool, day("2026-10-01"), day("2026-11-01")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Pool.Exec(ctx, `insert into app_events (site_id, ts, received_at, event_id, kind, release, platform)
+values (7, $1, $1, 'e1', 'error', '1.0.0', 'ios')`, day("2026-10-08").Add(12*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Pool.Exec(ctx, `insert into app_release_daily (site_id, day, release, platform, events) values (7, '2026-10-07', '1.0.0', 'ios', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	days, err := approllup.RecomputeAll(ctx, p.Pool, p.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releases, installs int
+	if err := p.Pool.QueryRow(ctx, `select (select count(*) from app_release_daily where day in ('2026-10-07', '2026-10-08')), (select count(*) from app_active_day)`).Scan(&releases, &installs); err != nil {
+		t.Fatal(err)
+	}
+	if days != 4 || releases != 2 || installs != 8 {
+		t.Fatalf("%d days, %d release rows, %d active installs, want 4, 2, 8", days, releases, installs)
 	}
 }
