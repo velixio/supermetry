@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "Nama host tanpa https:// atau jalur, mis. supermetry.com.",
   "uiFlows.site.domainHintManaged": "Gunakan domain lengkap seperti example.com.",
   "uiFlows.site.notDomain": "host \"{host}\" bukan domain: gunakan sesuatu seperti example.com",
+  "uiFlows.site.acceptedFrom": "Peristiwa diterima dari",
+  "uiFlows.site.acceptedHint": "Host lain ditolak. Pisahkan beberapa host dengan koma; *.example.com menerima semua subdomain.",
   "uiFlows.site.timezone": "Zona waktu",
   "uiFlows.site.timezoneHint": "Setiap hari dimulai pada tengah malam di zona ini.",
   "uiFlows.site.timezoneSearch": "Cari zona waktu…",

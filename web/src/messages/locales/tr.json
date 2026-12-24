@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "https:// veya yol olmadan ana makine adı, ör. supermetry.com.",
   "uiFlows.site.domainHintManaged": "example.com gibi tam bir alan adı kullanın.",
   "uiFlows.site.notDomain": "\"{host}\" ana makinesi bir alan adı değil: example.com gibi bir şey kullanın",
+  "uiFlows.site.acceptedFrom": "Olayların kabul edildiği yerler",
+  "uiFlows.site.acceptedHint": "Diğer ana bilgisayarlar reddedilir. Birden fazlasını virgülle ayırın; *.example.com tüm alt alan adlarını kabul eder.",
   "uiFlows.site.timezone": "Saat dilimi",
   "uiFlows.site.timezoneHint": "Her gün bu saat diliminde gece yarısı başlar.",
   "uiFlows.site.timezoneSearch": "Saat dilimlerinde ara…",

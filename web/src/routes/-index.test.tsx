@@ -84,7 +84,7 @@ describe('onboarding', () => {
     await waitFor(() =>
       expect(createSite).toHaveBeenCalledWith({
         name: 'docs.supermetry.com',
-        hosts: ['docs.supermetry.com'],
+        hosts: ['docs.supermetry.com', 'www.docs.supermetry.com'],
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         retention_days: 90,
         revenue_currency: 'USD',

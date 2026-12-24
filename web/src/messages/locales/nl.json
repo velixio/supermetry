@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "Hostnaam zonder https:// of pad, bijv. supermetry.com.",
   "uiFlows.site.domainHintManaged": "Gebruik een volledig domein zoals example.com.",
   "uiFlows.site.notDomain": "host \"{host}\" is geen domein: gebruik iets als example.com",
+  "uiFlows.site.acceptedFrom": "Gebeurtenissen worden geaccepteerd van",
+  "uiFlows.site.acceptedHint": "Andere hosts worden geweigerd. Scheid meerdere met komma’s; *.example.com accepteert elk subdomein.",
   "uiFlows.site.timezone": "Tijdzone",
   "uiFlows.site.timezoneHint": "Elke dag begint om middernacht in deze tijdzone.",
   "uiFlows.site.timezoneSearch": "Tijdzones zoeken…",

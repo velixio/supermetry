@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "https://나 경로 없는 호스트 이름입니다. 예: supermetry.com.",
   "uiFlows.site.domainHintManaged": "example.com과 같은 전체 도메인을 사용하세요.",
   "uiFlows.site.notDomain": "호스트 \"{host}\"은(는) 도메인이 아닙니다. example.com과 같은 형식을 사용하세요",
+  "uiFlows.site.acceptedFrom": "이벤트를 허용하는 호스트",
+  "uiFlows.site.acceptedHint": "다른 호스트는 거부됩니다. 여러 개는 쉼표로 구분하세요. *.example.com은 모든 하위 도메인을 허용합니다.",
   "uiFlows.site.timezone": "시간대",
   "uiFlows.site.timezoneHint": "각 날짜는 이 시간대의 자정에 시작됩니다.",
   "uiFlows.site.timezoneSearch": "시간대 검색…",

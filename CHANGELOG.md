@@ -79,6 +79,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: assignee, priority and snooze of an issue are sent only when an option is chosen, no longer while you move through the options with the keyboard.
 - App Monitoring: deleting a cron monitor asks first, names its environment and says what is deleted with it.
 - App Monitoring: deleting a saved view or a comment asks first. The menu of saved views applies a view only when you choose it, no longer while you move through it with the keyboard.
+- A new web project also accepts events from the `www.` form of its domain, or from the bare domain when you enter the `www.` form. The form shows the list before the project is created, and you can take the added host out. The API creates a project with exactly the hosts it gets, as before.
 
 ### Fixed
 

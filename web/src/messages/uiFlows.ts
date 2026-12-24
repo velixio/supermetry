@@ -79,6 +79,8 @@ export const uiFlows = {
     domainHint: 'Hostname without https:// or a path, e.g. supermetry.com.',
     domainHintManaged: 'Use a full domain such as example.com.',
     notDomain: fmt('host "{host}" is not a domain: use something like example.com', (host: string) => ({ host })),
+    acceptedFrom: 'Events are accepted from',
+    acceptedHint: 'Other hosts are refused. Separate several with commas; *.example.com accepts every subdomain.',
     timezone: 'Time zone',
     timezoneHint: 'Each day starts at midnight in this zone.',
     timezoneSearch: 'Search time zones…',

@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "Имя хоста без https:// и пути, например supermetry.com.",
   "uiFlows.site.domainHintManaged": "Укажите полный домен, например example.com.",
   "uiFlows.site.notDomain": "«{host}» не является доменом: укажите что-то вроде example.com",
+  "uiFlows.site.acceptedFrom": "События принимаются с",
+  "uiFlows.site.acceptedHint": "Другие хосты отклоняются. Несколько разделяйте запятыми; *.example.com принимает все поддомены.",
   "uiFlows.site.timezone": "Часовой пояс",
   "uiFlows.site.timezoneHint": "Каждый день начинается в полночь в этом часовом поясе.",
   "uiFlows.site.timezoneSearch": "Поиск часового пояса…",

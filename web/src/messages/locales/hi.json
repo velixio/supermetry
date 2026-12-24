@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "https:// या पाथ के बिना होस्टनाम, जैसे supermetry.com।",
   "uiFlows.site.domainHintManaged": "example.com जैसा पूरा डोमेन इस्तेमाल करें।",
   "uiFlows.site.notDomain": "होस्ट \"{host}\" डोमेन नहीं है: example.com जैसा कुछ इस्तेमाल करें",
+  "uiFlows.site.acceptedFrom": "इवेंट यहाँ से स्वीकार होते हैं",
+  "uiFlows.site.acceptedHint": "बाकी होस्ट अस्वीकार होते हैं। एक से ज़्यादा को कॉमा से अलग करें; *.example.com हर सबडोमेन स्वीकार करता है।",
   "uiFlows.site.timezone": "टाइमज़ोन",
   "uiFlows.site.timezoneHint": "हर दिन इस ज़ोन की आधी रात से शुरू होता है।",
   "uiFlows.site.timezoneSearch": "टाइमज़ोन खोजें…",

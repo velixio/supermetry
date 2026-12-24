@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "اسم المضيف دون https:// أو مسار، مثل supermetry.com.",
   "uiFlows.site.domainHintManaged": "استخدم نطاقًا كاملًا مثل example.com.",
   "uiFlows.site.notDomain": "المضيف \"{host}\" ليس نطاقًا: استخدم شيئًا مثل example.com",
+  "uiFlows.site.acceptedFrom": "تُقبل الأحداث من",
+  "uiFlows.site.acceptedHint": "تُرفض المضيفات الأخرى. افصل بين عدة مضيفات بفواصل؛ ويقبل ‎*.example.com‎ كل النطاقات الفرعية.",
   "uiFlows.site.timezone": "المنطقة الزمنية",
   "uiFlows.site.timezoneHint": "يبدأ كل يوم عند منتصف الليل في هذه المنطقة.",
   "uiFlows.site.timezoneSearch": "ابحث في المناطق الزمنية…",

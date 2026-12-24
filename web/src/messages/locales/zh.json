@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "主机名，不含 https:// 和路径，例如 supermetry.com。",
   "uiFlows.site.domainHintManaged": "请使用完整域名，例如 example.com。",
   "uiFlows.site.notDomain": "主机“{host}”不是域名：请使用类似 example.com 的格式",
+  "uiFlows.site.acceptedFrom": "接受来自以下主机的事件",
+  "uiFlows.site.acceptedHint": "其他主机会被拒绝。多个主机请用逗号分隔；*.example.com 接受所有子域名。",
   "uiFlows.site.timezone": "时区",
   "uiFlows.site.timezoneHint": "每一天从该时区的午夜开始。",
   "uiFlows.site.timezoneSearch": "搜索时区…",

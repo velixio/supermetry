@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "https:// やパスを含まないホスト名です。例：supermetry.com。",
   "uiFlows.site.domainHintManaged": "example.comのような完全なドメインを使用してください。",
   "uiFlows.site.notDomain": "ホスト「{host}」はドメインではありません。example.comのような形式を使用してください",
+  "uiFlows.site.acceptedFrom": "イベントを受け付けるホスト",
+  "uiFlows.site.acceptedHint": "その他のホストは拒否されます。複数ある場合はカンマで区切ってください。*.example.com はすべてのサブドメインを受け付けます。",
   "uiFlows.site.timezone": "タイムゾーン",
   "uiFlows.site.timezoneHint": "各日は、このタイムゾーンの午前0時に始まります。",
   "uiFlows.site.timezoneSearch": "タイムゾーンを検索…",

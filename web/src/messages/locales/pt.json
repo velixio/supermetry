@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "Nome do host sem https:// nem caminho, por exemplo supermetry.com.",
   "uiFlows.site.domainHintManaged": "Use um domínio completo, como example.com.",
   "uiFlows.site.notDomain": "o host \"{host}\" não é um domínio: use algo como example.com",
+  "uiFlows.site.acceptedFrom": "Eventos são aceitos de",
+  "uiFlows.site.acceptedHint": "Outros hosts são recusados. Separe vários com vírgulas; *.example.com aceita todos os subdomínios.",
   "uiFlows.site.timezone": "Fuso horário",
   "uiFlows.site.timezoneHint": "Cada dia começa à meia-noite neste fuso.",
   "uiFlows.site.timezoneSearch": "Pesquisar fusos horários…",

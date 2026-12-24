@@ -5025,6 +5025,8 @@
   "uiFlows.site.domainHint": "https:// ও পাথ ছাড়া হোস্টনাম, যেমন supermetry.com।",
   "uiFlows.site.domainHintManaged": "example.com-এর মতো পূর্ণ ডোমেইন দিন।",
   "uiFlows.site.notDomain": "হোস্ট \"{host}\" কোনো ডোমেইন নয়: example.com-এর মতো কিছু ব্যবহার করুন",
+  "uiFlows.site.acceptedFrom": "যেখান থেকে ইভেন্ট গ্রহণ করা হয়",
+  "uiFlows.site.acceptedHint": "অন্য হোস্ট প্রত্যাখ্যান করা হয়। একাধিক হলে কমা দিয়ে আলাদা করুন; *.example.com সব সাবডোমেন গ্রহণ করে।",
   "uiFlows.site.timezone": "টাইম জোন",
   "uiFlows.site.timezoneHint": "প্রতিটি দিন এই অঞ্চলের মধ্যরাতে শুরু।",
   "uiFlows.site.timezoneSearch": "টাইম জোন খুঁজুন…",
