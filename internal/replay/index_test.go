@@ -271,6 +271,133 @@ func TestIndexWriterLimitsTheRowsWithoutAPartition(t *testing.T) {
 	}
 }
 
+// The first project has more refused rows than one flush can find. The good rows of the
+// others beside a refused one are stored all the same.
+func TestIndexWriterLooksForRefusedRowsInTurn(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	add := func(site int32, session int64, day, at time.Time) {
+		coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: site, SessionID: session, Day: day, At: at, Bytes: 1})
+	}
+	impossible := time.Date(5_880_000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range int64(150) {
+		add(1, i, impossible, day)
+	}
+	const good = 300
+	for _, site := range []int32{2, 3} {
+		for i := range int64(good) {
+			add(site, i, day, day)
+		}
+		add(site, good, impossible, day)
+	}
+	if err := writer.flush(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range []int32{2, 3} {
+		var stored int
+		if err := pool.QueryRow(ctx, `select count(*) from replay_sessions where site_id=$1`, site).Scan(&stored); err != nil || stored != good {
+			t.Errorf("%d rows of project %d are stored, %v; want %d", stored, site, err, good)
+		}
+	}
+	if len(pending) == 0 || dropped+len(pending) != 152 || writer.leftOut != dropped {
+		t.Errorf("%d rows wait, %d are left out and %d noted for the log; want some, and 152 in all", len(pending), dropped, writer.leftOut)
+	}
+	for key := range pending {
+		if key.siteID != 1 {
+			t.Errorf("visit %d of project %d waits", key.sessionID, key.siteID)
+		}
+	}
+	for flushes := 1; len(pending) > 0; flushes++ {
+		if flushes == 10 {
+			t.Fatalf("%d rows still wait", len(pending))
+		}
+		if err := writer.flush(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dropped != 152 {
+		t.Errorf("%d rows are left out, want 152", dropped)
+	}
+}
+
+func TestIndexWriterLeavesOutRowsOfTheProjectWithTheMost(t *testing.T) {
+	dropped := 0
+	writer := NewIndexWriter(nil, time.Hour, func() { dropped++ })
+	now := time.Now()
+	pending := map[indexKey]indexRow{}
+	add := func(site int32, count int, refused time.Time) {
+		for i := range int64(count) {
+			key := indexKey{site, i}
+			pending[key] = indexRow{key: key, refused: refused.Add(time.Duration(i) * time.Millisecond)}
+		}
+	}
+	add(1, maxRefusedReplays, now.Add(-time.Minute))
+	add(2, maxRefusedReplays+3, now.Add(-time.Minute))
+	add(3, 101, now.Add(-time.Hour)) // the oldest, but few
+	for i := range int64(5) {        // not refused
+		pending[indexKey{4, i}] = indexRow{key: indexKey{4, i}}
+	}
+	all := len(pending)
+	(&indexFlush{IndexWriter: writer, pending: pending}).giveUp(now)
+	left := map[int32]int{}
+	for key := range pending {
+		left[key.siteID]++
+	}
+	if left[1] != 4950 || left[2] != 4949 || left[3] != 101 || left[4] != 5 || dropped != all-len(pending) {
+		t.Errorf("the projects keep %v rows and %d are left out; want 4950, 4949, 101 and 5", left, dropped)
+	}
+	if _, ok := pending[indexKey{1, 0}]; ok {
+		t.Error("the oldest row of the first project is still there")
+	}
+	if _, ok := pending[indexKey{1, maxRefusedReplays - 1}]; !ok {
+		t.Error("the newest row of the first project is left out")
+	}
+}
+
+// Partitions begin at midnight in the time zone of the database. A row near the end of
+// a month does not wait with those of the next one.
+func TestIndexWriterFollowsTheTimeZoneOfTheDatabase(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	config := pool.Config()
+	config.ConnConfig.RuntimeParams["timezone"] = "Pacific/Auckland"
+	zoned, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zoned.Close()
+	day := time.Date(2001, 10, 31, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, zoned, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	writer := NewIndexWriter(zoned, time.Hour, func() { t.Error("unexpected drop") })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	// Midnight in Auckland is at 11:00 UTC.
+	for session, hour := range map[int64]int{1: 10, 2: 12} {
+		coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: 1, SessionID: session, Day: day, At: day.Add(time.Duration(hour) * time.Hour), Bytes: 1})
+	}
+	if err := writer.flush(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	var stored int64
+	if err := pool.QueryRow(ctx, `select coalesce(sum(session_id),0) from replay_sessions`).Scan(&stored); err != nil || stored != 1 || writer.unplaced != 1 {
+		t.Errorf("stored %d and %d wait for a partition, %v; want only visit 1, and 1", stored, writer.unplaced, err)
+	}
+}
+
 func TestIndexWriterStopsWithARefusedRow(t *testing.T) {
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
