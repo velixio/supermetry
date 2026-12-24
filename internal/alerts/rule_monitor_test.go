@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,4 +165,167 @@ func TestMonitorRecoveryAfterUndeliveredMissSendsNothing(t *testing.T) {
 		t.Fatalf("deliveries = %d, want 0", f.deliverer.calls)
 	}
 	_ = alert
+}
+
+// monitorStep is one thing that happens to the monitor "nightly", at a time after
+// the start of the test.
+type monitorStep struct {
+	at time.Duration
+	do string // ok, error, start (a run that never ends), sweep, rule, silence (one hour)
+}
+
+// monitorPlay lets a weekly job and a rule for it live through a list of steps.
+type monitorPlay struct {
+	*ruleFixture
+	store *appmonitors.Store
+	rule  Rule
+	begin time.Time
+	alert Alert
+}
+
+func newMonitorPlay(t *testing.T, on ...string) *monitorPlay {
+	f := newRuleFixture(t)
+	// A Tuesday: the slot, Monday at 2:00, is 138 hours away.
+	day := f.now.Truncate(24 * time.Hour)
+	for day.Weekday() != time.Tuesday {
+		day = day.AddDate(0, 0, 1)
+	}
+	return &monitorPlay{ruleFixture: f, rule: monitorRule(f, on...), begin: day.Add(8 * time.Hour),
+		store: appmonitors.NewStore(f.pool, func() time.Time { return f.now })}
+}
+
+func (p *monitorPlay) do(t *testing.T, step monitorStep) {
+	t.Helper()
+	ctx := context.Background()
+	p.now = p.begin.Add(step.at)
+	var err error
+	switch step.do {
+	case "ok", "error", "start":
+		status := step.do
+		if status == "start" {
+			status = appmonitors.StatusInProgress
+		}
+		err = p.store.Record(ctx, appmonitors.CheckIn{SiteID: p.siteID, Slug: "nightly", Environment: "production", ID: appmonitors.NewUUID(), Status: status, At: p.now,
+			Config: &appmonitors.Config{ScheduleType: appmonitors.ScheduleCrontab, Schedule: "0 2 * * 1", MarginMinutes: 1, MaxRuntimeMinutes: 30}})
+	case "sweep":
+		_, _, err = p.store.Sweep(ctx, p.now)
+	case "rule":
+		p.alert = p.newRule(t, "Weekly job", p.rule)
+		_, err = p.pool.Exec(ctx, `update alerts set created_at=$2 where id=$1`, p.alert.ID, p.now)
+	case "silence":
+		from, to := p.now, p.now.Add(time.Hour)
+		_, err = p.service.CreateSilence(ctx, p.principal, p.siteID, SilenceInput{Kind: SilenceKindSilence, StartsAt: &from, EndsAt: &to})
+	default:
+		t.Fatalf("unknown step %q", step.do)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", step.do, err)
+	}
+}
+
+// play runs the rule after each step and every half hour, until a day after the
+// last step. It returns the statuses the rule sent, in order.
+func (p *monitorPlay) play(t *testing.T, steps []monitorStep) string {
+	t.Helper()
+	run := func() {
+		t.Helper()
+		if err := p.silenceEval(nil).WithMonitors(p.store).Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := steps[0].at
+	for end := steps[len(steps)-1].at + 27*time.Hour; at <= end; at += 30 * time.Minute {
+		for len(steps) > 0 && steps[0].at <= at {
+			p.do(t, steps[0])
+			steps = steps[1:]
+			run()
+		}
+		p.now = p.begin.Add(at)
+		run()
+	}
+	var sent []string
+	for _, n := range p.deliverer.notifications {
+		if n.Rule.Status == ruleStatusResolve && n.Rule.OpenedBy == "" {
+			t.Error("a recovery does not name its failure")
+		}
+		sent = append(sent, n.Rule.Status)
+	}
+	return strings.Join(sent, " ")
+}
+
+func TestMonitorOutagesAreReportedOnce(t *testing.T) {
+	const h = time.Hour
+	for _, tt := range []struct {
+		name  string
+		on    string
+		steps []monitorStep
+		want  string
+	}{
+		{"rule created during an outage", "failed",
+			[]monitorStep{{0, "error"}, {10 * time.Minute, "rule"}, {30 * time.Minute, "ok"}, {h, "error"}}, "firing"},
+		{"the first outage is of a kind the rule does not report", "failed",
+			[]monitorStep{{0, "rule"}, {0, "start"}, {h, "sweep"}, {4 * h, "ok"}, {10 * h, "error"}}, "firing"},
+		{"the first outage began in a silence", "failed",
+			[]monitorStep{{0, "rule"}, {0, "silence"}, {10 * time.Minute, "error"}, {3 * h, "ok"}, {10 * h, "error"}}, "firing"},
+		{"the same, and the second outage ends", "failed",
+			[]monitorStep{{0, "rule"}, {0, "silence"}, {10 * time.Minute, "error"}, {3 * h, "ok"}, {10 * h, "error"}, {40 * h, "ok"}}, "firing resolved"},
+		{"two failures before the same slot", "failed",
+			[]monitorStep{{0, "rule"}, {0, "ok"}, {h, "error"}, {2 * h, "ok"}, {3 * h, "error"}, {4 * h, "ok"}}, "firing resolved firing resolved"},
+		{"a missed job runs almost 48 hours late", "missed",
+			[]monitorStep{{0, "rule"}, {0, "ok"}, {138*h + 5*time.Minute, "sweep"}, {186 * h, "ok"}}, "firing resolved"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newMonitorPlay(t, tt.on).play(t, tt.steps); got != tt.want {
+				t.Fatalf("sent %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Releases up to v0.1.38 used the expected time in the key of a failure, and did
+// not send the recovery of an outage longer than a day.
+func TestMonitorAlertsAfterAnUpdate(t *testing.T) {
+	const h = time.Hour
+	for _, tt := range []struct {
+		name     string
+		before   []monitorStep
+		reported []time.Duration // the failures the old release reported
+		after    []monitorStep
+		want     string
+	}{
+		{"an open incident is not reported again, and closes",
+			[]monitorStep{{0, "rule"}, {0, "error"}}, []time.Duration{0},
+			[]monitorStep{{2 * h, "ok"}}, "resolved"},
+		{"a new failure before the same slot is reported",
+			[]monitorStep{{0, "rule"}, {0, "error"}, {h, "ok"}}, []time.Duration{0},
+			[]monitorStep{{2 * h, "error"}, {3 * h, "ok"}}, "resolved firing resolved"},
+		{"the recovery of a long outage does not end the next one",
+			[]monitorStep{{0, "rule"}, {0, "error"}, {130 * h, "ok"}, {138 * h, "ok"}, {140 * h, "error"}}, []time.Duration{0, 140 * h},
+			[]monitorStep{{145 * h, "ok"}}, "resolved"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newMonitorPlay(t, "failed")
+			p.do(t, monitorStep{-time.Hour, "ok"}) // from here on there is an expected time
+			for _, step := range tt.before {
+				p.do(t, step)
+			}
+			var last string
+			for _, at := range tt.reported {
+				ts := p.begin.Add(at)
+				if err := p.pool.QueryRow(context.Background(), `insert into app_alert_fired(alert_id,dedup_key,fired_at)
+  select $1, 'monitor:'||monitor_id||':'||extract(epoch from expected_at)::bigint||':error', $2::timestamptz + interval '1 minute'
+  from app_checkins where site_id=$3 and ts=$2 and failure_status='error' returning dedup_key`, p.alert.ID, ts, p.siteID).Scan(&last); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The rule runs once more before anything else happens.
+			steps := append([]monitorStep{{tt.after[0].at - time.Hour/2, "sweep"}}, tt.after...)
+			if got := p.play(t, steps); got != tt.want {
+				t.Fatalf("sent %q, want %q", got, tt.want)
+			}
+			if got := p.deliverer.notifications[0].Rule.OpenedBy; got != last {
+				t.Fatalf("the first recovery closes %q, want %q", got, last)
+			}
+		})
+	}
 }

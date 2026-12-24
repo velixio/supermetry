@@ -36,8 +36,8 @@ func monitorTriggerName(status string) string {
 // monitorCandidates turns the monitor crossings of the last day (or since the
 // rule was created) into candidates. A crossing is recorded once by the
 // monitor state machine, which applies the failure and recovery thresholds, so
-// this only filters and keys: monitor:<id>:<expected unix>:<status> for a
-// failure, monitor:<id>:<recovered unix>:resolved for a recovery.
+// this only filters and keys: see failureKeys for a failure;
+// monitor:<id>:<recovered unix>:resolved for a recovery.
 func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site sites.Site, now time.Time) ([]Candidate, error) {
 	if e.monitors == nil {
 		return nil, nil
@@ -57,7 +57,7 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 		return nil, err
 	}
 	notifyResolve := rule.NotifyOnResolve == nil || *rule.NotifyOnResolve
-	withheld, err := e.withheldFailures(ctx, alert, events)
+	failures, err := e.failureKeys(ctx, alert.ID, events)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	// resolves only that.
 	failed := map[int64]string{}
 	var out []Candidate
-	for _, ev := range events {
+	for i, ev := range events {
 		if len(trig.Slugs) > 0 && !slices.Contains(trig.Slugs, ev.Slug) {
 			continue
 		}
@@ -81,7 +81,11 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			var known bool
 			openedBy, known = failed[ev.MonitorID]
 			delete(failed, ev.MonitorID)
-			if !notifyResolve {
+			// A recovery that was not reported in time is dropped once a later failure
+			// was: it would read as the end of an outage that is still going on.
+			if !notifyResolve || slices.ContainsFunc(events[i+1:], func(later appmonitors.AlertEvent) bool {
+				return !later.Recovery && later.MonitorID == ev.MonitorID && failures[eventKey(later)].fired
+			}) {
 				continue
 			}
 			if !known { // the outage began before the time these events are from
@@ -103,8 +107,9 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			if ev.ExpectedAt != nil {
 				when = *ev.ExpectedAt
 			}
-			key, status, severity = "monitor:"+id+":"+strconv.FormatInt(when.Unix(), 10)+":"+ev.Status, ruleStatusFiring, "critical"
-			if openedBy == "" && !withheld[key] {
+			failure := failures[eventKey(ev)]
+			key, status, severity = failure.key, ruleStatusFiring, "critical"
+			if openedBy == "" && !failure.withheld {
 				failed[ev.MonitorID] = key
 			}
 		}
@@ -139,33 +144,57 @@ func (e *RuleEvaluator) openFailure(ctx context.Context, alertID int64, prefix s
 	return key, nil
 }
 
-// withheldFailures returns the failure keys whose notice was committed without
-// being sent (silenced, or no enabled channel); they carry a suppressed marker.
-func (e *RuleEvaluator) withheldFailures(ctx context.Context, alert Alert, events []appmonitors.AlertEvent) (map[string]bool, error) {
-	var markers []string
+// monitorFailure is what a rule knows about one failure event.
+type monitorFailure struct {
+	key      string
+	fired    bool // the key was committed
+	withheld bool // committed without being sent (silenced, or no enabled channel)
+}
+
+// failureKeys looks up the failure events by their eventKey, which is also the key
+// they fire with. Releases up to v0.1.38 used the expected time instead
+// (slotKey), so that a second failure of the same slot was lost. A failure they
+// have reported keeps that key: it is not reported again, and its recovery
+// closes the incident opened with it.
+func (e *RuleEvaluator) failureKeys(ctx context.Context, alertID int64, events []appmonitors.AlertEvent) (map[string]monitorFailure, error) {
+	var keys []string
 	for _, ev := range events {
 		if !ev.Recovery {
-			markers = append(markers, suppressedKeyPrefix+monitorFailureKey(ev))
+			keys = append(keys, eventKey(ev), suppressedKeyPrefix+eventKey(ev), slotKey(ev), suppressedKeyPrefix+slotKey(ev))
 		}
 	}
-	out := map[string]bool{}
-	if len(markers) == 0 {
+	out := map[string]monitorFailure{}
+	if len(keys) == 0 {
 		return out, nil
 	}
-	seen, err := e.dedup.AppFired(ctx, alert.ID, markers)
+	seen, err := e.dedup.AppFired(ctx, alertID, keys)
 	if err != nil {
 		return nil, err
 	}
-	for marker := range seen {
-		out[marker[len(suppressedKeyPrefix):]] = true
+	for _, ev := range events {
+		if ev.Recovery {
+			continue
+		}
+		f := monitorFailure{key: eventKey(ev)}
+		// A failure after the notice is another one of the same slot.
+		if at, ok := seen[slotKey(ev)]; ok && !ev.At.After(at) {
+			f.key = slotKey(ev)
+		}
+		_, f.fired = seen[f.key]
+		_, f.withheld = seen[suppressedKeyPrefix+f.key]
+		out[eventKey(ev)] = f
 	}
 	return out, nil
 }
 
-func monitorFailureKey(ev appmonitors.AlertEvent) string {
+func eventKey(ev appmonitors.AlertEvent) string {
+	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, ev.At.UnixMicro(), ev.Status)
+}
+
+func slotKey(ev appmonitors.AlertEvent) string {
 	when := ev.At
 	if ev.ExpectedAt != nil {
 		when = *ev.ExpectedAt
 	}
-	return "monitor:" + strconv.FormatInt(ev.MonitorID, 10) + ":" + strconv.FormatInt(when.Unix(), 10) + ":" + ev.Status
+	return fmt.Sprintf("monitor:%d:%d:%s", ev.MonitorID, when.Unix(), ev.Status)
 }
