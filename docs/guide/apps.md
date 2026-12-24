@@ -210,7 +210,7 @@ switch under **Settings, Inbound filters** of the app project (owner or admin):
 | Filter | What it drops | Default |
 |---|---|---|
 | Browser extensions | Events with a stack frame from a `chrome-extension://`, `moz-extension://` or `safari-extension://` file | On |
-| Crawlers | Events sent with a crawler or bot User-Agent. `curl` counts as one, so use `curl -A my-test` for a test | On |
+| Crawlers | Events with the User-Agent of a search engine or another bot, for example when Googlebot opens a page and it fails. SDKs, HTTP libraries and tools such as `curl` do not count | On |
 | Localhost | Events whose request URL is `localhost`, a `.localhost` name or a loopback address | The server's `SUPERMETRY_SENTRY_FILTER_LOCALHOST` (off unless set) |
 
 The localhost switch follows the server-wide setting until you change it for a
