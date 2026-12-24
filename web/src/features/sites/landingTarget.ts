@@ -1,5 +1,4 @@
-import { canCreateSites } from '@/components/Sidebar'
-import type { Me } from '@/lib/me'
+import { canCreateSites, type Me } from '@/lib/me'
 
 /** Where `/app` sends this user: a project, or the settings of an organization without projects for them. */
 export function landingTarget(me: Me): string | undefined {
