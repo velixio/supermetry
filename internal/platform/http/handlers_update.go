@@ -101,6 +101,10 @@ func terminalUpdateStatus(status string) bool {
 	return status == string(updatehelper.StateComplete) || status == string(updatehelper.StateFailed) || status == string(updatehelper.StateRecoveryRequired)
 }
 
+// maxUpdateRenumbers is far above the number of updates between a backup and its
+// restore.
+const maxUpdateRenumbers = 1000
+
 func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	principal, ok := h.adminPrincipal(w, r)
 	if !ok {
@@ -173,10 +177,22 @@ func (h *handler) adminApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	_, err = h.deps.UpdateStarter.Start(r.Context(), updatehelper.Request{
-		Version: updatehelper.ProtocolVersion, JobID: strconv.FormatInt(job.ID, 10),
-		TargetVersion: job.TargetVersion, Nonce: nonce,
-	})
+	for renumbered := 0; ; renumbered++ {
+		var answer updatehelper.Response
+		answer, err = h.deps.UpdateStarter.Start(r.Context(), updatehelper.Request{
+			Version: updatehelper.ProtocolVersion, JobID: strconv.FormatInt(job.ID, 10),
+			TargetVersion: job.TargetVersion, Nonce: nonce,
+		})
+		if err == nil || answer.ErrorCode != "job_conflict" || renumbered == maxUpdateRenumbers {
+			break
+		}
+		next, renumberErr := h.deps.Admin.RenumberUndispatchedUpdate(r.Context(), principal.UserID, job.ID)
+		if renumberErr != nil {
+			err = errors.Join(err, renumberErr)
+			break
+		}
+		job.ID = next
+	}
 	if err != nil {
 		if errors.Is(err, updateclient.ErrUnavailable) {
 			_ = h.deps.Admin.FailUndispatchedUpdate(r.Context(), principal.UserID, job.ID, "helper_unavailable")

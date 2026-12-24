@@ -3,11 +3,15 @@ package platformhttp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
 	"supermetry/internal/platform/admin"
@@ -19,6 +23,7 @@ import (
 	"supermetry/internal/platform/users"
 	"supermetry/internal/testpg"
 	"supermetry/internal/updatecheck"
+	"supermetry/internal/updateclient"
 	"supermetry/internal/updatehelper"
 )
 
@@ -109,7 +114,9 @@ func TestAdminCheckUpdateForcesRefresh(t *testing.T) {
 	}
 }
 
-func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
+// updateRequests returns a function that asks for an update as an admin.
+func updateRequests(t *testing.T, starter *fakeUpdateStarter) (*pgxpool.Pool, func(body string) *httptest.ResponseRecorder) {
+	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -128,7 +135,6 @@ func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update users set is_admin=true where id=$1`, userID); err != nil {
 		t.Fatal(err)
 	}
-	starter := &fakeUpdateStarter{}
 	handler := platformhttp.New(platformhttp.Deps{
 		Version: "v1.2.0", Auth: authService, Store: data, Admin: admin.New(data),
 		Authenticator: actorAuthenticator{"admin": {UserID: userID}},
@@ -136,7 +142,7 @@ func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
 		UpdateNonce: func() (string, error) { return "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", nil },
 	})
 
-	request := func(body string) *httptest.ResponseRecorder {
+	return pool, func(body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/api/private/admin/update/apply", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -147,6 +153,11 @@ func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
+}
+
+func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
+	starter := &fakeUpdateStarter{}
+	_, request := updateRequests(t, starter)
 	wrong := request(`{"target_version":"v1.3.0","idempotency_key":"update-2026-10-14","password":"wrong"}`)
 	if wrong.Code != http.StatusUnauthorized || len(starter.requests) != 0 {
 		t.Fatalf("wrong password status=%d requests=%d body=%s", wrong.Code, len(starter.requests), wrong.Body.String())
@@ -168,10 +179,36 @@ func TestAdminApplyUpdateRequiresReauthenticationAndDispatches(t *testing.T) {
 	}
 }
 
-type fakeUpdateStarter struct{ requests []updatehelper.Request }
+// After an older backup was restored, the helper knows numbers that the database
+// gives out again.
+func TestAdminApplyUpdateAfterARestoreTakesAFreeNumber(t *testing.T) {
+	starter := &fakeUpdateStarter{known: 3}
+	pool, request := updateRequests(t, starter)
+	var job admin.UpdateJob
+	restored := request(`{"target_version":"v1.3.0","idempotency_key":"update-after-restore","password":"pw-123456789"}`)
+	if err := json.Unmarshal(restored.Body.Bytes(), &job); err != nil || restored.Code != http.StatusAccepted || job.ID != 4 || job.Status != "requested" {
+		t.Fatalf("status=%d job=%+v err=%v body=%s", restored.Code, job, err, restored.Body.String())
+	}
+	if last := starter.requests[len(starter.requests)-1]; len(starter.requests) != 4 || last.JobID != strconv.FormatInt(job.ID, 10) {
+		t.Fatalf("%d requests, the last for job %s", len(starter.requests), last.JobID)
+	}
+	var jobs int
+	if err := pool.QueryRow(t.Context(), `select count(*) from instance_update_jobs`).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("%d jobs, %v; want 1", jobs, err)
+	}
+}
+
+type fakeUpdateStarter struct {
+	requests []updatehelper.Request
+	known    int64 // the highest job number from before a restore
+}
 
 func (f *fakeUpdateStarter) Start(_ context.Context, request updatehelper.Request) (updatehelper.Response, error) {
 	f.requests = append(f.requests, request)
+	if number, _ := strconv.ParseInt(request.JobID, 10, 64); number <= f.known {
+		return updatehelper.Response{Version: updatehelper.ProtocolVersion, JobID: request.JobID, State: updatehelper.StateRecoveryRequired, ErrorCode: "job_conflict"},
+			fmt.Errorf("%w: job_conflict", updateclient.ErrRejected)
+	}
 	return updatehelper.Response{Version: updatehelper.ProtocolVersion, JobID: request.JobID, State: updatehelper.StateRequested}, nil
 }
 

@@ -57,6 +57,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Events for an issue that was resolved in a release are stored faster in large projects if the releases are versions: Supermetry no longer looks up when each release was first seen. For other names it does so at most once a minute for each issue and old release, not with every batch.
 - Installer, Docker install with `--image build`: the installer of a release compares the downloaded source with that release and stops before any change if it differs. For another version, for unreleased code and in a build of your own it says that the source was not checked. The source of the last build stays until the new one is complete.
 - Update logs and installer errors no longer show the signed part of a download address.
+- After an older backup was restored, an update from the dashboard could be refused, and the page showed the result of an earlier update with the same number. The update now gets a number that the updater does not know.
 
 ### Fixed
 
