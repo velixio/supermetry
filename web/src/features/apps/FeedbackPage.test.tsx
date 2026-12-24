@@ -91,6 +91,22 @@ describe('FeedbackPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('announces a second failure of the next page too', async () => {
+    let fail!: (error: Error) => void
+    privateRequest.mockResolvedValueOnce({ feedback: fullPage(true) }).mockRejectedValueOnce(new Error('boom'))
+      .mockReturnValueOnce(new Promise((_, no) => { fail = no }))
+    show()
+    const button = await screen.findByRole('button', { name: 'Load older feedback' })
+    fireEvent.click(button)
+    const first = await screen.findByRole('alert')
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await act(async () => fail(new Error('boom')))
+    const second = await screen.findByRole('alert')
+    expect(second).toHaveTextContent(first.textContent!)
+    expect(second).not.toBe(first)
+  })
+
   it('says how to send feedback when there is none', async () => {
     privateRequest.mockResolvedValue({ feedback: [] })
     show()
