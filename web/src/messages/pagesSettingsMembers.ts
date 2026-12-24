@@ -21,9 +21,9 @@ export const pagesSettingsMembers = {
     noProjectAccess: 'No project data access. Organization and account pages remain available.',
     sensitivePermissions: 'Sensitive data permissions',
     grants: {
-      'profiles.read': { label: 'Read profiles', description: 'View identified visitors, traits, and profile history.' },
-      'replay.read': { label: 'Watch replays', description: 'View recorded sessions and replay links.' },
-      'data.export': { label: 'Export data', description: 'Download CSV and project exports. Sensitive exports also require the matching read permission.' },
+      profilesRead: { label: 'Read profiles', description: 'View identified visitors, traits, and profile history.' },
+      replayRead: { label: 'Watch replays', description: 'View recorded sessions and replay links.' },
+      dataExport: { label: 'Export data', description: 'Download CSV and project exports. Sensitive exports also require the matching read permission.' },
     },
     includedInOwner: 'Included in the Owner role. Explicit grants are preserved if the role changes.',
     includedInAdmin: 'Included in the Admin role. Explicit grants are preserved if the role changes.',

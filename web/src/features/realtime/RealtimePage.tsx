@@ -274,6 +274,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
             </div>
             <ToggleGroup
               aria-label={pagesReportRealtime.chart.intervalLabel}
+              className="max-sm:h-auto max-sm:max-w-full max-sm:flex-wrap"
               onValueChange={(value) => {
                 if (value === 'minute' || value === 'hour' || value === 'day') setChartInterval(value)
               }}
@@ -321,10 +322,10 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
         </BreakdownCard>
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.technology}>
           <Tabs defaultValue="devices">
-            <TabsList className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">
+            <TabsList className="max-sm:h-auto! max-sm:max-w-full max-sm:flex-wrap max-sm:justify-start">
               <TabsTrigger value="devices">{pagesReportRealtime.cards.devices}</TabsTrigger>
               <TabsTrigger value="browsers">{pagesReportRealtime.cards.browsers}</TabsTrigger>
-              <TabsTrigger value="operating-systems">{pagesReportRealtime.cards.operatingSystems}</TabsTrigger>
+              <TabsTrigger className="max-sm:max-w-full max-sm:whitespace-normal" value="operating-systems">{pagesReportRealtime.cards.operatingSystems}</TabsTrigger>
             </TabsList>
             <TabsContent value="devices"><RankedList items={data.devices.map((item) => ({ label: item.label, value: item.visitors }))} /></TabsContent>
             <TabsContent value="browsers"><RankedList items={data.browsers.map((item) => ({ label: item.label, value: item.visitors }))} /></TabsContent>

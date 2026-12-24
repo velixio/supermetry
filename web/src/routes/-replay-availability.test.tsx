@@ -15,9 +15,11 @@ vi.mock('./app.$org', () => ({ useMe: me }))
 vi.mock('@/components/replay/api', () => ({ useReplayAvailability: availability }))
 vi.mock('@/features/replays/ReplaysPage', () => ({ ReplaysPage: () => <div>Historical replay list</div> }))
 vi.mock('@/components/replay/ReplayPlayerPage', () => ({ ReplayPlayerPage: () => <div>Historical replay player</div> }))
+vi.mock('@/components/replay/ReplaySettingsPage', () => ({ ReplaySettingsPage: () => <div>Replay settings form</div> }))
 vi.mock('@/components/DatePicker', () => ({ DatePicker: () => null }))
 import { Route as ListRoute } from './app.$org.$site.replays.index'
 import { Route as DetailRoute } from './app.$org.$site.replays.$id'
+import { Route as SettingsRoute } from './app.$org.$site.settings.replay'
 
 const routes = [
   ['list', ListRoute.options.component!, 'Historical replay list'],
@@ -72,4 +74,11 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     expect(screen.queryByText(history)).not.toBeInTheDocument()
     expect(availability).toHaveBeenCalledWith(undefined)
   })
+})
+
+it('gives the replay settings a page heading', () => {
+  const Settings = SettingsRoute.options.component!
+  render(<Settings />)
+  expect(screen.getByRole('heading', { level: 1, name: 'Replay' })).toBeInTheDocument()
+  expect(screen.getByText('Replay settings form')).toBeVisible()
 })

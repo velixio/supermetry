@@ -114,7 +114,7 @@ export function AccountSessionsPage() {
             <li key={session.ID} className="min-w-0 py-4 first:pt-0 last:pb-0">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-3 text-sm font-medium">
+                  <div className="flex flex-wrap items-center gap-3 text-sm font-medium [&>span:first-child]:whitespace-normal">
                     <BrowserLabel value={session.Browser || uiAccount.sessions.unknownBrowser} />
                     {session.Current && <Badge variant="secondary">{uiAccount.sessions.current}</Badge>}
                   </div>

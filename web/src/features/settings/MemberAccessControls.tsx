@@ -3,8 +3,9 @@ import { pagesSettingsMembers } from '@/messages/pagesSettingsMembers'
 import { useId } from 'react'
 import { MemberRoleSelect, type MemberRole } from './MemberRoleSelect'
 
-// Labels and descriptions are in pagesSettingsMembers.access.grants, read when rendering.
 export const projectGrants = ['profiles.read', 'replay.read', 'data.export'] as const
+/** Their labels and descriptions in pagesSettingsMembers.access.grants, read when rendering. A message key cannot contain a dot. */
+const grantMessages = { 'profiles.read': 'profilesRead', 'replay.read': 'replayRead', 'data.export': 'dataExport' } as const
 
 export type MemberAccess = {
   role: MemberRole
@@ -57,11 +58,11 @@ export function MemberAccessControls({
             onChange={(role) => onChange({ role })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-sites`}>
+        <label className="flex max-w-full min-w-0 flex-col gap-1 text-sm" htmlFor={`${id}-sites`}>
           {m.projectAccess}
           <select
             id={`${id}-sites`}
-            className="h-9 rounded-lg border bg-background px-3 text-sm disabled:opacity-50"
+            className="h-9 max-w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-50"
             value={preset ? 'all' : scope}
             disabled={disabled || preset}
             onChange={(event) =>
@@ -132,9 +133,9 @@ export function MemberAccessControls({
               }
             />
             <span>
-              {m.grants[grant].label}
+              {m.grants[grantMessages[grant]].label}
               <span className="block text-xs text-muted-foreground">
-                {m.grants[grant].description}
+                {m.grants[grantMessages[grant]].description}
               </span>
             </span>
           </label>

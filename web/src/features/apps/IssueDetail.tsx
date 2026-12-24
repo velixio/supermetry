@@ -21,7 +21,7 @@ import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
-import { formatDay } from './format'
+import { formatDay, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 import { StatusBadge } from './IssuesTable'
 
@@ -125,7 +125,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                       <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
-                      <Tooltip />
+                      <Tooltip {...tooltipStyles} />
                       <Area dataKey="events" name={t.detail.eventsSeries} fill="var(--chart-1)" stroke="var(--chart-1)" />
                     </AreaChart>
                   </ResponsiveContainer>

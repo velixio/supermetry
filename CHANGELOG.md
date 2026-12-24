@@ -141,6 +141,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the settings of one notification channel cannot be read, for example after `SUPERMETRY_SECRET_KEY` was changed, the other channels of an alert get it all the same, and the notification history names the broken one, also for issue webhooks.
 - The notification history shows since when the failures of a channel for issue webhooks are counted, and keeps them until the last one is older than the retention.
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
+- On a narrow phone, the notice of an available update is an icon and no longer covers the menu button or the page name; the revenue tables, the cards of the projects, the project access of a member, the email settings and the list of sessions stay inside their cards; and the controls of a session replay fit the player, with a longer timeline.
+- In the charts of App Monitoring, the box with the values of a day wraps long names instead of running past a phone's screen, and shows crash-free users in percent. The label of a deploy keeps a date in the version, such as `2026-11-20.1`.
+- With text twice as large on a narrow phone, Sessions & users, Realtime and Session replays no longer scroll sideways.
+- Screen readers: the project switcher keeps its name when the sidebar shows only icons, and Heatmaps, the replay settings of a project and the replay storage have a heading.
 - On a narrow phone, Sessions & users, an event with long tags or breadcrumbs, Realtime, Goals and, in German, Session replays no longer scroll sideways as a whole page; the goals table scrolls by itself. The filters of the Issues page also fit with text twice as large.
 - In the charts of App Monitoring, the label of a deploy shows the version without the package name and no longer lies over the numbers of the axis, in Arabic too. The list below the chart has the full names.
 - PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
@@ -148,6 +152,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Cron monitors: disabling or deleting a monitor while it fails closes its incident, on all channels, with the text "monitoring was turned off". Before, the incident stayed open. If you enable the monitor again and it fails, you get a new alert.
 - Cron monitors: a run that passes its maximum runtime sends its alert also when that is noticed more than a day after the start, for example because the server was stopped. A time-out noticed after another run worked is no longer reported as recovered.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
+- The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
 
 ## v0.1.38 (2026-12-22)
 

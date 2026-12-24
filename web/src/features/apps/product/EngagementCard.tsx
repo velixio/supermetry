@@ -24,7 +24,7 @@ export function EngagementCard({ siteId, search, timezone }: { siteId: number; s
   if (engagement.isError) return <p role="alert" className="text-sm text-destructive">{engagement.error.message}</p>
   const data = engagement.data
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-5" aria-label={t.engagement.label}>
+    <div className="grid grid-cols-2 max-sm:grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-4 md:grid-cols-5" aria-label={t.engagement.label}>
       <Tile label={t.engagement.sessions}>{fmt.number(data.sessions)}</Tile>
       <Tile label={t.engagement.sessionsPerUser}>{decimal(data.sessions_per_user)}</Tile>
       <Tile label={t.engagement.meanSessionLength}>{formatSeconds(data.mean_session_seconds)}</Tile>

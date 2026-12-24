@@ -1,6 +1,6 @@
 import { useId, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
-import { SearchIcon } from 'lucide-react'
+import { DownloadIcon, SearchIcon } from 'lucide-react'
 
 import { Breadcrumbs } from './Breadcrumbs'
 import { ContextPanelToggle } from './context-panel'
@@ -61,8 +61,12 @@ function UpdateNotice({ instanceAdmin }: { instanceAdmin: boolean }) {
   if (!instanceAdmin || status.isError || !updateActive && !status.data?.update_available) return null
   return (
     <span role="status" aria-atomic="true">
-      <Badge asChild variant="secondary" className="min-h-6">
-        <Link to="/app/admin/update">{updateActive ? en.admin.updateInProgress : en.admin.updateAvailable}</Link>
+      {/* On a phone an icon: the words would push the page name out of the bar. */}
+      <Badge asChild variant="secondary" className="min-h-6 max-sm:size-8 max-sm:p-0 [&>svg]:size-4">
+        <Link to="/app/admin/update">
+          <DownloadIcon aria-hidden="true" className="sm:hidden" />
+          <span className="max-sm:sr-only">{updateActive ? en.admin.updateInProgress : en.admin.updateAvailable}</span>
+        </Link>
       </Badge>
     </span>
   )

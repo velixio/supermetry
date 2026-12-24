@@ -10,7 +10,7 @@ import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
-import { formatMs, formatRate } from '../format'
+import { formatMs, formatRate, tooltipStyles } from '../format'
 import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
 import { useTransaction, type SpanGroupData } from './api'
@@ -72,7 +72,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis tickLine={false} axisLine={false} width={48} unit=" ms" />
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} />
                   <Line dataKey="p50_ms" name="p50" stroke="var(--chart-2)" dot={false} connectNulls />
                   <Line dataKey="p95_ms" name="p95" stroke="var(--chart-1)" dot={false} connectNulls />
                 </LineChart>
