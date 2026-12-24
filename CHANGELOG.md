@@ -221,6 +221,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - When the Realtime page says that the project cannot be opened, for example after it was deleted, the message stays. A late update could replace it with the old page for a moment.
 - An explanation behind an "i" button that is scrolled out of view no longer takes the Escape key, so the first press closes the dialog around it. The same applies to the tooltips of the collapsed sidebar and of the API key list.
 - App Monitoring: a source map bundle that could not be assembled is removed after 7 days, with the space it takes. Uploading it again still works.
+- App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
 - Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 
 ## v0.1.38 (2026-12-22)

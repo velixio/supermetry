@@ -52,6 +52,8 @@ type IssueList struct {
 	Issues     []IssueRow `json:"issues"`
 	Total      int        `json:"total"`
 	NextOffset *int       `json:"next_offset"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 const (
@@ -109,6 +111,9 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 		return out, err
 	}
 	defer done()
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return out, err
+	}
 	match, args, err := q.compileSearch(ctx, w, in, args)
 	if err != nil || match.nothing {
 		return out, err
@@ -260,6 +265,8 @@ type IssueDetail struct {
 	LatestEvents            []EventSample          `json:"latest_events"`
 	IntroducedIn            *IntroducedIn          `json:"introduced_in"`
 	SuspectCommits          []SuspectCommit        `json:"suspect_commits"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // breakdownDims maps a breakdown name to its fixed column.
@@ -294,6 +301,9 @@ from app_issues i left join users u on u.id = i.assignee_user_id where i.id = $1
 			return IssueDetail{}, ErrNotFound
 		}
 		return IssueDetail{}, fmt.Errorf("read issue: %w", err)
+	}
+	if d.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return d, err
 	}
 	if d.Series, err = q.issueSeries(ctx, w, id); err != nil {
 		return d, err

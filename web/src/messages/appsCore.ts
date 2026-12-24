@@ -22,6 +22,7 @@ export const appsCore = {
     environment: 'Environment',
     anyEnvironment: 'Any environment',
   },
+  availableFrom: fmt('This period starts before the data that is still stored. The numbers are complete from {date}.', (date: string) => ({ date })),
   install: {
     dsn: {
       title: 'Your DSN',

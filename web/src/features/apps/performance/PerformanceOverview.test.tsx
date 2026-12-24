@@ -46,6 +46,15 @@ describe('PerformanceOverview', () => {
     expect(screen.getByRole('link', { name: 'Open Web Vitals' })).toHaveAttribute('href', '/app/acme/3/vitals')
   })
 
+  it('says from which day the numbers are complete, in a region that is there while they load', async () => {
+    respond(overview({ data_available_from: '2026-10-02' }))
+    mount()
+    const region = screen.getAllByRole('status').find((item) => item.textContent === '')
+    await screen.findByLabelText('Key figures')
+    expect(region).toHaveTextContent(/The numbers are complete from .*Oct 2/)
+    expect(region).toBeInTheDocument()
+  })
+
   it('omits the vitals card without a linked web site', async () => {
     respond(overview())
     mount()

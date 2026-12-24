@@ -8,6 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
+import { AvailableFrom } from '../AvailableFrom'
 import { formatMs, formatRate } from '../format'
 import type { AppSearch } from '../search'
 import { useNetworkFailures, usePerformanceOverview, useTransactions } from './api'
@@ -35,7 +36,7 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
   const overview = usePerformanceOverview(siteId, search, timezone)
   const network = useNetworkFailures(siteId, search, timezone)
   const transactions = useTransactions(siteId, search, timezone)
-  const header = <PageHeader title={t.overview.title} description={t.overview.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  const header = <><PageHeader title={t.overview.title} description={t.overview.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.overview.loading}</p></PageContainer>
   if (overview.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{overview.error.message}</p></PageContainer>
   const data = overview.data

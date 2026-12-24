@@ -3599,9 +3599,11 @@ type AnnotationPatch struct {
 
 // AppActiveUsers defines model for AppActiveUsers.
 type AppActiveUsers struct {
-	Distinct    int64         `json:"distinct"`
-	NewInstalls []AppDayCount `json:"new_installs"`
-	Series      []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low. New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Distinct          int64               `json:"distinct"`
+	NewInstalls       []AppDayCount       `json:"new_installs"`
+	Series            []struct {
 		Dau int64     `json:"dau"`
 		Day time.Time `json:"day"`
 		Mau int64     `json:"mau"`
@@ -3612,9 +3614,12 @@ type AppActiveUsers struct {
 
 // AppAdoption defines model for AppAdoption.
 type AppAdoption struct {
-	By     string           `json:"by"`
-	Series []AppAdoptionRow `json:"series"`
-	Totals []AppAdoptionRow `json:"totals"`
+	By string `json:"by"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Series            []AppAdoptionRow    `json:"series"`
+	Totals            []AppAdoptionRow    `json:"totals"`
 }
 
 // AppAdoptionRow defines model for AppAdoptionRow.
@@ -3646,7 +3651,9 @@ type AppBreakdown struct {
 
 // AppCompatibility defines model for AppCompatibility.
 type AppCompatibility struct {
-	Rows []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Rows              []struct {
 		Arch           string  `json:"arch"`
 		CrashFreeUsers AppRate `json:"crash_free_users"`
 		Crashes        int64   `json:"crashes"`
@@ -3757,11 +3764,13 @@ type AppDeploys struct {
 
 // AppEngagement defines model for AppEngagement.
 type AppEngagement struct {
-	MeanSessionSeconds   float64 `json:"mean_session_seconds"`
-	MedianSessionSeconds float64 `json:"median_session_seconds"`
-	ScreensPerSession    float64 `json:"screens_per_session"`
-	Sessions             int64   `json:"sessions"`
-	SessionsPerUser      float64 `json:"sessions_per_user"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom    *openapi_types.Date `json:"data_available_from,omitempty"`
+	MeanSessionSeconds   float64             `json:"mean_session_seconds"`
+	MedianSessionSeconds float64             `json:"median_session_seconds"`
+	ScreensPerSession    float64             `json:"screens_per_session"`
+	Sessions             int64               `json:"sessions"`
+	SessionsPerUser      float64             `json:"sessions_per_user"`
 }
 
 // AppEvent One app report. Unknown fields are ignored. A wrong type, an over-long value or an unknown enum value drops the event as `invalid`.
@@ -3882,10 +3891,13 @@ type AppEventsResponseWarningsReason string
 
 // AppFeatureAdoption defines model for AppFeatureAdoption.
 type AppFeatureAdoption struct {
-	ActiveUsers int64         `json:"active_users"`
-	Series      []AppDayCount `json:"series"`
-	Share       float64       `json:"share"`
-	Users       int64         `json:"users"`
+	ActiveUsers int64 `json:"active_users"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Series            []AppDayCount       `json:"series"`
+	Share             float64             `json:"share"`
+	Users             int64               `json:"users"`
 }
 
 // AppFeatureSet defines model for AppFeatureSet.
@@ -4043,13 +4055,16 @@ type AppIssueDetail struct {
 	AssigneeUserId int64  `json:"assignee_user_id"`
 
 	// Breakdowns Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
-	Breakdowns   map[string][]AppBreakdown `json:"breakdowns"`
-	ErrorType    string                    `json:"error_type"`
-	EventCount   int64                     `json:"event_count"`
-	FirstRelease string                    `json:"first_release"`
-	FirstSeen    time.Time                 `json:"first_seen"`
-	GithubUrl    string                    `json:"github_url"`
-	Id           int64                     `json:"id"`
+	Breakdowns map[string][]AppBreakdown `json:"breakdowns"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErrorType         string              `json:"error_type"`
+	EventCount        int64               `json:"event_count"`
+	FirstRelease      string              `json:"first_release"`
+	FirstSeen         time.Time           `json:"first_seen"`
+	GithubUrl         string              `json:"github_url"`
+	Id                int64               `json:"id"`
 
 	// IntroducedIn The release the issue first appeared in; null when the issue has no release.
 	IntroducedIn struct {
@@ -4106,9 +4121,11 @@ type AppIssueEvents struct {
 
 // AppIssueList defines model for AppIssueList.
 type AppIssueList struct {
-	Issues     []AppIssueRow `json:"issues"`
-	NextOffset int           `json:"next_offset"`
-	Total      int           `json:"total"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Issues            []AppIssueRow       `json:"issues"`
+	NextOffset        int                 `json:"next_offset"`
+	Total             int                 `json:"total"`
 }
 
 // AppIssueMergeInput defines model for AppIssueMergeInput.
@@ -4249,7 +4266,9 @@ type AppMonitorPatch struct {
 
 // AppNetworkFailures defines model for AppNetworkFailures.
 type AppNetworkFailures struct {
-	Failures []AppSpanGroup `json:"failures"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Failures          []AppSpanGroup      `json:"failures"`
 }
 
 // AppNotificationPrefs defines model for AppNotificationPrefs.
@@ -4286,9 +4305,12 @@ type AppOverview struct {
 	CrashFreeSessions AppRate `json:"crash_free_sessions"`
 	CrashFreeUsers    AppRate `json:"crash_free_users"`
 	Crashes           int64   `json:"crashes"`
-	ErroredSessions   int64   `json:"errored_sessions"`
-	Events            int64   `json:"events"`
-	HandledErrors     int64   `json:"handled_errors"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErroredSessions   int64               `json:"errored_sessions"`
+	Events            int64               `json:"events"`
+	HandledErrors     int64               `json:"handled_errors"`
 
 	// HealthSource sessions (tracked session lifecycles) or events (v1 pings)
 	HealthSource    string `json:"health_source"`
@@ -4308,15 +4330,18 @@ type AppOverview struct {
 
 // AppPerformanceOverview defines model for AppPerformanceOverview.
 type AppPerformanceOverview struct {
-	AppStart     []AppAppStart       `json:"app_start"`
-	ErrorRate    float64             `json:"error_rate"`
-	Errors       int64               `json:"errors"`
-	MostFailing  []AppTransactionRow `json:"most_failing"`
-	P50Ms        float64             `json:"p50_ms"`
-	P95Ms        float64             `json:"p95_ms"`
-	Slowest      []AppTransactionRow `json:"slowest"`
-	Transactions int64               `json:"transactions"`
-	VitalsLink   *struct {
+	AppStart []AppAppStart `json:"app_start"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErrorRate         float64             `json:"error_rate"`
+	Errors            int64               `json:"errors"`
+	MostFailing       []AppTransactionRow `json:"most_failing"`
+	P50Ms             float64             `json:"p50_ms"`
+	P95Ms             float64             `json:"p95_ms"`
+	Slowest           []AppTransactionRow `json:"slowest"`
+	Transactions      int64               `json:"transactions"`
+	VitalsLink        *struct {
 		ClsP75 *float64 `json:"cls_p75,omitempty"`
 		InpP75 *float64 `json:"inp_p75,omitempty"`
 		LcpP75 *float64 `json:"lcp_p75,omitempty"`
@@ -4326,7 +4351,9 @@ type AppPerformanceOverview struct {
 
 // AppPlatforms defines model for AppPlatforms.
 type AppPlatforms struct {
-	Platforms []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Platforms         []struct {
 		CrashFreeSessions float64 `json:"crash_free_sessions"`
 		CrashFreeUsers    float64 `json:"crash_free_users"`
 		Crashes           int64   `json:"crashes"`
@@ -4342,7 +4369,9 @@ type AppRate = float64
 
 // AppRegressions defines model for AppRegressions.
 type AppRegressions struct {
-	Regressions []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Regressions       []struct {
 		BaseCount int64   `json:"base_count"`
 		BaseP95Ms float64 `json:"base_p95_ms"`
 
@@ -4357,9 +4386,12 @@ type AppRegressions struct {
 
 // AppReleaseComparison defines model for AppReleaseComparison.
 type AppReleaseComparison struct {
-	A     AppReleaseDetail `json:"a"`
-	B     AppReleaseDetail `json:"b"`
-	Delta struct {
+	A AppReleaseDetail `json:"a"`
+	B AppReleaseDetail `json:"b"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Delta             struct {
 		CrashFreeSessions float64 `json:"crash_free_sessions"`
 		CrashFreeUsers    float64 `json:"crash_free_users"`
 		NewIssues         int64   `json:"new_issues"`
@@ -4372,10 +4404,13 @@ type AppReleaseDetail struct {
 	CommitCount int `json:"commit_count"`
 
 	// Created Null for a release known only from events.
-	Created   time.Time     `json:"created"`
-	Deploys   []AppDeploy   `json:"deploys"`
-	FirstSeen time.Time     `json:"first_seen"`
-	Health    AppReleaseRow `json:"health"`
+	Created time.Time `json:"created"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Deploys           []AppDeploy         `json:"deploys"`
+	FirstSeen         time.Time           `json:"first_seen"`
+	Health            AppReleaseRow       `json:"health"`
 
 	// HealthSource sessions or events
 	HealthSource    string            `json:"health_source"`
@@ -4424,7 +4459,9 @@ type AppReleaseRow struct {
 
 // AppReleases defines model for AppReleases.
 type AppReleases struct {
-	Releases []AppReleaseRow `json:"releases"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Releases          []AppReleaseRow     `json:"releases"`
 }
 
 // AppRolloutPoint defines model for AppRolloutPoint.
@@ -4566,8 +4603,11 @@ type AppTrace struct {
 // AppTransactionDetail defines model for AppTransactionDetail.
 type AppTransactionDetail struct {
 	AppStart []AppAppStart `json:"app_start"`
-	Name     string        `json:"name"`
-	Series   []struct {
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. It does not apply to `span_groups` and `slowest`, which come from the newest samples of the last 15 days at most.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Name              string              `json:"name"`
+	Series            []struct {
 		Count  int64              `json:"count"`
 		Date   openapi_types.Date `json:"date"`
 		Errors int64              `json:"errors"`
@@ -4601,7 +4641,9 @@ type AppTransactionRow struct {
 
 // AppTransactions defines model for AppTransactions.
 type AppTransactions struct {
-	Transactions []AppTransactionRow `json:"transactions"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Transactions      []AppTransactionRow `json:"transactions"`
 }
 
 // AppUserErase defines model for AppUserErase.

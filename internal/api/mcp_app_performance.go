@@ -18,6 +18,7 @@ type appPerformanceReader interface {
 	Transactions(ctx context.Context, scope appquery.Scope, f appquery.Filter, sort string, limit int) ([]appquery.TransactionRow, error)
 	Transaction(ctx context.Context, scope appquery.Scope, f appquery.Filter, name string) (appquery.TransactionDetail, error)
 	Trace(ctx context.Context, scope appquery.Scope, traceID [16]byte) (appquery.Trace, error)
+	DataAvailableFrom(ctx context.Context, scope appquery.Scope, f appquery.Filter) (string, error)
 }
 
 var _ appPerformanceReader = (*appquery.Querier)(nil)
@@ -177,7 +178,7 @@ func (h *mcpHandler) runPerformanceTool(ctx context.Context, r *http.Request, na
 	if err != nil {
 		return nil, mcpPerformanceError(err, "transaction not found")
 	}
-	return out, nil
+	return withAvailableFrom(ctx, reader, scope, f, out)
 }
 
 func mcpPerformanceError(err error, notFound string) error {

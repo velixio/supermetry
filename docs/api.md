@@ -197,9 +197,24 @@ App projects have their own read-only tools, which need the same `stats:read` sc
 - `get_app_compatibility`: crash and error rates by OS version, architecture and device class
 - `list_app_releases`: releases with installs, crash-free rates and new issues
 
+If the period starts before the data that is still kept, the answers have `data_available_from` (see [App Monitoring reports](#app-monitoring-reports)).
+
 All five take `site` plus `period` or `date_from`/`date_to` (at most 366 days), and optional `release`, `environment` and `platform` filters. They work in every tracking mode and never return install or session hashes. The web analytics tools return an error on an app project, and the app tools return an error on a web or pixel project.
 
 Connection instructions for common clients are under **Organization settings → API keys** in the dashboard.
+
+## App Monitoring reports
+
+The reports under `/api/private/sites/{site}/app/` (overview, issues, compatibility, releases, platforms, performance and product) and `/api/public/v1/sites/{site_id}/app/product/` read data that is deleted when the project's retention is over. A period that starts earlier is still answered, with the data that is left, and the answer has one more field:
+
+- `data_available_from` is the first day, in the project's time zone, with complete numbers. If parts of an answer reach back to different days, it is the latest one: events are deleted by time of day, stored daily totals by whole days.
+- The field is missing when the period starts on that day or later, and when the project is so new that no data was deleted.
+- Weekly and monthly active installs look back up to 29 more days, so right after this day they can still be too low.
+- New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored, also if it was active on days that are deleted.
+- Stickiness is the mean per day over the days that are still stored.
+- The day follows from the retention that is set now. After a longer retention is set, it can be too early for a while, because older days are already deleted.
+- Deploys are not deleted. A period that starts earlier only leaves out the deploys before this day.
+- For one transaction, the span groups and the slowest traces come from the newest samples of the last 15 days at most. The field does not apply to them.
 
 ## Cohorts and power users
 
