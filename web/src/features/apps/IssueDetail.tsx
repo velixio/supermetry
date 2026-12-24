@@ -24,6 +24,7 @@ import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
 import { dayInZone, tooltipStyles } from './format'
 import type { AppSearch } from './search'
+import { issueKindLabel } from './labels'
 import { StatusBadge } from './IssuesTable'
 
 // Breakdown keys in display order; their titles are in the catalogue under the same keys.
@@ -92,7 +93,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
         title={data.title}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{data.kind}</Badge>
+            <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
             <StatusBadge status={data.status} />
             <span>{data.error_type}</span>
             <span>{t.detail.summary(fmt.number(data.event_count), dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>

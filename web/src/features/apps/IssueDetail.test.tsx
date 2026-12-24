@@ -209,7 +209,7 @@ describe('IssueDetail', () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeInTheDocument()
-    expect(screen.getByText('crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
+    expect(screen.getByText('Crash', { selector: '[data-slot="badge"]' })).toBeInTheDocument()
     expect(screen.getByText('1.1.0')).toBeInTheDocument()
     expect(screen.getByText('channel')).toBeInTheDocument()
     // The newest event is open from the start.
@@ -376,8 +376,8 @@ describe('IssueDetail', () => {
     const timeline = screen.getByRole('list', { name: 'Activity timeline' })
     const text = timeline.textContent ?? ''
     for (const expected of [
-      'changed the status from open to resolved in the next release', 'assigned the issue to Grace', 'removed the assignee',
-      'changed the priority from medium to high', 'snoozed the issue until 2026-11-15 08:30 or for 10 more users',
+      'changed the status from Open to Resolved in the next release', 'assigned the issue to Grace', 'removed the assignee',
+      'changed the priority from Medium to High', 'snoozed the issue until 2026-11-15 08:30 or for 10 more users',
       'archived the issue until it escalates', 'commented', 'regressed in 1.2.0', 'first seen in 1.0.0',
     ]) expect(text).toContain(expected)
     expect(text).toContain('System regressed')

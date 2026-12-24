@@ -18,6 +18,7 @@ import { IssueBulkBar } from './IssueBulkBar'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { dayInZone } from './format'
+import { issueKindLabel, issueStatusLabel } from './labels'
 import { appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
 import { PageButton } from './PageButton'
 import { ReleaseName } from './ReleaseName'
@@ -28,7 +29,7 @@ const ALL = '__all__'
 
 export function StatusBadge({ status }: { status: string }) {
   const variant = status === 'regressed' ? 'destructive' : status === 'open' ? 'default' : 'secondary'
-  return <Badge variant={variant}>{status}</Badge>
+  return <Badge variant={variant}>{issueStatusLabel(status)}</Badge>
 }
 
 /** Row checkboxes of the issues page: which ids are checked and how to change that. */
@@ -60,7 +61,7 @@ export function IssueRowsTable({ org, site, timezone, issues, search, selection 
                 <Link className="font-medium underline-offset-2 hover:underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{issue.title}</Link>
                 <StatusBadge status={issue.status} />
               </div>
-              <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issue.kind}</div>
+              <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issueKindLabel(issue.kind)}</div>
             </TableCell>
             <TableCell className="text-xs text-muted-foreground">{dayInZone(issue.first_seen, timezone)} / {dayInZone(issue.last_seen, timezone)}</TableCell>
             <TableCell className="text-xs">{issue.first_release === issue.last_release ? null : <><ReleaseName name={issue.first_release} /> → </>}<ReleaseName name={issue.last_release} /></TableCell>
@@ -112,7 +113,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
         <div className="flex max-w-full min-w-0 flex-wrap gap-2">
           <Select value={search.kind ?? ALL} onValueChange={(value) => change({ kind: value === ALL ? undefined : value })}>
             <SelectTrigger aria-label={t.table.kind} className="max-w-full"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value={ALL}>{t.table.allKinds}</SelectItem>{ISSUE_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{kind}</SelectItem>)}</SelectContent>
+            <SelectContent><SelectItem value={ALL}>{t.table.allKinds}</SelectItem>{ISSUE_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{issueKindLabel(kind)}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={search.sort} onValueChange={(value) => change({ sort: value as IssueSort })}>
             <SelectTrigger aria-label={t.table.sortBy} className="max-w-full"><SelectValue /></SelectTrigger>

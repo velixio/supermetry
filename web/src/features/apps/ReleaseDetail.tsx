@@ -87,7 +87,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
       <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
       <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{data.status}</Badge>
+        <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{t.detail.status[data.status]}</Badge>
         {data.ref ? <span className="wrap-anywhere text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}
         <span className="text-muted-foreground">{data.commit_count === 0 ? t.detail.noCommits : t.detail.commits(data.commit_count, fmt.number(data.commit_count))}</span>
       </div>

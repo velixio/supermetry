@@ -188,6 +188,10 @@ export const appsMoreIssues = {
   },
   table: {
     status: { open: 'Open', regressed: 'Regressed', resolved: 'Resolved', ignored: 'Ignored', archived: 'Archived', all: 'All' },
+    kinds: {
+      crash: 'Crash', error: 'Error', hang: 'Hang', oom: 'Out of memory', watchdog: 'Watchdog', install_failed: 'Install failed',
+      install_stalled: 'Install stalled', incompatibility: 'Incompatibility', operation_failed: 'Operation failed',
+    },
     sort: { last_seen: 'Last seen', events: 'Events', users: 'Users' },
     empty: 'No issues here.',
     selectAllOnPage: 'Select all issues on this page',
