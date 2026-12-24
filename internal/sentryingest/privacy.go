@@ -49,11 +49,12 @@ var (
 // card numbers (Luhn-valid), home-directory names, long token-like strings and
 // long digit runs. The values of secret-looking names are masked in quotes and
 // in JSON, YAML, environment and query style too (see maskSecrets). Input beyond
-// 64 KiB is cut first.
+// 64 KiB is cut first. Versions that look like an email or IP address stay where
+// that is certain, see versions.go.
 func ScrubText(s string) string { return textcut.Own(scrubText(s, textProse), s) }
 
 // GroupingText is the text a message or an exception value groups by. Grouping
-// keys are computed from what the scrubber made before it knew maskSecrets, so
+// keys are computed from what the scrubber made before it knew maskSecrets and versions, so
 // that existing issues keep their events. The result must only be hashed, never
 // stored or logged.
 func GroupingText(s string) string { return textcut.Own(scrubText(s, textGrouping), s) }
@@ -62,7 +63,7 @@ func GroupingText(s string) string { return textcut.Own(scrubText(s, textGroupin
 // for s.
 func GroupsAsShown(s string) bool {
 	has := look(s)
-	return !has.secretWord && !has.ipv6()
+	return !has.secretWord && !has.ipv6() && !has.ipv4() && !(has.at && hasPackageRef(s))
 }
 
 type textKind int
@@ -111,7 +112,11 @@ func scrubText(s string, kind textKind) string {
 		s = rePrefixKey.ReplaceAllString(s, "[token]")
 	}
 	if has.at {
-		s = reEmail.ReplaceAllString(s, "[email]")
+		if shown {
+			s = scrubEmails(s)
+		} else {
+			s = reEmail.ReplaceAllString(s, "[email]")
+		}
 	}
 	if has.dashes >= 4 && kind != textFrame {
 		s = reUUID.ReplaceAllString(s, "[uuid]")
@@ -124,8 +129,12 @@ func scrubText(s string, kind textKind) string {
 			s = reHomeWin.ReplaceAllString(s, "~")
 		}
 	}
-	if has.dots >= 3 && has.digits >= 4 {
-		s = reIPv4.ReplaceAllString(s, "[ip]")
+	if has.ipv4() {
+		if shown {
+			s = scrubIPv4(s)
+		} else {
+			s = reIPv4.ReplaceAllString(s, "[ip]")
+		}
 	}
 	if has.ipv6() {
 		if shown {
@@ -164,6 +173,8 @@ type signs struct {
 	digits, digitRun, wordRun, dots, colons, dashes                          int
 	at, assign, scope, jwt, bearer, secretWord, keyPrefix, homeUnix, homeWin bool
 }
+
+func (h signs) ipv4() bool { return h.dots >= 3 && h.digits >= 4 }
 
 func (h signs) ipv6() bool { return h.colons >= 4 || h.scope }
 
@@ -644,7 +655,13 @@ func scrubBreadcrumbs(in []any) []appingest.Breadcrumb {
 					b.Data[clip(k, 48)] = budget.path(u, false, readURLPath)
 					continue
 				}
-				if v, ok := scalar(d[k], maxBreadcrumbValue, text); ok {
+				field := func(s string, limit int) string {
+					if VersionField(k, s) {
+						return clip(s, limit)
+					}
+					return text(s, limit)
+				}
+				if v, ok := scalar(d[k], maxBreadcrumbValue, field); ok {
 					if b.Data == nil {
 						b.Data = map[string]any{}
 					}
@@ -694,7 +711,7 @@ func scrubContexts(in map[string]any) map[string]map[string]any {
 			if len(ctx) >= maxContextKeys || isSensitiveKey(k) || (k == "name" && name == "device") {
 				continue
 			}
-			if val, ok := scalar(m[k], maxContextValue, scrubClip); ok {
+			if val, ok := scalar(m[k], maxContextValue, func(s string, limit int) string { return scrubField(k, s, limit) }); ok {
 				if s, isStr := val.(string); isStr {
 					val = strings.TrimSpace(s)
 				}

@@ -50,6 +50,8 @@ type Config struct {
 	// whose values must never be stored (nil = none).
 	Scrub     func(string) string
 	Sensitive func(string) bool
+	// Keep reports a string value that Scrub would replace by mistake (nil = none).
+	Keep func(key, value string) bool
 }
 
 // Log limits from the phase 6 plan.
@@ -193,6 +195,10 @@ func (s *Set) Add(key string, v any) {
 		return
 	}
 	if s.cfg.KeyDropped(key) {
+		return
+	}
+	if text, ok := v.(string); ok && s.cfg.Keep != nil && len(text) <= s.cfg.MaxValBytes && s.cfg.Keep(key, text) {
+		s.m[key] = text
 		return
 	}
 	val, ok := s.value(v)

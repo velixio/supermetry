@@ -19,7 +19,11 @@ import (
 
 // LogAttrConfig is the attribute rule set for log records: it is shared with
 // the OTLP front door, with this package's scrubber and sensitive-key list.
-func LogAttrConfig() attrs.Config { return attrs.Logs(ScrubText, IsSensitiveKey) }
+func LogAttrConfig() attrs.Config {
+	cfg := attrs.Logs(ScrubText, IsSensitiveKey)
+	cfg.Keep = VersionField
+	return cfg
+}
 
 var logAttrs = LogAttrConfig()
 

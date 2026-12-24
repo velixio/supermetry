@@ -411,7 +411,7 @@ func limitTags(in map[string]string, max int) map[string]string {
 			out[ck] = urlPath(v)
 			continue
 		}
-		out[ck] = scrubClip(v, 200)
+		out[ck] = scrubField(k, v, 200)
 	}
 	return out
 }

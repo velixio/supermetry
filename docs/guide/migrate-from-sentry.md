@@ -288,7 +288,7 @@ Supermetry removes personal data before it stores an event. You cannot turn this
 |---|---|
 | User email, username, name | Removed |
 | IP address | Used to find the country, then thrown away |
-| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one |
+| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one. If your app sets none, the .NET and Android SDKs send a random ID of the installation, which then counts as one affected user |
 | Custom context and extra data | Removed. Only the standard contexts stay, such as device, system, browser and runtime |
 | Cookies, most request headers, query strings, request bodies | Removed. The path, the method and four harmless headers stay |
 | Local variables in stack frames | Removed. The lines of source code that the SDK sends are kept |
