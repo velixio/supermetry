@@ -127,7 +127,7 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	if err != nil {
 		return nil, err
 	}
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: rangeValue.retention}
 	where, joins := exploreBaseSQL(builder, rangeValue, req.Event)
 	querySQL := `select property.key,count(*)::int8
 from events e ` + joins + ` cross join lateral jsonb_object_keys(e.props) property(key)
@@ -166,7 +166,7 @@ func (e *Engine) PropertyValues(ctx context.Context, req api.PropertyValueExplor
 	if err != nil {
 		return nil, err
 	}
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: rangeValue.retention}
 	where, joins := exploreBaseSQL(builder, rangeValue, req.Event)
 	keyArg := builder.arg(req.Key)
 	querySQL := `select e.props->>` + keyArg + ` as value,count(*)::int8
@@ -206,7 +206,7 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 	if len(req.Query) > 2000 {
 		return nil, inputError("suggestion query must not exceed 2000 characters")
 	}
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: rangeValue.retention}
 	where, _ := exploreBaseSQL(builder, rangeValue, "")
 	valueSQL, joinSQL, extraWhere, err := suggestionValueSQL(builder, req.Dimension)
 	if err != nil {
@@ -356,7 +356,7 @@ limit ` + builder.arg(req.limit+1)
 }
 
 func buildEventsExploreBaseSQL(req normalizedEventExplore, includeCursor bool) (*sqlBuilder, string, string, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.retention}
 	rangeValue := normalizedExploreRange{siteID: req.siteID, retention: req.retention, from: req.from, to: req.to, start: req.start, end: req.end}
 	where, joins := exploreBaseSQL(builder, rangeValue, req.name)
 	conditions, err := eventExploreFilterConditions(builder, req.filters)
@@ -387,7 +387,7 @@ func buildEventsExploreCountSQL(req normalizedEventExplore) (string, []any, erro
 
 func exploreBaseSQL(builder *sqlBuilder, req normalizedExploreRange, event string) (string, string) {
 	where := "e.site_id=" + builder.arg(req.siteID) +
-		" and e.retention_class=any(" + builder.arg(req.retention) + ")" +
+		" and " + builder.inClasses("e") +
 		" and e.local_day between " + builder.arg(dateParam(req.from)) + "::date and " + builder.arg(dateParam(req.to)) + "::date" +
 		" and e.ts>=" + builder.arg(req.start) + " and e.ts<" + builder.arg(req.end)
 	joins := "left join dict event_name on event_name.kind=" + strconv.Itoa(int(dict.EventName)) + " and event_name.id=e.name_id"

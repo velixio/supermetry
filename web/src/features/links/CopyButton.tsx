@@ -1,26 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { copyText } from '@/lib/clipboard'
+import { dismissCopyMessage, showTextToCopy } from '@/lib/copyWithToast'
 import { en } from '@/messages/en'
 
-/** Copies text and announces the result to assistive technology. */
+/** Copies text and says whether it worked. The text is not always on the page, so a message shows it on failure. */
 export function CopyButton({ text, label, children }: { text: string; label: string; children?: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle')
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
   async function copy() {
-    setState((await copyText(text)) ? 'copied' : 'manual')
-    window.setTimeout(() => setState('idle'), 4000)
+    window.clearTimeout(timer.current)
+    const ok = await copyText(text)
+    setCopied(ok)
+    if (!ok) return showTextToCopy(text, label)
+    dismissCopyMessage()
+    timer.current = window.setTimeout(() => setCopied(false), 4000)
   }
   return (
     <>
       <Button aria-label={label} className="max-sm:min-h-11" type="button" variant="outline" onClick={() => void copy()}>
-        {state === 'copied' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-        {children ?? (state === 'copied' ? en.linksUi.copied : en.linksUi.copy)}
+        {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+        {children ?? (copied ? en.linksUi.copied : en.linksUi.copy)}
       </Button>
-      <span className="sr-only" role="status">
-        {state === 'copied' ? en.linksUi.copied : state === 'manual' ? en.linksUi.copyManual : ''}
-      </span>
+      <span className="sr-only" role="status">{copied ? en.linksUi.copied : ''}</span>
     </>
   )
 }

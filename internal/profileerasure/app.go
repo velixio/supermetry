@@ -171,15 +171,16 @@ func (s *AppStore) Claim(ctx context.Context, limit int) ([]AppRequest, error) {
 func prefixed(alias, columns string) string {
 	parts := strings.Split(columns, ",")
 	for i, p := range parts {
-		parts[i] = alias + "." + p
+		parts[i] = alias + "." + strings.TrimSpace(p)
 	}
 	return strings.Join(parts, ",")
 }
 
 // markFailure returns the request to the queue after exponential backoff
-// (5 s up to 10 min), or fails it for good at the attempt limit.
-func (s *AppStore) markFailure(ctx context.Context, id int64, cause error) error {
-	_, err := s.pool.Exec(ctx, `
+// (5 s up to 10 min), or fails it for good at the attempt limit. It returns the
+// request as it is now.
+func (s *AppStore) markFailure(ctx context.Context, id int64, cause error) (AppRequest, error) {
+	return scanAppRequest(s.pool.QueryRow(ctx, `
 		update app_erasure_requests
 		set attempts=attempts+1,
 		    status=case when attempts+1 >= $3 then 'failed' else 'pending' end,
@@ -187,8 +188,7 @@ func (s *AppStore) markFailure(ctx context.Context, id int64, cause error) error
 		    retry_after=case when attempts+1 >= $3 then null else
 		      now() + least(600::double precision,5*power(2,attempts)) * interval '1 second' end,
 		    updated_at=now()
-		where id=$1 and status='running'`, id, cause.Error(), appMaxAttempts)
-	return err
+		where id=$1 and status='running' returning `+appColumns, id, cause.Error(), appMaxAttempts))
 }
 
 // AppWorker runs queued app user erasures in batches. Each batch is one
@@ -199,10 +199,12 @@ type AppWorker struct {
 	pool  *pgxpool.Pool
 	store *AppStore
 	batch int
+
+	lockTimeout time.Duration
 }
 
 func NewAppWorker(pool *pgxpool.Pool, store *AppStore) *AppWorker {
-	return &AppWorker{pool: pool, store: store, batch: appBatchSize}
+	return &AppWorker{pool: pool, store: store, batch: appBatchSize, lockTimeout: batchLockTimeout}
 }
 
 func (w *AppWorker) Job() scheduler.Job {
@@ -216,15 +218,18 @@ func (w *AppWorker) RunOnce(ctx context.Context) error {
 	}
 	for _, r := range requests {
 		if r.Status == StatusFailed {
-			if err := w.audit(ctx, r, "app.user_erase_failed"); err != nil {
-				slog.ErrorContext(ctx, "audit failed app erasure", "erasure_id", r.ID, "error", err)
-			}
+			w.auditFailure(ctx, r)
 			continue
 		}
 		if err := w.process(ctx, r); err != nil {
 			slog.WarnContext(ctx, "app user erasure attempt failed", "erasure_id", r.ID, "error", err)
-			if mErr := w.store.markFailure(ctx, r.ID, err); mErr != nil {
+			failed, mErr := w.store.markFailure(ctx, r.ID, err)
+			if mErr != nil {
 				slog.ErrorContext(ctx, "record app erasure failure", "erasure_id", r.ID, "error", mErr)
+				continue
+			}
+			if failed.Status == StatusFailed {
+				w.auditFailure(ctx, failed)
 			}
 		}
 	}
@@ -232,6 +237,8 @@ func (w *AppWorker) RunOnce(ctx context.Context) error {
 }
 
 func (w *AppWorker) process(ctx context.Context, r AppRequest) error {
+	// The install ID of an event is the user's ID too when a Sentry SDK or a
+	// linked website sent it, so both hashes are cleared together.
 	// Bodies first: they are found through the event row's user hash, which the
 	// second phase clears. Both phases are idempotent, so a resumed run
 	// re-checks the first and carries on with the second.
@@ -244,7 +251,7 @@ with target as (
 ), del as (
   delete from app_event_attachments a using target t where a.tableoid = t.tableoid and a.ctid = t.ctid returning 1
 ) update app_erasure_requests set updated_at = now()
-where id = $4 returning (select count(*) from del)`, r); err != nil {
+where id = $4 returning (select count(*) from target), (select count(*) from del)`, r); err != nil {
 		return fmt.Errorf("delete app event attachments: %w", err)
 	}
 	if err := w.drain(ctx, r.ID, `
@@ -256,16 +263,17 @@ with target as (
 ), del as (
   delete from app_event_bodies b using target t where b.tableoid = t.tableoid and b.ctid = t.ctid returning 1
 ) update app_erasure_requests set bodies_deleted = bodies_deleted + (select count(*) from del), updated_at = now()
-where id = $4 returning (select count(*) from del)`, r); err != nil {
+where id = $4 returning (select count(*) from target), (select count(*) from del)`, r); err != nil {
 		return fmt.Errorf("delete app event bodies: %w", err)
 	}
 	if err := w.drain(ctx, r.ID, `
 with target as (
-  select tableoid, ctid from app_events where site_id = $1 and user_hash = $2 limit $3
+  select tableoid, ctid from app_events
+  where site_id = $1 and (user_hash = $2 or (install_hash = $2 and kind <> 'session')) limit $3
 ), upd as (
-  update app_events e set user_hash = null from target t where e.tableoid = t.tableoid and e.ctid = t.ctid returning 1
+  update app_events e set user_hash = nullif(user_hash, $2), install_hash = nullif(install_hash, $2) from target t where e.tableoid = t.tableoid and e.ctid = t.ctid returning 1
 ) update app_erasure_requests set events_anonymized = events_anonymized + (select count(*) from upd), updated_at = now()
-where id = $4 returning (select count(*) from upd)`, r); err != nil {
+where id = $4 returning (select count(*) from target), (select count(*) from upd)`, r); err != nil {
 		return fmt.Errorf("clear app event user hash: %w", err)
 	}
 	// Log records carry the same keyed hash; delete them in ctid batches. The
@@ -288,7 +296,7 @@ with target as (
 ), del as (
   delete from logs l using target t where l.tableoid = t.tableoid and l.ctid = t.ctid returning 1
 ) update app_erasure_requests set updated_at = now()
-where id = $4 returning (select count(*) from del)`, byHash); err != nil {
+where id = $4 returning (select count(*) from target), (select count(*) from del)`, byHash); err != nil {
 			return fmt.Errorf("delete app logs: %w", err)
 		}
 	}
@@ -307,31 +315,20 @@ with target as (
 ), upd as (
   update `+table+` e set install_hash = null from target t where e.tableoid = t.tableoid and e.ctid = t.ctid returning 1
 ) update app_erasure_requests set updated_at = now()
-where id = $4 returning (select count(*) from upd)`, r); err != nil {
+where id = $4 returning (select count(*) from target), (select count(*) from upd)`, r); err != nil {
 			return fmt.Errorf("clear %s install hash: %w", table, err)
 		}
 	}
 	return w.finish(ctx, r)
 }
 
-// drain repeats a batch statement until a batch comes back short.
+// drain repeats a batch statement until nothing is left to change.
 func (w *AppWorker) drain(ctx context.Context, id int64, sql string, r AppRequest) error {
-	for {
-		var n int64
-		err := w.pool.QueryRow(ctx, sql, r.SiteID, r.UserHash, w.batch, id).Scan(&n)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("request %d is no longer running", id)
-		}
-		if err != nil {
-			return err
-		}
-		if n < int64(w.batch) {
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	err := drainBatches(ctx, w.pool, w.lockTimeout, nil, sqlBatch(sql, r.SiteID, r.UserHash, w.batch, id), nil)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("request %d is no longer running", id)
 	}
+	return err
 }
 
 // finish marks the request done and writes the audit row (counts only) in one
@@ -350,8 +347,12 @@ func (w *AppWorker) finish(ctx context.Context, claimed AppRequest) error {
 	})
 }
 
-func (w *AppWorker) audit(ctx context.Context, r AppRequest, action string) error {
-	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error { return w.auditTx(ctx, tx, r, action) })
+// auditFailure records a request that ran out of attempts. The request stays
+// failed when the audit entry cannot be written.
+func (w *AppWorker) auditFailure(ctx context.Context, r AppRequest) {
+	if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error { return w.auditTx(ctx, tx, r, "app.user_erase_failed") }); err != nil {
+		slog.ErrorContext(ctx, "audit failed app erasure", "erasure_id", r.ID, "error", err)
+	}
 }
 
 func (w *AppWorker) auditTx(ctx context.Context, tx pgx.Tx, r AppRequest, action string) error {

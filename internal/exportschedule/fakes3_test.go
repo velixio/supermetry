@@ -28,12 +28,15 @@ type fakeS3 struct {
 	Parts     int
 	Aborted   int
 	FailPut   bool
+	FailAbort bool
+	HangPart  int           // take no data for this part until the client leaves
+	Hanging   chan struct{} // gets a value for each such part
 	Server    *httptest.Server
 }
 
 func newFakeS3(t *testing.T) *fakeS3 {
 	t.Helper()
-	f := &fakeS3{objects: map[string][]byte{}, uploads: map[string]map[int][]byte{}, keys: map[string]string{}}
+	f := &fakeS3{objects: map[string][]byte{}, uploads: map[string]map[int][]byte{}, keys: map[string]string{}, Hanging: make(chan struct{}, 1)}
 	f.Server = httptest.NewTLSServer(f)
 	t.Cleanup(f.Server.Close)
 	return f
@@ -101,8 +104,14 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.mu.Lock()
-	fail := f.FailPut
+	fail, hang := f.FailPut, f.HangPart != 0 && r.URL.Query().Get("partNumber") == strconv.Itoa(f.HangPart)
 	f.mu.Unlock()
+	if hang {
+		f.Hanging <- struct{}{}
+		_, _ = io.Copy(io.Discard, r.Body) // the server notices a client that leaves only after the body
+		<-r.Context().Done()
+		return
+	}
 	if fail && r.Method != http.MethodDelete {
 		io.Copy(io.Discard, r.Body)
 		http.Error(w, `<Error><Code>AccessDenied</Code><Message>denied</Message></Error>`, http.StatusForbidden)
@@ -144,9 +153,13 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<?xml version="1.0"?><CompleteMultipartUploadResult><Bucket>b</Bucket><Key>k</Key><ETag>"done"</ETag></CompleteMultipartUploadResult>`)
 	case r.Method == http.MethodDelete && q.Has("uploadId"):
 		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.FailAbort {
+			http.Error(w, `<Error><Code>AccessDenied</Code><Message>denied</Message></Error>`, http.StatusForbidden)
+			return
+		}
 		f.Aborted++
 		delete(f.uploads, q.Get("uploadId"))
-		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut:
 		body, err := readBody(r)

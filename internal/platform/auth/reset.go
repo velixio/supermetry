@@ -76,7 +76,9 @@ func (a *Auth) startPasswordLink(ctx context.Context, email string, setup bool) 
 	if setup {
 		notice = mail.AccountSetup(a.baseURL, link, user.Email, user.Name, lifetime)
 	}
-	if err := a.mail.Send(ctx, notice.Message(user.Email)); err != nil {
+	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
+	defer cancel()
+	if err := a.mail.Send(sendCtx, notice.Message(user.Email)); err != nil {
 		return "", fmt.Errorf("send password link: %w", err)
 	}
 	return "", nil

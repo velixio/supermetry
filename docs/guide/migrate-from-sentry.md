@@ -50,8 +50,24 @@ Replace the DSN in the place where your app starts the SDK. Set `release` to the
 version of your app, for example `my-app@1.0.0`. **Without a release you get errors,
 but no crash-free rates by session**, because the SDKs send no sessions.
 
-Keep the release name within 64 characters and the environment within 32. Longer
-names are cut, and then they no longer match the release you upload source maps for.
+Keep the release name within 200 characters (fewer with accents or non-Latin letters,
+because the limit is 200 bytes) and the environment within 32. Longer names are cut,
+and then they no longer match the release you upload source maps for.
+
+Up to version 0.1.38 Supermetry cut release names at 64. Names stored before the update
+stay cut, so a build with a longer name appears twice: its old numbers under the cut
+name, new ones under the full name. An old build does not reopen a resolved issue only
+because its full name is new. If several builds have the same first 64 bytes, a newer
+one of them does not reopen an issue that was resolved in one of these builds. If an
+issue was resolved in a named release under its cut name, and already had events with
+that name, later events with the full name of the release do not reopen it either. This
+can only happen through the API, which takes the name of a release. In both cases,
+resolve the issue again without a release to be told when it comes back.
+
+If several builds have the same first 64 bytes, an old build that sends for the first
+time after the update can count as the latest release until the next new build appears.
+A release with a different name can also stay the latest. In alert rules, name the
+release instead of `latest` during that time.
 
 **Browser** (`npm install @sentry/browser`)
 
@@ -108,7 +124,8 @@ export SENTRY_RELEASE="my-app@1.0.0"
 export SENTRY_ENVIRONMENT="production"
 ```
 
-The **Installation** page also has snippets for Electron, Android and Cocoa.
+The **Installation** page also has snippets for React, Electron, PHP,
+Java, .NET, Ruby, Android and Cocoa.
 
 **Browser apps: allowed origins.** The DSN is public, because it is part of your
 JavaScript. Under **DSN keys** you can create a key with **Allowed origins**, for
@@ -320,7 +337,8 @@ see [App Monitoring intake](configuration.md#app-monitoring-intake).
 | Size of an attachment | 1 MiB, 5 MiB for one event | Only the name and size are kept | none |
 | Age of an event | 7 days | 200, and the event is dropped | Project settings, **App** |
 
-**Data health** counts what goes over the limits for requests per IP address and for errors.
+**Data health** counts what goes over the limits for requests per IP address, for errors and
+for the size of a request.
 
 After a 429 the SDK sends no errors for 60 seconds. **Errors from that time are lost.**
 The SDK does not send them later.
@@ -401,12 +419,13 @@ reply and in the `X-Sentry-Error` header.
 | The cron monitor does not appear | No schedule was sent, or the name has a space or a dot | See [Cron monitors](#6-performance-logs-and-cron-monitors) |
 | Python `logging` errors make no issues since version 3 | Version 3 no longer does this by default | Add `LoggingIntegration(event_level=logging.ERROR)` |
 
-**200, but no issue.** Crawlers and browser extensions are filtered by default. `curl` counts
-as a crawler, so a test event sent with `curl` disappears; use an SDK, or set another
-name with `curl -A my-test`. The switches are in the project settings under **App**,
+**200, but no issue.** Crawlers and browser extensions are filtered by default. An
+event with the User-Agent of a search engine or another bot also gets `200` and disappears.
+The switches are in the project settings under **App**,
 **Inbound filters**. **Data health** counts events that were filtered, too old, invalid or
-over a project or key limit, and also refused keys and origins, requests over the IP limit
-and check-ins that were not accepted. See [Checking delivery](apps.md#checking-delivery).
+over a project or key limit, and also refused keys and origins, requests over the IP limit,
+requests that were too large or came while the server was busy, and check-ins that were not
+accepted. See [Checking delivery](apps.md#checking-delivery).
 
 **`sentry-cli`.** These are the messages of version 4. Versions 2 and 3 use the address
 and the organization from the upload token and print a warning.

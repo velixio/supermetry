@@ -221,7 +221,7 @@ func (s *Service) status(ctx context.Context, siteID int32) (Status, error) {
 	}
 	status.Enabled, status.WebhookURL, status.SecretConfigured, status.CreatedAt = true, s.WebhookURL(endpointID), len(secret) > 0, &created
 	if status.RevenueCurrency != "" {
-		if err := s.store.Pool.QueryRow(ctx, `select count(*),coalesce(sum(amount_micros),0)::bigint from stripe_refunds
+		if err := s.store.Pool.QueryRow(ctx, `select count(*),least(coalesce(sum(amount_micros),0),9223372036854775807)::bigint from stripe_refunds
 			where site_id=$1 and refunded_at>=$2 and currency=$3`, siteID, s.now().Add(-statusLookback), status.RevenueCurrency).
 			Scan(&status.Refunds30d, &status.RefundedMicros30d); err != nil {
 			return Status{}, fmt.Errorf("load stripe refunds: %w", err)

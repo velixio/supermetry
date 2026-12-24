@@ -5,6 +5,7 @@ import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/componen
 import { Input } from '@/components/ui/input'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
+import { issueKindLabel } from '../labels'
 import { CheckField, selectClass, splitList } from './fieldBits'
 import { errorAt, type RuleFilters } from './ruleTypes'
 
@@ -38,7 +39,7 @@ export function FilterFields({ filters, onChange, incidental, error, assignees }
           <FieldSet>
             <FieldLegend variant="label">{t.rules.filters.kinds}</FieldLegend>
             {issueKinds.map((kind) => (
-              <CheckField key={kind} id={`rule-kind-${kind}`} label={kind} checked={filters.kinds?.includes(kind) ?? false}
+              <CheckField key={kind} id={`rule-kind-${kind}`} label={issueKindLabel(kind)} checked={filters.kinds?.includes(kind) ?? false}
                 onChange={(checked) => set({ kinds: checked ? [...(filters.kinds ?? []), kind] : (filters.kinds ?? []).filter((k) => k !== kind) })} />
             ))}
             {errorAt(error, 'filters.kinds') ? <FieldError>{errorAt(error, 'filters.kinds')}</FieldError> : null}

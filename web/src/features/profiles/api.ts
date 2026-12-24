@@ -54,6 +54,10 @@ export type ErasureRequest = {
   updated_at: string
   completed_at?: string | null
   settle_after?: string | null
+  custom_events_kept?: number | null
+  shared_sessions_kept?: number | null
+  linked_app_events_anonymized?: number | null
+  linked_app_records_kept?: number | null
 }
 
 export const erasureKeys = {

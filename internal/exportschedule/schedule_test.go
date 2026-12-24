@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +36,10 @@ type recordingExporter struct {
 	err   error
 }
 
+func (*recordingExporter) Begin(context.Context, time.Duration) (func(), error) {
+	return func() {}, nil
+}
+
 func (e *recordingExporter) Write(_ context.Context, w io.Writer, siteID int32, from, to time.Time) error {
 	e.mu.Lock()
 	e.calls = append(e.calls, call{siteID, from.Format(time.DateOnly), to.Format(time.DateOnly)})
@@ -46,11 +52,19 @@ func (e *recordingExporter) Write(_ context.Context, w io.Writer, siteID int32, 
 }
 
 type fakeMail struct {
-	mu   sync.Mutex
-	sent []mail.Message
+	mu     sync.Mutex
+	sent   []mail.Message
+	err    error
+	onSend func()
 }
 
-func (m *fakeMail) Send(_ context.Context, msg mail.Message) error {
+func (m *fakeMail) Send(ctx context.Context, msg mail.Message) error {
+	if m.onSend != nil {
+		m.onSend()
+	}
+	if err := errors.Join(ctx.Err(), m.err); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	m.sent = append(m.sent, msg)
 	m.mu.Unlock()
@@ -313,5 +327,305 @@ func TestUploadsRealExportWithManifest(t *testing.T) {
 	}
 	if last := zr.File[len(zr.File)-1].Name; last != "manifest.json" {
 		t.Fatalf("last entry %s", last)
+	}
+}
+
+func newExporterRig(t *testing.T) (*rig, *siteexport.Exporter) {
+	var e *siteexport.Exporter
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter {
+		e = siteexport.New(pool)
+		e.SetTrackingMode(privacy.Identified)
+		return e
+	})
+	return r, e
+}
+
+// Downloads and scheduled exports share the places of the exporter.
+func TestScheduledExportWaitsForAPlace(t *testing.T) {
+	r, e := newExporterRig(t)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	release, err := e.Begin(r.ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.svc.RunDue(r.ctx) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the scheduled export did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	if err := <-done; err != nil || len(r.s3.keysStored()) != 1 {
+		t.Fatalf("error %v, objects %v", err, r.s3.keysStored())
+	}
+	if release, err = e.Begin(r.ctx, 10*time.Second); err != nil {
+		t.Fatalf("the scheduled export kept its place: %v", err)
+	}
+	release()
+}
+
+// twoPartExporter has the places of the real exporter and writes more than one part.
+type twoPartExporter struct{ *siteexport.Exporter }
+
+func (twoPartExporter) Write(_ context.Context, w io.Writer, _ int32, _, _ time.Time) error {
+	_, err := w.Write(make([]byte, 6<<20))
+	return err
+}
+
+func newTwoPartRig(t *testing.T) (*rig, twoPartExporter) {
+	var e twoPartExporter
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter {
+		e = twoPartExporter{siteexport.New(pool)}
+		return e
+	})
+	return r, e
+}
+
+func (r *rig) wantNoOpenUpload(t *testing.T) {
+	t.Helper()
+	r.s3.mu.Lock()
+	defer r.s3.mu.Unlock()
+	if r.s3.Parts != 1 || r.s3.Aborted != 1 || len(r.s3.uploads) != 0 || len(r.s3.objects) != 0 {
+		t.Fatalf("%d parts stored, %d uploads aborted, %d open, %d objects", r.s3.Parts, r.s3.Aborted, len(r.s3.uploads), len(r.s3.objects))
+	}
+}
+
+func TestStalledUploadGivesThePlaceBack(t *testing.T) {
+	r, e := newTwoPartRig(t)
+	r.svc.uploadStall = 2 * time.Second
+	r.s3.HangPart = 2
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	r.runNow(t, s.ID)
+	runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error != errUploadStalled.Error() {
+		t.Fatalf("runs %+v, error %v", runs, err)
+	}
+	r.wantNoOpenUpload(t)
+	release, err := e.Begin(r.ctx, 10*time.Second)
+	if err != nil {
+		t.Fatalf("the stalled upload kept its place: %v", err)
+	}
+	release()
+}
+
+// A server stop is no failure of the export: it runs again after the start.
+func TestServerStopLeavesTheScheduleDue(t *testing.T) {
+	for _, waiting := range []bool{true, false} {
+		t.Run(fmt.Sprintf("waiting=%t", waiting), func(t *testing.T) {
+			r, e := newTwoPartRig(t)
+			s, _ := r.svc.Create(r.ctx, 1, 11, r.input(nil)) // two sites
+			if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := r.svc.Get(r.ctx, 1, s.ID)
+			release := func() {}
+			if waiting {
+				release, _ = e.Begin(r.ctx, 0)
+			} else {
+				r.s3.HangPart = 2
+			}
+			ctx, stop := context.WithCancel(r.ctx)
+			defer stop()
+			done := make(chan error, 1)
+			go func() { done <- r.svc.RunDue(ctx) }()
+			if waiting {
+				for n := 0; n == 0; time.Sleep(10 * time.Millisecond) {
+					if err := r.pool.QueryRow(r.ctx, `select count(*) from export_runs where status='running'`).Scan(&n); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				<-r.s3.Hanging
+			}
+			stop()
+			<-done
+			release()
+			after, _ := r.svc.Get(r.ctx, 1, s.ID)
+			runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
+			if err != nil || len(runs) != 0 || after.LastStatus != nil || !after.NextRunAt.Equal(before.NextRunAt) || len(r.mail.sent) != 0 {
+				t.Fatalf("after the stop: %+v, runs %+v, %d emails, error %v", after, runs, len(r.mail.sent), err)
+			}
+			if !waiting {
+				r.wantNoOpenUpload(t)
+			}
+
+			// After the start, a real failure is recorded and sends its email.
+			r.s3.mu.Lock()
+			r.s3.HangPart, r.s3.FailPut = 0, true
+			r.s3.mu.Unlock()
+			if err := r.svc.RunDue(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			after, _ = r.svc.Get(r.ctx, 1, s.ID)
+			if after.LastStatus == nil || *after.LastStatus != "failed" || len(r.mail.sent) != 1 {
+				t.Fatalf("after the start: %+v, %d emails", after, len(r.mail.sent))
+			}
+		})
+	}
+}
+
+// firstSiteFails has the places of the real exporter. The export of site 7
+// fails, the one of site 8 has more than one part.
+type firstSiteFails struct{ twoPartExporter }
+
+func (e firstSiteFails) Write(ctx context.Context, w io.Writer, siteID int32, from, to time.Time) error {
+	if siteID == 7 {
+		return errors.New("site 7 cannot be read")
+	}
+	return e.twoPartExporter.Write(ctx, w, siteID, from, to)
+}
+
+// A failure before a server stop is recorded and sends its email, although the
+// schedule stays due and the next stop may come before it is done again.
+func TestServerStopKeepsAnEarlierFailure(t *testing.T) {
+	r := newRig(t, func(pool *pgxpool.Pool) Exporter { return firstSiteFails{twoPartExporter{siteexport.New(pool)}} })
+	var log bytes.Buffer
+	r.svc.log = slog.New(slog.NewTextHandler(&log, nil))
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(nil)) // two sites
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s3.HangPart = 2
+	r.mail.err = errors.New("connect SMTP: refused")
+	for try, want := range []struct {
+		status string
+		emails int
+	}{{"", 0}, {"failed", 1}, {"failed", 1}} {
+		log.Reset()
+		ctx, stop := context.WithCancel(r.ctx)
+		go func() { <-r.s3.Hanging; stop() }()
+		_ = r.svc.RunDue(ctx)
+		stop()
+		got, err := r.svc.Get(r.ctx, 1, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := ""
+		if got.LastStatus != nil {
+			status = *got.LastStatus
+		}
+		if status != want.status || len(r.mail.sent) != want.emails || !got.NextRunAt.Equal(r.now) || (status == "failed") != strings.Contains(got.LastError, "site 7") {
+			t.Fatalf("stop %d: %+v, %d emails", try, got, len(r.mail.sent))
+		}
+		if n := strings.Count(log.String(), fmt.Sprintf(`interrupted by a server stop; it runs again after the start" schedule_id=%d`, s.ID)); n != 1 {
+			t.Fatalf("stop %d: %d warnings in %q", try, n, log.String())
+		}
+		r.mail.err = nil
+	}
+}
+
+func TestServerStopDoesNotLoseTheFailureEmail(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.s3.FailPut = true
+	ctx, stop := context.WithCancel(r.ctx)
+	r.mail.onSend = stop
+	_ = r.svc.RunDue(ctx)
+	got, _ := r.svc.Get(r.ctx, 1, s.ID)
+	if len(r.mail.sent) != 1 || got.LastStatus == nil || *got.LastStatus != "failed" || !got.NextRunAt.Equal(r.now.Add(retryAfterFailure)) {
+		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
+	}
+}
+
+// The dashboard shows a schedule as overdue by its next run.
+func TestNextRunOfADueSchedule(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	due := s.NextRunAt
+	next := func(step string, err error, want time.Time) {
+		t.Helper()
+		got, getErr := r.svc.Get(r.ctx, 1, s.ID)
+		if err != nil || getErr != nil || !got.NextRunAt.Equal(want) {
+			t.Fatalf("%s: next run %s, want %s (errors %v, %v)", step, got.NextRunAt, want, err, getErr)
+		}
+	}
+	r.now = due.Add(5 * time.Hour)
+	next("run now while due", r.svc.RunNow(r.ctx, 1, s.ID), due)
+	on, off := true, false
+	_, err := r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &on})
+	next("saved while due", err, due)
+	_, err = r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &off})
+	next("paused", err, due)
+	_, err = r.svc.Update(r.ctx, 1, s.ID, Patch{Enabled: &on})
+	next("resumed", err, r.now)
+}
+
+// The edit form of the dashboard sends all its fields on every save.
+func TestSavingTheFormKeepsADueRun(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	due := s.NextRunAt
+	r.now = due.Add(45 * time.Hour)
+	form := struct {
+		name, frequency, key, secret string
+		enabled                      bool
+	}{s.Name, s.Frequency, s.AccessKeyID, "", true}
+	for _, step := range []struct {
+		name   string
+		change func()
+		want   time.Time
+	}{
+		{"rename", func() { form.name = "Renamed" }, due},
+		{"corrected credentials", func() { form.key, form.secret = "AKIB", "other-secret" }, due},
+		{"pause", func() { form.enabled, form.secret = false, "" }, due},
+		{"switch on again", func() { form.enabled = true }, r.now},
+		{"new frequency", func() { form.frequency = Weekly }, NextRun(Weekly, r.now)},
+	} {
+		step.change()
+		p := Patch{Name: &form.name, Frequency: &form.frequency, Incremental: &s.Incremental, Endpoint: &s.Endpoint, Region: &s.Region,
+			Bucket: &s.Bucket, Prefix: &s.Prefix, AccessKeyID: &form.key, PathStyle: &s.PathStyle, Enabled: &form.enabled}
+		if form.secret != "" {
+			p.Secret = &form.secret
+		}
+		got, err := r.svc.Update(r.ctx, 1, s.ID, p)
+		if err != nil || !got.NextRunAt.Equal(step.want) || got.Frequency != form.frequency || got.Enabled != form.enabled || got.Name != form.name || got.AccessKeyID != form.key {
+			t.Fatalf("%s: %+v, error %v, want next run %s", step.name, got, err, step.want)
+		}
+	}
+}
+
+func TestFailureThatCannotBeRecordedIsMailedOnce(t *testing.T) {
+	r := newRig(t, nil)
+	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	r.s3.FailPut = true
+	if err := r.svc.RunNow(r.ctx, 1, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := r.pool.Exec(r.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+		create trigger refuse before update on export_schedules for each row execute function refuse()`)
+	for range 3 {
+		if err := r.svc.RunDue(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`drop trigger refuse on export_schedules`)
+	if err := r.svc.RunDue(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := r.svc.Get(r.ctx, 1, s.ID)
+	if len(r.mail.sent) != 1 || got.LastStatus == nil || *got.LastStatus != "failed" {
+		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
+	}
+	// The next failing streak has its own email.
+	for _, fail := range []bool{false, true} {
+		r.s3.FailPut = fail
+		r.now = r.now.Add(48 * time.Hour)
+		r.runNow(t, s.ID)
+	}
+	if len(r.mail.sent) != 2 {
+		t.Fatalf("%d emails after a new streak", len(r.mail.sent))
 	}
 }

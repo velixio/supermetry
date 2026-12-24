@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -150,6 +151,7 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 
 	link = i.baseURL + "/invite?token=" + url.QueryEscape(plain)
 	if !i.mail.Enabled() {
+		i.replaceOlder(ctx, principal, invitationID, email)
 		return link, nil
 	}
 	info := mail.InvitationInfo{InviteeEmail: email, Role: string(role), Lifetime: invitationLifetime}
@@ -160,10 +162,53 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 		from orgs o, users u where o.id=$1 and u.id=$2`, principal.OrgID, principal.UserID).
 		Scan(&info.OrgName, &info.InviterName, &info.InviterEmail)
 	message := mail.Invitation(i.baseURL, link, info).Message(email)
-	if err := i.mail.Send(ctx, message); err != nil {
+	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
+	defer cancel()
+	if err := i.mail.Send(sendCtx, message); err != nil {
 		return "", fmt.Errorf("send invitation: %w", err)
 	}
+	i.replaceOlder(ctx, principal, invitationID, email)
 	return link, nil
+}
+
+// replaceOlder revokes the open invitations to the same address in the
+// organization, so that only the newest one can be accepted. It runs after the
+// new one was sent: a failed email leaves the person with the older link, and so
+// does a new one that can no longer be accepted. The new invitation is out by
+// then, so an error here is only logged, and a caller that has gone away does not
+// stop it.
+func (i *Invites) replaceOlder(ctx context.Context, principal authz.Principal, invitationID int64, email string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := i.store.Tx(ctx, func(tx pgx.Tx) error {
+		role, err := invitationManager(ctx, tx, principal.OrgID, principal.UserID)
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrInvalid) {
+			return nil // the inviter or the organization is gone
+		}
+		if err != nil {
+			return err
+		}
+		billingAdmin, err := store.OpenInvitation(ctx, tx, invitationID, i.clock.Now())
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && billingAdmin && role != authz.RoleOwner {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ids, err := store.RevokeOlderInvitations(ctx, tx, principal.OrgID, invitationID, email, i.clock.Now())
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := audit.Write(ctx, tx, principal, "invitation.revoked", "invitation", id, map[string]any{"replaced_by": invitationID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "revoke older invitations", "invitation", invitationID, "error", err)
+	}
 }
 
 func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, password string) (int64, error) {

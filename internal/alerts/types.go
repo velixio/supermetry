@@ -1,7 +1,11 @@
 // Package alerts manages alert rules, notification channels, evaluation, and delivery.
 package alerts
 
-import "time"
+import (
+	"time"
+
+	"supermetry/internal/platform/mail"
+)
 
 type ChannelKind string
 
@@ -19,6 +23,7 @@ const (
 type ChannelConfig struct {
 	Recipients []string `json:"recipients,omitempty"`
 	ChatID     string   `json:"chat_id,omitempty"`
+	Region     string   `json:"region,omitempty"` // of PagerDuty channels
 	Configured bool     `json:"configured"`
 }
 
@@ -43,7 +48,10 @@ type ChannelInput struct {
 	// RoutingKey is the PagerDuty integration key. Write-only: it is never
 	// returned, logged or put in delivery history.
 	RoutingKey string `json:"routing_key,omitempty"`
-	Enabled    *bool  `json:"enabled,omitempty"`
+	// Region is the PagerDuty service region. Empty is US for a new channel and
+	// keeps the region of an existing one.
+	Region  string `json:"region,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 }
 
 type AlertKind string
@@ -93,7 +101,24 @@ type DeliveryChannel struct {
 	BotToken   string
 	ChatID     string
 	RoutingKey string
+	Region     string
 	Template   TemplateInput
+	// Unreadable says that the stored settings cannot be read, for example after a
+	// change of the secret key. Every delivery then fails with ErrChannelUnreadable.
+	Unreadable bool
+	// SentTo remembers who has an email that may be tried again. Without it each
+	// attempt goes to every recipient.
+	SentTo *mail.SentTo
+	// Allowance limits the time of an email channel; nil is the default limit.
+	Allowance *mail.Allowance
+}
+
+// DeliveryFailure is what the history says about a failed delivery.
+type DeliveryFailure struct {
+	Text string
+	// Of how many recipients of an email how many do not have it; 0 of 0 for
+	// other channels.
+	RecipientsFailed, RecipientsTotal int
 }
 
 type Notification struct {
@@ -109,6 +134,8 @@ type Notification struct {
 	App *AppNotification `json:"app,omitempty"`
 	// Rule carries the rule context of an app_rule alert; nil for other kinds.
 	Rule *RuleNotification `json:"rule,omitempty"`
+	// Test marks the test of a webhook channel.
+	Test bool `json:"test,omitempty"`
 }
 
 // DeliveryState is the durable progress for one fired evaluation. ChannelIDs
@@ -147,13 +174,24 @@ type DeliveryRecord struct {
 	DeliveredAt   *time.Time     `json:"delivered_at,omitempty"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
+	// Source and Events are set only if the filter asks for issue webhooks. AlertID is
+	// then 0 in their rows, and Events is how many events the channel did not get.
+	Source string `json:"source,omitempty"`
+	Events int64  `json:"events,omitempty"`
+	// RecipientsFailed of RecipientsTotal do not have the email. Set like Source.
+	RecipientsFailed int `json:"recipients_failed,omitempty"`
+	RecipientsTotal  int `json:"recipients_total,omitempty"`
 }
 
 type HistoryFilter struct {
-	Status      DeliveryStatus
-	ChannelKind ChannelKind
-	AlertID     int64
-	Limit       int
+	// IssueWebhooks adds failed issue webhooks and says for each row what it is.
+	IssueWebhooks bool
+	Status        DeliveryStatus
+	ChannelKind   ChannelKind
+	AlertID       int64
+	// After is where the page before this one ended, read with the same filter.
+	After *HistoryPosition
+	Limit int
 }
 
 type NotificationSettings struct {

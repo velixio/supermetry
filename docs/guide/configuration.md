@@ -149,7 +149,7 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
-| `SUPERMETRY_QUEUE_SIZE` | Capacity of the in-memory event queue; positive integer. Behavior when full: see source (`internal/ingest`, `internal/writer`). | `65536` | `131072` |
+| `SUPERMETRY_QUEUE_SIZE` | Capacity of the in-memory event queue; positive integer. The minimum is 20, the most events in one request of an app: for a smaller value the server uses 20 and writes a line in the log. Behavior when full: see source (`internal/ingest`, `internal/writer`). | `65536` | `131072` |
 | `SUPERMETRY_FLUSH_EVERY` | How often queued events are flushed to PostgreSQL. | `1s` | `2s` |
 | `SUPERMETRY_SESSION_FLUSH` | How often session state is flushed. | `10s` | `30s` |
 | `SUPERMETRY_QUERY_TIMEOUT` | Maximum time one query for a report may run before PostgreSQL cancels it, for website analytics and for App Monitoring. The API then answers 503. Between `1s` and `5m`. For a value above `50s`, also raise `SUPERMETRY_HTTP_WRITE_TIMEOUT` (default `60s`) to at least 10 seconds more; otherwise the server closes the connection before the report is done. See [Limits on queries](apps.md#limits-on-queries) for how many run at once. | `10s` | `15s` |
@@ -178,6 +178,14 @@ These limits protect the server from one app that sends too much. See
 ## Email / SMTP
 
 Leave `SUPERMETRY_SMTP_HOST` empty to configure no mail server in the environment. You can then set email up in the app under Instance admin, Email (SMTP), which stores the settings in the database (the password is encrypted) and applies them without a restart. When `SUPERMETRY_SMTP_HOST` is set, the environment wins entirely and that screen shows the values read-only. The screen also has a Send test email button.
+
+Sending an email ends with an error when the mail server does not answer for 30 seconds, or after 2 minutes in total. After the whole email is sent, only the 2 minutes count, because some servers check it before they answer.
+
+Alert emails and the emails of issue webhooks have up to 1 minute for each recipient. An address on which the mail server hangs counts as a failure of that address only. When the emails of one run together have taken 1 minute, or the mail server does not answer before it is told a recipient, no further email starts in that run. The others wait for the next run, which comes after about 15 seconds and starts with the alert whose last email is the longest ago. Waiting uses up no attempt.
+
+Other channels of the same alert go on meanwhile. An alert whose email waits sends nothing new until that email is sent or given up. While the mail server works, however slowly, each email gets its turn. When Supermetry tried for an hour and the server got as far as no recipient, an alert email that waited that long is given up. Time in which the server was not tried, such as a downtime of Supermetry, does not count. An issue webhook that waits holds up no other one, and is given up in the same way after 24 hours. The notification history shows what was given up; for alerts, **Retry delivery** sends it to those who do not have it.
+
+Password resets, invitations, changes of the email address and test notifications wait up to 45 seconds for the mail server. Keep `SUPERMETRY_HTTP_WRITE_TIMEOUT` (60 seconds by default) above that, otherwise the browser gets no answer when the mail server is slow.
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|

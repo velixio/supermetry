@@ -3,6 +3,8 @@ package appproduct
 import (
 	"strings"
 	"unicode/utf8"
+
+	"supermetry/internal/textcut"
 )
 
 // maxUserIDBytes bounds the user id that is hashed.
@@ -20,10 +22,10 @@ func UserID(id string) string {
 	for n > 0 && !utf8.RuneStart(id[n]) {
 		n--
 	}
-	return id[:n]
+	return strings.Clone(id[:n]) // not the whole id with it
 }
 
 // WholeUserID is UserID without the cut: the form logs were once hashed in.
 func WholeUserID(id string) string {
-	return strings.ToValidUTF8(strings.ReplaceAll(id, "\x00", ""), "")
+	return textcut.ToValidUTF8(strings.ReplaceAll(id, "\x00", ""), "")
 }

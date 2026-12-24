@@ -3,7 +3,7 @@
 Read your analytics, manage sites and send server-side events over HTTP.
 
 - **Base URL:** `https://<your-supermetry-host>/api/public/v1`
-- **Auth:** `Authorization: Bearer <api-key>`. See [api-auth.md](api-auth.md) for keys, scopes, errors and rate limits.
+- **Auth:** `Authorization: Bearer <api-key>`. See [api-auth.md](api-auth.md) for keys, scopes, errors and rate limits. The codes of errors are in [api-errors.md](api-errors.md).
 - **Spec:** the full OpenAPI 3.1 document is served at `/api/public/openapi.json`. In the dashboard, **Organization settings → API** shows a readable reference with examples and a "Try it" form.
 - **Client:** a typed TypeScript client lives in `web/packages/api-client`.
 - **AI assistants:** the same data is available to MCP clients at `POST /api/public/v1/mcp` (see the bottom of this page).
@@ -18,7 +18,7 @@ Read your analytics, manage sites and send server-side events over HTTP.
 - **Metrics:** `visitors`, `visits`, `pageviews`, `views_per_visit`, `bounce_rate`, `visit_duration`, `engagement_time`, `scroll_depth`, `events`, `conversions`, `conversion_rate`, `total_revenue`, `average_revenue`. The two revenue metrics work with every dimension above. By `goal`, they add up the events that reach each goal. They can be combined with other metrics when the query has no dimension, only the dimensions `time`, `source`, `channel` and `utm_campaign`, the dimension `event`, or an `event`, `goal` or `goal_id` filter, but never by `goal`. Other combinations get a 400 problem response. In anonymous tracking mode, the revenue metrics can be grouped only by `time` and `channel`.
 - **Pagination:** list endpoints return a `cursor`. Pass it back to get the next page. Page sizes are capped (`limit` ≤ 1000 for queries).
 - **401 or 503:** a 401 means that the key is missing or not valid. When the server cannot check it, for example because the database does not answer, you get a 503 with `Retry-After`: the key may be fine, so try again.
-- **CSV:** stats and query endpoints return CSV with `Accept: text/csv` or `format=csv`.
+- **CSV:** stats and query endpoints return CSV with `Accept: text/csv` or `format=csv`. With `limit=all`, a file has at most 100,000 rows, and the header `X-Supermetry-Row-Limit` names that number. A file with exactly as many rows can lack the rest: use shorter date ranges or a filter.
 - **Privacy:** responses never contain IP addresses, user agents or visitor IDs. Session IDs are per site and per day, so they can't follow a visitor across days.
 
 ## Stats
@@ -100,7 +100,7 @@ A range that starts earlier returns `400` (see the limits below). `available_fro
 - After the retention is changed, data stored before the change keeps its old lifetime. A longer retention does not bring back what has expired, and the first possible date moves on until the data from before the change is gone. After a shorter one, the older data can still be read, until the first day stored after the change expires: then ranges have to start after that day.
 - The date is looked up from the visits in the closed days, and the result can be up to ten minutes old. Raw data that expires is noticed within seconds.
 - Known limit: the lookup checks the first and the last visit of a UTC day. If the retention was changed more than once within one UTC day, visits in the middle of that day can have expired unnoticed, and a range with that day returns partial numbers.
-- Known limit: after the retention was made longer, closing a day again can reduce its daily totals to the visits that are left. This happens when a day expired only in part and is closed again, for example by a data purge, the deletion of a profile or a late event, or when a late app event arrives for a day that had expired completely. If the day had expired only in part, ranges with it can then return partial numbers.
+- When a day whose raw data has expired, completely or in part, is closed again (for example by a data purge, the deletion of a profile or a late event), its earlier visits stay in the daily totals. Known limit: a visit that arrives only after that is not added to the totals of that day.
 - Known limit: while a data purge or the deletion of a profile is running, `available_from` can be too late for a short time. It is right again when the deletion is finished.
 
 ## Revenue report
@@ -112,7 +112,7 @@ Dashboard session endpoints (not part of the public API-key surface):
 | GET | `/api/private/sites/{site}/revenue/report` | Orders, revenue, average order value, revenue per visitor and, in identified mode with profiles, unique customers and repeat-purchase rate, by `breakdown` = `country`, `region`, `source`, `campaign`, `page` or `product` |
 | GET | `/api/private/sites/{site}/revenue/customers` | Identified customers by revenue with search; needs `profiles:read` because external ids can be personal data |
 
-Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit`. Send `Accept: text/csv` to export, which needs the `data:export` scope.
+Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit` (1 to 500, default 50). Send `Accept: text/csv` to export, which needs the `data:export` scope. An export without `limit` has every row. When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header `X-Supermetry-Order-Limit` with that number.
 
 How the numbers are computed:
 
@@ -197,9 +197,24 @@ App projects have their own read-only tools, which need the same `stats:read` sc
 - `get_app_compatibility`: crash and error rates by OS version, architecture and device class
 - `list_app_releases`: releases with installs, crash-free rates and new issues
 
+If the period starts before the data that is still kept, the answers have `data_available_from` (see [App Monitoring reports](#app-monitoring-reports)).
+
 All five take `site` plus `period` or `date_from`/`date_to` (at most 366 days), and optional `release`, `environment` and `platform` filters. They work in every tracking mode and never return install or session hashes. The web analytics tools return an error on an app project, and the app tools return an error on a web or pixel project.
 
 Connection instructions for common clients are under **Organization settings → API keys** in the dashboard.
+
+## App Monitoring reports
+
+The reports under `/api/private/sites/{site}/app/` (overview, issues, compatibility, releases, platforms, performance and product) and `/api/public/v1/sites/{site_id}/app/product/` read data that is deleted when the project's retention is over. A period that starts earlier is still answered, with the data that is left, and the answer has one more field:
+
+- `data_available_from` is the first day, in the project's time zone, with complete numbers. If parts of an answer reach back to different days, it is the latest one: events are deleted by time of day, stored daily totals by whole days.
+- The field is missing when the period starts on that day or later, and when the project is so new that no data was deleted.
+- Weekly and monthly active installs look back up to 29 more days, so right after this day they can still be too low.
+- New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored, also if it was active on days that are deleted.
+- Stickiness is the mean per day over the days that are still stored.
+- The day follows from the retention that is set now. After a longer retention is set, it can be too early for a while, because older days are already deleted.
+- Deploys are not deleted. A period that starts earlier only leaves out the deploys before this day.
+- For one transaction, the span groups and the slowest traces come from the newest samples of the last 15 days at most. The field does not apply to them.
 
 ## Cohorts and power users
 

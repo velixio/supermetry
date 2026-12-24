@@ -206,7 +206,7 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 				ReplaceFile:   noReplace,
 				WriteFile:     func(string, []byte, os.FileMode) error { return nil },
 				Ready:         func(context.Context, string, time.Duration) error { return nil },
-				PrepareSource: func(context.Context, Options) error { prepared++; return nil },
+				PrepareSource: func(context.Context, Options, string) error { prepared++; return nil },
 			}
 			opts := Options{Mode: "docker", BaseURL: "https://analytics.supermetry.com", Listen: "127.0.0.1:8787", Proxy: "none", Image: tt.image, Dir: "/srv/supermetry", Version: "v1.2.3", Yes: true}
 			if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys); err != nil {
@@ -256,6 +256,7 @@ func TestRunManagedDockerInstallsNarrowUpdaterAccess(t *testing.T) {
 		t.Fatalf("descriptor = %q", descriptor)
 	}
 	for _, want := range []string{
+		"systemctl enable supermetry-updater.service",
 		"systemctl enable --now supermetry-updater.socket",
 		"docker compose --project-directory /opt/supermetry pull",
 		"docker compose --project-directory /opt/supermetry up -d",
@@ -279,7 +280,7 @@ func TestRunLocalBuildDockerDoesNotInstallUpdater(t *testing.T) {
 		},
 		Ready:         func(context.Context, string, time.Duration) error { return nil },
 		SetupRequired: func(context.Context, string) (bool, error) { return true, nil },
-		PrepareSource: func(context.Context, Options) error { return nil },
+		PrepareSource: func(context.Context, Options, string) error { return nil },
 	}
 	opts := Options{Mode: "docker", BaseURL: "https://analytics.supermetry.com", Listen: "127.0.0.1:8787", Proxy: "none", Image: "build", Dir: "/opt/supermetry", Version: "v1.2.3", Yes: true}
 	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &bytes.Buffer{}), sys); err != nil {

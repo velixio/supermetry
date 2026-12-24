@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 
 import { SiteForm } from './SiteForm'
 import { SitesPage, siteActions } from './SitesPage'
+import { ApiProblem } from '@/lib/apiProblem'
 import { renderWithRouter } from '@/test/renderWithRouter'
 import { settle } from '@/test/settle'
 // The form loads the list of time zones when it is opened. Loaded here, it does not count against the first test.
@@ -88,7 +89,7 @@ describe('SiteForm', () => {
   })
 
   it('shows a server error next to the field it concerns and focuses it', async () => {
-    const onSubmit = vi.fn().mockRejectedValue(new Error('revenue currency must be three uppercase letters'))
+    const onSubmit = vi.fn().mockRejectedValue(new ApiProblem(400, { code: 'site_currency_invalid', detail: 'invalid site: revenue currency must be three uppercase letters' }))
     render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} />)
     fireEvent.change(screen.getByLabelText('Domain'), { target: { value: 'shop.supermetry.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }))

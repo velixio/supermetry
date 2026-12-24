@@ -193,6 +193,23 @@ func TestNoticesFailureLeavesTargetForRetry(t *testing.T) {
 	assertSiteNoticeMarks(t, fixture.pool, secondSiteID, true, false)
 }
 
+func TestNoticesAreNotRepeatedAfterAStop(t *testing.T) {
+	fixture := newNoticesFixture(t)
+	deletedAt := time.Date(2026, time.October, 1, 12, 0, 0, 0, time.UTC)
+	fixture.addMember("owner@example.test", "owner", false)
+	siteID := fixture.addSite("stopped-site", "Stopped", deletedAt, false, false)
+	fixture.now = deletedAt
+	service := lifecycle.NewNotices(fixture.pool, fixture.sender, "https://app.example.test", func() time.Time { return fixture.now })
+	ctx, stop := context.WithCancel(context.Background())
+	fixture.sender.onSend = stop // the server stops when the mail server has the email
+	_ = service.Run(ctx)
+	if err := service.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assertRecipients(t, fixture.sender.Sent, "owner@example.test")
+	assertSiteNoticeMarks(t, fixture.pool, siteID, true, false)
+}
+
 func TestNoticesRetryOnlyFailedRecipientAndRedactLog(t *testing.T) {
 	fixture := newNoticesFixture(t)
 	deletedAt := time.Date(2026, time.October, 1, 12, 0, 0, 0, time.UTC)
@@ -334,6 +351,7 @@ type noticesSender struct {
 	failures map[string]int
 	failure  error
 	attempts []string
+	onSend   func()
 }
 
 func (s *noticesSender) Enabled() bool { return s.enabled }
@@ -343,6 +361,9 @@ func (s *noticesSender) Send(ctx context.Context, message mail.Message) error {
 	if s.failures[message.To] > 0 {
 		s.failures[message.To]--
 		return s.failure
+	}
+	if s.onSend != nil {
+		s.onSend()
 	}
 	return s.Fake.Send(ctx, message)
 }

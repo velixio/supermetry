@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
 import { privateRequest, type ListResponse } from './privateApi'
@@ -13,14 +13,16 @@ export const historyKeys = {
 }
 
 export function useNotificationHistory(siteId: number, orgId: number, filters: HistoryFilters) {
-  const search = new URLSearchParams()
+  const search = new URLSearchParams({ include: 'issue_webhooks' })
   if (filters.status) search.set('status', filters.status)
   if (filters.channel) search.set('channel', filters.channel)
   if (filters.alertId) search.set('alert_id', String(filters.alertId))
-  const suffix = search.size ? `?${search}` : ''
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: historyKeys.list(siteId, filters),
-    queryFn: () => privateRequest<ListResponse<NotificationDelivery>>('GET', `/api/private/sites/${siteId}/notification-history${suffix}`, { orgId }),
+    queryFn: ({ pageParam }) => privateRequest<ListResponse<NotificationDelivery>>('GET', `/api/private/sites/${siteId}/notification-history?${search}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`, { orgId }),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    select: (result) => ({ data: result.pages.flatMap((page) => page.data) }),
   })
 }
 

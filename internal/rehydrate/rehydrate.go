@@ -46,20 +46,21 @@ func Run(ctx context.Context, pool *pgxpool.Pool, store session.Store, now time.
 		lower = oldestLive
 	}
 
+	// Events that follow a change of the site's retention have the new class. The visit
+	// keeps the one that it began with.
 	rows, err := pool.Query(ctx, `
 WITH candidates AS MATERIALIZED (
-    SELECT site_id, retention_class, session_id
+    SELECT site_id, session_id
     FROM events
     WHERE ts >= $1
-    GROUP BY site_id, retention_class, session_id
     UNION
-    SELECT site_id, retention_class, session_id
+    SELECT site_id, session_id
     FROM sessions
     WHERE last >= $1
 ), event_state AS (
     SELECT
         e.site_id,
-        e.retention_class,
+        (array_agg(e.retention_class ORDER BY e.ts, e.tableoid, e.ctid))[1] AS retention_class,
         e.session_id,
         (array_agg(e.visitor_id ORDER BY e.ts, e.tableoid, e.ctid))[1] AS visitor_id,
         min(e.ts) AS start,
@@ -91,9 +92,9 @@ WITH candidates AS MATERIALIZED (
 		(array_agg(e.screen ORDER BY e.ts, e.tableoid, e.ctid))[1] AS screen,
 		(array_agg(e.device ORDER BY e.ts, e.tableoid, e.ctid))[1] AS device
     FROM events AS e
-    JOIN candidates AS c USING (site_id, retention_class, session_id)
+    JOIN candidates AS c USING (site_id, session_id)
     WHERE e.ts >= $2
-    GROUP BY e.site_id, e.retention_class, e.session_id
+    GROUP BY e.site_id, e.session_id
 )
 SELECT
     e.site_id,
@@ -107,7 +108,7 @@ SELECT
     e.exit_path,
     greatest(e.pageviews, coalesce(s.pageviews, 0))::integer,
     greatest(e.events, coalesce(s.events, 0))::integer,
-    greatest(e.engagement_ms, coalesce(s.engagement_ms, 0))::integer,
+    least(greatest(e.engagement_ms, coalesce(s.engagement_ms, 0)), 2147483647)::integer,
     e.source_id,
     e.utm_source_id,
     e.utm_medium_id,

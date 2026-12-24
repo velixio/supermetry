@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/rowbatch"
 )
 
 const (
@@ -187,38 +189,28 @@ func (w *Writer) flushAll(ctx context.Context) {
 	}
 }
 
-// flushRetry writes a batch, retrying once; a second failure drops the batch
-// and counts log_write_failed per record.
+// flushRetry writes a batch, retrying once; a second failure drops the batch.
+// Records the database refuses are dropped alone. Both are counted as
+// log_write_failed per record.
 func (w *Writer) flushRetry(ctx context.Context, batch []queued) {
+	retrying := func(records int, err error) {
+		slog.Warn("log write failed, retrying once", "records", records, "error", err)
+	}
 	var prepared []queued
-	ready := false
-	attempt := func() error {
-		if !ready {
-			p, err := w.prepare(ctx, batch)
-			if err != nil {
-				return err
-			}
-			prepared, ready = p, true
-		}
-		if len(prepared) == 0 {
-			return nil
-		}
-		return w.copyRows(ctx, prepared)
-	}
-	err := attempt()
-	if err != nil {
-		slog.Warn("log write failed, retrying once", "records", len(batch), "error", err)
-		timer := time.NewTimer(retryDelay)
-		select {
-		case <-timer.C:
-			err = attempt()
-		case <-ctx.Done():
-			timer.Stop()
-		}
+	lost := len(batch)
+	err := rowbatch.Retry(ctx, retryDelay, func(err error) { retrying(lost, err) }, func() (err error) {
+		prepared, err = w.prepare(ctx, batch)
+		return err
+	})
+	if err == nil {
+		lost, err = rowbatch.Batch[queued]{
+			Site:  func(q *queued) int32 { return q.rec.SiteID },
+			Write: w.copyRows, RetryDelay: retryDelay, Retrying: retrying,
+		}.Store(ctx, prepared)
 	}
 	if err != nil {
-		w.count("log_write_failed", len(batch))
-		slog.Error("log write failed", "records", len(batch), "error", err)
+		w.count("log_write_failed", lost)
+		slog.Error("log write failed", "records", lost, "error", err)
 	}
 }
 

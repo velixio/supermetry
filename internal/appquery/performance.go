@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/spanrollup"
 	"supermetry/internal/spans"
 )
@@ -516,6 +517,8 @@ type TransactionDetail struct {
 	Spans    []SpanGroupRow `json:"span_groups"`
 	Slowest  []SlowSample   `json:"slowest"`
 	AppStart []AppStartStat `json:"app_start"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 func appStartStats(m map[histKey]*agg) []AppStartStat {
@@ -573,6 +576,9 @@ func (q *Querier) Transaction(ctx context.Context, scope Scope, f Filter, name s
 		return d, ErrNotFound
 	}
 	d.Summary = rowFrom(name, op, total, q.minutes(w))
+	if d.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return d, err
+	}
 	d.Series = []DayPoint{}
 	for _, day := range w.days {
 		pt := DayPoint{Date: day}
@@ -738,7 +744,7 @@ type RegressionRow struct {
 // ones with at least 30 samples on each side and a p95 up by 20 % or more,
 // worst first. The Filter's release is ignored; environment and platform apply.
 func (q *Querier) Regressions(ctx context.Context, scope Scope, f Filter, base, target string) ([]RegressionRow, error) {
-	if base == "" || target == "" || base == target || len(base) > 64 || len(target) > 64 {
+	if base == "" || target == "" || base == target || len(base) > apprelease.MaxLength || len(target) > apprelease.MaxLength {
 		return nil, invalid("base and target must be two different releases")
 	}
 	w, err := q.window(scope, f)
@@ -886,6 +892,8 @@ type PerformanceOverview struct {
 	MostFailing  []TransactionRow `json:"most_failing"`
 	AppStart     []AppStartStat   `json:"app_start"`
 	VitalsLink   *VitalsLink      `json:"vitals_link,omitempty"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // PerformanceOverview totals the range, lists the five slowest transactions
@@ -904,6 +912,9 @@ func (q *Querier) PerformanceOverview(ctx context.Context, scope Scope, f Filter
 	o := PerformanceOverview{Slowest: []TransactionRow{}, MostFailing: []TransactionRow{}, AppStart: []AppStartStat{}}
 	m, err := q.loadHist(ctx, w, loadOpts{kind: kindSegment, filterDims: true})
 	if err != nil {
+		return o, err
+	}
+	if o.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
 		return o, err
 	}
 	total := newAgg()

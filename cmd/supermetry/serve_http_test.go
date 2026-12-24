@@ -39,6 +39,16 @@ func TestClampIngestRatesPreservesOrderingAndWarnsOnce(t *testing.T) {
 	}
 }
 
+func TestRaiseQueueSize(t *testing.T) {
+	for configured, want := range map[int]int{1: 20, 19: 20, 20: 20, 65536: 65536} {
+		var output bytes.Buffer
+		got := raiseQueueSize(slog.New(slog.NewTextHandler(&output, nil)), configured)
+		if got != want || strings.Contains(output.String(), "level=WARN") != (got != configured) {
+			t.Errorf("size %d = %d with log %q, want %d", configured, got, output.String(), want)
+		}
+	}
+}
+
 func TestLogAdminSetup(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, nil))
@@ -91,6 +101,56 @@ func TestNewHTTPServerAppliesConfiguredTimeouts(t *testing.T) {
 	}
 	if server.ReadHeaderTimeout != 5*time.Second || server.IdleTimeout != time.Minute {
 		t.Fatalf("existing timeouts changed: %+v", server)
+	}
+}
+
+func TestStopHTTPCancelsRequestsThatDoNotEnd(t *testing.T) {
+	started, cancelled := make(chan struct{}), make(chan struct{})
+	server := newHTTPServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(cancelled)
+	}), config.Config{})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	go func() {
+		if response, err := http.Get("http://" + listener.Addr().String()); err == nil {
+			response.Body.Close()
+		}
+	}()
+	<-started
+	if err := stopHTTP(server, 50*time.Millisecond); err != context.DeadlineExceeded {
+		t.Fatalf("error %v", err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request still runs")
+	}
+}
+
+func TestLargeRequestHeadersAreRefused(t *testing.T) {
+	server := httptest.NewUnstartedServer(nil)
+	server.Config = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), config.Config{})
+	server.Start()
+	t.Cleanup(server.Close)
+	for size, want := range map[int]int{1 << 10: http.StatusNoContent, 60 << 10: http.StatusNoContent, 80 << 10: http.StatusRequestHeaderFieldsTooLarge} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("User-Agent", strings.Repeat("x", size))
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatalf("%d bytes: %v", size, err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("%d bytes: status %d, want %d", size, response.StatusCode, want)
+		}
 	}
 }
 

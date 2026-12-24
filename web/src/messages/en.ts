@@ -501,6 +501,8 @@ export const en = {
     offlineWarningDescription: 'Dashboard and tracking requests fail during the restart; hits then may be lost. This page reconnects itself.',
     updateOfflineTitle: 'Supermetry is offline',
     updateOfflineDescription: 'Back in a few seconds. This page reconnects itself.',
+    updateOfflineLonger: 'The new version may first have to convert the database, which can take several minutes. Do not restart it. This page reconnects itself.',
+    updateWaiting: 'The update did not work. The updater is waiting for Docker and the database, and tries every 30 seconds to start Supermetry again. This page reconnects itself.',
     updateReconnecting: 'Reconnecting…',
     updateStepsLabel: 'Update steps',
     updateEta: 'About {seconds} s left (estimate)',
@@ -534,6 +536,13 @@ export const en = {
     updateCompleteDescription: 'Post-update health check passed.',
     updateFailed: 'The update did not complete',
     updateFailedDescription: 'Previous version still active. Check the server logs.',
+    updateFailedImage: 'docker-compose.yml does not name the signed image that updates from here need. The installer writes it.',
+    updateFailedOverride: 'Another Compose file, such as docker-compose.override.yml, is in use. Updates from here use only docker-compose.yml.',
+    updateFailedSeveral: 'The supermetry service has several containers. Keep only the installed one, then start the update again.',
+    updateFailedChanged: 'docker-compose.yml was changed during the update. Check the file, then try again.',
+    updateFailedDatabase: 'The updater could not read the database. Check the postgres service in docker-compose.yml.',
+    updateFailedInterrupted: 'The update was interrupted, for example by a restart of the server. You can start it again.',
+    updateWithInstaller: 'To update on the server instead, run this command:',
     recoveryRequired: 'Manual recovery is required',
     recoveryRequiredDescription: 'Do not start another update. Follow the host recovery instructions and verify the database backup first.',
     updateStages: {
@@ -588,7 +597,7 @@ export const en = {
   },
   notify: {
     historyTitle: 'Notification history',
-    historyDescription: 'Review every alert delivery and retry failures without exposing channel secrets.',
+    historyDescription: 'Review every alert delivery and retry failures without exposing channel secrets. Channels that did not get issue webhooks are listed too.',
     templatesTitle: 'Message templates',
     templatesDescription: 'Shape the plain-text message sent by each channel.',
     variables: 'Available variables',
@@ -1141,7 +1150,8 @@ export const en = {
     scrollHint: 'Scroll sideways to see all steps.',
     exit: 'Exit',
     other: 'Other',
-    visitors: fmt('{count} visitors', (count: string) => ({ count })),
+    // n picks the form, count is the number as shown.
+    visitors: fmt('{n, plural, one {{count} visitor} other {{count} visitors}}', (n: number, count: string) => ({ n, count })),
   },
   githubStars: {
     title: 'GitHub stars',

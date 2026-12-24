@@ -26,6 +26,10 @@ func (c *stepUpClock) Now() time.Time { return c.now }
 
 type zipExporter struct{}
 
+func (zipExporter) Begin(context.Context, time.Duration) (func(), error) {
+	return func() {}, nil
+}
+
 func (zipExporter) Write(_ context.Context, w io.Writer, _ int32, _, _ time.Time) error {
 	_, err := w.Write([]byte("PK\x03\x04"))
 	return err

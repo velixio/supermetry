@@ -10,13 +10,14 @@ import (
 
 	"supermetry/internal/appattach"
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/querylimit"
 	coresites "supermetry/internal/sites"
 )
 
 const (
-	maxReleaseParam     = 64
+	maxReleaseParam     = apprelease.MaxLength
 	maxEnvironmentParam = 32
 	maxPlatformParam    = 32
 	maxIssueQuery       = 100
@@ -105,6 +106,20 @@ func appQueryError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		appServiceError(w, r, err)
 	}
+}
+
+// writeAppRows answers with a report that is a list, and with the first day of which it has
+// all events if the range starts before that day.
+func (h *handler) writeAppRows(w http.ResponseWriter, r *http.Request, site coresites.Site, f appquery.Filter, body map[string]any) {
+	from, err := h.appQuerier().DataAvailableFrom(r.Context(), appScope(site), f)
+	if err != nil {
+		appQueryError(w, r, err)
+		return
+	}
+	if from != "" {
+		body["data_available_from"] = from
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (h *handler) getAppOverview(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +320,7 @@ func (h *handler) getAppCompatibility(w http.ResponseWriter, r *http.Request) {
 		appQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rows": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"rows": rows})
 }
 
 func (h *handler) getAppReleases(w http.ResponseWriter, r *http.Request) {
@@ -322,5 +337,5 @@ func (h *handler) getAppReleases(w http.ResponseWriter, r *http.Request) {
 		appQueryError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"releases": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"releases": rows})
 }

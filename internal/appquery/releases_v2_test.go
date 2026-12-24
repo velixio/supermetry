@@ -3,6 +3,8 @@ package appquery_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,4 +181,37 @@ values(8,'2026-11-14 12:00+00','2026-11-14 12:00+00',$1,$2,'error','1.0.0','prod
 		t.Fatalf("1.0.0 = %+v", r)
 	}
 	near(t, "cfs", r.CrashFreeSessions, 1-5.0/34)
+}
+
+// Builds that older versions stored with one cut name: the list and "next release"
+// take the one that was first seen last, not "build-9" before "build-10".
+func TestBuildsWithOneCutName(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	if _, err := e.f.Pool.Exec(ctx, `delete from app_events`); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("a", 64)
+	want := []string{name + "-build-11", name + "-build-10", name + "-build-9", name}
+	for i, release := range want {
+		if _, err := e.f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,install_hash) values ($1,$2,$2,$3,'error',$4,$5)`,
+			e.scope.SiteID, d("2026-11-15").Add(-time.Duration(i)*time.Hour), fmt.Sprint("cut", i), release, []byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := e.q.Releases(ctx, e.scope, appquery.Filter{From: d("2026-11-13"), To: d("2026-11-15")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.Release)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("list = %q", got)
+	}
+	next, err := setStatus(t, e, e.f.Issues["I2"], appquery.StatusInput{Status: "resolved", ResolvedInRelease: str("next")})
+	if err != nil || next.ResolvedInRelease == nil || *next.ResolvedInRelease != want[0] {
+		t.Errorf("next release = %+v, %v", next, err)
+	}
 }

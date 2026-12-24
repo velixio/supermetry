@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"supermetry/internal/appissues"
+	"supermetry/internal/config"
+	"supermetry/internal/platform/mail"
 )
 
 type fakeSender struct {
@@ -202,5 +207,379 @@ func TestWebhookRetriesWithBackoffThenGivesUp(t *testing.T) {
 	var open int
 	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("undelivered rows = %d %v", open, err)
+	}
+}
+
+type channelSender func(ctx context.Context, channelID int64, m appissues.WebhookMessage) error
+
+func (f channelSender) Send(ctx context.Context, channelID int64, m appissues.WebhookMessage) error {
+	return f(ctx, channelID, m)
+}
+
+// Every channel gets a message once, whatever happens to the others.
+func TestWebhookChannelsAreIndependent(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	service := func() *appissues.Service { return appissues.New(f.pool, func() time.Time { return now }) } // as after a restart
+	good, flaky, refusing, down := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := service().SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{down, good, refusing, flaky}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service().Update(context.Background(), 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	tries := map[int64]int{}
+	send := channelSender(func(_ context.Context, ch int64, _ appissues.WebhookMessage) error {
+		tries[ch]++
+		switch {
+		case ch == down, ch == flaky && tries[ch] < 3:
+			return errors.New("down")
+		case ch == refusing:
+			return fmt.Errorf("%w: status 400", appissues.ErrRefused)
+		}
+		return nil
+	})
+	for range 10 {
+		if err := service().DeliverWebhooks(context.Background(), send, ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
+	if tries[good] != 1 || tries[refusing] != 1 || tries[flaky] != 3 || tries[down] != 6 {
+		t.Fatalf("tries: good %d, refusing %d, flaky %d, down %d; want 1, 1, 3, 6", tries[good], tries[refusing], tries[flaky], tries[down])
+	}
+	var open int
+	if err := f.pool.QueryRow(context.Background(), `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("%d open rows, %v", open, err)
+	}
+}
+
+// What was sent is stored at once, also while the server stops. The next start
+// sends only the rest, and the interrupted try does not count.
+func TestWebhookStopBetweenChannels(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	first, second := f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{first, second}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var got []int64
+	if err := svc.DeliverWebhooks(ctx, channelSender(func(ctx context.Context, ch int64, _ appissues.WebhookMessage) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		got = append(got, ch)
+		stop()
+		return nil
+	}), ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	var attempts int
+	if err := f.pool.QueryRow(context.Background(), `select attempts from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("attempts = %d, %v", attempts, err)
+	}
+	now = now.Add(6 * time.Minute)
+	after := &fakeSender{}
+	if err := svc.DeliverWebhooks(context.Background(), after, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != first || len(after.chans) != 1 || after.chans[0] != second {
+		t.Fatalf("before the stop %v, after it %v; want %d, %d", got, after.chans, first, second)
+	}
+}
+
+// A second server that delivers at the same time does not send a message again,
+// also when the receivers of the messages before it are slow.
+func TestWebhookSlowReceiversKeepTheirLease(t *testing.T) {
+	f := newFixture(t)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	ch := f.channel(t, 1)
+	other := f.channel(t, 1)
+	if err := svc.SetWebhookSettings(context.Background(), 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{ch, other}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(context.Background(), 7, []int64{f.issue, f.other}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	sent := map[string]int{}
+	busy := false
+	var send channelSender
+	send = func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
+		if busy {
+			return nil
+		}
+		busy = true // the second server runs while this message is on its way
+		defer func() { busy = false }()
+		now = now.Add(90 * time.Second)
+		return svc.DeliverWebhooks(ctx, send, "")
+	}
+	if err := svc.DeliverWebhooks(context.Background(), send, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 4 {
+		t.Fatalf("sent = %v, want two issues to two channels", sent)
+	}
+	for k, n := range sent {
+		if n != 1 {
+			t.Errorf("%s was sent %d times", k, n)
+		}
+	}
+}
+
+func TestWebhookTitleIsCutBetweenCharacters(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	ch := f.channel(t, 1)
+	if err := f.svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{ch}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update app_issues set title = 'a' || repeat('é', 150) where id = $1`, f.issue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	snd := &fakeSender{}
+	if err := f.svc.DeliverWebhooks(ctx, snd, ""); err != nil || len(snd.sends) != 1 {
+		t.Fatalf("%d sent, %v", len(snd.sends), err)
+	}
+	if want := "Issue resolved: a" + strings.Repeat("é", 99); snd.sends[0].Subject != want {
+		t.Fatalf("subject = %q", snd.sends[0].Subject)
+	}
+}
+
+type failureSender struct {
+	channelSender
+	lost []string
+}
+
+func (f *failureSender) WebhookFailed(_ context.Context, siteID int32, channelID int64, attempts int, cause error, _ time.Time) error {
+	f.lost = append(f.lost, fmt.Sprintf("site %d channel %d after %d: %v", siteID, channelID, attempts, cause))
+	return errors.New("the history is not there") // the delivery goes on
+}
+
+// A lost message is reported once, when it is lost.
+func TestWebhookFailuresAreReported(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	good, refusing, down := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{good, refusing, down}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, 7, []int64{f.issue}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	snd := &failureSender{channelSender: func(_ context.Context, ch int64, _ appissues.WebhookMessage) error {
+		switch ch {
+		case refusing:
+			return fmt.Errorf("%w: status 400", appissues.ErrRefused)
+		case down:
+			return errors.New("status 503")
+		}
+		return nil
+	}}
+	refused := fmt.Sprintf("site 7 channel %d after 1: message refused: status 400", refusing)
+	for i := range 8 {
+		if err := svc.DeliverWebhooks(ctx, snd, ""); err != nil {
+			t.Fatal(err)
+		}
+		if i < 5 && (len(snd.lost) != 1 || snd.lost[0] != refused) {
+			t.Fatalf("run %d: %q", i, snd.lost)
+		}
+		now = now.Add(time.Hour)
+	}
+	if want := fmt.Sprintf("site 7 channel %d after 6: status 503", down); len(snd.lost) != 2 || snd.lost[1] != want {
+		t.Fatalf("lost = %q", snd.lost)
+	}
+}
+
+// After a time-out of the mail server the emails wait, and the other channels go on.
+func TestWebhooksGoOnWithoutAStuckMailServer(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	silent, err := net.Listen("tcp", "127.0.0.1:0") // accepts and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	mailer := mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: silent.Addr().(*net.TCPAddr).Port, From: "supermetry@example.com"}, nil, nil)
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	hook, inbox, second := f.channel(t, 1), f.channel(t, 1), f.channel(t, 1)
+	if err := svc.SetWebhookSettings(ctx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{inbox, second, hook}, Kinds: []string{"resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, 7, []int64{f.issue, f.other}, f.actor, appissues.Change{Status: s("resolved")}); err != nil {
+		t.Fatal(err)
+	}
+	stuck := true
+	tried, sent := map[int64]int{}, map[string]int{}
+	send := channelSender(func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch != hook {
+			if m.Emails.Waits() {
+				return appissues.ErrPostponed
+			}
+			tried[ch]++
+			if stuck {
+				m.Emails.Each = 100 * time.Millisecond
+				return m.Emails.Do(ctx, func(ctx context.Context) error {
+					return mailer.Send(ctx, mail.Message{To: "a@example.test", Text: "x"})
+				})
+			}
+		}
+		sent[fmt.Sprint(m.Payload.Issue.ID, "/", ch)]++
+		return nil
+	})
+	run := func() {
+		t.Helper()
+		if err := svc.DeliverWebhooks(ctx, send, ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
+	run()
+	if tried[inbox] != 1 || tried[second] != 0 || len(sent) != 2 {
+		t.Fatalf("first run: tried %v, sent %v; want one email tried and both webhooks sent", tried, sent)
+	}
+	var attempts []int
+	if err := f.pool.QueryRow(ctx, `select array_agg(attempts order by attempts) from app_issue_webhook_outbox where done_at is null`).Scan(&attempts); err != nil || !slices.Equal(attempts, []int{0, 1}) {
+		t.Fatalf("attempts = %v, %v", attempts, err)
+	}
+	// A channel that was never tried is not dropped with the one that failed.
+	for range 11 {
+		run()
+	}
+	if n := tried[inbox] + tried[second]; n != 12 || tried[inbox] < 6 {
+		t.Fatalf("tried %v; want one in each run", tried)
+	}
+	stuck = false
+	run()
+	for _, issue := range []int64{f.issue, f.other} {
+		if key := fmt.Sprint(issue, "/", second); sent[key] != 1 {
+			t.Errorf("%s was not sent: %v", key, sent)
+		}
+	}
+	for key, n := range sent {
+		if n != 1 {
+			t.Errorf("%s was sent %d times", key, n)
+		}
+	}
+	var open int
+	if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&open); err != nil || open != 0 {
+		t.Errorf("%d open, %v", open, err)
+	}
+}
+
+// stalledEmail is the error of a mail server that does not answer.
+func stalledEmail(t *testing.T) error {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0") // nobody accepts
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	err = mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, From: "supermetry@example.com"}, nil, nil).Send(ctx, mail.Message{To: "a@example.test", Subject: "s", Text: "t"})
+	if !mail.TimedOut(err) {
+		t.Fatalf("no time-out: %v", err)
+	}
+	return err
+}
+
+// Emails that wait must not take the places of the other messages. They are given up
+// only when the server was tried and silent for a whole day.
+func TestWaitingEmailsOfWebhooks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	hook, inbox := f.channel(t, 1), f.channel(t, 1)
+	if _, err := f.pool.Exec(ctx, `update notification_channels set kind='email' where id=$1`, inbox); err != nil {
+		t.Fatal(err)
+	}
+	now := testNow
+	svc := appissues.New(f.pool, func() time.Time { return now })
+	queue := func(channel int64, n int, at time.Time) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `insert into app_issue_webhook_outbox(site_id,issue_id,kind,channel_ids,created_at,next_at) select 7,$1,'created',array[$2::bigint],$3,$3 from generate_series(1,$4::int)`, f.issue, channel, at, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() (n int) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `select count(*) from app_issue_webhook_outbox where done_at is null`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	stalled := stalledEmail(t)
+	hooks, emails, stalls := 0, 0, 0
+	snd := &failureSender{channelSender: func(ctx context.Context, ch int64, m appissues.WebhookMessage) error {
+		if ch == hook {
+			hooks++
+			return nil
+		}
+		if m.Emails.Waits() {
+			return appissues.ErrPostponed
+		}
+		return m.Emails.Do(ctx, func(context.Context) error {
+			if stalls > 0 {
+				stalls--
+				return stalled
+			}
+			emails++
+			return nil
+		})
+	}}
+	run := func(after time.Duration) {
+		t.Helper()
+		now = now.Add(after)
+		if err := svc.DeliverWebhooks(ctx, snd, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Old ones after a downtime, and one stalled connection.
+	queue(inbox, 10, now.Add(-25*time.Hour))
+	stalls = 1
+	run(0)
+	if emails != 0 || open() != 10 {
+		t.Fatalf("%d emails, %d open after the stall", emails, open())
+	}
+	run(time.Minute)
+	if emails != 10 || open() != 0 || len(snd.lost) != 0 {
+		t.Fatalf("%d emails, %d open, lost %q", emails, open(), snd.lost)
+	}
+
+	// A silent server.
+	queue(inbox, 300, now)
+	queue(hook, 1, now.Add(time.Second))
+	stalls = 1000
+	run(time.Second)
+	if hooks != 1 {
+		t.Fatalf("%d webhooks in the first run, want 1", hooks)
+	}
+	for range 159 {
+		run(9 * time.Minute)
+	}
+	if len(snd.lost) != 0 {
+		t.Fatalf("%d lost after %s", len(snd.lost), 159*9*time.Minute)
+	}
+	run(9 * time.Minute)
+	if len(snd.lost) != 299 || open() != 1 { // the last one was just tried
+		t.Fatalf("%d lost after a day, %d open", len(snd.lost), open())
+	}
+	for _, lost := range snd.lost {
+		if !strings.HasSuffix(lost, ": given up after 24 hours, because the mail server does not answer") {
+			t.Fatal(lost)
+		}
 	}
 }

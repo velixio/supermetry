@@ -181,3 +181,14 @@ func TestEnqueueAfterCloseRefused(t *testing.T) {
 		t.Fatal("accepted after Close")
 	}
 }
+
+func TestWriterKeepsOtherSessionsWhenOneIsRefused(t *testing.T) {
+	pool := fixture(t)
+	bad, good := upd("ok", 0), upd("ok", 0)
+	bad.Release = "a\x00b"
+	good.SessionHash = []byte("session-hash-2")
+	st := run(t, pool, bad, good)
+	if r := rows(t, pool); r.N != 1 || st.get("session_write_failed") != 1 {
+		t.Fatalf("stored %d, failed %d", r.N, st.get("session_write_failed"))
+	}
+}

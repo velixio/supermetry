@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/profileerasure"
+	"supermetry/internal/rawclass"
 	coresites "supermetry/internal/sites"
 )
 
@@ -53,6 +54,11 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
+	classes, err := rawclass.For(h.deps.Store.Pool).Classes(r.Context(), site.ID, site.Retention)
+	if err != nil {
+		reportError(w, err)
+		return
+	}
 	replays := authz.Can(principal, authz.ActionReplayRead, site.ID)
 	var count int
 	var items []api.Profile
@@ -69,11 +75,11 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
 		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
 		from profiles p
-		left join events e on e.site_id=p.site_id and e.profile_id=p.id
+		left join events e on e.site_id=p.site_id and e.retention_class=any($7) and e.profile_id=p.id
 		`+profileListWhereSQL(true)+`
 		group by p.id
 		order by p.last_seen_at desc,p.id desc
-		limit $6`, site.ID, search, hasCursor, cursor.LastSeenAt, cursor.ID, limit+1)
+		limit $6`, site.ID, search, hasCursor, cursor.LastSeenAt, cursor.ID, limit+1, classes)
 		if err != nil {
 			return err
 		}
@@ -147,6 +153,11 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
+	classes, err := rawclass.For(h.deps.Store.Pool).Classes(r.Context(), site.ID, site.Retention)
+	if err != nil {
+		reportError(w, err)
+		return
+	}
 	replays := authz.Can(principal, authz.ActionReplayRead, site.ID)
 	var count int
 	var timeline []api.ProfileEvent
@@ -156,13 +167,13 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		select p.id,p.site_id,p.external_id,p.traits,p.first_seen_at,p.last_seen_at,
 		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
 		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
-		from profiles p left join events e on e.site_id=p.site_id and e.profile_id=p.id
-		where p.id=$1 group by p.id`, profile.Id)); err != nil {
+		from profiles p left join events e on e.site_id=p.site_id and e.retention_class=any($2) and e.profile_id=p.id
+		where p.id=$1 group by p.id`, profile.Id, classes)); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `select count(*) from (
-		select 1 from events e `+profileTimelineWhereSQL()+` limit $3
-	) t`, site.ID, profile.Id, listResultTotalCap+1).Scan(&count); err != nil {
+		select 1 from events e `+profileTimelineWhereSQL()+` limit $4
+	) t`, site.ID, profile.Id, classes, listResultTotalCap+1).Scan(&count); err != nil {
 			return err
 		}
 		rows, err := tx.Query(r.Context(), `
@@ -173,7 +184,7 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		left join dict p on p.kind=0 and p.id=e.path_id
 		`+profileTimelineWhereSQL()+`
 		order by e.ts desc,e.session_id desc,e.name_id desc,e.path_id desc
-		offset $3 limit $4`, site.ID, profile.Id, offset, limit+1)
+		offset $4 limit $5`, site.ID, profile.Id, classes, offset, limit+1)
 		if err != nil {
 			return err
 		}
@@ -221,7 +232,7 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func profileTimelineWhereSQL() string {
-	return `where e.site_id=$1 and e.profile_id=$2`
+	return `where e.site_id=$1 and e.retention_class=any($3) and e.profile_id=$2`
 }
 
 func (h *handler) deleteProfile(w http.ResponseWriter, r *http.Request) {
@@ -273,14 +284,28 @@ type erasureResponse struct {
 	UpdatedAt   time.Time             `json:"updated_at"`
 	SettleAfter *time.Time            `json:"settle_after"`
 	CompletedAt *time.Time            `json:"completed_at"`
+
+	CustomEventsKept   *int64 `json:"custom_events_kept"`
+	SharedSessionsKept *int64 `json:"shared_sessions_kept"`
+
+	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized"`
+	LinkedAppRecordsKept      *int64 `json:"linked_app_records_kept"`
 }
 
-func newErasureResponse(request profileerasure.Request) erasureResponse {
-	return erasureResponse{
+func newErasureResponse(principal authz.Principal, request profileerasure.Request) erasureResponse {
+	response := erasureResponse{
 		ID: request.ID, SiteID: request.SiteID, ProfileID: request.ProfileID, Status: request.Status,
 		Attempts: request.Attempts, LastError: request.LastError, CreatedAt: request.CreatedAt,
 		UpdatedAt: request.UpdatedAt, SettleAfter: request.SettleAfter, CompletedAt: request.CompletedAt,
+		CustomEventsKept: request.CustomEventsKept, SharedSessionsKept: request.SharedSessionsKept,
 	}
+	// The counts describe a person in another project, so they take the same
+	// permission there.
+	if request.LinkedAppID != nil && authz.Can(principal, authz.ActionProfilesRead, *request.LinkedAppID) {
+		response.LinkedAppEventsAnonymized = request.LinkedAppEventsAnonymized
+		response.LinkedAppRecordsKept = request.LinkedAppRecordsKept
+	}
+	return response
 }
 
 func (h *handler) getPrivateErasure(w http.ResponseWriter, r *http.Request) {
@@ -292,15 +317,15 @@ func (h *handler) getPublicErasure(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getErasure(w http.ResponseWriter, r *http.Request, ownersOnly bool) {
-	_, request, ok := h.erasurePrincipal(w, r, ownersOnly)
+	principal, request, ok := h.erasurePrincipal(w, r, ownersOnly)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, newErasureResponse(request))
+	writeJSON(w, http.StatusOK, newErasureResponse(principal, request))
 }
 
 func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
-	_, request, ok := h.erasurePrincipal(w, r, true)
+	principal, request, ok := h.erasurePrincipal(w, r, true)
 	if !ok {
 		return
 	}
@@ -317,7 +342,7 @@ func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newErasureResponse(request))
+	writeJSON(w, http.StatusOK, newErasureResponse(principal, request))
 }
 
 func (h *handler) erasurePrincipal(w http.ResponseWriter, r *http.Request, ownersOnly bool) (authz.Principal, profileerasure.Request, bool) {

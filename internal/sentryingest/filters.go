@@ -25,7 +25,8 @@ var extensionSchemes = []string{"chrome-extension://", "moz-extension://", "safa
 // raised inside a browser extension, or sent by a crawler. Anything it cannot
 // parse is kept; the normaliser rejects bad payloads. The localhost filter
 // applies only when localhost is true. httpUA is the user agent of the HTTP
-// request; an empty one never counts as a crawler.
+// request; an empty one never counts as a crawler. The event can name another
+// one: of the browser, or of the client whose request failed on a server.
 func filterEvent(raw []byte, httpUA string, f filterSet) string {
 	if f.crawlers && enrich.IsCrawlerUA(httpUA) {
 		return filterCrawler

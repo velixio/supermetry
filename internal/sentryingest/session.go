@@ -5,13 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
-	"strings"
 	"time"
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/appsessions"
 	"supermetry/internal/sites"
+	"supermetry/internal/textcut"
 )
 
 // sessionStatuses are the aggregate counters of a Sentry sessions item, in
@@ -47,7 +48,7 @@ func parseSession(raw []byte, ctx EventContext, site sites.Site, now time.Time) 
 	attrs := asMap(m["attrs"])
 	base := appingest.Event{
 		Kind:        "session",
-		Release:     clip(str(attrs["release"]), 64),
+		Release:     clip(str(attrs["release"]), apprelease.MaxLength),
 		Environment: clip(str(attrs["environment"]), 32),
 		Occurrences: 1,
 	}
@@ -287,5 +288,5 @@ func ParseClientReport(raw []byte) ([]ClientReportCount, error) {
 }
 
 func token(s string, limit int) string {
-	return clip(reToken.ReplaceAllString(strings.TrimSpace(s), "_"), limit)
+	return clip(reToken.ReplaceAllString(textcut.TrimSpace(s), "_"), limit)
 }

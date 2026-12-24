@@ -178,3 +178,22 @@ func TestRecordSize(t *testing.T) {
 		t.Fatalf("Size without attributes = %d, want 102", got)
 	}
 }
+
+func TestWriterKeepsOtherRecordsWhenOneIsRefused(t *testing.T) {
+	pool := fixture(t)
+	st := &counts{}
+	w := obslogs.NewWriter(pool, obslogs.WriterConfig{Flush: time.Hour, Now: func() time.Time { return now }}, st)
+	rs := []obslogs.Record{rec(0, "a"), rec(1, "b"), rec(2, "c")}
+	rs[1].Severity = 99
+	if got := w.Enqueue(rs); got != 3 {
+		t.Fatalf("accepted %d", got)
+	}
+	w.Close()
+	var bodies string
+	if err := pool.QueryRow(context.Background(), `select string_agg(body, ',' order by ts) from logs`).Scan(&bodies); err != nil || bodies != "a,c" {
+		t.Fatalf("stored %q %v", bodies, err)
+	}
+	if st.get("log_write_failed") != 1 {
+		t.Fatalf("failed %d", st.get("log_write_failed"))
+	}
+}

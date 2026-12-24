@@ -24,6 +24,14 @@ type installPlan struct {
 	ListenGiven   bool    `json:"listen_given"`
 	AdminExists   bool    `json:"admin_exists"`
 	AdoptedSecret string  `json:"adopted_secret,omitempty"`
+	// Download has the downloadSettings of the user, which sudo drops.
+	Download map[string]string `json:"download,omitempty"`
+}
+
+// downloadSettings are the only environment variables that the root step gets
+// from the user.
+var downloadSettings = []string{
+	"https_proxy", "http_proxy", "no_proxy", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SUPERMETRY_RELEASE_URL",
 }
 
 func applyPlan(ctx context.Context, plan installPlan, interactive bool, p *Prompter, sys System) error {
@@ -160,9 +168,18 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := checkSecrets(ctx, plan, installed, true, sys); err != nil {
 		return err
 	}
+	image := ""
+	if opts.Image == "download" {
+		if sys.SignedImage == nil && managedDocker(opts, sys.GOOS) {
+			fmt.Fprintf(p.out, "This build has no release keys, so it installs %s without a signed digest. Dashboard updates do not work for it.\n", dockerImage(opts.Version))
+		}
+		if image, err = downloadImage(ctx, opts, sys); err != nil {
+			return err
+		}
+	}
 	edited := composeExists && composeEdited(installedCompose)
 	if edited && !opts.ReplaceCompose {
-		return errComposeEdited(composePath, installedCompose, opts)
+		return errComposeEdited(composePath, installedCompose, image, opts)
 	}
 	if composeExists && !plan.ListenGiven {
 		listen := composeListen(installedCompose)
@@ -219,15 +236,27 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 	// The download is the step most likely to fail, so it comes before any change.
 	if opts.Image == "build" {
-		if err := sys.PrepareSource(ctx, opts); err != nil {
+		tree := ""
+		if sys.SourceTree != "" && strings.TrimPrefix(opts.Version, "v") == strings.TrimPrefix(sys.Release, "v") {
+			tree = sys.SourceTree
+		}
+		if err := sys.PrepareSource(ctx, opts, tree); err != nil {
 			return err
 		}
-	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", dockerImage(opts.Version)); err != nil {
-		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", dockerImage(opts.Version), err)
+		if tree != "" {
+			fmt.Fprintf(p.out, "The downloaded source is the one of Supermetry %s\n", opts.Version)
+		} else {
+			fmt.Fprintln(p.out, "Warning: the downloaded source was not checked. Only the installer of a release can check it, and only for its own version.")
+		}
+		if left := leftoverSources(opts.Dir); len(left) > 0 {
+			fmt.Fprintf(p.out, "An installer that was stopped earlier left these folders behind. You can delete them if you do not need your own changes to the source in them:\n  %s\n", strings.Join(left, "\n  "))
+		}
+	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", image); err != nil {
+		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", image, err)
 	}
 	attempt := startAttempt{version: opts.Version}
 	if composeExists {
-		attempt.previous, attempt.guessed = previousImage(ctx, installedCompose, opts.Version, sys)
+		attempt.previous, attempt.guessed = previousImage(ctx, installedCompose, opts.Version, image, sys)
 	}
 	if err := checkUnchanged(installed, sys); err != nil {
 		return err
@@ -249,7 +278,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if attempt.settingsBackup, err = saveSettings(p.out, installed, settings, 0o600, sys); err != nil {
 		return err
 	}
-	compose := RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, ListenHost: host, Port: port, Updater: managed, UpdaterGID: gid})
+	compose := RenderCompose(ComposeValues{Version: opts.Version, Image: opts.Image, Ref: image, ListenHost: host, Port: port, Updater: managed, UpdaterGID: gid})
 	switch {
 	case !composeExists:
 		err = sys.WriteFile(composePath, compose, 0o644)
@@ -508,7 +537,11 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 		// Without read access here, the root step finds out before it changes anything.
 		if installed, err := sys.ReadFile(compose); err == nil && composeEdited(installed) {
 			if !opts.ReplaceCompose {
-				return errComposeEdited(compose, installed, opts)
+				image, err := downloadImage(ctx, opts, sys)
+				if err != nil {
+					return err
+				}
+				return errComposeEdited(compose, installed, image, opts)
 			}
 			note = " (changes made to it by hand are not carried over; the current file is saved next to it)"
 		}
@@ -533,6 +566,12 @@ func handOffPrivileged(ctx context.Context, plan installPlan, p *Prompter, sys S
 		}
 		if !confirmed {
 			return errInstallDeclined
+		}
+	}
+	plan.Download = map[string]string{}
+	for _, name := range downloadSettings {
+		if value := os.Getenv(name); value != "" {
+			plan.Download[name] = value
 		}
 	}
 	payload, err := json.Marshal(plan)
@@ -568,6 +607,13 @@ func applySavedPlan(ctx context.Context, path string, p *Prompter, sys System) e
 	var plan installPlan
 	if err := json.Unmarshal(payload, &plan); err != nil {
 		return fmt.Errorf("read the installation plan. Nothing was changed: %w", err)
+	}
+	for _, name := range downloadSettings {
+		if value := plan.Download[name]; value != "" {
+			if err := os.Setenv(name, value); err != nil {
+				return err
+			}
+		}
 	}
 	return applyPlan(ctx, plan, false, p, sys)
 }

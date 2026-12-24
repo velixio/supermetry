@@ -213,7 +213,12 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   }
 
   if (!enabled) {
-    return <FeatureEmptyState kind="heatmaps" />
+    return (
+      <PageContainer>
+        <PageHeader title={pagesReportHeatmaps.title} description={pagesReportHeatmaps.description} />
+        <FeatureEmptyState kind="heatmaps" />
+      </PageContainer>
+    )
   }
 
   const cells = report.data?.cells ?? []

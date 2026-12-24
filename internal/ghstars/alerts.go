@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/alerts"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 )
 
@@ -292,7 +293,7 @@ func (s *Service) SendTestAlert(ctx context.Context, orgID, repoID int64) ([]Ale
 }
 
 // deliverAll sends to every channel; one failing channel never stops the
-// others. It reports how many succeeded.
+// others. It reports how many channels somebody was reached through.
 func (s *Service) deliverAll(ctx context.Context, orgID int64, ids []int64, kind, title, body string) ([]AlertDelivery, int) {
 	channels, err := s.AlertChannels.DeliveryChannels(ctx, ids)
 	if err != nil {
@@ -313,6 +314,12 @@ func (s *Service) deliverAll(ctx context.Context, orgID int64, ids []int64, kind
 			msg := scrubAlertError(err)
 			slog.Warn("star alert delivery failed", "channel_id", channel.ID, "error", msg)
 			results = append(results, AlertDelivery{ChannelID: channel.ID, Error: msg})
+			// Star alerts are sent once. If somebody has it, sending it again later
+			// would repeat it.
+			var recipients *mail.RecipientsError
+			if errors.As(err, &recipients) && recipients.Failed < recipients.Total {
+				ok++
+			}
 			continue
 		}
 		s.alertsSent.Add(1)

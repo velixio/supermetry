@@ -323,6 +323,11 @@ func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, 
 		return nil, err
 	}
 	out := map[string]any{"stickiness": active.Stickiness, "distinct_active_installs": active.Distinct, "engagement": engagement}
+	if engagement.DataAvailableFrom != "" { // never earlier than the one of the installs
+		out["data_available_from"] = engagement.DataAvailableFrom
+	} else if active.DataAvailableFrom != "" {
+		out["data_available_from"] = active.DataAvailableFrom
+	}
 	if n := len(active.Series); n > 0 {
 		out["latest"] = active.Series[n-1]
 	}

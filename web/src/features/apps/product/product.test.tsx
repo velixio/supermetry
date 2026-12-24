@@ -72,6 +72,20 @@ describe('ActiveUsersPage', () => {
     expect(tiles).toHaveTextContent('4.3')
   })
 
+  it('names the later of the two first days once, and does not call new installs complete', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation(async (method: string, path: string) => {
+      const day = path.includes('/product/active-users') ? '2026-10-01' : path.includes('/product/engagement') ? '2026-10-02' : undefined
+      return { ...await answer(method, path), ...(day ? { data_available_from: day } : {}) }
+    })
+    renderWithQuery(<ActiveUsersPage siteId={7} timezone="UTC" search={search} onSearch={vi.fn()} canEdit />)
+    const line = await screen.findByText(/This period starts before/)
+    expect(line).toHaveTextContent('Oct 2')
+    expect(line).toHaveTextContent('the number of new installs can be too high')
+    await screen.findByLabelText('Engagement')
+    expect(screen.getAllByText(/This period starts before/)).toHaveLength(1)
+  })
+
   it('switches adoption between release, platform, country, OS and device with shares', async () => {
     renderWithQuery(<ActiveUsersPage siteId={7} timezone="UTC" search={search} onSearch={vi.fn()} canEdit />)
     const release = await screen.findByRole('table', { name: 'Adoption by release' })

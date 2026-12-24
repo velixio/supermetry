@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sites"
 	"supermetry/internal/spans"
 )
@@ -175,7 +176,7 @@ func v2Span(it spanV2Item, site sites.Site, shift time.Duration, now time.Time, 
 	s.DurationUS = duration(start, it.End, shift, st)
 	s.Op = clip(str(p.attrs["sentry.op"]), 64)
 	s.Status = clip(str(it.Status), 32)
-	s.Release = clip(str(p.attrs["sentry.release"]), 64)
+	s.Release = clip(str(p.attrs["sentry.release"]), apprelease.MaxLength)
 	s.Environment = clip(str(p.attrs["sentry.environment"]), 32)
 	s.Platform = clip(str(p.attrs["sentry.platform"]), 32)
 	s.Attrs = spans.CleanAttrs(p.attrs)

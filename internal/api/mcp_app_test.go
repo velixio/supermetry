@@ -23,6 +23,11 @@ type appReaderStub struct {
 	cmpA    string
 	cmpB    string
 	minDrop float64
+	first   string // the first day with all data
+}
+
+func (s *appReaderStub) DataAvailableFrom(context.Context, appquery.Scope, appquery.Filter) (string, error) {
+	return s.first, nil
 }
 
 func (s *appReaderStub) Overview(_ context.Context, _ appquery.Scope, f appquery.Filter) (appquery.Overview, error) {
@@ -198,6 +203,19 @@ func TestMCPAppToolsCall(t *testing.T) {
 	}
 }
 
+// An answer that is a list says from which day it is complete, like the other answers.
+func TestMCPAppListsSayFromWhenTheyAreComplete(t *testing.T) {
+	for _, first := range []string{"", "2026-10-05"} {
+		handler := mcpAppHandler(privacy.Identified, &appReaderStub{first: first})
+		for tool, extra := range map[string]string{"get_app_compatibility": "", "list_app_releases": "", "find_regression_release": "", "search_app_events": `,"query":"release:1.4.0"`} {
+			body := callMCPApp(handler, tool, `{"site":4,"period":"7d"`+extra+`}`).Body.String()
+			if !strings.Contains(body, `"type":"text"`) || strings.Contains(body, "data_available_from") != (first != "") || !strings.Contains(body, first) {
+				t.Errorf("%s with %q = %s", tool, first, body)
+			}
+		}
+	}
+}
+
 func TestMCPAppSearch(t *testing.T) {
 	stub := &appReaderStub{}
 	handler := mcpAppHandler(privacy.Identified, stub)
@@ -304,7 +322,7 @@ func TestMCPAppToolsValidateInput(t *testing.T) {
 		"bad sort":            {"list_app_issues", `{"site":4,"period":"7d","sort":"bogus"}`},
 		"bad status":          {"list_app_issues", `{"site":4,"period":"7d","status":"bogus"}`},
 		"q too long":          {"list_app_issues", `{"site":4,"period":"7d","q":"` + long(101) + `"}`},
-		"release too long":    {"get_app_overview", `{"site":4,"period":"7d","release":"` + long(65) + `"}`},
+		"release too long":    {"get_app_overview", `{"site":4,"period":"7d","release":"` + long(201) + `"}`},
 		"environment long":    {"list_app_releases", `{"site":4,"period":"7d","environment":"` + long(33) + `"}`},
 		"platform long":       {"get_app_compatibility", `{"site":4,"period":"7d","platform":"` + long(33) + `"}`},
 		"from after to":       {"get_app_overview", `{"site":4,"date_from":"2026-10-08","date_to":"2026-10-01"}`},
@@ -351,7 +369,7 @@ func TestMCPReleaseTools(t *testing.T) {
 		"release missing": {"get_release_health", `{"site":4,"period":"7d"}`},
 		"a missing":       {"compare_releases", `{"site":4,"period":"7d","b":"1.4.0"}`},
 		"drop too big":    {"find_regression_release", `{"site":4,"period":"7d","min_drop":2}`},
-		"release long":    {"get_release_health", `{"site":4,"period":"7d","release":"` + strings.Repeat("x", 65) + `"}`},
+		"release long":    {"get_release_health", `{"site":4,"period":"7d","release":"` + strings.Repeat("x", 201) + `"}`},
 	} {
 		if code, _ := mcpErrorOf(t, callMCPApp(handler, test.tool, test.arguments)); code != -32602 {
 			t.Fatalf("%s: code=%d, want -32602", name, code)

@@ -132,7 +132,7 @@ func exceptionEventID(traceID, spanID []byte, typ, msg string) string {
 
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
+		return strings.Clone(s[:i])
 	}
 	return s
 }

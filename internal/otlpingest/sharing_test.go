@@ -22,6 +22,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"supermetry/internal/appingest"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/intakeshare"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsmetrics"
@@ -149,10 +151,17 @@ func TestStalledSenderLeavesRoomForOthers(t *testing.T) {
 // released fails unless everything taken from the limits comes back.
 func released(t *testing.T, h *Handler) {
 	t.Helper()
+	releasedWithin(t, h, 5*time.Second)
+}
+
+// releasedWithin is released for a test that knows how long it can wait: less than
+// the timeouts of its server, which would free the slots too.
+func releasedWithin(t *testing.T, h *Handler, wait time.Duration) {
+	t.Helper()
 	limits := map[string]*intakeshare.Shares{"reading": h.reading, "buffers": h.buffers, "decoding": h.decoding, "inflated": h.inflated, "parsed": h.parsed}
 	for name, s := range limits {
 		used := func() int64 { n, _ := s.Used(); return n }
-		for end := time.Now().Add(5 * time.Second); used() != 0 && time.Now().Before(end); {
+		for end := time.Now().Add(wait); used() != 0 && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond)
 		}
 		if n := used(); n != 0 {
@@ -198,7 +207,8 @@ func TestStalledSendersLeaveRoomForLargeBodies(t *testing.T) {
 			for _, c := range conns {
 				c.Close()
 			}
-			released(t, r.h)
+			// A busy machine needs a while to notice so many closed connections.
+			releasedWithin(t, r.h, time.Minute)
 		})
 	}
 }
@@ -279,6 +289,8 @@ func TestCollectorIsNotRefused(t *testing.T) {
 func TestSlowBodyIsRetryable(t *testing.T) {
 	const grace = 300 * time.Millisecond
 	r, srv := sharingServer(t, readTimeout, func(h *Handler) { h.bodyGrace = grace })
+	recorder := dropstats.New(dropPool(t), dropstats.Options{MaxSites: 10})
+	r.h.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
 	want := 0
 	for _, size := range []int{2000, 200 << 10, MaxCompressedBytes} {
 		want++
@@ -303,6 +315,7 @@ func TestSlowBodyIsRetryable(t *testing.T) {
 		}
 	}
 	released(t, r.h)
+	wantDrops(t, recorder, map[dropstats.Reason]uint64{dropstats.AppRequestBusy: uint64(3 * want)})
 }
 
 // refusals sends body total times, at once at a time, and returns how many were

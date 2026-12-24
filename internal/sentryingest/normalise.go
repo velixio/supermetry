@@ -17,7 +17,9 @@ import (
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 	"supermetry/internal/sites"
+	"supermetry/internal/textcut"
 )
 
 const (
@@ -63,6 +65,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	}
 	ev.ID = eventID(str(m["event_id"]), ctx.EventID, raw)
 	ev.TS, err = eventTime(m["timestamp"], ctx.SentAt, site, now)
+	ev.ClockChecked = !ctx.SentAt.IsZero()
 	if err != nil {
 		return ev, body, err
 	}
@@ -105,7 +108,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	}
 	client := parseUA(ua)
 	if client != nil {
-		if _, ok := body.Contexts["browser"]; !ok && client.Name != "" {
+		if _, ok := body.Contexts["browser"]; !ok && client.Name != "" && isBrowserUA(ua) {
 			body.Contexts["browser"] = map[string]any{"name": client.Name, "version": client.VersionNoFull()}
 		}
 		if _, ok := body.Contexts["os"]; !ok && client.OS != "" {
@@ -124,7 +127,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	ev.Level = level
 	body.Level = level
 	ev.Handled = handled(body.Exceptions, ev.Kind)
-	ev.Release = clip(str(m["release"]), 64)
+	ev.Release = clip(str(m["release"]), apprelease.MaxLength)
 	body.Release = ev.Release
 	body.DebugImages = parseDebugImages(m["debug_meta"], platform)
 	ev.Environment = clip(str(m["environment"]), 32)
@@ -132,7 +135,7 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	ev.TraceID, ev.SpanID = traceContextIDs(asMap(contexts["trace"]))
 	osCtx, dev, rt := body.Contexts["os"], body.Contexts["device"], body.Contexts["runtime"]
 	ev.Platform = platformOf(str(osCtx["name"]), platform, client != nil, ctx.SDKName+str(sdk["name"]))
-	ev.OSVersion = clip(strings.TrimSpace(fmt.Sprint(valueOr(osCtx["version"]))), 32)
+	ev.OSVersion = clip(textcut.TrimSpace(fmt.Sprint(valueOr(osCtx["version"]))), 32)
 	ev.Arch = archOf(firstNonEmpty(str(dev["arch"]), str(body.Contexts["app"]["app_arch"])))
 	ev.DeviceClass = deviceClass(client, str(dev["family"]))
 	ev.Runtime = runtimeOf(rt, body.Contexts["browser"])
@@ -200,10 +203,10 @@ func firstNonEmpty(vals ...string) string {
 // eventID returns a 32-hex id from the payload, else the envelope header,
 // else a digest of the payload so retries still deduplicate.
 func eventID(payload, header string, raw []byte) string {
-	for _, c := range []string{payload, header} {
-		c = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(c), "-", ""))
+	for _, given := range []string{payload, header} {
+		c := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(given), "-", ""))
 		if reEventID.MatchString(c) {
-			return c
+			return textcut.Own(c, given)
 		}
 	}
 	sum := sha256.Sum256(raw)
@@ -369,7 +372,7 @@ func sdkFingerprint(v any) []string {
 		case string:
 			out = append(out, clip(t, 200))
 		case fmt.Stringer:
-			out = append(out, t.String())
+			out = append(out, clip(t.String(), 200))
 		}
 		if len(out) == 10 {
 			break
@@ -422,6 +425,13 @@ func parseUA(ua string) *useragent.UserAgent {
 		return nil
 	}
 	return &p
+}
+
+// isBrowserUA tells a browser from an SDK's HTTP client such as
+// "sentry.python/2.20.0": every current browser starts with "Mozilla/", and old
+// Opera versions with their own name.
+func isBrowserUA(ua string) bool {
+	return strings.HasPrefix(ua, "Mozilla/") || strings.HasPrefix(ua, "Opera/")
 }
 
 // classify decides the event kind. Hangs (ANR, app hang) come first. Then the
@@ -538,7 +548,7 @@ func deviceClass(ua *useragent.UserAgent, family string) string {
 			return "desktop"
 		}
 	}
-	return clip(strings.ToLower(strings.TrimSpace(family)), 32)
+	return clip(strings.ToLower(textcut.TrimSpace(family)), 32)
 }
 
 func runtimeOf(rt, browser map[string]any) string {
@@ -547,7 +557,7 @@ func runtimeOf(rt, browser map[string]any) string {
 		if name == "" {
 			continue
 		}
-		return clip(strings.TrimSpace(name+" "+str(c["version"])), 32)
+		return clip(textcut.TrimSpace(name+" "+str(c["version"])), 32)
 	}
 	return ""
 }
@@ -650,7 +660,7 @@ func titleOf(b appingest.Body) string {
 		}
 	}
 	line, _, _ := strings.Cut(b.Message, "\n")
-	return clip(line, 200)
+	return textcut.Own(clip(line, 200), b.Message)
 }
 
 // country returns the caller's country code unless the SDK asked the server
@@ -669,7 +679,7 @@ func country(ctx EventContext, sdk map[string]any) string {
 // stripQuery drops the query string and fragment of a URL-like value.
 func stripQuery(s string) string {
 	if i := strings.IndexAny(s, "?#"); i >= 0 {
-		return s[:i]
+		return strings.Clone(s[:i])
 	}
 	return s
 }

@@ -2,12 +2,16 @@ package dropstats_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
 	"supermetry/internal/dropstats"
@@ -74,6 +78,59 @@ func TestRecorderSkipsDeletedSitesInsteadOfBlockingOthers(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the existing site's count was lost: %+v", rows)
+	}
+}
+
+func TestRecorderKeepsItsCountsWhileTheDatabaseIsAway(t *testing.T) {
+	pool, _ := testpg.New(t)
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	insertSite(t, pool, 9)
+	var failed atomic.Int64
+	var up atomic.Bool
+	config := pool.Config()
+	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+		if up.Load() {
+			return true, nil
+		}
+		failed.Add(1)
+		return true, errors.New("the database is away")
+	}
+	broken, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broken.Close()
+	day := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	recorder := dropstats.New(broken, dropstats.Options{MaxSites: 10, FlushEvery: 5 * time.Millisecond})
+	recorder.Record(9, day, dropstats.PrivacySignal, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- recorder.Run(ctx) }()
+	for wait := time.Now().Add(20 * time.Second); failed.Load() < 3; time.Sleep(5 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("the recorder ended: %v", err)
+		default:
+		}
+		if time.Now().After(wait) {
+			t.Fatal("the recorder does not try again")
+		}
+	}
+	recorder.Record(9, day, dropstats.PrivacySignal, "")
+	up.Store(true)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := dropstats.New(pool, dropstats.Options{MaxSites: 10}).Read(t.Context(), []dropstats.SiteDay{{SiteID: 9, Today: day}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Today[dropstats.PrivacySignal] != 2 {
+		t.Fatalf("rows = %+v, want 2 counts", rows)
 	}
 }
 
@@ -324,6 +381,7 @@ func TestAppReasonNames(t *testing.T) {
 		dropstats.AppInvalid: "app_invalid", dropstats.AppDuplicate: "app_duplicate", dropstats.AppRateLimited: "app_rate_limited",
 		dropstats.AppFiltered: "app_filtered", dropstats.AppKeyRefused: "app_key_refused", dropstats.AppOriginRefused: "app_origin_refused",
 		dropstats.AppRateLimitedIP: "app_rate_limited_ip", dropstats.AppCheckInInvalid: "app_checkin_invalid", dropstats.AppCheckInNoSchedule: "app_checkin_no_schedule",
+		dropstats.AppRequestBusy: "app_request_busy", dropstats.AppRequestTooLarge: "app_request_too_large",
 	}
 	for reason, name := range want {
 		if reason.String() != name {

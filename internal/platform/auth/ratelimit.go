@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
 	"sort"
 	"strings"
 	"sync"
@@ -251,6 +252,13 @@ func newLoginLimiter() *loginLimiter {
 	}
 }
 
+// accountKey names an account in the limiter. An entered address can be as long
+// as the request, so its hash is kept, not the text.
+func accountKey(account string) string {
+	sum := sha256.Sum256([]byte(account))
+	return string(sum[:])
+}
+
 func (l *loginLimiter) setLoginCapacity(capacity int) {
 	if capacity > 0 {
 		l.loginCapacity = float64(capacity)
@@ -261,6 +269,7 @@ func (l *loginLimiter) setLoginCapacity(capacity int) {
 // so limits are per process; multi-instance deployments need an upstream or
 // shared limiter for a global ceiling.
 func (l *loginLimiter) allowReset(account, client string, now time.Time) bool {
+	account = accountKey(account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.attempt++
@@ -279,6 +288,7 @@ func (l *loginLimiter) allowReset(account, client string, now time.Time) bool {
 }
 
 func (l *loginLimiter) allow(account, client string, now time.Time) bool {
+	account = accountKey(account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.attempt++
@@ -320,6 +330,7 @@ func (l *loginLimiter) allow(account, client string, now time.Time) bool {
 // buckets stay charged: they bound the password hashing, also for a caller who
 // knows the password and repeats the request.
 func (l *loginLimiter) refundPair(account, client string) {
+	account = accountKey(account)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	key := accountClientKey{account: account, client: client}

@@ -3,9 +3,7 @@ package dropstats
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 	"runtime"
 	"sort"
 	"sync"
@@ -14,11 +12,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/outage"
 )
 
 const (
 	defaultMaxSites    = 10_000
 	defaultFlushEvery  = 30 * time.Second
+	flushTimeout       = 10 * time.Second
 	maxDaysPerSite     = 3
 	maxBotRules        = 20
 	maxRuleBytes       = 160
@@ -50,6 +51,8 @@ const (
 	AppRateLimitedIP     // requests over the per-address limit
 	AppCheckInInvalid    // cron check-ins that cannot be used
 	AppCheckInNoSchedule // check-ins for an unknown monitor, sent without a schedule
+	AppRequestBusy       // requests refused because the server had no room or time for them
+	AppRequestTooLarge   // requests over a size limit
 	reasonCount
 )
 
@@ -60,6 +63,7 @@ var reasonNames = [...]string{
 	"too_old", "app_invalid", "app_duplicate", "app_rate_limited",
 	"app_filtered", "app_key_refused", "app_origin_refused", "app_rate_limited_ip",
 	"app_checkin_invalid", "app_checkin_no_schedule",
+	"app_request_busy", "app_request_too_large",
 }
 
 func (r Reason) String() string {
@@ -575,19 +579,28 @@ func (r *Recorder) restoreRule(delta ruleDelta) {
 func (r *Recorder) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.flushEvery)
 	defer ticker.Stop()
+	trouble := outage.Log{Start: "drop statistics cannot be stored; the counts wait in memory", Still: "drop statistics still cannot be stored",
+		End: "drop statistics can be stored again"}
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := r.Flush(flushCtx)
-			cancel()
-			return err
+			return r.flushWithin(context.Background())
 		case <-ticker.C:
-			if err := r.Flush(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Warn("drop statistics flush failed, keeping the counts", "error", err)
+			// The counts of a failed flush stay for the next one.
+			if err := r.flushWithin(ctx); err == nil {
+				trouble.Ended()
+			} else if ctx.Err() == nil {
+				trouble.Failed(err)
 			}
 		}
 	}
+}
+
+// flushWithin does not wait for a connection that stays silent.
+func (r *Recorder) flushWithin(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	return r.Flush(ctx)
 }
 
 // SiteDay identifies a site's current local day.

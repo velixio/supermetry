@@ -49,8 +49,7 @@ function scoreCommand(_value: string, search: string, keywords: string[] = []): 
 
 /**
  * The global command palette: the app's only global search. Presentational: the caller supplies
- * the commands (see paletteCommands) and runs the chosen one. There is no DialogTrigger, so the
- * component restores focus to the invoker itself on close, unless a command ran.
+ * the commands (see paletteCommands) and runs the chosen one.
  */
 export function CommandPalette({
   open,
@@ -66,8 +65,7 @@ export function CommandPalette({
   /** Where focus goes after a command that neither navigates nor opens a dialog (theme) when the invoker is gone or was the page body. */
   fallbackFocus?: () => HTMLElement | null
 }) {
-  // The palette opens from a global shortcut or a button, not a DialogTrigger, so Radix has no
-  // trigger to refocus on close. Remember the invoker before focus moves into the dialog.
+  // For a command that changes only the theme: remember the invoker before focus moves into the dialog.
   const invoker = useRef<HTMLElement | null>(null)
   const ran = useRef<PaletteCommand | null>(null)
   useLayoutEffect(() => {
@@ -79,18 +77,15 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[20%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-lg" showCloseButton={false}
+      <DialogContent scroll={false} className="top-[20%] max-h-[calc(80dvh-16px)] translate-y-0 overflow-hidden sm:max-w-lg" showCloseButton={false}
         onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          // After a command ran, the caller owns focus (navigation moves it with the route, help opens
-          // its own dialog). Only a command that changes nothing focusable (theme) must put it back,
-          // or it would be stranded on the body.
           const command = ran.current
+          if (!command) return
+          event.preventDefault()
+          // Help and about open their own dialog, and after navigation the app shell moves the focus to the title of
+          // the new page. Only a command that changes nothing focusable (theme) must put it back here.
           const previous = invoker.current?.isConnected && invoker.current !== document.body ? invoker.current : null
-          if (!command) {
-            if (invoker.current?.isConnected) invoker.current.focus()
-          }
-          else if (command.kind === 'action' && command.action === 'theme') (previous ?? fallbackFocus?.())?.focus()
+          if (command.kind === 'action' && command.action === 'theme') (previous ?? fallbackFocus?.())?.focus()
         }}
       >
         <DialogTitle className="sr-only">{ui.palette.title}</DialogTitle>

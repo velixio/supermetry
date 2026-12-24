@@ -90,3 +90,22 @@ func (h *handler) adminStartPasswordReset(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+// adminPasswordLinkState tells whether a one-time password link shown to the
+// admin still works, so that the page can take it away.
+func (h *handler) adminPasswordLinkState(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.adminPrincipal(w, r); !ok {
+		return
+	}
+	userID, ok := adminID(r, "user")
+	if !ok {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "user is invalid")
+		return
+	}
+	link, err := h.deps.Admin.PasswordLinkState(r.Context(), userID, r.PathValue("reset"))
+	if err != nil {
+		adminError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, link)
+}

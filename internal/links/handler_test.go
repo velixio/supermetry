@@ -197,6 +197,45 @@ func TestBotsAndPrivacySignalsAreRedirectedButNotCounted(t *testing.T) {
 	}
 }
 
+func TestLongUserAgents(t *testing.T) {
+	f := newFixture(t)
+	f.put(Link{ID: 1, SiteID: 1, Slug: "go", Destination: "https://a.example", Enabled: true})
+	f.recorder.Views.Register(1, "spring-2026")
+	long := strings.Repeat("x", 1<<20)
+	started := time.Now()
+	for i, ua := range []string{"Googlebot/2.1 " + long, chromeUA + long + " Googlebot/2.1"} {
+		link, pixel := f.get("/l/go", "User-Agent", ua).Code, f.get("/px/pubsite0001.gif?c=spring-2026", "User-Agent", ua).Code
+		clicks, impressions := f.recorder.snapshot()
+		if link != http.StatusFound || pixel != http.StatusOK || len(clicks) != i || len(impressions) != i {
+			t.Errorf("status %d and %d, clicks %v, impressions %v, want %d of each", link, pixel, clicks, impressions, i)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+func TestLongReferrers(t *testing.T) {
+	f := newFixture(t)
+	f.put(Link{ID: 1, SiteID: 1, Slug: "go", Destination: "https://a.example", Enabled: true})
+	started := time.Now()
+	for _, tc := range []struct {
+		referrer string
+		clicks   int
+	}{
+		{"https://www.semalt.com/", 0},
+		{"https://" + strings.Repeat(".", 1<<20) + "/", 1},
+	} {
+		code := f.get("/l/go", "Referer", tc.referrer).Code
+		if clicks, _ := f.recorder.snapshot(); code != http.StatusFound || len(clicks) != tc.clicks {
+			t.Errorf("status %d, %d clicks, want %d", code, len(clicks), tc.clicks)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
 func TestHeadRequestsAreNotCounted(t *testing.T) {
 	f := newFixture(t)
 	f.put(Link{ID: 1, SiteID: 1, Slug: "go", Destination: "https://a.example", Enabled: true})

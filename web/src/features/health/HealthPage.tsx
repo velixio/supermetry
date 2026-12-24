@@ -10,15 +10,15 @@ import { DroppedTrafficCard, reasonLabels } from "./DroppedTrafficCard";
 import { ObsIngestCard } from "./ObsIngestCard";
 import { pagesReportHealth } from "@/messages/pagesReportHealth";
 
-type Health = components["schemas"]["DataHealthResponse"] & {
-  failed_profile_erasures: number;
-};
+type Health = components["schemas"]["DataHealthResponse"];
 type HealthCounterKey = Exclude<
   keyof Health,
   | "failed_profile_erasures"
+  | "failed_app_user_erasures"
   | "rollup_backfill"
   | "site_drops"
   | "instance_scope"
+  | "writer_problem"
 >;
 
 // Labels live in the catalogue under page.counters, looked up by key when rendering.
@@ -44,6 +44,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
     refetchInterval: 5_000,
   });
   const instanceScope = health.data ? health.data.instance_scope : true;
+  const writerProblem = health.data?.writer_problem;
   return (
     <PageContainer>
       <PageHeader
@@ -63,6 +64,18 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
           {pagesReportHealth.page.backfill(health.data.rollup_backfill.days_done, health.data.rollup_backfill.total_days)}
         </p>
       ) : null}
+      {instanceScope && writerProblem && writerProblem !== "none" ? (
+        <Alert variant="destructive">
+          <AlertTitle>
+            {writerProblem === "partition"
+              ? pagesReportHealth.page.writerTitleSomeDays
+              : pagesReportHealth.page.writerTitle}
+          </AlertTitle>
+          <AlertDescription>
+            {pagesReportHealth.page.writerProblems[writerProblem]}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {instanceScope &&
       health.data &&
       health.data.failed_profile_erasures > 0 ? (
@@ -70,6 +83,16 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
           <AlertTitle>{pagesReportHealth.page.erasureTitle}</AlertTitle>
           <AlertDescription>
             {pagesReportHealth.page.erasureBody(health.data.failed_profile_erasures)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {instanceScope &&
+      health.data &&
+      health.data.failed_app_user_erasures > 0 ? (
+        <Alert variant="destructive">
+          <AlertTitle>{pagesReportHealth.page.appErasureTitle}</AlertTitle>
+          <AlertDescription>
+            {pagesReportHealth.page.appErasureBody(health.data.failed_app_user_erasures)}
           </AlertDescription>
         </Alert>
       ) : null}

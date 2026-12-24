@@ -7,6 +7,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useCompareReleases, type AppReleaseDetailData } from './api'
 import { formatDeltaPp, formatRate } from './format'
 import { ReleaseIssueList } from './ReleaseDetail'
@@ -19,7 +20,7 @@ function Column({ org, site, search, data }: { org: string; site: string; search
   return (
     <Card>
       <CardHeader>
-        <CardTitle><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={{ period: search.period }}>{data.release}</Link></CardTitle>
+        <CardTitle className="leading-snug wrap-anywhere"><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={{ period: search.period }}>{data.release}</Link></CardTitle>
         <CardDescription>{data.health_source === 'events' ? t.compare.ratesFromEvents : t.compare.ratesFromSessions}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -41,7 +42,7 @@ export function ReleaseCompare({ org, site, siteId, timezone, search, a, b, onSe
 }) {
   const compare = useCompareReleases(siteId, a, b, search, timezone)
   const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
-  const header = <PageHeader title={t.compare.title(a || '?', b || '?')} description={t.compare.description} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
+  const header = <><PageHeader title={t.compare.title(a || '?', b || '?')} description={t.compare.description} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} /><AvailableFrom day={compare.data?.data_available_from} /></>
   if (a === '' || b === '') return <PageContainer>{header}<p className="text-sm text-muted-foreground">{t.compare.pickTwo}</p></PageContainer>
   if (compare.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.compare.loading}</p></PageContainer>
   if (compare.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{compare.error.message}</p></PageContainer>
@@ -54,7 +55,7 @@ export function ReleaseCompare({ org, site, siteId, timezone, search, a, b, onSe
         <Column org={org} site={site} search={search} data={data.a} />
         <Column org={org} site={site} search={search} data={data.b} />
         <Card>
-          <CardHeader><CardTitle>{t.compare.change}</CardTitle><CardDescription>{t.compare.comparedWith(data.b.release, data.a.release)}</CardDescription></CardHeader>
+          <CardHeader><CardTitle>{t.compare.change}</CardTitle><CardDescription className="wrap-anywhere">{t.compare.comparedWith(data.b.release, data.a.release)}</CardDescription></CardHeader>
           <CardContent>
             <dl className="flex flex-col gap-1 text-sm" aria-label={t.compare.delta}>
               <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{t.common.crashFreeSessions}</dt><dd className="tabular-nums">{formatDeltaPp(data.delta.crash_free_sessions)}</dd></div>

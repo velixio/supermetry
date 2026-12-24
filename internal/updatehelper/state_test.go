@@ -64,10 +64,10 @@ func TestRecoveryAction(t *testing.T) {
 		state State
 		want  RecoveryAction
 	}{
-		{name: "requested", state: StateRequested, want: RecoveryResume},
-		{name: "verified", state: StateArtifactVerified, want: RecoveryResume},
+		{name: "requested", state: StateRequested, want: RecoveryEnd},
+		{name: "verified", state: StateArtifactVerified, want: RecoveryEnd},
 		{name: "stopping", state: StateStopping, want: RecoveryFailSafely},
-		{name: "backup", state: StateBackup, want: RecoveryFailSafely},
+		{name: "backup", state: StateBackup, want: RecoveryEnd},
 		{name: "activating", state: StateActivating, want: RecoveryRequireOperator},
 		{name: "health", state: StateHealthCheck, want: RecoveryRequireOperator},
 		{name: "complete", state: StateComplete, want: RecoveryNone},

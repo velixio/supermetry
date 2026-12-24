@@ -1,6 +1,7 @@
 package sentryingest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -16,6 +17,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/sites"
+	"supermetry/internal/spans"
 	"supermetry/internal/testpg"
 )
 
@@ -158,5 +160,104 @@ func TestPerIPLimitReachesDropStats(t *testing.T) {
 	}
 	if got, want := e.rows(t), map[string]int{"42/app_rate_limited_ip": 6}; !maps.Equal(got, want) {
 		t.Errorf("rows = %v, want %v", got, want)
+	}
+}
+
+// Requests refused with 503 or 413 count once for the project, and only when
+// its key was read before.
+func TestBusyAndTooLargeRequestsReachDropStats(t *testing.T) {
+	busy, large := map[string]int{"42/app_request_busy": 1}, map[string]int{"42/app_request_too_large": 1}
+	none := map[string]int{}
+	fill := func(slots chan struct{}) func(*testing.T, *dropEnv) {
+		return func(t *testing.T, _ *dropEnv) {
+			for range cap(slots) {
+				slots <- struct{}{}
+			}
+			t.Cleanup(func() {
+				for range cap(slots) {
+					<-slots
+				}
+			})
+		}
+	}
+	budget := func(limit int64) func(*testing.T, *dropEnv) {
+		return func(_ *testing.T, e *dropEnv) { e.h.bodyMem = newBodyBudget(limit) }
+	}
+	fullLogs := func(_ *testing.T, e *dropEnv) { e.h.WithLogs(&logSink{full: true}, nil) }
+	fullSpans := func(_ *testing.T, e *dropEnv) { e.h.WithSpans(&spanSink{full: true}, spans.NewBudget(1000)) }
+	fullEvents := func(t *testing.T, e *dropEnv) {
+		e.intake = appingest.NewIntake(appingest.Config{QueueSize: 1, DropStats: e.recorder})
+		e.h.intake = e.intake
+		if w := e.do(post(fdPath, fdQuery, eventEnvelope(strings.Repeat("9", 32)), nil)); w.Code != http.StatusOK {
+			t.Fatalf("first event = %d", w.Code)
+		}
+	}
+	keyed := func(body []byte) func(*testing.T) *http.Request {
+		return func(*testing.T) *http.Request { return encodedPost(fdPath, fdQuery, "", bytes.NewReader(body)) }
+	}
+	keyless := func(body []byte) func(*testing.T) *http.Request {
+		return func(*testing.T) *http.Request { return encodedPost(fdPath, "", "", bytes.NewReader(body)) }
+	}
+	dump := func(url string, size int) func(*testing.T) *http.Request {
+		return func(t *testing.T) *http.Request {
+			data := make([]byte, size)
+			copy(data, "MDMP")
+			body, ct := multipartBody(t, formPart{minidumpFileField, "x.dmp", data})
+			return dumpRequest(t, url, body, ct, true)
+		}
+	}
+	transaction := itemEnv(txEventID, txItem(txPayload("", txSpan("1111111111111111", txRoot, "db.query", "select 1", 0, 0.01))))
+	id := strings.Repeat("1", 32)
+	const withKey = `{"dsn":"https://` + fdKey + `@h/42"}`
+	oversized := make([]byte, MaxEnvelopeBytes)
+	cases := []struct {
+		name    string
+		prepare func(*testing.T, *dropEnv)
+		request func(*testing.T) *http.Request
+		code    int
+		want    map[string]int
+	}{
+		{"slots", func(t *testing.T, e *dropEnv) { fill(e.h.inflight)(t, e) }, keyed([]byte(simpleEnvelope)), 503, busy},
+		{"slots before the key is read", func(t *testing.T, e *dropEnv) { fill(e.h.keyless)(t, e) }, keyless([]byte(simpleEnvelope)), 503, none},
+		{"memory", budget(1), keyed([]byte(simpleEnvelope)), 503, busy},
+		{"memory before the key is read", budget(1), keyless([]byte(withKey + "\n")), 503, none},
+		{"memory after the key is read", budget(3 << 20), keyless(largeEnvelope(withKey, make([]byte, 4<<20))), 503, busy},
+		{"too large", nil, keyed(largeEnvelope("{}", oversized)), 413, large},
+		{"too large with the key in the envelope", nil, func(t *testing.T) *http.Request {
+			return encodedPost(fdPath, "", "gzip", bytes.NewReader(encode(t, "gzip", largeEnvelope(withKey, oversized))))
+		}, 413, large},
+		{"header line too long before the key is read", nil, keyless(bytes.Repeat([]byte("a"), firstBuffer+1)), 413, none},
+		{"malformed", nil, keyed([]byte("x")), 400, none},
+		{"log queue", fullLogs, keyed([]byte(jsLogEnvelope(t))), 503, busy},
+		{"span queue", fullSpans, keyed([]byte(transaction)), 503, busy},
+		{"check-in and span queue count the check-in only", func(t *testing.T, e *dropEnv) {
+			fullSpans(t, e)
+			e.h.WithCheckIns(refusingCheckIns{})
+		}, keyed([]byte(itemEnv(txEventID, [2]string{`{"type":"check_in"}`, `{"check_in_id":"0f1e2d3c4b5a49788796a5b4c3d2e1f0","monitor_slug":"a","status":"ok"}`},
+			txItem(txPayload("", txSpan("1111111111111111", txRoot, "db.query", "select 1", 0, 0.01)))))), 503, map[string]int{"42/app_rate_limited": 1}},
+		{"event queue counts the event only", fullEvents, keyed([]byte(eventEnvelope(id))), 503, map[string]int{"42/app_rate_limited": 1}},
+		{"minidump slots", fill(minidumpSlots), dump(dumpURL, 100), 503, busy},
+		{"minidump memory", budget(1), dump(dumpURL, 100), 503, busy},
+		{"minidump too large", nil, dump(dumpURL, MaxMinidump+1), 413, large},
+		{"minidump with a wrong key", fill(minidumpSlots), dump("/api/42/minidump/?sentry_key="+strings.Repeat("f", 32), 100), 401, map[string]int{"42/app_key_refused": 1}},
+	}
+	e := newDropEnv(t)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := e.pool.Exec(t.Context(), `delete from site_drop_daily`); err != nil {
+				t.Fatal(err)
+			}
+			intake, budget := e.intake, e.h.bodyMem
+			defer func() { e.intake, e.h.intake, e.h.bodyMem = intake, intake, budget }()
+			if c.prepare != nil {
+				c.prepare(t, e)
+			}
+			if w := e.do(c.request(t)); w.Code != c.code {
+				t.Fatalf("status %d, want %d: %s", w.Code, c.code, w.Body)
+			}
+			if got := e.rows(t); !maps.Equal(got, c.want) {
+				t.Errorf("drops = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

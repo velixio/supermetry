@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appquery"
+	"supermetry/internal/apprelease"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/querylimit"
 )
 
@@ -62,11 +64,13 @@ type Service struct {
 	now   func() time.Time
 	q     *appquery.Querier
 	limit *querylimit.Limiter
+	// silence is the one of the mail server, over all runs of DeliverWebhooks.
+	silence *mail.Silence
 }
 
 // New returns a Service. now is the clock (time.Now in production).
 func New(pool *pgxpool.Pool, now func() time.Time) *Service {
-	return &Service{pool: pool, now: now, q: appquery.New(pool, now)}
+	return &Service{pool: pool, now: now, q: appquery.New(pool, now), silence: mail.NewSilence(now)}
 }
 
 // WithLimit returns a Service that bounds its reads of stored events (Impact,
@@ -139,7 +143,7 @@ type Result struct {
 
 var githubIssueURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}/issues/[0-9]{1,10}$`)
 
-const maxReleaseLen = 64
+const maxReleaseLen = apprelease.MaxLength
 
 func (c Change) validate(now time.Time) error {
 	n := 0

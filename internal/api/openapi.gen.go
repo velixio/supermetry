@@ -220,6 +220,27 @@ func (e AdminOrganizationDetailDeletedByKind) Valid() bool {
 	}
 }
 
+// Defines values for AdminPasswordLinkStateState.
+const (
+	AdminPasswordLinkStateStateExpired AdminPasswordLinkStateState = "expired"
+	AdminPasswordLinkStateStateOpen    AdminPasswordLinkStateState = "open"
+	AdminPasswordLinkStateStateUsed    AdminPasswordLinkStateState = "used"
+)
+
+// Valid indicates whether the value is a known member of the AdminPasswordLinkStateState enum.
+func (e AdminPasswordLinkStateState) Valid() bool {
+	switch e {
+	case AdminPasswordLinkStateStateExpired:
+		return true
+	case AdminPasswordLinkStateStateOpen:
+		return true
+	case AdminPasswordLinkStateStateUsed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminSettingsSignupMode.
 const (
 	AdminSettingsSignupModeInvite AdminSettingsSignupMode = "invite"
@@ -787,6 +808,27 @@ func (e AppIssueWebhooksKinds) Valid() bool {
 	case AppIssueWebhooksKindsRegressed:
 		return true
 	case AppIssueWebhooksKindsResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppMonitorRefusedSettings.
+const (
+	AppMonitorRefusedSettingsLessThannil AppMonitorRefusedSettings = "<nil>"
+	AppMonitorRefusedSettingsSchedule    AppMonitorRefusedSettings = "schedule"
+	AppMonitorRefusedSettingsTimezone    AppMonitorRefusedSettings = "timezone"
+)
+
+// Valid indicates whether the value is a known member of the AppMonitorRefusedSettings enum.
+func (e AppMonitorRefusedSettings) Valid() bool {
+	switch e {
+	case AppMonitorRefusedSettingsLessThannil:
+		return true
+	case AppMonitorRefusedSettingsSchedule:
+		return true
+	case AppMonitorRefusedSettingsTimezone:
 		return true
 	default:
 		return false
@@ -1672,6 +1714,24 @@ func (e NotificationChannelKind) Valid() bool {
 	case NotificationChannelKindTelegram:
 		return true
 	case NotificationChannelKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationDeliverySource.
+const (
+	Alert        NotificationDeliverySource = "alert"
+	IssueWebhook NotificationDeliverySource = "issue_webhook"
+)
+
+// Valid indicates whether the value is a known member of the NotificationDeliverySource enum.
+func (e NotificationDeliverySource) Valid() bool {
+	switch e {
+	case Alert:
+		return true
+	case IssueWebhook:
 		return true
 	default:
 		return false
@@ -2788,6 +2848,21 @@ func (e ListAppIssueEventsParamsOrder) Valid() bool {
 	}
 }
 
+// Defines values for ListNotificationHistoryParamsInclude.
+const (
+	IssueWebhooks ListNotificationHistoryParamsInclude = "issue_webhooks"
+)
+
+// Valid indicates whether the value is a known member of the ListNotificationHistoryParamsInclude enum.
+func (e ListNotificationHistoryParamsInclude) Valid() bool {
+	switch e {
+	case IssueWebhooks:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetRevenueReportParamsBreakdown.
 const (
 	GetRevenueReportParamsBreakdownCampaign GetRevenueReportParamsBreakdown = "campaign"
@@ -3164,8 +3239,21 @@ type AdminOrganizationsResponse struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
+// AdminPasswordLinkState defines model for AdminPasswordLinkState.
+type AdminPasswordLinkState struct {
+	// ExpiresIn Seconds until an open link expires.
+	ExpiresIn *int64                      `json:"expires_in,omitempty"`
+	State     AdminPasswordLinkStateState `json:"state"`
+}
+
+// AdminPasswordLinkStateState defines model for AdminPasswordLinkState.State.
+type AdminPasswordLinkStateState string
+
 // AdminPasswordReset defines model for AdminPasswordReset.
 type AdminPasswordReset struct {
+	// ResetId Names the link of reset_url when asking for its state; it does not open the link.
+	ResetId *string `json:"reset_id,omitempty"`
+
 	// ResetUrl One-time link
 	ResetUrl *string `json:"reset_url,omitempty"`
 
@@ -3377,6 +3465,9 @@ type AdminUserCreated struct {
 	Name                  string              `json:"name"`
 	PasswordResetRequired bool                `json:"password_reset_required"`
 
+	// ResetId Names the link of reset_url when asking for its state; it does not open the link.
+	ResetId *string `json:"reset_id,omitempty"`
+
 	// ResetUrl One-time password-set link; present only when send_reset was set and mail is not configured.
 	ResetUrl    *string `json:"reset_url,omitempty"`
 	TotpEnabled bool    `json:"totp_enabled"`
@@ -3508,9 +3599,11 @@ type AnnotationPatch struct {
 
 // AppActiveUsers defines model for AppActiveUsers.
 type AppActiveUsers struct {
-	Distinct    int64         `json:"distinct"`
-	NewInstalls []AppDayCount `json:"new_installs"`
-	Series      []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low. New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Distinct          int64               `json:"distinct"`
+	NewInstalls       []AppDayCount       `json:"new_installs"`
+	Series            []struct {
 		Dau int64     `json:"dau"`
 		Day time.Time `json:"day"`
 		Mau int64     `json:"mau"`
@@ -3521,9 +3614,12 @@ type AppActiveUsers struct {
 
 // AppAdoption defines model for AppAdoption.
 type AppAdoption struct {
-	By     string           `json:"by"`
-	Series []AppAdoptionRow `json:"series"`
-	Totals []AppAdoptionRow `json:"totals"`
+	By string `json:"by"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Series            []AppAdoptionRow    `json:"series"`
+	Totals            []AppAdoptionRow    `json:"totals"`
 }
 
 // AppAdoptionRow defines model for AppAdoptionRow.
@@ -3555,7 +3651,9 @@ type AppBreakdown struct {
 
 // AppCompatibility defines model for AppCompatibility.
 type AppCompatibility struct {
-	Rows []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Rows              []struct {
 		Arch           string  `json:"arch"`
 		CrashFreeUsers AppRate `json:"crash_free_users"`
 		Crashes        int64   `json:"crashes"`
@@ -3666,11 +3764,13 @@ type AppDeploys struct {
 
 // AppEngagement defines model for AppEngagement.
 type AppEngagement struct {
-	MeanSessionSeconds   float64 `json:"mean_session_seconds"`
-	MedianSessionSeconds float64 `json:"median_session_seconds"`
-	ScreensPerSession    float64 `json:"screens_per_session"`
-	Sessions             int64   `json:"sessions"`
-	SessionsPerUser      float64 `json:"sessions_per_user"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom    *openapi_types.Date `json:"data_available_from,omitempty"`
+	MeanSessionSeconds   float64             `json:"mean_session_seconds"`
+	MedianSessionSeconds float64             `json:"median_session_seconds"`
+	ScreensPerSession    float64             `json:"screens_per_session"`
+	Sessions             int64               `json:"sessions"`
+	SessionsPerUser      float64             `json:"sessions_per_user"`
 }
 
 // AppEvent One app report. Unknown fields are ignored. A wrong type, an over-long value or an unknown enum value drops the event as `invalid`.
@@ -3791,10 +3891,13 @@ type AppEventsResponseWarningsReason string
 
 // AppFeatureAdoption defines model for AppFeatureAdoption.
 type AppFeatureAdoption struct {
-	ActiveUsers int64         `json:"active_users"`
-	Series      []AppDayCount `json:"series"`
-	Share       float64       `json:"share"`
-	Users       int64         `json:"users"`
+	ActiveUsers int64 `json:"active_users"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Series            []AppDayCount       `json:"series"`
+	Share             float64             `json:"share"`
+	Users             int64               `json:"users"`
 }
 
 // AppFeatureSet defines model for AppFeatureSet.
@@ -3952,13 +4055,16 @@ type AppIssueDetail struct {
 	AssigneeUserId int64  `json:"assignee_user_id"`
 
 	// Breakdowns Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
-	Breakdowns   map[string][]AppBreakdown `json:"breakdowns"`
-	ErrorType    string                    `json:"error_type"`
-	EventCount   int64                     `json:"event_count"`
-	FirstRelease string                    `json:"first_release"`
-	FirstSeen    time.Time                 `json:"first_seen"`
-	GithubUrl    string                    `json:"github_url"`
-	Id           int64                     `json:"id"`
+	Breakdowns map[string][]AppBreakdown `json:"breakdowns"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErrorType         string              `json:"error_type"`
+	EventCount        int64               `json:"event_count"`
+	FirstRelease      string              `json:"first_release"`
+	FirstSeen         time.Time           `json:"first_seen"`
+	GithubUrl         string              `json:"github_url"`
+	Id                int64               `json:"id"`
 
 	// IntroducedIn The release the issue first appeared in; null when the issue has no release.
 	IntroducedIn struct {
@@ -4015,9 +4121,11 @@ type AppIssueEvents struct {
 
 // AppIssueList defines model for AppIssueList.
 type AppIssueList struct {
-	Issues     []AppIssueRow `json:"issues"`
-	NextOffset int           `json:"next_offset"`
-	Total      int           `json:"total"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Issues            []AppIssueRow       `json:"issues"`
+	NextOffset        int                 `json:"next_offset"`
+	Total             int                 `json:"total"`
 }
 
 // AppIssueMergeInput defines model for AppIssueMergeInput.
@@ -4106,6 +4214,9 @@ type AppMonitor struct {
 	NextExpectedAt       time.Time `json:"next_expected_at"`
 	RecoveryThreshold    int       `json:"recovery_threshold"`
 
+	// RefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+	RefusedSettings *AppMonitorRefusedSettings `json:"refused_settings"`
+
 	// Schedule A 5-field cron expression, or "N unit" for an interval (unit: minute, hour, day, week, month, year).
 	Schedule     string                 `json:"schedule"`
 	ScheduleType AppMonitorScheduleType `json:"schedule_type"`
@@ -4113,6 +4224,9 @@ type AppMonitor struct {
 	Status       AppMonitorStatus       `json:"status"`
 	Timezone     string                 `json:"timezone"`
 }
+
+// AppMonitorRefusedSettings What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.
+type AppMonitorRefusedSettings string
 
 // AppMonitorScheduleType defines model for AppMonitor.ScheduleType.
 type AppMonitorScheduleType string
@@ -4152,7 +4266,9 @@ type AppMonitorPatch struct {
 
 // AppNetworkFailures defines model for AppNetworkFailures.
 type AppNetworkFailures struct {
-	Failures []AppSpanGroup `json:"failures"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Failures          []AppSpanGroup      `json:"failures"`
 }
 
 // AppNotificationPrefs defines model for AppNotificationPrefs.
@@ -4189,9 +4305,12 @@ type AppOverview struct {
 	CrashFreeSessions AppRate `json:"crash_free_sessions"`
 	CrashFreeUsers    AppRate `json:"crash_free_users"`
 	Crashes           int64   `json:"crashes"`
-	ErroredSessions   int64   `json:"errored_sessions"`
-	Events            int64   `json:"events"`
-	HandledErrors     int64   `json:"handled_errors"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErroredSessions   int64               `json:"errored_sessions"`
+	Events            int64               `json:"events"`
+	HandledErrors     int64               `json:"handled_errors"`
 
 	// HealthSource sessions (tracked session lifecycles) or events (v1 pings)
 	HealthSource    string `json:"health_source"`
@@ -4211,15 +4330,18 @@ type AppOverview struct {
 
 // AppPerformanceOverview defines model for AppPerformanceOverview.
 type AppPerformanceOverview struct {
-	AppStart     []AppAppStart       `json:"app_start"`
-	ErrorRate    float64             `json:"error_rate"`
-	Errors       int64               `json:"errors"`
-	MostFailing  []AppTransactionRow `json:"most_failing"`
-	P50Ms        float64             `json:"p50_ms"`
-	P95Ms        float64             `json:"p95_ms"`
-	Slowest      []AppTransactionRow `json:"slowest"`
-	Transactions int64               `json:"transactions"`
-	VitalsLink   *struct {
+	AppStart []AppAppStart `json:"app_start"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	ErrorRate         float64             `json:"error_rate"`
+	Errors            int64               `json:"errors"`
+	MostFailing       []AppTransactionRow `json:"most_failing"`
+	P50Ms             float64             `json:"p50_ms"`
+	P95Ms             float64             `json:"p95_ms"`
+	Slowest           []AppTransactionRow `json:"slowest"`
+	Transactions      int64               `json:"transactions"`
+	VitalsLink        *struct {
 		ClsP75 *float64 `json:"cls_p75,omitempty"`
 		InpP75 *float64 `json:"inp_p75,omitempty"`
 		LcpP75 *float64 `json:"lcp_p75,omitempty"`
@@ -4229,7 +4351,9 @@ type AppPerformanceOverview struct {
 
 // AppPlatforms defines model for AppPlatforms.
 type AppPlatforms struct {
-	Platforms []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Platforms         []struct {
 		CrashFreeSessions float64 `json:"crash_free_sessions"`
 		CrashFreeUsers    float64 `json:"crash_free_users"`
 		Crashes           int64   `json:"crashes"`
@@ -4245,7 +4369,9 @@ type AppRate = float64
 
 // AppRegressions defines model for AppRegressions.
 type AppRegressions struct {
-	Regressions []struct {
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Regressions       []struct {
 		BaseCount int64   `json:"base_count"`
 		BaseP95Ms float64 `json:"base_p95_ms"`
 
@@ -4260,9 +4386,12 @@ type AppRegressions struct {
 
 // AppReleaseComparison defines model for AppReleaseComparison.
 type AppReleaseComparison struct {
-	A     AppReleaseDetail `json:"a"`
-	B     AppReleaseDetail `json:"b"`
-	Delta struct {
+	A AppReleaseDetail `json:"a"`
+	B AppReleaseDetail `json:"b"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Delta             struct {
 		CrashFreeSessions float64 `json:"crash_free_sessions"`
 		CrashFreeUsers    float64 `json:"crash_free_users"`
 		NewIssues         int64   `json:"new_issues"`
@@ -4275,10 +4404,13 @@ type AppReleaseDetail struct {
 	CommitCount int `json:"commit_count"`
 
 	// Created Null for a release known only from events.
-	Created   time.Time     `json:"created"`
-	Deploys   []AppDeploy   `json:"deploys"`
-	FirstSeen time.Time     `json:"first_seen"`
-	Health    AppReleaseRow `json:"health"`
+	Created time.Time `json:"created"`
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Deploys           []AppDeploy         `json:"deploys"`
+	FirstSeen         time.Time           `json:"first_seen"`
+	Health            AppReleaseRow       `json:"health"`
 
 	// HealthSource sessions or events
 	HealthSource    string            `json:"health_source"`
@@ -4327,7 +4459,9 @@ type AppReleaseRow struct {
 
 // AppReleases defines model for AppReleases.
 type AppReleases struct {
-	Releases []AppReleaseRow `json:"releases"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Releases          []AppReleaseRow     `json:"releases"`
 }
 
 // AppRolloutPoint defines model for AppRolloutPoint.
@@ -4469,8 +4603,11 @@ type AppTrace struct {
 // AppTransactionDetail defines model for AppTransactionDetail.
 type AppTransactionDetail struct {
 	AppStart []AppAppStart `json:"app_start"`
-	Name     string        `json:"name"`
-	Series   []struct {
+
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. It does not apply to `span_groups` and `slowest`, which come from the newest samples of the last 15 days at most.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Name              string              `json:"name"`
+	Series            []struct {
 		Count  int64              `json:"count"`
 		Date   openapi_types.Date `json:"date"`
 		Errors int64              `json:"errors"`
@@ -4504,7 +4641,9 @@ type AppTransactionRow struct {
 
 // AppTransactions defines model for AppTransactions.
 type AppTransactions struct {
-	Transactions []AppTransactionRow `json:"transactions"`
+	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Transactions      []AppTransactionRow `json:"transactions"`
 }
 
 // AppUserErase defines model for AppUserErase.
@@ -4894,16 +5033,28 @@ type ErasureAcceptedStatus string
 
 // ErasureRequest defines model for ErasureRequest.
 type ErasureRequest struct {
-	Attempts    int                  `json:"attempts"`
-	CompletedAt *time.Time           `json:"completed_at,omitempty"`
-	CreatedAt   time.Time            `json:"created_at"`
-	Id          int64                `json:"id"`
-	LastError   *string              `json:"last_error,omitempty"`
-	ProfileId   int64                `json:"profile_id"`
-	SettleAfter *time.Time           `json:"settle_after,omitempty"`
-	SiteId      int32                `json:"site_id"`
-	Status      ErasureRequestStatus `json:"status"`
-	UpdatedAt   time.Time            `json:"updated_at"`
+	Attempts    int        `json:"attempts"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// CustomEventsKept Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+	CustomEventsKept *int64  `json:"custom_events_kept,omitempty"`
+	Id               int64   `json:"id"`
+	LastError        *string `json:"last_error,omitempty"`
+
+	// LinkedAppEventsAnonymized Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized,omitempty"`
+
+	// LinkedAppRecordsKept Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+	LinkedAppRecordsKept *int64     `json:"linked_app_records_kept,omitempty"`
+	ProfileId            int64      `json:"profile_id"`
+	SettleAfter          *time.Time `json:"settle_after,omitempty"`
+
+	// SharedSessionsKept Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+	SharedSessionsKept *int64               `json:"shared_sessions_kept,omitempty"`
+	SiteId             int32                `json:"site_id"`
+	Status             ErasureRequestStatus `json:"status"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
 // ErasureRequestStatus defines model for ErasureRequest.Status.
@@ -5679,23 +5830,37 @@ type NotificationChannelKind string
 
 // NotificationDelivery defines model for NotificationDelivery.
 type NotificationDelivery struct {
-	AlertId       int64                   `json:"alert_id"`
-	Attempts      int                     `json:"attempts"`
-	ChannelId     int64                   `json:"channel_id"`
-	ChannelKind   NotificationChannelKind `json:"channel_kind"`
-	ChannelName   string                  `json:"channel_name"`
-	CreatedAt     time.Time               `json:"created_at"`
-	DeliveredAt   *time.Time              `json:"delivered_at,omitempty"`
-	ErrorText     *string                 `json:"error_text,omitempty"`
-	FiredAt       time.Time               `json:"fired_at"`
-	Id            int64                   `json:"id"`
-	LastAttemptAt *time.Time              `json:"last_attempt_at,omitempty"`
-	SiteId        int32                   `json:"site_id"`
+	// AlertId 0 in an issue_webhook row.
+	AlertId     int64                   `json:"alert_id"`
+	Attempts    int                     `json:"attempts"`
+	ChannelId   int64                   `json:"channel_id"`
+	ChannelKind NotificationChannelKind `json:"channel_kind"`
+	ChannelName string                  `json:"channel_name"`
+	CreatedAt   time.Time               `json:"created_at"`
+	DeliveredAt *time.Time              `json:"delivered_at,omitempty"`
+	ErrorText   *string                 `json:"error_text,omitempty"`
+
+	// Events Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.
+	Events        *int64     `json:"events,omitempty"`
+	FiredAt       time.Time  `json:"fired_at"`
+	Id            int64      `json:"id"`
+	LastAttemptAt *time.Time `json:"last_attempt_at,omitempty"`
+
+	// RecipientsFailed Of recipients_total, how many recipients of an email channel do not have the message. Only with include=issue_webhooks and in failed or pending rows. A retry goes only to them.
+	RecipientsFailed *int  `json:"recipients_failed,omitempty"`
+	RecipientsTotal  *int  `json:"recipients_total,omitempty"`
+	SiteId           int32 `json:"site_id"`
+
+	// Source What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
+	Source *NotificationDeliverySource `json:"source,omitempty"`
 
 	// Status suppressed rows are notifications withheld by a silence or maintenance window; they have channel kind none.
 	Status    DeliveryStatus `json:"status"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
+
+// NotificationDeliverySource What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.
+type NotificationDeliverySource string
 
 // NotificationSettings defines model for NotificationSettings.
 type NotificationSettings struct {
@@ -5704,11 +5869,18 @@ type NotificationSettings struct {
 
 // NotificationTemplate defines model for NotificationTemplate.
 type NotificationTemplate struct {
+	// Body Empty if is_default is true: each alert then sends its own text.
 	Body      string                  `json:"body"`
 	IsDefault bool                    `json:"is_default"`
 	Kind      NotificationChannelKind `json:"kind"`
 	Subject   *string                 `json:"subject,omitempty"`
 	UpdatedAt *time.Time              `json:"updated_at,omitempty"`
+}
+
+// NotificationTemplateDraft defines model for NotificationTemplateDraft.
+type NotificationTemplateDraft struct {
+	Body    string  `json:"body"`
+	Subject *string `json:"subject,omitempty"`
 }
 
 // NotificationTemplateInput defines model for NotificationTemplateInput.
@@ -5928,9 +6100,15 @@ type PowerUsers struct {
 type Problem struct {
 	// AvailableFrom For a range that includes days whose raw data has expired: the first date, in the site's time zone, the range may start on.
 	AvailableFrom *openapi_types.Date `json:"available_from,omitempty"`
-	Detail        *string             `json:"detail,omitempty"`
-	Errors        *[]ValidationError  `json:"errors,omitempty"`
-	Instance      *string             `json:"instance,omitempty"`
+
+	// Code A stable name of the reason, for example `issue_not_found`. Some problems have none. The detail can change, the code does not.
+	Code     *string            `json:"code,omitempty"`
+	Detail   *string            `json:"detail,omitempty"`
+	Errors   *[]ValidationError `json:"errors,omitempty"`
+	Instance *string            `json:"instance,omitempty"`
+
+	// Params The values in the detail of a problem with a code, for example the `count` of a limit.
+	Params *map[string]string `json:"params,omitempty"`
 
 	// Position For a rejected search, the character offset of the problem.
 	Position *int   `json:"position,omitempty"`
@@ -6008,15 +6186,19 @@ type PropertyValueCount struct {
 
 // QueryEventAttribution defines model for QueryEventAttribution.
 type QueryEventAttribution struct {
-	Basis          QueryEventAttributionBasis    `json:"basis"`
-	Coverage       QueryEventAttributionCoverage `json:"coverage"`
-	LegacyExcluded bool                          `json:"legacy_excluded"`
+	Basis QueryEventAttributionBasis `json:"basis"`
+
+	// Coverage available_only when legacy_excluded is true, otherwise exact.
+	Coverage QueryEventAttributionCoverage `json:"coverage"`
+
+	// LegacyExcluded True when the answer leaves out events of closed days that were stored before events kept their own source. For a request about revenue alone, only events with revenue count. Also true when the check for such events did not finish within its short time limit.
+	LegacyExcluded bool `json:"legacy_excluded"`
 }
 
 // QueryEventAttributionBasis defines model for QueryEventAttribution.Basis.
 type QueryEventAttributionBasis string
 
-// QueryEventAttributionCoverage defines model for QueryEventAttribution.Coverage.
+// QueryEventAttributionCoverage available_only when legacy_excluded is true, otherwise exact.
 type QueryEventAttributionCoverage string
 
 // QueryMeta defines model for QueryMeta.
@@ -7732,9 +7914,20 @@ type GetAppTransactionParams struct {
 type ListNotificationHistoryParams struct {
 	Status  *DeliveryStatus          `form:"status,omitempty" json:"status,omitempty"`
 	Channel *NotificationChannelKind `form:"channel,omitempty" json:"channel,omitempty"`
-	AlertId *int64                   `form:"alert_id,omitempty" json:"alert_id,omitempty"`
-	Limit   *int                     `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// AlertId Leaves out issue webhooks.
+	AlertId *int64 `form:"alert_id,omitempty" json:"alert_id,omitempty"`
+
+	// Include issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.
+	Include *ListNotificationHistoryParamsInclude `form:"include,omitempty" json:"include,omitempty"`
+	Limit   *int                                  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, with the same filters.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// ListNotificationHistoryParamsInclude defines parameters for ListNotificationHistory.
+type ListNotificationHistoryParamsInclude string
 
 // SearchObsLogsParams defines parameters for SearchObsLogs.
 type SearchObsLogsParams struct {
@@ -8039,7 +8232,7 @@ type StatsBreakdownParams struct {
 	// Dimension Analytics dimensions to group by. Supply dimensions as repeated parameters, comma-separated values, or a mixture of both; order is preserved. For example, dimension=weekday&dimension=hour_of_day and dimension=weekday,hour_of_day are equivalent for the Traffic grid. Traffic buckets use the site's time zone unless timezone is explicitly supplied; weekday is 0 for Sunday through 6 for Saturday, and hour_of_day is 0 through 23. Traffic grid requests read retained raw data and must fit inside the site's named raw-retention window. The Traffic grid supports distinct visitors and summed pageviews, and missing cells are omitted. screen_size returns mobile, tablet, laptop, desktop, or large; stored value 0 returns an empty string for Unknown. Channel is derived from source and medium and returns Direct, Organic Search, Paid Search, Organic Social, Paid Social, Email, Referral, AI Assistants, or Other.
 	Dimension []StatsBreakdownDimension `form:"dimension" json:"dimension"`
 
-	// Limit 1-1000, or all for a CSV export capped at 100,000 rows. CSV requires stats:read and data:export.
+	// Limit 1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export.
 	Limit  *StatsLimit `form:"limit,omitempty" json:"limit,omitempty"`
 	Cursor *Cursor     `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
@@ -8205,7 +8398,7 @@ type SaveNotificationSettingsJSONRequestBody = NotificationSettings
 type SaveNotificationTemplateJSONRequestBody = NotificationTemplateInput
 
 // PreviewNotificationTemplateJSONRequestBody defines body for PreviewNotificationTemplate for application/json ContentType.
-type PreviewNotificationTemplateJSONRequestBody = NotificationTemplateInput
+type PreviewNotificationTemplateJSONRequestBody = NotificationTemplateDraft
 
 // OrgImportSettingsJSONRequestBody defines body for OrgImportSettings for application/json ContentType.
 type OrgImportSettingsJSONRequestBody OrgImportSettingsJSONBody
@@ -8943,6 +9136,9 @@ type ServerInterface interface {
 	// AdminStartPasswordReset Send a password reset, or return the one-time link when mail is not configured
 	// (POST /api/private/admin/users/{user}/password-reset)
 	AdminStartPasswordReset(w http.ResponseWriter, r *http.Request, user AdminUserID)
+	// AdminPasswordLinkState Tell whether a one-time password link still works
+	// (GET /api/private/admin/users/{user}/password-reset/{reset})
+	AdminPasswordLinkState(w http.ResponseWriter, r *http.Request, user AdminUserID, reset string)
 	// AdminRevokeUserSessions Sign a user out of every session
 	// (POST /api/private/admin/users/{user}/sessions/revoke)
 	AdminRevokeUserSessions(w http.ResponseWriter, r *http.Request, user AdminUserID)
@@ -10801,6 +10997,41 @@ func (siw *ServerInterfaceWrapper) AdminStartPasswordReset(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminStartPasswordReset(w, r, user)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPasswordLinkState operation middleware
+func (siw *ServerInterfaceWrapper) AdminPasswordLinkState(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user" -------------
+	var user AdminUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user", r.PathValue("user"), &user, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "reset" -------------
+	var reset string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "reset", r.PathValue("reset"), &reset, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reset", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPasswordLinkState(w, r, user, reset)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17783,6 +18014,19 @@ func (siw *ServerInterfaceWrapper) ListNotificationHistory(w http.ResponseWriter
 		return
 	}
 
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -17792,6 +18036,19 @@ func (siw *ServerInterfaceWrapper) ListNotificationHistory(w http.ResponseWriter
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
 		}
 		return
 	}
@@ -21866,6 +22123,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/private/admin/users/{user}", wrapper.AdminUpdateUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/sessions/revoke", wrapper.AdminRevokeUserSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset", wrapper.AdminStartPasswordReset)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset/{reset}", wrapper.AdminPasswordLinkState)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/system", wrapper.AdminSystem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/impersonate", wrapper.AdminImpersonateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/organizations", wrapper.AdminListOrganizations)

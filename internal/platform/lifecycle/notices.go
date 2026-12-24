@@ -187,6 +187,8 @@ func (n *Notices) deliverStage(ctx context.Context, target DeletionTarget, stage
 	}
 
 	results := mail.SendEach(ctx, n.sender, recipients, n.notice(target, reminder))
+	ctx, cancel := mail.SaveContext(ctx)
+	defer cancel()
 	var deliveryErr error
 	failed := 0
 	for index, sendErr := range results {

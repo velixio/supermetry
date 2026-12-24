@@ -26,7 +26,7 @@ type AlertsService interface {
 	CreateAlert(context.Context, authz.Principal, int32, alerts.AlertInput) (alerts.Alert, error)
 	UpdateAlert(context.Context, authz.Principal, int32, int64, alerts.AlertInput) (alerts.Alert, error)
 	DeleteAlert(context.Context, authz.Principal, int32, int64) error
-	ListHistory(context.Context, authz.Principal, int32, alerts.HistoryFilter) ([]alerts.DeliveryRecord, error)
+	ListHistory(context.Context, authz.Principal, int32, alerts.HistoryFilter) ([]alerts.DeliveryRecord, *alerts.HistoryPosition, error)
 	RetryDelivery(context.Context, authz.Principal, int32, int64) (alerts.DeliveryRecord, error)
 	ListTemplates(context.Context, authz.Principal) ([]alerts.MessageTemplate, alerts.NotificationSettings, error)
 	SaveTemplate(context.Context, authz.Principal, alerts.ChannelKind, alerts.TemplateInput) (alerts.MessageTemplate, error)
@@ -46,6 +46,7 @@ type channelRequest struct {
 		BotToken   string   `json:"bot_token,omitempty"`
 		ChatID     string   `json:"chat_id,omitempty"`
 		RoutingKey string   `json:"routing_key,omitempty"`
+		Region     string   `json:"region,omitempty"`
 	} `json:"config"`
 }
 
@@ -173,7 +174,7 @@ func decodeChannelInput(w http.ResponseWriter, r *http.Request) (alerts.ChannelI
 	input := alerts.ChannelInput{
 		Kind: request.Kind, Name: strings.TrimSpace(request.Name),
 		Recipients: request.Config.Recipients, URL: strings.TrimSpace(request.Config.URL), Secret: request.Config.Secret,
-		BotToken: request.Config.BotToken, ChatID: strings.TrimSpace(request.Config.ChatID), RoutingKey: strings.TrimSpace(request.Config.RoutingKey), Enabled: request.Enabled,
+		BotToken: request.Config.BotToken, ChatID: strings.TrimSpace(request.Config.ChatID), RoutingKey: strings.TrimSpace(request.Config.RoutingKey), Region: request.Config.Region, Enabled: request.Enabled,
 	}
 	if !validChannelInput(input, r.Method == http.MethodPatch) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "notification channel fields are invalid")
@@ -183,7 +184,7 @@ func decodeChannelInput(w http.ResponseWriter, r *http.Request) (alerts.ChannelI
 }
 
 func validChannelInput(input alerts.ChannelInput, update bool) bool {
-	if input.Name == "" {
+	if input.Name == "" || input.Region != "" && input.Kind != alerts.ChannelPagerDuty {
 		return false
 	}
 	switch input.Kind {
@@ -210,6 +211,7 @@ func validChannelInput(input alerts.ChannelInput, update bool) bool {
 			((update && input.BotToken == "") || alerts.ValidTelegramToken(input.BotToken))
 	case alerts.ChannelPagerDuty:
 		return len(input.Recipients) == 0 && input.URL == "" && input.Secret == "" && input.BotToken == "" && input.ChatID == "" &&
+			(input.Region == "" || alerts.ValidPagerDutyRegion(input.Region)) &&
 			((update && input.RoutingKey == "") || alerts.ValidPagerDutyRoutingKey(input.RoutingKey))
 	default:
 		return false
@@ -315,6 +317,14 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 		}
 		filter.AlertID = id
 	}
+	switch r.URL.Query().Get("include") {
+	case "":
+	case "issue_webhooks":
+		filter.IssueWebhooks = true
+	default:
+		writeProblem(w, http.StatusBadRequest, "Bad request", "include must be issue_webhooks")
+		return
+	}
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 100 {
@@ -322,6 +332,14 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 			return
 		}
 		filter.Limit = limit
+	}
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		after, err := alerts.ParseHistoryPosition(raw)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+			return
+		}
+		filter.After = &after
 	}
 	if filter.Status != "" && filter.Status != alerts.DeliveryPending && filter.Status != alerts.DeliverySucceeded && filter.Status != alerts.DeliveryFailed && filter.Status != alerts.DeliverySuppressed {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "status is invalid")
@@ -331,12 +349,17 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusBadRequest, "Bad request", "channel is invalid")
 		return
 	}
-	items, err := h.deps.Alerts.ListHistory(r.Context(), principal, site.ID, filter)
+	items, next, err := h.deps.Alerts.ListHistory(r.Context(), principal, site.ID, filter)
 	if err != nil {
 		alertServiceError(w, err, "notification delivery")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	var cursor *string
+	if next != nil {
+		text := next.String()
+		cursor = &text
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": items, "next_cursor": cursor})
 }
 
 func validHistoryChannel(kind alerts.ChannelKind) bool {

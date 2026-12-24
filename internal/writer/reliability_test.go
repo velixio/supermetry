@@ -89,6 +89,7 @@ func TestConcurrentCloseBeforeCopyLeavesDirtyDay(t *testing.T) {
 	}
 
 	w := New(pool, nil, 1, time.Second, time.Second)
+	w.dayCloseLockWait = time.Minute
 	w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
 	result := make(chan error, 1)
 	go func() { result <- w.copyEvents(ctx, []Event{reliabilityEvent(day)}) }()
@@ -221,7 +222,7 @@ func TestOlderLocalDaysUsesEventDayForUnregisteredEastOfUTC(t *testing.T) {
 	event.TS = time.Date(2030, time.January, 1, 1, 0, 0, 0, time.UTC)
 
 	w := New(nil, nil, 1, time.Second, time.Second)
-	got := w.olderLocalDays([]Event{event}, now)
+	got := olderLocalDays(w, []Event{event}, now, func(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} })
 	if len(got) != 1 || got[0] != (siteDay{site: 1, day: eventDay}) {
 		t.Fatalf("older local days = %#v, want site 1 day %s", got, eventDay.Format(time.DateOnly))
 	}
@@ -247,6 +248,7 @@ func TestCopyEventsUsesInjectedClockForLateDayLock(t *testing.T) {
 	}
 
 	w := New(pool, nil, 1, time.Second, time.Second)
+	w.dayCloseLockWait = time.Minute
 	w.SetClock(reliabilityClock{now: time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)})
 	w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
 	copyCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)

@@ -147,7 +147,12 @@ func IntervalValue(n int, unit string) string { return strconv.Itoa(n) + " " + u
 // interval.
 func (s Schedule) After(last time.Time) time.Time {
 	if s.Type == ScheduleInterval {
-		return cronexpr.NextInterval(last, s.n, s.unit)
+		// JSON has no dates after the year 9999, so a very long interval ends early.
+		next, limit := cronexpr.NextInterval(last, s.n, s.unit), last.AddDate(100, 0, 0)
+		if next.After(limit) {
+			return limit
+		}
+		return next
 	}
 	return s.cron.Next(last, s.loc)
 }
@@ -194,6 +199,13 @@ type Config struct {
 	MaxRuntimeMinutes int
 	FailureThreshold  int
 	RecoveryThreshold int
+	// Refused and RefusedZone say why the schedule and the time zone of the payload
+	// cannot be read at all. A new monitor is not created then; an existing one keeps
+	// its settings.
+	Refused, RefusedZone string
+	// Ignored names the other fields that cannot be read. The monitor keeps their
+	// values; a new one gets the defaults.
+	Ignored []string
 }
 
 // NormalizeUUID returns the canonical lowercase form of a UUID given with or

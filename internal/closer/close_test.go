@@ -2,6 +2,7 @@ package closer_test
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"supermetry/internal/closer"
 	"supermetry/internal/db"
+	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -522,4 +524,254 @@ func has(days map[time.Time][]int32, site int32, day string) bool {
 
 func utc(year int, month time.Month, day, hour, minute int) time.Time {
 	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+}
+
+// Raw partitions follow UTC days, so retention removes a local day of any other
+// time zone in two steps. A rebuild in between, and after both, must keep the
+// day's totals.
+func TestCloseDayKeepsTotalsWhenRawDayExpires(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(0, 0, -1), day.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	// America/New_York: the local day is 04:00Z to 04:00Z.
+	for i, start := range []string{"2026-08-03 15:00Z", "2026-08-03 20:00Z", "2026-08-04 02:00Z"} {
+		if _, err := pool.Exec(ctx, `
+			with visit as (select $1::int as id, $2::text::timestamptz as at),
+			event as (
+			  insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id)
+			  select 1, 30, '2026-08-03', at, id, id, 0, 1 from visit
+			)
+			insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews)
+			select 1, 30, id, id, at, at, '2026-08-03', 1, 1, 1 from visit`, i+1, start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reclose := func(when string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `insert into dirty_day(site_id,day,reason) values (1,'2026-08-03','test')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		var visitors, visits, pageviews, dirty int
+		if err := pool.QueryRow(ctx, `select visitors,visits,pageviews,(select count(*) from dirty_day) from rollup_day where site_id=1 and day='2026-08-03'`).Scan(&visitors, &visits, &pageviews, &dirty); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if visitors != 3 || visits != 3 || pageviews != 3 || dirty != 0 {
+			t.Errorf("%s: visitors=%d visits=%d pageviews=%d dirty=%d, want 3/3/3/0", when, visitors, visits, pageviews, dirty)
+		}
+	}
+	reclose("complete raw day")
+	for _, partition := range []string{"events_r30_20260803", "sessions_r30_20260803"} {
+		if _, err := pool.Exec(ctx, `drop table `+partition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reclose("first half expired")
+	for _, partition := range []string{"events_r30_20260804", "sessions_r30_20260804"} {
+		if _, err := pool.Exec(ctx, `drop table `+partition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reclose("whole day expired")
+	var recreated *string
+	if err := pool.QueryRow(ctx, `select to_regclass('events_r30_20260803')::text`).Scan(&recreated); err != nil {
+		t.Fatal(err)
+	}
+	if recreated != nil {
+		t.Errorf("rebuilding an expired day created raw partition %s", *recreated)
+	}
+}
+
+// Retention removes events and sessions one table after the other, so either
+// can be missing alone.
+func TestCloseDayKeepsTotalsWhenOneRawTableIsMissing(t *testing.T) {
+	for _, table := range []string{"events", "sessions"} {
+		t.Run(table, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			loadFixture(t, pool)
+			ctx := context.Background()
+			day := fixtureDays()[1]
+			totals := func() (row string) {
+				t.Helper()
+				if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+					t.Fatal(err)
+				}
+				if err := pool.QueryRow(ctx, `select to_jsonb(r)::text from rollup_day r where site_id=1 and day=$1`, day).Scan(&row); err != nil {
+					t.Fatal(err)
+				}
+				return row
+			}
+			before := totals()
+			tag, err := pool.Exec(ctx, `delete from `+table+` where site_id=1 and session_id=(select min(session_id) from sessions_closed where site_id=1 and day=$1)`, day)
+			if err != nil || tag.RowsAffected() == 0 {
+				t.Fatalf("removed %d raw rows, err=%v", tag.RowsAffected(), err)
+			}
+			if after := totals(); after != before {
+				t.Errorf("totals=%s, want %s", after, before)
+			}
+		})
+	}
+}
+
+// A session without a pageview or custom event is not stored. Its visitor must
+// still be counted, on the next session.
+func TestCloseDayCountsVisitorWhoseFirstSessionIsNotStored(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(0, 0, -1), day.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id, engagement_ms)
+		values (1, 30, '2026-08-03', '2026-08-03 08:00Z', 1, 1, 2, 1, 900),
+		       (1, 30, '2026-08-03', '2026-08-03 09:00Z', 1, 2, 0, 1, 0);
+		insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews, country)
+		values (1, 30, 1, 1, '2026-08-03 08:00Z', '2026-08-03 08:00Z', '2026-08-03', 0, 0, 0, 'FR'),
+		       (1, 30, 2, 1, '2026-08-03 09:00Z', '2026-08-03 09:00Z', '2026-08-03', 1, 1, 1, 'IN')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `
+		select concat_ws(' ',r.visitors,r.visits,s.session_id,s.vd_n,s.flags,s.country)
+		from rollup_day r join sessions_closed s using (site_id,day) where site_id=1 and day=$1`, day).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 1 2 1 255 IN"; got != want {
+		t.Errorf("visitors, visits, session, count, flags, country = %s, want %s", got, want)
+	}
+}
+
+// Closed rows of a day that was never recorded as closed are leftovers, not
+// proof that raw events have expired.
+func TestCloseDayReplacesRowsOfDayNeverClosed(t *testing.T) {
+	pool, _ := testpg.New(t)
+	loadFixture(t, pool)
+	ctx := context.Background()
+	day := fixtureDays()[1]
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	var before, after, stray int
+	const count = `select count(*),count(*) filter (where session_id=999999) from sessions_closed where site_id=1 and day=$1`
+	if err := pool.QueryRow(ctx, count, day).Scan(&before, &stray); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `delete from day_close where site_id=1 and day=$1`, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into sessions_closed(site_id,day,visitor_id,session_id,pageviews,custom,duration_ms,engagement_ms,vd_n,flags,seq,seq_engage,seq_scroll)
+		values (1,$1,999999,999999,1,0,0,0,1,255,'{}','{}','{}')`, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, count, day).Scan(&after, &stray); err != nil {
+		t.Fatal(err)
+	}
+	if before == 0 || after != before || stray != 0 {
+		t.Errorf("closed sessions=%d stray=%d, want %d and 0", after, stray, before)
+	}
+}
+
+// Verified pages count on the day of the event. A visit from the evening before
+// leaves some on this day, and their raw events expire before the day's own.
+func TestCloseDayFallsBackWhenEarlierSessionExpired(t *testing.T) {
+	// After a change of the site's retention the remaining rows have another
+	// class than the expired ones.
+	for _, class := range []int{30, 90, 0} {
+		t.Run(fmt.Sprintf("remaining class %d", class), func(t *testing.T) { testCloseDayEarlierSessionExpired(t, class) })
+	}
+}
+
+func testCloseDayEarlierSessionExpired(t *testing.T, class int) {
+	t.Helper()
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(0, 0, -1), day.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, fmt.Sprintf(`
+		insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id, path_sanitizer_version, path_policy_id)
+		values (1, 30, '2026-08-02', '2026-08-03 03:55Z', 1, 1, 0, 1, 1, 'policy'),
+		       (1, 30, '2026-08-03', '2026-08-03 04:05Z', 1, 1, 0, 2, 1, 'policy'),
+		       (1, %[1]d, '2026-08-03', '2026-08-04 02:00Z', 2, 2, 0, 1, 1, 'policy');
+		insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews)
+		values (1, 30, 1, 1, '2026-08-03 03:55Z', '2026-08-03 04:05Z', '2026-08-02', 1, 2, 2),
+		       (1, %[1]d, 2, 2, '2026-08-04 02:00Z', '2026-08-04 02:00Z', '2026-08-03', 1, 1, 1)`, class)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		var visits, verified int
+		if err := pool.QueryRow(ctx, `select visits,(select pageviews from verified_page_day where site_id=1 and day=$1 and path_id=0) from rollup_day where site_id=1 and day=$1`, day).Scan(&visits, &verified); err != nil {
+			t.Fatal(err)
+		}
+		if visits != 1 || verified != 2 {
+			t.Errorf("%s: visits=%d verified pageviews=%d, want 1/2", when, visits, verified)
+		}
+	}
+	check("complete")
+	if _, err := pool.Exec(ctx, `drop table events_r30_20260803, sessions_r30_20260803`); err != nil {
+		t.Fatal(err)
+	}
+	check("first half expired")
+}
+
+// After a shorter retention the later events of a visit expire before its start,
+// and the raw session is still there.
+func TestCloseDayKeepsVisitWhoseLaterEventsExpired(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id)
+		values (1, 90, '2026-09-30', '2026-09-30 13:59Z', 1, 1, 0, 1), (1, 7, '2026-09-30', '2026-09-30 14:01Z', 1, 1, 0, 2);
+		insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews)
+		values (1, 90, 1, 1, '2026-09-30 13:59Z', '2026-09-30 14:01Z', '2026-09-30', 1, 2, 2)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []string{"complete", "later events expired"} {
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatal(err)
+		}
+		var steps, pages int
+		if err := pool.QueryRow(ctx, `select (select cardinality(seq) from sessions_closed), (select count(*) from rollup_day_dim where dim=1 and value_id in (1,2) and pageviews>0)`).Scan(&steps, &pages); err != nil {
+			t.Fatal(err)
+		}
+		if steps != 2 || pages != 2 {
+			t.Errorf("%s: %d steps, %d pages, want 2 and 2", when, steps, pages)
+		}
+		if _, err := retention.Run(ctx, pool, time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

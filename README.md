@@ -30,7 +30,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img src="docs/assets/readme/hero-light.webp" alt="The Supermetry dashboard showing visitors, visits, pageviews, bounce rate, visit duration, a 30-day traffic chart, top pages and traffic sources for a sample website" width="960">
+    <img src="docs/assets/readme/hero-light.webp" alt="The Supermetry dashboard of a demo website: visitors, visits, pageviews, bounce rate and visit duration for the last 30 days with the change from the 30 days before, a chart of visitors per day with one peak, the top pages and the traffic sources" width="960">
   </picture>
 </p>
 
@@ -53,38 +53,46 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 
 ## A quick tour
 
-<p align="center">
-  <img src="docs/assets/readme/tour.gif" alt="A short tour of the Supermetry dashboard: overview, realtime, user journeys, sessions, revenue and Web Vitals" width="900">
-</p>
-
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/realtime.webp" alt="Realtime view with live visitors, visitors per minute and top pages">
+      <img src="docs/assets/readme/realtime.webp" alt="Realtime view with the number of visitors on the site now, a bar chart of visitors per minute, and lists of top pages and entry pages">
       <h3>Realtime</h3>
       Who is on the site right now, visitors per minute, and the pages, sources and countries they come from. Updates about a second after a visit.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/journeys.webp" alt="User journeys diagram showing how visitors move between pages">
+      <img src="docs/assets/readme/journeys.webp" alt="User journeys as a flow diagram in four steps, from the first page through pricing and signup to checkout, with the number of visitors at every step and at every exit">
       <h3>User journeys</h3>
       See the paths people take from any start page, step by step, and where they leave.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/revenue.webp" alt="Revenue report with total revenue, revenue over time and revenue by source, channel and campaign">
+      <img src="docs/assets/readme/revenue.webp" alt="Revenue report with total and average revenue, a bar chart of revenue per day over 30 days, and tables of revenue by source, channel and campaign">
       <h3>Revenue</h3>
       Revenue over time, attributed to the sources, channels and campaigns that brought it in.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/vitals.webp" alt="Web Vitals report with LCP, CLS, INP, FCP and TTFB at the 75th percentile and a daily trend">
+      <img src="docs/assets/readme/vitals.webp" alt="Web Vitals report with the 75th percentile of LCP, CLS, INP, FCP and TTFB and their ratings, a line chart of LCP per day, and a table by page">
       <h3>Web Vitals</h3>
       LCP, CLS, INP, FCP and TTFB from real visitors, with a daily trend and a breakdown by page, device and country.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/issue.webp" alt="An issue in App Monitoring: an AttributeError with 64 events, buttons to resolve or ignore it, a rising chart of events per day, and the number of events by release, platform, environment and payment tag">
+      <h3>Issues</h3>
+      Errors from your Sentry SDK, grouped into issues, with events per day and the releases and environments they come from.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/readme/stack-trace.webp" alt="One event of the issue: the unhandled AttributeError with its stack trace, the source lines around each frame, and the breadcrumbs before the error">
+      <h3>Stack traces</h3>
+      The failing line in its source code, the steps that led to it, and details of the system it ran on.
+    </td>
+  </tr>
 </table>
 
-<p align="center"><sub>Screenshots show the built-in demo project. Every report works the same on your own data.</sub></p>
+<p align="center"><sub>The pictures show sample data: the built-in demo project and an example shop.</sub></p>
 
 ## Features
 
@@ -298,7 +306,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 - [Instance admin API](docs/guide/instance-admin-api.md)
 - [Changelog](CHANGELOG.md) and the [full feature list](docs/features.md)
 - [Tracking and privacy](docs/tracking-privacy.md)
-- [API](docs/api.md) and [API authentication](docs/api-auth.md)
+- [API](docs/api.md) and [API authentication](docs/api-auth.md), with its [error codes](docs/api-errors.md)
 - [Authorization](docs/authorization.md)
 - [Notifications](docs/guide/notifications.md)
 - [Stripe revenue](docs/guide/stripe.md)
@@ -342,6 +350,6 @@ If Supermetry is useful to you, a star helps other people find it.
 
 ## License
 
-[Apache-2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md). Wallpapers behind the screenshots are credited in [docs/assets/readme/CREDITS.md](docs/assets/readme/CREDITS.md).
+[Apache-2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE) and [THIRD_PARTY.md](THIRD_PARTY.md).
 
 [![views](https://app.supermetry.com/px/zfjiv7psp4ed.svg?c=github-supermetry&style=stats)](https://supermetry.com/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=views-badge)

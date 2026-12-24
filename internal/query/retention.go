@@ -116,7 +116,7 @@ func buildRetentionSQL(req api.RetentionRequest, retention db.RetentionClass, lo
 // buildRetentionSQLFor builds the retention query. With app set, days are
 // linked by the stable install visitor id instead of a daily identity.
 func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *time.Location, app bool) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: classes}
 	siteArg, retentionArg := builder.arg(req.SiteId), builder.arg(classes)
 	filters := filtersFrom(req.Filters)
 	pageFilters, remaining := splitPageFilters(filters)

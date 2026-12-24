@@ -9,10 +9,26 @@ DSN), with the Supermetry client kits, or over plain HTTP.
 
 Create an app project (**Add project**, **App**). **Settings, Installation** shows your
 DSN, which looks like `https://<public key>@<your host>/<project id>`, with a
-copy button and a snippet per SDK: JavaScript (browser), Node, Electron, Python,
-Go, Android and Cocoa. Every snippet sets only two options, `dsn` and `release`.
-Keep the SDK's default settings; its automatic capture of errors, breadcrumbs
-and sessions works as is.
+copy button and a snippet per SDK: JavaScript (browser), React, Node, Electron,
+Python, Go, PHP, Java, .NET, Ruby, Android and Cocoa. Every snippet sets only two
+options, `dsn` and `release`. The snippets for React, PHP, Java, .NET and Ruby end
+with a test error; remove it once it has arrived.
+Keep the SDK's default settings; its automatic capture of errors and breadcrumbs
+works as is.
+
+Not every SDK sends sessions by itself, which crash-free rates by session need:
+
+| SDK | Sessions |
+|---|---|
+| JavaScript (browser), React, Electron, Android, Cocoa | Sent automatically |
+| Node | Sent automatically, for the process or for each HTTP request |
+| Python, Ruby | Sent automatically for the requests of supported web frameworks, not by a script |
+| .NET | On by default in Android and iOS apps, while the app is in the foreground. Elsewhere only with `options.AutoSessionTracking = true`, one session from start to shutdown; meant for client apps, not for web servers |
+| Java | Only where your code calls `Sentry.startSession()` and `Sentry.endSession()` |
+| Go, PHP | None |
+
+A Ruby script that ends right after an error waits only one second for it to be sent; in
+short scripts on a slow connection, set `config.background_worker_threads = 0` to send at once.
 
 ```js
 Sentry.init({
@@ -21,7 +37,11 @@ Sentry.init({
 });
 ```
 
-**Sentry SDKs send sessions only when `release` is set in `Sentry.init`. Without it, crash-free rates fall back to error events.**
+In React, an error boundary keeps the errors it catches to itself. To report these too,
+use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
+`onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
+
+**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, crash-free rates fall back to error events.**
 
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
@@ -136,7 +156,8 @@ allowed-hosts check, and a custom User-Agent is not required.
 | `ts` | integer, ms | Time the event happened. Optional (defaults to receive time). More than 5 minutes ahead is clamped to receive time. |
 | `level` | enum | `fatal`, `error`, `warning`. Defaults to `fatal` for a crash and `error` otherwise. |
 | `handled` | boolean | |
-| `release`, `build` | string, up to 64 | App version and commit or build number. |
+| `release` | string, up to 200 bytes | App version. Must be the same as the release that you upload source maps for. The SDKs of Supermetry cut it at 64, so keep it shorter there. |
+| `build` | string, up to 64 | Commit or build number. |
 | `environment` | string, up to 32 | Stored as `(other)` when the project lists environments and this isn't one. |
 | `platform` | enum | `windows`, `macos`, `linux`, `ios`, `android`, `web`, `other`. |
 | `arch` | enum | `x64`, `arm64`, `x86`, `arm`, `other`. |
@@ -162,8 +183,10 @@ Problems with the request as a whole fail it: `400` for a bad method, a body ove
 16 KB or bad JSON, `401` for an unknown app, a project that is not an app, or a
 missing, malformed, wrong or expired key (every cause gives the same response),
 `429` when one client address sends more than 60 requests a minute, and `503` when
-the server has no room for the reports. After a `503`, send the whole request again
-when the time in `Retry-After` has passed; nothing of it was taken.
+the server has no room for the events in it. After a `503`, send
+the whole request again when the time in `Retry-After` has passed; nothing of it was
+taken. The TypeScript and Python clients do this. A client of your own must do it too,
+or the errors in the request are lost with the rest.
 
 Otherwise the reply is `202`, and says what happened to each event:
 
@@ -177,8 +200,7 @@ Otherwise the reply is `202`, and says what happened to each event:
 
 Drop reasons: `too_old` (older than the project's max report age or retention,
 whichever is shorter), `invalid`, `rate_limited` (more than 600 events a minute
-for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher, or, for screens
-and custom events, a full intake queue), and `duplicate`. If the project has a
+for the key, or `SUPERMETRY_APP_SPIKE_PER_MIN` if that is higher), and `duplicate`. If the project has a
 tag allowlist, other tags are removed, the event is kept, and a warning names
 each tag. At most 1,000 distinct values per tag key are kept per day; later ones
 are stored as `(other)`. Every drop also appears on the **Data health** page, as do
@@ -211,7 +233,7 @@ switch under **Settings, Inbound filters** of the app project (owner or admin):
 | Filter | What it drops | Default |
 |---|---|---|
 | Browser extensions | Events with a stack frame from a `chrome-extension://`, `moz-extension://` or `safari-extension://` file | On |
-| Crawlers | Events sent with a crawler or bot User-Agent. `curl` counts as one, so use `curl -A my-test` for a test | On |
+| Crawlers | Events with the User-Agent of a search engine or another bot, for example when Googlebot opens a page and it fails. SDKs, HTTP libraries and tools such as `curl` do not count | On |
 | Localhost | Events whose request URL is `localhost`, a `.localhost` name or a loopback address | The server's `SUPERMETRY_SENTRY_FILTER_LOCALHOST` (off unless set) |
 
 The localhost switch follows the server-wide setting until you change it for a
@@ -245,7 +267,8 @@ two ids that begin with the same 128 bytes are treated as one user.
 Erased:
 
 - the stored event bodies (the scrubbed event detail) of the user's events;
-- the user hash on the user's event rows, which can no longer be tied to them;
+- the user hash and the install hash on the user's event rows, which can no
+  longer be tied to them;
 - the user's log records.
 
 Not erased:
@@ -256,7 +279,10 @@ Not erased:
 
 Asking again for a user whose erasure is still queued or running returns the
 same request. Once it is done, a repeat is a new request that reports zeros.
-The audit entry is written when the erasure finishes.
+The audit entry `app.user_erased` is written when the erasure finishes. An
+erasure that keeps failing is given up after several attempts: the audit log then
+has the entry `app.user_erase_failed`, and the Data health page shows server
+administrators how many have failed. Asking again for the same user retries it.
 
 ### Sending diagnostic reports through a web site
 
@@ -267,6 +293,12 @@ app's max report age (default 7 days) instead of 24 hours, and not as a custom
 event. The site's allowed hosts, strict origin, bot and duplicate checks still
 apply, and profiles must be on. An unlinked site stores it as a custom event, as
 before.
+
+Deleting a profile of the web site also removes the person's hashed ID and most
+tags from the reports it passed on. Records that may belong to someone else stay
+and are counted; erase them with **Erase a user's data** above. Product events
+(screens and custom events) of an install go only with `install_id` in the same
+API call. See [Erasure and retained data](../tracking-privacy.md#erasure-and-retained-data).
 
 ## Endpoint of the web events API
 
@@ -380,7 +412,7 @@ App projects notify you through **alert rules** under Settings, Alerts. A rule i
 
 ### Triggers
 
-- **Issue**: an issue is new, regressed or escalated.
+- **Issue**: an issue is new, regressed or escalated. New counts from the arrival of its first event, also when that event happened days before.
 - **Issue events**: an issue gets more than N events (or affects more than N users) in a window of 5 to 1,440 minutes, or spikes against its usual rate for that hour of the day. A rule notifies at most once per issue per frequency period (default 60 minutes).
 - **Metric**: error count, crash-free sessions, crash-free users, transaction count, transaction failure rate, or transaction duration p50, p75, p95 and p99 crosses a threshold, either a static value or a percent change against the same window a day or a week earlier. A warning level and a resolve level are optional. Crash-free and transaction metrics read whole closed hours (windows of 60 to 1,440 minutes in steps of 60) and need a minimum sample, so a quiet hour does not fire. A percent change with no baseline never fires.
 - **Cron monitor**: a monitor misses its check-in, reports an error or runs past its maximum runtime. See [Cron monitors](#cron-monitors).
@@ -401,12 +433,12 @@ A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. 
 
 ### Messages
 
-A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone.
+A notice names the issue, metric or cron monitor, the project, the rule and, for event and metric rules, the value and the level it crossed, with a link to the page. The link uses `SUPERMETRY_BASE_URL`; without it, messages show only the path. If you customized the message template of a channel kind, your template is sent instead. `{{.issue_link}}` is the full link and `{{.issue_url}}` the path alone. Names and titles over 200 characters are cut in Supermetry's own messages.
 
 Webhook channels receive JSON:
 
 - **Issue and issue event rules**: `type`, `rule`, `issue`, `value`, `threshold`, `project`, `reason` (`new`, `regressed`, `escalated`, `frequency` or `spike`) and `message`. `issue.url` is the path and `issue.link` the full link.
-- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1.
+- **Metric and cron monitor rules**: `alert` (`app_rule`), `site`, `value`, `threshold`, `fired_at`, `message`, `rule`, `status` (`firing` or `resolved`), `severity`, `project`, `release`, `link`, and `metric` or `monitor`. For a cron monitor, `value` and `threshold` are always 1. `monitor.status` is `missed`, `error` or `timeout` when it fails, `ok` when it works again and `disabled` when monitoring was turned off.
 
 Titles come from your app's events. Webhook bodies carry them unchanged, so escape them before you show them.
 
@@ -416,11 +448,11 @@ Settings, Silences mutes rules, one rule or all of them, for a one-off period or
 
 ### Alert history
 
-Settings, History lists every delivery and its status (pending, succeeded, failed, suppressed). Filter by rule to see its incidents: when each opened and resolved, its peak value, and whether a notice went out.
+Settings, History lists every delivery and its status (pending, succeeded, failed, suppressed). Filter by rule to see its incidents: when each opened and resolved, its peak value, and whether a notice went out. A channel that did not get [issue webhooks](#issue-webhooks) has one row there, with the number of events, the last time and the cause.
 
 ### PagerDuty
 
-Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. The key is stored encrypted and is never shown again.
+Create an **Events API v2** integration on a PagerDuty service, copy its integration key (routing key) and add a PagerDuty channel with it under Notifications. Choose the **service region** there: European Union if the web address of your PagerDuty account ends in `.eu.pagerduty.com`, United States otherwise. Supermetry sends to `events.pagerduty.com` or `events.eu.pagerduty.com`; a firewall must let it through. Channels from before there was a choice use the United States. After you change the region, everything goes to the new one, also the `resolve` of an incident that was opened in the old one: close that incident in PagerDuty yourself. Use the channel in a rule action. Incidents send a `trigger` event, and resolve it with the same deduplication key when they close; other notices send a trigger only. [Issue webhooks](#issue-webhooks) and star alerts can use the channel too. Each star alert, also the test alert, is an incident that you close in PagerDuty yourself. The key is stored encrypted and is never shown again.
 
 ### Cron monitors
 
@@ -445,7 +477,7 @@ def nightly_export():
     ...
 ```
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
 ## Checking delivery
 
@@ -462,15 +494,24 @@ the project or the key, or dropped by an inbound filter. It also counts:
 - **Check-in invalid:** cron check-ins with a bad name, status or schedule, or for more
   than 200 monitors.
 - **Check-in without a schedule:** check-ins for a monitor that does not exist yet.
+- **App requests refused: server busy:** requests with a valid key that got status 503,
+  because the server had no room for them or they arrived too slowly. If the number keeps
+  growing, send fewer requests at once or give the server more CPU and memory.
+- **App requests too large:** requests with a valid key that got status 413. Send less data
+  in one request, for example smaller batches.
 
-The first three count requests, because a refused request is not read. These requests may
-not come from your app, so a high number does not always mean that it has a problem.
+The first three and the last two count requests, not events. The first three may not come
+from your app, so a high number does not always mean that it has a problem. A request that
+is sent again and refused again counts again. Many SDKs and Collectors repeat a request
+after a 503, so not every one of these means lost data.
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
-exist are not counted. Requests refused for their size, their format or an old protocol
-version are not counted either; for those, see
-[When something is missing](migrate-from-sentry.md#when-something-is-missing). Requests
-that a busy server answers with status 503 are not counted either.
+exist are not counted. Requests refused for their format or an old protocol version are
+not counted either; for those, see
+[When something is missing](migrate-from-sentry.md#when-something-is-missing). A 503 or 413
+is also not counted when the server refused the request before it had read the key, which
+some SDKs send inside the envelope. When a full queue refuses the events of a request,
+those events count as rate limited and the request is not counted again.
 
 ## Working on an issue
 
@@ -478,7 +519,7 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 
 - **Assignee:** pick any member of your organisation who has access to the project, or unassign. Assignment is to people; teams are not supported.
 - **Priority:** high, medium (the default) or low.
-- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue.
+- **Status:** resolve, resolve in the next release, ignore or reopen, as before. New events from a later release regress a resolved issue; [Which release is later](#which-release-is-later) has the rules. Without a release, any event that happened after you resolved it reopens it; an event from before that which arrives later is stored but does not reopen the issue. If the request does not say when it was sent, this holds for 24 hours after you resolved the issue, because the clock of the sender may be wrong. If a client stores a whole request and sends it later with the old sending time in it, Supermetry takes the time of arrival, so the event can reopen the issue.
 - **Snooze:** ignores the issue until a time passes, or until it has had a number of more events or affected users. Reopening an issue ends the snooze.
 - **Archive until escalating:** removes the issue from the open list and keeps it out of the way. Unarchive it to return it to open, or let Supermetry do it: see below.
 - **GitHub link:** the API can link an existing GitHub issue (`https://github.com/<owner>/<repo>/issues/<number>`). Supermetry only stores the link and never calls GitHub.
@@ -486,6 +527,23 @@ Open an issue to triage it. Owners, admins and editors can change an issue; view
 - **Activity:** a timeline of every change (status, assignee, priority, snooze, archive, comments) plus system rows for the first sighting and for regressions. It records the member who acted, or "System".
 
 Through the private API, `PATCH /api/private/sites/{site}/app/issues/{issue}` takes any of `status`, `resolved_in_release`, `assignee` (a user id, `0` to unassign), `priority`, `snooze` (`until`, `events`, `users`), `archive` and `github_url`. Comments live under `.../issues/{issue}/comments` and the timeline at `.../issues/{issue}/activity`. `GET .../issues/{issue}/events` pages through the issue's events (`order` is `newest` or `oldest`, `limit` at most 50); continue with `cursor` set to the last page's `next_cursor`. A change that alters nothing writes no activity row.
+
+### Which release is later
+
+- **Versions:** plain versions such as `1.10.0` are compared as versions, and so are versions of the same package such as `my-app@1.10.0`. A late patch `my-app@1.2.9` is older than `my-app@2.0.0`. A version has up to four numbers (`1.2.3.4`); a missing one counts as 0. After a package name it needs at least two, because `my-app@2` could also be a commit or a build number.
+- **Pre-releases** come before their release: `2.0.0-rc.1` is older than `2.0.0`. The text after `-` has to start with `alpha`, `beta`, `canary`, `dev`, `next`, `pre`, `preview`, `rc` or `snapshot`. They compare in this order of the words and then by the numbers after them. A number of 7 or more digits does not count, because it can be a commit; so `2.0.0-dev.20261223` and `2.0.0-dev.20261224` go by time.
+- **All other names** go by when Supermetry first saw them: commit hashes, releases of different packages, two builds of the same package version (`my-app@2.0.0+1` and `my-app@2.0.0+2`), and builds with the same numbers and other text after `-`, such as `2.0.0-3f2a9c1`, or `2.0.0` and `2.0.0-5-g3f2a9c1` from `git describe`. Two commit hashes of digits only compare as numbers.
+- **Build data** (after `+`) makes no other release of a plain version: for a resolved issue `1.2.3+5` and `1.2.3+6` are the same one, so the second does not reopen an issue that was resolved in the next release after the first. Versions of a package are not the same: `my-app@1.2.3+5` and `my-app@1.2.3+6` are two builds, which go by time.
+- **The newest release**, for "next release" and in alert rules, is the highest version if all releases of the project are plain versions or versions of one package. If there are other names among them, it is the one first seen last.
+
+After "resolve in the next release", an event reopens the issue if its release is later than the one that was the newest. In a project with other names among the releases, the newest one can be a late patch: after `2.0.0`, `nightly` and then `1.2.9`, it is `1.2.9`. An old build of `2.0.0` then does not reopen the issue. A release that had sent nothing before you resolved the issue does, unless its version is lower than the stored one.
+
+Supermetry cannot always tell a new release from an old build:
+
+- After "resolve in the next release", an old build reopens the issue if it sent its first event only after you resolved the issue, or if its earlier events are already deleted. If its version is lower than the stored one, it does not.
+- The other way round, a new release that already sent an event before you resolved the issue does not reopen it if names go by time and the clock of that sender was behind.
+- A release that did not reopen an issue is not checked again for a minute.
+- If you name the release with the fix yourself, and names go by time, the time comes from the events that are still stored and from the clock of the sender. When older events are deleted or that clock is wrong, an old build can reopen the issue, and a new release can fail to.
 
 ### Snooze, archive and wake-ups
 
@@ -495,7 +553,7 @@ An archived issue escalates back to open (activity "escalated", by System) when 
 
 ### Email notifications
 
-Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone.
+Supermetry emails the person an issue is assigned to when someone else assigns it to them, when an issue assigned to them regresses, and (off by default) when someone else resolves it. You never get an email about your own change. Choose what you receive per project under Account, Notifications; assigned and regressed are on by default. Only members who can read the project are emailed. The emails are plain notices with one ordinary link to the issue: no tracking pixels and no tracked links. A notification that cannot be delivered is retried for up to 24 hours, then dropped. A **Weekly digest** of a project is off by default; it goes out on Mondays at 9:00 in the project's time zone. If the mail server or Supermetry is down then, it goes out later, up to 24 hours after that time.
 
 ## Issue webhooks
 
@@ -512,7 +570,8 @@ Under the project's settings, **Issue webhooks** sends issue events to notificat
 
   `actor.kind` is `user` or `system`. A member's name is included only when it is a plain display name; an address-like name is left out. The body never contains end-user identifiers, hashes or email addresses.
 - **Slack, Discord, email and Telegram channels** receive one line of text.
-- **Delivery** happens after the change is saved, from an outbox: a failing receiver is retried with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts. A deleted or disabled channel is skipped.
+- **PagerDuty channels** get one incident per issue. Every event opens it or adds to it, `assigned` and `github_linked` too, so pick only the ones that should page someone. Also pick `resolved` to close the incident when the issue is resolved. It stays open when the issue is archived, merged or deleted.
+- **Delivery** happens after the change is saved, from an outbox. Each channel is on its own: a failing one is tried again with growing delays (30 seconds, then 1, 2, 4 and 8 minutes) and dropped after six attempts, and the others do not get the message again. This also holds after a restart; only if the server dies right after sending can that one channel get the message twice, which stays one incident at PagerDuty. PagerDuty is tried again after status 408, 425, 429 or 5xx and after network errors; an event that it refuses, for example with status 400, is not sent again. Settings, History shows for each channel how many events it did not get, and why the last one failed. These rows cannot be retried. A deleted or disabled channel is skipped.
 
 Through the private API: `GET` and `PUT /api/private/sites/{site}/app/issue-webhooks` with `{"channel_ids": [...], "kinds": [...]}`. Channels must belong to the project's organisation.
 
@@ -540,7 +599,7 @@ The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetr
 An issue can carry one link to an existing GitHub issue, `https://github.com/<owner>/<repo>/issues/<number>`. Other addresses are refused. Supermetry stores the link and never calls GitHub. Linking (not unlinking) can also be sent as a `github_linked` issue webhook.
 ### Merging and unmerging issues
 
-Two issues that are really the same bug can be merged. Open the issue you want to keep, type the ids of the others in "Merged issues" and choose Merge. Owners, admins and editors can merge; viewers can read the list.
+Two issues that are really the same bug can be merged. Open the issue you want to keep, type the numbers of the others in "Merged issues" (each issue page shows its own, such as #123) and choose Merge. Owners, admins and editors can merge; viewers can read the list.
 
 - The merged issues' events, fingerprints and daily and hourly counts move to the kept issue, whose counts are recomputed from its events. The merged issues disappear from the issue list, and their detail page says which issue they were merged into.
 - New events that arrive with a merged issue's fingerprint land on the kept issue; they never create the old issue again. Merging a kept issue into a third one moves everything to the third, so a merge is always one level deep.
@@ -605,7 +664,7 @@ For `release:`, `environment:`, `platform:`, `process:` and `level:` the search 
 
 ## Releases and deploys
 
-The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Projects that each have their own upload token need different versions, for example `web@1.4.0` and `api@1.4.0`. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
+The release commands of `sentry-cli` and the release steps of the Sentry bundler plugins work against Supermetry, with `sentry-cli` 2.x, 3.x and 4.x. They need an upload token with the `releases:write` scope (see [Upload source maps](source-maps.md)) in `SENTRY_AUTH_TOKEN` and the project's ID or slug in `SENTRY_PROJECT`. The token names the server, so `SENTRY_URL` is not needed; with a plain API key it is. If one project's slug is another project's ID, the ID wins. Remove a `SENTRY_ORG` left over from Sentry, or set it to your organization in Supermetry:
 
 These commands use the names of version 3. Version 4 still accepts them and prints a warning with the new name.
 
@@ -616,9 +675,18 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them. A token that is limited to some projects cannot delete a release that also belongs to others: the answer is that the release was not found.
 
-**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
+**Several projects can release the same version.** What a command changes depends on the token:
+
+- A token for one project, as **Settings** creates it, has a release of its own for that project. Two projects with a token each can both release `1.4.0`; commits, deploys and `releases delete` stay separate.
+- A key for the whole organization shares one release between the projects you name when it creates the release. Later, `sentry-cli` 2.x and 3.x add another project when `releases finalize` names it, and 2.x also when `releases new` or `set-commits` names only that one. `sentry-cli` 4.x does not add projects to a release that exists.
+- If both kinds release the same version: once a key for the organization adds another project to the release of a token like this, that token can only add deploys to it. Its other commands answer that the release was not found, until the next `releases new` with that token, which creates its own release.
+- If an organization key names a version that has several releases, it gets the one that belongs to the named project alone or with the fewest others. Without a project, it gets the release for the whole organization, else the one with the most projects, else the oldest. `sentry-cli` 4.x names the project only in `releases new`, so use one kind of key for a version.
+
+A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.
+
+**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Of one commit, Supermetry keeps the first 1,000 files, and of one command 100,000 files in all, starting with the newest commit. If the oldest commit of a list has more than 1,000 files, none of them are kept: the first release of a repository often lists every file there, although that commit did not change them. It leaves out paths of more than 1,024 characters or 2,600 bytes. Suspect commits look only at the files that are kept. A list of more than 8 MB is refused with status 413. For a first release, send fewer commits then, for example with `--initial-depth 1` (sentry-cli sends 20). The checkout needs at least two commits for this (GitHub Actions: `fetch-depth: 2`); with only one, sentry-cli lists every file of the repository. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
 In the dashboard:
 
@@ -676,6 +744,8 @@ Issues, releases, performance, logs, metrics and the other App Monitoring report
 A report over a limit is answered with 503 and the type `https://supermetry.com/problems/query-timeout`, and the dashboard says that it took too long. Choose a shorter period or add a filter. Receiving events, logs and metrics and checking the alert rules of App Monitoring do not wait for these places. The alert rules and scheduled email reports of websites need one, but wait as long as it takes.
 
 ## Exporting your data
+
+Exports of a project as ZIP do not use the places of the reports. Each server runs one at a time, or two with 16 or more database connections, downloads and scheduled exports together. An organization can have one download at a time, running or waiting; another one is answered with `429` at once. That can last up to an hour if the running download is slow; the audit log shows who started it. A download waits up to 30 seconds and is then answered with `503`; scheduled exports wait until it is their turn. A download may then take up to 1 hour, so 1 GB needs about 2.3 Mbit/s; choose a shorter period for a smaller file. If an export fails partway, the connection breaks off and the file has no regular end, so it does not open as a complete archive.
 
 An app project's ZIP export (`GET /api/private/sites/{site}/export?from=YYYY-MM-DD&to=YYYY-MM-DD`, needing the `data:export` scope) contains the usual web aggregate files and, for app projects only, these CSVs. Dates are in the project's time zone and timestamps in UTC.
 
@@ -735,8 +805,8 @@ and rollups catch up; a hit older than the limit is dropped as `too_old`.
 | Metric | Definition |
 |---|---|
 | Daily, weekly, monthly active installs | Distinct installs with a hit in the site's local day, in the 7 and 30 local days ending that day. Counts are never summed across days, so a range total is the distinct installs of the range |
-| Stickiness | Mean daily active installs over the range divided by the distinct installs of the range |
-| New installs | Installs whose first active day inside the retention window is that day |
+| Stickiness | Mean daily active installs over the days of the range that are still stored, divided by the distinct installs of the range |
+| New installs | Installs whose first active day inside the retention window is that day. An install that returns after its earlier days are deleted counts as new again |
 | Release, platform, country, OS, device adoption | Installs per value and their share of the active installs. An install that used two values in the period counts once in each, so shares can add up to more than 100% |
 | Engagement | Sessions, sessions per install, mean and median session length, screens per session |
 | Funnels | Ordered screens and events inside one session. Count by installs counts the installs with any session that reached the step; count by sessions counts sessions |

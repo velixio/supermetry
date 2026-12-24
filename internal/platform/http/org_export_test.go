@@ -24,6 +24,10 @@ import (
 
 type nopExporter struct{}
 
+func (nopExporter) Begin(context.Context, time.Duration) (func(), error) {
+	return func() {}, nil
+}
+
 func (nopExporter) Write(_ context.Context, w io.Writer, _ int32, _, _ time.Time) error {
 	_, err := w.Write([]byte("zip"))
 	return err

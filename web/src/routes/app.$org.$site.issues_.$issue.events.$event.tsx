@@ -11,5 +11,5 @@ function EventDetailRoute() {
   const { site } = useSite(org, slug)
   const issueId = Number(issue)
   if (!site || site.kind !== 'app' || !Number.isInteger(issueId)) return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
-  return <EventDetail org={org} site={slug} siteId={site.id} issueId={issueId} eventId={event} />
+  return <EventDetail org={org} site={slug} siteId={site.id} issueId={issueId} eventId={event} timezone={site.timezone ?? 'UTC'} />
 }

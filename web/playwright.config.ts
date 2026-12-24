@@ -79,6 +79,9 @@ export default defineConfig({
           : {}),
       },
     },
+    // Only the copy helper and the keyboard focus depend on the browser engine enough to run in more than one.
+    { name: "firefox", testMatch: ["clipboard.spec.ts", "focus.spec.ts"], use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", testMatch: "clipboard.spec.ts", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
     command: serverCommand,

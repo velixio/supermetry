@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { PageContainer } from '@/components/PageContainer'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 import { PageHeader } from '@/components/PageHeader'
@@ -8,6 +9,7 @@ import { fmt } from '@/lib/format'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
 
+import { revenueDays } from './days'
 import { RevenueBreakdown } from './RevenueBreakdown'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
@@ -68,33 +70,52 @@ function MetricCard({
   </Card>
 }
 
-function Trend({ query, currency }: { query: ReturnType<typeof useStats>; currency: string }) {
+const TREND_LIMIT = 400
+
+function Trend({ query, currency, dateRange, timezone }: { query: ReturnType<typeof useStats>; currency: string; dateRange: StatsQuery['dateRange']; timezone: string }) {
+  const t = pagesReportRevenue.trend
   const formatter = currencyFormatter(currency)
-  if (query.isError) return <Card aria-label={pagesReportRevenue.trend.title}><ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /></Card>
+  const axis = new Intl.NumberFormat(activeLocale(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 })
+  if (query.isError) return <Card aria-label={t.title}><ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /></Card>
   const rows = query.data?.rows ?? []
-  const comparisonRows = query.data?.comparison?.rows ?? []
-  const maximum = Math.max(1, ...rows.map((row) => numeric(row.total_revenue)), ...comparisonRows.map((row) => numeric(row.total_revenue)))
-  return <Card aria-busy={query.isPending} aria-label={pagesReportRevenue.trend.title}>
+  const previous = query.data?.comparison
+  const comparing = (previous?.rows.length ?? 0) > 0
+  const days = revenueDays({
+    rows, range: dateRange, limit: TREND_LIMIT, timezone, now: new Date(),
+    comparison: previous && comparing ? { rows: previous.rows, range: previous.date_range } : undefined,
+  })
+  const tick = { fontSize: 12, fill: 'var(--muted-foreground)' }
+  return <Card aria-busy={query.isPending} aria-label={t.title}>
     <CardHeader>
-      <CardTitle>{pagesReportRevenue.trend.title}</CardTitle>
-      <CardDescription>{query.data?.rows.some((row) => String(row.time).includes('T')) ? pagesReportRevenue.trend.hourlyBuckets : pagesReportRevenue.trend.dailyBuckets}</CardDescription>
+      <CardTitle>{t.title}</CardTitle>
+      <CardDescription>{t.dailyBuckets}</CardDescription>
     </CardHeader>
     <CardContent>
-      <div className="flex h-48 items-end gap-1 overflow-hidden" aria-hidden="true">
-        {rows.map((row, index) => <div className="flex h-full min-w-1 flex-1 items-end gap-px" key={String(row.time)}>
-          <div className="min-w-0 flex-1 rounded-t bg-chart-1" style={{ height: `${Math.max(2, numeric(row.total_revenue) / maximum * 100)}%` }} />
-          {comparisonRows[index] ? <div className="min-w-0 flex-1 rounded-t bg-muted-foreground/30" style={{ height: `${Math.max(2, numeric(comparisonRows[index].total_revenue) / maximum * 100)}%` }} /> : null}
-        </div>)}
+      {/* Hidden from screen readers, which get the table below; so nothing in it may take the focus.
+          Cut at its edge, because the chart keeps its old width for a moment when the window gets narrower. */}
+      <div className="h-56 overflow-hidden" aria-hidden="true" dir="ltr">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+          <BarChart accessibilityLayer={false} data={days} barCategoryGap="10%" barGap={1} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
+            <XAxis dataKey="day" axisLine={false} tick={tick} tickLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={32} tickFormatter={(day) => axisDay(String(day))} />
+            <YAxis axisLine={false} tick={tick} tickLine={false} width="auto" tickFormatter={(value) => axis.format(Number(value))} />
+            <Tooltip cursor={{ fill: 'var(--muted)' }} contentStyle={{ background: 'var(--popover)', borderColor: 'var(--border)', color: 'var(--popover-foreground)' }} itemStyle={{ color: 'inherit' }} labelFormatter={(day) => fmt.date(String(day), 'UTC')} formatter={(value) => formatter.format(numeric(value))} />
+            <Bar dataKey="revenue" name={t.revenue} fill="var(--chart-1)" isAnimationActive={false} radius={[3, 3, 0, 0]} />
+            {comparing ? <Bar dataKey="comparison" name={t.comparisonRevenue} fill="var(--muted-foreground)" fillOpacity={0.3} isAnimationActive={false} radius={[3, 3, 0, 0]} /> : null}
+          </BarChart>
+        </ResponsiveContainer>
       </div>
-      {comparisonRows.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">{pagesReportRevenue.trend.mutedBars}</p> : null}
-      <div className="overflow-x-auto" tabIndex={0}>
-        <ScreenReaderTable aria-label={pagesReportRevenue.trend.title}>
-          <thead><tr><th scope="col">{pagesReportRevenue.trend.date}</th><th scope="col">{pagesReportRevenue.trend.revenue}</th>{comparisonRows.length > 0 ? <th scope="col">{pagesReportRevenue.trend.comparisonRevenue}</th> : null}</tr></thead>
-          <tbody>{rows.map((row, index) => <tr key={String(row.time)}><th scope="row">{fmt.date(String(row.time), 'UTC')}</th><td>{formatter.format(numeric(row.total_revenue))}</td>{comparisonRows.length > 0 ? <td>{formatter.format(numeric(comparisonRows[index]?.total_revenue))}</td> : null}</tr>)}</tbody>
-        </ScreenReaderTable>
-      </div>
+      {comparing ? <p className="mt-2 text-xs text-muted-foreground">{t.mutedBars}</p> : null}
+      <ScreenReaderTable aria-label={t.title}>
+        <thead><tr><th scope="col">{t.date}</th><th scope="col">{t.revenue}</th>{comparing ? <th scope="col">{t.comparisonRevenue}</th> : null}</tr></thead>
+        <tbody>{days.map((item) => <tr key={item.day}><th scope="row">{fmt.date(item.day, 'UTC')}</th><td>{formatter.format(item.revenue)}</td>{comparing ? <td>{formatter.format(item.comparison ?? 0)}</td> : null}</tr>)}</tbody>
+      </ScreenReaderTable>
     </CardContent>
   </Card>
+}
+
+function axisDay(day: string): string {
+  return new Intl.DateTimeFormat(activeLocale(), { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${day}T12:00:00Z`))
 }
 
 function Breakdown({
@@ -118,10 +139,10 @@ function Breakdown({
       {limited ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
       <div className="overflow-x-auto" tabIndex={0}>
         <table className="w-full min-w-72 text-sm">
-          <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
+          <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
           <tbody>{(query.data?.rows ?? []).map((row, index) => {
             const label = typeof row[dimension] === 'string' && row[dimension] ? String(row[dimension]) : pagesReportRevenue.breakdown.unknown
-            return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
+            return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
           })}</tbody>
         </table>
       </div>
@@ -140,7 +161,7 @@ export function RevenueReport(props: RevenueReportProps) {
     timezone: props.timezone,
     includeImported: props.includeImported,
   }
-  const trend = useStats({ ...base, dimensions: ['time'], orderBy: [{ column: 'time', direction: 'asc' }], limit: 400 })
+  const trend = useStats({ ...base, dimensions: ['time'], orderBy: [{ column: 'time', direction: 'asc' }], limit: TREND_LIMIT })
   const source = useStats({ ...base, dimensions: ['source'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
   const channel = useStats({ ...base, dimensions: ['channel'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
   const campaign = useStats({ ...base, dimensions: ['utm_campaign'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
@@ -167,12 +188,12 @@ export function RevenueReport(props: RevenueReportProps) {
     <PageHeader title={pagesReportRevenue.title} description={<>{pagesReportRevenue.description(props.currency)}</>} actions={props.toolbar} />
     {trendLimited ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
     {trend.data && trend.data.rows.length === 0 && props.filters.length === 0 ? <FeatureEmptyState kind="revenue" /> : <>
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <MetricCard label={pagesReportRevenue.metrics.total} value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={props.compare} />
       <MetricCard label={pagesReportRevenue.metrics.average} value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={props.compare} />
     </div>
-    <Trend query={trend} currency={props.currency} />
-    <div className="grid gap-4 xl:grid-cols-3">
+    <Trend query={trend} currency={props.currency} dateRange={props.dateRange} timezone={props.timezone} />
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <Breakdown title={pagesReportRevenue.breakdown.source} dimension="source" query={source} currency={props.currency} />
       <Breakdown title={pagesReportRevenue.breakdown.channel} dimension="channel" query={channel} currency={props.currency} />
       <Breakdown title={pagesReportRevenue.breakdown.campaign} dimension="utm_campaign" query={campaign} currency={props.currency} />

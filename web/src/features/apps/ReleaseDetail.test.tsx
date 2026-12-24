@@ -61,6 +61,9 @@ describe('ReleaseDetail', () => {
     privateRequest.mockImplementation((_method: string, path: string) => (path.includes('/releases/9.9.9') ? Promise.reject(new Error('not found')) : Promise.resolve({ releases: [] })))
     renderWithQuery(<ReleaseDetail {...props} release="9.9.9" />)
     expect(await screen.findByRole('alert')).toHaveTextContent('not found')
+    // The way out of a filter that fails.
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Platform' })).toBeInTheDocument()
   })
 })
 

@@ -187,13 +187,30 @@ jobs:
       - name: Generate deterministic test fixtures
         run: make fixtures
 
+      # As in deploy/docker-compose.dev-db.yml: a restore over existing data needs
+      # more locks than the default setting gives.
+      - name: Raise the lock setting of PostgreSQL
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U supermetry -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'
+          docker restart "$POSTGRES_CONTAINER"
+          timeout 60 bash -c 'until psql "$SUPERMETRY_TEST_DSN" -XAtc "SELECT 1"; do sleep 1; done'
+          setting="$(psql "$SUPERMETRY_TEST_DSN" -XAtc 'SHOW max_locks_per_transaction')"
+          if [ "$setting" != 256 ]; then
+            echo "::error::max_locks_per_transaction is $setting, not 256"
+            exit 1
+          fi
+
       - name: Test Go packages (shard ${{ matrix.shard }}/4)
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t pkgs < <(scripts/ci-go-shard.sh "${{ matrix.shard }}" 4)
           printf '%s\n' "${pkgs[@]}"
-          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 GOMAXPROCS=6 go test -p 3 -timeout 25m -skip TestBackupRestoreIntegration "${pkgs[@]}"
+          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 GOMAXPROCS=6 go test -p 3 -timeout 25m "${pkgs[@]}"
 
   go-perf:
     name: Go query performance guard
@@ -259,7 +276,10 @@ jobs:
 
   e2e:
     name: End-to-end (Playwright ${{ matrix.group }})
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: scripts/ci-browser-packages.sh names packages of this release.
+    runs-on: ubuntu-26.04
+    # Normally about 10 minutes; the two installation steps may use 18 more.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -304,6 +324,18 @@ jobs:
         working-directory: web
         run: bun install --frozen-lockfile
 
+      # This job already has Go, bun and the packages of the dashboard.
+      - name: Check that the generated API files match openapi.yaml
+        if: matrix.group == 'b'
+        shell: bash
+        run: |
+          go generate ./internal/api
+          (cd web && bun run gen:api)
+          if ! git diff --exit-code -- internal/api web/src/lib/api.gen.ts web/packages/api-client/src/schema.ts; then
+            echo "::error::Run 'go generate ./internal/api' and, in web, 'bun run gen:api', and commit the result."
+            exit 1
+          fi
+
       - name: Generate deterministic test fixtures
         run: make fixtures
 
@@ -327,11 +359,37 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          # Group b also needs Firefox and WebKit.
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ matrix.group }}
 
       - name: Install browser
+        timeout-minutes: 10
         working-directory: web
-        run: bunx playwright install --with-deps chromium
+        env:
+          BROWSERS: chromium ${{ matrix.group == 'b' && 'firefox webkit' || '' }}
+        shell: bash
+        run: |
+          for try in 1 2 3; do
+            # shellcheck disable=SC2086 # one word for each browser
+            if timeout -k 10 180 bunx playwright install $BROWSERS; then exit 0; fi
+            echo "Try $try to install the browsers failed or took more than 3 minutes."
+          done
+          exit 1
+
+      - name: Resolve runner image version
+        id: image
+        shell: bash
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache browser packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci-browser-packages.sh') }}-${{ matrix.group }}
+
+      - name: Install browser packages
+        timeout-minutes: 8
+        run: scripts/ci-browser-packages.sh ${{ matrix.group == 'b' && 'all' || 'chromium' }} ~/.cache/browser-packages
 
       - name: End-to-end authentication and authorization
         if: matrix.group == 'a'
@@ -352,7 +410,14 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/info-tip.spec.ts e2e/navigation.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/dialogs.spec.ts e2e/journeys.spec.ts e2e/navigation.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/revenue-report.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
+
+      - name: End-to-end instance administration, copying and focus
+        if: matrix.group == 'b'
+        working-directory: web
+        env:
+          SUPERMETRY_E2E_PORT: "18090"
+        run: bunx playwright test e2e/admin.spec.ts e2e/clipboard.spec.ts e2e/focus.spec.ts --reporter=list --workers=1
 
       # These tests skip themselves on the identified server of the other steps, so count them here.
       - name: End-to-end anonymous tracking mode
@@ -372,7 +437,17 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/app-product.spec.ts e2e/info-tip.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+
+      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
+      - name: Keep the traces of failed browser tests
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failures-${{ matrix.group }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   ci-ok:
     name: CI OK

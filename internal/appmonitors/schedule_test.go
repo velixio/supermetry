@@ -2,6 +2,7 @@ package appmonitors
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -162,8 +163,8 @@ func TestSlotCorrectionIsCareful(t *testing.T) {
 	ms, _ := f.store.ListMonitors(ctx, 7)
 	f.mustCheckin(t, "2026-12-23T03:00:01Z", id2, StatusOK, nil)
 	f.wantNext(t, "2026-12-24T03:00:00Z")
-	if err := f.store.pullBackSlot(ctx, ms[0].ID, ts("2026-12-22T03:00:01Z"), ts("2026-12-23T03:00:00Z")); err != nil {
-		t.Fatal(err)
+	if done, err := f.store.pullBackSlot(ctx, ms[0].ID, ts("2026-12-22T03:00:01Z"), ts("2026-12-23T03:00:00Z")); err != nil || !done {
+		t.Fatalf("done = %v, %v", done, err)
 	}
 	f.wantNext(t, "2026-12-24T03:00:00Z")
 }
@@ -185,4 +186,51 @@ func TestFirstSweepKeepsReenabledMonitor(t *testing.T) {
 		t.Fatalf("missed = %d, want 0", m)
 	}
 	f.wantNext(t, "2026-12-23T02:00:00Z")
+}
+
+func TestAVeryLongIntervalStaysWithinTheYearsOfJSON(t *testing.T) {
+	last := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	for value, want := range map[string]int{"10000 year": 2126, "3 year": 2029} {
+		s, err := ParseSchedule(ScheduleInterval, value, "UTC")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.AfterCheckIn(last, time.Minute); got.Year() != want {
+			t.Errorf("%s: %s", value, got)
+		}
+	}
+}
+
+// Older versions stored dates that JSON cannot hold. The next check-in must not
+// copy them into the history either.
+func TestStoredDatesBeyondJSONAreLimited(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.mustCheckin(t, "2026-12-10T02:00:01Z", id1, StatusOK, crontabCfg("0 3 * * *", "UTC", 5))
+	for _, sql := range []string{`update app_monitors set next_expected_at='12026-01-01'`, `update app_checkins set expected_at='12026-01-01'`} {
+		if _, err := f.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func() []Monitor {
+		t.Helper()
+		ms, err := f.store.ListMonitors(ctx, 7)
+		if err != nil || len(ms) != 1 {
+			t.Fatalf("%d monitors, %v", len(ms), err)
+		}
+		if _, err := json.Marshal(ms); err != nil {
+			t.Error(err)
+		}
+		return ms
+	}
+	ms := list()
+	f.mustCheckin(t, "2026-12-11T03:00:01Z", id2, StatusOK, nil)
+	list()
+	history, err := f.store.ListCheckins(ctx, 7, ms[0].ID, 10)
+	if err != nil || len(history) != 2 {
+		t.Fatalf("%d check-ins, %v", len(history), err)
+	}
+	if _, err := json.Marshal(history); err != nil {
+		t.Error(err)
+	}
 }

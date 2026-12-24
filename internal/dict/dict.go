@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +53,6 @@ const (
 	DefaultMaxEntriesPerKind = 100_000
 
 	dictionaryAdvisoryLockNamespace int32 = 1_397_566_537
-	rollupRefreshAdvisoryLockID     int64 = 7_469_002
 	minimumSiteShare                      = 2_000
 	garbageCollectBatchSize               = 1_000
 )
@@ -489,6 +489,7 @@ func (d *Dict) store(kind Kind, id int32, value string, firstSite *int32) {
 	if value == OtherValue && len(d.byID[kind]) >= d.maxEntriesPerKind {
 		return
 	}
+	value = strings.Clone(value) // it can be a part of a longer text
 	d.byValue[kind][value] = id
 	d.byID[kind][id] = value
 	if firstSite != nil && value != OtherValue {
@@ -558,22 +559,80 @@ var garbageCollectedKinds = [...]Kind{Path, Referrer, Campaign, UTMContent, UTMT
 // GarbageCollect quarantines unreferenced rows, then deletes them only after a
 // full day. The grace period lets every process refresh its cache and lets
 // already queued writes land before deletion. It covers only kinds whose
-// references can be exhaustively enumerated and serializes with day closing.
+// references can be exhaustively enumerated.
+//
+// The references are read in one statement, without a lock: a day close that
+// moves a reference to another table is seen either before or after it. Only a
+// value that was marked a day ago and is still without a reference is deleted. A
+// marked value that is admitted again loses its mark, and one that came into use
+// while the references were read loses it at the end. So only the short changes
+// need the locks that the intake needs too.
 func (d *Dict) GarbageCollect(ctx context.Context, batchSize int) (int64, error) {
 	if batchSize <= 0 {
 		batchSize = garbageCollectBatchSize
 	}
+	changes, err := d.garbage(ctx, garbageSQL)
+	if err != nil {
+		return 0, err
+	}
 	var total int64
-	for {
-		batch, err := d.garbageCollectBatch(ctx, batchSize)
-		if err != nil {
-			return total, err
-		}
-		total += int64(batch.deleted)
-		if batch.marked < batchSize && batch.deleted < batchSize && batch.revived < batchSize {
-			return total, nil
+	marked := 0
+	for _, step := range []struct{ action, sql string }{
+		{"revive", reviveSQL}, {"delete", deleteSQL}, {"mark", markSQL},
+	} {
+		for _, kind := range garbageCollectedKinds {
+			for ids := range slices.Chunk(changes[garbageKey{step.action, kind}], batchSize) {
+				n, err := d.changeEntries(ctx, kind, step.sql, ids, step.action == "revive")
+				if err != nil {
+					return total, err
+				}
+				switch step.action {
+				case "delete":
+					total += int64(n)
+				case "mark":
+					marked += n
+				}
+			}
 		}
 	}
+	if marked == 0 {
+		return total, nil
+	}
+	if changes, err = d.garbage(ctx, usedAgainSQL); err != nil {
+		return total, err
+	}
+	for key, ids := range changes {
+		for ids := range slices.Chunk(ids, batchSize) {
+			if _, err := d.changeEntries(ctx, key.kind, reviveSQL, ids, true); err != nil {
+				return total, err
+			}
+		}
+	}
+	return total, nil
+}
+
+type garbageKey struct {
+	action string
+	kind   Kind
+}
+
+// garbage lists the entries whose state has to change.
+func (d *Dict) garbage(ctx context.Context, sql string) (map[garbageKey][]int32, error) {
+	rows, err := d.pool.Query(ctx, sql)
+	if err != nil {
+		return nil, fmt.Errorf("dict: find unreferenced entries: %w", err)
+	}
+	defer rows.Close()
+	changes := map[garbageKey][]int32{}
+	for rows.Next() {
+		var key garbageKey
+		var id int32
+		if err := rows.Scan(&key.action, &key.kind, &id); err != nil {
+			return nil, err
+		}
+		changes[key] = append(changes[key], id)
+	}
+	return changes, rows.Err()
 }
 
 type deletedEntry struct {
@@ -583,164 +642,114 @@ type deletedEntry struct {
 	firstSite *int32
 }
 
-type garbageCollectBatchResult struct {
-	marked  int
-	deleted int
-	revived int
-}
-
-func (d *Dict) garbageCollectBatch(ctx context.Context, batchSize int) (garbageCollectBatchResult, error) {
-	for _, kind := range garbageCollectedKinds {
-		d.kindMu[kind].Lock()
-	}
-	defer func() {
-		for i := len(garbageCollectedKinds) - 1; i >= 0; i-- {
-			d.kindMu[garbageCollectedKinds[i]].Unlock()
-		}
-	}()
-
-	evicted := make([]deletedEntry, 0, batchSize*2)
-	revived := make([]deletedEntry, 0, batchSize)
-	result := garbageCollectBatchResult{}
+// changeEntries runs a statement on some entries of a kind and brings the
+// cache in line with it.
+func (d *Dict) changeEntries(ctx context.Context, kind Kind, sql string, ids []int32, revived bool) (int, error) {
+	d.kindMu[kind].Lock()
+	defer d.kindMu[kind].Unlock()
+	entries := make([]deletedEntry, 0, len(ids))
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, rollupRefreshAdvisoryLockID); err != nil {
-			return fmt.Errorf("dict: lock rollup refresh: %w", err)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, dictionaryAdvisoryLockNamespace, int32(kind)); err != nil {
+			return fmt.Errorf("dict: lock kind %d: %w", kind, err)
 		}
-		for _, kind := range garbageCollectedKinds {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, dictionaryAdvisoryLockNamespace, int32(kind)); err != nil {
-				return fmt.Errorf("dict: lock kind %d: %w", kind, err)
-			}
-		}
-		rows, err := tx.Query(ctx, garbageCollectSQL, batchSize)
+		rows, err := tx.Query(ctx, sql, kind, ids)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var entry deletedEntry
-			var action string
-			if err := rows.Scan(&action, &entry.kind, &entry.id, &entry.value, &entry.firstSite); err != nil {
+			entry := deletedEntry{kind: kind}
+			if err := rows.Scan(&entry.id, &entry.value, &entry.firstSite); err != nil {
 				return err
 			}
-			switch action {
-			case "marked":
-				evicted = append(evicted, entry)
-				result.marked++
-			case "deleted":
-				evicted = append(evicted, entry)
-				result.deleted++
-			case "revived":
-				revived = append(revived, entry)
-				result.revived++
-			}
+			entries = append(entries, entry)
 		}
 		return rows.Err()
 	})
 	if err != nil {
-		return garbageCollectBatchResult{}, err
+		return 0, err
 	}
-
-	d.mu.Lock()
-	for _, entry := range evicted {
-		delete(d.byValue[entry.kind], entry.value)
-		delete(d.byID[entry.kind], entry.id)
-		if firstSite, ok := d.firstSiteByID[entry.kind][entry.id]; ok {
-			delete(d.firstSiteByID[entry.kind], entry.id)
-			if d.siteEntries[entry.kind][firstSite] > 0 {
-				d.siteEntries[entry.kind][firstSite]--
+	if revived {
+		for _, entry := range entries {
+			d.store(kind, entry.id, entry.value, entry.firstSite)
+		}
+	} else {
+		d.mu.Lock()
+		for _, entry := range entries {
+			delete(d.byValue[kind], entry.value)
+			delete(d.byID[kind], entry.id)
+			if firstSite, ok := d.firstSiteByID[kind][entry.id]; ok {
+				delete(d.firstSiteByID[kind], entry.id)
+				if d.siteEntries[kind][firstSite] > 0 {
+					d.siteEntries[kind][firstSite]--
+				}
 			}
 		}
+		d.mu.Unlock()
 	}
-	d.mu.Unlock()
-	for _, entry := range revived {
-		d.store(entry.kind, entry.id, entry.value, entry.firstSite)
-	}
-	for _, kind := range garbageCollectedKinds {
-		d.updateFill(kind)
-	}
-	return result, nil
+	d.updateFill(kind)
+	return len(entries), nil
 }
 
-const garbageCollectSQL = `
-WITH checked AS MATERIALIZED (
-    SELECT d.kind, d.id, d.gc_marked_at,
-      CASE d.kind
-        WHEN 0 THEN
-          NOT EXISTS (SELECT 1 FROM events e WHERE e.path_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.entry_path=d.id OR s.exit_path=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions_closed s WHERE s.entry_path=d.id OR s.exit_path=d.id OR EXISTS (SELECT 1 FROM unnest(s.seq) code WHERE code > 0 AND code >> 2=d.id))
-          AND NOT EXISTS (SELECT 1 FROM custom_closed c WHERE c.path_id=d.id OR c.entry_path=d.id OR c.exit_path=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_day_dim r WHERE r.dim IN (1,7,8) AND r.value_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_month_dim r WHERE r.dim IN (1,7,8) AND r.value_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_block_dim r WHERE r.dim IN (1,7,8) AND r.value_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM heatmap_cells h WHERE h.path_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM verified_page_sessions v WHERE v.path_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM verified_page_day v WHERE v.path_id=d.id)
-        WHEN 1 THEN NOT EXISTS (SELECT 1 FROM events e WHERE e.referrer_id=d.id)
-        WHEN 4 THEN
-          NOT EXISTS (SELECT 1 FROM events e WHERE e.campaign_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.campaign_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions_closed s WHERE s.campaign_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM custom_closed c WHERE c.campaign_id=d.id OR c.event_utm_campaign_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_day_dim r WHERE r.dim=18 AND r.value_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_month_dim r WHERE r.dim=18 AND r.value_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM rollup_block_dim r WHERE r.dim=18 AND r.value_id=d.id)
-        WHEN 5 THEN
-          NOT EXISTS (SELECT 1 FROM events e WHERE e.utm_content_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions_closed s WHERE s.utm_content_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM custom_closed c WHERE c.utm_content_id=d.id OR c.event_utm_content_id=d.id)
-        WHEN 6 THEN
-          NOT EXISTS (SELECT 1 FROM events e WHERE e.utm_term_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions_closed s WHERE s.utm_term_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM custom_closed c WHERE c.utm_term_id=d.id OR c.event_utm_term_id=d.id)
-        WHEN 7 THEN
-          NOT EXISTS (SELECT 1 FROM events e WHERE e.name_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM custom_closed c WHERE c.name_id=d.id)
-          AND NOT EXISTS (SELECT 1 FROM sessions_closed s WHERE EXISTS (SELECT 1 FROM unnest(s.seq) code WHERE code < 0 AND -code=d.id))
-      END AS unreferenced
-    FROM dict d
-    WHERE d.value <> 'Other'
-      -- Leave enough time for admitted IDs queued in the ingest writer to land.
-      AND d.created_at < now() - interval '1 day'
-      AND d.kind IN (0, 1, 4, 5, 6, 7)
-), eligible AS MATERIALIZED (
-    SELECT kind, id, gc_marked_at FROM checked WHERE unreferenced
-), delete_candidates AS (
-    SELECT kind, id FROM eligible
-    WHERE gc_marked_at < now() - interval '1 day'
-    ORDER BY kind, id
-    LIMIT $1
-), deleted AS (
-    DELETE FROM dict d
-    USING delete_candidates c
-    WHERE d.kind=c.kind AND d.id=c.id
-    RETURNING d.kind, d.id, d.value, d.first_site_id
-), mark_candidates AS (
-    SELECT kind, id FROM eligible
-    WHERE gc_marked_at IS NULL
-    ORDER BY kind, id
-    LIMIT $1
-), marked AS (
-    UPDATE dict d SET gc_marked_at=now()
-    FROM mark_candidates c
-    WHERE d.kind=c.kind AND d.id=c.id
-    RETURNING d.kind, d.id, d.value, d.first_site_id
-), revive_candidates AS (
-    SELECT kind, id FROM checked
-    WHERE gc_marked_at IS NOT NULL AND NOT unreferenced
-    ORDER BY kind, id
-    LIMIT $1
-), revived AS (
-    UPDATE dict d SET gc_marked_at=NULL
-    FROM revive_candidates c
-    WHERE d.kind=c.kind AND d.id=c.id
-    RETURNING d.kind, d.id, d.value, d.first_site_id
+const (
+	reviveSQL = `UPDATE dict SET gc_marked_at=NULL WHERE kind=$1 AND id=ANY($2::integer[]) AND gc_marked_at IS NOT NULL RETURNING id, value, first_site_id`
+	deleteSQL = `DELETE FROM dict WHERE kind=$1 AND id=ANY($2::integer[]) AND gc_marked_at < now() - interval '1 day' RETURNING id, value, first_site_id`
+	markSQL   = `UPDATE dict SET gc_marked_at=now() WHERE kind=$1 AND id=ANY($2::integer[]) AND gc_marked_at IS NULL RETURNING id, value, first_site_id`
 )
-SELECT 'deleted', kind, id, value, first_site_id FROM deleted
-UNION ALL
-SELECT 'marked', kind, id, value, first_site_id FROM marked
-UNION ALL
-SELECT 'revived', kind, id, value, first_site_id FROM revived`
+
+// usedAgainSQL lists marked entries of new events. Like garbageSQL it joins the
+// distinct references only: a parallel hash of all events needs more shared
+// memory than Docker gives a container.
+const usedAgainSQL = `
+WITH used AS MATERIALIZED (
+    SELECT DISTINCT x.kind, x.id FROM events e CROSS JOIN LATERAL (VALUES
+        (0, e.path_id), (1, e.referrer_id), (4, e.campaign_id), (5, e.utm_content_id), (6, e.utm_term_id), (7, e.name_id)) x(kind, id)
+)
+SELECT 'revive', d.kind, d.id
+FROM dict d JOIN used u ON u.kind=d.kind AND u.id=d.id
+WHERE d.gc_marked_at IS NOT NULL
+ORDER BY d.kind, d.id`
+
+// garbageSQL reads each table once, whatever the number of entries is.
+const garbageSQL = `
+WITH used AS MATERIALIZED (
+    SELECT DISTINCT x.kind, x.id FROM events e CROSS JOIN LATERAL (VALUES
+        (0, e.path_id), (1, e.referrer_id), (4, e.campaign_id), (5, e.utm_content_id), (6, e.utm_term_id), (7, e.name_id)) x(kind, id)
+    UNION
+    SELECT DISTINCT x.kind, x.id FROM sessions s CROSS JOIN LATERAL (VALUES
+        (0, s.entry_path), (0, s.exit_path), (4, s.campaign_id), (5, s.utm_content_id), (6, s.utm_term_id)) x(kind, id)
+    UNION
+    SELECT DISTINCT x.kind, x.id FROM sessions_closed s CROSS JOIN LATERAL (VALUES
+        (0, s.entry_path), (0, s.exit_path), (4, s.campaign_id), (5, s.utm_content_id), (6, s.utm_term_id)) x(kind, id)
+    UNION
+    SELECT DISTINCT CASE WHEN code > 0 THEN 0 ELSE 7 END, CASE WHEN code > 0 THEN code >> 2 ELSE -code END
+    FROM sessions_closed s CROSS JOIN LATERAL unnest(s.seq) code
+    UNION
+    SELECT DISTINCT x.kind, x.id FROM custom_closed c CROSS JOIN LATERAL (VALUES
+        (0, c.path_id), (0, c.entry_path), (0, c.exit_path), (4, c.campaign_id), (4, c.event_utm_campaign_id),
+        (5, c.utm_content_id), (5, c.event_utm_content_id), (6, c.utm_term_id), (6, c.event_utm_term_id), (7, c.name_id)) x(kind, id)
+    UNION
+    SELECT DISTINCT CASE WHEN dim=18 THEN 4 ELSE 0 END, value_id FROM rollup_day_dim WHERE dim IN (1,7,8,18)
+    UNION
+    SELECT DISTINCT CASE WHEN dim=18 THEN 4 ELSE 0 END, value_id FROM rollup_month_dim WHERE dim IN (1,7,8,18)
+    UNION
+    SELECT DISTINCT CASE WHEN dim=18 THEN 4 ELSE 0 END, value_id FROM rollup_block_dim WHERE dim IN (1,7,8,18)
+    UNION
+    SELECT DISTINCT 0, path_id FROM heatmap_cells
+    UNION
+    SELECT DISTINCT 0, path_id FROM verified_page_sessions
+    UNION
+    SELECT DISTINCT 0, path_id FROM verified_page_day
+)
+SELECT CASE WHEN u.id IS NOT NULL THEN 'revive' WHEN d.gc_marked_at IS NULL THEN 'mark' ELSE 'delete' END, d.kind, d.id
+FROM dict d LEFT JOIN used u ON u.kind=d.kind AND u.id=d.id
+WHERE d.value <> 'Other'
+  -- Leave enough time for admitted IDs queued in the ingest writer to land.
+  AND d.created_at < now() - interval '1 day'
+  AND d.kind IN (0, 1, 4, 5, 6, 7)
+  AND CASE WHEN u.id IS NOT NULL THEN d.gc_marked_at IS NOT NULL
+      ELSE d.gc_marked_at IS NULL OR d.gc_marked_at < now() - interval '1 day' END
+ORDER BY d.kind, d.id`
 
 func normalize(value string) string {
 	value = strings.ToValidUTF8(value, "\uFFFD")

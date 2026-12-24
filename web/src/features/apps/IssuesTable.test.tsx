@@ -36,7 +36,7 @@ describe('IssuesTable', () => {
     expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toHaveAttribute('href', '/app/acme/desk/issues/11')
     expect(issueCalls()[0]).toContain('status=open')
     expect(screen.getByText('SIGSEGV')).toBeInTheDocument()
-    expect(screen.getByText('1.0.0 → 1.2.0')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '1.0.0 → 1.2.0' })).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
   })
 
@@ -53,8 +53,13 @@ describe('IssuesTable', () => {
   it('pages with the offset the API returns', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    const next = screen.getByRole('button', { name: 'Next page' })
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true')
+    next.focus()
+    fireEvent.click(next)
     await waitFor(() => expect(issueCalls().some((path) => path.includes('offset=50'))).toBe(true))
+    await screen.findByRole('link', { name: 'Segfault in renderer' })
+    expect(next).toHaveFocus()
   })
 
   it('filters by Electron process through the search query', async () => {

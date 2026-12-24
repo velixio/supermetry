@@ -17,6 +17,8 @@ import (
 	"supermetry/internal/imports"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/reqlog"
+	"supermetry/internal/siteexport"
 )
 
 var errImportTooLarge = errors.New("import file exceeds size limit")
@@ -242,6 +244,23 @@ func (h *handler) deleteImport(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// claimDownload allows one running or waiting export download per organization.
+func (h *handler) claimDownload(orgID int64) bool {
+	h.downloadMu.Lock()
+	defer h.downloadMu.Unlock()
+	if _, taken := h.downloads[orgID]; taken {
+		return false
+	}
+	h.downloads[orgID] = struct{}{}
+	return true
+}
+
+func (h *handler) releaseDownload(orgID int64) {
+	h.downloadMu.Lock()
+	delete(h.downloads, orgID)
+	h.downloadMu.Unlock()
+}
+
 func (h *handler) exportSite(w http.ResponseWriter, r *http.Request) {
 	principal, site, ok := h.sitePrincipal(w, r, authz.ActionDataExport, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor, authz.RoleViewer)
 	if !ok {
@@ -267,19 +286,87 @@ func (h *handler) exportSite(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
 		return
 	}
+	if !h.claimDownload(site.OrgID) {
+		writeProblem(w, http.StatusTooManyRequests, "Too many requests", "another export download of this organization is running or waiting; try again when it is done")
+		return
+	}
+	defer h.releaseDownload(site.OrgID)
+	// Exports can legitimately outlive the server-wide write timeout.
+	out := &exportWriter{w: w, control: http.NewResponseController(w)}
+	_ = out.control.SetWriteDeadline(time.Time{})
+	release, err := h.deps.Exporter.Begin(r.Context(), exportWait)
+	if errors.Is(err, siteexport.ErrBusy) {
+		writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "other exports are running; try again in a few minutes")
+		return
+	}
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	defer release()
+	out.end = time.Now().Add(exportTotal)
+	ctx, cancel := context.WithDeadline(r.Context(), out.end)
+	defer cancel()
 	if err := h.auditMutation(r.Context(), principal, "site.exported", "site", int64(site.ID), site.ID); err != nil {
 		serviceError(w, err)
 		return
 	}
-	// Exports can legitimately outlive the server-wide write timeout.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="supermetry-site-%d-%s-%s.zip"`, site.ID, from.Format(time.DateOnly), to.Format(time.DateOnly)))
-	if err := h.deps.Exporter.Write(r.Context(), w, site.ID, from, to); err != nil {
-		// A streaming response may already have started; the server log will retain
-		// the error while the incomplete ZIP makes the failure visible to clients.
-		return
+	out.filename = fmt.Sprintf("supermetry-site-%d-%s-%s.zip", site.ID, from.Format(time.DateOnly), to.Format(time.DateOnly))
+	if err := h.deps.Exporter.Write(ctx, out, site.ID, from, to); err != nil {
+		if !out.started {
+			serviceError(w, err)
+			return
+		}
+		if !time.Now().Before(out.end) {
+			err = errExportTotal
+		}
+		if !out.broken || err == errExportTotal { // otherwise the client left or stopped reading
+			reqlog.Failure(w, r, "site export stopped early", err)
+		}
+		// The status is sent, so only a broken connection shows that the file is incomplete.
+		panic(http.ErrAbortHandler)
 	}
+}
+
+const (
+	// exportWait is how long a download waits for the exports before it.
+	exportWait = 30 * time.Second
+	// exportStall is how long the client may take no data. An export holds its place meanwhile.
+	exportStall = 2 * time.Minute
+)
+
+// exportTotal is how long a download may take after its turn has come. A slow
+// client would otherwise keep the other exports waiting for hours. 1 GB needs
+// about 2.3 Mbit/s. It is a variable for the tests.
+var exportTotal = time.Hour
+
+var errExportTotal = errors.New("the download took too long")
+
+// exportWriter sends the headers with the first bytes, so that an error before
+// them still gets an error status.
+type exportWriter struct {
+	w               http.ResponseWriter
+	control         *http.ResponseController
+	filename        string
+	end             time.Time
+	started, broken bool
+}
+
+func (e *exportWriter) Write(p []byte) (int, error) {
+	if !e.started {
+		e.started = true
+		e.w.Header().Set("Content-Type", "application/zip")
+		e.w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, e.filename))
+	}
+	deadline := time.Now().Add(exportStall)
+	if e.end.Before(deadline) {
+		deadline = e.end
+	}
+	_ = e.control.SetWriteDeadline(deadline)
+	n, err := e.w.Write(p)
+	_ = e.control.SetWriteDeadline(time.Time{})
+	e.broken = err != nil
+	return n, err
 }
 
 func exportRange(r *http.Request) (time.Time, time.Time, error) {

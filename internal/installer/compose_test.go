@@ -148,7 +148,7 @@ func TestExtractSourceArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := extractSourceArchive(bytes.NewReader(archive.Bytes()), dir); err != nil {
+	if _, err := extractSourceArchive(bytes.NewReader(archive.Bytes()), dir); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
@@ -174,7 +174,7 @@ func TestExtractSourceArchiveRejectsTraversal(t *testing.T) {
 	}
 	tw.Close()
 	gz.Close()
-	err := extractSourceArchive(bytes.NewReader(archive.Bytes()), t.TempDir())
+	_, err := extractSourceArchive(bytes.NewReader(archive.Bytes()), t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "unsafe source archive path") {
 		t.Fatalf("error = %v", err)
 	}
@@ -204,7 +204,7 @@ func TestFetchDockerBuildSource(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(&archive)}, nil
 	})}
 	dir := t.TempDir()
-	if err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"}); err != nil {
+	if err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "src", "go.mod")); err != nil || string(got) != "module" {
@@ -229,7 +229,7 @@ func TestFetchDockerBuildSource(t *testing.T) {
 		client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 		})
-		err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"})
+		err := fetchDockerBuildSource(t.Context(), client, Options{Dir: dir, Version: "1.2.3"}, "")
 		if err == nil || !strings.Contains(err.Error(), "too large") || body.read > wantMax+1<<20 {
 			t.Fatalf("level %d: err = %v after %d bytes, want an error after %d", level, err, body.read, wantMax)
 		}

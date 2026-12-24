@@ -186,6 +186,26 @@ select:not([multiple]):focus-visible {
   html {
     @apply font-sans;
     }
+  /* Browsers centre a heading cell unless its row is aligned otherwise; "start" on the table does not count. */
+  th { text-align: inherit; }
+}
+
+/*
+ * The whole text of a cut name, under the pieces that show (ReleaseName.tsx). Browsers paint a search hit and the target
+ * of a link to a text in a colour of their own: the letters stay invisible, the mark does not. One rule each, because a
+ * browser drops a rule whose selector it does not know. In forced colours the browser puts a plate behind the pieces,
+ * which would hide every mark, so there the text itself shows, cut at its end.
+ */
+@media not (forced-colors: active) {
+  .cut-text { color: transparent; }
+  .cut-text::target-text { color: transparent; background-color: #fcd34d; }
+  .cut-text::search-text { color: transparent; background-color: #fcd34d; }
+  .dark .cut-text::target-text { background-color: #92400e; }
+  .dark .cut-text::search-text { background-color: #92400e; }
+}
+@media (forced-colors: active) {
+  .cut-text { max-width: 100%; overflow: clip; text-overflow: ellipsis; }
+  .cut-text + [aria-hidden] { display: none; }
 }
 
 /* Windows high-contrast mode drops box-shadows, so keep a real outline for focus there. */

@@ -23,8 +23,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ApiProblem } from '@/lib/apiProblem'
-import { copyText } from '@/lib/clipboard'
-import { fmt } from '@/lib/format'
+import { copyWithToast } from '@/lib/copyWithToast'
+import { fmt, knownZone } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { shell } from '@/messages/shell'
@@ -50,7 +50,8 @@ async function loadOverview(client: QueryClient, period: OverviewPeriod) {
   } catch (problem) {
     if (problem instanceof ApiProblem && problem.status === 403) {
       for (const query of client.getQueryCache().findAll({ queryKey: ['sites', 'overview'] })) {
-        query.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending' })
+        // A period without a running request gets the refusal: as `pending` it would show the skeleton without end.
+        query.setState({ data: undefined, dataUpdatedAt: 0, ...(query.state.fetchStatus === 'idle' ? { status: 'error', error: problem } : { status: 'pending' }) })
       }
     }
     throw problem
@@ -65,7 +66,7 @@ function changeLabel(site: OverviewSite): string {
 
 function lastEvent(site: OverviewSite): string {
   if (!site.last_event_at) return pagesSiteSites.overview.noAcceptedEvents
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(site.last_event_at))
+  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: knownZone(site.timezone) }).format(new Date(site.last_event_at))
 }
 
 function Sparkline({ site }: { site: OverviewSite }) {
@@ -113,7 +114,7 @@ function SiteActions({ site, onDelete }: { site: OverviewSite; onDelete(site: Ov
           <DropdownMenuItem asChild><Link to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{t.openDashboard}</Link></DropdownMenuItem>
           {canEdit ? <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/general" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.projectSettings}</Link></DropdownMenuItem> : null}
           <DropdownMenuItem asChild><Link to="/app/$org/$site/settings/installation" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }}>{t.installation}</Link></DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyText(site.tracking_snippet)}>{t.copySnippet}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void copyWithToast(site.tracking_snippet, t.copySnippet)}>{t.copySnippet}</DropdownMenuItem>
           {canDelete ? <DropdownMenuItem variant="destructive" onSelect={() => onDelete(site)}>{t.deleteProject}</DropdownMenuItem> : null}
         </DropdownMenuGroup>
       </DropdownMenuContent>
@@ -128,7 +129,7 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
     ? t.cardNameWithHighlights(site.name, site.visitors, site.live_visitors, changeLabel(site), highlights)
     : t.cardName(site.name, site.visitors, site.live_visitors, changeLabel(site))
   return (
-    <Card data-testid="site-overview-card" className="h-80 content-auto [contain-intrinsic-size:320px]">
+    <Card data-testid="site-overview-card" className="min-h-80 content-auto [contain-intrinsic-size:320px]">
       <CardHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
         <SiteIcon iconUrl={site.icon_url} name={site.name} size={40} />
         <div className="min-w-0">

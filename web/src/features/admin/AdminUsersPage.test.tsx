@@ -75,6 +75,29 @@ describe('AdminUsersPage', () => {
     expect(screen.getByText('User new@example.test created.')).toHaveAttribute('role', 'status')
   })
 
+  it('keeps the one-time link open on Escape and takes it away once it was used', async () => {
+    let state = 'open'
+    privateRequest.mockImplementation((method: string) => Promise.resolve(method === 'GET' ? { state } : { id: 9, email: 'new@example.test', reset_url: 'https://supermetry.example/reset/abc', reset_id: 'f00d' }))
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><AdminUsersPage currentUserId={1} /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Add user' }))
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'new@example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'One-time password link' })
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/admin/users/9/password-reset/f00d'))
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(dialog).toHaveTextContent('https://supermetry.example/reset/abc')
+    expect(dialog).toHaveAccessibleDescription('Email is off. Share this one-time link.')
+    state = 'used'
+    await client.invalidateQueries({ queryKey: ['admin', 'password-link'] })
+    expect(await within(dialog).findByText('This link was used. The password is set.')).toBeVisible()
+    expect(dialog).not.toHaveTextContent('https://supermetry.example/reset/abc')
+    expect(dialog).not.toHaveTextContent('Share this one-time link.')
+    expect(dialog).not.toHaveAttribute('aria-describedby')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it.each([['Authentication code', '123 456', '123456'], ['Recovery code', 'Ab3_recovery-code', 'Ab3_recovery-code']])('signs in as a user after re-entering the admin password and the %s', async (label, typed, sent) => {
     privateRequest.mockResolvedValue(undefined)
     const onImpersonated = vi.fn()
@@ -90,6 +113,46 @@ describe('AdminUsersPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in as user' }))
     await waitFor(() => expect(onImpersonated).toHaveBeenCalled())
     expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/admin/users/3/impersonate', { body: { password: 'admin-password', totp_code: sent } })
+  })
+
+  it.each(['Cancel', 'Escape'])('returns the focus to the button of the user after %s', async (way) => {
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Sign in as user: cara@example.test' })
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in as cara@example.test?' })
+    if (way === 'Cancel') fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    else fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it('moves the focus to the title when the button of the user is disabled in the meantime', async () => {
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Sign in as user: cara@example.test' })
+    fireEvent.click(opener)
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    opener.setAttribute('disabled', '')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Users' })).toHaveFocus())
+  })
+
+  it.each(['Add user', 'Disable cara@example.test', 'Remove instance admin: root@example.test'])('returns the focus to "%s" after its dialog', async (name) => {
+    renderPage(<AdminUsersPage currentUserId={2} />)
+    const opener = screen.getByRole('button', { name })
+    fireEvent.click(opener)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it('returns the focus after a user was added', async () => {
+    privateRequest.mockResolvedValue({ id: 9, email: 'new@example.test' })
+    renderPage(<AdminUsersPage currentUserId={1} />)
+    const opener = screen.getByRole('button', { name: 'Add user' })
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'new@example.test' } })
+    fireEvent.submit(dialog.querySelector('form')!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 
   it('drops the error after a change to a recovery code', async () => {

@@ -15,6 +15,7 @@ import (
 
 	"supermetry/internal/clientip"
 	"supermetry/internal/dropstats"
+	"supermetry/internal/sites"
 )
 
 // Limits of the /minidump/ form. The whole decoded body is capped at the
@@ -209,8 +210,9 @@ func (h *Handler) minidumpFail(w http.ResponseWriter, status int, detail string)
 	_, _ = io.WriteString(w, detail+"\n")
 }
 
-func (h *Handler) minidumpBusy(w http.ResponseWriter) {
+func (h *Handler) minidumpBusy(w http.ResponseWriter, site sites.Site, now time.Time) {
 	h.stats.Add("body_budget_full", 1)
+	h.intake.Drop(site, now, dropstats.AppRequestBusy)
 	w.Header().Set("Retry-After", "5")
 	h.minidumpFail(w, http.StatusServiceUnavailable, "too many request bytes in flight")
 }
@@ -260,6 +262,7 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	case minidumpSlots <- struct{}{}:
 	default:
 		h.stats.Add("inflight_full", 1)
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
 		hdr.Set("Retry-After", "5")
 		h.minidumpFail(w, http.StatusServiceUnavailable, "too many requests in flight")
 		return
@@ -277,10 +280,11 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	}()
 	switch {
 	case errors.Is(err, errBodyBudget):
-		h.minidumpBusy(w)
+		h.minidumpBusy(w, site, now)
 		return
 	case errors.Is(err, ErrTooLarge):
 		h.stats.Add("minidump_too_large", 1)
+		h.intake.Drop(site, now, dropstats.AppRequestTooLarge)
 		h.minidumpFail(w, http.StatusRequestEntityTooLarge, "minidump too large")
 		return
 	case err != nil:
@@ -324,7 +328,7 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	}
 	form = minidumpForm{}
 	if err := h.detachParts(env.Items, lease); err != nil {
-		h.minidumpBusy(w)
+		h.minidumpBusy(w, site, now)
 		return
 	}
 	places, ok := h.reserve(site, env, nil, now)
@@ -337,6 +341,7 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 	out := h.process(site, key, env, nil, req, places, now)
 	switch {
 	case out.accepted == 0 && out.queueFull > 0:
+		h.countBusy(site, now, out)
 		hdr.Set("Retry-After", "5")
 		h.minidumpFail(w, http.StatusServiceUnavailable, "ingest queue full")
 	case out.accepted == 0 && out.rateLimited > 0:

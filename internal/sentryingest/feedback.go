@@ -8,6 +8,7 @@ import (
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/sites"
+	"supermetry/internal/textcut"
 )
 
 // MaxFeedbackBytes caps one feedback or user_report item.
@@ -57,7 +58,7 @@ func ParseFeedback(itemType string, payload []byte, site sites.Site, now time.Ti
 		fb := in.Contexts.Feedback
 		message, email, eventID, link = fb.Message, fb.ContactEmail, fb.AssociatedEventID, fb.URL
 	}
-	message = strings.TrimSpace(scrubClip(message, maxFeedbackMessage))
+	message = textcut.TrimSpace(scrubClip(message, maxFeedbackMessage))
 	if message == "" {
 		return appissues.FeedbackItem{}, errors.Join(ErrInvalid, errors.New("empty feedback message"))
 	}
@@ -74,8 +75,8 @@ func ParseFeedback(itemType string, payload []byte, site sites.Site, now time.Ti
 
 // normaliseEventID returns a 32-character lowercase hex event id (dashes
 // allowed on input), or "" for anything else.
-func normaliseEventID(s string) string {
-	s = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))
+func normaliseEventID(given string) string {
+	s := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(given), "-", ""))
 	if len(s) != 32 {
 		return ""
 	}
@@ -84,5 +85,5 @@ func normaliseEventID(s string) string {
 			return ""
 		}
 	}
-	return s
+	return textcut.Own(s, given)
 }

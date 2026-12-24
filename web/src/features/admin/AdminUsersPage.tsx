@@ -13,15 +13,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
+import { loadPage } from '@/lib/returnFocus'
 import { uiFlows } from '@/messages/uiFlows'
 import {
-  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, useUpdateAdminUser,
+  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, usePasswordLinkState, useUpdateAdminUser,
   type AdminUser, type AdminUserCreated, type AdminUserPatch,
 } from './adminApi'
-import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, rowFocusClass, tableClass, useAdminSearch } from './AdminCommon'
+import { OneTimeLink } from './OneTimeLink'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -29,7 +31,8 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
   const create = useCreateAdminUser()
   const [sendReset, setSendReset] = useState(true)
   const [created, setCreated] = useState<AdminUserCreated | null>(null)
-  const { copied, copy } = useCopyStatus()
+  const linkState = usePasswordLinkState(created?.id ?? 0, created?.reset_id)
+  const linkOpen = created !== null && linkState === 'open'
   const close = (next: boolean) => {
     if (create.isPending) return
     if (!next) {
@@ -56,18 +59,20 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent
+        step={created ? 'link' : 'form'}
+        {...(created ? { 'aria-describedby': linkOpen ? 'one-time-link-hint' : undefined } : {})}
+        // The link is shown only once, so a stray key or click must not close it.
+        onEscapeKeyDown={(event) => { if (linkOpen) event.preventDefault() }}
+        onInteractOutside={(event) => { if (linkOpen) event.preventDefault() }}
+      >
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
-          <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>
+          {created ? null : <DialogDescription>{uiFlows.admin.addUserDescription}</DialogDescription>}
         </DialogHeader>
         {created?.reset_url ? (
           <div className="flex flex-col gap-3">
-            <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{created.reset_url}</code>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" onClick={() => void copy(created.reset_url ?? '')}>{uiFlows.common.copy}</Button>
-              {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
-            </div>
+            <OneTimeLink userId={created.id} url={created.reset_url} resetId={created.reset_id} hintId="one-time-link-hint" />
             <DialogFooter><Button type="button" onClick={() => close(false)}>{uiFlows.common.close}</Button></DialogFooter>
           </div>
         ) : (
@@ -151,7 +156,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
 
 type PendingAction = { user: AdminUser; patch: AdminUserPatch; title: string; body: string } | null
 
-export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => window.location.assign('/app') }: {
+export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => loadPage('/app') }: {
   currentUserId?: number
   /** Whether the signed-in admin uses two-factor authentication (their code is then required to sign in as a user). */
   adminTotpEnabled?: boolean
@@ -164,6 +169,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [search, setSearch] = useAdminSearch(urlSearch, onSearch)
   const [sort, setSort] = useAdminSort(urlSort, onSort)
   const users = useAdminUsers(search, sort)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(users, users.data?.data.length ?? 0, JSON.stringify([search, sort]))
   const update = useUpdateAdminUser()
   const [pending, setPending] = useState<PendingAction>(null)
   const [creating, setCreating] = useState(false)
@@ -181,7 +187,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
         <SearchForm onSearch={setSearch} initial={search} />
         <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>
       </div>
-      <ErrorLine error={users.error ?? (pending ? null : update.error)} />
+      <ErrorLine error={listError ?? (pending ? null : update.error)} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {users.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {users.data && users.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
@@ -192,11 +198,11 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.lastSignIn}</th><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
             </thead>
-            <tbody>
+            <tbody ref={list}>
               {users.data.data.map((user) => {
                 const self = user.id === currentUserId
                 return (
-                  <tr key={user.id} data-testid="admin-user-row">
+                  <tr key={user.id} data-testid="admin-user-row" tabIndex={-1} className={rowFocusClass}>
                     <td className={cellClass}><div className="font-medium">{user.name}</div><div className="break-all text-muted-foreground">{user.email}</div></td>
                     <td className={cellClass}>
                       <div className="flex flex-wrap gap-1">
@@ -243,7 +249,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           </table>
         </div>
       ) : null}
-      <LoadMore query={users} />
+      <LoadMore query={users} loadMore={loadMore} error={loadMoreError} />
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !update.isPending) { update.reset(); setPending(null) } }}>
         <AlertDialogContent>
           <AlertDialogHeader>

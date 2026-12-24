@@ -69,6 +69,30 @@ func TestActiveUsersHandComputed(t *testing.T) {
 	}
 }
 
+// The days that are deleted do not lower the stickiness.
+func TestStickinessOfACutRange(t *testing.T) {
+	e := productSetup(t, "2026-10-08")
+	ctx := context.Background()
+	e.scope.RetentionDays = 2 // 10-07 is the first day that is kept
+	if _, err := e.p.Pool.Exec(ctx, `delete from app_active_day where site_id = $1 and day < '2026-10-07'`, e.p.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{"2026-07-01", "2026-10-06", "2026-10-07"} {
+		au, engagement, err := e.q.ActiveUsersAndEngagement(ctx, e.scope, appquery.Filter{From: d(from), To: d("2026-10-12")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if au.Distinct != 3 || engagement.Sessions == 0 {
+			t.Fatalf("from %s: distinct = %d, sessions = %d", from, au.Distinct, engagement.Sessions)
+		}
+		near(t, "stickiness from "+from, au.Stickiness, 5.0/3/3) // 2, 2 and 1 installs on three days
+	}
+	au, err := e.q.ActiveUsers(ctx, e.scope, appquery.Filter{From: d("2026-07-01"), To: d("2026-07-31")})
+	if err != nil || au.Stickiness != nil {
+		t.Fatalf("stickiness of a deleted period = %v, %v", au.Stickiness, err)
+	}
+}
+
 func TestActiveUsersWindowsReachBeforeTheRange(t *testing.T) {
 	e := productSetup(t, "2026-10-09")
 	au, err := e.q.ActiveUsers(context.Background(), e.scope, appquery.Filter{From: d("2026-10-09"), To: d("2026-10-09")})

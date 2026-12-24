@@ -8,6 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import { useAppDebugFiles, useDeleteDebugFile } from './api'
+import { dayInZone } from './format'
 
 const shortId = (id: string) => `${id.slice(0, 8)}…`
 
@@ -18,7 +19,7 @@ function size(bytes: number): string {
 }
 
 /** The Symbols settings: uploaded debug files and the images events still miss. role gates deleting. */
-export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) {
+export function DebugFiles({ siteId, timezone, role }: { siteId: number; timezone: string; role?: string }) {
   const t = appsCore.debugFiles
   const files = useAppDebugFiles(siteId)
   const remove = useDeleteDebugFile(siteId)
@@ -42,10 +43,10 @@ export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) 
                   <TableRow key={`${m.kind}-${m.debug_id}`}>
                     <TableCell>{m.kind === 'proguard' ? t.proguardMapping : m.kind}</TableCell>
                     <TableCell>{m.code_file || '—'}</TableCell>
-                    <TableCell><code className="font-mono text-xs" title={m.debug_id}>{shortId(m.debug_id)}</code></TableCell>
+                    <TableCell><code className="font-mono text-xs">{m.debug_id}</code></TableCell>
                     <TableCell>{m.arch || '—'}</TableCell>
                     <TableCell className="text-end tabular-nums">{fmt.number(m.events)}</TableCell>
-                    <TableCell>{m.last_seen.slice(0, 10)}</TableCell>
+                    <TableCell>{dayInZone(m.last_seen, timezone)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -67,8 +68,8 @@ export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) 
                 {uploaded.map((f) => (
                   <TableRow key={f.id}>
                     <TableCell>{f.kind}{f.org_wide ? <Badge className="ms-2" variant="outline">{t.orgWide}</Badge> : null}</TableCell>
-                    <TableCell className="max-w-[16rem] truncate" title={f.object_name}>{f.object_name || '—'}</TableCell>
-                    <TableCell><code className="font-mono text-xs" title={f.debug_id}>{shortId(f.debug_id)}</code></TableCell>
+                    <TableCell className="max-w-64 min-w-40 whitespace-normal wrap-anywhere">{f.object_name || '—'}</TableCell>
+                    <TableCell><code className="font-mono text-xs">{f.debug_id}</code></TableCell>
                     <TableCell>{f.arch || '—'}</TableCell>
                     <TableCell><Badge variant={f.cache_state === 'error' ? 'destructive' : 'secondary'}>{f.cache_state}</Badge></TableCell>
                     <TableCell className="text-end tabular-nums">{size(f.size)}</TableCell>

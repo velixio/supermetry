@@ -31,6 +31,7 @@ export const appsMoreReleases = {
     onlyInEmpty: 'No issues are unique to this release.',
   },
   detail: {
+    status: { open: 'Open', archived: 'Archived' },
     noSessions: 'No sessions for this release in this period.',
     rolloutChart: 'Adoption and crash-free sessions per day',
     loading: 'Loading release…',

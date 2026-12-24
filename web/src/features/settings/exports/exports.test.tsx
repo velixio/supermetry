@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiProblem } from '@/lib/apiProblem'
+
 import { privateRequest } from '../privateApi'
-import { ExportsPage, scheduleChip } from './ExportsPage'
+import { ExportsPage, isOverdue, scheduleChip } from './ExportsPage'
 import { SettingsBundle } from './SettingsBundle'
 import { draftOf, scheduleBody, type ExportSchedule } from './types'
 
@@ -42,6 +44,16 @@ describe('export schedule helpers', () => {
     expect(scheduleChip({ enabled: true, last_status: null }).label).toBe('Not run yet')
   })
 
+  it('calls a schedule overdue an hour after its next run', () => {
+    const due = Date.parse(schedule.next_run_at)
+    expect(isOverdue(schedule, due + 59 * 60_000)).toBe(false)
+    expect(isOverdue(schedule, due + 61 * 60_000)).toBe(true)
+    expect(isOverdue({ ...schedule, enabled: false }, due + 61 * 60_000)).toBe(false)
+    expect(scheduleChip({ enabled: true, last_status: 'succeeded' }, true)).toEqual({ label: 'Overdue', variant: 'warning' })
+    expect(scheduleChip({ enabled: true, last_status: null }, true).label).toBe('Overdue')
+    expect(scheduleChip({ enabled: true, last_status: 'failed' }, true).label).toBe('Failed')
+  })
+
   it('keeps the stored secret when the edit form leaves it empty', () => {
     const draft = draftOf(schedule)
     expect(draft.secret).toBe('')
@@ -72,6 +84,46 @@ describe('ExportsPage', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Run now' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/1/export-schedules/5/run', expect.anything()))
     expect(await screen.findByText('Export queued.')).toBeVisible()
+  })
+
+  // The password dialog opens from the menu item, which is gone by the time the dialog closes.
+  it.each([['is cancelled', 'Cancel'], ['is given', 'Confirm']])('returns the focus to the menu button when the password for "Run now" %s', async (_case, button) => {
+    let runs = 0
+    request.mockImplementation(async (method, path) => {
+      if (method === 'GET') return { schedules: [schedule] } as never
+      if (path.endsWith('/run') && ++runs === 1) throw new ApiProblem(403, { code: 'reauth_required' })
+      return {} as never
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    wrap(<ExportsPage orgId={1} role="owner" sites={[]} />)
+    const menu = await screen.findByRole('button', { name: 'Actions for Nightly' })
+    menu.focus()
+    fireEvent.keyDown(menu, { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: 'Run now' })
+    item.focus()
+    fireEvent.click(item)
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    if (button === 'Confirm') expect(await screen.findByText('Export queued.')).toBeVisible()
+    await waitFor(() => expect(menu).toHaveFocus())
+  })
+
+  it('shows since when an export is due', async () => {
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+    const good = { ...schedule, last_status: 'succeeded' as const, last_error: '' }
+    request.mockResolvedValue({ schedules: [
+      { ...good, id: 1, name: 'Late', next_run_at: at(-5) },
+      { ...good, id: 2, name: 'Fine', next_run_at: at(5) },
+      { ...schedule, id: 3, name: 'Broken', next_run_at: at(-5) },
+    ] } as never)
+    wrap(<ExportsPage orgId={1} role="owner" sites={[]} />)
+    const late = await screen.findByRole('row', { name: /Late/ })
+    expect(late).toHaveTextContent('Overdue')
+    expect(late).toHaveTextContent('Due: 5 hours ago. Not finished yet.')
+    expect(late).not.toHaveTextContent('Succeeded')
+    expect(screen.getByRole('row', { name: /Fine/ })).not.toHaveTextContent(/Overdue|Due:/)
+    expect(screen.getByRole('row', { name: /Broken/ })).toHaveTextContent('Failedaccess deniedDue: 5 hours ago. Not finished yet.')
   })
 
   it('edit form never shows the secret, omits it when empty, and tests the connection', async () => {

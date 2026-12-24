@@ -16,20 +16,36 @@ import (
 // retryAfterFailure is how long a failed schedule waits before trying again.
 const retryAfterFailure = 6 * time.Hour
 
-// runSchedule exports every site of a schedule and records the outcome.
+// noticeAfterStop is how long the emails about a failure may still take after a
+// server stop, which waits for them.
+const noticeAfterStop = 10 * time.Second
+
+// noticeTimeout limits each of these emails, because the other exports wait too.
+const noticeTimeout = 2 * time.Minute
+
+// runSchedule exports every site of a schedule and records the outcome. When ctx
+// ends first, as at a server stop, the schedule stays due and runs again; a site
+// that had failed before is recorded all the same.
 func (s *Service) runSchedule(ctx context.Context, id int64) {
 	dest, sc, err := s.destination(ctx, id)
 	var errs []string
-	skipped, done := 0, 0
+	skipped, done, interrupted := 0, 0, false
 	if err == nil {
 		var client *S3
 		client, err = s.newS3(dest)
 		if err == nil {
+			client.log = s.log.With("schedule_id", id)
 			var siteIDs []int32
 			siteIDs, err = s.sitesOf(ctx, sc)
 			for _, siteID := range siteIDs {
+				if ctx.Err() != nil {
+					interrupted = true
+					break
+				}
 				status, runErr := s.runSite(ctx, client, sc, siteID)
 				switch {
+				case runErr != nil && ctx.Err() != nil:
+					interrupted = true
 				case runErr != nil:
 					errs = append(errs, fmt.Sprintf("site %d: %v", siteID, runErr))
 				case status == "skipped":
@@ -40,8 +56,16 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 			}
 		}
 	}
-	if err != nil {
+	if err != nil && ctx.Err() != nil {
+		interrupted = true
+	} else if err != nil {
 		errs = append(errs, err.Error())
+	}
+	if interrupted {
+		s.log.Warn("scheduled export interrupted by a server stop; it runs again after the start", "schedule_id", id)
+		if len(errs) == 0 {
+			return
+		}
 	}
 	status, message := "succeeded", ""
 	switch {
@@ -58,16 +82,26 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 	if sc.Frequency == "" { // schedule vanished while loading
 		return
 	}
-	if _, execErr := s.pool.Exec(context.WithoutCancel(ctx), `update export_schedules set last_run_at=$2,last_status=$3,last_error=$4,next_run_at=$5 where id=$1`,
-		id, now, status, message, next); execErr != nil {
-		s.log.Error("record export schedule result", "schedule_id", id, "error", execErr)
-	}
 	if status == "failed" {
 		s.log.Warn("scheduled export failed", "schedule_id", id, "error", message)
-		if sc.LastStatus == nil || *sc.LastStatus != "failed" {
-			s.notifyFailure(ctx, sc, message)
+		// The email goes first: if the server ends before the failure is
+		// recorded, the schedule is still due and the next run sends it.
+		_, mailed := s.mailed.Load(id)
+		if !mailed && (sc.LastStatus == nil || *sc.LastStatus != "failed") {
+			if err := s.notifyFailure(ctx, sc, message); err == nil {
+				s.mailed.Store(id, true)
+			} else if ctx.Err() != nil {
+				return
+			}
 		}
 	}
+	if _, execErr := s.pool.Exec(context.WithoutCancel(ctx), `update export_schedules set last_run_at=$2,last_status=$3,last_error=$4,
+		next_run_at=case when $6 then next_run_at else $5 end where id=$1`,
+		id, now, status, message, next, interrupted); execErr != nil {
+		s.log.Error("record export schedule result", "schedule_id", id, "error", execErr)
+		return
+	}
+	s.mailed.Delete(id)
 }
 
 func truncate(v string, n int) string {
@@ -138,6 +172,10 @@ from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
 	}
 	size, err := s.upload(ctx, client, key, siteID, from, to)
 	bg := context.WithoutCancel(ctx)
+	if err != nil && ctx.Err() != nil { // not an attempt: the schedule runs again
+		_, _ = s.pool.Exec(bg, `delete from export_runs where id=$1`, runID)
+		return "", err
+	}
 	if err != nil {
 		_, _ = s.pool.Exec(bg, `update export_runs set status='failed',finished_at=now(),error=$2 where id=$1`, runID, truncate(err.Error(), 1000))
 		return "failed", err
@@ -160,35 +198,90 @@ from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
 	return "succeeded", nil
 }
 
-// upload streams the site export straight into the object: the ZIP is never
+// upload waits for a place and streams the site export straight into the object: the ZIP is never
 // held in memory or on disk beyond one multipart part.
 func (s *Service) upload(ctx context.Context, client *S3, key string, siteID int32, from, to time.Time) (int64, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	release, err := s.exporter.Begin(ctx, 0)
+	if err != nil {
+		return 0, err
+	}
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(s.exporter.Write(ctx, pw, siteID, from, to)) }()
-	size, err := client.Put(ctx, key, pr)
+	upload := &uploadReader{Reader: pr, stall: s.uploadStall}
+	upload.timer = time.AfterFunc(s.uploadStall, func() { cancel(errUploadStalled) })
+	defer upload.timer.Stop()
+	go func() {
+		defer release()
+		pw.CloseWithError(s.exporter.Write(ctx, pw, siteID, from, to))
+	}()
+	size, err := client.Put(ctx, key, upload)
+	if err != nil && errors.Is(context.Cause(ctx), errUploadStalled) {
+		err = errUploadStalled
+	}
 	pr.CloseWithError(err)
 	return size, err
 }
 
-// notifyFailure emails the organization's owners and admins once per failing streak.
-func (s *Service) notifyFailure(ctx context.Context, sc Schedule, message string) {
+var errUploadStalled = errors.New("the storage accepted no data for too long")
+
+// uploadReader stops an upload when the storage takes no data for the time
+// stall, because the export holds its place meanwhile. The time in which the
+// upload waits for the export does not count.
+type uploadReader struct {
+	io.Reader
+	timer *time.Timer
+	stall time.Duration
+}
+
+func (r *uploadReader) Read(p []byte) (int, error) {
+	r.timer.Stop()
+	defer r.timer.Reset(r.stall)
+	return r.Reader.Read(p)
+}
+
+// notifyFailure emails the organization's owners and admins once per failing
+// streak, also when ctx ends meanwhile. It fails if nobody could be told.
+func (s *Service) notifyFailure(ctx context.Context, sc Schedule, message string) error {
 	if s.mailer == nil || !s.mailer.Enabled() {
-		return
+		return nil
 	}
+	ctx, cancel := outlive(ctx, noticeAfterStop)
+	defer cancel()
+	log := s.log.With("schedule_id", sc.ID)
 	rows, err := s.pool.Query(ctx, `select u.email from memberships m join users u on u.id=m.user_id
 		where m.org_id=$1 and m.role in ('owner','admin') and u.deleted_at is null and u.disabled_at is null and not u.is_system`, sc.OrgID)
+	var emails []string
+	if err == nil {
+		emails, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
 	if err != nil {
-		return
+		log.Warn("could not read who gets the email about a failed scheduled export", "error", err)
+		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var email string
-		if rows.Scan(&email) != nil {
-			continue
-		}
-		_ = s.mailer.Send(ctx, mail.Message{To: email, Subject: "Scheduled export failed: " + sc.Name,
+	var failed error
+	sent := false
+	for _, email := range emails {
+		sendCtx, done := context.WithTimeout(ctx, noticeTimeout)
+		err := s.mailer.Send(sendCtx, mail.Message{To: email, Subject: "Scheduled export failed: " + sc.Name,
 			Text: fmt.Sprintf("The scheduled export %q could not be written to its destination.\n\n%s\n\nIt will be retried automatically. Check the destination settings under Settings, Exports.\n", sc.Name, message)})
+		done()
+		if err != nil {
+			log.Warn("email about a failed scheduled export not sent", "error", mail.ErrorStep(err)) // the whole error can name the recipient
+			failed = err
+		} else {
+			sent = true
+		}
 	}
+	if sent {
+		return nil
+	}
+	return failed
+}
+
+// outlive returns a context that ends the time d after ctx.
+func outlive(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(d, cancel) })
+	return longer, func() { stop(); cancel() }
 }

@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import { CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from 'lucide-react'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -8,6 +10,7 @@ import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppCompatibility } from './api'
 import { formatRate } from './format'
 import { APP_PLATFORMS, type AppSearch } from './search'
@@ -19,6 +22,9 @@ export function crashFreeTone(rate: number | null): Tone {
   if (rate === null) return 'none'
   return rate >= 0.99 ? 'good' : rate >= 0.95 ? 'warn' : 'bad'
 }
+
+// A sign besides the colour, for readers who cannot tell the colours apart.
+const TONE_ICON = { good: CircleCheckIcon, warn: TriangleAlertIcon, bad: CircleXIcon }
 
 const TONE_COLOR: Record<Exclude<Tone, 'none'>, string> = { good: 'var(--chart-2)', warn: 'var(--chart-4)', bad: 'var(--chart-1)' }
 
@@ -36,8 +42,9 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
           <Button key={label} type="button" size="sm" variant={search.platform === value ? 'default' : 'outline'} aria-pressed={search.platform === value} onClick={() => onSearch({ ...search, platform: value })}>{label}</Button>
         ))}
       </div>
+      <AvailableFrom day={compat.data?.data_available_from} />
       {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
-      {compat.isError ? <p role="alert" className="text-sm text-destructive">{compat.error.message}</p> : null}
+      {compat.isError ? <ErrorState level="page" detail={compat.error.message} onRetry={() => void compat.refetch()} /> : null}
       {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noReports}</p> : null}
       {compat.data && compat.data.rows.length > 0 ? (
         <Table>
@@ -51,6 +58,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
           <TableBody>
             {compat.data.rows.map((row) => {
               const tone = crashFreeTone(row.crash_free_users)
+              const Icon = tone === 'none' ? null : TONE_ICON[tone]
               return (
                 <TableRow key={`${row.platform}/${row.os_version}/${row.arch}/${row.device_class}`}>
                   <TableCell>{row.platform}</TableCell><TableCell>{row.os_version}</TableCell><TableCell>{row.arch}</TableCell><TableCell>{row.device_class}</TableCell>
@@ -58,7 +66,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
                   <TableCell className="text-end tabular-nums">{fmt.number(row.crashes)}</TableCell>
                   <TableCell className="text-end tabular-nums">{fmt.number(row.installs)}</TableCell>
                   <TableCell className="text-end">
-                    <span data-tone={tone} className="inline-block rounded px-2 py-0.5 tabular-nums" style={tone === 'none' ? undefined : { backgroundColor: `color-mix(in oklab, ${TONE_COLOR[tone]} 30%, transparent)` }}>{formatRate(row.crash_free_users)}</span>
+                    <span data-tone={tone} className="inline-flex items-center gap-1 rounded px-2 py-0.5 tabular-nums" style={tone === 'none' ? undefined : { backgroundColor: `color-mix(in oklab, ${TONE_COLOR[tone]} 30%, transparent)` }}>{Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}{formatRate(row.crash_free_users)}{tone === 'none' ? null : <> <span className="sr-only">{t.tones[tone]}</span></>}</span>
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <ul className="flex flex-col gap-1">

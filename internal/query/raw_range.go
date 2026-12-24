@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/sites"
 )
 
@@ -49,23 +50,20 @@ func (e *Engine) requireRawRange(ctx context.Context, site sites.Site, from time
 	return checkRawStart(from, boundary)
 }
 
-// rawClasses lists the retention classes that hold raw rows of the site. Rows
-// keep the class they were written with, so after the site's retention changes
-// the days before the change stay under the old class. Only classes in use are
-// listed: naming all five would make a year-long report open five times as many
-// partitions. It may read the database, so do not call it inside another read.
+// rawClasses lists the retention classes that hold raw rows of the site. Every
+// query on events or sessions names them (see sqlBuilder.inClasses): otherwise
+// it opens the partitions of all five classes, which for a year are thousands.
+// It may read the database, so do not call it inside another read.
 func (e *Engine) rawClasses(ctx context.Context, site sites.Site) ([]int16, error) {
-	coverage, err := e.rawCoverage(ctx, site)
-	if err != nil {
-		return nil, err
+	if e.allClasses {
+		return allClasses(), nil
 	}
-	classes := []int16{int16(site.Retention)}
-	for _, class := range coverage.classes {
-		if class != int16(site.Retention) {
-			classes = append(classes, class)
-		}
-	}
-	return classes, nil
+	return rawclass.For(e.pool).Classes(ctx, site.ID, site.Retention)
+}
+
+// RawClasses is rawClasses for reports outside this package.
+func (e *Engine) RawClasses(ctx context.Context, site sites.Site) ([]int16, error) {
+	return e.rawClasses(ctx, site)
 }
 
 // rawCoverage says which raw rows of a site are left.
@@ -73,7 +71,6 @@ type rawCoverage struct {
 	// availableFrom is the civil date after the last one with a closed visit
 	// whose raw rows are gone. It is zero when none is missing.
 	availableFrom time.Time
-	classes       []int16
 }
 
 // rawCoverageTTL bounds how long another process's changes to closed visits
@@ -251,28 +248,17 @@ func (e *Engine) currentRawPartitions(ctx context.Context, memo *rawCoverageMemo
 	return loaded, nil
 }
 
-// usedClasses lists the retention classes that hold raw rows of the site. Going
-// back to the savepoint releases the locks of each lookup, so that the partitions
-// of only one class are locked at a time.
-func usedClasses(ctx context.Context, tx pgx.Tx, siteID int32) ([]int16, error) {
-	var classes []int16
-	for _, class := range db.RetentionClasses() {
-		savepoint, err := tx.Begin(ctx)
-		if err != nil {
-			return nil, err
-		}
-		used := false
-		if err := savepoint.QueryRow(ctx, `select exists(select 1 from sessions where site_id=$1 and retention_class=$2)`, siteID, int16(class)).Scan(&used); err != nil {
-			return nil, err
-		}
-		if err := savepoint.Rollback(ctx); err != nil {
-			return nil, err
-		}
-		if used {
-			classes = append(classes, int16(class))
-		}
+// lookUp runs fn and goes back to a savepoint, which releases its locks. So the
+// lookups of one read lock the partitions of only one class or month at a time.
+func lookUp(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) error {
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return classes, nil
+	if err := fn(savepoint); err != nil {
+		return err
+	}
+	return savepoint.Rollback(ctx)
 }
 
 // rawSampleDays is how many UTC days one lookup covers. The constant range
@@ -284,14 +270,30 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 	if err != nil {
 		return rawCoverage{}, err
 	}
+	days := e.suspectDays(metadata, partitions)
 	var coverage rawCoverage
-	if err := e.read(ctx, func(tx pgx.Tx) (err error) {
-		coverage.classes, err = usedClasses(ctx, tx, site.ID)
-		return err
-	}); err != nil {
+	// All lookups take one place together, so that they wait in the queue once.
+	err = e.read(ctx, func(tx pgx.Tx) (err error) {
+		lost, err := lastLostActivity(ctx, tx, site.ID, days, partitions)
+		if err != nil || lost.IsZero() {
+			return err
+		}
+		location := site.TZ
+		if location == nil {
+			location = time.UTC
+		}
+		coverage.availableFrom = civilDate(lost.In(location)).AddDate(0, 0, 1)
+		return nil
+	})
+	if err != nil {
 		return rawCoverage{}, err
 	}
+	return coverage, nil
+}
 
+// suspectDays lists the UTC days, newest first, whose closed visits may have lost
+// their raw rows.
+func (e *Engine) suspectDays(metadata closeMetadata, partitions *rawPartitions) []time.Time {
 	// A closed day of the site covers parts of the UTC days around it. Whatever
 	// partitions exist, a day is only trusted while no class can have expired.
 	shortest := int(slices.Max(db.RetentionClasses()))
@@ -315,26 +317,7 @@ func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partition
 		days = append(days, day)
 	}
 	slices.SortFunc(days, func(a, b time.Time) int { return b.Compare(a) })
-	for len(days) > 0 {
-		count := 1
-		for count < len(days) && days[0].Sub(days[count]) < rawSampleDays*24*time.Hour {
-			count++
-		}
-		lost, err := e.lastLostActivity(ctx, site.ID, days[:count], partitions)
-		if err != nil {
-			return rawCoverage{}, err
-		}
-		if !lost.IsZero() {
-			location := site.TZ
-			if location == nil {
-				location = time.UTC
-			}
-			coverage.availableFrom = civilDate(lost.In(location)).AddDate(0, 0, 1)
-			return coverage, nil
-		}
-		days = days[count:]
-	}
-	return coverage, nil
+	return days
 }
 
 // rawSamplesSQL looks up the raw rows of the first and the last closed visit
@@ -376,10 +359,39 @@ where c.site_id=$1 and c.day between $5::date-1 and $5::date+1 and c.started_at 
 // the whole period. A dropped partition takes all visits of one retention class
 // and UTC day, and the class follows the site's setting over time, so the first
 // and the last visit of a day tell. Only the day found is compared in full.
-func (e *Engine) lastLostActivity(ctx context.Context, siteID int32, days []time.Time, partitions *rawPartitions) (time.Time, error) {
+func lastLostActivity(ctx context.Context, tx pgx.Tx, siteID int32, days []time.Time, partitions *rawPartitions) (time.Time, error) {
+	for len(days) > 0 {
+		count := 1
+		for count < len(days) && days[0].Sub(days[count]) < rawSampleDays*24*time.Hour {
+			count++
+		}
+		incomplete, err := incompleteDays(ctx, tx, siteID, days[:count], partitions)
+		if err != nil {
+			return time.Time{}, err
+		}
+		for _, day := range incomplete {
+			classes, _ := partitions.classes(day)
+			var lost *time.Time
+			if err := lookUp(ctx, tx, func(tx pgx.Tx) error {
+				return tx.QueryRow(ctx, lostActivitySQL, siteID, day, day.AddDate(0, 0, 1), classes, dateParam(day)).Scan(&lost)
+			}); err != nil {
+				return time.Time{}, err
+			}
+			if lost != nil {
+				return *lost, nil
+			}
+		}
+		days = days[count:]
+	}
+	return time.Time{}, nil
+}
+
+// incompleteDays lists those of the days, in their order, whose first or last
+// visit has no raw rows or is of a class that can have lost some.
+func incompleteDays(ctx context.Context, tx pgx.Tx, siteID int32, days []time.Time, partitions *rawPartitions) ([]time.Time, error) {
 	last, first := days[0], days[len(days)-1]
 	incomplete := make(map[time.Time]bool)
-	if err := e.read(ctx, func(tx pgx.Tx) error {
+	err := lookUp(ctx, tx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, rawSamplesSQL, siteID, days, dateParam(first), dateParam(last), first, last.AddDate(0, 0, 1))
 		if err != nil {
 			return err
@@ -394,23 +406,15 @@ func (e *Engine) lastLostActivity(ctx context.Context, siteID int32, days []time
 			return nil
 		})
 		return err
-	}); err != nil {
-		return time.Time{}, err
+	})
+	if err != nil {
+		return nil, err
 	}
+	var found []time.Time
 	for _, day := range days {
-		if !incomplete[day] {
-			continue
-		}
-		classes, _ := partitions.classes(day)
-		var lost *time.Time
-		if err := e.read(ctx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, lostActivitySQL, siteID, day, day.AddDate(0, 0, 1), classes, dateParam(day)).Scan(&lost)
-		}); err != nil {
-			return time.Time{}, err
-		}
-		if lost != nil {
-			return *lost, nil
+		if incomplete[day] {
+			found = append(found, day)
 		}
 	}
-	return time.Time{}, nil
+	return found, nil
 }

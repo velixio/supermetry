@@ -9,7 +9,7 @@ import { expect, test, type Owner } from './fixtures'
 // cannot show the difference, so these tests talk to the real server.
 
 const wrongPassword = 'not-the-password'
-const refused = /password or (verification |authentication )?code is (invalid|not correct)|password or email address is invalid|current password is invalid/i
+const refused = /password or the (verification |authentication )?code is wrong|password or (verification |authentication )?code is not correct|email address or the password is wrong|current password is wrong/i
 
 function sql(owner: Owner, statement: string): string {
   if (!/^supermetry_e2e_\d+$/.test(owner.schema)) throw new Error('isolated e2e schema required')
@@ -137,10 +137,10 @@ const updateStatus = {
  * Two forms need a service that the test server lacks, and it refuses them before it looks at the password. They get
  * the answer the server has for a wrong password; the session and its end are real.
  */
-const refuseWhileSignedIn = (page: Page, owner: Owner, account: Account, url: string, detail: string) => page.route(url, (route) =>
+const refuseWhileSignedIn = (page: Page, owner: Owner, account: Account, url: string, code: string, detail: string) => page.route(url, (route) =>
   sql(owner, `select count(*) from user_sessions where user_id=${account.id}`) === '0'
     ? route.continue()
-    : route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401, detail }) }))
+    : route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401, code, detail }) }))
 
 const forms: Form[] = [
   {
@@ -183,7 +183,7 @@ const forms: Form[] = [
     name: 'update', path: () => '/app/admin/update',
     prepare: async (page, owner, account) => {
       await page.route('**/api/private/admin/update', (route) => route.fulfill({ json: updateStatus }))
-      await refuseWhileSignedIn(page, owner, account, '**/api/private/admin/update/apply', 'password or verification code is invalid')
+      await refuseWhileSignedIn(page, owner, account, '**/api/private/admin/update/apply', 'wrong_password_or_code', 'password or verification code is invalid')
     },
     open: (page) => page.getByRole('button', { name: 'Update to 1.3.0' }).click(),
     password: 'Current password', submit: 'Start update',
@@ -199,7 +199,7 @@ const forms: Form[] = [
   {
     name: 'email change', path: () => '/app/account/profile', open: async () => {}, inPage: true, secondFactor: false,
     // The test server sends no email.
-    prepare: (page, owner, account) => refuseWhileSignedIn(page, owner, account, '**/api/private/me/email', 'password or email address is invalid'),
+    prepare: (page, owner, account) => refuseWhileSignedIn(page, owner, account, '**/api/private/me/email', 'wrong_password_or_email', 'password or email address is invalid'),
     fill: (page) => page.getByLabel('New email').fill('dialog-new@supermetry.test'),
     password: 'Email change password', submit: 'Send confirmation',
   },

@@ -25,7 +25,7 @@ export const fullReport = {
   exportFailed: 'The export failed. Try again.',
   needOneColumn: 'Choose at least one column to export.',
   noPermission: 'Exporting needs the data export permission. Ask an organization owner or admin for access.',
-  exportScope: 'Exports honour the active filters and date range and include every row, not only those loaded here.',
+  exportScope: 'Exports honour the active filters and date range and include the rows not loaded here, up to a limit.',
 }
 
 registerCatalogue('fullReport', fullReport)

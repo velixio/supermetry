@@ -12,9 +12,10 @@ import { appsCore } from '@/messages/appsCore'
 
 import { AppEmptyState } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppDeploys, useAppIssues, useAppOverview, useAppPlatforms } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { formatRate } from './format'
+import { formatRate, tooltipStyles } from './format'
 import { IssueRowsTable } from './IssuesTable'
 import { ReleaseHealth } from './ReleaseHealth'
 import { useActiveUsers } from './product/api'
@@ -40,7 +41,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const active = useActiveUsers(siteId, search, timezone)
   const deploys = useAppDeploys(siteId, search, timezone)
   const top = useAppIssues(siteId, search, timezone, { status: 'open', limit: 10 })
-  const header = <PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  const header = <><PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
   if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data
@@ -73,14 +74,14 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
         <CardHeader><CardTitle>{t.eventsAndCrashes} <InfoTip label={t.aboutEventsAndCrashes}>{t.eventsAndCrashesTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noEvents}</p> : (
-            <div className="h-64" role="img" aria-label={t.chartLabel}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid yAxisId="count" vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <YAxis yAxisId="rate" orientation="right" domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} formatter={(value, _name, item) => item.dataKey === 'crash_free_users' ? formatRate(typeof value === 'number' ? value : null) : value} />
                   <Bar yAxisId="count" dataKey="events" name={t.events} fill="var(--chart-2)" />
                   <Bar yAxisId="count" dataKey="crashes" name={t.crashes} fill="var(--chart-1)" />
                   <Line yAxisId="rate" dataKey="crash_free_users" name={t.crashFreeUsers} stroke="var(--chart-3)" dot={false} connectNulls />
@@ -123,7 +124,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
         <CardContent>
           {top.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loadingIssues}</p> : null}
           {top.isError ? <p role="alert" className="text-sm text-destructive">{top.error.message}</p> : null}
-          {top.data ? <IssueRowsTable org={org} site={site} issues={top.data.issues} search={search} /> : null}
+          {top.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={top.data.issues} search={search} /> : null}
         </CardContent>
       </Card>
     </PageContainer>

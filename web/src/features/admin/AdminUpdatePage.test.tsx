@@ -192,6 +192,48 @@ describe('AdminUpdatePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Do not start another update')
   })
 
+  it.each([
+    ['1.2.0', true],
+    ['1.3.0', false],
+    ['v1.10.0', false],
+    ['1.3.0-dev', true],
+  ])('with %s running, a failed update to 1.3.0 needs a recovery: %s', (current, needed) => {
+    available({
+      current_version: current, latest_version: '1.11.0',
+      job: {
+        id: 5, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: 'docker',
+        status: 'recovery_required', created_at: '2026-10-14T09:01:00Z', updated_at: '2026-10-14T09:02:00Z', finished_at: '2026-10-14T09:02:00Z',
+      },
+    })
+    render(<AdminUpdatePage />)
+    expect(screen.queryByText('Manual recovery is required') !== null).toBe(needed)
+    expect(screen.queryByRole('button', { name: 'Update to 1.11.0' }) === null).toBe(needed)
+  })
+
+  it.each([
+    ['docker', 'image_not_pinned', true, 'does not name the signed image', true],
+    ['docker', 'step_failed', true, 'Previous version still active', true],
+    ['docker', 'compose_override', true, 'Another Compose file', true],
+    ['docker', 'several_containers', true, 'Keep only the installed one', false],
+    ['docker', 'compose_changed', true, 'was changed during the update', false],
+    ['docker', 'database_unavailable', true, 'could not read the database', false],
+    ['docker', 'interrupted', true, 'You can start it again', false],
+    ['binary', 'interrupted_before_activation', true, 'You can start it again', false],
+    ['docker', 'image_not_pinned', false, 'does not name the signed image', false],
+    ['binary', 'step_failed', true, 'Previous version still active', false],
+  ])('says why a %s update failed with %s (newer version: %s)', (mode, code, newer, reason, command) => {
+    available({
+      update_available: newer,
+      job: {
+        id: 6, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: mode, error_code: code,
+        status: 'failed', created_at: '2026-10-14T09:01:00Z', updated_at: '2026-10-14T09:02:00Z', finished_at: '2026-10-14T09:02:00Z',
+      },
+    })
+    render(<AdminUpdatePage />)
+    expect(screen.getByRole('alert')).toHaveTextContent(reason)
+    expect(screen.queryAllByText(/install\.sh \| sudo sh -s -- --mode docker$/)).toHaveLength(command ? 1 : 0)
+  })
+
   it('explains when this deployment cannot be updated from the UI', () => {
     available({ update_supported: false, deployment_mode: undefined })
     render(<AdminUpdatePage />)

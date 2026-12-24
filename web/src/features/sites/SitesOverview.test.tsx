@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -33,11 +34,13 @@ const site: OverviewSite = {
   tracking_snippet: '<script data-site="docs-public"></script>',
 }
 
-function renderOverview(props: Partial<React.ComponentProps<typeof SitesOverview>> = {}) {
+type OverviewProps = ComponentProps<typeof SitesOverview>
+
+function renderOverview(props: Partial<OverviewProps> = {}, Overview: (props: OverviewProps) => React.ReactNode = SitesOverview) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = renderWithRouter(
     <QueryClientProvider client={client}>
-      <SitesOverview
+      <Overview
         canAdd
         orgs={[{ id: 3, name: 'Acme', slug: 'acme' }]}
         period="24h"
@@ -97,6 +100,14 @@ describe('sites overview', () => {
     expect(screen.getByText('No events for 26 hours')).toHaveClass('text-warning')
     expect(screen.getByText('1 new issue')).not.toHaveClass('text-warning')
     expect(screen.getByRole('link', { name: /Docs.*3 live.*No events for 26 hours · 1 new issue · Visitors down/i })).toBeVisible()
+  })
+
+  it('shows the last event in the zone of the project, like the day it was created', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, created_at: '2026-10-01T18:20:00Z', last_event_at: '2026-10-12T18:20:00Z' }] })
+    await renderOverview({ view: 'table' }).loaded()
+    const row = screen.getByRole('row', { name: /Docs/ })
+    expect(row).toHaveTextContent('Oct 2, 2026')
+    expect(row).toHaveTextContent(/Oct 13, 2026, 12:05/)
   })
 
   it('words every highlight kind and shows the line in the table view', async () => {
@@ -162,7 +173,7 @@ describe('sites overview', () => {
     expect(screen.queryByText(/shorter period/)).toBeNull()
 
     privateRequest.mockResolvedValue({ data: [{ ...site, name: 'Refreshed' }] })
-    fireEvent.click(screen.getByText('Retry'))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await loaded()
     expect(screen.getByText('Refreshed')).toBeVisible()
     expect(screen.queryByText(note)).toBeNull()
@@ -183,6 +194,51 @@ describe('sites overview', () => {
       expect(screen.queryByTestId('site-overview-card')).toBeNull()
       expect(client.getQueryData(sitesOverviewKey('7d'))).toBeUndefined()
     }
+  })
+
+  it('shows a refusal that arrives for a period already left, and loads again with Retry', async () => {
+    let refuse = (_problem: Error) => {}
+    privateRequest.mockImplementation((_method: string, url: string) => url.includes('period=30d')
+      ? new Promise((_resolve, reject) => { refuse = reject })
+      : Promise.resolve({ data: [site] }))
+    const { client, loaded } = renderOverview({}, (props) => {
+      const [period, setPeriod] = useState<OverviewProps['period']>('7d')
+      return <>
+        <button onClick={() => setPeriod('30d')}>to 30 days</button>
+        <button onClick={() => setPeriod('7d')}>back to 7 days</button>
+        <SitesOverview {...props} period={period} />
+      </>
+    })
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+    fireEvent.click(screen.getByText('to 30 days'))
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    fireEvent.click(screen.getByText('back to 7 days'))
+    // Only the request for 30 days is still running.
+    await waitFor(() => expect(client.isFetching({ queryKey: sitesOverviewKey('7d') })).toBe(0))
+    expect(client.isFetching()).toBe(1)
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+
+    refuse(new ApiProblem(403, { detail: 'Access refused' }))
+    await loaded()
+    expect(screen.getByRole('alert')).toHaveTextContent('Access refused')
+    expect(screen.queryByTestId('site-overview-card')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await loaded()
+    expect(screen.getByTestId('site-overview-card')).toBeVisible()
+  })
+
+  it('keeps the refusal in a second view when Retry in the first one is refused', async () => {
+    privateRequest.mockRejectedValue(new ApiProblem(403, { detail: 'Access refused' }))
+    const { loaded } = renderOverview({}, (props) => <><SitesOverview {...props} period="7d" /><SitesOverview {...props} period="30d" /></>)
+    await loaded()
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    const requests = privateRequest.mock.calls.length
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0])
+    await loaded()
+    expect(privateRequest.mock.calls.length).toBe(requests + 1)
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(screen.queryByRole('status', { name: 'Loading projects' })).toBeNull()
   })
 
   it('switches view through the remembered-preference callback and handles 100 sites', async () => {

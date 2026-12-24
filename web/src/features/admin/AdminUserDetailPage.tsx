@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { focusInstead } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminUser, useRevokeUserSessions, useSendPasswordReset, type AdminPasswordReset } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
+import { OneTimeLink } from './OneTimeLink'
 
 export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { userId: number; adminTotpEnabled?: boolean }) {
   const user = useAdminUser(userId)
@@ -24,7 +25,9 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
   const [confirm, setConfirm] = useState<'revoke' | 'reset' | null>(null)
   const [result, setResult] = useState<AdminPasswordReset | null>(null)
   const [notice, setNotice] = useState('')
-  const { copied, copy } = useCopyStatus()
+  // A new link gets the focus when the dialog closes: it is shown only once.
+  const copyLink = useRef<HTMLButtonElement>(null)
+  const newLink = useRef(false)
   const u = user.data
   const busy = revoke.isPending || reset.isPending
   const run = () => {
@@ -40,7 +43,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
     const data = new FormData(event.currentTarget)
     reset.mutate(
       { id: userId, password: String(data.get('password') ?? ''), totpCode: secondFactorCode(event.currentTarget) || undefined },
-      { onSuccess: (r) => { setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
+      { onSuccess: (r) => { newLink.current = Boolean(r.reset_url); setConfirm(null); setResult(r); setNotice(r.sent ? pagesAdmin.userDetail.resetEmailSent : '') } },
     )
   }
   return (
@@ -63,18 +66,11 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
           </section>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { revoke.reset(); setNotice(''); setConfirm('revoke') }}>{pagesAdmin.userDetail.revokeSessions}</Button>
-            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); setResult(null); setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
+            <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => { reset.reset(); setNotice(''); newLink.current = false; setConfirm('reset') }}>{pagesAdmin.userDetail.sendReset}</Button>
           </div>
           {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
           {result?.reset_url ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm text-muted-foreground">{uiFlows.admin.linkHint}</p>
-              <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{result.reset_url}</code>
-              <div className="flex items-center gap-3">
-                <Button type="button" variant="outline" onClick={() => void copy(result.reset_url ?? '')}>{uiFlows.common.copy}</Button>
-                {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
-              </div>
-            </div>
+            <OneTimeLink key={result.reset_url} userId={userId} url={result.reset_url} resetId={result.reset_id} copyRef={copyLink} />
           ) : null}
         </div>
       ) : null}
@@ -92,7 +88,7 @@ export function AdminUserDetailPage({ userId, adminTotpEnabled = false }: { user
         </AlertDialogContent>
       </AlertDialog>
       <Dialog open={confirm === 'reset'} onOpenChange={(open) => { if (!open) closeReset() }}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(event) => focusInstead(event, newLink.current ? copyLink.current : null)}>
           <DialogHeader>
             <DialogTitle>{pagesAdmin.userDetail.resetTitle}</DialogTitle>
             <DialogDescription>{pagesAdmin.userDetail.resetBody}</DialogDescription>

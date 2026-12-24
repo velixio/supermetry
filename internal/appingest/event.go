@@ -13,10 +13,13 @@ import (
 	"unicode/utf8"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/apprelease"
 )
 
 const (
-	maxEventsPerRequest = 20
+	// MaxEventsPerRequest is also the smallest useful size of the web writer's
+	// queue: a request takes a place for each of its screens and custom events.
+	MaxEventsPerRequest = 20
 	maxRequestBytes     = 16 << 10
 	maxTags             = 20
 	maxTagKeyBytes      = 64
@@ -102,6 +105,10 @@ type Event struct {
 	GroupingAlias string
 	OwnerUserID   int64  // the user ownership rules route a new issue to; 0 for none
 	Title         string // issue title when the normaliser derived one; else built from kind, type and frames
+
+	// ClockChecked: the request said when it was sent, so TS is right within a few
+	// minutes even if the clock of the sender is wrong. In memory only.
+	ClockChecked bool
 }
 
 var errInvalid = errors.New("invalid app event")
@@ -168,7 +175,7 @@ func ParseEvent(m map[string]any) (Event, error) {
 		limit int
 		dst   *string
 	}{
-		{"release", 64, &e.Release}, {"build", 64, &e.Build}, {"environment", 32, &e.Environment},
+		{"release", apprelease.MaxLength, &e.Release}, {"build", 64, &e.Build}, {"environment", 32, &e.Environment},
 		{"os_version", 32, &e.OSVersion}, {"device_class", 32, &e.DeviceClass}, {"runtime", 32, &e.Runtime},
 		{"error_type", 64, &e.ErrorType}, {"install_id", 128, &e.InstallID}, {"session_id", 64, &e.SessionID},
 	} {

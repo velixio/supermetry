@@ -20,6 +20,7 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/replay"
 	coresites "supermetry/internal/sites"
 )
@@ -83,8 +84,13 @@ func (h *handler) listReplays(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
 		return
 	}
+	classes, err := rawclass.For(h.deps.Store.Pool).Classes(r.Context(), site.ID, site.Retention)
+	if err != nil {
+		reportError(w, err)
+		return
+	}
 	filter := replay.ListFilter{
-		SiteID: site.ID, UserID: principal.UserID, Retention: int16(site.Retention), From: from, To: to, Limit: limit,
+		SiteID: site.ID, UserID: principal.UserID, Classes: classes, From: from, To: to, Limit: limit,
 		Query: query, MinDuration: minDuration, MaxDuration: maxDuration, HasEvents: hasEvents, Saved: saved, TotalCap: listResultTotalCap,
 	}
 	if hasCursor {
@@ -449,6 +455,20 @@ func (h *handler) putReplayStorage(w http.ResponseWriter, r *http.Request) {
 	if next.Backend == "s3" && (next.S3.Endpoint == "" || next.S3.Bucket == "" || next.S3.Region == "" || next.S3.AccessKey == "" || next.S3.SecretKey == "") {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "all S3 fields except prefix are required")
 		return
+	}
+	if request.Migrate {
+		same, err := replay.SamePlace(
+			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, current),
+			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, next),
+		)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the server cannot tell whether the new place is another one")
+			return
+		}
+		if same {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other")
+			return
+		}
 	}
 	sealed, err := replay.SealStoredStorage(h.deps.SecretKey, next)
 	if err != nil {

@@ -40,6 +40,8 @@ type FeatureAdoption struct {
 	ActiveUsers int64      `json:"active_users"` // distinct installs with any product activity
 	Share       *float64   `json:"share"`        // Users / ActiveUsers; nil without active installs
 	Series      []DayCount `json:"series"`       // distinct installs using the set per local day
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 func validFeatureSet(name string, events []string) (string, []string, error) {
@@ -120,6 +122,10 @@ func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, se
 	if err != nil {
 		return FeatureAdoption{}, err
 	}
+	classes, err := q.rawClasses(ctx, scope)
+	if err != nil {
+		return FeatureAdoption{}, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return FeatureAdoption{}, err
@@ -133,6 +139,10 @@ func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, se
 	if err != nil {
 		return FeatureAdoption{}, err
 	}
+	out := FeatureAdoption{}
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return out, err
+	}
 	tz := scope.loc().String()
 	rows, err := q.db.Query(ctx, `
 with scoped as (
@@ -140,18 +150,17 @@ with scoped as (
          (e.kind = 1 and n.value = any($5::text[])) as hit
   from events e
   left join dict n on n.kind = 7 and n.id = e.name_id and e.kind = 1
-  where e.site_id = $1 and e.ts >= $2 and e.ts < $3
+  where e.site_id = $1 and e.retention_class = any($6) and e.ts >= $2 and e.ts < $3
 )
 select day, count(distinct visitor_id) filter (where hit)::int8, 0::int8 from scoped group by day
 union all
 select null, count(distinct visitor_id) filter (where hit)::int8, count(distinct visitor_id)::int8 from scoped`,
-		scope.SiteID, w.start, w.end, tz, names)
+		scope.SiteID, w.start, w.end, tz, names, classes)
 	if err != nil {
 		return FeatureAdoption{}, err
 	}
 	defer rows.Close()
 	perDay := map[string]int64{}
-	out := FeatureAdoption{}
 	for rows.Next() {
 		var day *time.Time
 		var users, active int64

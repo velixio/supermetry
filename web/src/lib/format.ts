@@ -20,6 +20,15 @@ function numberFormat(kind: 'regular' | 'compact' | 'percent' | 'bytes-precise' 
   return format
 }
 
+/** The zone itself, or UTC if this browser does not know it. */
+export function knownZone(timeZone: string): string {
+  try {
+    return timeZone && new Intl.DateTimeFormat('en', { timeZone }) ? timeZone : 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
 function number(value: number): string {
   return Math.abs(value) >= 10_000
     ? numberFormat('compact').format(value)

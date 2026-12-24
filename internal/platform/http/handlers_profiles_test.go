@@ -103,6 +103,7 @@ func newProfileFixture(t *testing.T, modes ...privacy.Mode) profileFixture {
 		"restricted":    {UserID: userID, OrgID: orgID, Role: authz.RoleViewer, SiteIDs: []int32{disabledID}, Capabilities: []string{"profiles.read"}},
 		"billing-only":  {UserID: userID, OrgID: orgID, Role: authz.RoleViewer, SiteIDs: []int32{}, BillingAdmin: true},
 		"key-no-scope":  {KeyID: 12, OrgID: orgID, Role: authz.RoleKey},
+		"one-site-key":  {KeyID: 14, OrgID: orgID, Role: authz.RoleKey, Scopes: []string{"profiles:read"}, SiteIDs: []int32{siteID}},
 	}
 	tombstones := profiletombstone.New(pool, nil)
 	diskReplays, err := replay.NewDiskStore(t.TempDir())
@@ -223,6 +224,24 @@ values ($1,30,'2026-10-09','2026-10-09T08:00:00Z',99,999,1,$2)`, f.siteID, other
 	}
 	if len(page.Timeline) != 1 || page.NextCursor != nil || page.Total != 3 || page.TotalCapped {
 		t.Fatalf("second timeline page=%+v", page)
+	}
+}
+
+// Events from before a change of the site's retention stay in their old class.
+func TestProfilesCountEventsOfAllRetentionClasses(t *testing.T) {
+	f := newProfileFixture(t)
+	if _, err := f.pool.Exec(context.Background(), `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id)
+		select $1,class,'2026-10-08','2026-10-08T12:00:00Z',10,200+class,1,$2 from unnest(array[0,7,90,365]) class`, f.siteID, f.profileID); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		fmt.Sprintf("/api/private/sites/%d/profiles", f.siteID): `"sessions":6`,
+		fmt.Sprintf("/api/private/profiles/%d", f.profileID):    `"total":7`,
+	} {
+		got := f.request(t, "viewer", http.MethodGet, path)
+		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"events":7`) || !strings.Contains(got.Body.String(), want) {
+			t.Errorf("%s: status %d, want 7 events in 6 sessions: %s", path, got.Code, got.Body.String())
+		}
 	}
 }
 
@@ -419,6 +438,27 @@ func TestProfileErasureStatusAuthorizationAndRetry(t *testing.T) {
 		})
 	}
 
+	counts := func(want string) {
+		t.Helper()
+		for actor, path := range map[string]string{"owner": privatePath, "key": publicPath} {
+			var got struct {
+				CustomEventsKept   any `json:"custom_events_kept"`
+				SharedSessionsKept any `json:"shared_sessions_kept"`
+			}
+			if err := json.Unmarshal(f.request(t, actor, http.MethodGet, path).Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(got) != want {
+				t.Errorf("%s counts=%v, want %s", actor, got, want)
+			}
+		}
+	}
+	counts("{<nil> <nil>}")
+	if _, err := f.pool.Exec(context.Background(), `update profile_erasure_requests set custom_events_kept=2,shared_sessions_kept=0 where id=$1`, accepted.ErasureID); err != nil {
+		t.Fatal(err)
+	}
+	counts("{2 0}")
+
 	if _, err := f.pool.Exec(context.Background(), `update profile_erasure_requests set status='failed',attempts=20,last_error='storage unavailable' where id=$1`, accepted.ErasureID); err != nil {
 		t.Fatal(err)
 	}
@@ -570,5 +610,46 @@ func TestAnonymousHistoricalReadsBlockedButErasureAllowed(t *testing.T) {
 	response := f.request(t, "owner", http.MethodDelete, fmt.Sprintf("/api/private/profiles/%d", f.profileID))
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("erasure: %d %s", response.Code, response.Body.String())
+	}
+}
+
+// The counts of a linked app project need access to that project as well.
+func TestProfileErasureHidesLinkedAppCountsWithoutAccess(t *testing.T) {
+	f := newProfileFixture(t)
+	ctx := context.Background()
+	var appID int32
+	if err := f.pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,timezone,retention_class,kind)
+		select org_id,'linkedapp001','App','UTC',30,'app' from sites where id=$1 returning id`, f.siteID).Scan(&appID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update sites set settings=jsonb_set(settings,'{app_link}',to_jsonb($2::integer)) where id=$1`, f.siteID, appID); err != nil {
+		t.Fatal(err)
+	}
+	var accepted struct {
+		ErasureID int64 `json:"erasure_id"`
+	}
+	if err := json.Unmarshal(f.request(t, "owner", http.MethodDelete, fmt.Sprintf("/api/private/profiles/%d", f.profileID)).Body.Bytes(), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := f.pool.Exec(ctx, `update profile_erasure_requests set linked_app_events_anonymized=4,linked_app_records_kept=0 where id=$1 and linked_app_id=$2 and linked_app_hash is not null`, accepted.ErasureID, appID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("request does not name the linked app: %v %v", tag, err)
+	}
+	for _, test := range []struct{ actor, path, want string }{
+		{"owner", fmt.Sprintf("/api/private/erasures/%d", accepted.ErasureID), "{4 0}"},
+		{"key", fmt.Sprintf("/api/public/v1/erasures/%d", accepted.ErasureID), "{4 0}"},
+		{"one-site-key", fmt.Sprintf("/api/public/v1/erasures/%d", accepted.ErasureID), "{<nil> <nil>}"},
+	} {
+		response := f.request(t, test.actor, http.MethodGet, test.path)
+		var got struct {
+			Anonymized any `json:"linked_app_events_anonymized"`
+			Kept       any `json:"linked_app_records_kept"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || fmt.Sprint(got) != test.want {
+			t.Errorf("%s: status=%d counts=%v, want %s", test.actor, response.Code, got, test.want)
+		}
 	}
 }

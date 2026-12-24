@@ -73,11 +73,18 @@ export function SortHeader({ field, label, sort, onSort }: { field: string; labe
   )
 }
 
-/** "Load more" under a cursor-paged list; renders nothing on the last page. */
-export function LoadMore({ query }: { query: { hasNextPage?: boolean; isFetchingNextPage?: boolean; fetchNextPage?: () => unknown } }) {
+/** "Load more" under a cursor-paged list, with the error of the last try; `loadMore` and `error` come from useLoadMore. */
+export function LoadMore({ query, loadMore, error }: { query: { hasNextPage: boolean; isFetchingNextPage: boolean }; loadMore: () => Promise<void>; error: Error | null }) {
   if (!query.hasNextPage) return null
-  return <Button type="button" variant="outline" className="self-start max-sm:min-h-11" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage?.()}>{query.isFetchingNextPage ? en.admin.loading : en.admin.loadMore}</Button>
+  return (
+    <div className="flex flex-col gap-2">
+      <ErrorLine error={error} />
+      <Button type="button" variant="outline" className="self-start max-sm:min-h-11" aria-disabled={query.isFetchingNextPage} onClick={() => void loadMore()}>{query.isFetchingNextPage ? en.admin.loading : en.admin.loadMore}</Button>
+    </div>
+  )
 }
 
 export const tableClass = 'w-full min-w-[40rem] text-start text-sm'
 export const cellClass = 'px-3 py-2 align-top'
+/** For a row with tabIndex={-1}, which takes the focus after "Load more". An outline, as table rows do not always show a ring. */
+export const rowFocusClass = 'outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid'

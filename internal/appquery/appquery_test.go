@@ -508,7 +508,7 @@ func TestSetStatus(t *testing.T) {
 		t.Fatalf("stored = %q %v", stored, err)
 	}
 	for _, bad := range []appquery.StatusInput{
-		{Status: "regressed"}, {Status: "bogus"}, {Status: "open", ResolvedInRelease: str("1.0.0")}, {Status: "resolved", ResolvedInRelease: str(strings.Repeat("x", 65))},
+		{Status: "regressed"}, {Status: "bogus"}, {Status: "open", ResolvedInRelease: str("1.0.0")}, {Status: "resolved", ResolvedInRelease: str(strings.Repeat("x", 201))},
 	} {
 		if _, err := setStatus(t, e, i2, bad); !errors.Is(err, appquery.ErrInvalid) {
 			t.Errorf("%+v err = %v, want ErrInvalid", bad, err)

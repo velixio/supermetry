@@ -2,7 +2,9 @@ package alerts
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,13 +43,35 @@ func TestAppStoreReadsCandidatesFromTheFixture(t *testing.T) {
 		t.Fatalf("Site() = %+v, %v", site, err)
 	}
 
-	issues, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), nil, 10)
+	issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{}, 10)
 	if err != nil || len(issues) != 2 {
 		t.Fatalf("NewIssues() = %+v, %v", issues, err)
 	}
-	crashes, err := store.NewIssues(ctx, f.SiteID, at("2026-11-14", "00:00:00"), []string{"crash"}, 10)
+	crashes, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-14", "00:00:00"), Filters{Kinds: []string{"crash"}}, 10)
 	if err != nil || len(crashes) != 1 || crashes[0].ID != f.Issues["I3"] || crashes[0].Release != "1.10.0" || crashes[0].Events != 1 {
 		t.Fatalf("NewIssues(crash) = %+v, %v", crashes, err)
+	}
+
+	// An issue whose first event arrived days later is new when it arrives.
+	old := func() bool {
+		t.Helper()
+		issues, err := store.NewIssues(ctx, f.SiteID, 0, at("2026-11-20", "00:00:00"), Filters{}, 10)
+		if err != nil || len(issues) > 1 || len(issues) == 1 && issues[0].ID != f.Issues["I3"] {
+			t.Fatalf("NewIssues(late) = %+v, %v", issues, err)
+		}
+		return len(issues) == 1
+	}
+	for day, want := range map[string]bool{"2026-11-19": false, "2026-11-20": true} {
+		if _, err := f.Pool.Exec(ctx, `delete from app_issue_activity where kind='first_seen'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Pool.Exec(ctx, `insert into app_issue_activity(site_id,issue_id,at,kind) values ($1,$2,$3,'first_seen'),($1,$4,$3,'assigned')`,
+			f.SiteID, f.Issues["I3"], at(day, "10:00:00"), f.Issues["I1"]); err != nil {
+			t.Fatal(err)
+		}
+		if got := old(); got != want {
+			t.Errorf("an issue created on %s is new: %t, want %t", day, got, want)
+		}
 	}
 
 	if _, err := f.Pool.Exec(ctx, `update app_issues set regressed_at=$2 where id=$1`, f.Issues["I1"], at("2026-11-15", "09:30:00")); err != nil {
@@ -120,5 +144,63 @@ func TestAppStoreDedupKeys(t *testing.T) {
 	}
 	if got, _ := store.AppFired(ctx, alertID, []string{"issue:1"}); len(got) != 0 {
 		t.Fatalf("after forget = %v", got)
+	}
+}
+
+// Older versions stored long names cut to 64 bytes, so after the update the full
+// name of an old build is new. It must not count as the latest release.
+func TestLatestReleaseWithLongNamesAfterTheUpdate(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	name := func(n int) string {
+		return fmt.Sprintf("com.example.a-rather-long-application-name-for-the-shop@build-%d-of-the-main-branch-7f3a", n)
+	}
+	if _, err := f.Pool.Exec(ctx, `delete from app_events`); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []struct{ release, at string }{
+		{name(1)[:64], "2026-11-01T10:00:00Z"}, {name(2)[:64], "2026-11-05T10:00:00Z"},
+		{name(2), "2026-11-15T08:00:00Z"}, {name(1), "2026-11-15T09:00:00Z"},
+	} {
+		if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,install_hash) values ($1,$2,$2,$3,'session',$4,$5)`,
+			f.SiteID, e.at, fmt.Sprint("long", i), e.release, []byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release, err := NewAppStore(f.Pool).LatestRelease(ctx, f.SiteID, time.Date(2026, 11, 15, 7, 59, 0, 0, time.UTC), 1)
+	if err != nil || release == nil {
+		t.Fatalf("LatestRelease = %+v, %v", release, err)
+	}
+	if release.Release != name(2) {
+		t.Fatalf("latest release = %q", release.Release)
+	}
+}
+
+// Several builds can have one cut name. An alert must watch the newest one, also
+// when its name comes first in the alphabet.
+func TestLatestReleaseOfBuildsWithOneCutName(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	if _, err := f.Pool.Exec(ctx, `delete from app_events`); err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("a", 64)
+	n := 0
+	add := func(release, at string, installs int) {
+		t.Helper()
+		for i := range installs {
+			n++
+			if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,install_hash) values ($1,$2,$2,$3,'session',$4,$5)`,
+				f.SiteID, at, fmt.Sprint("cut", n), release, []byte{byte(n), byte(i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(name, "2026-11-01T10:00:00Z", 1)
+	add(name+"-build-9", "2026-11-12T10:00:00Z", 5)
+	add(name+"-build-10", "2026-11-14T10:00:00Z", 5)
+	release, err := NewAppStore(f.Pool).LatestRelease(ctx, f.SiteID, time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), 5)
+	if err != nil || release == nil || release.Release != name+"-build-10" {
+		t.Fatalf("LatestRelease = %+v, %v", release, err)
 	}
 }

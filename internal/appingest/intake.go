@@ -137,9 +137,10 @@ func NewIntake(cfg Config) *Intake {
 // Queue is the receive side of the queue, for the writer.
 func (in *Intake) Queue() <-chan Queued { return in.ch }
 
-// Drop records a dropped event in the site's drop statistics.
+// Drop records a dropped event in the site's drop statistics. An empty site
+// stands for a sender whose project is not known and is not counted.
 func (in *Intake) Drop(site sites.Site, now time.Time, reason dropstats.Reason) {
-	if in == nil || in.dropStats == nil {
+	if in == nil || in.dropStats == nil || site.ID == 0 {
 		return
 	}
 	in.dropStats.Record(site.ID, salts.LocalDay(now, site.TZ), reason, "")
@@ -234,26 +235,6 @@ func (in *Intake) accept(site sites.Site, budgetKey string, now time.Time, ev Ev
 	return Outcome{Stripped: stripped}
 }
 
-// Gate applies the duplicate and key-budget checks to a product event, which
-// bypasses the app_events queue. On success it returns a release func that
-// forgets the event id again, for when the hit could not be queued.
-func (in *Intake) Gate(site sites.Site, budgetKey string, now time.Time, id string) (Outcome, func()) {
-	if site.App == nil {
-		return Outcome{Reason: ReasonInvalid}, nil
-	}
-	if in.dedup.seen(dedupKey{site.ID, id}, now) {
-		in.Drop(site, now, dropstats.AppDuplicate)
-		return Outcome{Reason: ReasonDuplicate}, nil
-	}
-	release := func() { in.dedup.release(dedupKey{site.ID, id}) }
-	if !in.budgets.take(budgetKey, now) {
-		release()
-		in.Drop(site, now, dropstats.AppRateLimited)
-		return Outcome{Reason: ReasonRateLimited}, nil
-	}
-	return Outcome{}, release
-}
-
 // Settled reports whether every queued event has been through a Writer's flush,
 // so tests can wait for the database instead of sleeping.
 func (in *Intake) Settled() bool { return in.handled.Load() == in.queued.Load() }
@@ -341,16 +322,26 @@ type ttlSet struct {
 	rotated time.Time
 	cur     map[dedupKey]time.Time
 	prev    map[dedupKey]time.Time
+	claims  map[dedupKey]struct{} // held by requests that are not answered yet
 }
 
 func newTTLSet(max int, ttl time.Duration) *ttlSet {
-	return &ttlSet{max: max, ttl: ttl, cur: map[dedupKey]time.Time{}, prev: map[dedupKey]time.Time{}}
+	return &ttlSet{max: max, ttl: ttl, cur: map[dedupKey]time.Time{}, prev: map[dedupKey]time.Time{}, claims: map[dedupKey]struct{}{}}
 }
 
 // seen reports whether the key is inside the window and records it if not.
 func (s *ttlSet) seen(key dedupKey, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.contains(key, now) {
+		return true
+	}
+	s.cur[key] = now
+	return false
+}
+
+// contains needs the lock.
+func (s *ttlSet) contains(key dedupKey, now time.Time) bool {
 	if s.rotated.IsZero() {
 		s.rotated = now
 	}
@@ -362,8 +353,49 @@ func (s *ttlSet) seen(key dedupKey, now time.Time) bool {
 			return true
 		}
 	}
-	s.cur[key] = now
 	return false
+}
+
+type claim int
+
+const (
+	claimed   claim = iota // the caller must confirm or drop the claim
+	claimSeen              // already received
+	claimHeld              // another request holds it, and may still be refused
+)
+
+// claim holds a key for a request that may still be refused as a whole. The key
+// counts as received only after confirm.
+func (s *ttlSet) claim(key dedupKey, now time.Time) claim {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.contains(key, now) {
+		return claimSeen
+	}
+	if _, held := s.claims[key]; held {
+		return claimHeld
+	}
+	s.claims[key] = struct{}{}
+	return claimed
+}
+
+// confirm ends a claim and records the key. It is false when the key was
+// recorded in the meantime.
+func (s *ttlSet) confirm(key dedupKey, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.claims, key)
+	if s.contains(key, now) {
+		return false
+	}
+	s.cur[key] = now
+	return true
+}
+
+func (s *ttlSet) dropClaim(key dedupKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.claims, key)
 }
 
 func (s *ttlSet) release(key dedupKey) {
@@ -392,18 +424,29 @@ func newBudgetMap(capacity float64, per time.Duration) *budgetMap {
 }
 
 // has reports whether a take would succeed now, without changing the bucket.
-func (b *budgetMap) has(key string, now time.Time) bool {
+func (b *budgetMap) has(key string, now time.Time) bool { return b.left(key, now) >= 1 }
+
+func (b *budgetMap) left(key string, now time.Time) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cell, ok := b.buckets[key]
 	if !ok {
-		return true
+		return b.capacity
 	}
 	tokens := cell.tokens
 	if elapsed := now.Sub(cell.last).Seconds(); elapsed > 0 {
 		tokens = min(b.capacity, tokens+elapsed*b.perSec)
 	}
-	return tokens >= 1
+	return tokens
+}
+
+// give undoes one take.
+func (b *budgetMap) give(key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if cell, ok := b.buckets[key]; ok {
+		cell.tokens = min(b.capacity, cell.tokens+1)
+	}
 }
 
 func (b *budgetMap) take(key string, now time.Time) bool {

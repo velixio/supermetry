@@ -11,9 +11,10 @@ import { uiAlerts as t } from '@/messages/uiAlerts'
 import { type AlertRule, useAlerts } from '@/features/settings/alertsApi'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { knownZone } from '@/lib/format'
 
 import { CheckField, selectClass } from './fieldBits'
-import { formatInZone, nextOccurrences } from './maintenance'
+import { formatInZone, localInstant, nextOccurrences } from './maintenance'
 
 export type AlertSilence = components['schemas']['AlertSilence']
 type SilenceInput = components['schemas']['AlertSilenceInput']
@@ -27,11 +28,8 @@ export function useSilences(siteId: number, orgId: number) {
   return useQuery({ queryKey: keyOf(siteId), queryFn: () => privateRequest<{ data: AlertSilence[] }>('GET', base(siteId), { orgId }) })
 }
 
-/** A datetime-local value (the browser's zone) as an ISO instant. */
-const toIso = (local: string) => (local ? new Date(local).toISOString() : undefined)
-
-export function describeSilence(s: AlertSilence): string {
-  if (s.kind === 'silence') return t.silences.oneOff(new Date(s.starts_at).toLocaleString(), s.ends_at ? new Date(s.ends_at).toLocaleString() : t.silences.furtherNotice)
+export function describeSilence(s: AlertSilence, timezone: string): string {
+  if (s.kind === 'silence') return t.silences.oneOff(formatInZone(new Date(s.starts_at), timezone), s.ends_at ? formatInZone(new Date(s.ends_at), timezone) : t.silences.furtherNotice)
   const when = (s.weekdays ?? []).map(dayName).join(', ')
   return t.silences.recurring(when, s.start_time ?? '', s.duration_minutes ?? 0, s.tz ?? '')
 }
@@ -60,7 +58,7 @@ export function SilencesPage({ siteId, orgId, siteTimezone, canEdit }: { siteId:
                 <Badge variant="secondary">{s.kind === 'silence' ? t.silences.silence : t.silences.maintenance}</Badge>
                 <span className="font-medium">{s.alert_id ? (rules.find((r) => r.id === s.alert_id)?.name ?? t.silences.rule(s.alert_id)) : t.silences.allRules}</span>
               </div>
-              <p className="text-sm text-muted-foreground">{describeSilence(s)}{s.reason ? ` · ${s.reason}` : ''}</p>
+              <p className="text-sm text-muted-foreground">{describeSilence(s, siteTimezone)}{s.reason ? ` · ${s.reason}` : ''}</p>
             </div>
             {canEdit ? <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t.common.delete}</Button> : null}
           </li>
@@ -87,15 +85,18 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
   const [duration, setDuration] = useState(120)
   const [tz, setTz] = useState(siteTimezone)
   const [reason, setReason] = useState('')
+  // Until the zone of a window is typed in full, the date is read in the zone of the project.
+  const projectZone = knownZone(siteTimezone)
+  const windowZone = knownZone(tz) === tz ? tz : projectZone
   const preview = kind === 'maintenance' ? safePreview(weekdays, startTime, duration, tz) : []
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const input: SilenceInput = { kind, reason, ...(alertId ? { alert_id: Number(alertId) } : {}) }
     if (kind === 'silence') {
-      Object.assign(input, { starts_at: toIso(starts), ends_at: toIso(ends) })
+      Object.assign(input, { starts_at: localInstant(starts, projectZone), ends_at: localInstant(ends, projectZone) })
     } else {
-      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: toIso(ends) } : {}) })
+      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: localInstant(ends, windowZone) } : {}) })
     }
     void onCreate(input).catch(() => undefined)
   }
@@ -129,6 +130,7 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
               <FieldLabel htmlFor="silence-ends">{t.silences.ends}</FieldLabel>
               <Input id="silence-ends" required type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
             </Field>
+            <FieldDescription className="sm:col-span-2">{t.silences.zoneNote(projectZone)}</FieldDescription>
           </div>
         ) : (
           <>
@@ -157,7 +159,8 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
             </div>
             <Field>
               <FieldLabel htmlFor="silence-until">{t.silences.until}</FieldLabel>
-              <Input id="silence-until" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <Input id="silence-until" aria-describedby="silence-until-zone" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <FieldDescription id="silence-until-zone">{t.silences.tz} · <bdi>{windowZone}</bdi></FieldDescription>
             </Field>
             <div aria-label={t.silences.next} role="status" className="rounded-lg bg-muted/40 p-3 text-sm">
               <p className="font-medium">{t.silences.nextTz(tz)}</p>

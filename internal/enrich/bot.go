@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"supermetry/internal/sites"
 )
@@ -74,6 +75,20 @@ func (m crawlerMatcher) match(ua string) bool {
 	return ua == "" || m.pattern.MatchString(ua)
 }
 
+// maxBotUA is how much of a user agent the bot filter reads, in bytes.
+const maxBotUA = 512
+
+func botUA(ua string) string {
+	if len(ua) <= maxBotUA {
+		return ua
+	}
+	end := maxBotUA
+	for end > maxBotUA-utf8.UTFMax && !utf8.RuneStart(ua[end]) {
+		end--
+	}
+	return ua[:end]
+}
+
 // Bot returns the first matching filter reason in precedence order.
 func (e *Enricher) Bot(ua string, ip netip.Addr, referrer string) BotReason {
 	return e.BotWithBlockedReferrers(ua, ip, referrer, nil)
@@ -81,6 +96,7 @@ func (e *Enricher) Bot(ua string, ip netip.Addr, referrer string) BotReason {
 
 // BotWithBlockedReferrers applies the global and per-site spam-referrer lists.
 func (e *Enricher) BotWithBlockedReferrers(ua string, ip netip.Addr, referrer string, blocked []string) BotReason {
+	ua = botUA(ua)
 	switch {
 	case headlessPattern.MatchString(ua):
 		return BotHeadless
@@ -102,6 +118,7 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	case BotSpamReferrer:
 		return "spam_referrer"
 	case BotUserAgent:
+		ua = botUA(ua)
 		folded := foldUA(ua)
 		for _, rule := range e.crawler.rules() {
 			if rule.match(ua, folded) {
@@ -114,12 +131,18 @@ func (e *Enricher) BotRule(ua, _ string, reason BotReason) string {
 	}
 }
 
+// maxHostname is the length of the longest DNS name, without the dot at its end.
+const maxHostname = 253
+
 func (e *Enricher) isSpamReferrer(referrer string, blocked []string) bool {
 	u, err := url.Parse(referrer)
 	if err != nil || u.Hostname() == "" {
 		return false
 	}
 	host := normalizeSpamHost(u.Hostname())
+	if len(host) > maxHostname {
+		return false
+	}
 	for {
 		if _, ok := e.spam[host]; ok || containsDomain(blocked, host) {
 			return true
@@ -190,12 +213,43 @@ var crawlerPatternOverrides = map[string]string{
 	"WhatsApp": "^WhatsApp/",
 }
 
-// loadCrawlers builds the crawler matcher once per process; it is immutable and
-// shared by every Enricher and by IsCrawlerUA.
-var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
+// httpClientPatterns are the patterns of the list that name an HTTP library or tool
+// and not a crawler. Servers, apps and scripts report their own errors with them. The
+// value is what still counts as a crawler, if anything.
+var httpClientPatterns = map[string]string{
+	"[wW]get":               `.wget|^wgetbot`,
+	"^Apache-HttpClient":    "",
+	"^HTTPie\\/":            "",
+	"^PHP-Curl-Class":       "",
+	"^curl":                 "",
+	"CustomAsyncHttpClient": "",
+	"Fetch\\/":              "", // also matches node-fetch/1.0
+	"Go-http-client":        "",
+	"HttpUrlConnection":     "",
+	"Indy Library":          "",
+	"Pcore-HTTP":            "",
+	"Python-urllib":         "",
+	"aiohttp":               "",
+	"axios":                 "",
+	"http_get":              "",
+	"httpx":                 "",
+	"libwww-perl":           `.libwww-perl`,
+	"lwp-trivial":           "",
+	"node-fetch":            "",
+	"okhttp":                "",
+	"python-requests":       "",
+	"sindresorhus\\/got":    "",
+	"AHC\\/":                "",
+	"Jetty":                 "",
+	"AnyEvent":              "",
+	"httpunit":              "",
+	"Salesforce\\.com":      "",
+}
+
+func crawlerPatterns() ([]string, error) {
 	var crawlers []crawlerEntry
 	if err := json.Unmarshal(crawlerUserAgentsJSON, &crawlers); err != nil {
-		return crawlerMatcher{}, fmt.Errorf("parse crawler list: %w", err)
+		return nil, fmt.Errorf("parse crawler list: %w", err)
 	}
 	patterns := make([]string, 0, len(crawlers))
 	for _, crawler := range crawlers {
@@ -207,9 +261,27 @@ var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
 			patterns = append(patterns, pattern)
 		}
 	}
+	return patterns, nil
+}
+
+func compileCrawlers(patterns []string) (*regexp.Regexp, error) {
 	pattern, err := regexp.Compile(`(?i)(?:` + strings.Join(patterns, "|") + `)`)
 	if err != nil {
-		return crawlerMatcher{}, fmt.Errorf("compile crawler list: %w", err)
+		return nil, fmt.Errorf("compile crawler list: %w", err)
+	}
+	return pattern, nil
+}
+
+// loadCrawlers builds the crawler matcher once per process; it is immutable and
+// shared by every Enricher.
+var loadCrawlers = sync.OnceValues(func() (crawlerMatcher, error) {
+	patterns, err := crawlerPatterns()
+	if err != nil {
+		return crawlerMatcher{}, err
+	}
+	pattern, err := compileCrawlers(patterns)
+	if err != nil {
+		return crawlerMatcher{}, err
 	}
 	return crawlerMatcher{pattern: pattern, rules: sync.OnceValue(func() []crawlerRule { return crawlerRules(patterns) })}, nil
 })
@@ -245,14 +317,34 @@ func loadSpamReferrers() (map[string]struct{}, error) {
 	return spam, nil
 }
 
-// IsCrawlerUA reports whether a user agent matches the crawler list. Unlike
-// Bot it needs no Enricher and treats an empty user agent as not a crawler,
-// because SDKs outside browsers may send none, and a headless browser is not
-// one either (automated test runs report their own errors).
+// loadAppCrawlers builds the expression of IsCrawlerUA with the first app event.
+var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
+	patterns, err := crawlerPatterns()
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		if rest, client := httpClientPatterns[pattern]; client {
+			pattern = rest
+		}
+		if pattern != "" {
+			kept = append(kept, pattern)
+		}
+	}
+	return compileCrawlers(kept)
+})
+
+// IsCrawlerUA reports whether an app event with this user agent comes from a
+// crawler. Unlike Bot it needs no Enricher and treats an empty user agent as not
+// a crawler, because SDKs outside browsers may send none. Sentry SDKs, HTTP
+// libraries and headless browsers are none either: servers, scripts and automated
+// test runs report their own errors.
 func IsCrawlerUA(ua string) bool {
-	if ua == "" || headlessPattern.MatchString(ua) {
+	ua = botUA(ua)
+	if ua == "" || strings.HasPrefix(ua, "sentry.") || strings.HasPrefix(ua, "sentry-") || headlessPattern.MatchString(ua) {
 		return false
 	}
-	crawler, err := loadCrawlers()
-	return err == nil && crawler.pattern.MatchString(ua)
+	crawlers, err := loadAppCrawlers()
+	return err == nil && crawlers.MatchString(ua)
 }

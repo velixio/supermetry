@@ -2,6 +2,7 @@ package rehydrate_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -197,5 +198,53 @@ func TestFinishedSessionsAreNotRestored(t *testing.T) {
 	}
 	if result := touch(memory, 93, now); !result.New {
 		t.Fatalf("finished session was resurrected: %+v", result)
+	}
+}
+
+// The retention of the site changed during the visit. The visit row keeps the class of
+// the first event, and it is older than the last events, as after a crash.
+func TestAVisitAcrossAChangeOfRetentionIsRestoredOnce(t *testing.T) {
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	pool := migratedPool(t, now)
+	ctx := context.Background()
+	start := now.Add(-20 * time.Minute)
+	insertEvents(t, pool, 1, 5, 500, start, now.Add(-10*time.Minute), now.Add(-5*time.Minute))
+	if _, err := pool.Exec(ctx, `UPDATE events SET retention_class = $1 WHERE ts > $2`, db.Ret365, start); err != nil {
+		t.Fatal(err)
+	}
+	insertSessionRow(t, pool, 1, 5, 500, start, 1)
+	memory := session.NewMemory(1, realClock{})
+	restored, err := rehydrate.Run(ctx, pool, memory, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := touch(memory, 5, now)
+	snapshots := memory.Dirty(10)
+	if restored != 1 || len(snapshots) != 1 || result.SessionID != 500 {
+		t.Fatalf("restored %d visits, hit in visit %d, to be stored: %+v; want visit 500 once", restored, result.SessionID, snapshots)
+	}
+	if got := snapshots[0]; got.Retention != db.Ret30 || got.Pageviews != 4 || !got.Start.Equal(start) {
+		t.Errorf("visit = %+v, want class 30, 4 pageviews and the start %s", got, start)
+	}
+}
+
+// The time on the pages of a visit is a sum of reports and can be more than an integer holds.
+func TestVeryLongTimeOnPageSurvivesRestart(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pool := migratedPool(t, now)
+	ctx := context.Background()
+	insertEvents(t, pool, 1, 77, 500, now.Add(-10*time.Minute), now.Add(-8*time.Minute), now.Add(-5*time.Minute))
+	insertSessionRow(t, pool, 1, 77, 500, now.Add(-10*time.Minute), 1)
+	if _, err := pool.Exec(ctx, `update events set kind=2, engagement_ms=2147483647 where ts > $1`, now.Add(-9*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	memory := session.NewMemory(4, realClock{})
+	if restored, err := rehydrate.Run(ctx, pool, memory, now); err != nil || restored != 1 {
+		t.Fatalf("restored=%d err=%v", restored, err)
+	}
+	// Another report must not turn the sum around either.
+	memory.Touch(session.Hit{SiteID: 1, Retention: db.Ret30, TS: now, LocalDay: salts.LocalDay(now, time.UTC), VisitorID: 77, Kind: 2, JoinOnly: true, EngagementMS: 9000})
+	if got := findSnapshot(t, memory.Dirty(10), 500).EngagementMS; got != math.MaxInt32 {
+		t.Fatalf("engagement %d ms, want %d", got, math.MaxInt32)
 	}
 }

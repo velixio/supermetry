@@ -3,7 +3,8 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
+const { privateRequest, copyText } = vi.hoisted(() => ({ privateRequest: vi.fn(), copyText: vi.fn() }))
+vi.mock('@/lib/clipboard', () => ({ copyText }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to)}>{children}</a>,
@@ -36,6 +37,16 @@ const releases = () => within(screen.getByRole('list', { name: 'Events' })).getA
 describe('IssueEvents', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
+
+  it.each([[true, 'Copied'], [false, 'Select the text and press Ctrl+C to copy.']])('says whether the frames were copied: %s', async (works, message) => {
+    copyText.mockResolvedValue(works)
+    serve(newest.slice(0, 1))
+    show()
+    // The newest event is open from the start.
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy frames' }))
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+    expect(copyText).toHaveBeenCalledExactlyOnceWith('frame of 0')
+  })
 
   it('pages to the last event and back, keeping the filters', async () => {
     serve()

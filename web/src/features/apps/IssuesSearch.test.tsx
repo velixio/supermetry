@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
-import { issueRow, renderWithQuery } from './testing'
+import { choose, issueRow, renderWithQuery } from './testing'
 
 function Harness({ initial = parseAppIssuesSearch({}), canEdit = true, canSearchUsers = true }: { initial?: AppIssuesSearch; canEdit?: boolean; canSearchUsers?: boolean }) {
   const [search, setSearch] = useState(initial)
@@ -77,6 +77,7 @@ describe('issue search, saved views and bulk actions', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(text)
     expect(alert).not.toHaveTextContent('server text')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('shows the syntax error and marks its position', async () => {
@@ -91,17 +92,64 @@ describe('issue search, saved views and bulk actions', () => {
     expect(alert.querySelector('mark')?.parentElement?.textContent).toBe('timeout bogus:1')
   })
 
+  it('offers to load the list again after an error of the server', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    let fail = true
+    privateRequest.mockImplementation((method: string, path: string) => fail && path.includes('/issues?') ? Promise.reject(new ApiProblem(503, { detail: 'This took too long' })) : answer(method, path))
+    renderWithQuery(<Harness />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
+    fail = false
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
+  })
+
   it('applies a saved view and saves the current query as a new one', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })
-    await screen.findByRole('option', { name: 'Fatal crashes (shared)' })
-    fireEvent.change(screen.getByLabelText('Saved views'), { target: { value: '1' } })
+    const menu = screen.getByRole('combobox', { name: 'Saved views' })
+    await waitFor(() => expect(menu).toBeEnabled())
+    Element.prototype.scrollIntoView ??= () => undefined // jsdom does not scroll
+    menu.focus()
+    const before = issueCalls().length
+    fireEvent.keyDown(menu, { key: 'f' })
+    fireEvent.keyDown(menu, { key: 'ArrowDown' })
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+    expect(issueCalls()).toHaveLength(before)
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+    await choose('Saved views', 'Fatal crashes (shared)')
     await waitFor(() => expect(issueCalls().some((path) => path.includes('query=level%3Afatal'))).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: 'Save view' }))
     fireEvent.change(screen.getByLabelText('View name'), { target: { value: 'Triage' } })
     fireEvent.click(screen.getByLabelText('Share with the project'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/views', { body: { name: 'Triage', query: 'level:fatal', shared: true } }))
+  })
+
+  it('keeps the focus on the menu after a view is chosen, and shows its query', async () => {
+    renderWithQuery(<Harness />)
+    const menu = await screen.findByRole('combobox', { name: 'Saved views' })
+    await waitFor(() => expect(menu).toBeEnabled())
+    await choose('Saved views', 'Fatal crashes (shared)')
+    await waitFor(() => expect(screen.getByLabelText('Search query')).toHaveValue('level:fatal'))
+    expect(menu).toBeInTheDocument()
+    await waitFor(() => expect(menu).toHaveFocus())
+  })
+
+  it('asks before it deletes a view', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string) => method === 'GET' && path.includes('/views') ? Promise.resolve({ views: [{ ...views[0], mine: true }] }) : answer(method, path))
+    renderWithQuery(<Harness />)
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Saved views' })).toBeEnabled())
+    await choose('Saved views', 'Fatal crashes (shared)')
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete view' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the view “Fatal crashes”?' })
+    expect(dialog).toHaveTextContent('Everyone in the project loses this view.')
+    expect(privateRequest).not.toHaveBeenCalledWith('DELETE', expect.anything())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/app/views/1'))
   })
 
   it('bulk-resolves the checked rows by id', async () => {
@@ -112,7 +160,9 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     expect(bulkCalls()[0]).toEqual(['POST', '/api/private/sites/7/issues/bulk'.replace('/issues', '/app/issues'), { body: { ids: [11, 12], change: { status: 'resolved' } } }])
-    expect(await screen.findByText('Updated 2.')).toBeInTheDocument()
+    const note = await screen.findByText('Updated 2.')
+    expect(note).toHaveAttribute('role', 'status')
+    expect(note).toHaveFocus()
     expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument()
   })
 
@@ -121,7 +171,8 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all issues on this page' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all 120 matching issues' }))
     expect(screen.getByText('All 120 matching issues')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Set priority of selected'), { target: { value: 'high' } })
+    expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus()
+    await choose('Set priority of selected', 'High')
     await waitFor(() => expect(bulkCalls()).toHaveLength(1))
     const [, path, options] = bulkCalls()[0]
     expect(options).toEqual({ body: { query: 'level:fatal', change: { priority: 'high' } } })

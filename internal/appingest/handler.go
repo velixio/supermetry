@@ -2,7 +2,6 @@ package appingest
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -43,7 +42,8 @@ type Handler struct {
 // ProductSink takes screen and custom-event reports. Without one, product
 // kinds are dropped as invalid.
 type ProductSink interface {
-	Accept(ctx context.Context, site sites.Site, hit appproduct.Hit) appproduct.Outcome
+	// Prepare must be followed by Cancel; only Commit stores or counts the hit.
+	Prepare(site sites.Site, hit appproduct.Hit) *appproduct.Prepared
 }
 
 // WithProduct routes the screen and event kinds to the product adapter.
@@ -128,11 +128,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// With no room for the reports the whole request is refused, so the sender
-	// tries it again. Screens and custom events have a queue of their own.
+	budgetKey := string(hash[:])
+	parsed := parseEvents(events)
+	// Without room for one of the events the whole request is refused before anything
+	// of it is taken, so the sender can try all of it again. Screens and custom events
+	// have a queue of their own.
 	reports := 0
-	for _, raw := range events {
-		if object, ok := raw.(map[string]any); ok && object["kind"] != KindScreen && object["kind"] != KindEvent {
+	for _, one := range parsed {
+		if one.ok && !one.IsProduct() {
 			reports++
 		}
 	}
@@ -143,23 +146,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer places.Release()
+	products := h.newProducts(site, budgetKey, now, len(parsed))
+	defer products.cancel()
+	if !products.prepare(r.Context(), parsed) {
+		h.intake.Drop(site, now, dropstats.AppRequestBusy)
+		w.Header().Set("Retry-After", "5")
+		h.reply(w, http.StatusServiceUnavailable, unavailableBody)
+		return
+	}
 
 	out := response{Dropped: []dropped{}, Warnings: []warning{}}
-	budgetKey := string(hash[:])
-	for index, raw := range events {
-		object, isObject := raw.(map[string]any)
-		var event Event
-		var err error
-		if isObject {
-			event, err = ParseEvent(object)
-		}
-		if !isObject || err != nil {
+	for index, one := range parsed {
+		event := one.Event
+		if !one.ok {
 			h.intake.Drop(site, now, dropstats.AppInvalid)
 			out.Dropped = append(out.Dropped, dropped{Index: index, Reason: ReasonInvalid})
 			continue
 		}
 		if event.IsProduct() {
-			if reason := h.acceptProduct(r.Context(), site, budgetKey, now, event); reason != "" {
+			if reason := products.accept(index); reason != "" {
 				out.Dropped = append(out.Dropped, dropped{Index: index, Reason: reason})
 			} else {
 				out.Accepted++
@@ -184,31 +189,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, http.StatusAccepted, string(encoded)+"\n")
 }
 
-// acceptProduct sends one screen or event report to the adapter and returns
-// the wire drop reason, or "" when it was accepted.
-func (h *Handler) acceptProduct(ctx context.Context, site sites.Site, budgetKey string, now time.Time, ev Event) string {
-	if h.product == nil {
-		h.intake.Drop(site, now, dropstats.AppInvalid)
-		return ReasonInvalid
+type parsedEvent struct {
+	Event
+	ok bool
+}
+
+func parseEvents(raw []any) []parsedEvent {
+	out := make([]parsedEvent, len(raw))
+	for i, one := range raw {
+		if object, isObject := one.(map[string]any); isObject {
+			event, err := ParseEvent(object)
+			out[i] = parsedEvent{Event: event, ok: err == nil}
+		}
 	}
-	gate, release := h.intake.Gate(site, budgetKey, now, ev.ID)
-	if gate.Reason != "" {
-		return gate.Reason
-	}
-	outcome := h.product.Accept(ctx, site, appproduct.Hit{
-		SiteID: site.ID, TS: ev.TS, InstallID: ev.InstallID, Screen: ev.Screen, Name: ev.Name, Props: ev.Props,
-		Release: ev.Release, Platform: ev.Platform, OSVersion: ev.OSVersion, DeviceClass: ev.DeviceClass,
-	})
-	switch {
-	case outcome.QueueFull:
-		release()
-		h.intake.Drop(site, now, dropstats.AppRateLimited)
-		return ReasonRateLimited
-	case outcome.Dropped:
-		release()
-		return WireReason(outcome.Reason)
-	}
-	return ""
+	return out
 }
 
 func (h *Handler) reply(w http.ResponseWriter, status int, body string) {
@@ -238,7 +232,7 @@ func decodeRequest(body []byte) (site string, events []any, ok bool) {
 	}
 	site, isString := request.Site.(string)
 	events, isArray := request.Events.([]any)
-	if !isString || site == "" || !isArray || len(events) < 1 || len(events) > maxEventsPerRequest {
+	if !isString || site == "" || !isArray || len(events) < 1 || len(events) > MaxEventsPerRequest {
 		return "", nil, false
 	}
 	return site, events, true

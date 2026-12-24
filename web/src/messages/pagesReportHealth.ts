@@ -8,6 +8,15 @@ export const pagesReportHealth = {
     backfill: fmt('Updating historical breakdowns: {done} of {total} days', (done: number, total: number) => ({ done, total })),
     erasureTitle: 'Profile erasure needs attention',
     erasureBody: fmt('{count, plural, one {# profile erasure request needs attention.} other {# profile erasure requests need attention.}}', (count: number) => ({ count })),
+    writerTitle: 'New statistics are not being stored',
+    writerTitleSomeDays: 'Statistics for some days are not being stored',
+    writerProblems: {
+      permission: 'PostgreSQL refuses access because a permission is missing. The server log names it. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
+      partition: 'Only some days are affected: their table partition is missing and cannot be created at the moment. The server log has the reason. Supermetry keeps trying, but it loses these statistics when too many wait or when it is restarted.',
+      database: 'The database does not accept new data at the moment. The server log has the reason. Supermetry keeps trying, but it loses new events when its queue is full or when it is restarted.',
+    },
+    appErasureTitle: 'Erasing user data failed',
+    appErasureBody: fmt("{count, plural, one {# request to erase a user's data in an app project failed.} other {# requests to erase a user's data in app projects failed.}} To retry, request it again for the same user.", (count: number) => ({ count })),
     counters: {
       ingest_rate: 'Events per second',
       drops_503: 'Events rejected',
@@ -46,6 +55,8 @@ export const pagesReportHealth = {
     app_rate_limited_ip: 'App requests over the IP limit',
     app_checkin_invalid: 'Check-in invalid',
     app_checkin_no_schedule: 'Check-in without a schedule',
+    app_request_busy: 'App requests refused: server busy',
+    app_request_too_large: 'App requests too large',
   } as Record<string, string>,
   // Shown after the reason label and a colon, e.g. "Too old: the event's timestamp was…".
   explanations: {
@@ -69,6 +80,8 @@ export const pagesReportHealth = {
     app_rate_limited_ip: 'one IP address sent too many requests to this server. Requests are counted, not events.',
     app_checkin_invalid: 'a cron check-in had an invalid name, status or schedule, or the project has too many monitors.',
     app_checkin_no_schedule: 'a check-in named a monitor that does not exist yet and sent no schedule to create it.',
+    app_request_busy: 'the server had no room for a request, or the request arrived too slowly. Requests are counted, not events, and only if their key was already read. If the number keeps growing, send fewer requests at once or give the server more CPU and memory.',
+    app_request_too_large: 'a request was larger than this server accepts. Requests are counted, not events, and only if their key was already read. Send less data in one request, for example smaller batches.',
   } as Record<string, string>,
   explanationFallback: 'traffic was not accepted for this reason.',
   droppedCard: {

@@ -3,7 +3,10 @@ package replay
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,4 +98,69 @@ func newTestS3Store(t *testing.T, fake *fakeS3) *S3Store {
 	}
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 	return store
+}
+
+// A part waits for the lock of a file that is uploaded, and the recording is removed
+// before the part gets the lock: in the middle of the upload or after it.
+func TestAPartThatWaitedIsRefusedAfterARemoval(t *testing.T) {
+	t.Parallel()
+	const key = "replay/7/2026-10-08/99.gz"
+	for name, remove := range map[string]func(*spillSet) error{
+		"key":    func(s *spillSet) error { _, err := s.removeKey(key); return err },
+		"prefix": func(s *spillSet) error { _, err := s.removePrefix("replay/7/"); return err },
+	} {
+		for _, afterUpload := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, after the upload %v", name, afterUpload), func(t *testing.T) {
+				set, err := newSpillSet(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := set.append(context.Background(), key, strings.NewReader("one ")); err != nil {
+					t.Fatal(err)
+				}
+				file, _ := set.get(key)
+				file.mu.Lock()
+				added := make(chan error, 1)
+				go func() {
+					_, err := set.append(context.Background(), key, strings.NewReader("two "))
+					added <- err
+				}()
+				for waits := false; !waits; time.Sleep(time.Millisecond) {
+					set.mu.Lock()
+					waits = set.appending[file] == 1
+					set.mu.Unlock()
+				}
+				removed := make(chan error, 1)
+				startRemoval := func() {
+					go func() { removed <- remove(set) }()
+					for marked := false; !marked; time.Sleep(time.Millisecond) {
+						set.mu.Lock()
+						marked = file.removed
+						set.mu.Unlock()
+					}
+				}
+				if !afterUpload {
+					startRemoval()
+				}
+				// The end of closeSpill.
+				if err := set.remove(file); err != nil {
+					t.Fatal(err)
+				}
+				file.sealed, file.uploaded = true, true
+				if afterUpload {
+					startRemoval()
+				}
+				file.mu.Unlock()
+				if err := <-removed; err != nil {
+					t.Fatal(err)
+				}
+				if err := <-added; !errors.Is(err, errSpillRemoved) {
+					t.Errorf("append() = %v, want %v", err, errSpillRemoved)
+				}
+				if left := set.keys(); len(left) != 0 {
+					t.Errorf("the files of %v are left", left)
+				}
+			})
+		}
+	}
 }

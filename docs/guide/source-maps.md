@@ -33,6 +33,9 @@ lets the build succeed. To make the build fail instead, add
 
 `SENTRY_URL` is only needed with a plain API key (scope `releases:write`) instead
 of an upload token; set it to your server's address without a path.
+With such a key, always name the project: if a key for the whole organization uploads
+without one, the source maps are available to all projects of the organization, and a
+later upload does not change that.
 
 With Vite, `@sentry/vite-plugin` injects the debug IDs and uploads during the build. Set
 `SENTRY_AUTH_TOKEN` in the environment and use the same release as your SDK:
@@ -67,7 +70,7 @@ names are `sentry sourcemap inject ./dist` and
 
 Debug IDs match a frame to its map exactly. Without them, Supermetry falls back to
 the release and the file URL. Keep `release` in `Sentry.init` identical to the
-release you upload, and at most 64 characters long. A map helps only events that arrive
+release you upload, and at most 200 characters long (200 bytes, so fewer with accents or non-Latin letters). A map helps only events that arrive
 after the upload.
 
 ## Tested versions

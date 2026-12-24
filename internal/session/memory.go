@@ -3,7 +3,9 @@ package session
 import (
 	cryptorand "crypto/rand"
 	"encoding/binary"
+	"math"
 	mathrand "math/rand/v2"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -405,6 +407,51 @@ func (m *Memory) Expire(now time.Time) int {
 	return expired
 }
 
+// DropEnded leaves about keep ended sessions in the dirty queues and forgets the
+// oldest others. It returns how many it forgot. It is for the time when nothing
+// can be stored, so that they do not fill the memory.
+func (m *Memory) DropEnded(keep int) int {
+	ended := func(sh *memoryShard) (count int) {
+		for _, s := range sh.dirty {
+			if s.status&statusActive == 0 {
+				count++
+			}
+		}
+		return count
+	}
+	total := 0
+	for i := range m.shards {
+		m.shards[i].mu.Lock()
+		total += ended(&m.shards[i])
+		m.shards[i].mu.Unlock()
+	}
+	if total <= keep {
+		return 0
+	}
+	dropped := 0
+	for i := range m.shards {
+		sh := &m.shards[i]
+		sh.mu.Lock()
+		over := ended(sh) - keep/len(m.shards)
+		sh.dirty = slices.DeleteFunc(sh.dirty, func(s *memorySession) bool {
+			if over <= 0 || s.status&statusActive != 0 {
+				return false
+			}
+			over--
+			dropped++
+			s.status &^= statusQueued
+			delete(sh.overflow, s)
+			delete(sh.utmSource, s)
+			delete(sh.utmMedium, s)
+			delete(sh.utmContent, s)
+			delete(sh.utmTerm, s)
+			return true
+		})
+		sh.mu.Unlock()
+	}
+	return dropped
+}
+
 func (m *Memory) shardIndex(visitorID int64) int {
 	return int(uint64(visitorID) % uint64(len(m.shards)))
 }
@@ -492,7 +539,7 @@ func (m *Memory) apply(sh *memoryShard, s *memorySession, h Hit) {
 			s.exit = h.PathID
 		}
 	case 2:
-		s.engagementMS += h.EngagementMS
+		s.engagementMS = int32(min(int64(s.engagementMS)+int64(h.EngagementMS), math.MaxInt32))
 	default:
 		m.incrementEvents(sh, s)
 	}

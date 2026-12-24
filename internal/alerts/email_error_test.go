@@ -36,7 +36,7 @@ func TestFailedAlertEmailIsLoggedAsAStep(t *testing.T) {
 			t.Errorf("logged %q", line)
 		}
 	}
-	if last := repo.records[len(repo.records)-1]; !strings.Contains(last.ErrorText, "send alert email: connect SMTP: dial tcp 127.0.0.1") {
+	if last := repo.records[len(repo.records)-1]; !strings.Contains(last.ErrorText, "connect SMTP: dial tcp 127.0.0.1") {
 		t.Errorf("history %q", last.ErrorText)
 	}
 }

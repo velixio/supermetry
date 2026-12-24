@@ -16,8 +16,8 @@ export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, 
   const t = pagesSiteReplay.notice
   const states = pagesSiteReplay.state
 
-  const strip = 'flex h-9 items-center gap-2 rounded-md bg-muted/50 px-3 text-sm'
-  const settingsLink = <a className="shrink-0 font-medium underline underline-offset-4" href={`/app/${encodeURIComponent(org)}/${encodeURIComponent(site)}/settings/replay`}>{t.settingsLink}</a>
+  const strip = 'flex min-h-9 items-center gap-2 rounded-md bg-muted/50 px-3 text-sm max-sm:flex-wrap max-sm:py-2'
+  const settingsLink = <a className="font-medium underline sm:shrink-0 underline-offset-4" href={`/app/${encodeURIComponent(org)}/${encodeURIComponent(site)}/settings/replay`}>{t.settingsLink}</a>
 
   if (pending) return <aside className={strip} aria-label={t.label}><p role="status" className="min-w-0 flex-1">{t.loading}</p>{settingsLink}</aside>
   if (error) return <aside className={strip} aria-label={t.label}>
@@ -42,7 +42,7 @@ export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, 
 
   return <aside className={strip} aria-label={t.label}>
     <InfoIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    <h2 className="shrink-0 font-medium">{settings.enabled ? t.recordingOn : t.recordingOff}</h2>
+    <h2 className="font-medium sm:shrink-0">{settings.enabled ? t.recordingOn : t.recordingOff}</h2>
     {primary ? <p className="min-w-0 flex-1 truncate text-muted-foreground" title={[primary, extra, permission].filter(Boolean).join(' ')}>{primary}</p> : <span className="flex-1" />}
     <div className="sr-only">
       <p>{permission}</p>

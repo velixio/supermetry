@@ -943,6 +943,9 @@ func TestDataHealthShowsRollupBackfillProgress(t *testing.T) {
 		FailedProfileErasures: func(context.Context) (int64, error) {
 			return 3, nil
 		},
+		FailedAppUserErasures: func(context.Context) (int64, error) {
+			return 4, nil
+		},
 		RollupBackfillProgress: func(context.Context) (bool, int, int, error) {
 			return true, 37, 120, nil
 		},
@@ -963,8 +966,8 @@ func TestDataHealthShowsRollupBackfillProgress(t *testing.T) {
 	if body.RollupBackfill.Status != "running" || body.RollupBackfill.DaysDone != 37 || body.RollupBackfill.TotalDays != 120 {
 		t.Fatalf("rollup backfill = %+v, want running 37/120", body.RollupBackfill)
 	}
-	if body.FailedProfileErasures != 3 {
-		t.Fatalf("failed profile erasures=%d, want 3", body.FailedProfileErasures)
+	if body.FailedProfileErasures != 3 || body.FailedAppUserErasures != 4 {
+		t.Fatalf("failed profile erasures=%d app user erasures=%d, want 3 and 4", body.FailedProfileErasures, body.FailedAppUserErasures)
 	}
 }
 
@@ -1051,6 +1054,9 @@ func TestDataHealthKeepsInstanceDataBehindAdminScope(t *testing.T) {
 			FailedProfileErasures: func(context.Context) (int64, error) {
 				return 9, nil
 			},
+			FailedAppUserErasures: func(context.Context) (int64, error) {
+				return 8, nil
+			},
 			RollupBackfillProgress: func(context.Context) (bool, int, int, error) {
 				return true, 5, 10, nil
 			},
@@ -1064,16 +1070,18 @@ func TestDataHealthKeepsInstanceDataBehindAdminScope(t *testing.T) {
 		return response, body
 	}
 
+	health.SetWriterProblem("rows of a test", health.WriterPermission)
+	defer health.SetWriterProblem("rows of a test", health.WriterFine)
 	response, body := get("sites:write")
 	if response.Code != http.StatusOK {
 		t.Fatalf("sites:write status=%d body=%s", response.Code, response.Body.String())
 	}
-	if body.InstanceScope || body.FailedProfileErasures != 0 || body.RollupBackfill.Status != "finished" || len(body.SiteDrops) != 1 {
+	if body.InstanceScope || body.FailedProfileErasures != 0 || body.FailedAppUserErasures != 0 || body.RollupBackfill.Status != "finished" || len(body.SiteDrops) != 1 || body.WriterProblem != "none" {
 		t.Fatalf("sites:write response exposes instance data or lacks site drops: %+v", body)
 	}
 
 	response, body = get("admin:read")
-	if response.Code != http.StatusOK || !body.InstanceScope || body.FailedProfileErasures != 9 || body.RollupBackfill.Status != "running" {
+	if response.Code != http.StatusOK || !body.InstanceScope || body.FailedProfileErasures != 9 || body.FailedAppUserErasures != 8 || body.RollupBackfill.Status != "running" || body.WriterProblem != "permission" {
 		t.Fatalf("admin:read response lacks instance data: status=%d %+v", response.Code, body)
 	}
 

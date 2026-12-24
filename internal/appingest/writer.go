@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -66,6 +67,8 @@ type Writer struct {
 	mu         sync.Mutex
 	secrets    map[int32][]byte
 	partitions map[time.Time]struct{}
+
+	oldBuilds *oldBuilds
 }
 
 // NewWriter builds a writer for in's queue.
@@ -81,12 +84,14 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout, silenceLimit: silenceTimeout,
 		waiting: waiting{bySite: map[int32][]Queued{}}, waitLimit: longestWait,
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
+		oldBuilds: newOldBuilds(),
 	}
 	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, w.pool, fn) }
 	return w
 }
 
 type issueGroup struct {
+	key                        string // see groupKey
 	siteID                     int32
 	fingerprint, kind, errType string
 	title                      string
@@ -188,7 +193,7 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		g := groups[key]
 		if g == nil {
 			g = &issueGroup{
-				siteID: q.SiteID, fingerprint: e.Fingerprint, kind: e.Kind, errType: e.ErrorType,
+				key: key, siteID: q.SiteID, fingerprint: e.Fingerprint, kind: e.Kind, errType: e.ErrorType,
 				title: issueTitle(e), firstSeen: e.TS, lastSeen: e.TS,
 				firstRelease: e.Release, lastRelease: e.Release, releases: map[string]struct{}{},
 				level: e.Level, culprit: e.Culprit, groupingVersion: groupingVersion(e),
@@ -217,6 +222,7 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 	}
 
 	var xid string // set once everything but the commit has succeeded
+	var looked []oldBuild
 	err := w.runTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, limitSilence, strconv.FormatInt(w.silenceLimit.Milliseconds(), 10)); err != nil {
 			return err
@@ -284,7 +290,8 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"app_events"}, eventColumns, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		if err := regress(ctx, tx, order); err != nil {
+		var err error
+		if looked, err = regress(ctx, tx, order, live, w.oldBuilds.known(order)); err != nil {
 			return err
 		}
 		if rehearsal {
@@ -301,6 +308,9 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		w.mu.Lock()
 		clear(w.partitions)
 		w.mu.Unlock()
+	}
+	if err == nil {
+		w.oldBuilds.add(looked) // only now: a batch that is written again has to look again
 	}
 	return err
 }
@@ -398,97 +408,269 @@ select r.*, coalesce((select fingerprint from src), $2), coalesce((select groupi
 from (select * from redirected union all select * from upserted) r`
 
 // shouldRegress applies the regression rule to the releases of a batch's
-// events for a resolved issue. With no recorded release any event regresses.
+// events for a resolved issue. With no recorded release any event from after the
+// resolution regresses; regress compares the times.
 // A release recorded by "resolve in next release" is the newest release that
 // had the bug: events from it or an older build are expected (old builds keep
 // running), so only a strictly later release regresses. An explicit fix
-// release R regresses on any event from R or a later release.
-func shouldRegress(releases []string, resolvedIn *string, next bool, firstSeen map[string]time.Time) bool {
+// release R regresses on any event from R or a later release. An event whose order
+// is not known does not count.
+func shouldRegress(releases []string, resolvedIn *string, next bool, times releaseTimes) bool {
 	if resolvedIn == nil {
 		return true
 	}
 	for _, r := range releases {
-		c := apprelease.CompareReleases(r, *resolvedIn, firstSeen)
-		if (next && c > 0) || (!next && c >= 0) {
+		c, known := apprelease.CompareToFix(r, *resolvedIn, times.seen)
+		if next && apprelease.CameAfter(r, *resolvedIn, times.seen, times.oneOrder) || !next && known && c >= 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// regress marks resolved issues that received events from a regressing
-// release. It runs after the events are copied, so first-seen times include
-// the batch.
-func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup) error {
-	type site struct{ releases map[string]struct{} }
-	bySite := map[int32]*site{}
-	var resolved []*issueGroup
-	for _, g := range groups {
-		if g.status != "resolved" {
+// uncheckedClockLimit is how long after a resolution an event is taken for an
+// older one by a sender's clock that nothing confirms.
+const uncheckedClockLimit = 24 * time.Hour
+
+// happenedBefore reports whether an event is from before its issue was resolved.
+// The time of arrival is our own clock's, so an event received before that is
+// older in any case. The time of the event is the sender's, whose clock can be
+// behind: without a check it counts for a limited time only, so that such a sender
+// cannot keep an issue resolved that is back.
+func happenedBefore(q Queued, resolved time.Time) bool {
+	if q.ReceivedAt.Before(resolved) {
+		return true
+	}
+	return q.Event.TS.Before(resolved) && (q.Event.ClockChecked || q.ReceivedAt.Before(resolved.Add(uncheckedClockLimit)))
+}
+
+// onlyOlderEvents reports whether all events of a resolved issue in the batch are
+// from before it was resolved. The issue's row is locked, so the resolution is the
+// current one.
+func onlyOlderEvents(ctx context.Context, tx pgx.Tx, g *issueGroup, batch []Queued) (bool, error) {
+	resolved, known, err := resolvedAt(ctx, tx, g)
+	if err != nil || !known {
+		return false, err
+	}
+	for _, q := range batch {
+		if q.Event.Kind != "session" && groupKey(q) == g.key && !happenedBefore(q, resolved) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// resolvedAt returns when an issue was resolved. It is not known if that was
+// before there was a timeline.
+func resolvedAt(ctx context.Context, tx pgx.Tx, g *issueGroup) (at time.Time, known bool, err error) {
+	err = tx.QueryRow(ctx, `select at from app_issue_activity
+where issue_id = $1 and kind = $2 and data->>'to' = 'resolved' order by at desc limit 1`, g.id, appissues.KindStatus).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return at, false, nil
+	}
+	if err != nil {
+		return at, false, fmt.Errorf("read issue resolution: %w", err)
+	}
+	return at, true, nil
+}
+
+// releaseLookup names the releases of a site whose first events have to be read,
+// or all of them.
+type releaseLookup struct {
+	names map[string]struct{}
+	all   bool
+}
+
+// releaseTimes has the first event of releases by the time it happened and by the
+// time it arrived. OneOrder is set only if all releases of the site were read.
+type releaseTimes struct {
+	seen, received map[string]time.Time
+	oneOrder       bool
+}
+
+// releasesByTime returns what to read for each site. Reading takes long, and most
+// orders do not need it: versions mostly compare as versions, and an issue without a
+// release compares nothing. Only a higher version than the one of an issue resolved
+// in the next release needs all releases, and mostly it then reopens the issue. What
+// is in old is not read again.
+func releasesByTime(resolved []*issueGroup, old map[oldBuild]bool) map[int32]*releaseLookup {
+	bySite := map[int32]*releaseLookup{}
+	for _, g := range resolved {
+		if g.resolvedIn == nil {
 			continue
 		}
-		resolved = append(resolved, g)
-		s := bySite[g.siteID]
-		if s == nil {
-			s = &site{releases: map[string]struct{}{}}
-			bySite[g.siteID] = s
-		}
 		for r := range g.releases {
-			s.releases[r] = struct{}{}
+			if !needsTimes(g, r) || old[oldBuildOf(g, r)] {
+				continue
+			}
+			higher := g.resolvedNext && apprelease.HigherVersion(r, *g.resolvedIn)
+			l := bySite[g.siteID]
+			if l == nil {
+				l = &releaseLookup{names: map[string]struct{}{}}
+				bySite[g.siteID] = l
+			}
+			l.names[r] = struct{}{}
+			l.names[*g.resolvedIn] = struct{}{}
+			l.all = l.all || higher
 		}
-		if g.resolvedIn != nil {
-			s.releases[*g.resolvedIn] = struct{}{}
+	}
+	return bySite
+}
+
+// needsTimes reports whether the names alone do not tell if an event from release
+// reopens an issue that was resolved in a release.
+func needsTimes(g *issueGroup, release string) bool {
+	if g.resolvedNext {
+		return apprelease.MaybeNewer(release, *g.resolvedIn)
+	}
+	return apprelease.NeedsFirstSeen(release, *g.resolvedIn)
+}
+
+func readReleaseTimes(ctx context.Context, tx pgx.Tx, siteID int32, l *releaseLookup) (releaseTimes, error) {
+	out := releaseTimes{seen: map[string]time.Time{}, received: map[string]time.Time{}}
+	names := make([]string, 0, len(l.names))
+	for r := range l.names {
+		names = append(names, r)
+	}
+	query, args := `select release, min(ts), min(received_at) from app_events where site_id = $1 and release = any($2) group by release`, []any{siteID, apprelease.WithOldNames(names)}
+	if l.all {
+		query, args = `select release, min(ts), min(received_at) from app_events where site_id = $1 group by release`, []any{siteID}
+	}
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return out, fmt.Errorf("read release first seen: %w", err)
+	}
+	defer rows.Close()
+	var known []string // an event without a release does not count, as for the newest one
+	for rows.Next() {
+		var name string
+		var seen, received time.Time
+		if err := rows.Scan(&name, &seen, &received); err != nil {
+			return out, err
+		}
+		out.seen[name], out.received[name] = seen, received
+		if name != "" {
+			known = append(known, name)
+		}
+	}
+	out.oneOrder = l.all && apprelease.OneOrder(known)
+	return out, rows.Err()
+}
+
+// newSinceResolved reports whether a release had sent nothing before an issue was
+// resolved in the next release, unless its version says that it is older. Its events
+// can have an earlier time than the release of the issue, by a sender's clock that is
+// behind or because the older events of the other release are gone. Then nothing tells
+// it from an old build, and the issue is better reopened than kept.
+func newSinceResolved(ctx context.Context, tx pgx.Tx, g *issueGroup, releases []string, times releaseTimes) (bool, error) {
+	if g.resolvedIn == nil || !g.resolvedNext {
+		return false, nil
+	}
+	releases = slices.DeleteFunc(slices.Clone(releases), func(r string) bool {
+		return !apprelease.MaybeNewer(r, *g.resolvedIn)
+	})
+	if len(releases) == 0 {
+		return false, nil
+	}
+	resolved, known, err := resolvedAt(ctx, tx, g)
+	if err != nil || !known {
+		return false, err
+	}
+	return slices.ContainsFunc(releases, func(r string) bool { return apprelease.StartedAt(r, times.received).After(resolved) }), nil
+}
+
+// withoutUnclear returns releases without those of which nothing tells whether they are
+// the one a resolved issue is fixed in: one of the two names is the old name of the
+// other, see apprelease, and the issue has events with the old name. So a build with
+// that name had the bug, and it need not be the build with the fix. Equal versions
+// are clear in any case.
+func withoutUnclear(ctx context.Context, tx pgx.Tx, g *issueGroup, releases []string) ([]string, error) {
+	if g.resolvedIn == nil || g.resolvedNext {
+		return releases, nil
+	}
+	var kept []string
+	for _, r := range releases {
+		if old := apprelease.OldNameOf(r, *g.resolvedIn); old != "" && !apprelease.SameVersion(r, *g.resolvedIn) {
+			var unclear bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from app_events where site_id = $1 and issue_id = $2 and release = $3)`, g.siteID, g.id, old).Scan(&unclear); err != nil {
+				return nil, fmt.Errorf("read old release name: %w", err)
+			}
+			if unclear {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept, nil
+}
+
+// regress marks resolved issues that received events from a regressing
+// release, or with no recorded release, events from after the resolution. It runs
+// after the events are copied, so first-seen times include the batch. The releases in
+// old do not count. It returns the others that took a look and do not reopen their issue.
+func regress(ctx context.Context, tx pgx.Tx, groups []*issueGroup, batch []Queued, old map[oldBuild]bool) (looked []oldBuild, err error) {
+	var resolved []*issueGroup
+	for _, g := range groups {
+		if g.status == "resolved" {
+			resolved = append(resolved, g)
 		}
 	}
 	if len(resolved) == 0 {
-		return nil
+		return nil, nil
 	}
-	seen := map[int32]map[string]time.Time{}
-	for id, s := range bySite {
-		names := make([]string, 0, len(s.releases))
-		for r := range s.releases {
-			names = append(names, r)
-		}
-		rows, err := tx.Query(ctx, `select release, min(ts) from app_events where site_id = $1 and release = any($2) group by release`, id, names)
+	times := map[int32]releaseTimes{}
+	for id, l := range releasesByTime(resolved, old) {
+		t, err := readReleaseTimes(ctx, tx, id, l)
 		if err != nil {
-			return fmt.Errorf("read release first seen: %w", err)
+			return nil, err
 		}
-		m := map[string]time.Time{}
-		for rows.Next() {
-			var name string
-			var ts time.Time
-			if err := rows.Scan(&name, &ts); err != nil {
-				rows.Close()
-				return err
-			}
-			m[name] = ts
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		seen[id] = m
+		times[id] = t
 	}
 	for _, g := range resolved {
 		releases := make([]string, 0, len(g.releases))
 		for r := range g.releases {
-			releases = append(releases, r)
+			if g.resolvedIn == nil || !old[oldBuildOf(g, r)] {
+				releases = append(releases, r)
+			}
+		}
+		if len(releases) == 0 {
+			continue // g.releases is never empty
 		}
 		sort.Strings(releases)
-		if !shouldRegress(releases, g.resolvedIn, g.resolvedNext, seen[g.siteID]) {
-			continue
+		releases, err := withoutUnclear(ctx, tx, g, releases)
+		if err != nil {
+			return nil, err
+		}
+		if !shouldRegress(releases, g.resolvedIn, g.resolvedNext, times[g.siteID]) {
+			if isNew, err := newSinceResolved(ctx, tx, g, releases, times[g.siteID]); err != nil {
+				return nil, err
+			} else if !isNew {
+				for _, r := range releases {
+					if g.resolvedIn != nil && needsTimes(g, r) {
+						looked = append(looked, oldBuildOf(g, r))
+					}
+				}
+				continue
+			}
+		}
+		if g.resolvedIn == nil {
+			if older, err := onlyOlderEvents(ctx, tx, g, batch); err != nil {
+				return nil, err
+			} else if older {
+				continue
+			}
 		}
 		tag, err := tx.Exec(ctx, `update app_issues set status = 'regressed', regressed_at = now() where id = $1 and status = 'resolved'`, g.id)
 		if err != nil {
-			return fmt.Errorf("mark issue regressed: %w", err)
+			return nil, fmt.Errorf("mark issue regressed: %w", err)
 		}
 		if tag.RowsAffected() == 1 {
 			if err := appissues.RecordSystem(ctx, tx, g.siteID, g.id, appissues.KindRegressed, map[string]any{"release": g.lastRelease}); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return nil
+	return looked, nil
 }
 
 func mac(secret []byte, value string) []byte {

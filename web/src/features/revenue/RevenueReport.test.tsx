@@ -89,7 +89,9 @@ describe('RevenueReport', () => {
       ? { data: { ...response('time'), totals: { total_revenue: 0, average_revenue: 0 } }, isPending: false, isError: false, refetch: vi.fn() }
       : { isPending: false, isError: true, error: { detail: 'query failed' }, refetch: vi.fn() })
     render(<RevenueReport {...base} currency="EUR" compare="off" />)
-    expect(screen.getAllByText('€0.00')).toHaveLength(2)
+    // The two totals, and the last day, which has no revenue.
+    expect(screen.getAllByText('€0.00')).toHaveLength(3)
+    expect(screen.getByRole('table', { name: 'Revenue over time' })).toHaveTextContent('Mar 9, 2026€0.00')
     expect(screen.getAllByText('query failed')).toHaveLength(3)
   })
 })

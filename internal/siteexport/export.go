@@ -24,6 +24,7 @@ type Exporter struct {
 	trackingMode privacy.Mode
 	pool         *pgxpool.Pool
 	now          func() time.Time
+	places       chan struct{}
 }
 
 // SetClock replaces the clock that applies log retention; tests only.
@@ -36,7 +37,40 @@ func (e *Exporter) clock() time.Time {
 	return time.Now()
 }
 
-func New(pool *pgxpool.Pool) *Exporter { return &Exporter{pool: pool} }
+func New(pool *pgxpool.Pool) *Exporter {
+	places := 1
+	if pool != nil && pool.Config().MaxConns >= 16 {
+		places = 2
+	}
+	return &Exporter{pool: pool, places: make(chan struct{}, places)}
+}
+
+// ErrBusy means that other exports held every place for the whole wait.
+var ErrBusy = errors.New("siteexport: other exports are running")
+
+// Begin waits for a place to run an export: one, or two with at least 16
+// connections. An export holds a connection most of its time, and may take long.
+// It has its own places so that it takes none from the reports. With a wait of 0,
+// only the end of ctx ends the wait. The caller calls release after Write.
+func (e *Exporter) Begin(ctx context.Context, wait time.Duration) (release func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var expired <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		expired = timer.C
+	}
+	select {
+	case e.places <- struct{}{}:
+		return func() { <-e.places }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-expired:
+		return nil, ErrBusy
+	}
+}
 
 // SetTrackingMode sets the startup policy; anonymous exports fail before writing bytes.
 func (e *Exporter) SetTrackingMode(mode privacy.Mode) { e.trackingMode = mode }
@@ -76,17 +110,14 @@ var attributions = []attribution{
 	{file: "utm_terms.csv", column: "utm_term_id", kind: dict.UTMTerm},
 }
 
-func (e *Exporter) Write(ctx context.Context, output io.Writer, siteID int32, from, to time.Time) (resultErr error) {
+// Write writes the ZIP. After an error it leaves out the end of the archive, so
+// that an incomplete one cannot be opened as a complete one.
+func (e *Exporter) Write(ctx context.Context, output io.Writer, siteID int32, from, to time.Time) error {
 	if e.trackingMode != privacy.Identified {
 		return api.ErrAnonymousHistory
 	}
 	zw := zip.NewWriter(output)
 	archive := &archive{zw: zw}
-	defer func() {
-		if err := zw.Close(); resultErr == nil && err != nil {
-			resultErr = err
-		}
-	}()
 	if err := e.writeDaily(ctx, archive, siteID, from, to); err != nil {
 		return err
 	}
@@ -111,7 +142,10 @@ func (e *Exporter) Write(ctx context.Context, output io.Writer, siteID int32, fr
 	if err := e.writeApp(ctx, archive, siteID, from, to); err != nil {
 		return err
 	}
-	return e.finish(ctx, archive, siteID, from, to)
+	if err := e.finish(ctx, archive, siteID, from, to); err != nil {
+		return err
+	}
+	return zw.Close()
 }
 
 // finish writes manifest.json, the last entry of every export.
@@ -200,7 +234,7 @@ group by s.day,d.value order by s.day,d.value`, item.column, item.column)
 func (e *Exporter) writeCustom(ctx context.Context, archive *archive, siteID int32, from, to time.Time) error {
 	const query = `
 select c.day::text,coalesce(n.value,''),coalesce(p.value,''),coalesce(c.props::text,'{}'),
- count(*),sum(c.revenue_micros)::bigint,coalesce(c.revenue_currency::text,'')
+ count(*),least(sum(c.revenue_micros),9223372036854775807)::bigint,coalesce(c.revenue_currency::text,'')
 from custom_closed c
 left join dict n on n.kind=$4 and n.id=c.name_id
 left join dict p on p.kind=$5 and p.id=c.path_id

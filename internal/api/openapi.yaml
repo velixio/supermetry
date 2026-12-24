@@ -138,6 +138,22 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Busy' }
+  /api/private/admin/users/{user}/password-reset/{reset}:
+    get:
+      operationId: adminPasswordLinkState
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Tell whether a one-time password link still works
+      description: For a link returned by creating a user or by a password reset. A link that no longer exists counts as expired.
+      parameters:
+        - { $ref: '#/components/parameters/AdminUserID' }
+        - { name: reset, in: path, required: true, description: The reset_id returned with the link., schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200': { description: State of the link., content: { application/json: { schema: { $ref: '#/components/schemas/AdminPasswordLinkState' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/private/admin/system:
     get:
       operationId: adminSystem
@@ -1767,8 +1783,8 @@ paths:
 
         Request-level problems fail the whole request: 400 for a bad method, body size or JSON, 401
         for an unknown app or a wrong, expired or malformed key (the same body for every cause),
-        429 for the per-address limit, 503 when the server has no room for the reports: send the whole
-        request again after `Retry-After`. Otherwise the reply is 202 and lists every dropped event with
+        429 for the per-address limit, 503 when there is no room for the events in
+        it: send the whole request again after `Retry-After`. Otherwise the reply is 202 and lists every dropped event with
         its reason (`too_old`, `invalid`, `rate_limited`, `duplicate`). Tags outside the app's allowlist
         are removed, the event is kept, and a warning names each tag. Drops also appear under dropped
         traffic in the site health page.
@@ -1800,7 +1816,7 @@ paths:
         '429':
           description: More than 60 requests per minute from one client address.
         '503':
-          description: The intake queue has no room for the reports, and none of them was taken. Send the request again after `Retry-After`.
+          description: There is no room for the events in the request, and nothing of it was taken. Send it again after `Retry-After`.
       x-codeSamples:
         - lang: Shell
           label: curl
@@ -1939,7 +1955,7 @@ paths:
     post:
       operationId: query
       summary: Run an analytics query
-      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file."
+      description: "Set Accept: text/csv or format=csv for CSV. With CSV, limit=all streams cursor pages up to 100,000 rows. The header X-Supermetry-Row-Limit names that number; a file with as many rows can lack the rest. If a later page fails, the connection breaks off without the regular end of the response, so treat a read error as an incomplete file."
       parameters:
         - $ref: '#/components/parameters/Format'
         - $ref: '#/components/parameters/ExportLimit'
@@ -3273,7 +3289,8 @@ paths:
         it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
         request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
         running returns the same request; after it is done a repeat is a new request that reports zeros.
-        Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes.
+        Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes, or as
+        app.user_erase_failed when it ran out of attempts.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/AppUserErase' } } }
@@ -4156,8 +4173,8 @@ paths:
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
       - $ref: '#/components/parameters/AppPlatform'
-      - { name: a, in: query, required: true, schema: { type: string, maxLength: 64 } }
-      - { name: b, in: query, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: a, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      - { name: b, in: query, required: true, schema: { type: string, maxLength: 200 } }
     get:
       operationId: compareAppReleases
       tags: [Apps]
@@ -4172,7 +4189,7 @@ paths:
   /api/private/sites/{site}/app/releases/{release}:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
-      - { name: release, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: release, in: path, required: true, schema: { type: string, maxLength: 200 } }
       - $ref: '#/components/parameters/AppFrom'
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
@@ -4287,8 +4304,8 @@ paths:
       - $ref: '#/components/parameters/AppTo'
       - $ref: '#/components/parameters/AppEnvironment'
       - $ref: '#/components/parameters/AppPlatform'
-      - { name: base, in: query, required: true, schema: { type: string, maxLength: 64 } }
-      - { name: target, in: query, required: true, schema: { type: string, maxLength: 64 } }
+      - { name: base, in: query, required: true, schema: { type: string, maxLength: 200 } }
+      - { name: target, in: query, required: true, schema: { type: string, maxLength: 200 } }
     get:
       operationId: getAppRegressions
       tags: [Apps]
@@ -4736,7 +4753,9 @@ paths:
         `lookback_days` before the order; visits link across days only through customer profiles, because visitor ids are re-salted daily. Visits without
         a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
         currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
-        which needs the `data:export` scope.
+        which needs the `data:export` scope. An export without `limit` has every row.
+        When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header
+        `X-Supermetry-Order-Limit` with that number.
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
@@ -5114,8 +5133,10 @@ paths:
       parameters:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/DeliveryStatus' } }
         - { name: channel, in: query, schema: { $ref: '#/components/schemas/NotificationChannelKind' } }
-        - { name: alert_id, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: alert_id, in: query, schema: { type: integer, format: int64, minimum: 1 }, description: Leaves out issue webhooks. }
+        - { name: include, in: query, schema: { type: string, enum: [issue_webhooks] }, description: 'issue_webhooks also lists channels that did not get issue webhooks, one row for each channel, and sets source in every row.' }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, description: "The `next_cursor` of the previous page, with the same filters.", schema: { type: string, maxLength: 64 } }
       responses:
         '200':
           description: Delivery history newest first
@@ -5123,8 +5144,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
-                properties: { data: { type: array, items: { $ref: '#/components/schemas/NotificationDelivery' } } }
+                required: [data, next_cursor]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/NotificationDelivery' } }
+                  next_cursor: { type: [string, 'null'], description: Cursor of the next page; null on the last page. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -5186,9 +5209,10 @@ paths:
     post:
       operationId: previewNotificationTemplate
       summary: Validate and preview a template with sample alert data
+      description: The example is an alert of a metric rule. An empty body previews the text that is sent without a template.
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateInput' } } }
+        content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateDraft' } } }
       responses:
         '200': { description: Rendered preview, content: { application/json: { schema: { $ref: '#/components/schemas/RenderedNotification' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -5475,7 +5499,7 @@ components:
     AppRelease:
       name: release
       in: query
-      schema: { type: string, maxLength: 64 }
+      schema: { type: string, maxLength: 200 }
     AppEnvironment:
       name: environment
       in: query
@@ -5614,7 +5638,7 @@ components:
     StatsLimit:
       name: limit
       in: query
-      description: "1-1000, or all for a CSV export capped at 100,000 rows. CSV requires stats:read and data:export."
+      description: "1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export."
       schema:
         type: string
         pattern: '^(all|[1-9][0-9]{0,2}|1000)$'
@@ -5853,7 +5877,7 @@ components:
         filter_localhost_default: { type: boolean, readOnly: true, description: "The server-wide localhost default (SUPERMETRY_SENTRY_FILTER_LOCALHOST); ignored on update." }
     AppMonitor:
       type: object
-      required: [id, slug, environment, schedule_type, schedule, timezone, checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, status, next_expected_at, last_checkin_at]
+      required: [id, slug, environment, schedule_type, schedule, timezone, checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, status, next_expected_at, last_checkin_at, refused_settings]
       additionalProperties: false
       properties:
         id: { type: integer, format: int64 }
@@ -5869,6 +5893,7 @@ components:
         status: { type: string, enum: [ok, missed, error, timeout, disabled] }
         next_expected_at: { type: string, format: date-time, nullable: true }
         last_checkin_at: { type: string, format: date-time, nullable: true }
+        refused_settings: { type: [string, 'null'], enum: [timezone, schedule, null], description: 'What the last settings sent with a check-in had wrong. The monitor keeps its old value. Later usable settings or a change of the monitor clear it. The time zone is named if both are wrong, and also while the server does not know the time zone of the monitor itself.' }
     AppMonitorList:
       type: object
       required: [monitors]
@@ -6191,7 +6216,11 @@ components:
       required: [id, alert_id, site_id, channel_id, channel_kind, channel_name, status, attempts, fired_at, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
-        alert_id: { type: integer, format: int64 }
+        source: { type: string, enum: [alert, issue_webhook], description: 'What the row is about. Only with include=issue_webhooks. An issue_webhook row cannot be retried.' }
+        events: { type: integer, format: int64, description: 'Issue events that the channel did not get since created_at. Only in issue_webhook rows; the other fields are about the last one.' }
+        recipients_failed: { type: integer, minimum: 1, description: 'Of recipients_total, how many recipients of an email channel do not have the message. Only with include=issue_webhooks and in failed or pending rows. A retry goes only to them.' }
+        recipients_total: { type: integer, minimum: 1 }
+        alert_id: { type: integer, format: int64, description: '0 in an issue_webhook row.' }
         site_id: { type: integer, format: int32 }
         channel_id: { type: integer, format: int64 }
         channel_kind: { $ref: '#/components/schemas/NotificationChannelKind' }
@@ -6211,15 +6240,22 @@ components:
       properties:
         subject: { type: string, maxLength: 200 }
         body: { type: string, minLength: 1, maxLength: 4096 }
+    NotificationTemplateDraft:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        subject: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 4096 }
     NotificationTemplate:
-      allOf:
-        - $ref: '#/components/schemas/NotificationTemplateInput'
-        - type: object
-          required: [kind, is_default]
-          properties:
-            kind: { $ref: '#/components/schemas/NotificationChannelKind' }
-            is_default: { type: boolean }
-            updated_at: { type: string, format: date-time }
+      type: object
+      required: [kind, body, is_default]
+      properties:
+        kind: { $ref: '#/components/schemas/NotificationChannelKind' }
+        subject: { type: string }
+        body: { type: string, description: 'Empty if is_default is true: each alert then sends its own text.' }
+        is_default: { type: boolean }
+        updated_at: { type: string, format: date-time }
     NotificationSettings:
       type: object
       additionalProperties: false
@@ -6289,6 +6325,7 @@ components:
         last_login_at: { type: string, format: date-time }
         memberships: { type: array, items: { $ref: '#/components/schemas/AdminMembership' } }
         reset_url: { type: string, description: One-time password-set link; present only when send_reset was set and mail is not configured. }
+        reset_id: { type: string, description: 'Names the link of reset_url when asking for its state; it does not open the link.' }
     AdminUserDetail:
       allOf:
         - { $ref: '#/components/schemas/AdminUser' }
@@ -6304,6 +6341,14 @@ components:
       properties:
         sent: { type: boolean, description: True when the link was emailed. }
         reset_url: { type: string, description: One-time link, only when mail is not configured. }
+        reset_id: { type: string, description: 'Names the link of reset_url when asking for its state; it does not open the link.' }
+    AdminPasswordLinkState:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [open, used, expired] }
+        expires_in: { type: integer, format: int64, description: Seconds until an open link expires. }
     AdminSystemDisk:
       type: object
       additionalProperties: false
@@ -7412,6 +7457,7 @@ components:
       type: object
       required: [events, crashes, new_issues, regressed_issues, crash_free_users, crash_free_sessions, sessions, users, abnormal_sessions, errored_sessions, handled_errors, unhandled_errors, health_source, series]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         events: { type: integer, format: int64 }
         crashes: { type: integer, format: int64 }
         new_issues: { type: integer, format: int64 }
@@ -7479,6 +7525,7 @@ components:
       type: object
       required: [issues, total, next_offset]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         issues: { type: array, items: { $ref: '#/components/schemas/AppIssueRow' } }
         total: { type: integer }
         next_offset: { type: integer, nullable: true }
@@ -7525,6 +7572,7 @@ components:
       type: object
       required: [id, title, kind, error_type, status, first_seen, last_seen, first_release, last_release, resolved_in_release, resolved_next, event_count, assignee_user_id, assignee_name, priority, snooze_until, snooze_events, snooze_users, archived_until_escalating, github_url, series, breakdowns, latest_events, introduced_in, suspect_commits]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         id: { type: integer, format: int64 }
         title: { type: string }
         kind: { type: string }
@@ -7612,7 +7660,7 @@ components:
       description: A partial update; at least one field is required. Omitted fields are left alone.
       properties:
         status: { type: string, enum: [open, resolved, ignored], description: 'Leaving ignored or archived ends the snooze or archive.' }
-        resolved_in_release: { type: string, maxLength: 64, description: 'A release, or "next". Only with status resolved.' }
+        resolved_in_release: { type: string, maxLength: 200, description: 'A release, or "next". Only with status resolved.' }
         assignee: { type: integer, format: int64, minimum: 0, description: 'An organisation member with access to the project; 0 unassigns.' }
         priority: { type: string, enum: [high, medium, low] }
         snooze:
@@ -7733,6 +7781,7 @@ components:
       type: object
       required: [rows]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         rows:
           type: array
           items:
@@ -7761,6 +7810,7 @@ components:
       type: object
       required: [platforms]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         platforms:
           type: array
           items:
@@ -7833,6 +7883,7 @@ components:
       type: object
       required: [series, distinct, stickiness, new_installs]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. Weekly and monthly actives look back up to 29 more days, so right after this day they can still be too low. New installs can be too high, most of all right after this day: an install counts as new on its first day that is still stored.' }
         series:
           type: array
           items:
@@ -7858,6 +7909,7 @@ components:
       type: object
       required: [by, series, totals]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         by: { type: string }
         series: { type: array, items: { $ref: '#/components/schemas/AppAdoptionRow' } }
         totals: { type: array, items: { $ref: '#/components/schemas/AppAdoptionRow' } }
@@ -7865,6 +7917,7 @@ components:
       type: object
       required: [sessions, sessions_per_user, mean_session_seconds, median_session_seconds, screens_per_session]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         sessions: { type: integer, format: int64 }
         sessions_per_user: { type: number, format: double, nullable: true }
         mean_session_seconds: { type: number, format: double, nullable: true }
@@ -7889,6 +7942,7 @@ components:
       type: object
       required: [users, active_users, share, series]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         users: { type: integer, format: int64 }
         active_users: { type: integer, format: int64 }
         share: { type: number, format: double, nullable: true }
@@ -7932,6 +7986,7 @@ components:
       type: object
       required: [transactions]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         transactions:
           type: array
           items: { $ref: '#/components/schemas/AppTransactionRow' }
@@ -7959,6 +8014,7 @@ components:
       type: object
       required: [transactions, errors, error_rate, p50_ms, p95_ms, slowest, most_failing, app_start]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         transactions: { type: integer, format: int64 }
         errors: { type: integer, format: int64 }
         error_rate: { type: number, format: double, nullable: true }
@@ -7979,6 +8035,7 @@ components:
       type: object
       required: [name, summary, series, span_groups, slowest, app_start]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it. It does not apply to `span_groups` and `slowest`, which come from the newest samples of the last 15 days at most.' }
         name: { type: string }
         summary: { $ref: '#/components/schemas/AppTransactionRow' }
         series:
@@ -8045,6 +8102,7 @@ components:
       type: object
       required: [regressions]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         regressions:
           type: array
           items:
@@ -8062,11 +8120,13 @@ components:
       type: object
       required: [failures]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         failures: { type: array, items: { $ref: '#/components/schemas/AppSpanGroup' } }
     AppReleases:
       type: object
       required: [releases]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         releases:
           type: array
           items: { $ref: '#/components/schemas/AppReleaseRow' }
@@ -8090,6 +8150,7 @@ components:
       type: object
       required: [release, first_seen, last_seen, created, status, ref, health, rollout, deploys, new_issues, regressed_issues, commit_count, health_source]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         release: { type: string }
         first_seen: { type: string, format: date-time, nullable: true }
         last_seen: { type: string, format: date-time, nullable: true }
@@ -8118,6 +8179,7 @@ components:
       type: object
       required: [a, b, delta, only_in_b]
       properties:
+        data_available_from: { type: string, format: date, description: 'Set only when the range starts before the data that is still kept: the first day, in the site''s time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.' }
         a: { $ref: '#/components/schemas/AppReleaseDetail' }
         b: { $ref: '#/components/schemas/AppReleaseDetail' }
         delta:
@@ -8172,7 +8234,7 @@ components:
         kind: { type: string, enum: [crash, error, hang, install_failed, install_stalled, incompatibility, operation_failed, session] }
         level: { type: string, enum: [fatal, error, warning] }
         handled: { type: boolean }
-        release: { type: string, maxLength: 64 }
+        release: { type: string, maxLength: 200 }
         build: { type: string, maxLength: 64 }
         environment: { type: string, maxLength: 32, description: Stored as "(other)" when the app lists environments and this is not one. }
         platform: { type: string, enum: [windows, macos, linux, ios, android, web, other] }
@@ -9055,8 +9117,16 @@ components:
       required: [basis, coverage, legacy_excluded]
       properties:
         basis: { type: string, enum: [event] }
-        coverage: { type: string, enum: [exact, available_only] }
-        legacy_excluded: { type: boolean }
+        coverage:
+          type: string
+          enum: [exact, available_only]
+          description: available_only when legacy_excluded is true, otherwise exact.
+        legacy_excluded:
+          type: boolean
+          description: >-
+            True when the answer leaves out events of closed days that were stored before events kept their own
+            source. For a request about revenue alone, only events with revenue count. Also true when the check for
+            such events did not finish within its short time limit.
     QueryResponse:
       type: object
       additionalProperties: false
@@ -9725,6 +9795,26 @@ components:
         updated_at: { type: string, format: date-time }
         settle_after: { type: [string, 'null'], format: date-time }
         completed_at: { type: string, format: date-time, nullable: true }
+        custom_events_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Older custom events without a session that were kept because another session has the same daily visitor ID. Final once status is done; null if unknown.
+        shared_sessions_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Sessions kept with this profile's part in them, because another profile was identified first and the raw events have expired. A lower bound, since most such sessions cannot be recognized. Final once status is done; null if unknown.
+        linked_app_events_anonymized:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
+        linked_app_records_kept:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
     EventExploreItem:
       type: object
       additionalProperties: false
@@ -10053,7 +10143,7 @@ components:
     DataHealthResponse:
       type: object
       additionalProperties: false
-      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, rollup_backfill, site_drops, instance_scope]
+      required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, failed_app_user_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
       properties:
         ingest_rate:
           type: number
@@ -10086,6 +10176,11 @@ components:
           type: integer
           format: int64
           minimum: 0
+        failed_app_user_erasures:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Erasures of one user's data in an app project that ran out of attempts.
         rollup_backfill:
           $ref: '#/components/schemas/RollupBackfillProgress'
         site_drops:
@@ -10094,6 +10189,10 @@ components:
         instance_scope:
           type: boolean
           description: True when the instance-wide counters in this response are populated (admin:read); false when only site_drops is filled for the caller's sites.
+        writer_problem:
+          type: string
+          enum: [none, permission, partition, database]
+          description: Why website statistics cannot be stored at the moment. The server keeps trying. Always none without instance_scope.
     SiteDropHealth:
       type: object
       additionalProperties: false
@@ -10115,7 +10214,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule]
+          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule, app_request_busy, app_request_too_large]
         today: { type: integer, format: int64, minimum: 0 }
         previous_7_days: { type: integer, format: int64, minimum: 0 }
         trailing_7_day_average: { type: number, format: double, minimum: 0 }
@@ -10179,6 +10278,16 @@ components:
           maximum: 599
         detail:
           type: string
+        code:
+          type: string
+          description: >-
+            A stable name of the reason, for example `issue_not_found`. Some problems have none.
+            The detail can change, the code does not.
+        params:
+          type: object
+          additionalProperties:
+            type: string
+          description: The values in the detail of a problem with a code, for example the `count` of a limit.
         position:
           type: integer
           minimum: 0

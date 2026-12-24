@@ -6,6 +6,10 @@ import { shell } from '@/messages/shell'
 
 type Status = 'active' | 'pending' | 'failed' | 'leaving'
 const signalKey = 'supermetry-session-change'
+/** In localStorage: a new value for each deliberate logout in this browser. */
+const logoutKey = 'supermetry-logout'
+/** In sessionStorage: the latest logout before this tab was last known to be signed in. */
+const knownLogoutKey = 'supermetry-known-logout'
 const aborted = () => new DOMException('Session changed', 'AbortError')
 
 type Dependencies = {
@@ -15,6 +19,14 @@ type Dependencies = {
   cookie: () => string
   replace: (url: string) => void
   broadcast: () => void
+  /** Notes a deliberate logout for tabs that cannot hear the broadcast, because they are just loading. */
+  markLogout?: () => void
+  /** True if another tab has logged out since this tab was signed in. If not, notes that for the next page. */
+  loggedOutElsewhere?: () => boolean
+  /** The latest logout in this browser. */
+  latestLogout?: () => string
+  /** The server knew the session of this tab after the given logout. */
+  signedInAfter?: (logout: string) => void
 }
 
 // A separate controller makes lifecycle and late-response behavior testable without navigation.
@@ -58,6 +70,8 @@ export function createSessionLifecycle(deps: Dependencies) {
     if (originalSignal?.aborted) abort()
     originalSignal?.addEventListener('abort', abort, { once: true })
     controllers.add(controller)
+    // Read before the request: a logout that comes while it runs is a new one, even if the answer still says signed in.
+    const logout = url.pathname === '/api/private/me' ? deps.latestLogout?.() : undefined
     const check = () => { if (started !== epoch || controller.signal.aborted) throw aborted() }
     const release = () => {
       controllers.delete(controller)
@@ -66,6 +80,7 @@ export function createSessionLifecycle(deps: Dependencies) {
     try {
       const response = await deps.fetch(input, { ...init, signal: controller.signal })
       check()
+      if (logout !== undefined && response.ok) deps.signedInAfter?.(logout)
       if (!response.body) release()
       // Check after body decoding too: headers may arrive before an account changes.
       const guardResponse = (value: Response): Response => new Proxy(value, {
@@ -117,6 +132,7 @@ export function createSessionLifecycle(deps: Dependencies) {
             headers: token ? { 'X-CSRF-Token': token } : {},
           })
           if (response.status !== 204) throw new Error('Logout was not confirmed')
+          deps.markLogout?.()
           deps.broadcast()
           leave(url)
         } catch {
@@ -127,7 +143,15 @@ export function createSessionLifecycle(deps: Dependencies) {
     },
     returnToApp() { if (status === 'failed') { clear(); setStatus('active') } },
     resetAfterLogin() { clear(); deps.broadcast(); setStatus('active') },
-    sessionChanged: leave,
+    sessionChanged: () => leave(),
+    /**
+     * The server no longer knows the session: signs in again at `url`, which leads back to this page. A deliberate
+     * logout wins, whichever comes first: the next person must not land on a page of the previous one.
+     */
+    sessionExpired(url = '/login') {
+      if (status !== 'active') return
+      leave(deps.loggedOutElsewhere?.() ? '/login' : url)
+    },
   }
 }
 
@@ -137,6 +161,7 @@ export function installSessionLifecycle() {
   const nativeFetch = globalThis.fetch.bind(globalThis)
   let channel: BroadcastChannel | undefined
   try { channel = new BroadcastChannel(signalKey) } catch { /* Storage events remain available. */ }
+  const logouts = watchLogouts(window)
   lifecycle = createSessionLifecycle({
     client: queryClient, fetch: nativeFetch, origin: window.location.origin,
     cookie: () => document.cookie,
@@ -145,9 +170,48 @@ export function installSessionLifecycle() {
       try { channel?.postMessage('changed') } catch { /* Storage events remain available. */ }
       try { localStorage.setItem(signalKey, crypto.randomUUID()) } catch { /* Storage may be disabled. */ }
     },
+    markLogout: logouts.mark,
+    loggedOutElsewhere: logouts.elsewhere,
+    latestLogout: logouts.latest,
+    signedInAfter: logouts.signedInAfter,
   })
   globalThis.fetch = lifecycle.fetch
   watchSessionChanges(window, () => lifecycle?.sessionChanged(), channel)
+  // After the listeners are in place, so that no logout falls in between.
+  if (logouts.missed()) lifecycle.sessionChanged()
+}
+
+/**
+ * Finds a logout in another tab that sent its message while no page of this tab listened: while an app page loaded, or
+ * on the way from an expired page to the sign-in page.
+ */
+export function watchLogouts(target: Window) {
+  const read = () => { try { return target.localStorage.getItem(logoutKey) ?? '' } catch { return '' } }
+  const remember = (logout: string) => {
+    try { target.sessionStorage.setItem(knownLogoutKey, logout) } catch { /* Storage may be disabled. */ }
+  }
+  let known: string | null = null
+  try {
+    known = target.sessionStorage.getItem(knownLogoutKey)
+    // Once only: a later visit of the sign-in page has nothing to do with it.
+    if (target.location.pathname === '/login') target.sessionStorage.removeItem(knownLogoutKey)
+  } catch { /* Storage may be disabled. */ }
+  // A tab that was never signed in can only tell the logouts after its page loaded.
+  let before = known ?? read()
+  return {
+    mark() { try { target.localStorage.setItem(logoutKey, crypto.randomUUID()) } catch { /* Storage may be disabled. */ } },
+    elsewhere(): boolean {
+      if (read() !== before) return true
+      remember(before)
+      return false
+    },
+    latest: read,
+    signedInAfter(logout: string) {
+      before = logout
+      remember(logout)
+    },
+    missed: () => known !== null && target.location.pathname === '/login' && new URLSearchParams(target.location.search).has('next') && read() !== known,
+  }
 }
 
 export function watchSessionChanges(target: Window, changed: () => void, channel?: BroadcastChannel) {
@@ -177,7 +241,7 @@ export function requestLogout(url?: string) {
 }
 export function expireSession(url = '/login') {
   installSessionLifecycle()
-  lifecycle!.sessionChanged(url)
+  lifecycle!.sessionExpired(url)
 }
 export function resetAfterLogin() {
   installSessionLifecycle()

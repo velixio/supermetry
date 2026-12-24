@@ -63,8 +63,17 @@ type System struct {
 	ReadFile      func(path string) ([]byte, error)
 	SetupRequired func(ctx context.Context, baseURL string) (bool, error)
 	Stat          func(path string) (os.FileInfo, error)
-	PrepareSource func(ctx context.Context, opts Options) error
-	LocalIP       func() (string, error)
+	// PrepareSource downloads the source for a local build. tree is the Git hash
+	// that its files must have, or empty if this program does not know it.
+	PrepareSource func(ctx context.Context, opts Options, tree string) error
+	// Release is the version of this program, and SourceTree the Git hash of the
+	// files of that release. SourceTree is empty in a build of one's own.
+	Release    string
+	SourceTree string
+	// SignedImage returns the image of a release by the digest in its signed
+	// manifest. It is nil in a build without release keys.
+	SignedImage func(ctx context.Context, version string) (string, error)
+	LocalIP     func() (string, error)
 }
 
 type commandRunner struct{}

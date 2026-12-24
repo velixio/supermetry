@@ -64,6 +64,8 @@ export const appsMoreIssues = {
     removedUser: 'Removed user',
     editedSuffix: ' (edited)',
     deleteLabel: fmt('Delete comment {id}', (id: number) => ({ id })),
+    deleteTitle: 'Delete this comment?',
+    deleteDescription: 'It disappears for everyone in the project. This cannot be undone.',
     delete: 'Delete',
     add: 'Add a comment',
     placeholder: 'Write a comment',
@@ -136,8 +138,8 @@ export const appsMoreIssues = {
     row: fmt('Issue {issue} · {events} events here', (issue: number, events: string) => ({ issue, events })),
     unmergeLabel: fmt('Unmerge {title}', (title: string) => ({ title })),
     unmerge: 'Unmerge',
-    field: 'Merge issues into this one (ids, comma separated)',
-    input: 'Issue ids to merge in',
+    field: 'Merge issues into this one (their numbers, for example #12, #15; each issue page shows its own)',
+    input: 'Numbers of the issues to merge in',
     submit: 'Merge',
   },
   search: {
@@ -163,6 +165,9 @@ export const appsMoreIssues = {
     chooseView: 'Choose a view…',
     sharedSuffix: ' (shared)',
     deleteView: 'Delete view',
+    deleteViewTitle: fmt('Delete the view “{name}”?', (name: string) => ({ name })),
+    deleteOwnDescription: 'This cannot be undone.',
+    deleteSharedDescription: 'Everyone in the project loses this view. This cannot be undone.',
     saveView: 'Save view',
     viewName: 'View name',
     viewNamePlaceholder: 'Name this view',
@@ -176,6 +181,7 @@ export const appsMoreIssues = {
   },
   workflow: {
     title: 'Workflow',
+    issueNumber: fmt('Issue #{issue}', (issue: string) => ({ issue })),
     assignee: 'Assignee',
     formerMember: 'Former member',
     priority: 'Priority',
@@ -188,6 +194,10 @@ export const appsMoreIssues = {
   },
   table: {
     status: { open: 'Open', regressed: 'Regressed', resolved: 'Resolved', ignored: 'Ignored', archived: 'Archived', all: 'All' },
+    kinds: {
+      crash: 'Crash', error: 'Error', hang: 'Hang', oom: 'Out of memory', watchdog: 'Watchdog', install_failed: 'Install failed',
+      install_stalled: 'Install stalled', incompatibility: 'Incompatibility', operation_failed: 'Operation failed',
+    },
     sort: { last_seen: 'Last seen', events: 'Events', users: 'Users' },
     empty: 'No issues here.',
     selectAllOnPage: 'Select all issues on this page',

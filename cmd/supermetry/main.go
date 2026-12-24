@@ -19,6 +19,10 @@ import (
 
 var version = "dev"
 
+// sourceTree is the Git hash of the files of this release (git rev-parse
+// TAG^{tree}). Only the release job sets it, through scripts/release.sh.
+var sourceTree string
+
 const usage = "usage: supermetry [install|serve|migrate|load|close-days|geoip|backup|restore|recompute-rollups|backfill-utm-medium|migrate-labels|user|version]\nWith no command, supermetry serves."
 
 // commandName returns the subcommand to run. With no command, supermetry serves.
@@ -125,7 +129,9 @@ func main() {
 			os.Exit(1)
 		}
 	case "restore":
-		if err := restoreCommand(context.Background(), os.Args[2:], os.Stdout, os.Getenv); err != nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := restoreCommand(ctx, os.Args[2:], os.Stdout, os.Getenv); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -200,7 +206,12 @@ Examples:
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
-	return installer.Run(ctx, opts, installer.NewPrompter(in, out), installer.DefaultSystem())
+	sys := installer.DefaultSystem()
+	sys.Release, sys.SourceTree = version, sourceTree
+	if releaseTrustedPublicKeys != "" {
+		sys.SignedImage = signedImage
+	}
+	return installer.Run(ctx, opts, installer.NewPrompter(in, out), sys)
 }
 
 func migrate(ctx context.Context) error {

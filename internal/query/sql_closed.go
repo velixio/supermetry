@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"supermetry/internal/api"
+	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	platformgoals "supermetry/internal/platform/goals"
 )
@@ -20,12 +21,33 @@ import (
 var queryTimeout = 10 * time.Second
 
 type sqlBuilder struct {
-	args []any
+	args     []any
+	classes  []int16 // the retention classes to read (see Engine.rawClasses)
+	classArg string
+}
+
+// inClasses limits a table of raw rows, events or sessions, to the retention
+// classes of the site. A builder without classes reads all of them.
+func (b *sqlBuilder) inClasses(alias string) string {
+	if b.classArg == "" {
+		if len(b.classes) == 0 {
+			b.classes = allClasses()
+		}
+		b.classArg = b.arg(b.classes)
+	}
+	return alias + ".retention_class=any(" + b.classArg + ")"
 }
 
 func (b *sqlBuilder) arg(value any) string {
 	b.args = append(b.args, value)
 	return "$" + strconv.Itoa(len(b.args))
+}
+
+func allClasses() (classes []int16) {
+	for _, class := range db.RetentionClasses() {
+		classes = append(classes, int16(class))
+	}
+	return classes
 }
 
 func dateParam(value time.Time) pgtype.Date {
@@ -316,7 +338,7 @@ func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
 	sums := []string{
 		visitors, "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",
 		"0::int8", "0::int8", "count(*)::int8", visitors,
-		"coalesce(sum(c.revenue_micros),0)::int8",
+		"least(coalesce(sum(c.revenue_micros),0),9223372036854775807)::int8",
 		"count(*) filter (where c.revenue_micros>0)::int8",
 	}
 	from := "custom_closed c"
@@ -353,6 +375,36 @@ func closedCustomResolver(builder *sqlBuilder, alias string) dimensionResolver {
 			return base(dimension)
 		}
 	}
+}
+
+// buildUnattributedSQL asks whether buildCustomClosedSQL leaves out an event
+// that matches the request but has no attribution of its own. Filters on the
+// attribution cannot be answered for such an event, so they do not count. For a
+// request about revenue alone, events without revenue make no difference.
+func buildUnattributedSQL(req Normalized, part Part) (string, []any, error) {
+	builder := &sqlBuilder{}
+	known := req
+	known.Filters = nil
+	for _, filter := range req.Filters {
+		if !isAttributionDimension(filter.Dimension) {
+			known.Filters = append(known.Filters, filter)
+		}
+	}
+	conditions, err := customFilterConditions(builder, known, closedCustomResolver(builder, "c"), "c")
+	if err != nil {
+		return "", nil, err
+	}
+	revenueOnly := len(req.Metrics) > 0
+	for _, metric := range req.Metrics {
+		revenueOnly = revenueOnly && isRevenueMetric(metric)
+	}
+	if revenueOnly {
+		conditions = append(conditions, "c.revenue_micros<>0")
+	}
+	conditions = append(conditions, "not ("+eventAttributionAvailable("c")+")")
+	return "select exists(select 1 from custom_closed c where c.site_id=" + builder.arg(req.SiteID) +
+		" and c.day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" +
+		andSQL(conditions) + ")", builder.args, nil
 }
 
 func eventAttributionAvailable(alias string) string {

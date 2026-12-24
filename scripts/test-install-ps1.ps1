@@ -7,6 +7,7 @@ $installer = Join-Path $repoRoot "deploy\install.ps1"
 $shell = (Get-Process -Id $PID).Path
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("install-ps1-test-" + [guid]::NewGuid())
 $server = $null
+$dnsRule = $null
 $savedTemp = $env:TEMP
 $savedTmp = $env:TMP
 
@@ -134,6 +135,25 @@ func main() {
     # The console width can break the message over two lines.
     Assert (($run.Output -replace "\s+", " ").Contains("checksum mismatch")) "badsum: unexpected output: $($run.Output)"
 
+    # A network that swallows every packet, first after and then before the name
+    # is known. 192.0.2.1 is reserved for examples: nobody answers there. The
+    # rule sends only names under one unused ending to it, and needs CI's rights.
+    $cases = @("http://192.0.2.1/lost")
+    if ($env:CI) {
+        $dnsRule = Add-DnsClientNrptRule -Namespace ".install-ps1-test.invalid" -NameServers "192.0.2.1" -PassThru
+        $cases += "http://lost.install-ps1-test.invalid/lost-name"
+    }
+    foreach ($url in $cases) {
+        $run = Invoke-Installer $quick $url
+        Assert ($run.Status -ne 0) "${url}: succeeded: $($run.Output)"
+        Assert ($run.Output.Contains("trying again (3 of 3)")) "${url}: gave up too early: $($run.Output)"
+        # PowerShell 7 colors the message and breaks it over lines with a bar.
+        $message = $run.Output -replace "\x1b\[[\d;]*m", "" -replace "[\s|]+", " "
+        Assert ($message.Contains("the server did not answer")) "${url}: unexpected output: $($run.Output)"
+        # Four attempts of 2 seconds and pauses of 6 seconds.
+        Assert ($run.Seconds -lt 30) "${url}: took $($run.Seconds) seconds"
+    }
+
     # The unchanged script, with the latest version as GitHub reports it.
     $run = Invoke-Installer $installer "$base/latest-good" -Version "latest"
     Assert ($run.Status -eq 0) "latest: exit $($run.Status): $($run.Output)"
@@ -144,6 +164,9 @@ func main() {
     Write-Host "install.ps1 tests passed"
 }
 finally {
+    if ($dnsRule) {
+        Remove-DnsClientNrptRule -Name $dnsRule.Name -Force
+    }
     $env:TEMP = $savedTemp
     $env:TMP = $savedTmp
     if ($server -and -not $server.HasExited) {

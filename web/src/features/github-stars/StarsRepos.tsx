@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -9,9 +9,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { copyText } from '@/lib/clipboard'
 import { en } from '@/messages/en'
+import { uiFlows } from '@/messages/uiFlows'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
+import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { focusInstead, focusPageTitle } from '@/lib/returnFocus'
 import {
   useAddStarsRepo, useDeleteStarsRepo, useRotateStarsSecret, useSyncStarsRepo, useUpdateStarsRepo,
   type StarsRepo, type StarsRepoSecret,
@@ -24,19 +26,15 @@ const t = en.githubStars
 export type Reveal = Pick<StarsRepoSecret, 'webhook_secret' | 'webhook_url'> & { repo: string }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    void copyText(text).then((ok) => {
-      if (!ok) return
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    })
-  }
+  const { copied, copy } = useCopyStatus()
   return (
-    <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" aria-label={label} onClick={copy}>
-      {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-      <span aria-live="polite">{copied ? t.copied : t.copy}</span>
-    </Button>
+    <>
+      <Button type="button" variant="outline" className="max-sm:min-h-11 shrink-0" aria-label={label} onClick={() => void copy(text)}>
+        {copied === 'yes' ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+        <span aria-live="polite">{copied === 'yes' ? t.copied : t.copy}</span>
+      </Button>
+      {copied === 'manual' ? <p role="status" className="basis-full text-sm text-muted-foreground">{uiFlows.common.copyManual}</p> : null}
+    </>
   )
 }
 
@@ -44,7 +42,7 @@ function SecretField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-sm font-medium">{label}</span>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <code className="min-w-0 flex-1 break-all rounded-md bg-muted/60 px-2 py-2 text-xs">{value}</code>
         <CopyButton text={value} label={t.copyLabel(label)} />
       </div>
@@ -56,7 +54,7 @@ function SecretField({ label, value }: { label: string; value: string }) {
 export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: () => void }) {
   return (
     <section aria-labelledby="stars-reveal" className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
-      <h2 id="stars-reveal" className="text-base font-semibold">{t.revealTitle(reveal.repo)}</h2>
+      <h2 id="stars-reveal" tabIndex={-1} className="text-base font-semibold">{t.revealTitle(reveal.repo)}</h2>
       <p role="alert" className="text-sm">{t.revealWarn}</p>
       <SecretField label={t.webhookUrl} value={reveal.webhook_url} />
       <SecretField label={t.webhookSecret} value={reveal.webhook_secret} />
@@ -66,12 +64,12 @@ export function RevealPanel({ reveal, onDismiss }: { reveal: Reveal; onDismiss: 
           {[t.setup1, t.setup2, t.setup3, t.setup4, t.setup5].map((step) => <li key={step}>{step}</li>)}
         </ol>
       </div>
-      <Button type="button" className="max-sm:min-h-11 self-start" onClick={onDismiss}>{t.revealDismiss}</Button>
+      <Button type="button" className="max-sm:min-h-11 self-start" onClick={() => { onDismiss(); focusPageTitle() }}>{t.revealDismiss}</Button>
     </section>
   )
 }
 
-export function AddRepoDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (reveal: Reveal, id: number) => void }) {
+export function AddRepoDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (reveal: Reveal, id: number) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const add = useAddStarsRepo()
   const [repo, setRepo] = useState('')
   const [token, setToken] = useState('')
@@ -90,7 +88,7 @@ export function AddRepoDialog({ open, onOpenChange, onCreated }: { open: boolean
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <form className="flex flex-col gap-3" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{t.addRepo}</DialogTitle>
@@ -186,7 +184,7 @@ function RemoveDialog({ repo, open, onOpenChange, onRemoved }: { repo: StarsRepo
   const run = (deleteData: boolean) => remove.mutate({ id: repo.id, deleteData }, { onSuccess: () => { close(false); if (deleteData) onRemoved?.() } })
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!remove.isPending) close(next) }}>
-      <DialogContent>
+      <DialogContent step={confirmData ? 'confirm' : 'choose'}>
         {confirmData ? (
           <>
             <DialogHeader>
@@ -223,9 +221,11 @@ function RemoveDialog({ repo, open, onOpenChange, onRemoved }: { repo: StarsRepo
 
 function RotateDialog({ repo, open, onOpenChange, onRotated }: { repo: StarsRepo; open: boolean; onOpenChange: (open: boolean) => void; onRotated: (reveal: Reveal) => void }) {
   const rotate = useRotateStarsSecret()
+  // The new secret is shown only once, above the buttons, so the focus goes there.
+  const rotated = useRef(false)
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!rotate.isPending) { if (!next) rotate.reset(); onOpenChange(next) } }}>
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={(event) => { focusInstead(event, rotated.current ? document.getElementById('stars-reveal') : null); rotated.current = false }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.rotateTitle(repo.repo)}</AlertDialogTitle>
           <AlertDialogDescription>{t.rotateBody}</AlertDialogDescription>
@@ -235,7 +235,7 @@ function RotateDialog({ repo, open, onOpenChange, onRotated }: { repo: StarsRepo
           <AlertDialogCancel disabled={rotate.isPending}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction disabled={rotate.isPending} onClick={(event) => {
             event.preventDefault()
-            rotate.mutate(repo.id, { onSuccess: (result) => { onRotated({ repo: result.repo.repo, webhook_secret: result.webhook_secret, webhook_url: result.webhook_url }); onOpenChange(false) } })
+            rotate.mutate(repo.id, { onSuccess: (result) => { rotated.current = true; onRotated({ repo: result.repo.repo, webhook_secret: result.webhook_secret, webhook_url: result.webhook_url }); onOpenChange(false) } })
           }}>{rotate.isPending ? t.rotating : t.rotateConfirm}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -262,7 +262,7 @@ export function RepoPanel({ repo, onReveal, onRemoved }: { repo: StarsRepo; onRe
       {repo.public_counter ? (
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm text-muted-foreground">{t.publicCountUrl}</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-md bg-muted/60 px-2 py-2 text-xs">{repo.public_count_url}</code>
             <CopyButton text={repo.public_count_url} label={t.copyLabel(t.publicCountUrl)} />
           </div>

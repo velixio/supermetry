@@ -56,7 +56,6 @@ test('instance admin console lists users, organizations and sites and manages se
     await page.getByLabel('Grace period in days').fill('7')
     await page.getByRole('button', { name: 'Save policy' }).click()
     await expect(page.getByText('Saved.').first()).toBeVisible()
-    await expect(page.getByRole('list').filter({ hasText: 'policy' }).first()).toBeVisible()
     await noHorizontalOverflow(page)
     await page.screenshot({ path: `${screenshotDir}/security-1440-light.png`, fullPage: true })
     await setTheme(page, 'dark')
@@ -75,4 +74,33 @@ test('instance admin console lists users, organizations and sites and manages se
     await page.getByRole('button', { name: 'Save policy' }).click()
     await expect(page.getByText('Saved.').first()).toBeVisible()
   }
+
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Recent administration activity' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'instance.two_factor_policy.updated' }).first()).toBeVisible()
+})
+
+test('a one-time password link stays until it was used', async ({ page, owner, playwright, baseURL }) => {
+  const email = `link-${Date.now()}@example.test`
+  await page.setViewportSize({ width: 320, height: 720 })
+  await owner.login(page, '/app/admin/users')
+  await page.getByRole('button', { name: 'Add user', exact: true }).click()
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByRole('button', { name: 'Create user', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'One-time password link' })
+  const link = await dialog.getByLabel('One-time password link', { exact: true }).textContent()
+  await page.keyboard.press('Escape')
+  await page.mouse.click(5, 5)
+  await expect(dialog).toContainText(link!)
+  await noHorizontalOverflow(page)
+
+  const visitor = await playwright.request.newContext({ baseURL })
+  const token = new URL(link!).pathname.split('/').pop()
+  const response = await visitor.post('/api/private/auth/password-reset/confirm', { data: { token, password: 'correct horse battery staple 9' } })
+  expect(response.ok(), await response.text()).toBe(true)
+  await visitor.dispose()
+  await expect(dialog.getByRole('status')).toHaveText('This link was used. The password is set.', { timeout: 20_000 })
+  await expect(dialog).not.toContainText(link!)
+  await dialog.getByRole('button', { name: 'Close' }).first().click()
+  await expect(dialog).toBeHidden()
 })

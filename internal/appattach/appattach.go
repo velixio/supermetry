@@ -13,6 +13,8 @@ import (
 	"path"
 	"strings"
 	"unicode/utf8"
+
+	"supermetry/internal/textcut"
 )
 
 // Limits. Every attachment is already inside the envelope size cap; these
@@ -205,8 +207,8 @@ func scrubLines(s string, scrub func(string) string) string {
 
 // cleanName keeps a file name safe to show and to put in a header: base name
 // only, no control characters or quotes, scrubbed, bounded.
-func cleanName(name string, scrub func(string) string) string {
-	name = strings.ReplaceAll(name, "\\", "/")
+func cleanName(given string, scrub func(string) string) string {
+	name := strings.ReplaceAll(given, "\\", "/")
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]
 	}
@@ -216,7 +218,7 @@ func cleanName(name string, scrub func(string) string) string {
 		}
 		return r
 	}, name)
-	name = clip(scrub(name), MaxNameLen)
+	name = textcut.Own(clip(scrub(name), MaxNameLen), given)
 	if name == "" {
 		return "attachment"
 	}
@@ -230,5 +232,5 @@ func clip(s string, n int) string {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n]
+	return strings.Clone(s[:n])
 }

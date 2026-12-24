@@ -4,7 +4,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/maxmind/mmdbwriter/mmdbtype"
 
@@ -232,12 +234,108 @@ func TestBotRuleReturnsOnlyBoundedFilterMetadata(t *testing.T) {
 func TestIsCrawlerUA(t *testing.T) {
 	for ua, want := range map[string]bool{
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)": true,
-		"":                             false,
-		desktopUserAgent():             false,
-		"sentry.javascript.node/8.0.0": false,
+		"Scrapy/2.13.4 (+https://scrapy.org)":                                      true,
+		"WordPress/6.9; https://shop.example.test":                                 true,
+		"WGETbot/1.0 (+http://wget.alanreed.org)":                                  true,
+		"2Bone_LinkChecker/1.0 libwww-perl/6.03":                                   true,
+		"":                                                                         false,
+		desktopUserAgent():                                                         false,
 	} {
 		if got := enrich.IsCrawlerUA(ua); got != want {
 			t.Errorf("IsCrawlerUA(%q) = %v, want %v", ua, got, want)
+		}
+	}
+}
+
+func TestSpamReferrerHasTheLengthOfAHostname(t *testing.T) {
+	e, err := enrich.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	host := func(length int, domain string) string {
+		return strings.Repeat("a", length-len(domain)-1) + "." + domain
+	}
+	started := time.Now()
+	for name, test := range map[string]struct {
+		host string
+		want enrich.BotReason
+	}{
+		"listed":                   {"semalt.com", enrich.BotSpamReferrer},
+		"blocked by the site":      {"www.blocked.example", enrich.BotSpamReferrer},
+		"longest name":             {host(253, "semalt.com"), enrich.BotSpamReferrer},
+		"longest name with a dot":  {host(253, "semalt.com") + ".", enrich.BotSpamReferrer},
+		"longest, blocked by site": {host(253, "blocked.example"), enrich.BotSpamReferrer},
+		"longer than a name":       {host(254, "semalt.com"), enrich.BotNone},
+		"only dots":                {strings.Repeat(".", 1<<20), enrich.BotNone},
+		"many labels":              {strings.Repeat("a.", 1<<19) + "semalt.com", enrich.BotNone},
+	} {
+		if got := e.BotWithBlockedReferrers(desktopUserAgent(), netip.Addr{}, "https://"+test.host+"/", []string{"blocked.example"}); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+func TestBotFilterReadsTheBeginningOfAUserAgent(t *testing.T) {
+	e, err := enrich.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	const bot = "Googlebot/2.1"
+	started := time.Now()
+	for name, test := range map[string]struct {
+		ua   string
+		want enrich.BotReason
+	}{
+		"bot first":            {bot + strings.Repeat("x", 1<<20), enrich.BotUserAgent},
+		"bot up to the limit":  {strings.Repeat("x", 512-len(bot)) + bot + strings.Repeat("x", 1<<20), enrich.BotUserAgent},
+		"bot after the limit":  {strings.Repeat("x", 1<<20) + bot, enrich.BotNone},
+		"headless first":       {"HeadlessChrome/120.0" + strings.Repeat("x", 1<<20), enrich.BotHeadless},
+		"wide characters":      {bot + strings.Repeat("\u00e9", 1<<19), enrich.BotUserAgent},
+		"no valid characters":  {strings.Repeat("\x80", 1<<20), enrich.BotNone},
+		"exactly at the limit": {strings.Repeat("x", 512), enrich.BotNone},
+	} {
+		if got := e.Bot(test.ua, netip.Addr{}, ""); got != test.want {
+			t.Errorf("%s: Bot() = %v, want %v", name, got, test.want)
+		}
+		if got := enrich.IsCrawlerUA(test.ua); got != (test.want == enrich.BotUserAgent) {
+			t.Errorf("%s: IsCrawlerUA() = %v", name, got)
+		}
+		if test.want == enrich.BotUserAgent {
+			if got := e.BotRule(test.ua, "", test.want); got == "crawler_list" || got == "" {
+				t.Errorf("%s: BotRule() = %q, want the name of a rule", name, got)
+			}
+		}
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+// The website filter still counts HTTP libraries as bots.
+func TestHTTPLibrariesAreBotsOnlyForWebsites(t *testing.T) {
+	enricher, err := enrich.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = enricher.Close() })
+	for _, ua := range []string{
+		"Go-http-client/2.0", "okhttp/4.12.0", "Python/3.14 aiohttp/3.13.2", "curl/8.17.0", "Wget/1.25.0",
+		"python-requests/2.32.5", "python-httpx/0.28.1", "python-urllib3/2.5.0", "Python-urllib/3.14",
+		"Apache-HttpClient/5.5 (Java/21.0.1)", "Jersey/2.25.1 (HttpUrlConnection 1.8.0_141)", "axios/1.13.2",
+		"node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", "got (https://github.com/sindresorhus/got)",
+		"HTTPie/3.2.4", "libwww-perl/6.80", "PHP-Curl-Class/9.19.2 PHP/8.4.1 curl/8.17.0",
+		"Mozilla/3.0 (compatible; Indy Library)", "AHC/2.1", "Jetty/12.0.5",
+	} {
+		if enrich.IsCrawlerUA(ua) {
+			t.Errorf("IsCrawlerUA(%q) = true", ua)
+		}
+		if got := enricher.Bot(ua, netip.Addr{}, ""); got != enrich.BotUserAgent {
+			t.Errorf("Bot(%q) = %v, want %v", ua, got, enrich.BotUserAgent)
 		}
 	}
 }

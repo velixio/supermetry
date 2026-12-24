@@ -185,7 +185,7 @@ ingress:
   className: ""
   annotations: {}
   #   cert-manager.io/cluster-issuer: letsencrypt
-  #   nginx.ingress.kubernetes.io/proxy-body-size: 2m
+  #   nginx.ingress.kubernetes.io/proxy-body-size: 33m
   hosts:
     - host: analytics.example.com
       paths:

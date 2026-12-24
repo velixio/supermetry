@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -15,7 +16,25 @@ var (
 	// ErrRecoveryRequired means the backend cannot safely roll back, usually
 	// because the database schema may have advanced.
 	ErrRecoveryRequired = errors.New("update requires operator recovery")
+	// ErrNothingStopped means that a step from the stop on failed before it did
+	// anything: the previous deployment still runs.
+	ErrNothingStopped = errors.New("the previous deployment was not stopped")
+	// ErrNoAnswer means that nothing answers at the readiness address.
+	ErrNoAnswer = errors.New("no answer")
 )
+
+// MaxHealthTimeout ends the wait for a version that runs, but does not answer yet.
+const MaxHealthTimeout = 30 * time.Minute
+
+type codedError struct {
+	code string
+	error
+}
+
+func (e codedError) Unwrap() error { return e.error }
+
+// WithCode gives a step error the code that the job keeps, instead of "step_failed".
+func WithCode(code string, err error) error { return codedError{code, err} }
 
 type RunOptions struct {
 	Dir string
@@ -34,17 +53,39 @@ type Runner interface {
 	Run(ctx context.Context, executable string, args []string, options RunOptions) (RunResult, error)
 }
 
-// Backend implements one fixed deployment mode. Each call must be idempotent
-// for states that RecoveryFor classifies as resumable.
+// codeWaiting is the code of an open job whose recovery is tried again.
+const codeWaiting = "recovery_waiting"
+
+const (
+	recoveryInterval = 30 * time.Second
+	recoveryLimit    = 30 * time.Minute
+)
+
+// Backend implements one fixed deployment mode. Recover is called after the stop,
+// possibly again and again, while a person may be repairing the same host. So it
+// looks first, stops nothing that runs, and changes only what still is exactly as
+// the helper wrote it. Its result has one of three meanings:
+//   - nil: the previous deployment runs.
+//   - ErrRecoveryRequired: another one runs, or it is not safe or not clear.
+//   - any other error: it cannot be checked or done now. Recover is called again.
 type Backend interface {
 	RunStep(ctx context.Context, step State, job Job) error
 	Recover(ctx context.Context, action RecoveryAction, job Job) error
+}
+
+// ActivationResumer is a backend that can repeat every step from activation on.
+type ActivationResumer interface {
+	// CheckResume returns nil if the job may go on, ErrRolledBack if the previous
+	// deployment already runs again, ErrRecoveryRequired if an operator has to
+	// look, and another error if it cannot be checked now. It changes nothing.
+	CheckResume(ctx context.Context, job Job) error
 }
 
 type Engine struct {
 	Store   JobStore
 	Backend Backend
 	Now     func() time.Time
+	Sleep   func(context.Context, time.Duration) error
 }
 
 func (e Engine) Run(ctx context.Context, job Job) (Job, error) {
@@ -63,16 +104,23 @@ func (e Engine) Run(ctx context.Context, job Job) (Job, error) {
 
 func (e Engine) runFollowingSteps(ctx context.Context, job Job, startIndex int) (Job, error) {
 	for index := startIndex; index < len(orderedStates); index++ {
-		next := orderedStates[index]
+		next, previous := orderedStates[index], job
 		if err := job.Advance(next); err != nil {
 			return job, err
 		}
 		e.stamp(&job)
-		if err := e.Store.Save(job); err != nil {
-			return job, fmt.Errorf("persist %s: %w", next, err)
+		saveErr := e.Store.Save(job)
+		if saveErr != nil {
+			saveErr = fmt.Errorf("persist %s: %w", next, saveErr)
+			if index <= stateRanks[StateActivating] {
+				// Nothing is changed yet, so the old deployment can go on.
+				return e.failStep(ctx, previous, previous.State, saveErr)
+			}
+			// The deployment is changed. Ending here would leave it stopped or
+			// unchecked; the saved state still asks for an operator.
 		}
 		if next == StateComplete {
-			return job, nil
+			return job, saveErr
 		}
 		if err := e.Backend.RunStep(ctx, next, job); err != nil {
 			return e.failStep(ctx, job, next, err)
@@ -82,32 +130,87 @@ func (e Engine) runFollowingSteps(ctx context.Context, job Job, startIndex int) 
 }
 
 func (e Engine) failStep(ctx context.Context, job Job, step State, stepErr error) (Job, error) {
-	failedState := StateFailed
-	if errors.Is(stepErr, ErrRecoveryRequired) {
-		failedState = StateRecoveryRequired
-	} else if errors.Is(stepErr, ErrRolledBack) {
-		// This is the one permitted post-activation transition to failed: the
-		// backend has already restored and health-checked the old deployment.
-		job.State = StateFailed
-		failedState = StateFailed
-	} else if stateRanks[step] >= stateRanks[StateActivating] {
-		failedState = StateRecoveryRequired
-	} else if stateRanks[step] >= stateRanks[StateStopping] {
-		if recoveryErr := e.Backend.Recover(ctx, RecoveryFailSafely, job); recoveryErr != nil {
-			return job, errors.Join(fmt.Errorf("run %s: %w", step, stepErr), fmt.Errorf("recover old deployment: %w", recoveryErr))
-		}
+	if ctx.Err() != nil {
+		// The helper is stopping, as at a shutdown. Its next start goes on from
+		// the saved state.
+		return job, fmt.Errorf("interrupted at %s: %w", step, stepErr)
 	}
-	if job.State != failedState {
-		if transitionErr := job.Advance(failedState); transitionErr != nil {
-			return job, errors.Join(stepErr, transitionErr)
-		}
+	rank := stateRanks[step]
+	outcome := stepErr
+	switch {
+	case errors.Is(stepErr, ErrNothingStopped) || rank < stateRanks[StateStopping]:
+		outcome = nil
+	case errors.Is(stepErr, ErrRecoveryRequired) || errors.Is(stepErr, ErrRolledBack):
+	default:
+		outcome = e.settle(ctx, &job, func() error { return e.Backend.Recover(ctx, RecoveryFailSafely, job) })
+	}
+	if !settled(outcome) {
+		return job, errors.Join(fmt.Errorf("run %s: %w", step, stepErr), outcome)
+	}
+	job.State = endOf(outcome)
+	if outcome != nil && !errors.Is(stepErr, outcome) {
+		stepErr = errors.Join(stepErr, outcome)
 	}
 	job.ErrorCode = "step_failed"
+	if coded := (codedError{}); errors.As(stepErr, &coded) {
+		job.ErrorCode = coded.code
+	}
 	e.stamp(&job)
 	if persistErr := e.Store.Save(job); persistErr != nil {
 		return job, errors.Join(fmt.Errorf("run %s: %w", step, stepErr), fmt.Errorf("persist failure: %w", persistErr))
 	}
 	return job, fmt.Errorf("run %s: %w", step, stepErr)
+}
+
+func settled(outcome error) bool {
+	return outcome == nil || errors.Is(outcome, ErrRolledBack) || errors.Is(outcome, ErrRecoveryRequired)
+}
+
+func endOf(outcome error) State {
+	if errors.Is(outcome, ErrRecoveryRequired) {
+		return StateRecoveryRequired
+	}
+	return StateFailed
+}
+
+// settle repeats a recovery while Docker or the database does not answer, and
+// asks for an operator after recoveryLimit. It returns another error only when
+// the helper ends; the next helper goes on from the saved state.
+func (e Engine) settle(ctx context.Context, job *Job, recoverOnce func() error) error {
+	reason, saved := "", false
+	deadline := e.now().Add(recoveryLimit)
+	for {
+		err := recoverOnce()
+		if settled(err) || ctx.Err() != nil {
+			return err
+		}
+		if !e.now().Before(deadline) {
+			return errors.Join(ErrRecoveryRequired, err)
+		}
+		if err.Error() != reason {
+			reason = err.Error()
+			slog.Warn("the recovery of an update waits for Docker or the database, and is tried again every 30 seconds, for up to 30 minutes", "job", job.ID, "error", err)
+		}
+		job.ErrorCode = codeWaiting
+		if !saved {
+			saved = e.Store.Save(*job) == nil
+		}
+		if err := e.sleep(ctx, recoveryInterval); err != nil {
+			return err
+		}
+	}
+}
+
+func (e Engine) sleep(ctx context.Context, duration time.Duration) error {
+	if e.Sleep != nil {
+		return e.Sleep(ctx, duration)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(duration):
+		return nil
+	}
 }
 
 func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
@@ -118,36 +221,48 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	var cause error
 	switch RecoveryFor(job.State) {
-	case RecoveryResume:
-		if e.Backend == nil {
-			return job, errors.New("update backend is not configured")
+	case RecoveryEnd:
+		if err := job.Advance(StateFailed); err != nil {
+			return job, err
 		}
-		if job.State == StateRequested {
-			return e.Run(ctx, job)
-		}
-		// A persisted non-terminal state records that its operation was about
-		// to start. Safe pre-activation operations are idempotent and must be
-		// rerun; advancing first would silently skip interrupted work.
-		if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
-			return e.failStep(ctx, job, job.State, err)
-		}
-		return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+		job.ErrorCode = "interrupted"
 	case RecoveryFailSafely:
 		if e.Backend == nil {
 			return job, errors.New("update backend is not configured")
 		}
-		if err := e.Backend.Recover(ctx, RecoveryFailSafely, job); err != nil {
-			return job, fmt.Errorf("recover old deployment: %w", err)
+		outcome := e.settle(ctx, &job, func() error { return e.Backend.Recover(ctx, RecoveryFailSafely, job) })
+		if !settled(outcome) {
+			return job, fmt.Errorf("recover old deployment: %w", outcome)
 		}
-		if err := job.Advance(StateFailed); err != nil {
-			return job, err
-		}
+		cause = outcome
+		job.State = endOf(outcome)
 		job.ErrorCode = "interrupted_before_activation"
 	case RecoveryRequireOperator:
-		if err := job.Advance(StateRecoveryRequired); err != nil {
-			return job, err
+		if resumer, ok := e.Backend.(ActivationResumer); ok {
+			cause = e.settle(ctx, &job, func() error { return resumer.CheckResume(ctx, job) })
+			if cause == nil {
+				job.ErrorCode = ""
+				// The saved state was about to start or had not finished.
+				if job.State == StateHealthCheck {
+					// The host may have started without the new version.
+					if err := e.Backend.RunStep(ctx, StateRestarting, job); err != nil {
+						return e.failStep(ctx, job, job.State, err)
+					}
+				}
+				if err := e.Backend.RunStep(ctx, job.State, job); err != nil {
+					return e.failStep(ctx, job, job.State, err)
+				}
+				return e.runFollowingSteps(ctx, job, stateRanks[job.State]+1)
+			}
+			if !settled(cause) {
+				return job, cause
+			}
+		} else {
+			cause = ErrRecoveryRequired
 		}
+		job.State = endOf(cause)
 		job.ErrorCode = "interrupted_during_activation"
 	case RecoveryNone:
 		return job, nil
@@ -158,14 +273,18 @@ func (e Engine) Recover(ctx context.Context, jobID string) (Job, error) {
 	if err := e.Store.Save(job); err != nil {
 		return job, err
 	}
-	return job, errors.New(job.ErrorCode)
+	return job, errors.Join(errors.New(job.ErrorCode), cause)
+}
+
+func (e Engine) now() time.Time {
+	if e.Now != nil {
+		return e.Now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (e Engine) stamp(job *Job) {
-	now := time.Now().UTC()
-	if e.Now != nil {
-		now = e.Now().UTC()
-	}
+	now := e.now()
 	if job.CreatedAt.IsZero() {
 		job.CreatedAt = now
 	}

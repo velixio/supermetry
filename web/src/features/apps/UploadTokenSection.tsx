@@ -16,6 +16,15 @@ export function formatUploadToken(key: string, org: string, url: string, issuedA
   return `sntrys_${encoded}_${key.replace(/^pnl_/, '').replace('_', '')}`
 }
 
+/** The steps of docs/guide/source-maps.md; without the debug IDs of `inject`, the server matches a map only by release and file address. */
+export function uploadCommands(token: string, siteId: number): string {
+  return `npm install --save-dev @sentry/cli
+export SENTRY_AUTH_TOKEN="${token}"
+export SENTRY_PROJECT="${siteId}"
+npx sentry-cli sourcemaps inject ./dist
+npx sentry-cli sourcemaps upload --release my-app@1.0.0 ./dist`
+}
+
 /** Issues an API key limited to the releases:write scope and this app, shown once in the sntrys_ format. */
 export function UploadTokenSection({ org, orgId, siteId, origin = window.location.origin }: { org: string; orgId: number; siteId: number; origin?: string }) {
   const create = useMutation({
@@ -25,7 +34,7 @@ export function UploadTokenSection({ org, orgId, siteId, origin = window.locatio
     }),
   })
   const token = create.data ? formatUploadToken(create.data.key, org, origin) : ''
-  const usage = `SENTRY_AUTH_TOKEN=${token || '<your upload token>'} npx @sentry/cli sourcemaps upload ./dist`
+  const usage = uploadCommands(token, siteId)
   return (
     <section aria-labelledby="app-upload-title" className="flex min-w-0 flex-col gap-3">
       <h2 id="app-upload-title" className="text-lg font-semibold">{t.uploadToken.title}</h2>
@@ -35,9 +44,10 @@ export function UploadTokenSection({ org, orgId, siteId, origin = window.locatio
       {token ? (
         <>
           <p className="text-sm">{t.uploadToken.copyNow}</p>
-          <pre dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap select-all" tabIndex={0} aria-label={t.uploadToken.token}><code>{token}</code></pre>
+          <pre role="group" dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap select-all" tabIndex={0} aria-label={t.uploadToken.token}><code>{token}</code></pre>
           <CopyButton value={token} label={t.uploadToken.copy} />
-          <pre dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.uploadToken.command}><code>{usage}</code></pre>
+          <p className="text-sm">{t.uploadToken.usage}</p>
+          <pre role="group" dir="ltr" className="overflow-auto rounded-lg bg-muted p-3 text-xs" tabIndex={0} aria-label={t.uploadToken.command}><code>{usage}</code></pre>
         </>
       ) : (
         <div><Button type="button" variant="outline" disabled={create.isPending} onClick={() => create.mutate()}>{t.uploadToken.create}</Button></div>

@@ -82,6 +82,17 @@ func TestWorkerDeletesMatchingSessionsOnly(t *testing.T) {
 	if err := worker.RunOnce(ctx); err != nil {
 		t.Fatalf("idle run: %v", err)
 	}
+	// Its visits stay known for two days, for events that had to wait in the writer.
+	for _, passed := range []time.Duration{47 * time.Hour, 49 * time.Hour} {
+		worker.now = func() time.Time { return time.Now().Add(passed) }
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var known int
+		if err := pool.QueryRow(ctx, `select count(*) from data_purge_sessions`).Scan(&known); err != nil || (known > 0) != (passed < keepSessions) {
+			t.Errorf("after %v: %d known visits, %v", passed, known, err)
+		}
+	}
 }
 
 func TestWorkerCountryFilterAndUnknownSource(t *testing.T) {
@@ -111,6 +122,42 @@ func TestWorkerCountryFilterAndUnknownSource(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, `select count(*) from sessions where site_id=$1`, siteID).Scan(&sessions); err != nil || sessions != 1 {
 		t.Fatalf("sessions left = %d err=%v, want the IN one", sessions, err)
+	}
+}
+
+// The purged session was the visitor's first of the day, and raw events are
+// gone: the visitor's other session has to keep counting it as a visitor.
+func TestWorkerKeepsVisitorTotalsAfterRawExpiry(t *testing.T) {
+	pool, siteID, spam := newFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	for _, table := range []string{"events", "sessions", "sessions_closed", "custom_closed", "verified_page_sessions"} {
+		if _, err := pool.Exec(ctx, `delete from `+table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into sessions_closed(site_id,day,visitor_id,session_id,started_at,source_id,entry_path,exit_path,pageviews,custom,duration_ms,engagement_ms,vd_n,flags,seq,seq_engage,seq_scroll)
+		values ($1,$2,10,1,$3,$4,1,1,1,0,0,0,2,255,'{7}','{0}','{0}'),
+		       ($1,$2,10,2,$3::timestamptz+interval '1 hour',0,1,1,1,0,0,0,2,2,'{6}','{0}','{0}')`, siteID, day, day.Add(8*time.Hour), spam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into day_close(site_id,day,status,version,rows) values ($1,$2,'done',1,2)`, siteID, day); err != nil {
+		t.Fatal(err)
+	}
+	request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Source: "spam.test", RequestedBy: "user:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runToDone(t, pool, NewWorker(pool, nil), request.ID)
+	var visitors, visits, pathVisitors int
+	if err := pool.QueryRow(ctx, `
+		select visitors,visits,(select visitors from rollup_day_dim where site_id=$1 and day=$2 and dim=1 and value_id=1)
+		from rollup_day where site_id=$1 and day=$2`, siteID, day).Scan(&visitors, &visits, &pathVisitors); err != nil {
+		t.Fatal(err)
+	}
+	if visitors != 1 || visits != 1 || pathVisitors != 1 {
+		t.Fatalf("visitors=%d visits=%d path visitors=%d, want 1/1/1", visitors, visits, pathVisitors)
 	}
 }
 

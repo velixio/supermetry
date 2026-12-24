@@ -2,12 +2,16 @@ package ingest_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/dropstats"
+	"supermetry/internal/enrich"
+	"supermetry/internal/ingest"
 	"supermetry/internal/sites"
 )
 
@@ -176,6 +180,43 @@ func TestLinkedSiteDedupesAndStillFiltersBotsAndHosts(t *testing.T) {
 	}
 }
 
+func TestLongUserAgents(t *testing.T) {
+	f := linkedFixture(t, true, true, 2)
+	site, ok := f.h.Sites.ByPublicID("abc123")
+	if !ok {
+		t.Fatal("fixture site missing")
+	}
+	site.HeatmapsEnabled = true
+	registry := f.h.Sites.(linkedRegistry)
+	registry.Registry = siteRegistry{site: site}
+	f.h.Sites = registry
+	long := strings.Repeat("x", 1<<20)
+	ids := 0
+	for name, send := range map[string]func(ua string) int{
+		"event": func(ua string) int { return post(t, f.h, okBody, ua, "198.51.100.7:5555").Code },
+		"heatmap": func(ua string) int {
+			return post(t, f.h, `{"site":"abc123","name":"heatmap","url":"https://supermetry.com/","clicks":[[500,120]],"doc_h":2000,"vw":390}`, ua, "198.51.100.7:5555").Code
+		},
+		"diagnostic report": func(ua string) int {
+			ids++
+			return diagPost(t, f.h, diagReport(fmt.Sprintf("%032x", ids), fakeNow(), diagFrames()), diagOrigin, ua).Code
+		},
+	} {
+		for ua, bots := range map[string]int64{"Googlebot/2.1 " + long: 1, testUA + long + " Googlebot/2.1": 0} {
+			before, started := ingest.Bots[enrich.BotUserAgent].Load(), time.Now()
+			if code := send(ua); code != http.StatusAccepted {
+				t.Errorf("%s: status %d", name, code)
+			}
+			if got := int64(ingest.Bots[enrich.BotUserAgent].Load() - before); got != bots {
+				t.Errorf("%s: %d bots, want %d", name, got, bots)
+			}
+			if took := time.Since(started); took > 5*time.Second {
+				t.Errorf("%s took %v", name, took)
+			}
+		}
+	}
+}
+
 func TestUnlinkedSiteKeepsStoringDiagnosticReportsAsCustomEvents(t *testing.T) {
 	f := linkedFixture(t, true, true, 0)
 	if rr := diagPost(t, f.h, diagReport("f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", fakeNow(), diagFrames()), diagOrigin, diagUA); rr.Code != http.StatusAccepted {
@@ -247,5 +288,20 @@ func TestLinkedSiteAnswersTryLaterWhenTheAppQueueIsFull(t *testing.T) {
 	}
 	if n := f.appEvents(t); n != 1 {
 		t.Fatalf("app_events = %d, want 1", n)
+	}
+}
+
+func TestLinkedSiteStripsADeletedProfileFromTheReport(t *testing.T) {
+	f := linkedFixture(t, true, true, 2)
+	f.h.ProfileTombstones = allProfilesTombstoned{}
+	if rr := diagPost(t, f.h, diagReport("b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", fakeNow(), diagFrames()), diagOrigin, diagUA); rr.Code != http.StatusAccepted {
+		t.Fatalf("status %d", rr.Code)
+	}
+	if n := f.appEvents(t); n != 1 {
+		t.Fatalf("app_events = %d, want 1", n)
+	}
+	var named int
+	if err := f.pool.QueryRow(context.Background(), `select count(*) from app_events where install_hash is not null`).Scan(&named); err != nil || named != 0 {
+		t.Fatalf("reports with an install hash = %d %v, want none", named, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -446,6 +447,33 @@ values ($1,'2026-10-07',2,202,'IN',92,102,1,122,4,6,60000,1000,1,0,array[]::inte
 	}
 }
 
+// The site keeps its data 30 days now. Visits of the open days from before the
+// change, from a longer and from a shorter setting, keep their details.
+func TestReplayListShowsVisitsFromBeforeAChangeOfRetention(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	if err := db.EnsurePartitions(ctx, f.pool.Pool, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,country,pageviews,events)
+select $1,class,200+class,class,'2026-10-08 10:00Z','2026-10-08 10:05Z','2026-10-08','DE',2,3 from unnest(array[7,30,365]) class`,
+		`insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key)
+select $1,200+class,'2026-10-08 10:00Z','2026-10-08 10:05Z','2026-10-08',100,2,'visit'||class from unnest(array[7,30,365]) class`,
+	} {
+		if _, err := f.pool.Pool.Exec(ctx, statement, f.siteID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/replays?from=2026-10-01&to=2026-10-09", f.siteID), "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if got := strings.Count(response.Body.String(), `"country":"DE"`); got != 3 {
+		t.Errorf("%d of 3 recordings have the details of their visit: %s", got, response.Body.String())
+	}
+}
+
 func TestReplayDataServesGzip(t *testing.T) {
 	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
 	ctx := context.Background()
@@ -543,6 +571,40 @@ func TestInstanceStorageMigrationRecordsSealedEndpoints(t *testing.T) {
 	}
 	if strings.Contains(string(migration), "super-secret") || decoded.From.Backend != "s3" || decoded.To.Backend != "disk" || decoded.RequestedAt.IsZero() {
 		t.Fatalf("migration=%s", migration)
+	}
+}
+
+func TestInstanceStorageRefusesAMoveToTheSamePlace(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	dir := t.TempDir()
+	put := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPut, "/api/private/instance/replay-storage", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer instance-admin-key")
+		response := httptest.NewRecorder()
+		f.handler.ServeHTTP(response, request)
+		return response
+	}
+	if response := put(fmt.Sprintf(`{"backend":"disk","dir":%q}`, dir)); response.Code != http.StatusOK {
+		t.Fatalf("save without a move: status=%d body=%s", response.Code, response.Body.String())
+	}
+	nowhere := t.TempDir() + "/link"
+	if err := os.Symlink(nowhere+"-missing", nowhere); err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []string{dir, dir + "/", dir + "/inside", nowhere} {
+		response := put(fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, next))
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "the recordings cannot be moved") {
+			t.Errorf("move to %s: status=%d body=%s", next, response.Code, response.Body.String())
+		}
+	}
+	var saved string
+	var waiting bool
+	if err := f.pool.Pool.QueryRow(context.Background(), `
+		select settings->'replay_storage'->>'dir', settings->'replay_migration' is not null from instance_settings where id`).Scan(&saved, &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if saved != dir || waiting {
+		t.Fatalf("saved folder %q, waiting move %v; want %q and none", saved, waiting, dir)
 	}
 }
 

@@ -58,7 +58,12 @@ func printDockerDryRun(opts Options, p *Prompter, sys System) error {
 		fmt.Fprintln(p.out, "Updater: install root-owned helper and systemd socket; mount only /run/supermetry-updater and the read-only deployment descriptor; add the numeric socket group")
 	}
 	if opts.Image == "download" {
-		fmt.Fprintf(p.out, "Command: docker pull %s\n", dockerImage(opts.Version))
+		image := dockerImage(opts.Version)
+		if sys.SignedImage != nil && managedDocker(opts, sys.GOOS) {
+			fmt.Fprintf(p.out, "Download: signed manifest of Supermetry %s\n", opts.Version)
+			image = "ghcr.io/velixio/supermetry@DIGEST (the real run reads the digest from the signed manifest)"
+		}
+		fmt.Fprintf(p.out, "Command: docker pull %s\n", image)
 		fmt.Fprintf(p.out, "Command: docker compose --project-directory %s pull\n", opts.Dir)
 	} else {
 		_, sourceURL, sourceDir := dockerSource(opts)

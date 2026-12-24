@@ -25,14 +25,17 @@ type ActivePoint struct {
 
 // ActiveUsers is the active-install answer for a range. Distinct counts the
 // installs active at least once in the range; Stickiness is the mean DAU over
-// the elapsed days of the range divided by Distinct (null when nobody was
-// active). NewInstalls counts, per day, installs whose first active day inside
-// the retention window is that day.
+// the elapsed days of the range that are kept divided by Distinct (null when nobody
+// was active). NewInstalls counts, per day, installs whose first active day inside
+// the retention window is that day. On the first kept days these are also
+// installs that return, because their earlier days are deleted.
 type ActiveUsers struct {
 	Series      []ActivePoint `json:"series"`
 	Distinct    int64         `json:"distinct"`
 	Stickiness  *float64      `json:"stickiness"`
 	NewInstalls []DayCount    `json:"new_installs"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // AdoptionRow is the number of installs on one value (release, platform, ...)
@@ -54,6 +57,8 @@ type Engagement struct {
 	MeanSessionSeconds   *float64 `json:"mean_session_seconds"`
 	MedianSessionSeconds *float64 `json:"median_session_seconds"`
 	ScreensPerSession    *float64 `json:"screens_per_session"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // adoptionColumns maps an adoption dimension to its SQL value expression
@@ -96,6 +101,8 @@ func (q *Querier) activeSource(w window, lookback int) (string, []any) {
 	return sql, []any{w.scope.SiteID, today, liveStart, liveEnd, from, w.toDay, w.f.Release, w.f.Platform}
 }
 
+// elapsedDays counts the days of the range up to today. Days that are deleted do not
+// count: they would lower a mean per day.
 func (q *Querier) elapsedDays(w window) int {
 	loc := w.scope.loc()
 	now := q.now().In(loc)
@@ -104,7 +111,7 @@ func (q *Querier) elapsedDays(w window) int {
 	if today.Before(to) {
 		to = today
 	}
-	n := int(to.Sub(w.fromDay).Hours()/24) + 1
+	n := int(to.Sub(w.cutoffDay).Hours()/24) + 1
 	return max(n, 0)
 }
 
@@ -122,6 +129,9 @@ func (q *Querier) ActiveUsers(ctx context.Context, scope Scope, f Filter) (Activ
 	defer done()
 	prefix, args := q.activeSource(w, 29)
 	out := ActiveUsers{Series: make([]ActivePoint, 0, len(w.days)), NewInstalls: make([]DayCount, 0, len(w.days))}
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstStoredDay()); err != nil {
+		return ActiveUsers{}, err
+	}
 
 	// A window count of installs is a sum of +1/-1 steps: each active day
 	// covers the days [day, day+size) up to the install's next active day, so
@@ -293,6 +303,10 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 	if _, err := q.window(scope, f); err != nil {
 		return active, engagement, err
 	}
+	classes, err := q.rawClasses(ctx, scope)
+	if err != nil {
+		return active, engagement, err
+	}
 	q, done, err := q.begin(ctx)
 	if err != nil {
 		return active, engagement, err
@@ -301,7 +315,7 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 	if active, err = q.ActiveUsers(ctx, scope, f); err != nil {
 		return active, engagement, err
 	}
-	engagement, err = q.Engagement(ctx, scope, f)
+	engagement, err = q.engagement(ctx, scope, f, classes)
 	return active, engagement, err
 }
 
@@ -310,6 +324,14 @@ func (q *Querier) ActiveUsersAndEngagement(ctx context.Context, scope Scope, f F
 // platform filter applies; the release filter does not (sessions carry no
 // release).
 func (q *Querier) Engagement(ctx context.Context, scope Scope, f Filter) (Engagement, error) {
+	classes, err := q.rawClasses(ctx, scope)
+	if err != nil {
+		return Engagement{}, err
+	}
+	return q.engagement(ctx, scope, f, classes)
+}
+
+func (q *Querier) engagement(ctx context.Context, scope Scope, f Filter, classes []int16) (Engagement, error) {
 	w, err := q.window(scope, f)
 	if err != nil {
 		return Engagement{}, err
@@ -321,14 +343,17 @@ func (q *Querier) Engagement(ctx context.Context, scope Scope, f Filter) (Engage
 	defer done()
 	var out Engagement
 	var perUser, mean, median, screens *float64
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return Engagement{}, err
+	}
 	err = q.db.QueryRow(ctx, `
 select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        avg(extract(epoch from s.last - s.start)),
        percentile_cont(0.5) within group (order by extract(epoch from s.last - s.start)),
        sum(s.pageviews)::float8 / nullif(count(*), 0)
 from sessions s left join dict h on h.kind = $4 and h.id = s.hostname_id
-where s.site_id = $1 and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
-		w.scope.SiteID, w.start, w.end, int16(dict.Hostname), f.Platform).Scan(&out.Sessions, &perUser, &mean, &median, &screens)
+where s.site_id = $1 and s.retention_class = any($6) and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
+		w.scope.SiteID, w.start, w.end, int16(dict.Hostname), f.Platform, classes).Scan(&out.Sessions, &perUser, &mean, &median, &screens)
 	if err != nil {
 		return Engagement{}, fmt.Errorf("read engagement: %w", err)
 	}

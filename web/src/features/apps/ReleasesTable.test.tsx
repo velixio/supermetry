@@ -56,6 +56,7 @@ describe('ReleasesTable', () => {
     renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d' }} onSearch={vi.fn()} />)
     await screen.findByText('1.2.0')
     expect(screen.queryByRole('link', { name: 'Compare selected' })).not.toBeInTheDocument()
+    expect(screen.getByText('Tick two releases to compare them')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Compare 1.1.0' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Compare 1.2.0' }))
     expect(screen.getByRole('link', { name: 'Compare selected' })).toHaveAttribute('href', '/app/acme/desk/releases/compare?period=30d&a=1.1.0&b=1.2.0')

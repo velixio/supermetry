@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 import { settle } from '@/test/settle'
@@ -17,6 +17,13 @@ export async function renderSettled(children: ReactNode) {
   const view = render(<QueryClientProvider client={client}>{children}</QueryClientProvider>)
   await settle({ client })
   return view
+}
+
+/** Opens a Select by keyboard and chooses an option; jsdom does not scroll. */
+export async function choose(label: string, option: string) {
+  Element.prototype.scrollIntoView ??= () => undefined
+  fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('option', { name: option }))
 }
 
 export const issueRow = (over: Partial<AppIssueRow> = {}): AppIssueRow => ({

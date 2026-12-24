@@ -45,7 +45,7 @@ function TextViewer({ url, name }: { url: string; name: string }) {
   }, [url])
   if (state.status === 'loading') return <p role="status" className="text-xs text-muted-foreground">{t.loading(name)}</p>
   if (state.status === 'error') return <p role="alert" className="text-xs text-destructive">{t.loadFailed(name)}</p>
-  return <pre aria-label={t.contentsOf(name)} className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">{state.text}</pre>
+  return <pre role="group" tabIndex={0} aria-label={t.contentsOf(name)} className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">{state.text}</pre>
 }
 
 function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachment; index: number; source: AttachmentSource }) {
@@ -56,7 +56,7 @@ function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachme
   if (attachment.stored !== true) {
     return (
       <li className="flex flex-wrap items-center gap-2 py-2 text-sm">
-        <span className="font-medium">{name}</span>
+        <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
         {size ? <span className="text-muted-foreground">{size}</span> : null}
         <Badge variant="outline">{t.notStored}</Badge>
       </li>
@@ -68,7 +68,7 @@ function AttachmentRow({ attachment, index, source }: { attachment: BodyAttachme
   return (
     <li className="flex flex-col gap-2 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium">{name}</span>
+        <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
         {size ? <span className="text-muted-foreground">{size}</span> : null}
         {text ? <Button type="button" variant="link" size="sm" className="h-auto p-0" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t.hide(name) : t.view(name)}</Button> : null}
         <a className="font-medium underline" href={url} download={name} aria-label={t.downloadNamed(name)}>{t.download}</a>

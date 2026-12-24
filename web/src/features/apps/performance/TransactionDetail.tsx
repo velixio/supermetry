@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -10,7 +11,10 @@ import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
-import { formatMs, formatRate } from '../format'
+import { AvailableFrom } from '../AvailableFrom'
+import { CutText } from '../CutText'
+import { formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
+import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
 import { useTransaction, type SpanGroupData } from './api'
 
@@ -28,7 +32,7 @@ export function SpanGroupsTable({ groups, label }: { groups: SpanGroupData[]; la
         {groups.map((group) => (
           <TableRow key={`${group.op}|${group.description}`}>
             <TableCell className="text-muted-foreground">{group.op || t.common.notAvailable}</TableCell>
-            <TableCell className="max-w-96 truncate font-mono text-xs" title={group.description}>{group.description || t.common.notAvailable}</TableCell>
+            <TableCell className="max-w-64 min-w-40 font-mono text-xs sm:max-w-96"><CutText text={group.description || t.common.notAvailable} /></TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.total_ms)}</TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.avg_ms)}</TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(group.p95_ms)}</TableCell>
@@ -46,10 +50,10 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
   org: string; site: string; siteId: number; name: string; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void
 }) {
   const detail = useTransaction(siteId, name, search, timezone)
-  const header = <PageHeader title={name} description={t.transaction.pageDescription} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} />
+  const header = <><PageHeader titleIsData title={name} description={t.transaction.pageDescription} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} /><AvailableFrom day={detail.data?.data_available_from} /></>
   const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/performance" params={{ org, site }} search={{ period: search.period }}>{t.common.backToPerformance}</Link>
   if (detail.isPending) return <PageContainer>{header}{back}<p role="status" className="text-sm text-muted-foreground">{t.transaction.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer>{header}{back}<p role="alert" className="text-sm text-destructive">{detail.error.message}</p></PageContainer>
+  if (detail.isError) return <PageContainer>{header}{back}<ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   return (
     <PageContainer>
@@ -65,13 +69,13 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
         <CardHeader><CardTitle>{t.transaction.latency} <InfoTip label={t.transaction.aboutLatency}>{t.transaction.latencyTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.transaction.noSamples}</p> : (
-            <div className="h-64" role="img" aria-label={t.transaction.latencyChart}>
+            <div dir="ltr" className="h-64" role="img" aria-label={t.transaction.latencyChart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis tickLine={false} axisLine={false} width={48} unit=" ms" />
-                  <Tooltip />
+                  <Tooltip {...tooltipStyles} />
                   <Line dataKey="p50_ms" name="p50" stroke="var(--chart-2)" dot={false} connectNulls />
                   <Line dataKey="p95_ms" name="p95" stroke="var(--chart-1)" dot={false} connectNulls />
                 </LineChart>
@@ -106,8 +110,8 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
                 {data.slowest.map((sample) => (
                   <TableRow key={`${sample.trace_id}|${sample.start}`}>
                     <TableCell className="font-mono text-xs"><Link className="underline" to="/app/$org/$site/traces/$trace" params={{ org, site, trace: sample.trace_id }}>{sample.trace_id.slice(0, 12)}…</Link></TableCell>
-                    <TableCell>{sample.start.slice(0, 19).replace('T', ' ')}</TableCell>
-                    <TableCell>{sample.release || t.common.notAvailable}</TableCell>
+                    <TableCell>{timeInZone(sample.start, timezone)}</TableCell>
+                    <TableCell>{sample.release ? <ReleaseName name={sample.release} /> : t.common.notAvailable}</TableCell>
                     <TableCell className="text-end tabular-nums">{formatMs(sample.duration_ms)}</TableCell>
                   </TableRow>
                 ))}

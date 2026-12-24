@@ -45,11 +45,63 @@ test('Web Vitals diagnostic breakdowns work at desktop and mobile widths', async
 
   const trend = page.getByRole('region', { name: 'Web Vitals trend' })
   await expect(trend.getByRole('img', { name: 'Largest Contentful Paint daily percentiles' })).toBeVisible()
+  // The numbers of the y axis are inside the chart, one for each grid line, and "Good" has the colour of its line.
+  const chart = trend.locator('svg.recharts-surface').first()
+  const numbers = chart.locator('.recharts-yAxis-tick-labels text')
+  await expect(numbers.first()).toHaveText('0 ms')
+  const besideThePlot = async () => {
+    const left = (await chart.boundingBox())!.x
+    const plot = (await chart.locator('.recharts-cartesian-grid-horizontal line').first().boundingBox())!.x
+    for (const number of await numbers.all()) {
+      const box = (await number.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(left)
+      expect(box.x + box.width).toBeLessThanOrEqual(plot)
+    }
+    await expect(chart.locator('.recharts-cartesian-grid-horizontal line')).toHaveCount(await numbers.count())
+  }
+  await besideThePlot()
+  const good = trend.getByText('Good', { exact: true })
+  const colours = await good.evaluate((element) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--success)'
+    element.append(probe)
+    const success = getComputedStyle(probe).color
+    probe.remove()
+    return { success, legend: getComputedStyle(element).color }
+  })
+  expect(colours.legend).toBe(colours.success)
+  // Also in a language written from right to left: the chart itself keeps its direction.
+  await page.evaluate(() => localStorage.setItem('supermetry.locale', 'ar'))
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  const arabic = page.locator('[role=img]:has(.recharts-yAxis)')
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await expect(arabic.locator('.recharts-yAxis-tick-labels text').first()).toHaveText('0 ms')
+    const boxes = await arabic.evaluate((element) => ({
+      plot: element.querySelector('.recharts-cartesian-grid-horizontal line')!.getBoundingClientRect().left,
+      left: element.getBoundingClientRect().left,
+      numbers: [...element.querySelectorAll('.recharts-yAxis-tick-labels text')].map((text) => { const { left, right } = text.getBoundingClientRect(); return { left, right } }),
+    }))
+    expect(boxes.numbers.length).toBeGreaterThan(2)
+    for (const number of boxes.numbers) {
+      expect(number.left, `${width} px`).toBeGreaterThanOrEqual(boxes.left)
+      expect(number.right, `${width} px`).toBeLessThanOrEqual(boxes.plot)
+    }
+  }
+  await page.evaluate(() => localStorage.setItem('supermetry.locale', 'en'))
+  await page.reload()
   await trend.getByRole('tab', { name: 'CLS' }).click()
   await expect(trend.getByRole('img', { name: 'Cumulative Layout Shift daily percentiles' })).toBeVisible()
   await expect(trend.getByText('18 samples shown')).toBeVisible()
   await expect(page.getByRole('region', { name: 'First Contentful Paint' })).toContainText('1.9 s')
   await expect(page.getByRole('region', { name: 'Time to First Byte' })).toContainText('Poor')
+
+  // The five values stand on one line, also when the text above one of them needs two lines.
+  const values = page.getByRole('region', { name: /Paint|Shift|Byte/ }).locator('strong')
+  await expect(values).toHaveCount(5)
+  const tops = await values.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)))
+  expect(new Set(tops).size).toBe(1)
 
   const breakdown = page.getByRole('tablist', { name: 'Vitals breakdown' })
   for (const label of ['Page', 'Device', 'Country', 'Browser']) {
