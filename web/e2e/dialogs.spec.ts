@@ -452,3 +452,133 @@ test('long German headings of a form stay inside the dialog with large text', as
     expect(await dialog.locator('[data-slot=overlay-body]').evaluate((element) => element.scrollWidth - element.clientWidth), name).toBeLessThanOrEqual(1)
   }
 })
+
+/** What has the focus once every dialog is closed with Escape: the title, or the control with its name. */
+async function closeAll(page: Page): Promise<string> {
+  for (let turn = 0; turn < 4 && await page.locator(overlay).count(); turn++) {
+    const open = await page.locator(overlay).count()
+    await page.locator(overlay).last().evaluate((root) => new Promise<void>((resolve) => {
+      const wait = () => root.contains(document.activeElement) ? resolve() : requestAnimationFrame(wait)
+      wait()
+    }))
+    await page.keyboard.press('Escape')
+    const closed = await expect.poll(() => page.locator(overlay).count(), { timeout: 1_000 }).toBeLessThan(open).then(() => true, () => false)
+    // A key that is shown only once: Escape does not close it.
+    if (!closed) await page.locator(overlay).last().getByRole('button', { name: 'Close' }).last().click()
+  }
+  await expect(page.locator(overlay)).toHaveCount(0)
+  const focused = () => page.evaluate(() => {
+    const element = document.activeElement
+    return element && element !== document.body ? `${element.tagName.toLowerCase()} ${element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 40)}` : ''
+  })
+  await expect.poll(focused, { timeout: 2_000 }).not.toBe('').catch(() => undefined)
+  return focused()
+}
+
+for (const width of [320, 1280]) test(`the focus returns to the control that opened a dialog, ${width} px`, async ({ page, owner }) => {
+  test.setTimeout(240_000)
+  page.setDefaultTimeout(10_000)
+  await page.setViewportSize({ width, height: width === 320 ? 568 : 800 })
+  const problems: string[] = []
+  // On a desktop one dialog of each way to open one is enough: a menu, a key, a button, a row and a step before.
+  const desktop = ['about', 'command palette', 'annotation', 'delete a dashboard', 'session', 'delete a link', 'app key', 'roll an API key', 'disable a user']
+  // Opened with a key while nothing had the focus, or with a button that is gone afterwards.
+  const toTitle = ['shortcuts', 'command palette', 'page panel']
+  for (const item of Object.values(await prepare(page, owner)).flat()) {
+    if (width === 1280 && !desktop.includes(item.name)) continue
+    await test.step(item.name, async () => {
+      try {
+        await page.goto(item.path)
+        await page.locator('main').getByRole('heading').first().waitFor()
+        if (item.name === 'session') await page.getByRole('button', { name: /^View session/ }).filter({ visible: true }).first().click()
+        else if (item.name === 'repository settings') await button(page.locator('main'), 'Settings').click()
+        else await item.open(page)
+        await page.locator(overlay).last().waitFor()
+        const focused = await closeAll(page)
+        if (!focused) problems.push(`${item.name}: nothing has the focus`)
+        else if (/^h\d/.test(focused) && !toTitle.includes(item.name)) problems.push(`${item.name}: the focus went to the title`)
+      } catch (error) {
+        problems.push(`${item.name} stopped: ${error instanceof Error ? error.message.split('\n').slice(0, 4).join(' ') : error}`)
+      }
+    })
+  }
+  expect(problems.join('\n')).toBe('')
+})
+
+test('the focus stays in the API key wizard when the password dialog over it is cancelled, and goes to the title when the wizard was open from the start', async ({ page, owner }) => {
+  await page.context().addCookies(owner.storageState.cookies)
+  await page.route('**/api-keys', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 403, contentType: 'application/problem+json', json: { title: 'Password needed', status: 403, code: 'reauth_required' } })
+    : route.continue())
+  await page.goto(`/app/${owner.orgSlug}/settings/api-keys?create=1`)
+  const wizard = page.getByRole('dialog').first()
+  await wizard.getByRole('button', { name: 'Next' }).click()
+  const send = wizard.getByRole('button', { name: 'Create key' })
+  for (const how of ['Escape', 'Cancel']) {
+    await send.click()
+    const password = page.locator('#reauth-password')
+    await expect(password).toBeFocused()
+    if (how === 'Escape') await page.keyboard.press('Escape')
+    else await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel' }).click()
+    await expect(password).toBeHidden()
+    await expect(send).toBeFocused()
+  }
+  await page.keyboard.press('Escape')
+  await expect(wizard).toBeHidden()
+  await expect(page.locator('main h1')).toBeFocused()
+})
+
+test('a click into a form dialog and Page Down draw no ring around the dialog', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 667, height: 375 })
+  await page.context().addCookies(owner.storageState.cookies)
+  await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}/links`)
+  await button(page, 'Create link').click()
+  const area = page.locator('[data-slot=overlay-body]')
+  await page.locator('[data-slot=dialog-title]').click()
+  await expect(area).toBeFocused()
+  await page.keyboard.press('PageDown')
+  await expect.poll(() => area.evaluate((element) => element.scrollTop)).toBeGreaterThan(5)
+  expect(await area.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('none')
+})
+
+test('after an app key and a saved channel the focus stays on the page, and a failed copy leaves with its page', async ({ page, owner }) => {
+  const run = Date.now().toString(36)
+  await page.context().addCookies(owner.storageState.cookies)
+  // As over plain HTTP in a browser that refuses to copy.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined })
+    document.execCommand = () => false
+  })
+  const org = `/app/${owner.orgSlug}`
+  const focused = () => page.evaluate(() => document.activeElement?.tagName)
+
+  await page.goto(`${org}/sites/new`)
+  await page.getByRole('radio', { name: /app/i }).first().click()
+  await page.getByLabel(/name/i).first().fill(`Focus app ${run}`)
+  await button(page, 'Create app').click()
+  await button(page.getByRole('dialog'), 'Close').click()
+  await expect(page).toHaveURL(/settings\/app$/)
+  await expect(page.locator('main form').first()).toBeVisible()
+  await expect.poll(focused).toBe('H1')
+
+  await page.goto(`${org}/settings/notifications`)
+  await button(page, 'Add channel').click()
+  await page.locator('#channel-name').fill(`Focus channel ${run}`)
+  await page.locator('#channel-recipients').fill('channel@supermetry.test')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: `Focus channel ${run}` })).toBeVisible()
+  await expect(button(page, 'Add channel')).toBeFocused()
+
+  await page.goto(`${org}/${owner.siteSlug}/links`)
+  const created = await page.request.post(`/api/private/sites/${owner.siteId}/links`, { headers: owner.apiHeaders, data: { slug: `focus-${run}`, name: `Focus link ${run}`, destination: 'https://supermetry.com/' } })
+  expect(created.ok()).toBe(true)
+  await page.reload()
+  await page.getByRole('button', { name: /^copy/i }).first().click()
+  const text = page.locator('[data-sonner-toast] textarea')
+  await expect(text).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page.getByRole('dialog').getByRole('combobox').fill('Notifications')
+  await page.getByRole('option', { name: /notifications/i }).first().click()
+  await expect(page).not.toHaveURL(/links/)
+  await expect(text).toHaveCount(0)
+})
