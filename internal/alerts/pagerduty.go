@@ -82,14 +82,16 @@ func pagerDutyDedupKey(n Notification) string {
 	switch {
 	case n.Rule != nil && n.Rule.IncidentID != 0:
 		suffix = strconv.FormatInt(n.Rule.IncidentID, 10)
+	case n.Rule != nil && n.Rule.OpenedBy != "":
+		suffix = n.Rule.OpenedBy
 	case n.Rule != nil && n.Rule.Key != "":
 		suffix = n.Rule.Key
+	case n.App != nil && n.App.IssueID != 0:
+		// From is when the issue was new, came back or had many events, so it stays
+		// the same if a crash of the server makes the alert fire again.
+		suffix = strconv.FormatInt(n.From.Unix(), 10) + "-issue-" + strconv.FormatInt(n.App.IssueID, 10)
 	default:
 		suffix = strconv.FormatInt(n.FiredAt.Unix(), 10)
-		if n.App != nil && n.App.IssueID != 0 {
-			// Several issues can fire at the same time.
-			suffix += "-issue-" + strconv.FormatInt(n.App.IssueID, 10)
-		}
 	}
 	return "supermetry-" + strconv.FormatInt(n.AlertID, 10) + "-" + suffix
 }
