@@ -75,6 +75,7 @@ func TestAdminRouteAuthorizationMatrix(t *testing.T) {
 		{http.MethodGet, "/api/private/admin/audit?limit=10&action=instance.*", ""},
 		{http.MethodGet, fmt.Sprintf("/api/private/admin/users/%d", ids["member"]), ""},
 		{http.MethodPost, fmt.Sprintf("/api/private/admin/users/%d/sessions/revoke", ids["member"]), `{}`},
+		{http.MethodGet, fmt.Sprintf("/api/private/admin/users/%d/password-reset/%064d", ids["member"], 0), ""},
 		{http.MethodGet, "/api/private/admin/system", ""},
 	}
 	for _, route := range routes {

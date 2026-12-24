@@ -33,7 +33,7 @@ When SMTP is configured, Supermetry sends these emails. Each one is a multipart 
 | Email | Subject | Sent when |
 |---|---|---|
 | Password reset | Reset your Supermetry password | Someone requests a reset. The link works once and expires in 1 hour. |
-| Invitation | You are invited to join {organization} on Supermetry | A member invites an address. Names the organization, who invited, the role, and the 7-day expiry. |
+| Invitation | You are invited to join {organization} on Supermetry | A member invites an address. Names the organization, who invited, the role, and the 7-day expiry. Once sent, it replaces an open invitation to the same address in that organization. |
 | Welcome | Welcome to Supermetry | Once, after an account is created by signup or by accepting an invitation. Sent in the background; a slow or failing mail server never delays or fails the request. |
 | Confirm new email | Confirm your new Supermetry email | A user changes their address. Sent to the new address, valid for 1 hour. |
 | Email changed | Your Supermetry email was changed | After the change is confirmed. Sent to the old address. |
