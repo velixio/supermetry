@@ -55,6 +55,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App releases named like `my-app@1.10.0`, as Sentry SDKs recommend, are ordered by version within the same package, as plain versions already are. Before, the one first seen last counted as the newest, so a late patch of an older line, `my-app@1.2.9` after `my-app@2.0.0`, reopened issues that were resolved in 2.0.0. A version can have four numbers now, `1.2.3.4`, as is usual for .NET. This also applies to "next release", the list of releases and alert rules on the latest release. Two builds of the same version and releases of different packages still go by the time. So do builds with a commit after the version, such as `1.2.3-3f2a9c1`, now also without a package name; before, those were compared by their characters. Only `alpha`, `beta`, `canary`, `dev`, `next`, `pre`, `preview`, `rc` and `snapshot` mark a pre-release, which comes before its release.
 - An issue resolved in the next release reopens for every release that is new since then, unless its version is lower, also if the older events are already deleted or the clock of the sender is behind. In a project with other release names, such as `nightly`, an old build with a higher version no longer reopens it.
 - Events for an issue that was resolved in a release are stored faster in large projects if the releases are versions: Supermetry no longer looks up when each release was first seen. For other names it does so at most once a minute for each issue and old release, not with every batch.
+- Without email, the admin pages show a one-time password link only while it works; then they say that it was used or has expired. The "Add user" dialog no longer closes on Escape or a click beside it while it shows the link.
+- A new invitation replaces an open one to the same address in the same organization, once its email was sent. The audit log has an entry for the replaced one.
 
 ### Fixed
 
@@ -134,6 +136,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
 - On a narrow phone, the notice of an available update is an icon and no longer covers the menu button or the page name; the revenue tables, the cards of the projects, the project access of a member, the email settings and the list of sessions stay inside their cards; and the controls of a session replay fit the player, with a longer timeline.
 - Screen readers: the project switcher keeps its name when the sidebar shows only icons, and Heatmaps, the replay settings of a project and the replay storage have a heading.
+- PagerDuty: a cron monitor that recovers closes the incident that its failure opened. Before, the incident stayed open. A recovery after more than a day is sent too, on all channels.
+- Cron monitors: when a job fails, works and fails again before its next scheduled time, the second failure sends an alert too. Before, only the first one did. The alert for a missed run is no longer lost when the job starts late and hangs before the alert is sent.
+- An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 
 ## v0.1.38 (2026-12-22)
 

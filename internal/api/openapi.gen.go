@@ -220,6 +220,27 @@ func (e AdminOrganizationDetailDeletedByKind) Valid() bool {
 	}
 }
 
+// Defines values for AdminPasswordLinkStateState.
+const (
+	AdminPasswordLinkStateStateExpired AdminPasswordLinkStateState = "expired"
+	AdminPasswordLinkStateStateOpen    AdminPasswordLinkStateState = "open"
+	AdminPasswordLinkStateStateUsed    AdminPasswordLinkStateState = "used"
+)
+
+// Valid indicates whether the value is a known member of the AdminPasswordLinkStateState enum.
+func (e AdminPasswordLinkStateState) Valid() bool {
+	switch e {
+	case AdminPasswordLinkStateStateExpired:
+		return true
+	case AdminPasswordLinkStateStateOpen:
+		return true
+	case AdminPasswordLinkStateStateUsed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminSettingsSignupMode.
 const (
 	AdminSettingsSignupModeInvite AdminSettingsSignupMode = "invite"
@@ -3218,8 +3239,21 @@ type AdminOrganizationsResponse struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
+// AdminPasswordLinkState defines model for AdminPasswordLinkState.
+type AdminPasswordLinkState struct {
+	// ExpiresIn Seconds until an open link expires.
+	ExpiresIn *int64                      `json:"expires_in,omitempty"`
+	State     AdminPasswordLinkStateState `json:"state"`
+}
+
+// AdminPasswordLinkStateState defines model for AdminPasswordLinkState.State.
+type AdminPasswordLinkStateState string
+
 // AdminPasswordReset defines model for AdminPasswordReset.
 type AdminPasswordReset struct {
+	// ResetId Names the link of reset_url when asking for its state; it does not open the link.
+	ResetId *string `json:"reset_id,omitempty"`
+
 	// ResetUrl One-time link
 	ResetUrl *string `json:"reset_url,omitempty"`
 
@@ -3430,6 +3464,9 @@ type AdminUserCreated struct {
 	Memberships           []AdminMembership   `json:"memberships"`
 	Name                  string              `json:"name"`
 	PasswordResetRequired bool                `json:"password_reset_required"`
+
+	// ResetId Names the link of reset_url when asking for its state; it does not open the link.
+	ResetId *string `json:"reset_id,omitempty"`
 
 	// ResetUrl One-time password-set link; present only when send_reset was set and mail is not configured.
 	ResetUrl    *string `json:"reset_url,omitempty"`
@@ -9025,6 +9062,9 @@ type ServerInterface interface {
 	// AdminStartPasswordReset Send a password reset, or return the one-time link when mail is not configured
 	// (POST /api/private/admin/users/{user}/password-reset)
 	AdminStartPasswordReset(w http.ResponseWriter, r *http.Request, user AdminUserID)
+	// AdminPasswordLinkState Tell whether a one-time password link still works
+	// (GET /api/private/admin/users/{user}/password-reset/{reset})
+	AdminPasswordLinkState(w http.ResponseWriter, r *http.Request, user AdminUserID, reset string)
 	// AdminRevokeUserSessions Sign a user out of every session
 	// (POST /api/private/admin/users/{user}/sessions/revoke)
 	AdminRevokeUserSessions(w http.ResponseWriter, r *http.Request, user AdminUserID)
@@ -10883,6 +10923,41 @@ func (siw *ServerInterfaceWrapper) AdminStartPasswordReset(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminStartPasswordReset(w, r, user)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPasswordLinkState operation middleware
+func (siw *ServerInterfaceWrapper) AdminPasswordLinkState(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user" -------------
+	var user AdminUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user", r.PathValue("user"), &user, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "reset" -------------
+	var reset string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "reset", r.PathValue("reset"), &reset, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reset", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPasswordLinkState(w, r, user, reset)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21961,6 +22036,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/private/admin/users/{user}", wrapper.AdminUpdateUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/sessions/revoke", wrapper.AdminRevokeUserSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset", wrapper.AdminStartPasswordReset)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset/{reset}", wrapper.AdminPasswordLinkState)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/system", wrapper.AdminSystem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/impersonate", wrapper.AdminImpersonateUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/organizations", wrapper.AdminListOrganizations)

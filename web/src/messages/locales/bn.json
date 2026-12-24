@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "ব্যবহারকারী {email} তৈরি হয়েছে।",
   "uiFlows.admin.linkTitle": "একবার ব্যবহারযোগ্য পাসওয়ার্ড লিংক",
   "uiFlows.admin.linkHint": "ইমেইল বন্ধ। এই এককালীন লিংক শেয়ার করুন।",
+  "uiFlows.admin.linkUsed": "এই লিংকটি ব্যবহার করা হয়েছে। পাসওয়ার্ড সেট করা হয়েছে।",
+  "uiFlows.admin.linkExpired": "এই লিংকটি আর কাজ করে না। নতুন লিংক পেতে পাসওয়ার্ড রিসেট পাঠান।",
   "uiFlows.admin.signInAs": "ব্যবহারকারী হিসেবে সাইন ইন",
   "uiFlows.admin.signInAsAria": "ব্যবহারকারী হিসেবে সাইন ইন: {email}",
   "uiFlows.admin.signInAsTitle": "{email} হিসেবে সাইন ইন করবেন?",

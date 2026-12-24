@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
-import { adminKeys, useApplyUpdate, useUpdateStatus } from './adminApi'
+import { ApiProblem } from '@/lib/apiProblem'
+import { adminKeys, useApplyUpdate, usePasswordLinkState, useUpdateStatus } from './adminApi'
 
 function setup(enabled: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -22,6 +23,31 @@ function setup(enabled: boolean) {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('usePasswordLinkState', () => {
+  const link = () => renderHook(() => usePasswordLinkState(9, 'f00d'), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
+  }).result
+
+  it('takes the link of a deleted user as expired, and any other error as no news', async () => {
+    privateRequest.mockRejectedValue(new ApiProblem(404))
+    const gone = link()
+    await waitFor(() => expect(gone.current).toBe('expired'))
+    privateRequest.mockRejectedValue(new ApiProblem(429))
+    const busy = link()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(busy.current).toBe('open')
+  })
+
+  it('ends an open link after its time without asking the server', async () => {
+    privateRequest.mockResolvedValueOnce({ state: 'open', expires_in: 1 }).mockRejectedValue(new Error('offline'))
+    const state = link()
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledOnce())
+    expect(state.current).toBe('open')
+    await waitFor(() => expect(state.current).toBe('expired'), { timeout: 3000 })
+    expect(privateRequest).toHaveBeenCalledOnce()
+  })
 })
 
 describe('useUpdateStatus', () => {

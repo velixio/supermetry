@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "ユーザー{email}を作成しました。",
   "uiFlows.admin.linkTitle": "1回限りのパスワードリンク",
   "uiFlows.admin.linkHint": "メールはオフです。この1回限りのリンクを共有してください。",
+  "uiFlows.admin.linkUsed": "このリンクは使用済みです。パスワードは設定されました。",
+  "uiFlows.admin.linkExpired": "このリンクは使えなくなりました。新しいリンクを取得するには、パスワードリセットを送信してください。",
   "uiFlows.admin.signInAs": "ユーザーとしてログイン",
   "uiFlows.admin.signInAsAria": "ユーザーとしてログイン：{email}",
   "uiFlows.admin.signInAsTitle": "{email}としてログインしますか？",
