@@ -3,6 +3,7 @@ package platformhttp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,12 @@ func TestAdminCheckUpdateForcesRefresh(t *testing.T) {
 // empty body for the status.
 func updateRequests(t *testing.T, starter platformhttp.UpdateStarter) (*pgxpool.Pool, func(body string) *httptest.ResponseRecorder) {
 	t.Helper()
+	pool, request := updateRequestsWithContext(t, starter)
+	return pool, func(body string) *httptest.ResponseRecorder { return request(context.Background(), body) }
+}
+
+func updateRequestsWithContext(t *testing.T, starter platformhttp.UpdateStarter) (*pgxpool.Pool, func(ctx context.Context, body string) *httptest.ResponseRecorder) {
+	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -145,7 +152,7 @@ func updateRequests(t *testing.T, starter platformhttp.UpdateStarter) (*pgxpool.
 		UpdateNonce: func() (string, error) { return "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", nil },
 	})
 
-	return pool, func(body string) *httptest.ResponseRecorder {
+	return pool, func(ctx context.Context, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, "/api/private/admin/update/apply", strings.NewReader(body))
 		if body == "" {
@@ -156,7 +163,7 @@ func updateRequests(t *testing.T, starter platformhttp.UpdateStarter) (*pgxpool.
 		r.Header.Set("X-CSRF-Token", "token")
 		r.AddCookie(&http.Cookie{Name: "supermetry_csrf", Value: "token"})
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		handler.ServeHTTP(w, r.WithContext(ctx))
 		return w
 	}
 }
@@ -288,6 +295,79 @@ func TestStatusDuringAStartDoesNotTakeAnOldResult(t *testing.T) {
 	var previous int64
 	if err := pool.QueryRow(t.Context(), `select (metadata->>'previous_job_id')::bigint from audit_log where action='instance.update.renumbered' and target_id='3'`).Scan(&previous); err != nil || previous != 1 {
 		t.Fatalf("audit entry: previous number %d, err=%v", previous, err)
+	}
+}
+
+// A client that leaves during the start must not leave the job with the number of
+// an old one.
+func TestAStartGoesOnWhenTheClientLeaves(t *testing.T) {
+	helper := &fakeHelper{jobs: map[string]updatehelper.State{"1": updatehelper.StateComplete}, arrived: make(chan string, 10), proceed: make(chan struct{}, 10)}
+	pool, request := updateRequestsWithContext(t, helper)
+	ctx, leave := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); request(ctx, updateBody) }()
+	<-helper.arrived
+	leave()
+	helper.proceed <- struct{}{}
+	helper.proceed <- struct{}{}
+	<-done
+	var id int64
+	var audits int
+	if err := pool.QueryRow(t.Context(), `select id,(select count(*) from audit_log where action='instance.update.renumbered') from instance_update_jobs`).Scan(&id, &audits); err != nil || id != 2 || audits != 1 || !slices.Equal(helper.started, []string{"2"}) {
+		t.Fatalf("job %d with %d audit entries, started %v, err=%v", id, audits, helper.started, err)
+	}
+}
+
+func TestAWaitingStartEndsWithItsClient(t *testing.T) {
+	helper := &fakeHelper{jobs: map[string]updatehelper.State{}, arrived: make(chan string, 10), proceed: make(chan struct{}, 10)}
+	_, request := updateRequestsWithContext(t, helper)
+	first := make(chan struct{})
+	go func() { defer close(first); request(t.Context(), updateBody) }()
+	<-helper.arrived
+	ctx, leave := context.WithTimeout(t.Context(), time.Second)
+	defer leave()
+	second := make(chan struct{})
+	go func() { defer close(second); request(ctx, updateBody) }()
+	select {
+	case <-second:
+	case <-time.After(10 * time.Second):
+		t.Error("the second request still waits after its client has left")
+	}
+	helper.proceed <- struct{}{}
+	<-first
+	<-second
+	if !slices.Equal(helper.started, []string{"1"}) {
+		t.Errorf("started %v", helper.started)
+	}
+}
+
+// lostAnswers is a helper whose first answer does not arrive.
+type lostAnswers struct{ *fakeUpdateStarter }
+
+func (l *lostAnswers) Start(ctx context.Context, request updatehelper.Request) (updatehelper.Response, error) {
+	answer, err := l.fakeUpdateStarter.Start(ctx, request)
+	if len(l.requests) == 1 {
+		return updatehelper.Response{}, errors.New("read updater response: i/o timeout")
+	}
+	return answer, err
+}
+
+func TestALostAnswerIsAskedForAgain(t *testing.T) {
+	for name, test := range map[string]struct{ known, want int64 }{
+		"the update has started":   {0, 1},
+		"the number is an old one": {1, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			helper := &lostAnswers{fakeUpdateStarter: &fakeUpdateStarter{known: test.known}}
+			_, request := updateRequests(t, helper)
+			var job admin.UpdateJob
+			if got := request(updateBody); got.Code != http.StatusAccepted || json.Unmarshal(got.Body.Bytes(), &job) != nil || job.ID != test.want {
+				t.Fatalf("status=%d body=%s, want job %d", got.Code, got.Body.String(), test.want)
+			}
+			if a, b := helper.requests[0], helper.requests[1]; a != b {
+				t.Errorf("asked again with %+v after %+v", b, a)
+			}
+		})
 	}
 }
 

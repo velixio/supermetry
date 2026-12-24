@@ -248,6 +248,9 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		} else {
 			fmt.Fprintln(p.out, "Warning: the downloaded source was not checked. Only the installer of a release can check it, and only for its own version.")
 		}
+		if left := leftoverSources(opts.Dir); len(left) > 0 {
+			fmt.Fprintf(p.out, "An installer that was stopped earlier left these folders behind. You can delete them if you do not need your own changes to the source in them:\n  %s\n", strings.Join(left, "\n  "))
+		}
 	} else if err := runAttached(ctx, sys.Runner, nil, p.out, "docker", "pull", image); err != nil {
 		return fmt.Errorf("could not download %s; the reason is printed above. Nothing was changed: %w", image, err)
 	}
