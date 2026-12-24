@@ -173,6 +173,7 @@ type RealtimeSnapshot struct {
 
 // Snapshot is the durable state needed to upsert or restore an open session.
 type Snapshot struct {
+	Received     time.Time // when the writer got the last hit; only the writer sets it
 	SiteID       int32
 	Retention    db.RetentionClass
 	SessionID    int64

@@ -12,7 +12,7 @@ func TestWriteErrorClassification(t *testing.T) {
 	for _, tc := range []struct {
 		code string
 		want bool
-	}{{"22021", true}, {"23514", true}, {"42P01", true}, {"40001", false}, {"40P01", false}, {"08006", false}, {"57P01", false}} {
+	}{{"22021", true}, {"23514", true}, {"42703", true}, {"42P01", false}, {"40001", false}, {"40P01", false}, {"08006", false}, {"57P01", false}} {
 		if got := isPermanentWriteError(&pgconn.PgError{Code: tc.code}); got != tc.want {
 			t.Errorf("%s permanent=%v want %v", tc.code, got, tc.want)
 		}

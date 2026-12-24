@@ -164,6 +164,44 @@ it("shows failed profile erasure requests that need attention", async () => {
   );
 });
 
+it.each([
+  ["permission", true, "PostgreSQL refuses access because a permission is missing."],
+  ["permission", true, "New statistics are not being stored"],
+  ["partition", true, "Statistics for some days are not being stored"],
+  ["none", true, ""],
+  ["none", false, ""],
+])("says why statistics are not stored: %s", async (writer_problem, instance_scope, text) => {
+  request.mockResolvedValue({
+    ingest_rate: 0,
+    drops_503: 0,
+    bots_filtered: 0,
+    queue_depth: 12,
+    close_lag_seconds: 0,
+    duplicates: 0,
+    late_drops: 0,
+    clock_skew_clamps: 0,
+    failed_profile_erasures: 0,
+    instance_scope,
+    writer_problem,
+    rollup_backfill: { status: "finished", days_done: 0, total_days: 0 },
+    site_drops: [],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  render(
+    <QueryClientProvider client={client}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  if (text) {
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  } else {
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+});
+
 it("shows per-site dropped traffic and spike warnings", async () => {
   request.mockResolvedValue({
     ingest_rate: 0,
