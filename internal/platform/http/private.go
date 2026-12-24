@@ -287,6 +287,7 @@ type handler struct {
 	adminLimits     map[int64]adminRateWindow
 	downloadMu      sync.Mutex
 	downloads       map[int64]struct{} // organizations with a running or waiting export download
+	updateMu        sync.Mutex         // held while an update gets its number; see startUpdate
 	systemMu        sync.Mutex
 	systemFlight    singleflight.Group
 	systemCache     adminSystemResponse
