@@ -74,9 +74,9 @@ func (m Monitor) limits() Limits {
 }
 func (m Monitor) margin() time.Duration { return time.Duration(m.MarginMinutes) * time.Minute }
 
-// checkinLockWait is how long a check-in waits for a lock. All check-ins of a server are
-// recorded one after the other, so without a limit another server that hangs while it holds
-// the lock of one monitor would stop them all.
+// checkinLockWait is how long a check-in or the sweep waits for a lock. A server works on
+// all monitors one after the other, so without a limit another server that hangs while it
+// holds the lock of one monitor would stop them all.
 const checkinLockWait = 3 * time.Second
 
 // Store reads and writes monitors and check-ins.
@@ -98,6 +98,12 @@ func NewStore(pool *pgxpool.Pool, now func() time.Time) *Store {
 	return &Store{pool: pool, now: now, lockWait: checkinLockWait, partitions: map[time.Time]struct{}{}}
 }
 
+// begin starts a transaction that waits no longer than lockWait for each lock.
+func (s *Store) begin(ctx context.Context) (pgx.Tx, error) {
+	// Both statements go to the database at once.
+	return s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d", s.lockWait.Milliseconds())})
+}
+
 func (s *Store) ensurePartition(ctx context.Context, at time.Time) error {
 	t := at.UTC()
 	month := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -107,8 +113,18 @@ func (s *Store) ensurePartition(ctx context.Context, at time.Time) error {
 	if done {
 		return nil
 	}
-	if err := db.EnsureAppEventPartitions(ctx, s.pool, month, month.AddDate(0, 1, 0)); err != nil {
-		return err
+	// Most often the regular job has created it, and then there is nothing to wait for.
+	if err := s.pool.QueryRow(ctx, `select exists (select 1 from pg_inherits
+  where inhparent = to_regclass('app_checkins') and inhrelid = to_regclass($1) and not inhdetachpending)`,
+		"app_checkins_"+month.Format("200601")).Scan(&done); err != nil {
+		return fmt.Errorf("look for the partition of check-ins: %w", err)
+	}
+	if !done {
+		limited, cancel := context.WithTimeout(ctx, s.lockWait)
+		defer cancel()
+		if err := db.EnsureAppEventPartitions(limited, s.pool, month, month.AddDate(0, 1, 0)); err != nil {
+			return fmt.Errorf("create the partition of check-ins: %w", err)
+		}
 	}
 	s.mu.Lock()
 	s.partitions[month] = struct{}{}
@@ -305,8 +321,7 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err := s.ensurePartition(ctx, ci.At); err != nil {
 		return err
 	}
-	// Both statements go to the database at once.
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d", s.lockWait.Milliseconds())})
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -454,12 +469,13 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 // one further with every extra check-in, which kept a silent job from being
 // reported. updated_at counts as activity because re-enabling a monitor starts
 // it from that time. The first sweep of a process runs this; later check-ins
-// keep the slot right.
-func (s *Store) pullBackSlots(ctx context.Context) error {
+// keep the slot right. all is false when a monitor was locked, so that the next
+// sweep has to run it again.
+func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
 	rows, err := s.pool.Query(ctx, `select `+monitorColumns+`, greatest(last_checkin_at, updated_at) from app_monitors
   where schedule_type = 'crontab' and status <> 'disabled' and next_expected_at is not null`)
 	if err != nil {
-		return fmt.Errorf("list crontab monitors: %w", err)
+		return false, fmt.Errorf("list crontab monitors: %w", err)
 	}
 	type fix struct {
 		id           int64
@@ -471,7 +487,7 @@ func (s *Store) pullBackSlots(ctx context.Context) error {
 		m, err := scanMonitor(rowWith{rows, &active})
 		if err != nil {
 			rows.Close()
-			return err
+			return false, err
 		}
 		sched, err := m.schedule()
 		if err != nil {
@@ -482,23 +498,39 @@ func (s *Store) pullBackSlots(ctx context.Context) error {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return false, err
 	}
+	all = true
 	for _, f := range fixes {
-		if err := s.pullBackSlot(ctx, f.id, f.active, f.next); err != nil {
-			return err
+		done, err := s.pullBackSlot(ctx, f.id, f.active, f.next)
+		if err != nil {
+			return false, err
 		}
+		all = all && done
 	}
-	return nil
+	return all, nil
 }
 
-// pullBackSlot does nothing after a check-in or a change later than active.
-func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Time) error {
-	if _, err := s.pool.Exec(ctx, `update app_monitors set next_expected_at=$3
-  where id=$1 and next_expected_at > $3 and greatest(last_checkin_at, updated_at) = $2`, id, active, next); err != nil {
-		return fmt.Errorf("correct next slot: %w", err)
+// pullBackSlot changes nothing after a check-in or a change later than active. done is
+// false when another session has the monitor locked.
+func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Time) (done bool, err error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	err = tx.QueryRow(ctx, `select true from app_monitors where id=$1 for update skip locked`, id).Scan(&done)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("correct next slot: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update app_monitors set next_expected_at=$3
+  where id=$1 and next_expected_at > $3 and greatest(last_checkin_at, updated_at) = $2`, id, active, next); err != nil {
+		return false, fmt.Errorf("correct next slot: %w", err)
+	}
+	return true, tx.Commit(ctx)
 }
 
 // rowWith scans one more column after the ones the caller asks for.
@@ -510,7 +542,8 @@ type rowWith struct {
 func (r rowWith) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.extra)...) }
 
 // Sweep writes the missed and timed-out check-ins due at now. It returns how
-// many of each. A monitor that errors is skipped and reported after the rest.
+// many of each. A monitor that errors is skipped and reported after the rest. One that
+// another session has locked is left for the next sweep.
 func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int, err error) {
 	if err := s.ensurePartition(ctx, now); err != nil {
 		return 0, 0, err
@@ -520,11 +553,12 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 	fixed := s.slotsFixed
 	s.mu.Unlock()
 	if !fixed {
-		if err := s.pullBackSlots(ctx); err != nil {
+		all, err := s.pullBackSlots(ctx)
+		if err != nil {
 			errs = append(errs, err)
 		} else {
 			s.mu.Lock()
-			s.slotsFixed = true
+			s.slotsFixed = all
 			s.mu.Unlock()
 		}
 	}
@@ -596,12 +630,15 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 }
 
 func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time.Time, monitorID int64, now time.Time) (bool, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where id=$1 for update`, monitorID))
+	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where id=$1 for update skip locked`, monitorID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // locked by a check-in, or gone
+	}
 	if err != nil {
 		return false, err
 	}
@@ -627,7 +664,7 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 }
 
 func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return false, err
 	}
