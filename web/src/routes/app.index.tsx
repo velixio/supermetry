@@ -1,17 +1,27 @@
 import { lazy, Suspense, useCallback } from 'react'
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { en } from '@/messages/en'
 import { NoOrgScreen } from '@/features/lifecycle/NoOrgScreen'
+import { landingTarget } from '@/features/sites/landingTarget'
 import { parseSitesOverviewSearch } from '@/features/sites/overviewSearch'
 import { SitesOverviewLanding } from '@/features/sites/SitesOverviewLanding'
+import { meQueryOptions } from '@/lib/me'
+import { queryClient } from '@/lib/queryClient'
 import { useMe } from './app.$org'
 import { routePages } from '@/messages/routePages'
 
 export const Route = createFileRoute('/app/')({
   validateSearch: parseSitesOverviewSearch,
+  // Decided before anything is drawn: the organization's sidebar replaces the account sidebar, and with it a menu
+  // that is already open. The `/app` route has loaded the account by now.
+  beforeLoad: () => {
+    const me = queryClient.getQueryData(meQueryOptions.queryKey)
+    const target = me && landingTarget(me)
+    if (target) throw redirect({ href: target, replace: true })
+  },
   component: IndexPage,
 })
 
