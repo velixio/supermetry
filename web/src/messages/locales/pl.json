@@ -2876,7 +2876,7 @@
   "pagesReportHealth.explanations.too_old": "znacznik czasu zdarzenia był starszy niż 24 godziny (zbyt długo w kolejce offline).",
   "pagesReportHealth.explanations.app_invalid": "raport aplikacji nie przeszedł walidacji (zły typ, zbyt długa wartość lub nieznana wartość enum).",
   "pagesReportHealth.explanations.app_duplicate": "raport aplikacji powtórzył identyfikator zdarzenia, który już otrzymano.",
-  "pagesReportHealth.explanations.app_rate_limited": "aplikacja przekroczyła limit zdarzeń swojego klucza lub kolejka zbierania była pełna.",
+  "pagesReportHealth.explanations.app_rate_limited": "aplikacja przekroczyła limit zdarzeń swojego klucza, kolejka zbierania była pełna lub serwer zatrzymał się, zanim zdążył zapisać raport.",
   "pagesReportHealth.explanations.app_filtered": "filtr przychodzący projektu odrzucił zdarzenie (rozszerzenie przeglądarki, robot lub localhost).",
   "pagesReportHealth.explanations.app_key_refused": "żądanie nie miało klucza albo klucz jest błędny, wygasł lub został unieważniony. Liczone są żądania, nie zdarzenia.",
   "pagesReportHealth.explanations.app_origin_refused": "żądanie przyszło ze strony spoza dozwolonych źródeł klucza. Liczone są żądania, nie zdarzenia.",

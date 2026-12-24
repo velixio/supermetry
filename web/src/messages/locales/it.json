@@ -2876,7 +2876,7 @@
   "pagesReportHealth.explanations.too_old": "il timestamp dell’evento aveva più di 24 ore (rimasto in coda offline troppo a lungo).",
   "pagesReportHealth.explanations.app_invalid": "un report app non ha superato la validazione (tipo errato, valore troppo lungo o valore di enum sconosciuto).",
   "pagesReportHealth.explanations.app_duplicate": "un report app ripeteva un ID evento già ricevuto.",
-  "pagesReportHealth.explanations.app_rate_limited": "un’app ha superato la quota di eventi della sua chiave, oppure la coda di ingestione era piena.",
+  "pagesReportHealth.explanations.app_rate_limited": "un’app ha superato la quota di eventi della sua chiave, la coda di ingestione era piena oppure il server si è arrestato prima di poter salvare il report.",
   "pagesReportHealth.explanations.app_filtered": "un filtro in ingresso del progetto ha scartato l’evento (estensione del browser, crawler o localhost).",
   "pagesReportHealth.explanations.app_key_refused": "una richiesta non aveva una chiave, oppure la chiave è errata, scaduta o revocata. Si contano le richieste, non gli eventi.",
   "pagesReportHealth.explanations.app_origin_refused": "una richiesta proveniva da una pagina che non è tra le origini consentite della chiave. Si contano le richieste, non gli eventi.",

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/appingest"
 	"supermetry/internal/appmonitors"
 	"supermetry/internal/config"
@@ -145,9 +147,10 @@ values(42,1,'appsite00042','App','UTC',30,'app')`); err != nil {
 	}
 }
 
-// The running server must use the raised project limit for a single key and
-// count refused check-ins, so this goes through serve itself.
-func TestServeWiresTheAppIntake(t *testing.T) {
+// appProjectDatabase makes a database with one app project, 42, and returns the
+// address the server can reach it at.
+func appProjectDatabase(t *testing.T) (*pgxpool.Pool, *url.URL) {
+	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := t.Context()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -177,6 +180,14 @@ select 42,id,'appsite00042','App','UTC',30,'app' from orgs where slug='org'`); e
 	query := dsn.Query()
 	query.Set("search_path", schema)
 	dsn.RawQuery = query.Encode()
+	return pool, dsn
+}
+
+// The running server must use the raised project limit for a single key and
+// count refused check-ins, so this goes through serve itself.
+func TestServeWiresTheAppIntake(t *testing.T) {
+	ctx := t.Context()
+	pool, dsn := appProjectDatabase(t)
 
 	cfg := intakeConfig(t, "5000")
 	cfg.DatabaseURL, cfg.DataDir = dsn.String(), t.TempDir()

@@ -331,7 +331,14 @@ func (h *Handler) serveMinidump(w http.ResponseWriter, r *http.Request, rt route
 		h.minidumpBusy(w, site, now)
 		return
 	}
-	out := h.process(site, key, env, nil, req, now)
+	places, ok := h.reserve(site, env, nil, now)
+	if !ok {
+		hdr.Set("Retry-After", "5")
+		h.minidumpFail(w, http.StatusServiceUnavailable, "ingest queue full")
+		return
+	}
+	defer places.Release()
+	out := h.process(site, key, env, nil, req, places, now)
 	switch {
 	case out.accepted == 0 && out.queueFull > 0:
 		h.countBusy(site, now, out)

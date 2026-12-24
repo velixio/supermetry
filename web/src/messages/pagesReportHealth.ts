@@ -73,7 +73,7 @@ export const pagesReportHealth = {
     too_old: "the event's timestamp was more than 24 hours old (queued offline too long).",
     app_invalid: 'an app report failed validation (a wrong type, an over-long value or an unknown enum value).',
     app_duplicate: 'an app report repeated an event id already received.',
-    app_rate_limited: "an app exceeded its key's event allowance, or the intake queue was full.",
+    app_rate_limited: "an app exceeded its key's event allowance, the intake queue was full, or the server stopped before it could store the report.",
     app_filtered: 'an inbound filter of the project dropped the event (browser extension, crawler or localhost).',
     app_key_refused: 'a request had no key, or its key is wrong, expired or revoked. Requests are counted, not events.',
     app_origin_refused: "a request came from a page that is not in the key's allowed origins. Requests are counted, not events.",

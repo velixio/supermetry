@@ -2876,7 +2876,7 @@
   "pagesReportHealth.explanations.too_old": "la marca de tiempo del evento tenía más de 24 horas (estuvo demasiado tiempo en cola sin conexión).",
   "pagesReportHealth.explanations.app_invalid": "un informe de app no superó la validación (un tipo incorrecto, un valor demasiado largo o un valor de enumeración desconocido).",
   "pagesReportHealth.explanations.app_duplicate": "un informe de app repitió un id de evento ya recibido.",
-  "pagesReportHealth.explanations.app_rate_limited": "una app superó la cuota de eventos de su clave o la cola de recepción estaba llena.",
+  "pagesReportHealth.explanations.app_rate_limited": "una app superó la cuota de eventos de su clave, la cola de recepción estaba llena o el servidor se detuvo antes de poder guardar el informe.",
   "pagesReportHealth.explanations.app_filtered": "un filtro de entrada del proyecto descartó el evento (extensión del navegador, rastreador o localhost).",
   "pagesReportHealth.explanations.app_key_refused": "una solicitud no tenía clave, o la clave es incorrecta, caducó o fue revocada. Se cuentan solicitudes, no eventos.",
   "pagesReportHealth.explanations.app_origin_refused": "una solicitud vino de una página que no está entre los orígenes permitidos de la clave. Se cuentan solicitudes, no eventos.",

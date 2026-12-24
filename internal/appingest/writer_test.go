@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -175,95 +174,6 @@ update app_issues set status='resolved', resolved_in_release='1.2.0', resolved_n
 		if status != "regressed" && regressedAt != nil {
 			t.Errorf("%s: regressed_at = %v, want null", fp, regressedAt)
 		}
-	}
-}
-
-// failCopyTx fails the event copy after the issue upserts have run, so the
-// transaction rolls back with the issue counters already incremented inside it.
-type failCopyTx struct{ pgx.Tx }
-
-func (failCopyTx) CopyFrom(context.Context, pgx.Identifier, []string, pgx.CopyFromSource) (int64, error) {
-	return 0, errors.New("injected: connection lost during copy")
-}
-
-func failFirstRollback(w *Writer, calls *int) {
-	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
-		*calls++
-		if *calls == 1 {
-			return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error { return fn(failCopyTx{tx}) })
-		}
-		return pgx.BeginFunc(ctx, w.pool, fn)
-	}
-}
-
-func TestWriterRetriesOnceAfterARolledBackBatchWithoutDoubleCounting(t *testing.T) {
-	pool, _, w := writerFixture(t)
-	w.retryDelay = time.Millisecond
-	calls := 0
-	failFirstRollback(w, &calls)
-	before := health.AppIngestWriteFailed.Load()
-	if err := w.flushRetry(context.Background(), []Queued{queued("a", "fp", "1.0.0", testNow.Add(-time.Hour), 2), queued("b", "fp", "1.0.0", testNow.Add(-time.Minute), 3)}); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 2 {
-		t.Fatalf("transaction attempts = %d, want 2", calls)
-	}
-	if issue := readIssue(t, pool, "fp"); issue.EventCount != 5 {
-		t.Fatalf("event_count = %d, want 5 (the rolled back attempt must not count)", issue.EventCount)
-	}
-	var events int
-	if err := pool.QueryRow(context.Background(), `select count(*) from app_events`).Scan(&events); err != nil || events != 2 {
-		t.Fatalf("events = %d %v", events, err)
-	}
-	if health.AppIngestWriteFailed.Load() != before {
-		t.Fatal("a recovered batch must not be counted as dropped")
-	}
-}
-
-func TestWriterDropsAndCountsAfterTheRetryFails(t *testing.T) {
-	pool, _, w := writerFixture(t)
-	w.retryDelay = time.Millisecond
-	calls := 0
-	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
-		calls++
-		return errors.New("injected: database down")
-	}
-	before := health.AppIngestWriteFailed.Load()
-	batch := []Queued{queued("a", "fp", "1.0.0", testNow.Add(-time.Hour), 1), queued("b", "fp", "1.0.0", testNow.Add(-time.Minute), 1)}
-	if err := w.flushRetry(context.Background(), batch); err == nil {
-		t.Fatal("expected the failure to surface")
-	}
-	if calls != 2 {
-		t.Fatalf("attempts = %d, want exactly one retry", calls)
-	}
-	if got := health.AppIngestWriteFailed.Load() - before; got != 2 {
-		t.Fatalf("dropped counter moved by %d, want 2", got)
-	}
-	var n int
-	if err := pool.QueryRow(context.Background(), `select count(*) from app_events`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("events = %d %v", n, err)
-	}
-}
-
-func TestWriterDoesNotRetryWhenTheCommitOutcomeIsUnknown(t *testing.T) {
-	pool, _, w := writerFixture(t)
-	w.retryDelay = time.Millisecond
-	calls := 0
-	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
-		calls++
-		if err := pgx.BeginFunc(ctx, w.pool, fn); err != nil {
-			return err
-		}
-		return errors.New("injected: reply lost after commit")
-	}
-	if err := w.flushRetry(context.Background(), []Queued{queued("a", "fp", "1.0.0", testNow.Add(-time.Hour), 4)}); err == nil {
-		t.Fatal("expected an error")
-	}
-	if calls != 1 {
-		t.Fatalf("attempts = %d: a possibly committed batch must not be replayed", calls)
-	}
-	if issue := readIssue(t, pool, "fp"); issue.EventCount != 4 {
-		t.Fatalf("event_count = %d", issue.EventCount)
 	}
 }
 
@@ -895,7 +805,6 @@ func TestLongReleaseNamesAfterTheUpdate(t *testing.T) {
 
 func TestWriterKeepsOtherEventsWhenOneIsRefused(t *testing.T) {
 	pool, _, w := writerFixture(t)
-	w.retryDelay = time.Millisecond
 	ctx := context.Background()
 	if _, err := pool.Exec(ctx, `insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(8,1,'appsite00099','Other','UTC',30,'app')`); err != nil {
 		t.Fatal(err)
@@ -909,8 +818,8 @@ func TestWriterKeepsOtherEventsWhenOneIsRefused(t *testing.T) {
 	batch[1].Event.Culprit = "a\x00b"
 	batch[3].SiteID = 8
 	before := health.AppIngestWriteFailed.Load()
-	if err := w.flushRetry(ctx, batch); err == nil {
-		t.Fatal("the refused event must be reported")
+	if left := w.deliver(ctx, ctx, batch); len(left) != 0 {
+		t.Fatalf("%d events are not done", len(left))
 	}
 	if got := health.AppIngestWriteFailed.Load() - before; got != 1 {
 		t.Fatalf("dropped counter moved by %d, want 1", got)

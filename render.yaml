@@ -13,6 +13,7 @@ services:
     region: oregon
     numInstances: 1 # live sessions are kept in memory: run exactly one instance
     healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 90 # time to bring queued events to the database
     disk:
       name: supermetry-data
       mountPath: /data

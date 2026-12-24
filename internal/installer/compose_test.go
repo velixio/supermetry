@@ -57,6 +57,8 @@ func TestRenderCompose(t *testing.T) {
 			want := `services:
   supermetry:
 ` + tt.app + `    restart: unless-stopped
+    # Time to bring queued events to the database when it is stopped.
+    stop_grace_period: 90s
     env_file: .env
     environment:
       SUPERMETRY_DATABASE_HOST: postgres

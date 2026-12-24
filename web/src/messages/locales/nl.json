@@ -2876,7 +2876,7 @@
   "pagesReportHealth.explanations.too_old": "het tijdstempel van de gebeurtenis was meer dan 24 uur oud (te lang offline in de wachtrij).",
   "pagesReportHealth.explanations.app_invalid": "een app-rapport faalde bij de validatie (verkeerd type, te lange waarde of onbekende enum-waarde).",
   "pagesReportHealth.explanations.app_duplicate": "een app-rapport herhaalde een al ontvangen gebeurtenis-ID.",
-  "pagesReportHealth.explanations.app_rate_limited": "een app overschreed de toegestane gebeurtenissen van zijn sleutel, of de innamewachtrij was vol.",
+  "pagesReportHealth.explanations.app_rate_limited": "een app overschreed de toegestane gebeurtenissen van zijn sleutel, de innamewachtrij was vol, of de server stopte voordat het rapport kon worden opgeslagen.",
   "pagesReportHealth.explanations.app_filtered": "een inkomend filter van het project heeft de gebeurtenis verwijderd (browserextensie, crawler of localhost).",
   "pagesReportHealth.explanations.app_key_refused": "een verzoek had geen sleutel, of de sleutel is onjuist, verlopen of ingetrokken. Verzoeken worden geteld, geen gebeurtenissen.",
   "pagesReportHealth.explanations.app_origin_refused": "een verzoek kwam van een pagina die niet bij de toegestane origins van de sleutel hoort. Verzoeken worden geteld, geen gebeurtenissen.",
