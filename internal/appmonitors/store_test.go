@@ -118,7 +118,7 @@ func (f *fixture) sweep(t *testing.T, at string) (int, int) {
 
 func (f *fixture) events(t *testing.T) []AlertEvent {
 	t.Helper()
-	ev, err := f.store.AlertEvents(context.Background(), 7, ts("2026-11-01T00:00:00Z"), 100)
+	ev, err := f.store.AlertEvents(context.Background(), AlertQuery{SiteID: 7, Since: ts("2026-11-01T00:00:00Z"), Failures: []string{StatusError, StatusMissed, StatusTimeout}, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}

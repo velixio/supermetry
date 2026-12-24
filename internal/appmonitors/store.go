@@ -678,10 +678,51 @@ func addTurnedOff(ctx context.Context, tx pgx.Tx, m Monitor, now time.Time) erro
 	return addEvent(ctx, tx, m, OutcomeRecovery, StatusDisabled, now, nil, "")
 }
 
-// AlertEvents lists the events of a site's monitors since a time, oldest first.
-func (s *Store) AlertEvents(ctx context.Context, siteID int32, since time.Time, limit int) ([]AlertEvent, error) {
-	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at
-  from app_monitor_events where site_id=$1 and at >= $2 order by id limit $3`, siteID, since, limit)
+// Key is the key of the alert for an event. It has the id of the event, because
+// several events of a monitor can have the same time: monitor:<id>:event<event
+// id>:<status, or resolved for an end>. An event with OldAt keeps the key that earlier
+// releases gave it, with microseconds for a failure and seconds for an end.
+func (e AlertEvent) Key() string {
+	switch {
+	case e.OldAt != nil && e.Ends():
+		return fmt.Sprintf("monitor:%d:%d:resolved", e.MonitorID, e.OldAt.Unix())
+	case e.OldAt != nil:
+		return fmt.Sprintf("monitor:%d:%d:%s", e.MonitorID, e.OldAt.UnixMicro(), e.Status)
+	case e.Ends():
+		return fmt.Sprintf("monitor:%d:event%d:resolved", e.MonitorID, e.ID)
+	}
+	return fmt.Sprintf("monitor:%d:event%d:%s", e.MonitorID, e.ID, e.Status)
+}
+
+// AlertQuery selects the events of a project that an alert still has to look at.
+type AlertQuery struct {
+	SiteID       int32
+	AlertID      int64
+	Since        time.Time
+	Slugs        []string // all when empty
+	Environments []string // all when empty
+	Failures     []string // the statuses that the alert reports
+	Limit        int
+}
+
+// AlertEvents lists events, oldest first. It leaves out the outages of a kind that
+// the alert does not report, and of each monitor everything up to the last event that
+// the alert has a key for (see Key): it reports the events of a monitor in their
+// order, so the earlier ones are done. What is left of a monitor starts with an event
+// not yet reported and has no gaps. Of a monitor with nothing to report that is at
+// most the end of an outage that was not reported either, so there is room for one
+// more event of each monitor than the limit says.
+func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, error) {
+	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at from (
+  select *, lag(status) over (partition by monitor_id order by id) as before, max(id) filter (where reported) over (partition by monitor_id) as done
+  from (
+    select v.*, old_at is null and exists (select 1 from app_alert_fired f where f.alert_id=$3
+      and f.dedup_key = 'monitor:' || monitor_id || ':event' || id || ':' || case when status in ('ok', 'disabled') then 'resolved' else status end) as reported
+    from app_monitor_events v where site_id=$1 and at >= $2
+      and (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5))
+  ) all_events
+) e where (done is null or id > done) and case when status in ('ok', 'disabled') then before is null or before = any($6) else status = any($6) end
+order by id limit $7`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...), q.Failures, q.Limit+MaxMonitorsPerSite)
 	if err != nil {
 		return nil, err
 	}
