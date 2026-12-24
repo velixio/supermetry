@@ -570,7 +570,7 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 		return false, nil
 	}
 	state, outcome := Transition(m.state(), m.limits(), StatusTimeout)
-	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=$4 where site_id=$1 and checkin_id=$2 and ts=$3`,
+	if _, err := tx.Exec(ctx, `update app_checkins set status='timeout', failure_status=coalesce(failure_status, $4) where site_id=$1 and checkin_id=$2 and ts=$3`,
 		siteID, id, ts, failureStatus(outcome, StatusTimeout)); err != nil {
 		return false, err
 	}

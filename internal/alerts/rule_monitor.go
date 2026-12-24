@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -129,10 +130,10 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	return out, nil
 }
 
-// openFailure returns the key of the newest failure notice of a monitor, or "" when
-// a recovery came after it or it was not sent.
+// openFailure returns the key of the outage that the newest failure notice of a
+// monitor was sent for, or "" when a recovery came after it or it was not sent.
 func (e *RuleEvaluator) openFailure(ctx context.Context, alertID int64, prefix string) (string, error) {
-	key, err := e.dedup.LastFiredKey(ctx, alertID, prefix)
+	key, openedBy, err := e.dedup.LastFiredKey(ctx, alertID, prefix)
 	if err != nil || key == "" || strings.HasSuffix(key, ":resolved") {
 		return "", err
 	}
@@ -141,7 +142,7 @@ func (e *RuleEvaluator) openFailure(ctx context.Context, alertID int64, prefix s
 	if _, ok := withheld[marker]; ok || err != nil {
 		return "", err
 	}
-	return key, nil
+	return cmp.Or(openedBy, key), nil
 }
 
 // monitorFailure is what a rule knows about one failure event.

@@ -301,14 +301,17 @@ func (s *AppStore) LastFired(ctx context.Context, alertID int64, prefix string) 
 
 // LastFiredKey returns the key with the newest fired_at among those that start with
 // prefix, or "". Of a failure and its recovery from the same run it is the recovery.
-func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix string) (string, error) {
-	var key string
-	err := s.pool.QueryRow(ctx, `select dedup_key from app_alert_fired where alert_id = $1 and left(dedup_key, length($2)) = $2
-order by fired_at desc, right(dedup_key, 9) = ':resolved' desc limit 1`, alertID, prefix).Scan(&key)
+// openedBy is the OpenedBy its notification had, if the history still has it.
+func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix string) (key, openedBy string, err error) {
+	err = s.pool.QueryRow(ctx, `select f.dedup_key, coalesce((
+  select l.notification->'rule'->>'opened_by' from alert_delivery_log l
+  where l.alert_id = f.alert_id and l.fired_at = f.fired_at and l.notification->'rule'->>'key' = f.dedup_key limit 1), '')
+from app_alert_fired f where f.alert_id = $1 and left(f.dedup_key, length($2)) = $2
+order by f.fired_at desc, right(f.dedup_key, 9) = ':resolved' desc limit 1`, alertID, prefix).Scan(&key, &openedBy)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("read app alert dedup prefix: %w", err)
+		return "", "", fmt.Errorf("read app alert dedup prefix: %w", err)
 	}
-	return key, nil
+	return key, openedBy, nil
 }
 
 func (s *AppStore) RecordAppFired(ctx context.Context, alertID int64, key string, at time.Time) error {
