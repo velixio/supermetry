@@ -68,7 +68,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/revenue.webp" alt="Revenue report with total and average revenue, a bar chart of revenue per day, and tables of revenue by source, channel and campaign">
+      <img src="docs/assets/readme/revenue.webp" alt="Revenue report with total and average revenue, a bar chart of revenue per day over 30 days, and tables of revenue by source, channel and campaign">
       <h3>Revenue</h3>
       Revenue over time, attributed to the sources, channels and campaigns that brought it in.
     </td>
