@@ -133,7 +133,7 @@ type Symbolicator struct {
 	store ArtifactStore
 	blobs replay.BlobStore
 	cfg   SymbolicatorConfig
-	queue chan job
+	queue chan *job // pointers: a job is over 1 KB, and the queue is there from the start
 	wg    sync.WaitGroup
 
 	mu     sync.RWMutex // guards closed against the send in submit
@@ -184,7 +184,7 @@ func NewSymbolicator(store ArtifactStore, blobs replay.BlobStore, cfg Symbolicat
 		cfg.Resolvers = []Resolver{JSResolver()}
 	}
 	s := &Symbolicator{
-		store: store, blobs: blobs, cfg: cfg, queue: make(chan job, cfg.QueueSize),
+		store: store, blobs: blobs, cfg: cfg, queue: make(chan *job, cfg.QueueSize),
 		cache: newMapCache(cfg.CacheBytes), lookups: map[string]lookupEntry{}, loading: map[string]*loadCall{},
 	}
 	for i := 0; i < cfg.Workers; i++ {
@@ -245,7 +245,7 @@ func (s *Symbolicator) SubmitWith(ev appingest.Event, body appingest.Body, sdkFi
 		return false
 	}
 	select {
-	case s.queue <- job{ev: ev, body: body, sdkFP: sdkFingerprint, deliver: deliver}:
+	case s.queue <- &job{ev: ev, body: body, sdkFP: sdkFingerprint, deliver: deliver}:
 		queued = true
 		return true
 	default:
@@ -261,7 +261,7 @@ func (s *Symbolicator) worker() {
 	}
 }
 
-func (s *Symbolicator) run(j job) {
+func (s *Symbolicator) run(j *job) {
 	ev, body := j.ev, j.body
 	func() {
 		defer func() {
