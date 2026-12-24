@@ -97,7 +97,7 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
   return (
     <Card aria-label={name} role="region">
       {/* `grow`: the values of all cards stay on one line when a longer language needs two lines here. */}
-      <CardHeader className="grow">
+      <CardHeader className="grow content-start">
         <CardTitle>{name}</CardTitle>
         <CardDescription className="text-xs">{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>

@@ -91,8 +91,9 @@ function Trend({ query, currency, dateRange, timezone }: { query: ReturnType<typ
       <CardDescription>{t.dailyBuckets}</CardDescription>
     </CardHeader>
     <CardContent>
-      {/* Hidden from screen readers, which get the table below; so nothing in it may take the focus. */}
-      <div className="h-56" aria-hidden="true" dir="ltr">
+      {/* Hidden from screen readers, which get the table below; so nothing in it may take the focus.
+          Cut at its edge, because the chart keeps its old width for a moment when the window gets narrower. */}
+      <div className="h-56 overflow-hidden" aria-hidden="true" dir="ltr">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <BarChart accessibilityLayer={false} data={days} barCategoryGap="10%" barGap={1} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
