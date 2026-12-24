@@ -142,6 +142,24 @@ describe('AppSettingsPage', () => {
     expect(screen.queryByRole('button', { name: 'Erase data' })).toBeNull()
   })
 
+  it('has a title, and keeps the focus where the reader works', async () => {
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: 'App' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }))
+    expect(screen.getByText('The current key keeps working for 7 days.')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Rotate key' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate' }))
+    await screen.findByDisplayValue('smk_new')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rotate key' })).toHaveFocus())
+    fireEvent.change(screen.getByLabelText('User id'), { target: { value: 'user-9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Erase data' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Erase' }))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Erase/ })).toHaveFocus())
+  })
+
   it('lists keys and rotates after confirmation', async () => {
     renderPage()
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()

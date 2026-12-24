@@ -429,6 +429,7 @@ type fakeRunner struct {
 	program  string // file of the running program, empty for the version behind the link
 	starting bool   // systemd waits before it starts the service again
 	on       func(operation string) error
+	onShow   func() error
 	restarts int
 }
 
@@ -448,6 +449,11 @@ func (r *fakeRunner) Run(_ context.Context, executable string, args []string, _ 
 			r.run(r.linked())
 		}
 	case "show":
+		if r.onShow != nil {
+			if err := r.onShow(); err != nil {
+				return updatehelper.RunResult{}, err
+			}
+		}
 		if r.active && r.starting {
 			return updatehelper.RunResult{Stdout: []byte("MainPID=0\nNRestarts=1\nActiveState=activating\n")}, nil
 		}
@@ -750,6 +756,72 @@ func TestAnotherVersionDuringTheUpdate(t *testing.T) {
 		if job.State != tt.want || link != other || fixture.runner.active != tt.runs || len(commands) != repaired {
 			t.Errorf("%s: job %s, link %s, running %t, commands %v (%v)", tt.when, job.State, link, fixture.runner.active, commands, err)
 		}
+	}
+}
+
+// The way back reads the link again directly before it changes or starts anything.
+func TestAnotherVersionDuringTheLastLook(t *testing.T) {
+	t.Parallel()
+	const old, activated, other = "/opt/supermetry/versions/v1.1.0", "/opt/supermetry/versions/v1.2.0", "/opt/supermetry/versions/v1.1.5"
+	for _, before := range []string{activated, old} {
+		backend, fixture := newFixture(t, release.Schema{Version: 149})
+		job := updatehelper.Job{ID: "12345687", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+		for _, step := range []updatehelper.State{updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateBackup, updatehelper.StateStopping, updatehelper.StateActivating} {
+			if err := backend.RunStep(context.Background(), step, job); err != nil {
+				t.Fatal(err)
+			}
+			job.State = step
+		}
+		link := func(target string) {
+			if err := errors.Join(fixture.fs.Remove("/opt/supermetry/current"), fixture.fs.Symlink(target, "/opt/supermetry/current")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link(before)
+		looks, commands := 0, len(serviceCommands(fixture.runner))
+		fixture.runner.onShow = func() error {
+			if looks++; looks == 2 {
+				link(other)
+			}
+			return nil
+		}
+		err := backend.Recover(context.Background(), updatehelper.RecoveryFailSafely, job)
+		after, _ := fixture.fs.Readlink("/opt/supermetry/current")
+		if !errors.Is(err, ErrRecoveryRequired) || looks != 2 || after != other || len(serviceCommands(fixture.runner)) != commands {
+			t.Errorf("from %s: %v, link %s, looks %d, commands %v", before, err, after, looks, serviceCommands(fixture.runner)[commands:])
+		}
+	}
+}
+
+// systemd does not answer for a while just when the way back begins.
+func TestRollbackAsksSystemdAgain(t *testing.T) {
+	t.Parallel()
+	backend, fixture := newFixture(t, release.Schema{Version: 149})
+	runner := fixture.runner
+	runner.active = true
+	now, silent := time.Unix(0, 0), time.Time{}
+	backend.healthTimeout, backend.pollInterval = 30*time.Second, 250*time.Millisecond
+	backend.now = func() time.Time { return now }
+	backend.sleep = func(_ context.Context, d time.Duration) error { now = now.Add(d); return nil }
+	runner.onShow = func() error {
+		if !silent.IsZero() && now.Sub(silent) < 15*time.Second {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	fixture.probe.check = func() (HealthStatus, error) {
+		if runner.program == "/opt/supermetry/versions/v1.2.0/supermetry" {
+			if silent.IsZero() && now.Sub(time.Unix(0, 0)) >= 25*time.Second {
+				silent = now
+			}
+			return HealthStatus{}, errors.New("status 503")
+		}
+		return HealthStatus{Version: "v1.1.0", SchemaVersion: 149}, nil
+	}
+	engine := updatehelper.Engine{Store: updatehelper.NewFileStore(t.TempDir()), Backend: backend, Now: backend.now, Sleep: backend.sleep}
+	job, err := engine.Run(context.Background(), updatehelper.Job{ID: "12345688", TargetVersion: "v1.2.0", State: updatehelper.StateRequested})
+	if job.State != updatehelper.StateFailed || runner.program != "/opt/supermetry/versions/v1.1.0/supermetry" || !runner.active || silent.IsZero() {
+		t.Errorf("job %s, runs %q (%v)", job.State, runner.program, err)
 	}
 }
 

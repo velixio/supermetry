@@ -38,7 +38,7 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
   const m = pagesSettingsApp.webhooks
   return (
     <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.title}>
-      <h3 className="text-sm font-medium">{m.title}</h3>
+      <h2 className="text-sm font-medium">{m.title}</h2>
       <FieldDescription>{m.description}</FieldDescription>
       <fieldset className="flex flex-col gap-1" disabled={!canEdit}>
         <legend className="text-sm font-medium">{m.channels}</legend>

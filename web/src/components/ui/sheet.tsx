@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { OverlayBody } from "@/components/ui/overlay-body"
+import { RememberFocus, useReturnFocus } from "@/lib/returnFocus"
 import { cn } from "@/lib/utils"
 import { XIcon } from "lucide-react"
 import { en } from "@/messages/en"
@@ -51,6 +52,7 @@ function SheetContent({
   side = "right",
   showCloseButton = true,
   bodyClassName,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
@@ -58,10 +60,12 @@ function SheetContent({
   /** Classes for the part that scrolls. */
   bodyClassName?: string
 }) {
+  const focus = useReturnFocus(onCloseAutoFocus)
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
+        ref={focus.memory.content}
         data-slot="sheet-content"
         data-side={side}
         className={cn(
@@ -77,7 +81,9 @@ function SheetContent({
           className
         )}
         {...props}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
       >
+        <RememberFocus {...focus.memory} />
         <OverlayBody className={cn("flex flex-col gap-4", bodyClassName)}>
           {children}
         </OverlayBody>

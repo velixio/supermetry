@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
+import { PageHeader } from '@/components/PageHeader'
+import { subPageLabel } from '@/components/Sidebar'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -107,6 +109,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
   ]
   return (
     <div className="flex min-w-0 flex-col gap-8">
+      <PageHeader title={subPageLabel('installation')} />
       <section aria-labelledby="app-dsn-title" className="flex min-w-0 flex-col gap-3">
         <h2 id="app-dsn-title" className="text-lg font-semibold">{t.dsn.title}</h2>
         <p className="text-sm text-muted-foreground">
