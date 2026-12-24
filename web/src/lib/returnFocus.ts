@@ -131,7 +131,7 @@ let stopKeeping = () => {}
  * there by then. It never moves a focus that is somewhere else, also in the controls of the browser. A press with the mouse
  * or a finger ends it, and so does Tab past the last control or before the first one.
  */
-export function keepFocus(points: Focusable[] = [], near: () => HTMLElement | null = () => null) {
+export function keepFocus(points: Focusable[] = [], nearTakesFocus: () => boolean = () => false) {
   stopKeeping()
   const end = Date.now() + KEEP_MS
   let since = 0
@@ -154,8 +154,7 @@ export function keepFocus(points: Focusable[] = [], near: () => HTMLElement | nu
     }
     // Disabled while its request runs.
     const waiting = points.some((point) => point.isConnected && point.matches(':disabled'))
-    const card = near()
-    if (!points.some(takesFocus) && !(card && takesFocus(card))) {
+    if (!points.some(takesFocus) && !nearTakesFocus()) {
       const heading = title() ?? (over || Date.now() - since >= TITLE_MS ? anyHeading() : null)
       if (heading && (!waiting || over)) placeOnTitle(heading)
     }
@@ -199,14 +198,23 @@ export function keepFocusInCard(control: Element) {
   keepFocus([], () => {
     for (const card of around) {
       if (!card.isConnected) continue
+      // A section around the whole page is no card: its title is the place then.
+      if (card.querySelector('h1')) return false
       // Not the heading of another card inside this one.
       const heading = [...card.querySelectorAll<HTMLElement>('h2,h3,h4,h5,h6')].find((item) => item.closest(cards) === card)
       const place = heading ?? (card.matches('[aria-label],[aria-labelledby]') ? card : null)
       if (!place) continue
-      place.tabIndex = -1
-      return place
+      const added = !place.hasAttribute('tabindex')
+      if (added) place.tabIndex = -1
+      if (takesFocus(place)) {
+        if (heading) showFocusedTitle(heading)
+        // Otherwise a later click on any text of the card would focus all of it.
+        else if (added) card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true })
+        return true
+      }
+      if (added) place.removeAttribute('tabindex')
     }
-    return null
+    return false
   })
 }
 
