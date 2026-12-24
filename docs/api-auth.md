@@ -74,7 +74,7 @@ Site restrictions are precise: `site_ids: null` means all sites in the organizat
 
 ## Errors
 
-Errors use RFC 9457 `application/problem+json`.
+Errors use RFC 9457 `application/problem+json`. Many have a stable `code`: see [Error codes](api-errors.md).
 
 | Status | Meaning |
 |---|---|

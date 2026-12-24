@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { InfoTip } from './InfoTip'
 
@@ -41,6 +42,38 @@ describe('InfoTip', () => {
     expect(screen.getByRole(...tip)).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole(...tip)).toBeNull()
+  })
+
+  it('leaves Escape to the dialog around it while its button is scrolled out of view', async () => {
+    let intersect: (isIntersecting: boolean) => void = () => undefined
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = (isIntersecting) => act(() => callback([{ isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver))
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const close = vi.fn()
+    render(<Dialog open onOpenChange={close}><DialogContent aria-describedby={undefined}>
+      <DialogTitle>Edit</DialogTitle><InfoTip label="About bounce rate">Visits with one pageview.</InfoTip>
+    </DialogContent></Dialog>)
+    const trigger = screen.getByRole('button', { name: 'About bounce rate' })
+    // The dialog moves the focus to its first button, which opens the tip.
+    await screen.findByRole(...tip)
+    intersect(false)
+    // It comes back with its button.
+    intersect(true)
+    expect(screen.getByRole(...tip)).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.queryByRole(...tip)).toBeNull()
+
+    fireEvent.click(trigger)
+    await screen.findByRole(...tip)
+    intersect(false)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(close).toHaveBeenCalledExactlyOnceWith(false)
+    vi.unstubAllGlobals()
   })
 
   it('closes on blur after a scroll', async () => {

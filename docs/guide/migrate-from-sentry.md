@@ -124,7 +124,8 @@ export SENTRY_RELEASE="my-app@1.0.0"
 export SENTRY_ENVIRONMENT="production"
 ```
 
-The **Installation** page also has snippets for Electron, Android and Cocoa.
+The **Installation** page also has snippets for React, Electron, PHP,
+Java, .NET, Ruby, Android and Cocoa.
 
 **Browser apps: allowed origins.** The DSN is public, because it is part of your
 JavaScript. Under **DSN keys** you can create a key with **Allowed origins**, for
@@ -418,9 +419,9 @@ reply and in the `X-Sentry-Error` header.
 | The cron monitor does not appear | No schedule was sent, or the name has a space or a dot | See [Cron monitors](#6-performance-logs-and-cron-monitors) |
 | Python `logging` errors make no issues since version 3 | Version 3 no longer does this by default | Add `LoggingIntegration(event_level=logging.ERROR)` |
 
-**200, but no issue.** Crawlers and browser extensions are filtered by default. `curl` counts
-as a crawler, so a test event sent with `curl` disappears; use an SDK, or set another
-name with `curl -A my-test`. The switches are in the project settings under **App**,
+**200, but no issue.** Crawlers and browser extensions are filtered by default. An
+event with the User-Agent of a search engine or another bot also gets `200` and disappears.
+The switches are in the project settings under **App**,
 **Inbound filters**. **Data health** counts events that were filtered, too old, invalid or
 over a project or key limit, and also refused keys and origins, requests over the IP limit,
 requests that were too large or came while the server was busy, and check-ins that were not

@@ -24,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ApiProblem } from '@/lib/apiProblem'
 import { copyWithToast } from '@/lib/copyWithToast'
-import { fmt } from '@/lib/format'
+import { fmt, knownZone } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { shell } from '@/messages/shell'
@@ -66,7 +66,7 @@ function changeLabel(site: OverviewSite): string {
 
 function lastEvent(site: OverviewSite): string {
   if (!site.last_event_at) return pagesSiteSites.overview.noAcceptedEvents
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(site.last_event_at))
+  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: knownZone(site.timezone) }).format(new Date(site.last_event_at))
 }
 
 function Sparkline({ site }: { site: OverviewSite }) {

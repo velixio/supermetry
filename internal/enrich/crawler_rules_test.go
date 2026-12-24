@@ -2,6 +2,7 @@ package enrich
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,19 @@ func TestCrawlerRulesCompile(t *testing.T) {
 	}
 	if again, _ := loadCrawlers(); again.pattern != crawler.pattern || &again.rules()[0] != &rules[0] {
 		t.Fatal("the crawler list was built more than once")
+	}
+}
+
+// A refresh of the list can rename a pattern; then IsCrawlerUA would drop events again.
+func TestHTTPClientPatternsAreInTheList(t *testing.T) {
+	patterns, err := crawlerPatterns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pattern := range httpClientPatterns {
+		if !slices.Contains(patterns, pattern) {
+			t.Errorf("%q is not in the crawler list", pattern)
+		}
 	}
 }
 

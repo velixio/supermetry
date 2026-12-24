@@ -26,7 +26,7 @@ function serve(body: unknown) {
     return Promise.reject(new ApiProblem(404, { detail: 'issue not found' }))
   })
 }
-const show = () => renderWithQuery(<IssueEvents org="acme" site="desk" siteId={7} issueId={11} timezone="UTC" search={{ period: '30d' }} />)
+const show = (timezone = 'UTC') => renderWithQuery(<IssueEvents org="acme" site="desk" siteId={7} issueId={11} timezone={timezone} search={{ period: '30d' }} />)
 const bodyCalls = () => privateRequest.mock.calls.map(([, path]) => String(path)).filter((path) => path.includes('/app/events/'))
 
 describe('the stack of an event on the issue page', () => {
@@ -44,6 +44,12 @@ describe('the stack of an event on the issue page', () => {
     expect(screen.getByText('TypeError')).toBeInTheDocument()
     // The older event is closed and its body is not requested.
     expect(bodyCalls()).toEqual(['/api/private/sites/7/app/events/newest'])
+  })
+
+  it('lists the events with their time in the time zone of the project', async () => {
+    serve(null)
+    show('America/New_York')
+    expect(await screen.findByRole('button', { name: /^2026-11-14 05:00:00 · newest/ })).toBeInTheDocument()
   })
 
   it('starts with the frames of the app and shows the others on request', async () => {

@@ -324,6 +324,18 @@ jobs:
         working-directory: web
         run: bun install --frozen-lockfile
 
+      # This job already has Go, bun and the packages of the dashboard.
+      - name: Check that the generated API files match openapi.yaml
+        if: matrix.group == 'b'
+        shell: bash
+        run: |
+          go generate ./internal/api
+          (cd web && bun run gen:api)
+          if ! git diff --exit-code -- internal/api web/src/lib/api.gen.ts web/packages/api-client/src/schema.ts; then
+            echo "::error::Run 'go generate ./internal/api' and, in web, 'bun run gen:api', and commit the result."
+            exit 1
+          fi
+
       - name: Generate deterministic test fixtures
         run: make fixtures
 
@@ -398,7 +410,7 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/dialogs.spec.ts e2e/navigation.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/api-docs.spec.ts e2e/dashboard.spec.ts e2e/dashboard-where-when.spec.ts e2e/dialogs.spec.ts e2e/journeys.spec.ts e2e/navigation.spec.ts e2e/privacy.spec.ts e2e/revenue.spec.ts e2e/revenue-report.spec.ts e2e/sessions.spec.ts e2e/settings.spec.ts e2e/vitals.spec.ts --reporter=list --workers=1
 
       - name: End-to-end instance administration, copying and focus
         if: matrix.group == 'b'
@@ -425,7 +437,17 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/info-tip.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/app-product.spec.ts e2e/info-tip.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/replay-fit.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+
+      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
+      - name: Keep the traces of failed browser tests
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failures-${{ matrix.group }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   ci-ok:
     name: CI OK

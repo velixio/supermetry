@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,12 +17,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
@@ -31,9 +33,12 @@ const (
 	batchSize        = 5_000
 	sessionBatchSize = 20_000
 	shutdownTimeout  = 10 * time.Second
-	initialBackoff   = 100 * time.Millisecond
-	maximumBackoff   = 5 * time.Second
-	dayCloseLockID   = 7469002
+	// maxWaitingSessions limits the sessions that wait for a partition, and the
+	// ended ones that collect while none can be stored.
+	maxWaitingSessions = 50_000
+	initialBackoff     = 100 * time.Millisecond
+	maximumBackoff     = 5 * time.Second
+	dayCloseLockID     = 7469002
 )
 
 // Dropped counts events rejected because the writer has no remaining
@@ -65,6 +70,9 @@ type Event struct {
 	ReferrerID           int32
 	RevenueMicros        int64
 	RevenueCurrency      string
+
+	received time.Time // when it was queued
+	erased   []byte    // the hash of its profile, after that was erased
 }
 
 // EventReservation owns one bounded writer slot. Call Commit or Cancel exactly
@@ -107,6 +115,12 @@ type Writer struct {
 	accepting bool
 	inflight  sync.WaitGroup
 	started   atomic.Bool
+
+	eventRows   *stream[Event]
+	sessionRows *stream[session.Snapshot]
+	heatmapRows *stream[cellClicks]
+
+	sessionsTaken time.Time // when all changed sessions were taken; only for runSessions
 }
 
 // New constructs a writer. Run must be called exactly once to consume queued
@@ -122,7 +136,7 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 	if sessionFlush <= 0 {
 		sessionFlush = 10 * time.Second
 	}
-	return &Writer{
+	w := &Writer{
 		ch:           make(chan *Event, size),
 		slots:        make(chan struct{}, size),
 		heatmapCh:    make(chan HeatmapEvent, min(size, 1024)),
@@ -134,6 +148,19 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 		clock:        wallClock{},
 		accepting:    true,
 	}
+	// Events that wait for a partition keep their places in the queue. Half of the
+	// places stay free of them.
+	w.eventRows = newStream(w, "event rows", size/2, eventPartition)
+	w.sessionRows = newStream(w, "session snapshots", maxWaitingSessions, sessionPartition)
+	w.sessionRows.key = func(s *session.Snapshot) any {
+		return sessionID{s.SiteID, s.Start.UnixNano(), s.SessionID, s.Retention}
+	}
+	w.sessionRows.merge = func(old *session.Snapshot, new session.Snapshot) { *old = new }
+	w.sessionRows.overflow = w.dropEndedSessions
+	w.heatmapRows = newStream(w, "heatmap cells", heatmapMaxCells, func(c *cellClicks) partition { return heatmapPartition(c.cell.day) })
+	w.heatmapRows.key = func(c *cellClicks) any { return c.cell }
+	w.heatmapRows.merge = func(old *cellClicks, new cellClicks) { old.clicks += new.clicks }
+	return w
 }
 
 // RejectEventIfUnavailable rejects known-full or stopped intake without reserving
@@ -194,6 +221,7 @@ func (r *EventReservation) Commit(e Event) bool {
 	r.once.Do(func() {
 		w := r.w
 		defer w.inflight.Done()
+		rawclass.Note(e.SiteID, e.Retention)
 		copyEventMaps(&e)
 		sanitizeEvent(&e)
 		// ReserveEvent guarantees queue capacity. A blocking send avoids a
@@ -203,6 +231,7 @@ func (r *EventReservation) Commit(e Event) bool {
 			queued = new(Event)
 		}
 		*queued = e
+		queued.received = time.Now()
 		w.ch <- queued
 		committed = true
 	})
@@ -318,6 +347,7 @@ func (w *Writer) take(batch []Event, queued *Event) []Event {
 }
 
 func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Event) error) error {
+	defer w.eventRows.stop()
 	timer := time.NewTimer(w.flushEvery)
 	defer timer.Stop()
 	var batch []Event // grows with traffic, up to batchSize
@@ -327,8 +357,7 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 		case event := <-w.ch:
 			batch = w.take(batch, event)
 			if len(batch) == batchSize {
-				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				w.release(batch[:done])
+				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
 				if err != nil {
 					return w.shutdownEvents(batch[done:], write)
 				}
@@ -336,9 +365,8 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
-			if len(batch) != 0 {
-				done, err := w.retryEvents(ctx, context.WithoutCancel(ctx), batch, write)
-				w.release(batch[:done])
+			if len(batch)+len(w.eventRows.held) != 0 {
+				done, err := w.flushEvents(ctx, context.WithoutCancel(ctx), batch, write)
 				if err != nil {
 					return w.shutdownEvents(batch[done:], write)
 				}
@@ -360,14 +388,9 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 
 	for {
 		if len(batch) != 0 {
-			done, err := w.retryEvents(shutdownCtx, shutdownCtx, batch, write)
-			w.release(batch[:done])
+			done, err := w.flushEvents(shutdownCtx, shutdownCtx, batch, write)
 			if err != nil {
-				abandoned := int64(len(batch) - done + len(w.ch))
-				ShutdownAbandoned.Add(abandoned)
-				health.WriterShutdownAbandoned.Add(uint64(abandoned))
-				slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
-				return fmt.Errorf("flush events at shutdown: %w", err)
+				return w.abandonEvents(len(batch)-done+len(w.ch), err)
 			}
 			batch = batch[:0]
 		}
@@ -378,7 +401,7 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 				batch = w.take(batch, event)
 			default:
 				if len(batch) == 0 {
-					return nil
+					return w.finishEvents(shutdownCtx, write)
 				}
 				break
 			}
@@ -389,12 +412,42 @@ func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Eve
 	}
 }
 
-func (w *Writer) release(batch []Event) {
-	Written.Add(int64(len(batch)))
-	for range batch {
+// finishEvents stores the events that wait for a partition, or gives them up.
+func (w *Writer) finishEvents(ctx context.Context, write func(context.Context, []Event) error) error {
+	held := len(w.eventRows.held)
+	err := w.eventRows.finish(ctx, w.checked(write))
+	w.release(held - len(w.eventRows.held))
+	if err != nil {
+		return w.abandonEvents(0, err)
+	}
+	return nil
+}
+
+// abandonEvents counts events that are lost at the stop: count, and those that
+// wait for a partition.
+func (w *Writer) abandonEvents(count int, err error) error {
+	abandoned := count + len(w.eventRows.held)
+	ShutdownAbandoned.Add(int64(abandoned))
+	health.WriterShutdownAbandoned.Add(uint64(abandoned))
+	slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
+	return fmt.Errorf("flush events at shutdown: %w", err)
+}
+
+// flushEvents is retryEvents for queued events: it gives back the places of those
+// that are written or left out.
+func (w *Writer) flushEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
+	held := len(w.eventRows.held)
+	done, err := w.retryEvents(waitCtx, attemptCtx, batch, write)
+	w.release(held + done - len(w.eventRows.held))
+	clear(batch[:done])
+	return done, err
+}
+
+func (w *Writer) release(count int) {
+	Written.Add(int64(count))
+	for range count {
 		<-w.slots
 	}
-	clear(batch)
 }
 
 func (w *Writer) stopAccepting() {
@@ -407,68 +460,40 @@ func (w *Writer) stopAccepting() {
 // retryEvents returns how many events from the start of the batch are done. After
 // an error the caller must not write those again.
 func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event, write func(context.Context, []Event) error) (int, error) {
-	done, invalid, err := writeRows(waitCtx, attemptCtx, batch, func(ctx context.Context, rows []Event) error {
+	return w.eventRows.flush(waitCtx, attemptCtx, batch, w.checked(write))
+}
+
+// checked applies the privacy settings of the moment before each write.
+func (w *Writer) checked(write func(context.Context, []Event) error) func(context.Context, []Event) error {
+	return func(ctx context.Context, rows []Event) error {
 		w.suppressRestrictedIdentity(rows)
 		return write(ctx, rows)
-	})
-	countInvalid(invalid, "event rows")
-	return done, err
-}
-
-func countInvalid(count int, what string) {
-	if count > 0 {
-		PoisonDropped.Add(int64(count))
-		health.WriterPoisonDropped.Add(uint64(count))
-		slog.Warn("dropped permanently invalid "+what, "count", count)
 	}
 }
 
-func isPermanentWriteError(err error) bool {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		return false
-	}
-	code := pgErr.Code
-	return len(code) >= 2 && (code[:2] == "22" || code[:2] == "23" || code[:2] == "42")
+func eventPartition(event *Event) partition { return rawPartition(event.Retention, event.TS) }
+
+func sessionPartition(snapshot *session.Snapshot) partition {
+	p := rawPartition(snapshot.Retention, snapshot.Start)
+	p.table = "sessions"
+	return p
 }
 
-// writeRows writes rows in one piece, and in ever smaller parts if one of them is
-// invalid, which it leaves out. The rows are done from the start: after an error,
-// the first done rows are written or left out, and none of the others is.
-func writeRows[T any](waitCtx, attemptCtx context.Context, rows []T, write func(context.Context, []T) error) (done, invalid int, err error) {
-	err = retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, rows) })
-	switch {
-	case err == nil:
-		return len(rows), 0, nil
-	case !isPermanentWriteError(err):
-		return 0, 0, err
-	case len(rows) == 1:
-		return 1, 1, nil
-	}
-	mid := len(rows) / 2
-	for _, part := range [][]T{rows[:mid], rows[mid:]} {
-		partDone, partInvalid, err := writeRows(waitCtx, attemptCtx, part, write)
-		done, invalid = done+partDone, invalid+partInvalid
-		if err != nil {
-			return done, invalid, err
-		}
-	}
-	return done, invalid, nil
+// sessionID names one row of sessions.
+type sessionID struct {
+	site  int32
+	start int64
+	id    int64
+	class db.RetentionClass
 }
 
-func retryOperation(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
-	backoff := initialBackoff
-	for {
-		if err := operation(attemptCtx); err == nil {
-			return nil
-		} else if isPermanentWriteError(err) || attemptCtx.Err() != nil {
-			return err
-		}
-		if err := waitBackoff(waitCtx, backoff); err != nil {
-			return err
-		}
-		backoff = min(backoff*2, maximumBackoff)
+// dropEndedSessions limits the ended sessions that collect in memory while none
+// can be stored.
+func (w *Writer) dropEndedSessions() int {
+	if memory, ok := w.sess.(interface{ DropEnded(keep int) int }); ok {
+		return memory.DropEnded(maxWaitingSessions)
 	}
+	return 0
 }
 
 func (w *Writer) runSessions(ctx context.Context) error {
@@ -476,6 +501,8 @@ func (w *Writer) runSessions(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
+	defer w.sessionRows.stop()
+	w.sessionsTaken = time.Now()
 	ticker := time.NewTicker(w.sessionFlush)
 	defer ticker.Stop()
 	var pending []session.Snapshot
@@ -499,8 +526,11 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	pending, err := w.flushSessions(shutdownCtx, pending)
+	if err == nil {
+		err = w.sessionRows.finish(shutdownCtx, w.upsertSessions)
+	}
 	if err != nil {
-		abandoned := int64(len(pending))
+		abandoned := int64(len(pending) + len(w.sessionRows.held))
 		ShutdownAbandoned.Add(abandoned)
 		health.WriterShutdownAbandoned.Add(uint64(abandoned))
 		slog.Error("writer abandoned session rows during shutdown", "count", abandoned, "error", err)
@@ -512,19 +542,40 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) ([]session.Snapshot, error) {
 	for {
 		if len(pending) == 0 {
-			pending = w.sess.Dirty(sessionBatchSize)
-			if len(pending) == 0 {
-				return nil, nil
-			}
+			pending = w.takeSessions()
 		}
-		done, invalid, err := writeRows(ctx, ctx, pending, w.upsertSessions)
-		countInvalid(invalid, "session snapshots")
+		empty := len(pending) == 0 // then only for the sessions that wait for a partition
+		done, err := w.sessionRows.flush(ctx, ctx, pending, w.upsertSessions)
 		if err != nil {
 			return pending[done:], err
+		}
+		if empty {
+			return nil, nil
 		}
 		clear(pending)
 		pending = nil
 	}
+}
+
+// takeSessions takes the changed sessions and notes when their last hit arrived. A
+// hit can carry an older time, but it came after everything was taken before.
+func (w *Writer) takeSessions() []session.Snapshot {
+	now := time.Now()
+	taken := w.sess.Dirty(sessionBatchSize)
+	for i := range taken {
+		received := taken[i].Last
+		if received.Before(w.sessionsTaken) {
+			received = w.sessionsTaken
+		}
+		if received.After(now) {
+			received = now
+		}
+		taken[i].Received = received
+	}
+	if len(taken) < sessionBatchSize {
+		w.sessionsTaken = now
+	}
+	return taken
 }
 
 func waitBackoff(ctx context.Context, duration time.Duration) error {
@@ -561,11 +612,11 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	lateDays := w.olderLocalDays(events, w.now())
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return storeUndeleted(ctx, pool, events, lateEvent, func(tx pgx.Tx, events []Event) error {
+		lateDays := olderLocalDays(w, events, w.now(), func(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} })
 		if len(lateDays) != 0 {
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared($1)`, dayCloseLockID); err != nil {
-				return fmt.Errorf("lock day close for late events: %w", err)
+			if err := lockDayClose(ctx, tx); err != nil {
+				return err
 			}
 		}
 		if err := upsertProfiles(ctx, tx, events); err != nil {
@@ -578,25 +629,38 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 			return err
 		}
 		if len(lateDays) != 0 {
-			siteIDs := make([]int32, len(lateDays))
-			days := make([]time.Time, len(lateDays))
-			for i, key := range lateDays {
-				siteIDs[i], days[i] = key.site, key.day
-			}
-			if _, err := tx.Exec(ctx, `
-insert into dirty_day(site_id, day, reason)
-select distinct late.site_id, late.day, 'late_event'
-from unnest($1::integer[], $2::date[]) as late(site_id, day)
-where exists (
-  select 1 from day_close closed
-  where closed.site_id=late.site_id and closed.day=late.day and closed.status='done'
-)
-on conflict (site_id, day) do nothing`, siteIDs, days); err != nil {
-				return fmt.Errorf("mark closed days dirty: %w", err)
-			}
+			return markClosedDays(ctx, tx, lateDays)
 		}
 		return nil
 	})
+}
+
+func lateEvent(e *Event) (lateRow, bool) {
+	if e.received.IsZero() || time.Since(e.received) < lateAfter {
+		return lateRow{}, false
+	}
+	row := lateRow{site: e.SiteID, session: e.SessionID, visitor: e.VisitorID, day: rowDay(e.LocalDay, e.TS),
+		first: e.TS, last: e.TS, received: e.received, profile: e.erased}
+	if e.ProfileExternalID != "" {
+		hash := sha256.Sum256([]byte(e.ProfileExternalID))
+		row.profile = hash[:]
+	}
+	return row, true
+}
+
+func lateVisit(s *session.Snapshot) (lateRow, bool) {
+	if s.Received.IsZero() || time.Since(s.Received) < lateAfter {
+		return lateRow{}, false
+	}
+	return lateRow{site: s.SiteID, session: s.SessionID, visitor: s.VisitorID, day: rowDay(s.LocalDay, s.Start),
+		first: s.Start, last: s.Last, received: s.Received, visit: true, source: s.Source, country: s.Country}, true
+}
+
+func rowDay(day, at time.Time) time.Time {
+	if day.IsZero() {
+		return at.UTC()
+	}
+	return day
 }
 
 func upsertSiteLastEvents(ctx context.Context, tx pgx.Tx, events []Event) error {
@@ -629,31 +693,35 @@ last_event_at=greatest(site_last_event.last_event_at,excluded.last_event_at)`, s
 	return nil
 }
 
-func (w *Writer) olderLocalDays(events []Event, now time.Time) []siteDay {
+// olderLocalDays lists the days of the rows that are over in their site.
+func olderLocalDays[T any](w *Writer, rows []T, now time.Time, dayOf func(*T) siteDay) []siteDay {
 	w.trackingMu.RLock()
 	registry := w.trackingSites
 	w.trackingMu.RUnlock()
 	unique := make(map[siteDay]struct{})
-	for _, event := range events {
-		if event.LocalDay.IsZero() {
+	last := siteDay{}
+	for i := range rows {
+		key := dayOf(&rows[i])
+		if key.day.IsZero() || key == last {
 			continue
 		}
+		last = key
 		if registry == nil {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+			unique[key] = struct{}{}
 			continue
 		}
-		site, ok := registry.Site(event.SiteID)
+		site, ok := registry.Site(key.site)
 		if !ok || site.TZ == nil {
-			// The event's LocalDay was derived while the site was known. If the
+			// The row's local day was derived while the site was known. If the
 			// registry entry is unavailable at flush time, conservatively check
 			// that day under the close lock instead of assuming UTC.
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+			unique[key] = struct{}{}
 			continue
 		}
 		localNow := now.In(site.TZ)
 		currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
-		if event.LocalDay.Before(currentDay) {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+		if key.day.Before(currentDay) {
+			unique[key] = struct{}{}
 		}
 	}
 	result := make([]siteDay, 0, len(unique))
@@ -761,6 +829,7 @@ func upsertProfiles(ctx context.Context, tx pgx.Tx, events []Event) error {
 			key := profileKey{siteID: events[i].SiteID, externalID: events[i].ProfileExternalID}
 			id, ok := ids[key]
 			if !ok {
+				events[i].erase()
 				events[i].ProfileExternalID = ""
 				events[i].ProfileTraits = nil
 				events[i].ProfileID = 0
@@ -878,14 +947,35 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return storeUndeleted(ctx, pool, snapshots, lateVisit, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+		// A closed day is made from the visits, too, and they come after their events.
+		lateDays := olderLocalDays(w, snapshots, w.now(), func(s *session.Snapshot) siteDay { return siteDay{s.SiteID, s.LocalDay} })
+		if len(lateDays) != 0 {
+			if err := lockDayClose(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `create temporary table sessions_stage (like sessions) on commit drop`); err != nil {
 			return err
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"sessions_stage"}, sessionColumns, &sessionSource{snapshots: snapshots}); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `
+		// Only a visit that is new to its day, or that had to wait, has the day closed
+		// again. One that goes on for hours would do so with each update.
+		markDays := lateDays
+		if len(lateDays) != 0 {
+			var err error
+			if markDays, err = newVisitDays(ctx, tx, snapshots, lateDays); err != nil {
+				return err
+			}
+			for i := range snapshots {
+				if _, waited := lateVisit(&snapshots[i]); waited {
+					markDays = append(markDays, siteDay{snapshots[i].SiteID, snapshots[i].LocalDay})
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `
 			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
 			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
 			on conflict (site_id, start, session_id, retention_class) do update set
@@ -895,9 +985,64 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 				events = excluded.events,
 				engagement_ms = excluded.engagement_ms,
 				bounce = excluded.bounce
-			where excluded.last >= sessions.last`)
-		return err
+			where excluded.last >= sessions.last`); err != nil {
+			return err
+		}
+		if len(markDays) != 0 {
+			return markClosedDays(ctx, tx, markDays)
+		}
+		return nil
 	})
+}
+
+// newVisitDays returns those of the days for which sessions_stage has a visit that
+// is not stored yet. The subquery keeps to the index of the stored visits, and the
+// classes and the time range to their partitions.
+func newVisitDays(ctx context.Context, tx pgx.Tx, snapshots []session.Snapshot, days []siteDay) ([]siteDay, error) {
+	siteIDs := make([]int32, len(days))
+	dates := make([]time.Time, len(days))
+	for i, key := range days {
+		siteIDs[i], dates[i] = key.site, key.day
+	}
+	var classes []int16
+	var first, last time.Time
+	for i := range snapshots {
+		if !slices.Contains(days, siteDay{snapshots[i].SiteID, snapshots[i].LocalDay}) {
+			continue
+		}
+		if class := int16(snapshots[i].Retention); !slices.Contains(classes, class) {
+			classes = append(classes, class)
+		}
+		start := snapshots[i].Start
+		if first.IsZero() || start.Before(first) {
+			first = start
+		}
+		if start.After(last) {
+			last = start
+		}
+	}
+	if err := planForValues(ctx, tx); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+select distinct s.site_id, s.local_day
+from sessions_stage s join unnest($1::integer[], $2::date[]) as late(site_id, day) on late.site_id=s.site_id and late.day=s.local_day
+where (select true from sessions stored
+  where stored.site_id=s.site_id and stored.start=s.start and stored.session_id=s.session_id and stored.retention_class=s.retention_class
+    and stored.retention_class=any($3::smallint[]) and stored.start between $4 and $5
+  limit 1) is null`, siteIDs, dates, classes, first, last)
+	if err != nil {
+		return nil, fmt.Errorf("find new visits of earlier days: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (siteDay, error) {
+		var key siteDay
+		err := row.Scan(&key.site, &key.day)
+		return key, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find new visits of earlier days: %w", err)
+	}
+	return found, nil
 }
 
 type sessionSource struct {

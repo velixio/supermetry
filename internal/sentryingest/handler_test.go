@@ -151,11 +151,12 @@ var wantEvents = map[string]int{
 	"node/anonymous-email": 1, "node/anonymous-timeout": 1, "node/captured-message": 1, "node/client-report": 0, "node/session-aggregates": 0, "node/unhandled-exception": 1, "node/unhandled-rejection": 1,
 	"transactions/python": 0, "transactions/javascript-static": 0, "transactions/javascript-v11-stream": 0, "transactions/node-v11-stream": 0, "transactions/go-v0.50": 0, "transactions/browser-v11-pageload": 0, "transactions/android-app-start": 0, "transactions/cocoa-app-start": 0,
 	"checkins/js": 0, "checkins/python": 0, "python/client-report": 0, "python/logging-error": 1, "python/logging-stack": 1, "python/unhandled-exception": 1, "python/unhandled-exception-br": 1, "python/wsgi-sessions": 0,
+	"python3/logging-error": 1, "python3/unhandled-exception": 1, "python3/wsgi-sessions": 0, "transactions/python-v3-stream": 0,
 }
 
 // wantSessionRows are the session rows each fixture adds (one per init, or one
 // per status of an aggregate); updates of a running session add nothing.
-var wantSessionRows = map[string]int{"browser/session": 1, "node/session-aggregates": 1, "python/wsgi-sessions": 1}
+var wantSessionRows = map[string]int{"browser/session": 1, "node/session-aggregates": 1, "python/wsgi-sessions": 1, "python3/wsgi-sessions": 1}
 
 // filteredFixtures were recorded against a local server (127.0.0.1); with the
 // opt-in localhost filter on, their events are dropped.

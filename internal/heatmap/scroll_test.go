@@ -26,7 +26,7 @@ with closed_samples as (
   select e.site_id,e.session_id,e.local_day,e.ts,e.path_id,e.device,
          lead(e.ts) over (partition by e.site_id,e.session_id order by e.ts,e.path_id) as next_ts
   from events e
-  where e.site_id=$1 and e.retention_class=$2
+  where e.site_id=$1 and e.retention_class=any($2)
     and e.ts >= $3 and e.ts < $4 and e.local_day between $5 and $6 and e.kind=0
     and not exists (
       select 1 from day_close closed
@@ -37,7 +37,7 @@ with closed_samples as (
   from hot_pageviews pageview
   left join events engagement
     on engagement.site_id=pageview.site_id and engagement.session_id=pageview.session_id
-   and engagement.retention_class=$2 and engagement.kind=2
+   and engagement.retention_class=any($2) and engagement.kind=2
    and engagement.ts >= pageview.ts
    and (pageview.next_ts is null or engagement.ts < pageview.next_ts)
   where pageview.path_id=$7 and pageview.device=$8
@@ -100,7 +100,7 @@ analyze events`); err != nil {
 	for _, days := range [][2]int{{0, 8}, {0, 1}, {1, 2}, {2, 4}, {3, 3}, {4, 4}, {5, 8}} {
 		for path := int32(1); path <= 4; path++ {
 			for device := int16(0); device < 3; device++ {
-				req := normalizedRequest{siteID: 1, retentionClass: 30, device: device,
+				req := normalizedRequest{siteID: 1, classes: []int16{30}, device: device,
 					from: from.AddDate(0, 0, days[0]), to: from.AddDate(0, 0, days[1]),
 					fromTimestamp: from.AddDate(0, 0, days[0]), toTimestamp: from.AddDate(0, 0, days[1]+1)}
 				var got, want api.HeatmapResponse
@@ -192,7 +192,7 @@ select $1,30,(ts at time zone 'UTC')::date,ts,$2,$2,$4,$5,$6 from (select '2026-
 					t.Fatal(err)
 				}
 			}
-			req := normalizedRequest{siteID: 1, retentionClass: 30, from: day, to: day.AddDate(0, 0, 1), fromTimestamp: day, toTimestamp: day.AddDate(0, 0, 2)}
+			req := normalizedRequest{siteID: 1, classes: []int16{30}, from: day, to: day.AddDate(0, 0, 1), fromTimestamp: day, toTimestamp: day.AddDate(0, 0, 2)}
 			for statement, query := range map[string]string{"scrollSQL": scrollSQL, "joinedScrollSQL": joinedScrollSQL} {
 				var got api.HeatmapResponse
 				if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {

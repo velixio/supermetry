@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
-import { nextOccurrences, zonedInstant } from './maintenance'
+import { formatInZone, localInstant, nextOccurrences, zonedInstant } from './maintenance'
+
+describe('localInstant', () => {
+  it('reads the value of a date field as time in the given zone', () => {
+    expect(localInstant('2026-11-15T08:30', 'Asia/Kathmandu')).toBe('2026-11-15T02:45:00.000Z')
+    expect(localInstant('2026-07-15T08:30', 'Europe/Berlin')).toBe('2026-07-15T06:30:00.000Z')
+    expect(localInstant('', 'UTC')).toBeUndefined()
+  })
+})
+
+describe('formatInZone', () => {
+  it('shows the time in the zone, or in UTC and says so when the browser does not know the zone', () => {
+    const at = new Date('2026-11-15T02:45:00Z')
+    expect(formatInZone(at, 'Asia/Kathmandu')).toBe('Sun, 15 Nov 2026, 08:30')
+    expect(formatInZone(at, 'Mars/Olympus')).toBe('Sun, 15 Nov 2026, 02:45 UTC')
+  })
+})
 
 describe('nextOccurrences', () => {
   it('finds the next two Sunday 02:00 windows in Berlin (winter time)', () => {

@@ -32,5 +32,8 @@ describe('UploadTokenSection', () => {
     const token = await screen.findByLabelText('Upload token')
     expect(token.textContent).toMatch(/^sntrys_.+_abcdefghABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABC$/)
     expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/3/api-keys', { orgId: 3, body: { name: 'Source map upload', scopes: ['releases:write'], site_ids: [9] } })
+    // The commands of docs/guide/source-maps.md, with the token and the project filled in.
+    const command = screen.getByRole('group', { name: 'Upload command' }).textContent
+    expect(command).toContain(`export SENTRY_AUTH_TOKEN="${token.textContent}"\nexport SENTRY_PROJECT="9"\nnpx sentry-cli sourcemaps inject ./dist\nnpx sentry-cli sourcemaps upload --release `)
   })
 })

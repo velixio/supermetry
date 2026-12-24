@@ -9,11 +9,11 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useMergedIssues, useMergeMutations } from './api'
 
-/** Parses "12, 15 16" into issue ids; null when any part is not a positive whole number. */
+/** Parses "12, #15 16" into issue ids, also with the commas of Arabic, Chinese and Japanese; null when any part is not a positive whole number. */
 export function parseIssueIds(text: string): number[] | null {
-  const parts = text.split(/[\s,]+/).filter(Boolean)
+  const parts = text.split(/[\s,،，、]+/).filter(Boolean)
   if (parts.length === 0) return null
-  const ids = parts.map((part) => (/^[1-9][0-9]{0,15}$/.test(part) ? Number(part) : NaN))
+  const ids = parts.map((part) => (/^#?[1-9][0-9]{0,15}$/.test(part) ? Number(part.replace('#', '')) : NaN))
   return ids.some((id) => !Number.isSafeInteger(id)) ? null : ids
 }
 
@@ -37,7 +37,7 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
           {rows.map((row) => (
             <li key={row.hash} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card p-3 text-sm">
               <span className="min-w-0">
-                <span className="block truncate font-medium">{row.title}</span>
+                <span className="block font-medium wrap-anywhere">{row.title}</span>
                 <span className="text-xs text-muted-foreground">{t.merge.row(row.issue_id, fmt.number(row.events))}{' · '}<code title={row.hash}>{row.hash.slice(0, 12)}</code></span>
               </span>
               {canEdit ? <Button type="button" size="sm" variant="outline" disabled={unmerge.isPending} aria-label={t.merge.unmergeLabel(row.title)} onClick={() => unmerge.mutate(row.hash)}>{t.merge.unmerge}</Button> : null}
@@ -49,7 +49,7 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (ids) merge.mutate(ids, { onSuccess: () => setDraft('') }) }}>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{t.merge.field}</span>
-              <Input aria-label={t.merge.input} value={draft} inputMode="numeric" onChange={(event) => setDraft(event.target.value)} placeholder="12, 15" />
+              <Input aria-label={t.merge.input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="#12, #15" />
             </label>
             <Button type="submit" disabled={merge.isPending || ids === null}>{t.merge.submit}</Button>
           </form>

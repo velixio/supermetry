@@ -23,7 +23,7 @@ const verifiedPathsSQL = `
 with hot as (
  select e.local_day as day, e.path_id, e.visitor_id, e.session_id
  from events e
- where e.site_id=$1 and e.local_day >= $2 and e.local_day <= $3
+ where e.site_id=$1 and e.retention_class=any($6) and e.local_day >= $2 and e.local_day <= $3
    and e.ts >= $2::date - interval '1 day' and e.ts < $3::date + interval '2 days'
    and e.kind=0 and e.path_id>0 and e.path_sanitizer_version=$4 and e.path_policy_id=$5
    and not exists(select 1 from day_close dc where dc.site_id=e.site_id and dc.day=e.local_day and dc.status='done')
@@ -54,7 +54,7 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 	var result []resultRow
 	totals := Sums{}
 	err := e.read(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, verifiedPathsSQL, req.SiteID, req.From, req.To, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint())
+		rows, err := tx.Query(ctx, verifiedPathsSQL, req.SiteID, req.From, req.To, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint(), req.classes)
 		if err != nil {
 			return err
 		}
@@ -119,7 +119,7 @@ func (e *Engine) queryVerifiedPaths(ctx context.Context, request api.QueryReques
 		if problem != nil {
 			return api.QueryResponse{}, inputError(problemDetail(problem))
 		}
-		comparison, err := e.queryNormalized(ctx, comparisonRequest, site, normalized, now, metadata)
+		comparison, _, err := e.queryNormalized(ctx, comparisonRequest, site, normalized, now, metadata)
 		if err != nil {
 			return api.QueryResponse{}, err
 		}

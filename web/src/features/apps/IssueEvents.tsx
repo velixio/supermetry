@@ -11,6 +11,8 @@ import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { EVENTS_PAGE, useIssueEvents, type AppIssueEvents, type EventOrder } from './api'
+import { timeInZone } from './format'
+import { PageButton } from './PageButton'
 import type { AppSearch } from './search'
 
 const EventStack = lazy(() => import('./EventStack').then((module) => ({ default: module.EventStack })))
@@ -21,9 +23,9 @@ function PlainFrames({ frames }: { frames: string }) {
   return <pre dir="ltr" role="group" tabIndex={0} aria-label={t.detail.frames} className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs"><code>{frames}</code></pre>
 }
 
-function EventRow({ event, org, site, siteId, issueId, initiallyOpen }: { event: AppIssueEvents['events'][number]; org: string; site: string; siteId: number; issueId: number; initiallyOpen: boolean }) {
+function EventRow({ event, org, site, siteId, issueId, timezone, initiallyOpen }: { event: AppIssueEvents['events'][number]; org: string; site: string; siteId: number; issueId: number; timezone: string; initiallyOpen: boolean }) {
   const [open, setOpen] = useState(initiallyOpen)
-  const label = `${event.ts.slice(0, 19).replace('T', ' ')} · ${event.release || t.detail.noRelease} · ${event.platform}${event.os_version ? ` ${event.os_version}` : ''}`
+  const label = `${timeInZone(event.ts, timezone)} · ${event.release || t.detail.noRelease} · ${event.platform}${event.os_version ? ` ${event.os_version}` : ''}`
   return (
     <li>
       <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 py-2 text-start text-sm" onClick={() => setOpen(!open)}>
@@ -62,14 +64,6 @@ function CopyFrames({ frames }: { frames: string }) {
   )
 }
 
-/**
- * A paging button that keeps the keyboard focus when it has nowhere to go: a disabled button would lose it to the
- * page, and the reader would start again from the top.
- */
-function PageButton({ off, onClick, children }: { off: boolean; onClick: () => void; children: string }) {
-  return <Button type="button" size="sm" variant="outline" className="aria-disabled:cursor-default aria-disabled:opacity-50" aria-disabled={off} onClick={() => { if (!off) onClick() }}>{children}</Button>
-}
-
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */
 export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }) {
   const [order, setOrder] = useState<EventOrder>('newest')
@@ -99,7 +93,7 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { 
         {page.isSuccess && events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : null}
         {events.length > 0 ? (
           <ul aria-label={t.events.title} aria-busy={page.isPlaceholderData}>
-            {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
+            {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
           </ul>
         ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-3">

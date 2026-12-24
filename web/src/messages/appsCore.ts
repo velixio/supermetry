@@ -22,6 +22,7 @@ export const appsCore = {
     environment: 'Environment',
     anyEnvironment: 'Any environment',
   },
+  availableFrom: fmt('This period starts before the data that is still stored. The numbers are complete from {date}.', (date: string) => ({ date })),
   install: {
     dsn: {
       title: 'Your DSN',
@@ -160,6 +161,8 @@ export const appsCore = {
     downloadNamed: fmt('Download {name}', (name: string) => ({ name })),
   },
   compatibility: {
+    // How a crash-free rate is judged; read out with it.
+    tones: { good: 'Good', warn: 'Needs a look', bad: 'Bad' },
     title: 'Compatibility',
     description: 'Crashes and installs by platform, OS version, architecture and device class.',
     platform: 'Platform',

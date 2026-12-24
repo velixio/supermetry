@@ -1064,16 +1064,18 @@ func TestDataHealthKeepsInstanceDataBehindAdminScope(t *testing.T) {
 		return response, body
 	}
 
+	health.SetWriterProblem("rows of a test", health.WriterPermission)
+	defer health.SetWriterProblem("rows of a test", health.WriterFine)
 	response, body := get("sites:write")
 	if response.Code != http.StatusOK {
 		t.Fatalf("sites:write status=%d body=%s", response.Code, response.Body.String())
 	}
-	if body.InstanceScope || body.FailedProfileErasures != 0 || body.RollupBackfill.Status != "finished" || len(body.SiteDrops) != 1 {
+	if body.InstanceScope || body.FailedProfileErasures != 0 || body.RollupBackfill.Status != "finished" || len(body.SiteDrops) != 1 || body.WriterProblem != "none" {
 		t.Fatalf("sites:write response exposes instance data or lacks site drops: %+v", body)
 	}
 
 	response, body = get("admin:read")
-	if response.Code != http.StatusOK || !body.InstanceScope || body.FailedProfileErasures != 9 || body.RollupBackfill.Status != "running" {
+	if response.Code != http.StatusOK || !body.InstanceScope || body.FailedProfileErasures != 9 || body.RollupBackfill.Status != "running" || body.WriterProblem != "permission" {
 		t.Fatalf("admin:read response lacks instance data: status=%d %+v", response.Code, body)
 	}
 

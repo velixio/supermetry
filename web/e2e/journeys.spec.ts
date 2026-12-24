@@ -58,7 +58,7 @@ test('journeys page renders the API flow without errors across viewports and the
   })))
   const box = await diagram.boundingBox()
   expect(box!.width).toBeGreaterThan(0)
-  await expect(diagram.locator('title').first()).toContainText('visitors')
+  await expect(diagram.locator('title').first()).toHaveText(/\d visitors?$/)
   await expect(page.getByRole('table', { name: 'Journey links' })).toHaveCount(1)
 
   // Controls drive the request: steps and the start page reach the API.

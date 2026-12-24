@@ -45,6 +45,7 @@ import (
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
+	"supermetry/internal/problemcode"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/replay"
@@ -1031,6 +1032,8 @@ type problem struct {
 	// Code is a stable machine-readable reason ("reauth_required"); empty for
 	// problems that have none.
 	Code string `json:"code,omitempty"`
+	// Params are the values in the text of a problem with a code.
+	Params map[string]string `json:"params,omitempty"`
 	// Position is where a syntax error is, for problems about a search.
 	Position *int `json:"position,omitempty"`
 }
@@ -1049,9 +1052,10 @@ func writeSearchProblem(w http.ResponseWriter, err *search.ParseError) {
 func writeProblem(w http.ResponseWriter, status int, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
+	code, params := problemcode.Of(detail)
 	_ = json.NewEncoder(w).Encode(problem{
 		Type:  "https://supermetry.com/problems/" + strings.ReplaceAll(strings.ToLower(title), " ", "-"),
-		Title: title, Status: status, Detail: detail,
+		Title: title, Status: status, Detail: detail, Code: code, Params: params,
 	})
 }
 

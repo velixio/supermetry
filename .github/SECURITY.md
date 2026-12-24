@@ -57,7 +57,7 @@ This section is for operators of a Supermetry instance. Every variable, command 
    | `ingest_invalid_total` | Malformed events, unknown site IDs, or page URLs whose host is not allowed. Often someone scripting against a guessed or copied site ID |
    | `bots_filtered_total{reason=...}` | Crawler, headless or spam-referrer traffic that was dropped |
    | `ingest_excluded_total{reason=...}` | Events dropped by your IP, path or country exclusions |
-   | `ingest_dropped_total`, `writer_queue_depth` | The write queue is full (503s). Load is above what the database can absorb |
+   | `ingest_dropped_total`, `writer_queue_depth` | The write queue is full (503s). Load is above what the database can absorb, or `writer_blocked` is 1: the database refuses new rows, and the server log says why |
    | `ingest_duplicates_total`, `ingest_late_dropped_total` | Replayed or backdated events |
    | `replay_bytes_total`, `replay_rejected_total`, `replay_dropped_total`, `replay_disk_low` | Replay upload volume and disk pressure |
 

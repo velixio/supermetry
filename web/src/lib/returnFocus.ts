@@ -162,6 +162,8 @@ export function keepFocus(points: Focusable[] = []) {
     else if (lost()) later()
     else since = 0
   }
+  // The check runs only now and then: without this, two short losses, such as two dialogs that close, would be one long one.
+  const found = () => { since = 0 }
   const watch = new MutationObserver(later)
   const last = wait(() => check(), KEEP_MS)
   const onKey = (event: KeyboardEvent) => { if (event.key === 'Tab') wait(() => { if (lost()) stop() }, 0) }
@@ -169,11 +171,13 @@ export function keepFocus(points: Focusable[] = []) {
     watch.disconnect()
     clearTimeout(timer)
     clearTimeout(last)
+    document.removeEventListener('focusin', found, true)
     document.removeEventListener('pointerdown', stop, true)
     document.removeEventListener('keydown', onKey, true)
     removeEventListener('focus', later)
   }
   stopKeeping = stop
+  document.addEventListener('focusin', found, true)
   document.addEventListener('pointerdown', stop, true)
   document.addEventListener('keydown', onKey, true)
   addEventListener('focus', later)
@@ -192,9 +196,11 @@ export function focusPageTitle(): void {
 
 let page: string | undefined
 let interacted = false
+let presses = 0
 const TITLE_AFTER_LOAD = 'sm.focus-title'
 if (typeof document !== 'undefined') {
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { interacted = true }, true)
+  document.addEventListener('pointerdown', () => { presses++ }, true)
 }
 
 /** After a change of page: the new title gets the focus if the control used is gone with the old page. Not on the first load. */
@@ -217,14 +223,20 @@ export function loadPage(url: string): void {
   window.location.assign(url)
 }
 
-function returnFocus(points: Focusable[], again = false): void {
+/** How often, 50 ms apart, to look whether the control is enabled again. Counted, so that a page that hangs meanwhile does not use up the time. */
+const ENABLED_TRIES = 12
+
+function returnFocus(points: Focusable[], tries = ENABLED_TRIES, pressesBefore = presses): void {
+  // A press with the mouse or a finger during the wait has put the focus where the person wants it.
+  if (presses !== pressesBefore) return
   if (!document.hasFocus()) return keepFocus(points)
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
   if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return keepFocus()
-  // The end of a request closes the dialog and enables the button again, not always in this order.
-  if (!again && points[0]?.matches(':disabled')) {
-    wait(() => returnFocus(points, true), 50)
+  // The end of a request closes the dialog and enables the button again, not always in this order, and on a slow
+  // device with a while between them.
+  if (tries > 0 && points[0]?.matches(':disabled')) {
+    wait(() => returnFocus(points, tries - 1, pressesBefore), 50)
     return
   }
   if (!points.some(takesFocus)) placeOnTitle()

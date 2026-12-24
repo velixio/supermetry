@@ -32,7 +32,7 @@ export function ReleaseHealth({ data }: { data: AppOverviewData }) {
         </CardHeader>
         <CardContent>
           {data.series.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.health.noSessions}</p> : (
-            <div className="h-56" role="img" aria-label={t.health.chart}>
+            <div dir="ltr" className="h-56" role="img" aria-label={t.health.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -63,7 +63,7 @@ export function ReleaseHealth({ data }: { data: AppOverviewData }) {
         <Card>
           <CardHeader><CardTitle>{t.health.handledVsUnhandled}</CardTitle><CardDescription>{t.health.errorCount(fmt.number(errorTotal))}</CardDescription></CardHeader>
           <CardContent>
-            <div className="h-20" role="img" aria-label={t.health.errorsChart(data.handled_errors, data.unhandled_errors)}>
+            <div dir="ltr" className="h-20" role="img" aria-label={t.health.errorsChart(data.handled_errors, data.unhandled_errors)}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart accessibilityLayer layout="vertical" data={[{ name: t.health.errors, handled: data.handled_errors, unhandled: data.unhandled_errors }]}>
                   <XAxis type="number" hide />

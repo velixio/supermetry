@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { pageChanged } from '@/lib/returnFocus'
+import { keepFocus, pageChanged } from '@/lib/returnFocus'
 import { useReauth } from '@/lib/useReauth'
 
 afterEach(async () => { cleanup(); await settled(); act(() => (document.activeElement as HTMLElement | null)?.blur()); fireEvent.click(document.body); fireEvent.pointerDown(document.body) })
@@ -81,6 +81,31 @@ it('goes to the title when the button is disabled', async () => {
   screen.getByText('Open').setAttribute('disabled', '')
   escape()
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Page' })).toHaveFocus())
+})
+
+it('waits for a button that is enabled again only a while after the dialog has closed', async () => {
+  render(<Example />)
+  press(button('Open'))
+  const opener = screen.getByText('Open')
+  opener.setAttribute('disabled', '')
+  escape()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+  expect(screen.getByRole('heading', { name: 'Page' })).not.toHaveFocus()
+  opener.removeAttribute('disabled')
+  await waitFor(() => expect(opener).toHaveFocus())
+})
+
+it('leaves the focus alone after a press with the mouse while it waits for the button', async () => {
+  render(<Example />)
+  press(button('Open'))
+  const opener = screen.getByText('Open')
+  opener.setAttribute('disabled', '')
+  escape()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  fireEvent.pointerDown(document.body)
+  opener.removeAttribute('disabled')
+  await act(() => new Promise((resolve) => setTimeout(resolve, 1_000)))
+  expect(document.body).toHaveFocus()
 })
 
 it('goes to the first heading of a page without a title', async () => {
@@ -180,6 +205,28 @@ it('leaves the focus in the controls of the browser: after Tab out of the page, 
   hasFocus.mockRestore()
   fireEvent.focus(window)
   await waitFor(() => expect(button('Open')).toHaveFocus())
+})
+
+it('takes two short losses of the focus for two, not for one that lasts', async () => {
+  vi.useFakeTimers()
+  try {
+    render(<main><h1>Page</h1><button>Other</button></main>)
+    keepFocus()
+    const focus = button('Other')
+    // Lost at the first look, 100 ms after the start, and back a moment later.
+    act(() => vi.advanceTimersByTime(110))
+    act(() => focus.focus())
+    act(() => vi.advanceTimersByTime(80))
+    // A dialog has just closed at the second look and gives the focus back itself.
+    act(() => focus.blur())
+    act(() => vi.advanceTimersByTime(20))
+    expect(document.body).toHaveFocus()
+    // Nobody does, so in the end the title gets it.
+    act(() => vi.advanceTimersByTime(150))
+    expect(screen.getByRole('heading', { name: 'Page' })).toHaveFocus()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('gives the focus back to a button inside the dialog when its request has failed', async () => {

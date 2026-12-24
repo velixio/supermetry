@@ -1150,7 +1150,8 @@ export const en = {
     scrollHint: 'Scroll sideways to see all steps.',
     exit: 'Exit',
     other: 'Other',
-    visitors: fmt('{count} visitors', (count: string) => ({ count })),
+    // n picks the form, count is the number as shown.
+    visitors: fmt('{n, plural, one {{count} visitor} other {{count} visitors}}', (n: number, count: string) => ({ n, count })),
   },
   githubStars: {
     title: 'GitHub stars',

@@ -112,8 +112,9 @@ values
 		legacy         bool
 	}{
 		{"hot", "2026-10-08", "2026-10-08", 11, api.QueryEventAttributionCoverageExact, false},
-		{"closed", "2026-10-07", "2026-10-07", 7, api.QueryEventAttributionCoverageAvailableOnly, true},
-		{"mixed", "2026-10-07", "2026-10-08", 18, api.QueryEventAttributionCoverageAvailableOnly, true},
+		// The legacy event is not a purchase, so the goal leaves nothing out.
+		{"closed", "2026-10-07", "2026-10-07", 7, api.QueryEventAttributionCoverageExact, false},
+		{"mixed", "2026-10-07", "2026-10-08", 18, api.QueryEventAttributionCoverageExact, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := revenueGoalRequest(1, tc.from, tc.to, "USD")
@@ -139,7 +140,7 @@ values
 	comparisonReq.Dimensions = &comparisonDimensions
 	comparisonReq.Compare = ptr(api.PreviousPeriod)
 	comparisonResponse := mustQuery(t, engine, comparisonReq)
-	if comparisonResponse.Meta.EventAttribution == nil || comparisonResponse.Meta.EventAttribution.Coverage != api.QueryEventAttributionCoverageExact || comparisonResponse.Comparison == nil || comparisonResponse.Comparison.EventAttribution == nil || comparisonResponse.Comparison.EventAttribution.Coverage != api.QueryEventAttributionCoverageAvailableOnly {
+	if comparisonResponse.Meta.EventAttribution == nil || comparisonResponse.Meta.EventAttribution.Coverage != api.QueryEventAttributionCoverageExact || comparisonResponse.Comparison == nil || comparisonResponse.Comparison.EventAttribution == nil || comparisonResponse.Comparison.EventAttribution.Coverage != api.QueryEventAttributionCoverageExact {
 		t.Fatalf("comparison attribution metadata=%+v comparison=%+v", comparisonResponse.Meta.EventAttribution, comparisonResponse.Comparison)
 	}
 
@@ -174,6 +175,30 @@ values
 	}
 	if response := mustQuery(t, engine, unscoped); len(response.Rows) != 3 || !hasDimensionValue(response.Rows, "event", "legacy") || response.Meta.EventAttribution != nil {
 		t.Fatalf("cache mixed attribution cohorts: %+v", response)
+	}
+
+	// A closed day is exact as soon as the breakdown leaves nothing out: the
+	// legacy event without revenue does not change a revenue report, but it is
+	// missing from a report that counts events.
+	engine.SetCache(nil)
+	if _, err := pool.Exec(ctx, `update custom_closed set revenue_micros=0 where name_id=99`); err != nil {
+		t.Fatal(err)
+	}
+	bySource := queryRequestRange("2026-10-07", "2026-10-07", []string{"source"}, nil)
+	bySource.Metrics = []api.Metric{api.TotalRevenue, api.AverageRevenue}
+	if meta := mustQuery(t, engine, bySource).Meta.EventAttribution; meta == nil || meta.Coverage != api.QueryEventAttributionCoverageExact || meta.LegacyExcluded {
+		t.Fatalf("revenue report without legacy revenue: %+v", meta)
+	}
+	counted := queryRequestRange("2026-10-07", "2026-10-07", []string{"event", "source"}, nil)
+	counted.Metrics = []api.Metric{api.Events}
+	if meta := mustQuery(t, engine, counted).Meta.EventAttribution; meta == nil || meta.Coverage != api.QueryEventAttributionCoverageAvailableOnly || !meta.LegacyExcluded {
+		t.Fatalf("event report with a legacy event: %+v", meta)
+	}
+	if _, err := pool.Exec(ctx, `delete from custom_closed where name_id=99`); err != nil {
+		t.Fatal(err)
+	}
+	if meta := mustQuery(t, engine, counted).Meta.EventAttribution; meta == nil || meta.Coverage != api.QueryEventAttributionCoverageExact || meta.LegacyExcluded {
+		t.Fatalf("closed day without legacy events: %+v", meta)
 	}
 
 	anonymous := query.NewEngine(pool, dictionary, registry{site: sites.Site{ID: 1, PublicID: "attribution", TZ: time.UTC, Retention: db.Ret30}})

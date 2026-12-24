@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -10,8 +11,9 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppReleases } from './api'
-import { formatDay, formatRate } from './format'
+import { dayInZone, formatRate } from './format'
 import { CutName } from './ReleaseName'
 import type { AppSearch } from './search'
 
@@ -30,11 +32,13 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
       <PageHeader title={t.table.title} description={t.table.description} actions={<>
         {picked.length === 2
           ? <Button asChild variant="outline" size="sm"><Link to="/app/$org/$site/releases/compare" params={{ org, site }} search={{ period: search.period, a: picked[0], b: picked[1] }}>{t.table.compareSelected}</Link></Button>
-          : <Button variant="outline" size="sm" disabled title={t.table.compareHint}>{t.table.compareSelected}</Button>}
+          : <Button variant="outline" size="sm" disabled>{t.table.compareSelected}</Button>}
         <AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />
       </>} />
+      <AvailableFrom day={releases.data?.data_available_from} />
+      {(releases.data?.releases.length ?? 0) > 1 ? <p className="text-sm text-muted-foreground">{t.table.compareHint}</p> : null}
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
-      {releases.isError ? <p role="alert" className="text-sm text-destructive">{releases.error.message}</p> : null}
+      {releases.isError ? <ErrorState level="page" detail={releases.error.message} onRetry={() => void releases.refetch()} /> : null}
       {releases.data && releases.data.releases.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p> : null}
       {releases.data && releases.data.releases.length > 0 ? (
         <Table>
@@ -50,8 +54,8 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
               <TableRow key={item.release}>
                 <TableCell><Checkbox aria-label={t.table.compareRelease(item.release)} checked={picked.includes(item.release)} onCheckedChange={(on) => toggle(item.release, on === true)} /></TableCell>
                 <TableCell className="font-medium" title={item.release}><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}><CutName name={item.release} className="max-w-60" /></Link></TableCell>
-                <TableCell>{formatDay(item.first_seen)}</TableCell>
-                <TableCell>{formatDay(item.last_seen)}</TableCell>
+                <TableCell>{dayInZone(item.first_seen, timezone)}</TableCell>
+                <TableCell>{dayInZone(item.last_seen, timezone)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.adoption)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.crash_free_sessions)}{note(item.health_source)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.crash_free_users)}{note(item.health_source)}</TableCell>

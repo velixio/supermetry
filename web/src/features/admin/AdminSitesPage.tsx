@@ -8,11 +8,12 @@ import { Button } from '@/components/ui/button'
 import { retentionLabel } from '@/features/sites/SiteForm'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig, type RetentionPolicy } from '@/lib/instanceConfig'
 import { nativeSelectClass } from '@/lib/nativeSelect'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminSites, type AdminSort, useSetAdminSiteRetention, type AdminSite } from './adminApi'
-import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, rowFocusClass, tableClass, useAdminSearch } from './AdminCommon'
 import { StorageUsage } from './StorageUsage'
 
 function RetentionCell({ site, policy, onSaved }: { site: AdminSite; policy: RetentionPolicy; onSaved: (name: string) => void }) {
@@ -60,13 +61,14 @@ export function AdminSitesPage({ search: urlSearch, onSearch, sort: urlSort, onS
   const [search, setSearch] = useAdminSearch(urlSearch, onSearch)
   const [sort, setSort] = useAdminSort(urlSort, onSort)
   const sites = useAdminSites(search, sort)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(sites, sites.data?.data.length ?? 0, JSON.stringify([search, sort]))
   const config = useInstanceConfig()
   const policy = retentionPolicy(config.data)
   const [notice, setNotice] = useState('')
   return (
     <AdminPage title={en.admin.sites}>
       <SearchForm onSearch={setSearch} initial={search} />
-      <ErrorLine error={sites.error} />
+      <ErrorLine error={listError} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {sites.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {sites.data && sites.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
@@ -80,9 +82,9 @@ export function AdminSitesPage({ search: urlSearch, onSearch, sort: urlSort, onS
                 <th scope="col" className={cellClass}>{en.admin.usage}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.lastEvent}</th><th scope="col" className={cellClass}>{en.admin.retention}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={list}>
               {sites.data.data.map((site) => (
-                <tr key={site.id}>
+                <tr key={site.id} tabIndex={-1} className={rowFocusClass}>
                   <td className={cellClass}><div className="font-medium">{site.name}</div><div className="text-muted-foreground">{site.public_id}</div></td>
                   <td className={cellClass}>{site.organization}</td>
                   <td className={cellClass}>{site.pageviews.toLocaleString()}</td>
@@ -95,7 +97,7 @@ export function AdminSitesPage({ search: urlSearch, onSearch, sort: urlSort, onS
           </table>
         </div>
       ) : null}
-      <LoadMore query={sites} />
+      <LoadMore query={sites} loadMore={loadMore} error={loadMoreError} />
     </AdminPage>
   )
 }

@@ -272,7 +272,7 @@ func cohortPredicate(b *sqlBuilder, siteArg string, def api.CohortDefinition, as
 }
 
 func windowedCondition(b *sqlBuilder, c api.CohortCondition, siteArg, fromArg, toArg string) string {
-	base := "e.site_id=" + siteArg + " and e.profile_id is not null and e.ts>=" + fromArg + " and e.ts<=" + toArg
+	base := "e.site_id=" + siteArg + " and " + b.inClasses("e") + " and e.profile_id is not null and e.ts>=" + fromArg + " and e.ts<=" + toArg
 	minCount := 1
 	if c.MinCount != nil {
 		minCount = *c.MinCount
@@ -449,7 +449,11 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 		result.DataAvailableFrom = &openapi_types.Date{Time: boundary}
 	}
 
-	b := &sqlBuilder{}
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.CohortEvaluation{}, err
+	}
+	b := &sqlBuilder{classes: classes}
 	siteArg := b.arg(siteID)
 	predicate, err := cohortPredicate(b, siteArg, def, asOf)
 	if err != nil {
@@ -464,7 +468,7 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 		wantSample = false
 	}
 	if wantSample {
-		sb := &sqlBuilder{}
+		sb := &sqlBuilder{classes: classes}
 		sSite := sb.arg(siteID)
 		sPredicate, predicateErr := cohortPredicate(sb, sSite, def, asOf)
 		if predicateErr != nil {
@@ -472,8 +476,8 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 		}
 		sFrom, sTo := sb.arg(from), sb.arg(to)
 		sampleSQL = `select p.id,p.external_id,p.first_seen_at,p.last_seen_at,
-  (select count(distinct e.session_id) from events e where e.site_id=p.site_id and e.profile_id=p.id and e.ts>=` + sFrom + ` and e.ts<=` + sTo + ` and e.kind in (0,1)),
-  (select count(*) from events e where e.site_id=p.site_id and e.profile_id=p.id and e.ts>=` + sFrom + ` and e.ts<=` + sTo + ` and e.kind in (0,1))
+  (select count(distinct e.session_id) from events e where e.site_id=p.site_id and ` + sb.inClasses("e") + ` and e.profile_id=p.id and e.ts>=` + sFrom + ` and e.ts<=` + sTo + ` and e.kind in (0,1)),
+  (select count(*) from events e where e.site_id=p.site_id and ` + sb.inClasses("e") + ` and e.profile_id=p.id and e.ts>=` + sFrom + ` and e.ts<=` + sTo + ` and e.kind in (0,1))
 from profiles p where p.site_id=` + sSite + ` and ` + sPredicate + `
 order by p.last_seen_at desc,p.id desc limit ` + sb.arg(sampleLimit)
 		sampleArgs = sb.args
@@ -553,22 +557,26 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 		return api.PowerUsers{}, err
 	}
 	start, end := revenueWindow(from, to, loc)
+	classes, err := e.rawClasses(ctx, site)
+	if err != nil {
+		return api.PowerUsers{}, err
+	}
 	column := "count(distinct e.session_id)"
 	if metric == "events" {
 		column = "count(*)"
 	}
 	activity := `select e.profile_id, count(distinct e.session_id) as sessions, count(*) as events
 from events e
-where e.site_id=$1 and e.profile_id is not null and e.kind in (0,1) and e.ts>=$2 and e.ts<$3
+where e.site_id=$1 and e.retention_class=any($7) and e.profile_id is not null and e.kind in (0,1) and e.ts>=$2 and e.ts<$3
 group by e.profile_id
 having ` + column + `>=$4`
 	result := api.PowerUsers{Metric: metric, Min: int32(minimum), Data: []api.PowerUser{}}
-	err := e.read(ctx, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `with act as (`+activity+`)
 select p.id,p.external_id,p.first_seen_at,p.last_seen_at,a.sessions,a.events,(select count(*) from (select 1 from act limit $5) c)
 from act a join profiles p on p.id=a.profile_id and p.site_id=$1
 order by `+metricOrder(metric)+`
-limit $6`, siteID, start, end, minimum, CohortSizeCap+1, limit)
+limit $6`, siteID, start, end, minimum, CohortSizeCap+1, limit, classes)
 		if err != nil {
 			return err
 		}

@@ -181,6 +181,10 @@ func viewError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 		return
 	}
+	if errors.Is(err, appissues.ErrForbidden) { // its text is about comments
+		writeProblem(w, http.StatusForbidden, "Forbidden", "only the owner or an admin can change this view")
+		return
+	}
 	appIssueError(w, r, err)
 }
 

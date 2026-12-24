@@ -13,7 +13,7 @@ func TestRenderNginx(t *testing.T) {
     listen 80;
     server_name analytics.supermetry.com;
 
-    client_max_body_size 10m;
+    client_max_body_size 33m;
 
     location / {
         # Supermetry owns response security headers so policies can vary by route.

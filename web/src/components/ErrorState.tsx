@@ -1,4 +1,7 @@
+import { useLayoutEffect, useRef } from 'react'
+
 import { Button } from '@/components/ui/button'
+import { keepFocus } from '@/lib/returnFocus'
 import { shell } from '@/messages/shell'
 
 type ErrorStateProps = {
@@ -9,8 +12,14 @@ type ErrorStateProps = {
 }
 
 export function ErrorState({ detail, onRetry, level = 'panel' }: ErrorStateProps) {
+  // When trying again works, the button goes with this box: the focus then goes to the title, not to the page body.
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = box.current
+    return () => { if (element?.contains(document.activeElement)) keepFocus() }
+  }, [])
   return (
-    <div className="flex min-h-36 flex-col items-start justify-center gap-3 px-4 py-6" role={level === 'page' ? 'alert' : 'status'}>
+    <div ref={box} className="flex min-h-36 flex-col items-start justify-center gap-3 px-4 py-6" role={level === 'page' ? 'alert' : 'status'}>
       <p className="text-sm text-muted-foreground">{detail ?? shell.errorState.fallback}</p>
       {onRetry ? <Button type="button" size="sm" variant="outline" onClick={onRetry}>{shell.errorState.retry}</Button> : null}
     </div>

@@ -542,8 +542,7 @@ func TestReleaseSiteRestrictionMatrix(t *testing.T) {
 				s, _ := e.json(t, "POST", base+version+"/deploys/", restricted, map[string]any{"environment": "e"})
 				return s
 			},
-			"deploy list":     func() int { s, _ := e.json(t, "GET", base+version+"/deploys/", restricted, nil); return s },
-			"create conflict": func() int { s, _ := e.json(t, "POST", base, restricted, map[string]any{"version": version}); return s },
+			"deploy list": func() int { s, _ := e.json(t, "GET", base+version+"/deploys/", restricted, nil); return s },
 		} {
 			if got := call(); got != 404 {
 				t.Errorf("restricted %s %s = %d, want 404", name, version, got)
@@ -554,6 +553,14 @@ func TestReleaseSiteRestrictionMatrix(t *testing.T) {
 		}
 		if s, _ := e.json(t, "POST", base+version+"/deploys/", full, map[string]any{"environment": "e"}); s != 201 {
 			t.Errorf("unrestricted deploy %s = %d", version, s)
+		}
+		// Creating it gives the key a release of its own and leaves the other as it was.
+		before := e.rows(t, version)
+		if s, _ := e.json(t, "POST", base, restricted, map[string]any{"version": version, "ref": "mine"}); s != 201 {
+			t.Errorf("restricted create %s = %d, want 201", version, s)
+		}
+		if got := e.rows(t, version); got != before+"; {10} 0 -" {
+			t.Errorf("releases of %s = %s, before %s", version, got, before)
 		}
 	}
 	// Its own site works end to end.

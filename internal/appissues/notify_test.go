@@ -17,6 +17,7 @@ type failingSender struct {
 	fail    bool
 	enabled bool
 	sent    []mail.Message
+	onSend  func()
 }
 
 func (s *failingSender) Send(_ context.Context, m mail.Message) error {
@@ -26,6 +27,9 @@ func (s *failingSender) Send(_ context.Context, m mail.Message) error {
 		return errors.New("smtp down")
 	}
 	s.sent = append(s.sent, m)
+	if s.onSend != nil {
+		s.onSend()
+	}
 	return nil
 }
 func (s *failingSender) Enabled() bool { return s.enabled }
@@ -261,5 +265,18 @@ func TestNotifySubjectCannotCarryLineBreaks(t *testing.T) {
 	n.run(t)
 	if len(n.sender.sent) != 1 || strings.ContainsAny(n.sender.sent[0].Subject, "\r\n") {
 		t.Fatalf("subject = %q", n.sender.sent[0].Subject)
+	}
+}
+
+func TestNotifyDoesNotRepeatAnEmailAfterAStop(t *testing.T) {
+	n := newNotifyFixture(t)
+	if _, err := n.svc.Update(context.Background(), 7, []int64{n.issue}, n.bobActorOn7(), appissues.Change{Assignee: i64(n.alice)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	n.sender.onSend = stop // the server stops when the mail server has the email
+	_, _ = n.notifier.Run(ctx)
+	if n.run(t) != 0 || len(n.sender.sent) != 1 {
+		t.Fatalf("sent = %v, want one mail", n.recipients())
 	}
 }

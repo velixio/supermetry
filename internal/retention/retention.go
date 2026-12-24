@@ -36,6 +36,7 @@ var eraseTables = []string{
 	"app_sessions",
 	"app_checkins",
 	"app_monitors",
+	"app_monitor_events",
 	"app_session_daily",
 	"app_issue_webhook_outbox",
 	"app_issue_webhooks",
@@ -85,6 +86,12 @@ func HeatmapStart(now time.Time) time.Time {
 	return cutoff.AddDate(0, 0, 1-cutoff.Day())
 }
 
+// RawExpired says whether Run drops a partition that ends at to. The class must
+// not be db.RetForever.
+func RawExpired(class db.RetentionClass, to, now time.Time) bool {
+	return to.Before(now.AddDate(0, 0, -int(class)-1))
+}
+
 // Run drops expired hot-tier leaf partitions. A retention class keeps its
 // configured number of days plus one day of closing slack.
 func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, error) {
@@ -105,6 +112,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 	if _, err := pool.Exec(ctx, "delete from app_missing_debug_files where last_seen < $1", now.AddDate(0, 0, -30)); err != nil {
 		return nil, fmt.Errorf("delete stale missing debug files: %w", err)
 	}
+	// Alert rules look back one day; 30 days is also how long they know what they sent.
+	if _, err := pool.Exec(ctx, "delete from app_monitor_events where at < $1", now.AddDate(0, 0, -30)); err != nil {
+		return nil, fmt.Errorf("delete old monitor events: %w", err)
+	}
 	var expired []db.Partition
 	for _, table := range []string{"events", "sessions"} {
 		partitions, err := db.ListPartitions(ctx, pool, table)
@@ -115,8 +126,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 			if partition.Class == db.RetForever {
 				continue
 			}
-			cutoff := now.AddDate(0, 0, -int(partition.Class)-1)
-			if partition.To.Before(cutoff) {
+			if RawExpired(partition.Class, partition.To, now) {
 				expired = append(expired, partition)
 			}
 		}

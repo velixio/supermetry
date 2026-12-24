@@ -26,7 +26,7 @@ type AlertsService interface {
 	CreateAlert(context.Context, authz.Principal, int32, alerts.AlertInput) (alerts.Alert, error)
 	UpdateAlert(context.Context, authz.Principal, int32, int64, alerts.AlertInput) (alerts.Alert, error)
 	DeleteAlert(context.Context, authz.Principal, int32, int64) error
-	ListHistory(context.Context, authz.Principal, int32, alerts.HistoryFilter) ([]alerts.DeliveryRecord, error)
+	ListHistory(context.Context, authz.Principal, int32, alerts.HistoryFilter) ([]alerts.DeliveryRecord, *alerts.HistoryPosition, error)
 	RetryDelivery(context.Context, authz.Principal, int32, int64) (alerts.DeliveryRecord, error)
 	ListTemplates(context.Context, authz.Principal) ([]alerts.MessageTemplate, alerts.NotificationSettings, error)
 	SaveTemplate(context.Context, authz.Principal, alerts.ChannelKind, alerts.TemplateInput) (alerts.MessageTemplate, error)
@@ -333,6 +333,14 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 		}
 		filter.Limit = limit
 	}
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		after, err := alerts.ParseHistoryPosition(raw)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+			return
+		}
+		filter.After = &after
+	}
 	if filter.Status != "" && filter.Status != alerts.DeliveryPending && filter.Status != alerts.DeliverySucceeded && filter.Status != alerts.DeliveryFailed && filter.Status != alerts.DeliverySuppressed {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "status is invalid")
 		return
@@ -341,12 +349,17 @@ func (h *handler) listNotificationHistory(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusBadRequest, "Bad request", "channel is invalid")
 		return
 	}
-	items, err := h.deps.Alerts.ListHistory(r.Context(), principal, site.ID, filter)
+	items, next, err := h.deps.Alerts.ListHistory(r.Context(), principal, site.ID, filter)
 	if err != nil {
 		alertServiceError(w, err, "notification delivery")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	var cursor *string
+	if next != nil {
+		text := next.String()
+		cursor = &text
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": items, "next_cursor": cursor})
 }
 
 func validHistoryChannel(kind alerts.ChannelKind) bool {

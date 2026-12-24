@@ -19,6 +19,7 @@ type HealthCounterKey = Exclude<
   | "rollup_backfill"
   | "site_drops"
   | "instance_scope"
+  | "writer_problem"
 >;
 
 // Labels live in the catalogue under page.counters, looked up by key when rendering.
@@ -44,6 +45,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
     refetchInterval: 5_000,
   });
   const instanceScope = health.data ? health.data.instance_scope : true;
+  const writerProblem = health.data?.writer_problem;
   return (
     <PageContainer>
       <PageHeader
@@ -62,6 +64,18 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
         >
           {pagesReportHealth.page.backfill(health.data.rollup_backfill.days_done, health.data.rollup_backfill.total_days)}
         </p>
+      ) : null}
+      {instanceScope && writerProblem && writerProblem !== "none" ? (
+        <Alert variant="destructive">
+          <AlertTitle>
+            {writerProblem === "partition"
+              ? pagesReportHealth.page.writerTitleSomeDays
+              : pagesReportHealth.page.writerTitle}
+          </AlertTitle>
+          <AlertDescription>
+            {pagesReportHealth.page.writerProblems[writerProblem]}
+          </AlertDescription>
+        </Alert>
       ) : null}
       {instanceScope &&
       health.data &&

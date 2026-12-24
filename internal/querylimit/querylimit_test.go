@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/testpg"
@@ -277,12 +278,21 @@ func TestReadsKeepPlansForTheirValues(t *testing.T) {
 		}
 		done()
 	}
+	website := NewPlaces(1).Website(time.Minute)
+	for i := range 8 {
+		if err := website.Run(context.Background(), pool, time.Minute, func(tx pgx.Tx) error {
+			var n int
+			return tx.QueryRow(context.Background(), "select count(*) from pg_class where oid = $1", i).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var generic, custom int
 	if err := pool.QueryRow(context.Background(), `select sum(generic_plans), sum(custom_plans) from pg_prepared_statements where statement like '%pg_class where oid%' and statement not like '%pg_prepared%'`).Scan(&generic, &custom); err != nil {
 		t.Fatal(err)
 	}
-	if generic != 0 || custom != 8 {
-		t.Errorf("%d generic and %d custom plans, want 0 and 8", generic, custom)
+	if generic != 0 || custom != 16 {
+		t.Errorf("%d generic and %d custom plans, want 0 and 16", generic, custom)
 	}
 	var mode string
 	if err := pool.QueryRow(context.Background(), "show plan_cache_mode").Scan(&mode); err != nil || mode != "auto" {

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminAudit, type AuditFilters } from './adminApi'
@@ -18,6 +19,7 @@ const fields = [
 export function AdminAuditPage() {
   const [filters, setFilters] = useState<AuditFilters>({})
   const audit = useAdminAudit(filters)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(audit, audit.data?.data.length ?? 0, JSON.stringify(filters))
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -40,12 +42,12 @@ export function AdminAuditPage() {
         <Button type="submit" variant="outline" className="max-sm:min-h-11">{pagesAdmin.audit.filter}</Button>
         <Button type="reset" variant="ghost" className="max-sm:min-h-11" onClick={() => setFilters({})}>{pagesAdmin.audit.clear}</Button>
       </form>
-      <ErrorLine error={audit.error} />
+      <ErrorLine error={listError} />
       {audit.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {audit.data && audit.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
-      <ul className="flex flex-col rounded-lg text-sm">
+      <ul ref={list} className="flex flex-col rounded-lg text-sm">
         {audit.data?.data.map((entry) => (
-          <li key={entry.id} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2">
+          <li key={entry.id} tabIndex={-1} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg px-3 py-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
             <span className="font-medium">{entry.action}</span>
             <span className="text-muted-foreground">{entry.actor_user_id
               ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, entry.target_id, formatDate(entry.created_at))
@@ -53,7 +55,7 @@ export function AdminAuditPage() {
           </li>
         ))}
       </ul>
-      <LoadMore query={audit} />
+      <LoadMore query={audit} loadMore={loadMore} error={loadMoreError} />
     </AdminPage>
   )
 }

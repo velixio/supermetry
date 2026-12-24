@@ -74,7 +74,7 @@ import { useRovingNav } from './sidebar/roving'
 import { FILTER_SHORTCUT, filterGroups, flattenRows, NoMatches, SidebarFilterField } from './sidebar/filter'
 import { MenuEntry, MenuGroup, optionId, rowClass, subRowClass, type MenuGroupData, type MenuRow } from './sidebar/menu'
 import { matchesSite, siteSlug } from '@/lib/matchSite'
-import type { Me, Membership, Site } from '@/lib/me'
+import { canCreateSites, type Me, type Membership, type Site } from '@/lib/me'
 import { en } from '@/messages/en'
 import { useCreateDemo } from '@/features/demo/useDemo'
 import { ui } from '@/messages/ui'
@@ -154,9 +154,7 @@ export function replaysAvailable(authorization: Authorization | undefined, site:
   return Boolean(site && site.kind !== 'pixel' && site.kind !== 'app' && !isAnonymousTracking(site) && hasCapability(authorization, 'replay.read'))
 }
 
-export function canCreateSites(role: Role): boolean {
-  return role === 'owner' || role === 'admin'
-}
+export { canCreateSites }
 
 export function organizationHref(membership: Membership): string {
   const site = membership.sites[0]
@@ -465,7 +463,7 @@ export function SidebarAccountFooter({ me }: { me: Me }) {
                   {name.charAt(0).toUpperCase()}
                 </span>
                 {/* The visible text is the accessible name (WCAG 2.5.3); the user's name is in the tooltip. */}
-                <span>{ui.menus.account}</span>
+                <span className="group-data-[collapsible=icon]:sr-only">{ui.menus.account}</span>
               </SidebarMenuButton>
             }
           />

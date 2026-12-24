@@ -1,11 +1,19 @@
 import { fmt } from '@/lib/format'
 import { dataErrors } from '@/messages/dataErrors'
-export type ApiProblemBody = { code?: string; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
+
+import { serverErrorText } from './serverError'
+
+export type ApiProblemBody = { code?: string; params?: Record<string, string>; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
 
 /** The one answer for a range that starts before the raw data still kept, in the user's language. */
 export function rawRangeDetail(body: unknown): string | undefined {
   const from = body && typeof body === 'object' ? (body as ApiProblemBody).available_from : undefined
   return from ? dataErrors.common.rawRange(fmt.date(from, 'UTC')) : undefined
+}
+
+/** What went wrong in the user's language, or undefined if only the English detail of the server says it. */
+export function localDetail(body: unknown): string | undefined {
+  return rawRangeDetail(body) ?? serverErrorText(body)
 }
 
 export class ApiProblem extends Error {
@@ -49,8 +57,8 @@ export function apiProblem(response: Response, body?: unknown, fallback?: string
     const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
     if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
   }
-  const rawRange = rawRangeDetail(value)
-  if (rawRange) return new ApiProblem(response.status, { ...value, detail: rawRange }, fallback)
+  const detail = localDetail(value)
+  if (detail) return new ApiProblem(response.status, { ...value, detail }, fallback)
   const problem = new ApiProblem(response.status, value, fallback)
   if (isQueryTimeout(problem)) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.queryTimeout }, fallback)
   return problem

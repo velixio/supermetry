@@ -13,6 +13,7 @@ import { dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
 import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, sentryLogsSnippet, tracingSnippets } from './sdkSnippets'
 import { TestReportCheck } from './TestReportCheck'
 import { UploadTokenSection } from './UploadTokenSection'
+import { fmt } from '@/lib/format'
 
 type IngestKey = { prefix: string; created_at: string; expires_at: string | null }
 
@@ -121,6 +122,32 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
         {dsnKeys.isSuccess && !primary ? <p className="text-sm text-muted-foreground">{t.dsn.none}</p> : null}
       </section>
 
+      <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
+        <h2 id="app-sdk-title" className="text-lg font-semibold">{t.sdk.title}</h2>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.intro.beforeRelease} <code>release</code> {t.sdk.intro.beforeInit} <code>Sentry.init</code>{t.sdk.intro.afterInit}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
+        </p>
+        <Tabs defaultValue="browser" className="min-w-0">
+          <TabsList className="h-auto flex-wrap justify-start">
+            {sdks.map((sdk) => <TabsTrigger key={sdk.value} value={sdk.value}>{sdk.label}</TabsTrigger>)}
+          </TabsList>
+          {sdks.map((sdk) => (
+            <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
+              <p className="text-sm text-muted-foreground">{sdk.note}</p>
+              <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
+              <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
+            </TabsContent>
+          ))}
+        </Tabs>
+        <p className="text-sm text-muted-foreground">
+          {t.sdk.migration.beforeLink}{' '}
+          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">{t.sdk.migration.link}</a>{t.sdk.migration.afterLink}
+        </p>
+      </section>
+
       <section aria-labelledby="app-traces-title" className="flex min-w-0 flex-col gap-3">
         <h2 id="app-traces-title" className="text-lg font-semibold">{t.traces.title}</h2>
         <OtlpSetup endpoint={otlpEndpoint(host, siteId)} apiKey={primary?.public_key} />
@@ -152,45 +179,21 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
         </Tabs>
       </section>
 
-      <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-sdk-title" className="text-lg font-semibold">{t.sdk.title}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.intro.beforeRelease} <code>release</code> {t.sdk.intro.beforeInit} <code>Sentry.init</code>{t.sdk.intro.afterInit}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
-        </p>
-        <Tabs defaultValue="browser" className="min-w-0">
-          <TabsList className="h-auto flex-wrap justify-start">
-            {sdks.map((sdk) => <TabsTrigger key={sdk.value} value={sdk.value}>{sdk.label}</TabsTrigger>)}
-          </TabsList>
-          {sdks.map((sdk) => (
-            <TabsContent key={sdk.value} value={sdk.value} className="flex min-w-0 flex-col gap-3">
-              <p className="text-sm text-muted-foreground">{sdk.note}</p>
-              <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(sdk.label)}><code>{sdk.code}</code></pre>
-              <CopyButton value={sdk.code} label={t.sdk.copyCode(sdk.label)} />
-            </TabsContent>
-          ))}
-        </Tabs>
-        <p className="text-sm text-muted-foreground">
-          {t.sdk.migration.beforeLink}{' '}
-          <a className="font-medium text-foreground underline" href={migrateURL} target="_blank" rel="noreferrer">{t.sdk.migration.link}</a>{t.sdk.migration.afterLink}
-        </p>
-      </section>
-
       <section aria-labelledby="app-keys-title" className="flex min-w-0 flex-col gap-3">
         <h2 id="app-keys-title" className="text-lg font-semibold">{t.keysTitle}</h2>
-        {dsnKeys.isSuccess ? <DsnKeys orgId={orgId} siteId={siteId} keys={dsnKeys.data.keys} /> : null}
+        {dsnKeys.isSuccess ? <DsnKeys orgId={orgId} siteId={siteId} timezone={timezone} keys={dsnKeys.data.keys} /> : null}
       </section>
 
       <UploadTokenSection org={org} orgId={orgId} siteId={siteId} />
 
-      <section aria-labelledby="app-check-title" className="flex min-w-0 flex-col gap-3">
-        <h2 id="app-check-title" className="text-lg font-semibold">{t.checkTitle}</h2>
-        {/* Keyed by app: switching apps restarts the check instead of keeping the last app's result. */}
-        <TestReportCheck key={siteId} appId={publicId} siteId={siteId} timezone={timezone} />
-      </section>
-
+      {/* Without a DSN key there is nothing to send with; the top of the page says so. */}
+      {primary ? (
+        <section aria-labelledby="app-check-title" className="flex min-w-0 flex-col gap-3">
+          <h2 id="app-check-title" className="text-lg font-semibold">{t.checkTitle}</h2>
+          {/* Keyed by app: switching apps restarts the check instead of keeping the last app's result. */}
+          <TestReportCheck key={siteId} appId={publicId} siteId={siteId} timezone={timezone} dsn={dsn} />
+        </section>
+      ) : null}
 
       <details className="group min-w-0 rounded-lg bg-card p-4">
         <summary className="cursor-pointer text-lg font-semibold">{t.legacy.summary}</summary>
@@ -215,7 +218,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
                 {(keys.data?.keys ?? []).map((key) => (
                   <span key={key.prefix} className="flex items-center gap-2">
                     <code className="rounded-md bg-muted px-3 py-2">{`smk_${key.prefix}…`}</code>
-                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(new Date(key.expires_at).toLocaleDateString())}</span> : null}
+                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(fmt.date(key.expires_at, timezone))}</span> : null}
                   </span>
                 ))}
                 {keys.isSuccess && keys.data.keys.length === 0 ? <span className="font-sans text-muted-foreground">{t.legacy.noActiveKey}</span> : null}
@@ -250,12 +253,12 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
                 {kit.install ? (
                   <>
                     <h3 className="text-sm font-medium">{t.legacy.installHeading}</h3>
-                    <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.legacy.installLabel(kit.label)}><code>{kit.install}</code></pre>
+                    <pre role="group" className="overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.legacy.installLabel(kit.label)}><code>{kit.install}</code></pre>
                     <CopyButton value={kit.install} label={t.legacy.copyInstall(kit.label)} />
                     <h3 className="text-sm font-medium">{t.legacy.setUpHeading}</h3>
                   </>
                 ) : null}
-                <pre className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(kit.label)}><code>{snippets[kit.value]}</code></pre>
+                <pre role="group" className="max-h-96 overflow-auto rounded-lg bg-muted p-3 text-xs" dir="ltr" tabIndex={0} aria-label={t.sdk.setupLabel(kit.label)}><code>{snippets[kit.value]}</code></pre>
                 <CopyButton value={snippets[kit.value]} label={t.sdk.copyCode(kit.label)} />
               </TabsContent>
             ))}

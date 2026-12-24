@@ -215,6 +215,51 @@ func TestAnInvalidHeatmapCellIsDroppedAlone(t *testing.T) {
 	}
 }
 
+// Every row is refused, as when a partition is missing, and each try takes a
+// second. A stop must not wait until the whole batch is split.
+func TestAStopDuringALongSplitHasALimit(t *testing.T) {
+	const count = 200
+	for name, run := range map[string]func(ctx context.Context, w *Writer, write func() error) error{
+		"events": func(ctx context.Context, w *Writer, write func() error) error {
+			for range count {
+				w.Enqueue(Event{SessionID: 1})
+			}
+			return w.runEvents(ctx, func(_ context.Context, rows []Event) error { return write() })
+		},
+		"heatmaps": func(ctx context.Context, w *Writer, write func() error) error {
+			for path := range int32(count) {
+				w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, PathID: path, Clicks: [][2]int{{1, 1}}})
+			}
+			return w.runHeatmaps(ctx, func(_ context.Context, cells map[heatmapCell]int32) error { return write() })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := New(nil, nil, count, 20*time.Millisecond, time.Hour)
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				invalid, abandoned := PoisonDropped.Load(), ShutdownAbandoned.Load()
+				tries, stoppedAt := 0, time.Time{}
+				err := run(ctx, w, func() error {
+					time.Sleep(time.Second)
+					if tries++; tries == 20 {
+						stoppedAt = time.Now()
+						stop()
+					}
+					return errInvalidRow
+				})
+				if took := time.Since(stoppedAt); took > shutdownTimeout+2*time.Second {
+					t.Errorf("the stop took %v", took)
+				}
+				invalid, abandoned = PoisonDropped.Load()-invalid, ShutdownAbandoned.Load()-abandoned
+				if err == nil || invalid == 0 || abandoned == 0 || invalid+abandoned != count {
+					t.Errorf("%d invalid and %d abandoned of %d, err = %v", invalid, abandoned, count, err)
+				}
+			})
+		})
+	}
+}
+
 func (w *Writer) stopped() bool {
 	w.stateMu.RLock()
 	defer w.stateMu.RUnlock()

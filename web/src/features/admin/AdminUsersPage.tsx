@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { loadPage } from '@/lib/returnFocus'
@@ -21,7 +22,7 @@ import {
   useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, usePasswordLinkState, useUpdateAdminUser,
   type AdminUser, type AdminUserCreated, type AdminUserPatch,
 } from './adminApi'
-import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, rowFocusClass, tableClass, useAdminSearch } from './AdminCommon'
 import { OneTimeLink } from './OneTimeLink'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -168,6 +169,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [search, setSearch] = useAdminSearch(urlSearch, onSearch)
   const [sort, setSort] = useAdminSort(urlSort, onSort)
   const users = useAdminUsers(search, sort)
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(users, users.data?.data.length ?? 0, JSON.stringify([search, sort]))
   const update = useUpdateAdminUser()
   const [pending, setPending] = useState<PendingAction>(null)
   const [creating, setCreating] = useState(false)
@@ -185,7 +187,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
         <SearchForm onSearch={setSearch} initial={search} />
         <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>
       </div>
-      <ErrorLine error={users.error ?? (pending ? null : update.error)} />
+      <ErrorLine error={listError ?? (pending ? null : update.error)} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {users.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
       {users.data && users.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
@@ -196,11 +198,11 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.lastSignIn}</th><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
             </thead>
-            <tbody>
+            <tbody ref={list}>
               {users.data.data.map((user) => {
                 const self = user.id === currentUserId
                 return (
-                  <tr key={user.id} data-testid="admin-user-row">
+                  <tr key={user.id} data-testid="admin-user-row" tabIndex={-1} className={rowFocusClass}>
                     <td className={cellClass}><div className="font-medium">{user.name}</div><div className="break-all text-muted-foreground">{user.email}</div></td>
                     <td className={cellClass}>
                       <div className="flex flex-wrap gap-1">
@@ -247,7 +249,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           </table>
         </div>
       ) : null}
-      <LoadMore query={users} />
+      <LoadMore query={users} loadMore={loadMore} error={loadMoreError} />
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !update.isPending) { update.reset(); setPending(null) } }}>
         <AlertDialogContent>
           <AlertDialogHeader>

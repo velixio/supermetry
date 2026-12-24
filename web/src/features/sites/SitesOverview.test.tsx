@@ -102,6 +102,14 @@ describe('sites overview', () => {
     expect(screen.getByRole('link', { name: /Docs.*3 live.*No events for 26 hours · 1 new issue · Visitors down/i })).toBeVisible()
   })
 
+  it('shows the last event in the zone of the project, like the day it was created', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, created_at: '2026-10-01T18:20:00Z', last_event_at: '2026-10-12T18:20:00Z' }] })
+    await renderOverview({ view: 'table' }).loaded()
+    const row = screen.getByRole('row', { name: /Docs/ })
+    expect(row).toHaveTextContent('Oct 2, 2026')
+    expect(row).toHaveTextContent(/Oct 13, 2026, 12:05/)
+  })
+
   it('words every highlight kind and shows the line in the table view', async () => {
     privateRequest.mockResolvedValue({ data: [{ ...site, highlights: [{ kind: 'top_source', name: 'google.com', share: 0.41 }, { kind: 'crash_free_drop', points: 1.4 }] }, { ...site, id: 8, name: 'Calm', highlights: [{ kind: 'steady' }] }] })
     await renderOverview({ view: 'table' }).loaded()

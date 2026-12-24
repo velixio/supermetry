@@ -10,7 +10,8 @@ import { isQueryTimeout } from '@/lib/apiProblem'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 import { obsLogs as logsText } from '@/messages/obsLogs'
 
-import { formatMs } from '../format'
+import { CutText } from '../CutText'
+import { formatMs, timeInZone } from '../format'
 import { useTrace, type TraceData } from './api'
 
 type TraceSpan = TraceData['spans'][number]
@@ -29,7 +30,7 @@ export function barGeometry(span: TraceSpan, totalMs: number): { left: number; w
 }
 
 /** The trace as a waterfall of plain divs: indentation shows depth, the bar shows start and duration. */
-export function TraceWaterfall({ org, site, trace }: { org: string; site: string; trace: TraceData }) {
+export function TraceWaterfall({ org, site, timezone, trace }: { org: string; site: string; timezone: string; trace: TraceData }) {
   const total = Math.max(trace.duration_ms, ...trace.spans.map((span) => span.start_offset_ms + span.duration_ms), 0)
   const errorsBySpan = new Map<string, number>()
   for (const error of trace.errors) if (error.span_id) errorsBySpan.set(error.span_id, (errorsBySpan.get(error.span_id) ?? 0) + 1)
@@ -43,15 +44,15 @@ export function TraceWaterfall({ org, site, trace }: { org: string; site: string
           const label = span.name || span.description || span.op || span.span_id
           return (
             <li key={span.span_id} data-failed={failed ? 'true' : 'false'} className="grid min-w-0 grid-cols-[minmax(10rem,2fr)_3fr] items-center gap-3 px-3 py-1.5 text-sm">
-              <div className="min-w-0" style={{ paddingLeft: `${Math.min(span.depth, 12) * 12}px` }}>
+              <div className="min-w-0" style={{ paddingInlineStart: `${Math.min(span.depth, 12) * 12}px` }}>
                 <div className="flex min-w-0 items-center gap-2">
                   {span.op ? <span className="shrink-0 text-xs text-muted-foreground">{span.op}</span> : null}
-                  <span className="truncate font-medium" title={span.description || label}>{label}</span>
+                  <CutText className="font-medium" text={label} />
                   {failed ? <Badge variant="destructive">{t.trace.error}</Badge> : null}
                 </div>
-                {span.description && span.description !== label ? <p className="truncate font-mono text-xs text-muted-foreground" title={span.description}>{span.description}</p> : null}
+                {span.description && span.description !== label ? <CutText className="font-mono text-xs text-muted-foreground" text={span.description} /> : null}
               </div>
-              <div className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
+              <div dir="ltr" className="relative h-5 rounded bg-muted" role="img" aria-label={t.trace.bar(label, formatMs(span.start_offset_ms), formatMs(span.duration_ms))}>
                 <div
                   data-testid="span-bar"
                   data-left={left.toFixed(1)}
@@ -73,7 +74,7 @@ export function TraceWaterfall({ org, site, trace }: { org: string; site: string
                 {error.issue_id === null
                   ? <span className="font-medium">{error.title}</span>
                   : <Link className="font-medium underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(error.issue_id) }}>{error.title}</Link>}
-                <time className="text-xs text-muted-foreground">{error.ts.slice(0, 19).replace('T', ' ')}</time>
+                <time className="text-xs text-muted-foreground">{timeInZone(error.ts, timezone)}</time>
               </li>
             ))}
           </ul>
@@ -101,7 +102,7 @@ export function TraceView({ org, site, siteId, traceId, timezone = 'UTC' }: { or
             <TabsTrigger value="spans">{logsText.traceSpans}</TabsTrigger>
             <TabsTrigger value="logs">{logsText.traceLogs}</TabsTrigger>
           </TabsList>
-          <TabsContent value="spans"><TraceWaterfall org={org} site={site} trace={trace.data} /></TabsContent>
+          <TabsContent value="spans"><TraceWaterfall org={org} site={site} timezone={timezone} trace={trace.data} /></TabsContent>
           <TabsContent value="logs">
             <TraceLogs org={org} site={site} siteId={siteId} traceId={trace.data.trace_id} timezone={timezone} around={trace.data.spans[0]?.start} />
           </TabsContent>

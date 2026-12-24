@@ -75,7 +75,7 @@ func TestDeliverEventSignsTheCallerBody(t *testing.T) {
 	}
 	// Chat channels get the text, not the structured body.
 	channel = DeliveryChannel{Kind: ChannelSlack, URL: server.URL}
-	if err := d.DeliverEvent(context.Background(), channel, "resolved", "s", "hello", payload); err != nil || string(body) != `{"text":"hello","mrkdwn":false}` {
+	if err := d.DeliverEvent(context.Background(), channel, "resolved", "s", "hello", payload); err != nil || string(body) != `{"text":"hello","mrkdwn":false,"unfurl_links":false,"unfurl_media":false}` {
 		t.Fatalf("slack body = %s err %v", body, err)
 	}
 }

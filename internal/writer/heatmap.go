@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/health"
 )
 
 const heatmapBatchSize = 500
@@ -68,15 +70,13 @@ func (w *Writer) EnqueueHeatmap(event HeatmapEvent) bool {
 }
 
 func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, map[heatmapCell]int32) error) error {
+	defer w.heatmapRows.stop()
 	timer := time.NewTimer(w.flushEvery)
 	defer timer.Stop()
 	pending := make(map[heatmapCell]int32)
 	events := 0
 	flush := func(waitCtx, attemptCtx context.Context) error {
-		if len(pending) == 0 {
-			return nil
-		}
-		if err := writeHeatmaps(waitCtx, attemptCtx, pending, write); err != nil {
+		if err := writeHeatmaps(waitCtx, attemptCtx, w.heatmapRows, pending, write); err != nil {
 			return err
 		}
 		for range events {
@@ -122,10 +122,19 @@ func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, wri
 			}
 		}
 	drained:
-		if len(pending) == 0 {
+		last := len(pending) == 0
+		err := writeHeatmaps(shutdownCtx, shutdownCtx, w.heatmapRows, pending, write)
+		if last && err == nil {
+			err = w.heatmapRows.finish(shutdownCtx, writeCells(write))
+		}
+		if last && err == nil {
 			return nil
 		}
-		if err := writeHeatmaps(shutdownCtx, shutdownCtx, pending, write); err != nil {
+		if err != nil {
+			abandoned := int64(len(pending) + len(w.heatmapRows.held))
+			ShutdownAbandoned.Add(abandoned)
+			health.WriterShutdownAbandoned.Add(uint64(abandoned))
+			slog.Error("writer abandoned heatmap cells during shutdown", "count", abandoned, "error", err)
 			return fmt.Errorf("flush heatmaps at shutdown: %w", err)
 		}
 		for range events {
@@ -135,34 +144,34 @@ func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, wri
 	}
 }
 
+// cellClicks is a cell with its number of clicks.
+type cellClicks struct {
+	cell   heatmapCell
+	clicks int32
+}
+
 // writeHeatmaps writes the cells and removes those that are done, so that nobody
-// adds their clicks a second time. An invalid cell is left out alone.
-func writeHeatmaps(waitCtx, attemptCtx context.Context, cells map[heatmapCell]int32, write func(context.Context, map[heatmapCell]int32) error) error {
-	err := retryOperation(waitCtx, attemptCtx, func(ctx context.Context) error { return write(ctx, cells) })
-	if err != nil && !isPermanentWriteError(err) {
-		return err
-	}
-	if err == nil || len(cells) == 1 {
-		if err != nil {
-			countInvalid(1, "heatmap cells")
-		}
-		clear(cells)
-		return nil
-	}
-	size := len(cells) / 2
-	part := make(map[heatmapCell]int32, size)
+// adds their clicks a second time.
+func writeHeatmaps(waitCtx, attemptCtx context.Context, s *stream[cellClicks], cells map[heatmapCell]int32, write func(context.Context, map[heatmapCell]int32) error) error {
+	rows := make([]cellClicks, 0, len(cells))
 	for cell, clicks := range cells {
-		if len(part) == size {
-			break
+		rows = append(rows, cellClicks{cell, clicks})
+	}
+	done, err := s.flush(waitCtx, attemptCtx, rows, writeCells(write))
+	for _, row := range rows[:done] {
+		delete(cells, row.cell)
+	}
+	return err
+}
+
+func writeCells(write func(context.Context, map[heatmapCell]int32) error) func(context.Context, []cellClicks) error {
+	return func(ctx context.Context, rows []cellClicks) error {
+		cells := make(map[heatmapCell]int32, len(rows))
+		for _, row := range rows {
+			cells[row.cell] += row.clicks
 		}
-		part[cell] = clicks
-		delete(cells, cell)
+		return write(ctx, cells)
 	}
-	if err := writeHeatmaps(waitCtx, attemptCtx, part, write); err != nil {
-		maps.Copy(cells, part)
-		return err
-	}
-	return writeHeatmaps(waitCtx, attemptCtx, cells, write)
 }
 
 func aggregateHeatmaps(events []HeatmapEvent) map[heatmapCell]int32 {
@@ -210,6 +219,7 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 		_, err := tx.Exec(ctx, `
 			insert into heatmap_cells (site_id, day, path_id, device, gx, gy, clicks)
 			select site_id, day, path_id, device, gx, gy, clicks from heatmap_cells_stage
+			where not exists (select 1 from sites where sites.id=site_id and (erasure_started_at is not null or erased_at is not null))
 			on conflict (site_id, day, path_id, device, gx, gy)
 			do update set clicks = heatmap_cells.clicks + excluded.clicks`)
 		return err
