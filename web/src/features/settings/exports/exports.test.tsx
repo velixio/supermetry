@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiProblem } from '@/lib/apiProblem'
+
 import { privateRequest } from '../privateApi'
 import { ExportsPage, isOverdue, scheduleChip } from './ExportsPage'
 import { SettingsBundle } from './SettingsBundle'
@@ -82,6 +84,29 @@ describe('ExportsPage', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Run now' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/1/export-schedules/5/run', expect.anything()))
     expect(await screen.findByText('Export queued.')).toBeVisible()
+  })
+
+  // The password dialog opens from the menu item, which is gone by the time the dialog closes.
+  it.each([['is cancelled', 'Cancel'], ['is given', 'Confirm']])('returns the focus to the menu button when the password for "Run now" %s', async (_case, button) => {
+    let runs = 0
+    request.mockImplementation(async (method, path) => {
+      if (method === 'GET') return { schedules: [schedule] } as never
+      if (path.endsWith('/run') && ++runs === 1) throw new ApiProblem(403, { code: 'reauth_required' })
+      return {} as never
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    wrap(<ExportsPage orgId={1} role="owner" sites={[]} />)
+    const menu = await screen.findByRole('button', { name: 'Actions for Nightly' })
+    menu.focus()
+    fireEvent.keyDown(menu, { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: 'Run now' })
+    item.focus()
+    fireEvent.click(item)
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    if (button === 'Confirm') expect(await screen.findByText('Export queued.')).toBeVisible()
+    await waitFor(() => expect(menu).toHaveFocus())
   })
 
   it('shows since when an export is due', async () => {

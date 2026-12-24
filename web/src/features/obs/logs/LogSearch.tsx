@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiProblem } from '@/lib/apiProblem'
+import { useLoadMore } from '@/lib/useLoadMore'
 import { obsLogs as t } from '@/messages/obsLogs'
 
 import { useObsLogSearch } from './api'
@@ -35,7 +36,8 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
   }
 
   const rows = logs.data?.pages.flatMap((page) => page.data) ?? []
-  const problem = logs.error instanceof ApiProblem && logs.error.status === 400 ? logs.error : null
+  const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(logs, rows.length, JSON.stringify([siteId, q, range]))
+  const problem = listError instanceof ApiProblem && listError.status === 400 ? listError : null
 
   return (
     <div className="flex flex-col gap-4">
@@ -59,17 +61,20 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
         <Button className="max-sm:min-h-11" type="submit">{t.search}</Button>
       </form>
       {logs.isPending ? <Skeleton className="h-40 w-full" aria-label={t.loading} /> : null}
-      {logs.isError && !problem ? <ErrorState detail={logs.error.message} onRetry={() => void logs.refetch()} /> : null}
+      {listError && !problem ? <ErrorState detail={listError.message} onRetry={() => void logs.refetch()} /> : null}
       {logs.isSuccess && rows.length === 0 ? (
         <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{q.trim() ? t.emptyFiltered : t.emptyNone}</p>
       ) : null}
       {rows.length > 0 ? (
-        <ul className="rounded-lg bg-card" aria-label={t.title}>
+        <ul ref={list} className="rounded-lg bg-card" aria-label={t.title}>
           {rows.map((log, index) => <LogRow key={`${log.ts}-${index}`} log={log} org={org} site={site} timezone={timezone} />)}
         </ul>
       ) : null}
       {logs.hasNextPage ? (
-        <div><Button variant="outline" disabled={logs.isFetchingNextPage} onClick={() => void logs.fetchNextPage()}>{logs.isFetchingNextPage ? t.loadingMore : t.loadMore}</Button></div>
+        <div className="flex flex-col gap-2">
+          {loadMoreError ? <p role="alert" className="text-sm text-destructive">{loadMoreError.message}</p> : null}
+          <Button type="button" variant="outline" className="self-start" aria-disabled={logs.isFetchingNextPage} onClick={() => void loadMore()}>{logs.isFetchingNextPage ? t.loadingMore : t.loadMore}</Button>
+        </div>
       ) : null}
     </div>
   )

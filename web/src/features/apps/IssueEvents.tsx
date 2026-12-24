@@ -68,7 +68,7 @@ function CopyFrames({ frames }: { frames: string }) {
  * page, and the reader would start again from the top.
  */
 function PageButton({ off, onClick, children }: { off: boolean; onClick: () => void; children: string }) {
-  return <Button type="button" size="sm" variant="outline" className="aria-disabled:cursor-default aria-disabled:opacity-50" aria-disabled={off} onClick={() => { if (!off) onClick() }}>{children}</Button>
+  return <Button type="button" size="sm" variant="outline" aria-disabled={off} onClick={() => { if (!off) onClick() }}>{children}</Button>
 }
 
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */

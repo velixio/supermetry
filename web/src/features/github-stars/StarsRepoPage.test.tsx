@@ -162,7 +162,7 @@ describe('StarsRepoPage', () => {
   })
 
   it('loads more events with the cursor', () => {
-    const fetchNextPage = vi.fn()
+    const fetchNextPage = vi.fn(async () => ({ error: null, isFetchNextPageError: false }))
     ready({ events: {
       isSuccess: true, isError: false, hasNextPage: true, isFetchingNextPage: false, fetchNextPage,
       data: { pages: [{ data: [{ id: 1, user_id: 1, login: 'alice', action: 'starred', occurred_at: '2026-10-02T03:00:00Z', source: 'webhook' }], next_cursor: 'c1' }] },

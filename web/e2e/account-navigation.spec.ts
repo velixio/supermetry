@@ -15,7 +15,8 @@ async function member(request: APIRequestContext, owner: Owner, role: 'viewer' |
   expect(invitation.ok(), await invitation.text()).toBe(true)
   const token = new URL((await invitation.json()).link).searchParams.get('token')
   expect(token).toBeTruthy()
-  const accepted = await request.post(`/api/private/invitations/${token}/accept`, { data: { name: suffix, password } })
+  // From an address of its own: the server checks only 40 passwords a minute for each, and the tests need more on a fast machine.
+  const accepted = await request.post(`/api/private/invitations/${token}/accept`, { headers: { 'X-Forwarded-For': `198.51.100.${memberSeq % 250 + 1}` }, data: { name: suffix, password } })
   expect(accepted.ok(), await accepted.text()).toBe(true)
   return { email, id: (await accepted.json()).user_id as number }
 }
