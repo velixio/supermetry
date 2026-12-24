@@ -176,6 +176,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The charts of the App Monitoring overview and of GitHub stars have a grid line for each number of the axis.
 - "Revenue over time" shows every day of the period. Days without revenue were left out, so the bars after them stood on the wrong day and the comparison could show another day. The chart has dates and amounts on its axes.
 - Journeys say "1 visitor", not "1 visitors", and the other languages use their plural forms too. The values of the Web Vitals cards stay on one line.
+- After a logout in one tab, another tab always opens the plain sign-in page. Sometimes it kept the address of its last page, and the next person who signed in there landed on it.
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
 - The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
