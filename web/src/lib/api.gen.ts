@@ -4585,7 +4585,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Validate and preview a template with sample alert data */
+        /**
+         * Validate and preview a template with sample alert data
+         * @description The example is an alert of a metric rule. An empty body previews the text that is sent without a template.
+         */
         post: operations["previewNotificationTemplate"];
         delete?: never;
         options?: never;
@@ -5392,8 +5395,15 @@ export interface components {
             subject?: string;
             body: string;
         };
-        NotificationTemplate: components["schemas"]["NotificationTemplateInput"] & {
+        NotificationTemplateDraft: {
+            subject?: string;
+            body: string;
+        };
+        NotificationTemplate: {
             kind: components["schemas"]["NotificationChannelKind"];
+            subject?: string;
+            /** @description Empty if is_default is true: each alert then sends its own text. */
+            body: string;
             is_default: boolean;
             /** Format: date-time */
             updated_at?: string;
@@ -17313,7 +17323,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NotificationTemplateInput"];
+                "application/json": components["schemas"]["NotificationTemplateDraft"];
             };
         };
         responses: {
