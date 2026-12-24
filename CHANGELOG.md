@@ -166,6 +166,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Cron monitors: the maximum runtime of a run that starts late counts from its start, not from when the missed run was noticed. Before, it could be reported as timed out too early. A run that is still unfinished after a server stop of more than two days gets its time-out too.
 - Cron monitors: a monitor that fails and recovers many times a day no longer holds back the alerts of the other monitors in the project. Before, an alert rule read only the oldest 200 events of the last day.
 - Cron monitors: when the first check-ins of a new monitor arrive at the same time, all of them are stored. Before, some were lost.
+- Cron monitors: if you change an alert rule during an outage so that it no longer covers the monitor or that kind of failure, the rule still closes the incident that it opened. Before, the incident stayed open.
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
