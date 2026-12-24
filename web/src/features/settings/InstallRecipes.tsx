@@ -156,9 +156,9 @@ function RecipePanel({ recipe }: { recipe: Recipe }) {
   )
 }
 
-export function InstallRecipes({ publicId, snippet, verify, troubleshooting }: { publicId: string; snippet?: string; verify?: () => Promise<VerifyResult | undefined>; troubleshooting?: ReactNode }) {
+export function InstallRecipes({ publicId, snippet, allowedHosts, verify, troubleshooting }: { publicId: string; snippet?: string; allowedHosts?: string[]; verify?: () => Promise<VerifyResult | undefined>; troubleshooting?: ReactNode }) {
   const input = useRecipeInput(publicId, snippet)
-  const recipes = useMemo(() => buildRecipes(input), [input])
+  const recipes = useMemo(() => buildRecipes({ ...input, allowedHosts }), [input, allowedHosts])
   const groups: { label: string; items: Recipe[] }[] = [
     { label: pagesSettingsInstall.recipes.groups.browser, items: recipes.filter((recipe) => recipe.group === 'browser') },
     { label: pagesSettingsInstall.recipes.groups.server, items: recipes.filter((recipe) => recipe.group === 'server') },

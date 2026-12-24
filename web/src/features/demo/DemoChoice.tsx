@@ -1,16 +1,12 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { keepFocus } from '@/lib/returnFocus'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 import { useCreateDemo, useDismissDemoPrompt, type DemoOrganization } from './useDemo'
 
-export function DemoChoice({
-  org,
-  onDismissed,
-}: {
-  org: DemoOrganization
-  onDismissed: () => void
-}) {
+/** The offer of sample data above the first project form. Skipping it closes only the offer. */
+export function DemoChoice({ org }: { org: DemoOrganization }) {
   const t = pagesSiteSites.demo.choice
   const create = useCreateDemo(org)
   const dismiss = useDismissDemoPrompt()
@@ -33,7 +29,7 @@ export function DemoChoice({
             type="button"
             variant="ghost"
             disabled={create.isPending || dismiss.isPending}
-            onClick={() => dismiss.mutate(undefined, { onSuccess: onDismissed })}
+            onClick={() => { keepFocus(); dismiss.mutate() }}
           >
             {t.skip}
           </Button>

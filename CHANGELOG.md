@@ -79,6 +79,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Shared dashboards: the list shows when each link was created and marks revoked links. The address of a new link goes away when you revoke that link.
 - Alerts for a goal show the name of the goal in the list.
 - While the range is only today, the dashboard shows no percentage against the day before, because the day is not over. It says that the comparison follows.
+- A new web project also accepts events from the `www.` form of its domain, or from the bare domain when you enter the `www.` form. The form shows the list before the project is created, and you can take the added host out. The API creates a project with exactly the hosts it gets, as before.
+- The step that shows the tracking script after creating a project has an address of its own, so a reload or the browser's Back button returns to it.
+- The step that shows the tracking script lists the common causes when no event arrives. New in the list: a page on localhost, and browsers that send Do Not Track or Global Privacy Control.
+- Install recipes for Node.js and Go take the address of the visitor from the connection, and the one for Express trusts only proxies on the same host or a private network. The notes say what to change behind a proxy.
 
 ### Fixed
 
@@ -230,6 +234,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The list of events names the rows "Time on page". Before, their name was empty.
 - In Arabic, code to copy reads from left to right.
 - The README of `@supermetry/express` names your own proxy in `trust proxy`, as the setup page does.
+- Settings, General can be saved without a revenue currency. Before, the page asked for one every time, although the choice is permanent. When you enter a currency, the page now asks first and says that it cannot be changed later. If you also lower the retention, one question names both.
+- Creating a project no longer returns to the empty form when the list of projects is loaded again, which could lead to the same project being created twice.
+- The install recipes for curl, Go and Node.js work as copied: they use a host that the project accepts, the curl example is no longer ignored as a bot, and the other two are complete.
+- **Skip for now** on the offer of sample data closes only the offer. Before, it also left the form for the first project.
 
 ## v0.1.39 (2026-12-24)
 

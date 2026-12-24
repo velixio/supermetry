@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -50,11 +50,33 @@ describe('SiteForm', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
       name: 'shop.supermetry.com',
-      hosts: ['www.shop.supermetry.com'],
+      hosts: ['www.shop.supermetry.com', 'shop.supermetry.com'],
       timezone: 'Asia/Tokyo',
     }))
     // The server applies the instance default retention when the user did not choose one.
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('retention_days')
+  })
+
+  it('adds the name with or without www. to the hosts, shows the list and lets the person take it out', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} />)
+    expect(screen.queryByRole('group', { name: 'Events are accepted from' })).not.toBeInTheDocument()
+    const domain = screen.getByLabelText('Domain')
+    fireEvent.change(domain, { target: { value: 'https://example.com/shop' } })
+    const list = screen.getByRole('group', { name: 'Events are accepted from' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['example.com', 'www.example.com'])
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ hosts: ['example.com', 'www.example.com'] })))
+
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'www.example.com' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add project' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ hosts: ['example.com'] })))
+
+    for (const value of ['localhost', '192.168.1.20', '*.example.com']) {
+      fireEvent.change(domain, { target: { value } })
+      expect(screen.queryByRole('group', { name: 'Events are accepted from' })).not.toBeInTheDocument()
+    }
   })
 
   it('keeps retention and the permanent currency under advanced options', async () => {
@@ -68,7 +90,7 @@ describe('SiteForm', () => {
     fireEvent.change(screen.getByLabelText('Revenue currency (optional)'), { target: { value: 'eur' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      hosts: ['shop.supermetry.com', 'checkout.supermetry.com'],
+      hosts: ['shop.supermetry.com', 'checkout.supermetry.com', 'www.shop.supermetry.com', 'www.checkout.supermetry.com'],
       retention_days: 365,
       revenue_currency: 'EUR',
     })))

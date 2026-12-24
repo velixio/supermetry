@@ -8,6 +8,14 @@ export type RecipeInput = {
   publicId: string
   /** Absolute tracker URL, e.g. https://stats.supermetry.com/js/script.js */
   scriptUrl: string
+  /** The hosts the project accepts events from. The examples use the first, because events from any other are refused. */
+  allowedHosts?: readonly string[]
+}
+
+/** A host of the project for the example addresses. A wildcard accepts only subdomains, so it gets one. */
+export function exampleHost(allowedHosts: readonly string[] | undefined): string {
+  const host = allowedHosts?.find((item) => !item.startsWith('*.')) ?? allowedHosts?.[0]
+  return host?.replace(/^\*\./, 'www.') ?? 'example.com'
 }
 
 export type RecipeLanguage = 'html' | 'tsx' | 'ts' | 'js' | 'php' | 'liquid' | 'sh' | 'python' | 'go' | 'nginx' | 'caddy'
@@ -50,7 +58,8 @@ const q = (value: string) => JSON.stringify(value)
 // expression container; ordinary ids and URLs keep the familiar quoted form.
 const jsxAttr = (name: string, value: string) => (/^[A-Za-z0-9._:/?=&%#~+-]+$/.test(value) ? `${name}="${value}"` : `${name}={${q(value)}}`)
 
-export function buildRecipes({ publicId, scriptUrl }: RecipeInput): Recipe[] {
+export function buildRecipes({ publicId, scriptUrl, allowedHosts }: RecipeInput): Recipe[] {
+  const page = `https://${exampleHost(allowedHosts)}`
   const tag = `<script defer data-site="${publicId}" src="${scriptUrl}"></script>`
   const events = eventsUrl(scriptUrl)
   const host = trackerHost(scriptUrl)
@@ -188,24 +197,32 @@ export default function App() {
     {
       id: 'node', label: 'Node.js', group: 'server', install: 'npm install @supermetry/node', where: where.node, language: 'js',
       note: notes.forwardVisitor,
-      code: `import { Supermetry } from '@supermetry/node'
+      code: `import { createServer } from 'node:http'
+import { Supermetry } from '@supermetry/node'
 
 const supermetry = new Supermetry({ ${options} })
 
-supermetry.track('Signup', {
-  url: 'https://supermetry.com/signup',
-  props: { plan: 'pro' },
-  userAgent: req.headers['user-agent'],
-  ip: req.ip,
-})`,
+createServer((req, res) => {
+  supermetry.track('Signup', {
+    url: ${q(`${page}/signup`)},
+    props: { plan: 'pro' },
+    userAgent: req.headers['user-agent'],
+    // Behind a reverse proxy this is the address of the proxy. Read a header that
+    // you make the proxy set, for example x-real-ip, and that it always overwrites.
+    ip: req.socket.remoteAddress,
+  })
+  res.end('ok')
+}).listen(3000)`,
     },
     {
       id: 'express', label: 'Express', group: 'server', install: 'npm install @supermetry/express', where: where.express, language: 'ts',
+      note: notes.forwardVisitor,
       code: `import express from 'express'
 import { supermetry } from '@supermetry/express'
 
 const app = express()
-app.set('trust proxy', true)
+// Only reverse proxies on this host or a private network may name the visitor.
+app.set('trust proxy', 'loopback, linklocal, uniquelocal')
 app.use(supermetry({ ${options}, trackPageviews: true }))
 
 app.post('/api/signup', (req, res) => {
@@ -215,15 +232,16 @@ app.post('/api/signup', (req, res) => {
     },
     {
       id: 'curl', label: 'curl', group: 'server', where: where.curl, language: 'sh',
-      note: notes.forwardVisitor,
+      note: notes.curl,
       code: `curl -X POST ${events} \\
   -H "Content-Type: application/json" \\
-  -H "User-Agent: $ORIGINAL_USER_AGENT" \\
-  -H "X-Forwarded-For: $ORIGINAL_CLIENT_IP" \\
-  -d '{"site":"${publicId}","name":"Signup","url":"https://supermetry.com/signup","props":{"plan":"pro"}}'`,
+  -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" \\
+  -H "X-Forwarded-For: 203.0.113.7" \\
+  -d '{"site":"${publicId}","name":"Signup","url":"${page}/signup","props":{"plan":"pro"}}'`,
     },
     {
       id: 'python', label: 'Python', group: 'server', where: where.python, language: 'python',
+      note: notes.forwardVisitor,
       code: `import requests
 
 def track(name, user_agent, client_ip, url, props=None):
@@ -236,9 +254,25 @@ def track(name, user_agent, client_ip, url, props=None):
     },
     {
       id: 'go', label: 'Go', group: 'server', where: where.go, language: 'go',
-      code: `func track(name string, r *http.Request, props map[string]string) error {
+      note: notes.forwardVisitor,
+      code: `import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+)
+
+func track(name string, r *http.Request, props map[string]string) error {
+	// Behind a reverse proxy this is the address of the proxy. Read a header that
+	// you make the proxy set, for example X-Real-IP, and that it always overwrites.
+	visitor, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return err
+	}
+	// If the project has several hosts, send the one of the page here.
 	body, err := json.Marshal(map[string]any{
-		"site": ${q(publicId)}, "name": name, "url": "https://" + r.Host + r.URL.RequestURI(), "props": props,
+		"site": ${q(publicId)}, "name": name, "url": ${q(page)} + r.URL.RequestURI(), "props": props,
 	})
 	if err != nil {
 		return err
@@ -249,12 +283,16 @@ def track(name, user_agent, client_ip, url, props=None):
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", r.UserAgent())
-	req.Header.Set("X-Forwarded-For", r.RemoteAddr)
+	req.Header.Set("X-Forwarded-For", visitor)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
-	return resp.Body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("supermetry: %s", resp.Status)
+	}
+	return nil
 }`,
     },
     {
@@ -267,7 +305,7 @@ import { SupermetryProvider, createSupermetry, trackNavigation } from '@supermet
 
 const supermetry = createSupermetry({
   ${options},
-  appUrl: 'https://app.supermetry.com',
+  appUrl: ${q(page)},
   storage: AsyncStorage,
 })
 

@@ -10,7 +10,6 @@ import { AppCreateFlow } from '@/features/sites/AppCreateFlow'
 import { KindChoice } from '@/features/sites/KindChoice'
 import { PixelProjectForm } from '@/features/sites/PixelProjectForm'
 import { SiteForm } from '@/features/sites/SiteForm'
-import { SiteInstallStep } from '@/features/sites/SiteInstallStep'
 import type { ManagedSite, SiteInput, SiteKind } from '@/features/sites/types'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
@@ -24,8 +23,6 @@ export function Onboarding({ me, createSite, navigate }: {
 }) {
   const t = pagesSiteSites.onboarding
   const [kind, setKind] = useState<SiteKind>('web')
-  // The web site just created: its install step stays on screen until the person leaves it.
-  const [created, setCreated] = useState<ManagedSite | null>(null)
   // Onboard in an organization where the user can add sites, not just the first one listed:
   // someone invited as a viewer elsewhere who then signs up should set up their own organization.
   const membership = me.memberships.find((item) => canCreateSites(item.role)) ?? me.memberships[0]
@@ -33,10 +30,10 @@ export function Onboarding({ me, createSite, navigate }: {
   const existingSite = membership?.sites[0]
 
   useEffect(() => {
-    if (!membership || created) return
+    if (!membership) return
     if (existingSite) navigate(`/app/${membership.org.slug}/${existingSite.slug ?? existingSite.public_id ?? String(existingSite.id)}`, true)
     else if (!canCreateSites(membership.role)) navigate(`/app/${membership.org.slug}/settings`, true)
-  }, [created, existingSite, membership, navigate])
+  }, [existingSite, membership, navigate])
 
   if (!membership) {
     return (
@@ -46,24 +43,13 @@ export function Onboarding({ me, createSite, navigate }: {
     )
   }
 
-  if (created) {
-    const slug = created.slug ?? created.public_id
-    return (
-      <div className="flex justify-center py-6 md:py-10">
-        <div className="w-full max-w-2xl rounded-lg bg-card p-6 text-card-foreground">
-          <SiteInstallStep orgId={membership.org.id} siteId={created.id} publicId={created.public_id ?? String(created.id)} dashboardHref={`/app/${membership.org.slug}/${slug}`} />
-        </div>
-      </div>
-    )
-  }
-
   if (existingSite || !canCreateSites(membership.role)) return <p className="text-sm text-muted-foreground" role="status">{en.loadingDashboard}</p>
 
   // Inside the shell's main: no viewport-height math, the card sits centred below the 44px header.
   return (
     <div className="flex justify-center py-6 md:py-10">
       <section className="flex w-full max-w-md flex-col gap-5 rounded-lg bg-card p-6 text-card-foreground">
-        {me.demo_prompt_dismissed === false ? <DemoChoice org={{ id: membership.org.id, slug: membership.org.slug }} onDismissed={() => navigate(`/app/${membership.org.slug}/sites`)} /> : null}
+        {me.demo_prompt_dismissed === false ? <DemoChoice org={{ id: membership.org.id, slug: membership.org.slug }} /> : null}
         <PageHeader title={en.pixels.measureTitle} description={t.measureDescription} />
         <KindChoice value={kind} onChange={setKind} />
         {kind === 'app' ? (
@@ -87,7 +73,8 @@ export function Onboarding({ me, createSite, navigate }: {
             retention={config.data ? retentionPolicy(config.data) : undefined}
             requireDomain={config.data?.managed === true}
             onSubmit={async (input) => {
-              setCreated(await (createSite ?? ((value) => createManagedSite(value, membership.org.id)))(input))
+              const site = await (createSite ?? ((value) => createManagedSite(value, membership.org.id)))(input)
+              navigate(`/app/${membership.org.slug}/${site.slug ?? site.public_id}/install`, true)
             }}
             secondaryAction={me.demo_prompt_dismissed !== false ? <Button type="button" variant="ghost" onClick={() => navigate(`/app/${membership.org.slug}/sites`)}>{t.skip}</Button> : undefined}
           />

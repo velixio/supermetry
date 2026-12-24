@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { buildRecipes, parseSnippet } from '@/features/settings/installRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
+import { InstallTroubleshooting } from '@/features/sites/InstallStatus'
 import type { ManagedSite } from '@/features/sites/types'
 import { uiOnboarding } from '@/messages/uiOnboarding'
 
@@ -45,11 +46,13 @@ function CopyBlock({ label, ariaLabel, value }: { label: string; ariaLabel: stri
  * The step after creating a web site: pick a stack, copy the snippet, and watch for the first
  * event. The status polls the site until its install status leaves "waiting".
  */
-export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref }: {
+export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domainsHref }: {
   orgId: number
   siteId: number
   publicId: string
   dashboardHref: string
+  /** Where the allowed domains are changed; linked from the tips. */
+  domainsHref?: string
 }) {
   const text = uiOnboarding.install
   const [tab, setTab] = useState<(typeof installTabIds)[number]>('html')
@@ -107,13 +110,19 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref }: {
             <span className="text-xs text-muted-foreground">{received ? text.receivedHint : text.waitingHint}</span>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <StatusChip variant={received ? 'success' : 'warning'}>{received ? text.chipReceived : text.chipWaiting}</StatusChip>
           <Button asChild size="sm" variant={received ? 'default' : 'outline'}>
             <Link to={dashboardHref}>{text.goToDashboard}</Link>
           </Button>
         </div>
       </div>
+      {received ? null : (
+        <InstallTroubleshooting
+          domainsHref={domainsHref}
+          renderLink={(href, label) => <Link className="font-medium text-foreground underline underline-offset-4" to={href}>{label}</Link>}
+        />
+      )}
     </section>
   )
 }

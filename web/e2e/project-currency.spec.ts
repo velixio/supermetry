@@ -16,8 +16,8 @@ test('project settings show configured, unconfigured, and conflict currency stat
     await route.fulfill({ response, json: { ...site, revenue_currency: undefined, revenue_currency_state: 'unconfigured' } })
   })
   await page.reload()
-  await expect(page.getByLabel('Revenue currency', { exact: true })).toBeEditable()
-  await page.getByRole('button', { name: 'About Revenue currency' }).focus()
+  await expect(page.getByLabel('Revenue currency (optional)', { exact: true })).toBeEditable()
+  await page.getByRole('button', { name: 'About Revenue currency (optional)' }).focus()
   await expect(page.getByText(/permanent once chosen/i).first()).toBeVisible()
 
   await page.unroute(`**/api/private/sites/${owner.siteId}`)

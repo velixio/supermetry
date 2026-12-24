@@ -58,7 +58,9 @@ export function InstallTroubleshooting({ domainsHref, renderLink, open = false }
           {uiFlows.install.tipDomains}{' '}
           {domainsHref && renderLink ? renderLink(domainsHref, uiFlows.install.tipDomainsLink) : null}
         </li>
+        <li>{uiFlows.install.tipLocalhost}</li>
         <li>{uiFlows.install.tipBlocker}</li>
+        <li>{uiFlows.install.tipPrivacy}</li>
         <li>{uiFlows.install.tipCsp}</li>
         <li>{uiFlows.install.tipCache}</li>
       </ul>
