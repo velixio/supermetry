@@ -23,12 +23,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Goals and Funnels are no longer in the project settings, where they were empty tabs. Open them in the sidebar of the project.
 - Events, sessions, replays, profiles, cohorts and power users show times in the time zone of the project and say which one it is. Before, they used the zone of the browser.
 - Shared links, the expiry of short links, and the last import and last event of integrations use the time zone of the project too.
+- Editing a short link changes its expiry only when you change it. If the clocks skip the time you choose, the form says so.
 - Goals and Funnels drop filters from their address. They never applied them.
 - The import page tells people who may not import that only owners and admins can.
 - Filters read as a sentence, for example "Country is not Germany". Countries are chosen by name from a list.
 - Suggestions for the region and city filters come with their country, so that you no longer choose it yourself. API clients get it as `country`.
 - Revenue no longer compares today with a whole day.
-- On the dashboard, the filters get a row of their own when they do not fit in the page header. All filters and all controls stay visible.
+- On the dashboard, active filters have a row of their own below the page header. When the header is narrow, **Segments** and **Add filter** are icons and the date is shorter, so that all controls stay visible.
 - Settings, Email reports shows the address that reports go to, when they are sent and in which time zone, and says so when the server cannot send email yet. People who may manage members also see who else gets a report. API clients get `email` with each subscription and `mail_enabled` with the list.
 - Importing from Google Analytics names the settings that the server needs. When a check of the services or of the connected accounts fails, you can try it again.
 - An event without a name in the event list of a profile reads **Pageview** or **Time on page** instead of a number.

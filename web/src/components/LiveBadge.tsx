@@ -24,7 +24,8 @@ export function LiveBadge({
       <span aria-hidden="true" className="text-chart-1">
         ●{' '}
       </span>
-      <span>{label(count)}</span>
+      {/* Room for three digits, so that nothing beside it moves when the number arrives or grows. */}
+      <span className="min-w-[7ch] whitespace-nowrap tabular-nums">{label(count)}</span>
     </>
   )
   const className = cn(

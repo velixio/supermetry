@@ -9,7 +9,7 @@ import { DeferredContent } from '../components/DeferredContent'
 import { CompareSelect, DatePicker } from '../components/DatePicker'
 import { SiteIcon } from '@/components/SiteIcon'
 import { DashboardExportMenu } from '../components/DashboardExportMenu'
-import { FilterBar } from '../components/FilterBar'
+import { FilterBar, FilterChips, InvalidFilterNotice } from '../components/FilterBar'
 import { DashboardNoDataBanner } from '../components/NoDataBanner'
 import { GettingStartedChecklist } from '@/features/onboarding/GettingStartedChecklist'
 import { StatsStrip } from '../components/StatsStrip'
@@ -39,7 +39,9 @@ import { getSite } from '@/features/sites/api'
 import { siteNeedsDetails, type Site } from '@/lib/me'
 import { appFilterSearch, parseAppSearch } from '@/features/apps/search'
 import { PageContainer } from '@/components/PageContainer'
-import { HeaderFilters } from '@/components/HeaderFilters'
+import { HeaderFilters, switcherWidth } from '@/components/HeaderFilters'
+import { useHeaderToolbar } from '@/components/HeaderToolbar'
+import { InfoTip } from '@/components/InfoTip'
 import { PageHeader } from '@/components/PageHeader'
 import type { Dashboard } from '../features/dashboards/api'
 import { dashKey, parseDashKey } from '../features/dashboards/layout'
@@ -121,6 +123,13 @@ function AppOverviewRoute({ org, site, siteId, timezone }: { org: string; site: 
 function PixelDashboardRoute({ site }: { site: Site }) {
   const config = useQuery({ queryKey: ['auth-config'], queryFn: createAuthConfigApi(), staleTime: 300_000 })
   return <PixelDashboard site={site} homepage={config.data?.homepage_url ?? 'https://supermetry.com'} />
+}
+
+/** The app header has no room for the sentence, so there it is one hover, focus or tap away. */
+function AnonymousFilterHint() {
+  const { active } = useHeaderToolbar()
+  const { hint } = routePagesDashboard.anonymousFilters
+  return active ? <InfoTip className="size-9">{hint}</InfoTip> : <p className="text-sm text-muted-foreground">{hint}</p>
 }
 
 function WebDashboardStateRoute() {
@@ -220,6 +229,7 @@ function WebDashboardStateRoute() {
   const onFilter = (filter: Filter) => {
     if (!anonymous || isAnonymousFilterAllowed(filter)) void navigate({ search: addFilter(search, filter) })
   }
+  const removeFilterAt = (index: number) => updateSearch(removeFilter(search, index))
   const shortenToRawRange = (from: string) => {
     const to = query.dateRange.to < from ? resolveRange('today', timezone, new Date()).to : query.dateRange.to
     updateSearch({ ...search, period: 'custom', from, to })
@@ -250,7 +260,8 @@ function WebDashboardStateRoute() {
   // Dashboard switcher, manage, view options and export: one quiet cluster at the end of the filters.
   const dashboardActions = (
     <>
-      <Suspense fallback={null}>
+      {/* A viewer sees the switcher only if there are saved dashboards. */}
+      <Suspense fallback={membership?.role === 'viewer' ? null : <div className={`h-8 shrink-0 ${switcherWidth}`} />}>
         <DashboardSwitcher
           siteId={site.id}
           value={search.dash}
@@ -293,6 +304,7 @@ function WebDashboardStateRoute() {
       {edit ? <div className="flex flex-wrap items-center justify-end gap-1">
         {dashboardActions}
       </div> : null}
+      {dropped.length > 0 && !edit ? <InvalidFilterNotice>{en.dashboard.invalidFilter}</InvalidFilterNotice> : null}
       {edit ? null : (
         <HeaderFilters
           rowRef={setFilterRow}
@@ -302,14 +314,10 @@ function WebDashboardStateRoute() {
             labels={en.dashboard}
             onChange={updateSearch}
             timezone={timezone}
+            shorten
           />}
           trailing={dashboardActions}
-        >
-          {anonymous ? <div className="flex flex-wrap items-center gap-2 text-sm">
-            <p className="text-muted-foreground">{routePagesDashboard.anonymousFilters.hint}</p>
-            {filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => updateSearch(removeFilter(search, index))} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)}
-            {dropped.length > 0 ? <p role="status">{en.dashboard.invalidFilter}</p> : null}
-          </div> : <FilterBar
+          controls={anonymous ? <AnonymousFilterHint /> : <FilterBar
             siteId={site.id}
             orgId={membership?.org.id}
             canEdit={membership?.role !== 'viewer'}
@@ -321,9 +329,15 @@ function WebDashboardStateRoute() {
               updateSearch(replaceFilters(search, segmentFilters))
             }
             onAdd={onFilter}
-            onRemove={(index) => updateSearch(removeFilter(search, index))}
+            onRemove={removeFilterAt}
+            controlsOnly
           />}
-        </HeaderFilters>
+          chips={filters.length === 0 ? null : <div className="flex flex-wrap items-center gap-2">
+            {anonymous
+              ? filters.map((filter, index) => <Button key={index} variant="outline" size="sm" onClick={() => removeFilterAt(index)} aria-label={removeFilterText(filter)}>{filterText(filter)} <span aria-hidden="true">×</span></Button>)
+              : <FilterChips filters={filters} siteId={site.id} onRemove={removeFilterAt} />}
+          </div>}
+        />
       )}
       {membership && me.data ? (
         <GettingStartedChecklist

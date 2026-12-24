@@ -20,7 +20,10 @@ import { countryName } from '@/lib/country'
 import { countryOptions } from '@/lib/countryOptions'
 import type { Filter, FilterOperator } from '@/lib/search'
 import { interpolate } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { shellFilters } from '@/messages/shellFilters'
+
+import { HeaderControlTip, headerIconButton, headerIconLabel } from './HeaderControlTip'
 
 // Labels come from the shellFilters catalogue at render time, keyed by these values.
 const dimensions = [
@@ -126,12 +129,14 @@ export function AddFilterPicker({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="text-muted-foreground hover:text-foreground" type="button" variant="ghost">
-          <PlusIcon data-icon="inline-start" />
-          {t.addFilter}
-        </Button>
-      </DialogTrigger>
+      <HeaderControlTip label={t.addFilter}>
+        <DialogTrigger asChild>
+          <Button aria-label={t.addFilter} className={cn('text-muted-foreground hover:text-foreground', headerIconButton)} type="button" variant="ghost">
+            <PlusIcon data-icon="inline-start" />
+            <span className={headerIconLabel} data-control-label>{t.addFilter}</span>
+          </Button>
+        </DialogTrigger>
+      </HeaderControlTip>
       <DialogContent>
         <form className="contents" onSubmit={submit}>
           <DialogHeader>

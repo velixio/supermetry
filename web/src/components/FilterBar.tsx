@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { ChevronDownIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { ChevronDownIcon, LayersIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -37,10 +37,12 @@ import { useDeleteSegment, useSaveSegment, useSegments } from '@/features/segmen
 import type { Segment } from '@/features/segments/types'
 import { useCapability } from '@/lib/authorization'
 import { filterText, removeFilterText } from '@/lib/filterText'
+import { cn } from '@/lib/utils'
 import { serializeFilters, type Filter } from '@/lib/search'
 
 import { Flag } from './Flag'
 import { AddFilterPicker } from './AddFilterPicker'
+import { HeaderControlTip, headerIconButton, headerIconLabel } from './HeaderControlTip'
 import { ui } from '@/messages/ui'
 import { interpolate } from '@/lib/i18n'
 import { shellFilters } from '@/messages/shellFilters'
@@ -56,6 +58,8 @@ type FilterBarProps = {
   onRemove: (index: number) => void
   dateRange?: { from: string; to: string }
   onAdd?: (filter: Filter) => void
+  /** The page shows the active filters and the notice itself (FilterChips, InvalidFilterNotice). */
+  controlsOnly?: boolean
 }
 
 function sameFilters(left: Filter[], right: Filter[]): boolean {
@@ -71,6 +75,42 @@ function sameFilters(left: Filter[], right: Filter[]): boolean {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right))
 }
 
+/** Says that a filter in the address was dropped. */
+export function InvalidFilterNotice({ children }: { children: string }) {
+  return (
+    <p
+      aria-live="polite"
+      className="fixed inset-e-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
+      role="status"
+    >
+      {children}
+    </p>
+  )
+}
+
+/** The active filters; pressing one removes it. */
+export function FilterChips({ siteId, filters, onRemove }: Pick<FilterBarProps, 'siteId' | 'filters' | 'onRemove'>) {
+  const t = shellFilters.bar
+  const cohortName = useCohortFilterName(siteId, filters)
+  return filters.map((filter, index) => (
+    <Button
+      key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
+      aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeFilterText(filter)}
+      type="button"
+      variant="secondary"
+      onClick={() => onRemove(index)}
+    >
+      {filter.dimension === 'country' ? (
+        <span aria-hidden="true" className="flex items-center gap-1">
+          {filter.values.map((code) => <Flag key={code} code={code} />)}
+        </span>
+      ) : null}
+      {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterText(filter)}
+      <span aria-hidden="true" className="text-muted-foreground">×</span>
+    </Button>
+  ))
+}
+
 export function FilterBar({
   siteId,
   orgId,
@@ -82,11 +122,11 @@ export function FilterBar({
   onRemove,
   dateRange,
   onAdd,
+  controlsOnly = false,
 }: FilterBarProps) {
   const t = shellFilters.bar
   const segments = useSegments(siteId)
   const canReadProfiles = useCapability('profiles.read')
-  const cohortName = useCohortFilterName(siteId, filters)
   const saveSegment = useSaveSegment(siteId)
   const deleteSegment = useDeleteSegment(siteId)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -138,28 +178,23 @@ export function FilterBar({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {dropped.length > 0 ? (
-        <p
-          aria-live="polite"
-          className="fixed inset-e-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
-          role="status"
-        >
-          {invalidNotice}
-        </p>
-      ) : null}
+      {dropped.length > 0 && !controlsOnly ? <InvalidFilterNotice>{invalidNotice}</InvalidFilterNotice> : null}
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}
-            className={activeSegment ? 'bg-accent' : 'text-muted-foreground hover:text-foreground'}
-            type="button"
-            size="sm"
-            variant="ghost"
-          >
-            {activeSegment?.name ?? t.segments}
-            <ChevronDownIcon data-icon="inline-end" />
-          </Button>
-        </DropdownMenuTrigger>
+        <HeaderControlTip label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              aria-label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}
+              className={cn(activeSegment ? 'bg-accent' : 'text-muted-foreground hover:text-foreground', headerIconButton)}
+              type="button"
+              size="sm"
+              variant="ghost"
+            >
+              <LayersIcon aria-hidden="true" className="hidden @max-[55rem]/filters:block" />
+              <span className={cn('max-w-48 truncate', headerIconLabel)} data-control-label>{activeSegment?.name ?? t.segments}</span>
+              <ChevronDownIcon data-icon="inline-end" className={headerIconLabel} />
+            </Button>
+          </DropdownMenuTrigger>
+        </HeaderControlTip>
         <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
           <DropdownMenuLabel>{ui.segments.saved}</DropdownMenuLabel>
           <DropdownMenuGroup>
@@ -207,23 +242,7 @@ export function FilterBar({
         </DropdownMenuContent>
       </DropdownMenu>
       {dateRange && onAdd && orgId !== undefined ? <AddFilterPicker dateRange={dateRange} orgId={orgId} siteId={siteId} onAdd={onAdd} /> : null}
-      {filters.map((filter, index) => (
-        <Button
-          key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
-          aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeFilterText(filter)}
-          type="button"
-          variant="secondary"
-          onClick={() => onRemove(index)}
-        >
-          {filter.dimension === 'country' ? (
-            <span aria-hidden="true" className="flex items-center gap-1">
-              {filter.values.map((code) => <Flag key={code} code={code} />)}
-            </span>
-          ) : null}
-          {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterText(filter)}
-          <span aria-hidden="true" className="text-muted-foreground">×</span>
-        </Button>
-      ))}
+      {controlsOnly ? null : <FilterChips filters={filters} siteId={siteId} onRemove={onRemove} />}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent>
           <form className="contents" onSubmit={submit}>

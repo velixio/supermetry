@@ -39,8 +39,8 @@ export function DashboardManage({ canWrite, currentId, editing, onEdit, onNew, n
   return (
     <div className="flex flex-wrap items-center gap-2">
       {currentId !== undefined ? (
-        <Button className="max-sm:min-h-11" size="sm" type="button" variant="ghost" onClick={() => onEdit(currentId)}>
-          <PencilIcon />{t.edit}
+        <Button className="max-sm:min-h-11" size="sm" title={t.edit} type="button" variant="ghost" onClick={() => onEdit(currentId)}>
+          <PencilIcon /><span className="@max-[40rem]/filters:sr-only">{t.edit}</span>
         </Button>
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>

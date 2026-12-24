@@ -31,6 +31,8 @@ type DatePickerProps = {
   onChange: (search: DashboardSearch) => void
   /** Only for a page that uses the comparison and does not show the control elsewhere. */
   showCompare?: boolean
+  /** In a narrow app header (see HeaderFilters) the button shows only the period, or only the days of a custom one. */
+  shorten?: boolean
 }
 
 function dateValue(value?: string): Date | undefined {
@@ -76,7 +78,7 @@ function monthDays(month: Date): Date[] {
   })
 }
 
-export function DatePicker({ search, timezone, dateRange, labels, onChange, showCompare = false }: DatePickerProps) {
+export function DatePicker({ search, timezone, dateRange, labels, onChange, showCompare = false, shorten = false }: DatePickerProps) {
   const initial = dateValue(search.from) ?? new Date()
   const [month, setMonth] = useState(() => new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)))
   // The first day of a new range. The page changes only when the last day is chosen too.
@@ -107,9 +109,12 @@ export function DatePicker({ search, timezone, dateRange, labels, onChange, show
     <div className="-m-1 flex max-w-full min-w-0 items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0">
       <Popover onOpenChange={(open) => { if (!open) setDraftFrom(undefined) }}>
         <PopoverTrigger asChild>
-          <Button aria-label={`${en.polish.chooseRange}: ${rangeLabel(search, labels, dateRange)}`} className="max-sm:min-h-11 justify-start" size="sm" type="button" variant="ghost">
+          <Button aria-label={`${en.polish.chooseRange}: ${rangeLabel(search, labels, dateRange)}`} className={cn('max-sm:min-h-11 justify-start', shorten && '@min-[1px]/filters:min-w-0 @min-[1px]/filters:shrink!')} size="sm" title={shorten ? rangeLabel(search, labels, dateRange) : undefined} type="button" variant="ghost">
             <CalendarDaysIcon data-icon="inline-start" />
-            {rangeLabel(search, labels, dateRange)}
+            {shorten ? <>
+              <span className="truncate @max-[40rem]/filters:hidden">{rangeLabel(search, labels, dateRange)}</span>
+              <span className="hidden truncate @max-[40rem]/filters:block">{search.period === 'custom' && search.from && search.to ? formatRange(search.from, search.to) : labels.periods[search.period]}</span>
+            </> : rangeLabel(search, labels, dateRange)}
           </Button>
         </PopoverTrigger>
         <PopoverContent aria-label={en.polish.chooseRange} className="w-[min(22rem,calc(100vw-2rem))]" align="end">
