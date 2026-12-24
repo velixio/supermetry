@@ -152,6 +152,36 @@ it('stays off the title after a press elsewhere on the page', async () => {
   expect(document.body).toHaveFocus()
 })
 
+it('leaves the focus in the controls of the browser: after Tab out of the page, and while the window is without focus', async () => {
+  const wait = () => act(() => new Promise((resolve) => setTimeout(resolve, 350)))
+  render(<Example />)
+  press(button('Open'))
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+  escape()
+  await waitFor(() => expect(button('Open')).toHaveFocus())
+  const change = () => screen.getByRole('main').append(document.createElement('p'))
+  // What a browser does for Tab on the last control.
+  fireEvent.keyDown(button('Open'), { key: 'Tab' })
+  act(() => button('Open').blur())
+  await settled()
+  change()
+  await wait()
+  expect(document.body).toHaveFocus()
+
+  press(button('Open'))
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+  escape()
+  await waitFor(() => expect(button('Open')).toHaveFocus())
+  const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  act(() => button('Open').blur())
+  change()
+  await wait()
+  expect(document.body).toHaveFocus()
+  hasFocus.mockRestore()
+  fireEvent.focus(window)
+  await waitFor(() => expect(button('Open')).toHaveFocus())
+})
+
 it('gives the focus back to a button inside the dialog when its request has failed', async () => {
   function Page() {
     const [busy, setBusy] = useState(false)

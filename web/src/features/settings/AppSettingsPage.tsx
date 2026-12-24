@@ -59,7 +59,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
   const [age, setAge] = useState('7')
   const [environments, setEnvironments] = useState('')
   const [confirming, setConfirming] = useState(false)
-  // Each step of rotating the key replaces the button just used, so the focus moves to the next step and back.
+  // Each step of rotating the key replaces or disables the button just used, so the focus moves to the note and back.
   const rotateNote = useRef<HTMLParagraphElement>(null)
   const rotateButton = useRef<HTMLButtonElement>(null)
   const wasConfirming = useRef(false)
@@ -220,7 +220,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, role }: { orgId: numb
         {confirming ? (
           <div className="flex flex-wrap items-center gap-2">
             <p ref={rotateNote} tabIndex={-1} className="text-sm">{m.ingestKeys.rotateNote}</p>
-            <Button type="button" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{m.ingestKeys.rotate}</Button>
+            <Button type="button" disabled={rotate.isPending} onClick={() => { rotateNote.current?.focus(); rotate.mutate() }}>{m.ingestKeys.rotate}</Button>
             <Button type="button" variant="outline" onClick={() => setConfirming(false)}>{uiFlows.common.cancel}</Button>
           </div>
         ) : (

@@ -135,8 +135,8 @@ export const pagesSettingsTracking = {
   profiles: {
     enable: 'Enable profiles',
     about: 'About profiles',
-    tipCollectionMode: "This controls this project's effective collection mode, not only the Profiles view. With identified instance tracking and profiles off, collection stays anonymous, but new events keep their real paths, without query string and fragment.",
-    tipEnabling: 'Enabling profiles permits identifiable data from new events to be stored. Previously redacted paths cannot be restored.',
+    tipCollectionMode: "This controls this project's effective collection mode, not only the Profiles view. With identified instance tracking and profiles off, collection stays anonymous: new paths outside the declared public paths are stored as /[redacted].",
+    tipEnabling: 'Enabling profiles permits identifiable data and original paths from new events to be stored. Previously redacted paths cannot be restored.',
     tipAnonymous: 'Historical identity access is disabled. Safe aggregate analytics remain available; detailed records, recording playback and identifying dimensions are restricted. Existing data is kept for separately authorized erasure.',
     consentWarning: 'Identifies individual users. Only enable this if your users have consented to analytics that can identify them.',
     policyOptInOn: fmt('Tracking: {effectiveMode} (instance {instanceMode}, project opt-in on).', (effectiveMode: string, instanceMode: string) => ({ effectiveMode, instanceMode })),

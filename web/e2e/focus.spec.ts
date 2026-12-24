@@ -23,7 +23,7 @@ async function titleShows(page: Page) {
 }
 
 for (const width of [320, 1280]) test(`the focus stays on the page when a row or the page goes late, ${width} px`, async ({ page, owner, browserName }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   page.setDefaultTimeout(10_000)
   await page.setViewportSize({ width, height: width === 320 ? 568 : 800 })
   await page.context().addCookies(owner.storageState.cookies)
@@ -72,8 +72,33 @@ for (const width of [320, 1280]) test(`the focus stays on the page when a row or
     await titleShows(page)
   })
 
-  await test.step('app settings: the key, then erased data', async () => {
+  await test.step('a DSN key', async () => {
+    const { prefix } = await post(`/api/private/sites/${app.id}/app/dsn-keys`, { label: 'focus', allowed_origins: [] })
+    await page.goto(`${org}/${app.slug}/settings/installation`)
+    await expect(page.locator('main h1')).toHaveCount(1)
+    const revoke = page.getByRole('button', { name: new RegExp(`${prefix}`) }).filter({ hasText: 'Revoke' })
+    await revoke.press('Enter')
+    await confirm(page, /revoke/i)
+    await expect(revoke).toHaveCount(0)
+    await expect(page.locator('#app-keys-title')).toBeFocused()
+    await expect(page.locator('#app-keys-title')).toBeInViewport()
+  })
+
+  await test.step('app settings: a refused and a new key, then erased data', async () => {
     await page.goto(`${org}/${app.slug}/settings/app`)
+    await page.route('**/ingest-keys', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await new Promise((resolve) => setTimeout(resolve, DELAY))
+      return route.fulfill({ status: 500, contentType: 'application/problem+json', json: { title: 'No', status: 500 } })
+    })
+    await press(page, 'Rotate key')
+    const note = page.locator('main p:focus')
+    await expect(note).toHaveText(/keeps working/)
+    await press(page, 'Rotate')
+    await expect(page.locator('main section').getByRole('alert')).toBeVisible()
+    await expect(note).toHaveText(/keeps working/)
+    await page.unroute('**/ingest-keys')
+    await press(page, 'Cancel')
     await press(page, 'Rotate key')
     await press(page, 'Rotate')
     const dialog = page.getByRole('dialog')
@@ -116,6 +141,28 @@ for (const width of [320, 1280]) test(`the focus stays on the page when a row or
     await confirm(page, /remove|delete/i)
     await expect(page).toHaveURL(/github-stars$/)
     await titleShows(page)
+  })
+
+  // Firefox keeps the last control as the active element of the page meanwhile, so nothing seems lost there.
+  if (browserName === 'chromium') await test.step('Tab past the last control leaves the page', async () => {
+    await page.goto(`${site}/links`)
+    await expect(page.locator('main h1')).toBeAttached()
+    const focused = () => page.evaluate(() => document.activeElement!.outerHTML.slice(0, 200).replace(/<body.*/s, 'body'))
+    await page.evaluate(() => {
+      const last = document.body.appendChild(document.createElement('button'))
+      last.textContent = 'Last'
+      last.focus()
+    })
+    await page.keyboard.press('?')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', name('Last'))).toBeFocused()
+    await page.keyboard.press('Tab')
+    const after = await focused()
+    expect(after).not.toContain('Last')
+    await page.evaluate(() => { document.querySelector('main')!.append(document.createElement('p')) })
+    await page.waitForTimeout(500)
+    expect(await focused()).toBe(after)
   })
 
   await test.step('another page through the command palette', async () => {

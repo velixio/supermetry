@@ -98,11 +98,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - After any dialog or side panel closes, the keyboard focus returns to the button that opened it, also from a menu or from a dialog over another dialog, such as the password dialog over the API key wizard. If that button is gone or disabled, also a moment later because its row was deleted, the focus goes to the dialog below, to the title of the page or, on a page without one, to its first heading.
 - After a change of page, the title of the new page gets the keyboard focus if the control used is gone, for example after the command palette. A title that is not visible shows in the header while it has the keyboard focus.
 - When a request from a dialog fails, the button used gets the keyboard focus back. A new webhook secret of a GitHub stars repository gets the focus after a rotation too.
-- The settings page of an app project has a title for screen readers, and the keyboard focus stays in place when you rotate the key or erase the data of a user.
+- The pages App, Installation and Symbols in the settings of an app project have a title for screen readers, and the keyboard focus stays in place when you rotate the key or erase the data of a user.
 - A click into a dialog followed by a scroll key no longer draws a ring around the whole dialog.
 - "Copy frames" on an issue says whether copying worked.
 - The message of a failed copy is also announced a second time, disappears after a good copy with any button, and does not stay when you go to another page.
-- The explanation of the project setting "Enable profiles" and the privacy guide describe more exactly which paths are stored.
 - When an address is too long for the QR code of two-factor authentication, the page asks for the setup key below instead.
 - `supermetry install --image build` works. Before, it looked for the Dockerfile in the wrong folder, so the build always failed.
 - The Installation page of an app project shows how to send logs with current Sentry SDKs. Before, it told everyone to set `enableLogs: true`, which version 11 of the JavaScript SDK no longer has. The page now names the older JavaScript and Python versions that need such an option, and its performance example for browsers includes the tracing integration.

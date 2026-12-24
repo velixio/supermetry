@@ -87,8 +87,8 @@ function showFocusedTitle(heading: HTMLElement) {
   const label = document.createElement('div')
   label.setAttribute('aria-hidden', 'true')
   label.dataset.slot = 'focused-title'
-  label.className = 'pointer-events-none fixed z-30 flex h-12 items-center ps-11 pe-3'
-  Object.assign(label.style, { top: `${header ? header.top + (header.height - 48) / 2 : 8}px`, left: `${area.left}px`, width: `${area.width}px` })
+  label.className = 'pointer-events-none fixed z-30 flex items-center ps-11 pe-3'
+  Object.assign(label.style, { top: `${header?.top ?? 0}px`, height: `${header?.height ?? 48}px`, left: `${area.left}px`, width: `${area.width}px` })
   const text = document.createElement('span')
   text.className = 'truncate rounded-md bg-background px-2 py-1 text-base font-semibold text-foreground outline-2 outline-ring outline-solid'
   text.textContent = heading.textContent
@@ -128,7 +128,8 @@ let stopKeeping = () => {}
 
 /**
  * For a while the focus is not left on the page body: it goes back to the points, or to the title of the page that is
- * there by then. It never moves a focus that is somewhere else, and a press with the mouse or a finger ends it.
+ * there by then. It never moves a focus that is somewhere else, also in the controls of the browser. A press with the mouse
+ * or a finger ends it, and so does Tab past the last control or before the first one.
  */
 export function keepFocus(points: Focusable[] = []) {
   stopKeeping()
@@ -138,6 +139,8 @@ export function keepFocus(points: Focusable[] = []) {
   const later = () => { timer ??= wait(check, 100) }
   const check = () => {
     timer = undefined
+    // In the controls of the browser or in another window. The check runs again when the person comes back.
+    if (!document.hasFocus()) return
     const over = Date.now() >= end
     if (substitute && document.activeElement === substitute && title()) placeOnTitle()
     if (!lost() || document.querySelector(`:is(${layer})[data-state=open]`)) {
@@ -161,14 +164,19 @@ export function keepFocus(points: Focusable[] = []) {
   }
   const watch = new MutationObserver(later)
   const last = wait(() => check(), KEEP_MS)
+  const onKey = (event: KeyboardEvent) => { if (event.key === 'Tab') wait(() => { if (lost()) stop() }, 0) }
   const stop = () => {
     watch.disconnect()
     clearTimeout(timer)
     clearTimeout(last)
     document.removeEventListener('pointerdown', stop, true)
+    document.removeEventListener('keydown', onKey, true)
+    removeEventListener('focus', later)
   }
   stopKeeping = stop
   document.addEventListener('pointerdown', stop, true)
+  document.addEventListener('keydown', onKey, true)
+  addEventListener('focus', later)
   watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] })
   later()
 }
@@ -194,18 +202,23 @@ export function pageChanged(path: string): void {
   const first = page === undefined
   if (page === path) return
   page = path
-  const asked = first && sessionStorage.getItem(TITLE_AFTER_LOAD) !== null
-  if (asked) sessionStorage.removeItem(TITLE_AFTER_LOAD)
+  let asked = false
+  // A browser can refuse the storage; the title then does not get the focus.
+  try {
+    asked = first && sessionStorage.getItem(TITLE_AFTER_LOAD) !== null
+    if (asked) sessionStorage.removeItem(TITLE_AFTER_LOAD)
+  } catch { /* as above */ }
   if (asked || (!first && interacted)) keepFocus()
 }
 
 /** Loads a page anew, as the answer to an action in a dialog: there the title gets the focus too. */
 export function loadPage(url: string): void {
-  sessionStorage.setItem(TITLE_AFTER_LOAD, '1')
+  try { sessionStorage.setItem(TITLE_AFTER_LOAD, '1') } catch { /* as in pageChanged */ }
   window.location.assign(url)
 }
 
 function returnFocus(points: Focusable[], again = false): void {
+  if (!document.hasFocus()) return keepFocus(points)
   const active = document.activeElement
   // Someone else has placed the focus already, such as a new page or a dialog that follows this one.
   if (active && active !== document.body && !(points[0] && active.contains(points[0]))) return keepFocus()

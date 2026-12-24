@@ -150,11 +150,11 @@ Then the server replaces the path with an exact declared literal or the single
 collection. Credentials/query/fragment are omitted from the path; encoded and
 noncanonical paths fall back. Original path segments never appear in the fallback.
 The Sessions interface displays the stored path; it does not reconstruct or
-replace the fallback label. An identified instance does not replace paths: new
-events of every project keep their real path, without query and fragment, also
-with profiles disabled. After a coordinated restart in identified mode, new
-sessions keep their actual paths; older `/[redacted]` values remain redacted
-because the original path was discarded, not merely hidden.
+replace the fallback label. Setting the instance to identified alone does not
+change collection for a project with profiles disabled: both permissions are
+required for unsanitized new paths. After a coordinated restart with both enabled,
+new sessions may retain their actual paths; older `/[redacted]` values remain
+redacted because the original path was discarded, not merely hidden.
 
 The path evidence makes no assertion about retained hostnames, event names or
 opaque replay payloads. Campaigns and properties do not gain verified provenance.
