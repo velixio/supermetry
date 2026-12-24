@@ -15,14 +15,9 @@ export function formatMs(ms: number | null | undefined): string {
   return ms === null || ms === undefined || !Number.isFinite(ms) ? dataApps.notAvailable : `${ms.toFixed(1)} ms`
 }
 
+/** The day of a calendar date the server sends for a whole day; for a moment in time use `dayInZone`. */
 export function formatDay(iso: string): string {
   return iso.slice(0, 10)
-}
-
-/** Date and minute in UTC, e.g. `2026-11-15 08:30`; the server may send any offset. */
-export function formatMinute(value: string): string {
-  const date = new Date(value)
-  return (Number.isNaN(date.getTime()) ? value : date.toISOString()).slice(0, 16).replace('T', ' ')
 }
 
 /** A signed percentage-point change, e.g. -0.03 -> "−3.0 pp"; "n/a" when either side has no rate. */
@@ -49,6 +44,11 @@ export function timeInZone(iso: string, timezone: string): string {
   } catch {
     return iso.slice(0, 19).replace('T', ' ')
   }
+}
+
+/** Date and minute in the project's time zone, e.g. `2026-11-15 08:30`. */
+export function minuteInZone(iso: string, timezone: string): string {
+  return timeInZone(iso, timezone).slice(0, 16)
 }
 
 /** The link as a safe href, or null: only https URLs on exactly github.com are ever rendered as links. */

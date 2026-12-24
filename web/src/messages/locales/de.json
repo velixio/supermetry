@@ -4715,6 +4715,7 @@
   "uiAlerts.silences.startsAt": "Beginnt um",
   "uiAlerts.silences.duration": "Dauer (Minuten)",
   "uiAlerts.silences.tz": "Zeitzone",
+  "uiAlerts.silences.zoneNote": "Die Zeiten gelten in der Zeitzone des Projekts, {tz}.",
   "uiAlerts.silences.until": "Wiederholen bis (optional)",
   "uiAlerts.silences.next": "Nächste Termine",
   "uiAlerts.silences.nextTz": "Nächste Termine ({tz})",

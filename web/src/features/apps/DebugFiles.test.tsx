@@ -27,7 +27,7 @@ describe('DebugFiles', () => {
   afterEach(cleanup)
 
   it('lists the missing images and the uploaded files', async () => {
-    renderWithQuery(<DebugFiles siteId={7} role="owner" />)
+    renderWithQuery(<DebugFiles siteId={7} timezone="UTC" role="owner" />)
     const missing = await screen.findByRole('table', { name: 'Missing symbols' })
     expect(within(missing).getByText('Fix')).toBeInTheDocument()
     expect(within(missing).getByText('de7fada3…')).toBeInTheDocument()
@@ -38,18 +38,18 @@ describe('DebugFiles', () => {
   })
 
   it('an editor deletes the project file but is not offered the org-wide one; a viewer deletes nothing', async () => {
-    renderWithQuery(<DebugFiles siteId={7} role="editor" />)
+    renderWithQuery(<DebugFiles siteId={7} timezone="UTC" role="editor" />)
     await screen.findByRole('table', { name: 'Debug files' })
     expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Delete libfixture.so' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete file' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/app/debug-files/1'))
     cleanup()
-    renderWithQuery(<DebugFiles siteId={7} role="viewer" />)
+    renderWithQuery(<DebugFiles siteId={7} timezone="UTC" role="viewer" />)
     await screen.findByRole('table', { name: 'Debug files' })
     expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
     cleanup()
-    renderWithQuery(<DebugFiles siteId={7} role="admin" />)
+    renderWithQuery(<DebugFiles siteId={7} timezone="UTC" role="admin" />)
     await screen.findByRole('table', { name: 'Debug files' })
     expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(2)
   })

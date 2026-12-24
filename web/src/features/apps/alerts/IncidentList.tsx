@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 import { uiAlerts as t } from '@/messages/uiAlerts'
+import { formatInZone } from './maintenance'
 
 export type AlertIncident = components['schemas']['AlertIncident']
 
@@ -15,10 +16,9 @@ export function useIncidents(siteId: number, orgId: number, alertId: number | un
   })
 }
 
-const stamp = (value: string) => new Date(value).toLocaleString()
-
 /** One row per incident: when it opened and resolved, its peak, and whether anyone was told. */
-export function IncidentList({ incidents }: { incidents: AlertIncident[] }) {
+export function IncidentList({ incidents, timezone }: { incidents: AlertIncident[]; timezone: string }) {
+  const stamp = (value: string) => formatInZone(new Date(value), timezone)
   if (incidents.length === 0) return <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.incidents.empty}</p>
   return (
     <ol aria-label={t.incidents.list} className="flex flex-col gap-3">

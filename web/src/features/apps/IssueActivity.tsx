@@ -4,14 +4,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useAppAssignees, useIssueActivity, type AppIssueActivity } from './api'
-import { formatMinute } from './format'
+import { minuteInZone } from './format'
 
 type Data = Record<string, unknown>
 
 const text = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
 
 /** One sentence per activity kind; details come from the row's data. */
-export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => string): string {
+export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => string, timezone: string): string {
   const d = (a.data ?? {}) as Data
   const m = t.activity.kinds
   switch (a.kind) {
@@ -19,7 +19,7 @@ export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => s
     case 'assigned': return m.assigned(nameOf(d.assignee))
     case 'unassigned': return m.unassigned
     case 'priority': return m.priority(text(d.from), text(d.to))
-    case 'snoozed': return m.snoozed(d.until ? formatMinute(text(d.until)) : null, d.events ? text(d.events) : null, d.users ? text(d.users) : null)
+    case 'snoozed': return m.snoozed(d.until ? minuteInZone(text(d.until), timezone) : null, d.events ? text(d.events) : null, d.users ? text(d.users) : null)
     case 'archived': return d.archived === false ? m.unarchived : m.archived
     case 'escalated': return m.escalated
     case 'commented': return m.commented
@@ -32,7 +32,7 @@ export function describeActivity(a: AppIssueActivity, nameOf: (id: unknown) => s
   }
 }
 
-export function IssueActivity({ siteId, issueId }: { siteId: number; issueId: number }) {
+export function IssueActivity({ siteId, timezone, issueId }: { siteId: number; timezone: string; issueId: number }) {
   const activity = useIssueActivity(siteId, issueId)
   const members = useAppAssignees(siteId)
   const nameOf = (id: unknown) => members.data?.members.find((m) => m.user_id === id)?.name || t.activity.teammate
@@ -47,8 +47,8 @@ export function IssueActivity({ siteId, issueId }: { siteId: number; issueId: nu
         <ol aria-label={t.activity.timeline} className="flex flex-col gap-2">
           {rows.map((a) => (
             <li key={a.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <time dateTime={a.at} className="tabular-nums text-xs text-muted-foreground">{a.at.slice(0, 16).replace('T', ' ')}</time>
-              <span className="wrap-anywhere"><strong className="font-medium">{a.actor_name || t.activity.system}</strong> {describeActivity(a, nameOf)}</span>
+              <time dateTime={a.at} className="tabular-nums text-xs text-muted-foreground">{minuteInZone(a.at, timezone)}</time>
+              <span className="wrap-anywhere"><strong className="font-medium">{a.actor_name || t.activity.system}</strong> {describeActivity(a, nameOf, timezone)}</span>
             </li>
           ))}
         </ol>

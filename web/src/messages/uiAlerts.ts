@@ -260,6 +260,7 @@ export const uiAlerts = {
     startsAt: 'Starts at',
     duration: 'Duration (minutes)',
     tz: 'Time zone',
+    zoneNote: fmt('Times are in the time zone of the project, {tz}.', (tz: string) => ({ tz })),
     until: 'Repeat until (optional)',
     next: 'Next occurrences',
     nextTz: fmt('Next occurrences ({tz})', (tz: string) => ({ tz })),

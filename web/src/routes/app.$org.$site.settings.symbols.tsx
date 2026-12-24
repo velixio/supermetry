@@ -15,7 +15,7 @@ function SymbolsRoute() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader title={subPageLabel('symbols')} />
-      <DebugFiles siteId={site.id} role={membership.role} />
+      <DebugFiles siteId={site.id} timezone={site.timezone ?? 'UTC'} role={membership.role} />
     </div>
   )
 }

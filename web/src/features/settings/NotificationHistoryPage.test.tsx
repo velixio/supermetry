@@ -28,7 +28,7 @@ describe('NotificationHistoryPage', () => {
   afterEach(cleanup)
 
   it('shows text statuses and retries only failed deliveries', () => {
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
     expect(screen.getAllByText('failed').length).toBe(2)
     expect(screen.getAllByText('succeeded').length).toBe(2)
     expect(screen.getAllByRole('button', { name: 'Retry delivery' })).toHaveLength(1)
@@ -37,15 +37,15 @@ describe('NotificationHistoryPage', () => {
   })
 
   it('says how many recipients of an email failed', () => {
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
     expect(screen.getByText('Owners').closest('li')).toHaveTextContent('2 of 5 recipients failed · set SMTP recipient: 550 unknown')
     expect(screen.getAllByText(/recipients failed/)).toHaveLength(1)
   })
 
   it('shows a channel that did not get issue webhooks, without an alert or a retry', () => {
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={() => undefined} />)
     const row = screen.getByText('Night shift').closest('li')!
-    expect(row).toHaveTextContent(`Issue webhook · 12 events not delivered · Since ${new Date('2026-10-12T08:00:00Z').toLocaleString()} · Last ${new Date('2026-10-12T13:00:00Z').toLocaleString()}`)
+    expect(row).toHaveTextContent('Issue webhook · 12 events not delivered · Since Mon, 12 Oct 2026, 13:45 · Last Mon, 12 Oct 2026, 18:45')
     expect(row).toHaveTextContent('PagerDuty rejected the event with status 400')
     expect(within(row).queryByRole('button')).toBeNull()
     expect(screen.queryByText('Alert 0')).toBeNull()
@@ -53,13 +53,13 @@ describe('NotificationHistoryPage', () => {
 
   it('reports filter changes to URL state owner', () => {
     const onFilters = vi.fn()
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={onFilters} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={onFilters} />)
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'failed' } })
     expect(onFilters).toHaveBeenCalledWith({ status: 'failed' })
   })
 
   it('labels suppressed and PagerDuty rows, and shows the incidents of a filtered rule', () => {
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{ alertId: 8 }} onFilters={() => undefined} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{ alertId: 8 }} onFilters={() => undefined} />)
     expect(screen.getByText('suppressed')).toBeVisible()
     expect(screen.getByText('Silenced')).toBeVisible()
     expect(screen.getAllByText('Suppressed').length).toBeGreaterThan(0)
@@ -71,7 +71,7 @@ describe('NotificationHistoryPage', () => {
 
   it('filters the list to one rule from its alert link', () => {
     const onFilters = vi.fn()
-    render(<NotificationHistoryPage siteId={4} orgId={3} filters={{}} onFilters={onFilters} />)
+    render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{}} onFilters={onFilters} />)
     fireEvent.click(screen.getByRole('button', { name: 'Alert 9' }))
     expect(onFilters).toHaveBeenCalledWith({ alertId: 9 })
   })

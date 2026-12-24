@@ -4715,6 +4715,7 @@
   "uiAlerts.silences.startsAt": "Empieza a las",
   "uiAlerts.silences.duration": "Duración (minutos)",
   "uiAlerts.silences.tz": "Zona horaria",
+  "uiAlerts.silences.zoneNote": "Las horas están en la zona horaria del proyecto, {tz}.",
   "uiAlerts.silences.until": "Repetir hasta (opcional)",
   "uiAlerts.silences.next": "Próximas apariciones",
   "uiAlerts.silences.nextTz": "Próximas apariciones ({tz})",

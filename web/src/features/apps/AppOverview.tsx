@@ -123,7 +123,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
         <CardContent>
           {top.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loadingIssues}</p> : null}
           {top.isError ? <p role="alert" className="text-sm text-destructive">{top.error.message}</p> : null}
-          {top.data ? <IssueRowsTable org={org} site={site} issues={top.data.issues} search={search} /> : null}
+          {top.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={top.data.issues} search={search} /> : null}
         </CardContent>
       </Card>
     </PageContainer>

@@ -8,6 +8,7 @@ import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import { useAppDebugFiles, useDeleteDebugFile } from './api'
+import { dayInZone } from './format'
 
 const shortId = (id: string) => `${id.slice(0, 8)}…`
 
@@ -18,7 +19,7 @@ function size(bytes: number): string {
 }
 
 /** The Symbols settings: uploaded debug files and the images events still miss. role gates deleting. */
-export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) {
+export function DebugFiles({ siteId, timezone, role }: { siteId: number; timezone: string; role?: string }) {
   const t = appsCore.debugFiles
   const files = useAppDebugFiles(siteId)
   const remove = useDeleteDebugFile(siteId)
@@ -45,7 +46,7 @@ export function DebugFiles({ siteId, role }: { siteId: number; role?: string }) 
                     <TableCell><code className="font-mono text-xs" title={m.debug_id}>{shortId(m.debug_id)}</code></TableCell>
                     <TableCell>{m.arch || '—'}</TableCell>
                     <TableCell className="text-end tabular-nums">{fmt.number(m.events)}</TableCell>
-                    <TableCell>{m.last_seen.slice(0, 10)}</TableCell>
+                    <TableCell>{dayInZone(m.last_seen, timezone)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

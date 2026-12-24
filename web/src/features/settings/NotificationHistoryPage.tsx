@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { IncidentList, useIncidents } from '@/features/apps/alerts/IncidentList'
+import { formatInZone } from '@/features/apps/alerts/maintenance'
 import { en } from '@/messages/en'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 import { type DeliveryStatus, type HistoryFilters, useNotificationHistory, useRetryNotification } from './notificationHistoryApi'
@@ -20,9 +21,10 @@ const statusIcon = {
   suppressed: BellOffIcon,
 } as const
 
-export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
+export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFilters }: {
   siteId: number
   orgId: number
+  timezone: string
   filters: HistoryFilters
   onFilters: (filters: HistoryFilters) => void
 }) {
@@ -58,7 +60,7 @@ export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
       {incidents.data && incidents.data.data.length > 0 ? (
         <section aria-label={t.history.incidentsRegion} className="flex flex-col gap-3">
           <h2 className="text-sm font-medium">{t.history.incidentsOf(filters.alertId ?? 0)}</h2>
-          <IncidentList incidents={incidents.data.data} />
+          <IncidentList incidents={incidents.data.data} timezone={timezone} />
         </section>
       ) : null}
       <ol aria-label={t.history.deliveries} className="flex flex-col gap-3">
@@ -73,9 +75,9 @@ export function NotificationHistoryPage({ siteId, orgId, filters, onFilters }: {
                   <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
                 </div>
                 {item.source === 'issue_webhook' ? (
-                  <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.since(new Date(item.created_at).toLocaleString())} · {t.history.lastFailure(new Date(item.last_attempt_at ?? item.fired_at).toLocaleString())}</p>
+                  <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.since(formatInZone(new Date(item.created_at), timezone))} · {t.history.lastFailure(formatInZone(new Date(item.last_attempt_at ?? item.fired_at), timezone))}</p>
                 ) : (
-                  <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(new Date(item.fired_at).toLocaleString())}</p>
+                  <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(formatInZone(new Date(item.fired_at), timezone))}</p>
                 )}
                 {item.error_text ? (
                   <p className="break-words text-sm text-destructive">

@@ -4715,6 +4715,7 @@
   "uiAlerts.silences.startsAt": "開始時刻",
   "uiAlerts.silences.duration": "長さ（分）",
   "uiAlerts.silences.tz": "タイムゾーン",
+  "uiAlerts.silences.zoneNote": "時刻はプロジェクトのタイムゾーン（{tz}）で表示されます。",
   "uiAlerts.silences.until": "繰り返しの終了日（任意）",
   "uiAlerts.silences.next": "次回以降の予定",
   "uiAlerts.silences.nextTz": "次回以降の予定（{tz}）",

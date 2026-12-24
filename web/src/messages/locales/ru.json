@@ -4715,6 +4715,7 @@
   "uiAlerts.silences.startsAt": "Начало в",
   "uiAlerts.silences.duration": "Длительность (минут)",
   "uiAlerts.silences.tz": "Часовой пояс",
+  "uiAlerts.silences.zoneNote": "Время указано в часовом поясе проекта: {tz}.",
   "uiAlerts.silences.until": "Повторять до (необязательно)",
   "uiAlerts.silences.next": "Ближайшие повторения",
   "uiAlerts.silences.nextTz": "Ближайшие повторения ({tz})",

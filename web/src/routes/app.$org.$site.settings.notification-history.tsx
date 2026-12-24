@@ -18,5 +18,5 @@ function NotificationHistoryRoute() {
   const filters = Route.useSearch()
   const navigate = Route.useNavigate()
   const { membership, site } = useSite(org, slug)
-  return membership && site ? <NotificationHistoryPage siteId={site.id} orgId={membership.org.id} filters={filters} onFilters={(search) => void navigate({ search, replace: true })} /> : null
+  return membership && site ? <NotificationHistoryPage siteId={site.id} orgId={membership.org.id} timezone={site.timezone ?? 'UTC'} filters={filters} onFilters={(search) => void navigate({ search, replace: true })} /> : null
 }

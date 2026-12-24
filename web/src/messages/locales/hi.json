@@ -4715,6 +4715,7 @@
   "uiAlerts.silences.startsAt": "शुरू होने का समय",
   "uiAlerts.silences.duration": "अवधि (मिनट)",
   "uiAlerts.silences.tz": "टाइम ज़ोन",
+  "uiAlerts.silences.zoneNote": "समय प्रोजेक्ट के समय क्षेत्र {tz} में हैं।",
   "uiAlerts.silences.until": "इस तारीख़ तक दोहराएँ (वैकल्पिक)",
   "uiAlerts.silences.next": "अगली बार",
   "uiAlerts.silences.nextTz": "अगली बार ({tz})",
