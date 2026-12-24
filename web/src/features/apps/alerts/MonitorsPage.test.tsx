@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
@@ -28,7 +28,7 @@ describe('MonitorsPage', () => {
     vi.clearAllMocks()
     privateRequest.mockImplementation((method: string) => Promise.resolve(method === 'GET' ? { monitors: [monitor] } : monitor))
   })
-  afterEach(cleanup)
+  afterEach(() => { cleanup(); vi.useRealTimers() })
 
   it('lists a monitor with its status and schedule, and disables it', async () => {
     renderPage()
@@ -64,6 +64,7 @@ describe('MonitorsPage', () => {
   })
 
   it.each([['the title of the page', true], ['its button', false]])('moves the focus after the deletion to %s (deleted: %s)', async (_place, works) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     let end = () => {}
     let list = [monitor]
     privateRequest.mockImplementation((method: string) => {
@@ -75,9 +76,12 @@ describe('MonitorsPage', () => {
     button.focus()
     fireEvent.click(button)
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
-    // The dialog is long gone when the answer comes.
     await waitFor(() => expect(button).toHaveFocus())
-    await new Promise((resolve) => setTimeout(resolve, 700))
+    // The answer comes after the dialog has stopped looking after the focus.
+    await act(async () => { await vi.advanceTimersByTimeAsync(11_000) })
+    // A browser takes the focus from a disabled button; jsdom does not.
+    expect(button).toBeEnabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     end()
     if (works) await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
     else {

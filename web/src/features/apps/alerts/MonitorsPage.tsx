@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { privateRequest } from '@/features/settings/privateApi'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 import type { components } from '@/lib/api.gen'
-import { focusPageTitle } from '@/lib/returnFocus'
+import { keepFocus } from '@/lib/returnFocus'
 import { formatInZone } from './maintenance'
 
 export type AppMonitor = components['schemas']['AppMonitor']
@@ -97,7 +97,7 @@ export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; ti
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => remove.mutate(m, { onSuccess: () => { if (!document.activeElement || document.activeElement === document.body) focusPageTitle() } })}>{t.common.delete}</AlertDialogAction>
+                      <AlertDialogAction onClick={() => remove.mutate(m, { onSuccess: () => keepFocus() })}>{t.common.delete}</AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
