@@ -146,7 +146,8 @@ async function twoTabs(page: Page, owner: Owner, name: string) {
   const other = await page.context().newPage()
   await other.goto(`/app/${owner.orgSlug}/${owner.siteSlug}`)
   await expect(other.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
-  const ask = () => other.getByRole('link', { name: 'Goals', exact: true }).click()
+  // The page often asks by itself and has left already.
+  const ask = async () => { await other.getByRole('link', { name: 'Goals', exact: true }).click({ timeout: 2_000 }).catch(() => undefined) }
   return { other, ask }
 }
 
@@ -166,10 +167,10 @@ for (const loading of [true, false]) {
     })
     let load!: () => void
     const loaded = new Promise<void>((resolve) => { load = resolve })
+    if (loading) await other.route(/\/assets\/.*\.js/, async (route) => { await loaded; await route.continue() })
     await logout(page)
     await sessionEnded
     await ask()
-    if (loading) await other.route(/\/assets\/.*\.js/, async (route) => { await loaded; await route.continue() })
     await expect(other).toHaveURL(/\/login\?next=/)
     if (!loading) await expect(other.getByRole('heading', { name: 'Sign in to Supermetry' })).toBeVisible()
     answer()
