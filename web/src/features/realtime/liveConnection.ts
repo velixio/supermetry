@@ -21,6 +21,8 @@ let state: LiveState = 'connecting'
 let overlay: Overlay | undefined
 const listeners = new Set<() => void>()
 const polls = new Map<string, number>()
+/** Sites whose data the server refused, with the start of that request. */
+const refusals = new Map<number, number>()
 
 export function setLiveState(next: LiveState) {
   if (state === next) return
@@ -39,8 +41,17 @@ export const lastPoll = (kind: PollKind, siteId: number) => polls.get(`${kind}:$
  */
 export function settlePoll<T extends object>(kind: PollKind, siteId: number, data: T, requestedAt: number): T {
   polls.set(`${kind}:${siteId}`, Math.max(lastPoll(kind, siteId), requestedAt))
+  if (requestedAt >= (refusals.get(siteId) ?? Infinity)) refusals.delete(siteId)
   return overlay ? overlay(kind, siteId, data, requestedAt) : data
 }
+
+/** Call with the status of every polled answer that is an error. */
+export function refusePoll(siteId: number, status: number, requestedAt: number) {
+  if ([401, 403, 404].includes(status)) refusals.set(siteId, requestedAt)
+}
+
+/** Whether the user may no longer see the site: frames still on their way must not show it again. */
+export const accessLost = (siteId: number) => refusals.has(siteId)
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener)

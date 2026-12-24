@@ -49,6 +49,8 @@ func streamQueryCSV(w http.ResponseWriter, r *http.Request, service queryService
 			panic(http.ErrAbortHandler)
 		}
 		if header {
+			// Nobody knows yet how many rows there are, only where the file ends.
+			w.Header().Set("X-Supermetry-Row-Limit", strconv.Itoa(csvMaxRows))
 			writeCSVHeaders(w, response, filename)
 		}
 		rows := response.Rows

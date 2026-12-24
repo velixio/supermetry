@@ -38,7 +38,7 @@ The client adds `Authorization: Bearer <key>` to every request. Rate-limit metad
 
 Collection endpoints use cursor pagination. Pass the response's `next_cursor` back as `cursor`; a null cursor means there are no more pages. API errors use RFC 9457 `application/problem+json` responses.
 
-For CSV exports, call a stats or query endpoint with `format=csv`, or send `Accept: text/csv`. Supported exports accept `limit=all` and stream at most 100,000 rows.
+For CSV exports, call a stats or query endpoint with `format=csv`, or send `Accept: text/csv`. Supported exports accept `limit=all` and stream at most 100,000 rows. The response header `X-Supermetry-Row-Limit` names that number. A file with exactly as many rows can lack the rest: use shorter date ranges or a filter.
 
 The complete endpoint and schema reference is available inside Supermetry under **Organization settings → API reference**. MCP clients can connect to `/api/public/v1/mcp` with the same bearer key.
 

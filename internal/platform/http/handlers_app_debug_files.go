@@ -32,7 +32,7 @@ func (h *handler) getAppPlatforms(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []appquery.PlatformRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"platforms": rows})
+	h.writeAppRows(w, r, site, f, map[string]any{"platforms": rows})
 }
 
 func (h *handler) appDebugStore() *appdebug.Store {

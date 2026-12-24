@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import { registerPrivateTask } from '@/lib/session-lifecycle'
 
-import { setLiveState, setOverlay, type LiveScope } from '../liveConnection'
+import { accessLost, setLiveState, setOverlay, type LiveScope } from '../liveConnection'
 import { createBridge } from './bridge'
 import type { Frame } from './frames'
 import { canShare, joinStream } from './shared'
@@ -30,8 +30,12 @@ export function startLive(client: QueryClient, scope: LiveScope): () => void {
   const later = (run: () => void, ms: number) => timers.add(setTimeout(run, ms))
 
   function poll() {
-    clearTimers()
     bridge.reset()
+    startPolling()
+  }
+
+  function startPolling() {
+    clearTimers()
     if (phase === 'polling') return
     // While connecting, polling never stopped.
     if (phase !== 'connecting') bridge.poll()
@@ -40,7 +44,11 @@ export function startLive(client: QueryClient, scope: LiveScope): () => void {
   }
 
   function onFrame(frame: Frame) {
-    if (!bridge.apply(frame)) return
+    if (!bridge.apply(frame)) {
+      // The connection stays, and the state it needs once polling succeeds again.
+      if (accessLost(scope.siteId)) startPolling()
+      return
+    }
     clearTimers()
     later(poll, heartbeatMs + pollAfterMs)
     phase = 'live'

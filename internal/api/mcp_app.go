@@ -27,6 +27,7 @@ type appHealthReader interface {
 	ReleaseDetail(ctx context.Context, scope appquery.Scope, f appquery.Filter, release string) (appquery.ReleaseDetail, error)
 	CompareReleases(ctx context.Context, scope appquery.Scope, f appquery.Filter, a, b string) (appquery.ReleaseComparison, error)
 	FindRegressionRelease(ctx context.Context, scope appquery.Scope, f appquery.Filter, minDrop float64) (*appquery.RegressionHit, error)
+	DataAvailableFrom(ctx context.Context, scope appquery.Scope, f appquery.Filter) (string, error)
 }
 
 var _ appHealthReader = (*appquery.Querier)(nil)
@@ -346,7 +347,26 @@ func (h *mcpHandler) runAppTool(ctx context.Context, r *http.Request, name strin
 		}
 		return nil, mcpAppError(err)
 	}
-	return out, nil
+	return withAvailableFrom(ctx, h.deps.AppHealth, scope, f, out)
+}
+
+// withAvailableFrom adds the first full day of data to an answer that is a list. The other
+// answers have it already.
+func withAvailableFrom(ctx context.Context, reader interface {
+	DataAvailableFrom(ctx context.Context, scope appquery.Scope, f appquery.Filter) (string, error)
+}, scope appquery.Scope, f appquery.Filter, out any) (any, error) {
+	list, ok := out.(map[string]any)
+	if !ok {
+		return out, nil
+	}
+	from, err := reader.DataAvailableFrom(ctx, scope, f)
+	if err != nil {
+		return nil, mcpAppError(err)
+	}
+	if from != "" {
+		list["data_available_from"] = from
+	}
+	return list, nil
 }
 
 func (h *mcpHandler) listAppIssues(ctx context.Context, r *http.Request, scope appquery.Scope, f appquery.Filter, in mcpAppIssuesInput) (any, error) {

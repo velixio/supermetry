@@ -76,6 +76,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - The weekly digest of App Monitoring is tried again for 24 hours, with growing pauses, when it cannot be sent, and goes out late when the server was down on Monday at 9:00. Before, it was left out for that week unless it worked by 9:59. If you switch it on within these 24 hours, you get the one for the week before at once.
+- `supermetry recompute-rollups` now also rebuilds the active installs of app projects that send product events but no errors, and of days before the first error. Stored daily counts of active installs older than seven days are kept, because part of their raw data may have expired; before, the command could lower or delete them.
+- When a CSV export of a report reaches the limit of 100,000 rows, the dashboard says that rows may be missing. So does the JSON download when a report has more than 200,000 rows. API clients find the limit in the header `X-Supermetry-Row-Limit`. Before, such a file looked complete.
 - A database outage of a few seconds no longer stops the server. Before, one failed attempt to store the counts of dropped events or the list entries of recordings ended the whole server. Docker and systemd started it again, but events that were still waiting in memory could be lost, and recordings could be missing from the list. Now both wait in memory and are stored when the database answers again; the server log says so at the start, about once a minute, and at the end.
   - Limit: when 50,000 visits with a recording wait, or more than about 4,000 parts of recordings at once, the server refuses new parts of recordings until the database answers. The browser does not send those again.
   - If the database refuses one entry of a recording, only that one is left out, and the server log says how many. If only the table partition is missing, up to 10,000 entries wait for it, for up to a day.
@@ -199,7 +201,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
 - When two dialogs close shortly after each other, the keyboard focus returns to the button that opened the second one. Now and then it went to the title of the page.
+- The CSV export of the revenue breakdown has every row of the report (it reads at most 20,000 orders). Before, it ended after 500 rows, or after 50 in the API without `limit`, and did not say so. With `limit`, the API still gives that many.
 - The revenue report shows "Partial: legacy events are excluded." only when it leaves out events. Before, the note was there for every period with days that are already summarized. In the API, `coverage` and `legacy_excluded` in `meta.event_attribution` follow the same rule.
+- On a busy server, a revenue report that is ready is shown even if the check for left-out events gets no turn in time. It then has the note "Partial: legacy events are excluded." for a few seconds. Before, the whole report was refused because too many other queries were running.
 - Web Vitals: the trend chart shows the numbers of its y axis and all grid lines, and "Good" in the legend has the colour of its line.
 - App Monitoring: an event and its breadcrumbs show their time in the time zone of the project, on the page of the event and in the list of events of an issue. Before, the breadcrumbs were in UTC and the event in the time zone of the server.
 - App Monitoring: all days and times are in the time zone of the project: issues, comments, activity, snoozes, releases, traces, slow transactions, missing debug files, monitors, incidents, silences, sent notifications and the expiry of keys. Some were in the zone of the server, of the browser or in UTC. The start and end of a new silence are read in the zone of the project too, and the form says so.
@@ -214,6 +218,15 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 - Cron monitors: when several servers share one database, for example during an update, first check-ins of new monitors that arrive together no longer exceed the limit of 200 monitors per project. A server that hangs while it records a check-in no longer stops the check-ins of the others.
+- Live updates, when several tabs of a browser are open:
+  - A tab on a project that you may no longer see does not interrupt the live updates of the other tabs when it opens or is shown again.
+  - When the server refuses live updates for all tabs together, although each project alone is allowed, the dashboard waits 30 seconds before it asks again, then longer each time, up to 5 minutes. Before, it asked again after a few seconds. Meanwhile it polls.
+  - When the Realtime page says that the project cannot be opened, for example after it was deleted, the message stays. A late update could replace it with the old page for a moment.
+- An explanation behind an "i" button that is scrolled out of view no longer takes the Escape key, so the first press closes the dialog around it. The same applies to the tooltips of the collapsed sidebar and of the API key list.
+- App Monitoring: a source map bundle that could not be assembled is removed after 7 days, with the space it takes. Uploading it again still works.
+- App Monitoring: reports for a period that starts before the data that is still stored now say from which day the numbers are complete. Before, they showed the smaller numbers without a word. The API and the MCP tools have the new optional field `data_available_from` for this. Stickiness is now the mean over the days that are still stored; before, deleted days counted as days without installs, so it was too low for such a period.
+- The API for `sentry-cli` answers a commit with a very long file path of non-Latin characters with 400 instead of 500.
+- Notification history: **Load more** shows older deliveries. Before, the list ended after the newest 50. In the API, `next_cursor` and `cursor` page through it.
 
 ## v0.1.38 (2026-12-22)
 

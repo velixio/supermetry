@@ -39,6 +39,8 @@ type ReleaseDetail struct {
 	RegressedIssues []TopIssue     `json:"regressed_issues"`
 	CommitCount     int            `json:"commit_count"`
 	HealthSource    string         `json:"health_source"`
+	// DataAvailableFrom is set if the range starts before the data that is kept.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
 }
 
 // ReleaseDetail reads one release for the site. ErrNotFound means it has no
@@ -96,6 +98,9 @@ or exists(select 1 from app_release_daily where site_id = $1 and release = $2 an
 		}
 	}
 
+	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
+		return out, err
+	}
 	if out.Health, err = q.releaseHealth(ctx, w, scope, release); err != nil {
 		return out, err
 	}

@@ -7,6 +7,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useCompareReleases, type AppReleaseDetailData } from './api'
 import { formatDeltaPp, formatRate } from './format'
 import { ReleaseIssueList } from './ReleaseDetail'
@@ -41,7 +42,7 @@ export function ReleaseCompare({ org, site, siteId, timezone, search, a, b, onSe
 }) {
   const compare = useCompareReleases(siteId, a, b, search, timezone)
   const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
-  const header = <PageHeader title={t.compare.title(a || '?', b || '?')} description={t.compare.description} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
+  const header = <><PageHeader title={t.compare.title(a || '?', b || '?')} description={t.compare.description} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} /><AvailableFrom day={compare.data?.data_available_from} /></>
   if (a === '' || b === '') return <PageContainer>{header}<p className="text-sm text-muted-foreground">{t.compare.pickTwo}</p></PageContainer>
   if (compare.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.compare.loading}</p></PageContainer>
   if (compare.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{compare.error.message}</p></PageContainer>

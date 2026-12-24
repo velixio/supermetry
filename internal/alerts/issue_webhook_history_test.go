@@ -43,7 +43,7 @@ func TestIssueWebhookFailuresInTheHistory(t *testing.T) {
 	}
 	list := func(site int32, f HistoryFilter) []DeliveryRecord {
 		t.Helper()
-		rows, err := service.ListHistory(ctx, principal, site, f)
+		rows, _, err := service.ListHistory(ctx, principal, site, f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +186,7 @@ func TestUnreadableChannelIsInTheHistory(t *testing.T) {
 	if err := service.RecordIssueWebhookFailure(ctx, siteID, hook.ID, 6, errors.New("some cause"), now); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})
+	rows, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{IssueWebhooks: true})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows = %+v, %v", rows, err)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -225,6 +227,103 @@ func TestNoticeOfUnfinishedCheckDoesNotStay(t *testing.T) {
 			read("a moment later", false, false, false)
 			now = now.Add(time.Hour)
 			read("an hour later", true, false, false)
+		})
+	}
+}
+
+// busyAtCheck calls busy when the first check for left-out events starts.
+type busyAtCheck struct {
+	once sync.Once
+	busy func()
+}
+
+func (b *busyAtCheck) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(data.SQL, "select exists(select 1 from custom_closed ") {
+		b.once.Do(b.busy)
+	}
+	return ctx
+}
+
+func (b *busyAtCheck) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// A finished report is answered when the check gets no more places in time.
+func TestReportIsAnsweredWhenTheCheckGetsNoPlace(t *testing.T) {
+	plain, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	first, last := time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, plain, first, last); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Exec(ctx, `insert into day_close(site_id,day,status,version)
+ select 1,day::date,'done',1 from generate_series('2026-10-04'::date,'2026-10-07'::date,'1 day') day`); err != nil {
+		t.Fatal(err)
+	}
+	previous := api.PreviousPeriod
+	for name, compare := range map[string]*api.QueryRequestCompare{"report": nil, "with comparison": &previous} {
+		t.Run(name, func(t *testing.T) {
+			places := querylimit.NewPlaces(2) // one place
+			var pool *pgxpool.Pool
+			taken := make(chan func(), 1)
+			tracer := &busyAtCheck{busy: func() {
+				// Another read is next in the queue, and keeps the place.
+				go func() {
+					_, done, err := places.App(time.Minute).Begin(ctx, pool)
+					if err != nil {
+						t.Errorf("other read: %v", err)
+						done = func() {}
+					}
+					taken <- done
+				}()
+				time.Sleep(300 * time.Millisecond)
+			}}
+			config := plain.Config()
+			config.MaxConns = 4
+			config.ConnConfig.Tracer = tracer
+			var err error
+			if pool, err = pgxpool.NewWithConfig(ctx, config); err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			dictionary := dict.New(pool)
+			if err := dictionary.Load(ctx); err != nil {
+				t.Fatal(err)
+			}
+			engine := identifiedEngine(pool, dictionary, oneSite{sites.Site{ID: 1, PublicID: "notice", TZ: time.UTC, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD", RevenueCurrencyState: sites.RevenueCurrencyConfigured}})
+			engine.SetClock(func() time.Time { return time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC) })
+			engine.SetLimiter(places.Website(0).Within(8 * time.Second)) // waits for 3 seconds
+			cache := NewCache(8)
+			now := time.Now()
+			cache.now = func() time.Time { return now }
+			engine.SetCache(cache)
+			read := func(step string, leftOut bool) {
+				t.Helper()
+				response, err := engine.Query(ctx, api.QueryRequest{
+					SiteId: 1, Metrics: []api.Metric{api.TotalRevenue}, Dimensions: &[]string{"source"}, Compare: compare,
+					DateRange: &api.DateRange{From: openapi_types.Date{Time: last.AddDate(0, 0, -1)}, To: openapi_types.Date{Time: last}},
+				})
+				if err != nil {
+					t.Errorf("%s: %v", step, err)
+					return
+				}
+				if meta := response.Meta.EventAttribution; meta == nil || meta.LegacyExcluded != leftOut {
+					t.Errorf("%s: notice=%+v, want %v", step, meta, leftOut)
+				}
+				if compare != nil && (response.Comparison == nil || response.Comparison.EventAttribution == nil || response.Comparison.EventAttribution.LegacyExcluded != leftOut) {
+					t.Errorf("%s: comparison=%+v, want notice %v", step, response.Comparison, leftOut)
+				}
+			}
+			read("no place for the check", true)
+			select {
+			case done := <-taken:
+				done()
+			case <-time.After(10 * time.Second):
+				t.Fatal("the other read got no place")
+			}
+			now = now.Add(provisionalTTL)
+			read("with places again", false)
 		})
 	}
 }

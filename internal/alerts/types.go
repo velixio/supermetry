@@ -189,7 +189,9 @@ type HistoryFilter struct {
 	Status        DeliveryStatus
 	ChannelKind   ChannelKind
 	AlertID       int64
-	Limit         int
+	// After is where the page before this one ended, read with the same filter.
+	After *HistoryPosition
+	Limit int
 }
 
 type NotificationSettings struct {

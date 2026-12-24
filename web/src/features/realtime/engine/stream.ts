@@ -21,8 +21,11 @@ export type StreamOptions = {
   onFrame: (frame: Frame) => void
   /** The connection ended or could not be opened; another attempt follows. */
   onDown: () => void
-  /** The server said no. `final`: no further attempt, unless this returns true. */
-  onRefused: (final: boolean) => void | Promise<boolean>
+  /**
+   * The server said no. If `final`, there is no further attempt, unless this returns 'soon' because the
+   * next one asks for other sites, or 'later' to wait as after any refusal that may pass.
+   */
+  onRefused: (final: boolean) => void | Promise<'soon' | 'later' | undefined>
 }
 
 export type Stream = {
@@ -115,8 +118,10 @@ export function openStream(options: StreamOptions): Stream {
         const final = await isFinal(response)
         if (closing.signal.aborted) return undefined
         clearTimeout(timer)
-        if (final) return await options.onRefused(true) ? 0 : undefined
-        void options.onRefused(false)
+        const next = final ? await options.onRefused(true) : 'later'
+        if (!next) return undefined
+        if (next === 'soon') return 0
+        if (!final) void options.onRefused(false)
         const seconds = Number(response.headers.get('Retry-After'))
         return seconds > 0 ? Math.min(maxRetryAfterMs, seconds * 1_000) : Math.min(maxRefusedMs, refusedMs * 2 ** refusals++)
       }
