@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/apprelease"
 )
 
@@ -67,7 +69,14 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 	if siteID != 0 {
 		project = siteID
 	}
-	rows, err := h.deps.Pool.Query(r.Context(), `
+	var rels []releaseRow
+	err := pgx.BeginFunc(r.Context(), h.deps.Pool, func(tx pgx.Tx) error {
+		// PostgreSQL overestimates the subquery and would compile this query, which takes
+		// several times as long as running it.
+		if _, err := tx.Exec(r.Context(), `set local jit = off`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(r.Context(), `
 		select `+releaseColumns+` from app_releases rel
 		where org_id = $1
 		  and ($2::bigint = 0 or id < $2::bigint)
@@ -76,23 +85,18 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 		  and ($4::int is null or id = `+apprelease.SiteRow("rel.org_id", "rel.version", "$4::int")+`)
 		  and ($5::int[] is null or (site_ids <> '{}' and site_ids <@ $5))
 		order by id desc limit $6`,
-		c.orgID, cursor, q.Get("query"), project, restrict, perPage+1)
+			c.orgID, cursor, q.Get("query"), project, restrict, perPage+1)
+		if err != nil {
+			return err
+		}
+		rels, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (rel releaseRow, err error) {
+			err = rel.scan(row)
+			return rel, err
+		})
+		return err
+	})
 	if err != nil {
 		serverError(w, r, err)
-		return
-	}
-	defer rows.Close()
-	var rels []releaseRow
-	for rows.Next() {
-		var rel releaseRow
-		if err := rel.scan(rows); err != nil {
-			serverError(w, r, err)
-			return
-		}
-		rels = append(rels, rel)
-	}
-	if rows.Err() != nil {
-		serverError(w, r, rows.Err())
 		return
 	}
 	more := len(rels) > perPage
