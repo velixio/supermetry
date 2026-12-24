@@ -50,6 +50,8 @@ services:
         condition: service_healthy
         required: false
     restart: unless-stopped
+    # Time to bring queued events to the database when it is stopped.
+    stop_grace_period: 90s
 
   postgres:
     container_name: supermetry-postgres

@@ -2896,7 +2896,7 @@
   "pagesReportHealth.explanations.too_old": "olayın zaman damgası 24 saatten eskiydi (çevrimdışı çok uzun süre kuyrukta kaldı).",
   "pagesReportHealth.explanations.app_invalid": "bir uygulama raporu doğrulamadan geçemedi (yanlış tür, aşırı uzun değer veya bilinmeyen sabit değer).",
   "pagesReportHealth.explanations.app_duplicate": "bir uygulama raporu daha önce alınmış bir olay kimliğini tekrarladı.",
-  "pagesReportHealth.explanations.app_rate_limited": "bir uygulama anahtarının olay kotasını aştı veya hatalar ve diğer raporlar için kuyruk doluydu.",
+  "pagesReportHealth.explanations.app_rate_limited": "bir uygulama anahtarının olay kotasını aştı, hatalar ve diğer raporlar için kuyruk doluydu veya sunucu raporu kaydedemeden durdu.",
   "pagesReportHealth.explanations.app_filtered": "projenin bir gelen filtresi olayı attı (tarayıcı uzantısı, tarayıcı bot veya localhost).",
   "pagesReportHealth.explanations.app_key_refused": "bir istekte anahtar yoktu ya da anahtar yanlış, süresi dolmuş veya iptal edilmiş. Olaylar değil, istekler sayılır.",
   "pagesReportHealth.explanations.app_origin_refused": "bir istek, anahtarın izin verilen kaynakları arasında olmayan bir sayfadan geldi. Olaylar değil, istekler sayılır.",

@@ -2896,7 +2896,7 @@
   "pagesReportHealth.explanations.too_old": "l’horodatage de l’événement datait de plus de 24 heures (mis en file hors ligne trop longtemps).",
   "pagesReportHealth.explanations.app_invalid": "un rapport d’application a échoué à la validation (type erroné, valeur trop longue ou valeur d’énumération inconnue).",
   "pagesReportHealth.explanations.app_duplicate": "un rapport d’application répétait un ID d’événement déjà reçu.",
-  "pagesReportHealth.explanations.app_rate_limited": "une application a dépassé le quota d’événements de sa clé, ou la file des erreurs et autres rapports était pleine.",
+  "pagesReportHealth.explanations.app_rate_limited": "une application a dépassé le quota d’événements de sa clé, la file des erreurs et autres rapports était pleine, ou le serveur s’est arrêté avant de pouvoir enregistrer le rapport.",
   "pagesReportHealth.explanations.app_filtered": "un filtre entrant du projet a écarté l’événement (extension de navigateur, robot d’exploration ou localhost).",
   "pagesReportHealth.explanations.app_key_refused": "une requête n’avait pas de clé, ou sa clé est erronée, expirée ou révoquée. Ce sont les requêtes qui sont comptées, pas les événements.",
   "pagesReportHealth.explanations.app_origin_refused": "une requête venait d’une page absente des origines autorisées de la clé. Ce sont les requêtes qui sont comptées, pas les événements.",

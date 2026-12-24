@@ -2896,7 +2896,7 @@
   "pagesReportHealth.explanations.too_old": "stempel waktu peristiwa lebih dari 24 jam yang lalu (mengantre offline terlalu lama).",
   "pagesReportHealth.explanations.app_invalid": "laporan aplikasi gagal validasi (tipe salah, nilai terlalu panjang, atau nilai enum tidak dikenal).",
   "pagesReportHealth.explanations.app_duplicate": "laporan aplikasi mengulang ID peristiwa yang sudah diterima.",
-  "pagesReportHealth.explanations.app_rate_limited": "aplikasi melampaui jatah peristiwa kuncinya, atau antrean untuk kesalahan dan laporan lain penuh.",
+  "pagesReportHealth.explanations.app_rate_limited": "aplikasi melampaui jatah peristiwa kuncinya, antrean untuk kesalahan dan laporan lain penuh, atau server berhenti sebelum sempat menyimpan laporan.",
   "pagesReportHealth.explanations.app_filtered": "filter masuk proyek membuang peristiwa ini (ekstensi browser, crawler, atau localhost).",
   "pagesReportHealth.explanations.app_key_refused": "permintaan tidak memiliki kunci, atau kuncinya salah, kedaluwarsa, atau dicabut. Yang dihitung adalah permintaan, bukan peristiwa.",
   "pagesReportHealth.explanations.app_origin_refused": "permintaan berasal dari halaman yang tidak termasuk origin yang diizinkan untuk kunci. Yang dihitung adalah permintaan, bukan peristiwa.",

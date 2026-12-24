@@ -12,6 +12,8 @@
 services:
   supermetry:
     image: ghcr.io/velixio/supermetry:latest
+    # Time to bring queued events to the database when it is stopped.
+    stop_grace_period: 90s
     environment:
       - SERVICE_URL_SUPERMETRY_8787
       - SUPERMETRY_BASE_URL=${SERVICE_URL_SUPERMETRY}

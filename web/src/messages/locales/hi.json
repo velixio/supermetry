@@ -2896,7 +2896,7 @@
   "pagesReportHealth.explanations.too_old": "इवेंट का टाइमस्टैम्प 24 घंटे से ज़्यादा पुराना था (ऑफ़लाइन बहुत देर तक कतार में रहा)।",
   "pagesReportHealth.explanations.app_invalid": "ऐप रिपोर्ट सत्यापन में विफल रही (गलत टाइप, बहुत लंबा मान या अज्ञात enum मान)।",
   "pagesReportHealth.explanations.app_duplicate": "ऐप रिपोर्ट ने पहले मिल चुकी इवेंट ID दोहराई।",
-  "pagesReportHealth.explanations.app_rate_limited": "ऐप ने अपनी कुंजी की इवेंट सीमा पार कर ली, या एरर और अन्य रिपोर्ट की कतार भरी थी।",
+  "pagesReportHealth.explanations.app_rate_limited": "ऐप ने अपनी कुंजी की इवेंट सीमा पार कर ली, एरर और अन्य रिपोर्ट की कतार भरी थी, या रिपोर्ट सहेजने से पहले ही सर्वर बंद हो गया।",
   "pagesReportHealth.explanations.app_filtered": "प्रोजेक्ट के इनबाउंड फ़िल्टर ने इवेंट हटा दिया (ब्राउज़र एक्सटेंशन, क्रॉलर या localhost)।",
   "pagesReportHealth.explanations.app_key_refused": "अनुरोध में कुंजी नहीं थी, या कुंजी गलत है, उसकी अवधि समाप्त हो गई है या उसे रद्द किया गया है। अनुरोध गिने जाते हैं, इवेंट नहीं।",
   "pagesReportHealth.explanations.app_origin_refused": "अनुरोध ऐसे पेज से आया जो कुंजी के अनुमत ओरिजिन में नहीं है। अनुरोध गिने जाते हैं, इवेंट नहीं।",

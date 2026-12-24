@@ -2896,7 +2896,7 @@
   "pagesReportHealth.explanations.too_old": "事件时间戳超过 24 小时（离线排队时间过长）。",
   "pagesReportHealth.explanations.app_invalid": "应用报告未通过校验（类型错误、值过长或枚举值未知）。",
   "pagesReportHealth.explanations.app_duplicate": "应用报告重复了已收到的事件 ID。",
-  "pagesReportHealth.explanations.app_rate_limited": "应用超出了其密钥的事件额度，或错误及其他报告的队列已满。",
+  "pagesReportHealth.explanations.app_rate_limited": "应用超出了其密钥的事件额度、错误及其他报告的队列已满，或服务器在保存报告之前已停止。",
   "pagesReportHealth.explanations.app_filtered": "项目的入站过滤器丢弃了该事件（浏览器扩展、爬虫或 localhost）。",
   "pagesReportHealth.explanations.app_key_refused": "请求没有密钥，或密钥错误、已过期或已撤销。此处统计的是请求数，不是事件数。",
   "pagesReportHealth.explanations.app_origin_refused": "请求来自不在该密钥允许来源中的页面。此处统计的是请求数，不是事件数。",
