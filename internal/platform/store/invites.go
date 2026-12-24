@@ -70,6 +70,21 @@ func RevokeInvitation(ctx context.Context, tx pgx.Tx, orgID, invitationID int64,
 		returning id`, orgID, invitationID, now).Scan(&id)
 }
 
+// RevokeOlderInvitations revokes the invitations to the same address that were
+// still open when the given one was created, and returns their ids.
+func RevokeOlderInvitations(ctx context.Context, tx pgx.Tx, orgID, invitationID int64, email string, now time.Time) ([]int64, error) {
+	rows, err := tx.Query(ctx, `
+		update invitations
+		set revoked_at=$4
+		where org_id=$1 and id<$2 and lower(email)=lower($3)
+		  and accepted_at is null and revoked_at is null and expires_at>$4
+		returning id`, orgID, invitationID, email, now)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 func InvitationUserEmail(ctx context.Context, db DBTX, userID int64) (string, error) {
 	var email string
 	err := db.QueryRow(ctx, `select email from users where id=$1`, userID).Scan(&email)

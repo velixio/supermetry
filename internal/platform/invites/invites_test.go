@@ -272,6 +272,64 @@ func TestCreateReturnsLinkWithoutSendingWhenMailDisabled(t *testing.T) {
 	}
 }
 
+type failingMail struct{ mail.Fake }
+
+func (*failingMail) Send(context.Context, mail.Message) error {
+	return errors.New("mail server is down")
+}
+
+func TestNewInvitationReplacesTheOpenOne(t *testing.T) {
+	ctx := context.Background()
+	for name, sender := range map[string]mail.Sender{"with email": &mail.Fake{}, "without email": &disabledMail{}} {
+		t.Run(name, func(t *testing.T) {
+			env := newInviteEnv(t, sender)
+			create := func(email string, role authz.Role) string {
+				t.Helper()
+				link, err := env.service.Create(ctx, env.owner, email, role, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return link
+			}
+			older := create("invitee@example.test", authz.RoleAdmin)
+			other := create("other@example.test", authz.RoleViewer)
+			newer := create(" Invitee@Example.test ", authz.RoleViewer)
+			if _, err := env.service.Preview(ctx, tokenFromLink(t, older)); err == nil {
+				t.Fatal("the older invitation still works")
+			}
+			for _, link := range []string{other, newer} {
+				if _, err := env.service.Preview(ctx, tokenFromLink(t, link)); err != nil {
+					t.Fatalf("an invitation that was not replaced: %v", err)
+				}
+			}
+			var audits int
+			if err := env.pool.QueryRow(ctx, `
+				select count(*) from audit_log l
+				join invitations o on o.id=l.target_id and o.revoked_at is not null
+				join invitations n on n.id=(l.metadata->>'replaced_by')::bigint and n.revoked_at is null and n.email=o.email
+				where l.action='invitation.revoked' and l.actor_user_id=$1 and l.org_id=$2`, env.owner.UserID, env.owner.OrgID).Scan(&audits); err != nil || audits != 1 {
+				t.Fatalf("audit rows = %d, error %v, want 1", audits, err)
+			}
+		})
+	}
+}
+
+func TestInvitationThatWasNotSentLeavesTheOlderOneOpen(t *testing.T) {
+	ctx := context.Background()
+	env := newInviteEnv(t, &failingMail{})
+	link, err := invites.New(&store.Store{Pool: env.pool}, users.New(&store.Store{Pool: env.pool}), &mail.Fake{}, "https://supermetry.example", invites.WithClock(env.clock)).
+		Create(ctx, env.owner, "invitee@example.test", authz.RoleViewer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.service.Create(ctx, env.owner, "invitee@example.test", authz.RoleViewer, nil); err == nil {
+		t.Fatal("want the error of the mail server")
+	}
+	if _, err := env.service.Preview(ctx, tokenFromLink(t, link)); err != nil {
+		t.Fatalf("the older invitation no longer works: %v", err)
+	}
+}
+
 func tokenFromLink(t *testing.T, link string) string {
 	t.Helper()
 	parsed, err := url.Parse(link)
