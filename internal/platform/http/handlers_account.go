@@ -205,7 +205,7 @@ func (h *handler) membershipSites(ctx context.Context, membership orgs.Membershi
 		}
 		site.RetentionDays = int(db.RetentionClass(retention))
 		if site.LastSeenAt == nil {
-			site.LastSeenAt, err = coresites.LastEventAt(ctx, h.deps.Store.Pool, site.ID, db.RetentionClass(retention), h.deps.Now())
+			site.LastSeenAt, err = coresites.LastEventAt(ctx, h.deps.Store.Pool, site.ID, db.RetentionClass(retention))
 			if err != nil {
 				return nil, err
 			}

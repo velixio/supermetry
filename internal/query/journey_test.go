@@ -96,7 +96,7 @@ func TestBuildJourneySQLRoutesClosedHotAndMixedRanges(t *testing.T) {
 		{name: "mixed", closedThrough: dateForTest("2026-10-04"), wantClosed: true, wantHot: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			querySQL, _, err := buildJourneySQL(request, db.Ret30, time.UTC, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), tc.closedThrough)
+			querySQL, _, err := buildJourneySQL(request, time.UTC, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), tc.closedThrough)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -205,7 +205,7 @@ func TestBuildJourneySQLPlans(t *testing.T) {
 	}
 	filters := []api.Filter{{Dimension: "page", Operator: api.Contains, Values: []string{"docs"}}, {Dimension: "event", Operator: api.Is, Values: []string{"signup"}}}
 	request.Filters = &filters
-	querySQL, args, err := buildJourneySQL(request, db.Ret30, time.UTC, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC))
+	querySQL, args, err := buildJourneySQL(request, time.UTC, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
