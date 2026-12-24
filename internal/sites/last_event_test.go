@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rawclass"
 	"supermetry/internal/testpg"
 )
 
@@ -30,7 +31,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 		t.Fatal(err)
 	}
 
-	got, err := LastEventAt(ctx, pool, 1, db.Ret30, now)
+	got, err := LastEventAt(ctx, pool, 1, db.Ret30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +43,92 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values(1,30,$1::timestamptz::date,$1,2,2,0)`, newer); err != nil {
 		t.Fatal(err)
 	}
-	got, err = LastEventAt(ctx, pool, 1, db.Ret30, now)
+	got, err = LastEventAt(ctx, pool, 1, db.Ret30)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got == nil || !got.Equal(retained) {
 		t.Fatalf("second lookup rescanned events: got %v, want stored %s", got, retained)
+	}
+}
+
+// The last event of a site may be from before a change of its retention.
+func TestLastEventAtAfterAChangeOfRetention(t *testing.T) {
+	for name, change := range map[string]struct{ before, after db.RetentionClass }{
+		"longer":  {db.Ret30, db.Ret365},
+		"shorter": {db.Ret365, db.Ret30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			ctx := context.Background()
+			if err := db.Migrate(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			last := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+			if err := db.EnsurePartitions(ctx, pool, last, last.AddDate(0, 0, 1)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `
+insert into orgs(id,name,slug) overriding system value values(1,'Status','status');
+insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value values(1,1,'status000001','Status','UTC',30)`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values(1,$1,$2::timestamptz::date,$2,1,1,0)`, int16(change.before), last); err != nil {
+				t.Fatal(err)
+			}
+			got, err := LastEventAt(ctx, pool, 1, change.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got == nil || !got.Equal(last) {
+				t.Errorf("last event = %v, want %s", got, last)
+			}
+		})
+	}
+}
+
+// A site that waits for its first event is asked about every few seconds. On a large
+// server the search in all raw events must not hold that up, here behind a lock.
+func TestLastEventAtDoesNotSearchTheEventsForLong(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	last := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, last, last.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+insert into orgs(id,name,slug) overriding system value values(1,'Status','status');
+insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value values(1,1,'status000001','Status','UTC',30),(2,1,'status000002','Waiting','UTC',30);
+insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day) values(1,30,1,1,'2026-10-12 08:50Z','2026-10-12 09:00Z','2026-10-12')`); err != nil {
+		t.Fatal(err)
+	}
+	// The classes are known already, so that only the search itself is measured.
+	for site := range int32(2) {
+		if _, err := rawclass.For(pool).Classes(ctx, site+1, db.Ret30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locked.Rollback(ctx)
+	if _, err := locked.Exec(ctx, `lock table events in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if got, err := LastEventAt(short, pool, 1, db.Ret30); err != nil || got == nil || !got.Equal(last) {
+		t.Errorf("last event of a site with visits = %v, %v; want %s", got, err, last)
+	}
+	if got, err := LastEventAt(short, pool, 2, db.Ret30); err != nil || got != nil {
+		t.Errorf("last event of a waiting site = %v, %v; want none", got, err)
+	}
+	var limit string
+	if err := pool.QueryRow(ctx, `show statement_timeout`).Scan(&limit); err != nil || limit != "0" {
+		t.Errorf("statement_timeout = %s, %v; want it unchanged", limit, err)
 	}
 }

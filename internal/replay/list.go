@@ -14,7 +14,7 @@ import (
 type ListFilter struct {
 	SiteID      int32
 	UserID      int64
-	Retention   int16
+	Classes     []int16 // the retention classes to read (see rawclass)
 	From        time.Time
 	To          time.Time
 	Limit       int
@@ -76,7 +76,7 @@ left join lateral (
     select s.country,s.city_id,s.device,s.browser_id,s.os_id,s.entry_path,s.exit_path,
            s.events::bigint as custom_events,s.pageviews::bigint+s.events::bigint as actions,1 as priority
     from sessions s
-    where s.site_id=r.site_id and s.retention_class=$4 and s.session_id=r.session_id
+    where s.site_id=r.site_id and s.retention_class=any($4) and s.session_id=r.session_id
       and s.start>=r.started_at-interval '1 day' and s.start<r.started_at+interval '1 day'
       and not exists (select 1 from day_close dc where dc.site_id=s.site_id and dc.day=s.local_day and dc.status='done')
   ) candidate
@@ -139,7 +139,7 @@ func List(ctx context.Context, db querylimit.DB, filter ListFilter) (ListResult,
 }
 
 func replayListWhere(filter ListFilter, cursor bool) (string, []any) {
-	args := []any{filter.SiteID, filter.From, filter.To, filter.Retention, filter.UserID}
+	args := []any{filter.SiteID, filter.From, filter.To, filter.Classes, filter.UserID}
 	where := ` where r.site_id=$1 and r.day between $2::date and $3::date
   and r.started_at>=$2::date-interval '1 day' and r.started_at<$3::date+interval '2 days'`
 	add := func(value any) string {
@@ -178,7 +178,7 @@ func replayListWhere(filter ListFilter, cursor bool) (string, []any) {
     or exists (
       select 1 from events event
       join dict event_name on event_name.kind=` + fmt.Sprint(dict.EventName) + ` and event_name.id=event.name_id
-      where event.site_id=r.site_id and event.retention_class=$4 and event.session_id=r.session_id and event.kind=1
+      where event.site_id=r.site_id and event.retention_class=any($4) and event.session_id=r.session_id and event.kind=1
         and event.ts>=r.started_at-interval '1 day' and event.ts<r.started_at+interval '1 day'
         and lower(event_name.value) like ` + pattern + ` escape '\'
     )
