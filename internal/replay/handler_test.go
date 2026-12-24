@@ -74,10 +74,13 @@ func (*replayTestBlob) Delete(context.Context, string) (int64, error)       { re
 func (*replayTestBlob) List(context.Context, string) ([]BlobInfo, error)    { return nil, nil }
 
 type replayTestIndex struct {
+	full    bool
 	mu      sync.Mutex
 	updates []IndexUpdate
 }
 
+func (i *replayTestIndex) Reserve() bool { return !i.full }
+func (i *replayTestIndex) Release()      {}
 func (i *replayTestIndex) Add(update IndexUpdate) {
 	i.mu.Lock()
 	i.updates = append(i.updates, update)
@@ -339,6 +342,24 @@ func TestChunkDropsWhenSemaphoreFull(t *testing.T) {
 	}
 }
 
+func TestChunkWithoutAPlaceInTheIndexIsNotStored(t *testing.T) {
+	h, sessions, blob, index, visitorID := newReplayTestHandler(t, replayInput(100))
+	touchReplaySession(t, sessions, visitorID)
+	body := gzipBody(t, []byte("chunk"))
+	index.full = true
+	before := health.ReplayDropped.Load()
+	if response := requestChunk(h, 0, true, "", body, "192.0.2.1:1234", "test-agent"); response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.Code)
+	}
+	if got := health.ReplayDropped.Load() - before; got != 1 || len(blob.keys) != 0 || len(index.updates) != 0 {
+		t.Fatalf("%d dropped, %d files and %d entries, want 1, 0 and 0", got, len(blob.keys), len(index.updates))
+	}
+	index.full = false
+	if response := requestChunk(h, 0, true, "", body, "192.0.2.1:1234", "test-agent"); response.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", response.Code)
+	}
+}
+
 func TestChunkNoLiveSessionDropped(t *testing.T) {
 	h, _, blob, index, _ := newReplayTestHandler(t, replayInput(100))
 	before := health.ReplayNoSession.Load()
@@ -521,6 +542,8 @@ func (benchmarkBlob) Delete(context.Context, string) (int64, error)       { retu
 
 type benchmarkIndex struct{}
 
+func (benchmarkIndex) Reserve() bool   { return true }
+func (benchmarkIndex) Release()        {}
 func (benchmarkIndex) Add(IndexUpdate) {}
 
 type benchmarkBody struct {
