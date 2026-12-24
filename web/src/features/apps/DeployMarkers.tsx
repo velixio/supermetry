@@ -10,7 +10,7 @@ export type DeployMarker = { key: number; day: string; label: string; title: str
 /** The version of a release such as `package@version+commit`, short enough for half of a chart on a phone. The list below the chart has the full names. */
 function shortLabel(release: string): string {
   const version = release.slice(release.lastIndexOf('@') + 1) || release
-  return version.length > 14 ? `${version.slice(0, 13)}…` : version
+  return version.length > 11 ? `${version.slice(0, 10)}…` : version
 }
 
 /** One marker per deploy whose local day is one of the chart's days; deploys outside the plotted range are dropped. */

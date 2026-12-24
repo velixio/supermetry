@@ -20,7 +20,7 @@ describe('deploy markers', () => {
   it('labels a deploy with its version, towards the middle of the chart', () => {
     const days = ['2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17']
     const markers = deployMarkers([deploy(1, '2026-11-14T10:00:00Z', 'com.example.shop@12.4.0'), deploy(2, '2026-11-17T10:00:00Z', 'com.example.shop@12.4.0+c0ffee12c0ffee12')], 'UTC', days)
-    expect(markers.map((m) => [m.label, m.early])).toEqual([['12.4.0', true], ['12.4.0+c0ffee…', false]])
+    expect(markers.map((m) => [m.label, m.early])).toEqual([['12.4.0', true], ['12.4.0+c0f…', false]])
     expect(markers[1]!.title).toContain('com.example.shop@12.4.0+c0ffee12c0ffee12')
   })
 

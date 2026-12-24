@@ -11,9 +11,11 @@ const tooWide = (page: Page) => page.evaluate(() => {
   if (document.documentElement.scrollWidth <= room) return []
   const scrolls = (element: Element | null): boolean => element !== null && element !== document.body
     && (getComputedStyle(element).overflowX !== 'visible' || scrolls(element.parentElement))
-  return [...document.querySelectorAll('body *')]
+  const found = [...document.querySelectorAll('body *')]
     .filter((element) => { const box = element.getBoundingClientRect(); return box.width > 0 && (box.right > room + 1 || box.left < -1) && !scrolls(element.parentElement) })
     .map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 60)}`)
+  // Something hidden inside a scrolling box can widen the page too.
+  return found.length ? found : [`the page is ${document.documentElement.scrollWidth} px wide`]
 })
 
 /** Buttons whose accessible name lacks their visible text (WCAG 2.5.3). */
@@ -95,6 +97,7 @@ function releaseEnvelopes(n: number, release: string): string[] {
   return [
     wrap('event', {
       event_id: id(1), platform: 'node', level: 'error', release, timestamp: now,
+      tags: { url: `https://shop.example.com/${'segment'.repeat(20)}` }, breadcrumbs: [{ timestamp: now, category: `navigation.${'step'.repeat(20)}` }],
       exception: { values: [{ type: 'TypeError', value: 'total is undefined', stacktrace: { frames: [{ filename: 'src/cart.js', function: 'pay', lineno: 3, in_app: true }] } }] },
     }, id(1)),
     wrap('transaction', {
@@ -177,6 +180,8 @@ test('pages with long release names fit narrow and middle widths, and the full n
     [`${base}/issues?status=all`, issues],
     [`${base}/issues?status=all&release=${b}`, issues],
     [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
+    [`${issue}/events/${JSON.parse(releaseEnvelopes(1, names[0]!)[0]!.split('\n')[0]!).event_id}`, () => expect(page.getByRole('list', { name: 'Breadcrumbs' })).toBeVisible()],
+    [`${base}/users`, () => expect(page.getByRole('heading', { level: 1, name: 'Sessions & users' })).toBeAttached()],
     [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toBeVisible()],
     [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
   ]
@@ -212,6 +217,14 @@ test('pages with long release names fit narrow and middle widths, and the full n
   await expect(target.locator('+ [aria-hidden]')).toBeHidden()
   await page.emulateMedia({ forcedColors: 'none' })
   await expect(target.locator('+ [aria-hidden]')).toBeVisible()
+  await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
+
+  // The filters of the issues with text twice as large.
+  await page.goto(`${base}/issues?status=all`)
+  await issues()
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  await page.waitForTimeout(100)
+  note('issues, text 200%', await tooWide(page))
   await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
 
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
@@ -253,6 +266,23 @@ test('pages with long release names fit narrow and middle widths, and the full n
         await page.waitForTimeout(100)
         note(`${path}, ${locale}, ${width} px`, [...await tooWide(page), ...await squeezed(page)])
       }
+    }
+  }
+  expect(problems).toEqual({})
+})
+
+test('realtime, goals and replays fit a 320 px window in English and German', async ({ page, owner }) => {
+  const site = `/app/${owner.orgSlug}/${owner.siteSlug}`
+  await owner.login(page, site)
+  const problems: Record<string, string[]> = {}
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const [path, ready] of [['realtime', page.getByRole('tablist')], ['goals', page.locator('main table')], ['replays', page.locator('#replay-search')]] as const) {
+      await page.goto(`${site}/${path}`)
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(ready).toBeVisible()
+      const found = await tooWide(page)
+      if (found.length) problems[`${path}, ${locale}`] = found
     }
   }
   expect(problems).toEqual({})

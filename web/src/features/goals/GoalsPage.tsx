@@ -44,7 +44,7 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
     <PageContainer>
       <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} />
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
-        <section className="overflow-x-auto rounded-lg bg-card">
+        <section className="relative overflow-x-auto rounded-lg bg-card">
           <table className="w-full text-sm">
             <thead className="text-start text-muted-foreground"><tr><th className="px-4 py-3 font-medium">{pagesReportGoals.page.columns.goal}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.conversions}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.rate}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.revenue}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.averageRevenue}</th><th><span className="sr-only">{pagesReportGoals.page.columns.actions}</span></th></tr></thead>
             <tbody>

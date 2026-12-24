@@ -118,6 +118,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Cron monitors refuse `Local` as a time zone, because it means the zone of the server. Monitors that already have it keep working.
 - A check-in with a time zone or a schedule that cannot be used no longer gets lost when its monitor exists: it is stored and the monitor keeps the old value of that setting. Settings, Cron monitors says so at the monitor until a check-in sends a usable time zone or schedule or somebody changes the monitor. A margin, a maximum runtime or a threshold of the wrong type is ignored. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. A check-in also counts when the server no longer knows the time zone that is stored for its monitor.
 - App Monitoring: long release names no longer make pages wider than a phone's screen. They wrap in titles and cards, and tables cut them; there a button, or the page of the release, shows the full name. The Issues page fits a narrow screen too.
+- On a narrow phone, Sessions & users, an event with long tags or breadcrumbs, Realtime, Goals and, in German, Session replays no longer scroll sideways as a whole page; the goals table scrolls by itself. The filters of the Issues page also fit with text twice as large.
+- In the charts of App Monitoring, the label of a deploy shows the version without the package name and no longer lies over the numbers of the axis. The list below the chart has the full names.
 
 ## v0.1.38 (2026-12-22)
 
