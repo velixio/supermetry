@@ -691,10 +691,10 @@ export function SharesPage({
         <ul className="flex flex-col">
           {shares.data?.data.map((share) => (
             <li
-              className="flex items-center justify-between gap-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-3 py-2"
               key={share.id}
             >
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="text-sm">
                   {m.link(share.id)}
                   {share.password_protected ? ` · ${m.passwordProtected}` : ""}
