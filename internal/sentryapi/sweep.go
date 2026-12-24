@@ -19,6 +19,11 @@ import (
 // belong to an upload in flight.
 const ChunkGrace = 24 * time.Hour
 
+// FailedBundleAge is how long a bundle that could not be assembled is kept. Its chunks and
+// the files that were stored before the failure take space, but no project can use them. An
+// upload after that starts anew.
+const FailedBundleAge = 7 * 24 * time.Hour
+
 // SweepResult counts what one sweep removed.
 type SweepResult struct {
 	Bundles     int
@@ -31,8 +36,10 @@ type SweepResult struct {
 // Sweep removes artifact data nothing can reach any more:
 //
 //  1. bundles whose organization was erased, or whose projects were all
-//     erased, with their file index rows (by cascade) and per-file blobs;
-//  2. debug file uploads in the same situation, with their raw and cache blobs;
+//     erased, with their file index rows (by cascade) and per-file blobs, and
+//     bundles whose assembly failed more than FailedBundleAge ago;
+//  2. debug file uploads whose organization was erased, or whose projects were
+//     all erased, with their raw and cache blobs;
 //  3. chunk blobs that no bundle or debug file row lists and that are older
 //     than grace.
 //
@@ -45,7 +52,7 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now 
 	if blobs == nil {
 		return res, nil
 	}
-	if err := sweepBundles(ctx, pool, blobs, &res); err != nil {
+	if err := sweepBundles(ctx, pool, blobs, now, &res); err != nil {
 		return res, err
 	}
 	if err := sweepDIFs(ctx, pool, blobs, &res); err != nil {
@@ -67,13 +74,16 @@ const unusedBundle = `(b.state in ('ok','error') and (
 	or (cardinality(b.site_ids) > 0
 	    and not exists (select 1 from sites s where s.id = any(b.site_ids) and s.erased_at is null and s.erasure_started_at is null))))`
 
-func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, res *SweepResult) error {
+func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now time.Time, res *SweepResult) error {
+	// created_at of a failed bundle is the time of the failure.
+	const removable = `(` + unusedBundle + ` or (b.state = 'error' and b.created_at < $1))`
+	failedBefore := now.Add(-FailedBundleAge)
 	rows, err := pool.Query(ctx, `
 		select b.id, b.org_id, b.checksum, b.size
 		from app_artifact_bundles b
-		where `+unusedBundle+`
+		where `+removable+`
 		order by b.id
-		limit 1000`)
+		limit 1000`, failedBefore)
 	if err != nil {
 		return fmt.Errorf("list orphan bundles: %w", err)
 	}
@@ -98,7 +108,7 @@ func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStor
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			// An upload can use the bundle again since it was listed. One that comes now waits
 			// for the end.
-			if err := tx.QueryRow(ctx, `select id from app_artifact_bundles b where id=$1 and `+unusedBundle+` for update`, o.id).Scan(&o.id); err != nil {
+			if err := tx.QueryRow(ctx, `select id from app_artifact_bundles b where id=$2 and `+removable+` for update`, failedBefore, o.id).Scan(&o.id); err != nil {
 				return err
 			}
 			if _, err := blobs.DeletePrefix(ctx, bundlePrefix(o.org, o.checksum)); err != nil {
