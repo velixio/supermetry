@@ -67,7 +67,8 @@ func (s waitingSite) remember(now time.Time) {
 // result is not repeated for searchAgain. The first new event still shows at
 // once: the batch writer stores its row in the transaction of the events, and
 // the row is always read first. When the time of search is used up, the other sites
-// of the request count as Waiting, and a later request goes on with them.
+// of the request count as Waiting, and a later request can go on with them while the
+// earlier ones are remembered.
 func LastEventAt(ctx context.Context, pool *pgxpool.Pool, siteID int32, retention db.RetentionClass, search *EventSearch) (*time.Time, error) {
 	var last time.Time
 	err := pool.QueryRow(ctx, `select last_event_at from site_last_event where site_id=$1`, siteID).Scan(&last)

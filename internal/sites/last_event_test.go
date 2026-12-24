@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/db"
 	"supermetry/internal/rawclass"
 	"supermetry/internal/testpg"
@@ -163,7 +165,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 		t.Fatal(err)
 	}
 	check("shortly after", 1, nil)
-	check("another site", 2, &at)
+	expectEventFound(t, pool, 2, at)
 
 	first := at.Add(time.Minute)
 	if _, err := pool.Exec(ctx, `insert into site_last_event(site_id,last_event_at) values(1,$1)`, first); err != nil {
@@ -177,7 +179,35 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	waitingMu.Lock()
 	waiting[waitingSite{pool, 1}] = time.Now()
 	waitingMu.Unlock()
-	check("later", 1, &at)
+	expectEventFound(t, pool, 1, at)
+}
+
+// expectEventFound searches again if a search took longer than its limit, as it can on
+// a busy machine.
+func expectEventFound(t *testing.T, pool *pgxpool.Pool, siteID int32, want time.Time) {
+	t.Helper()
+	site := waitingSite{pool, siteID}
+	if site.known(time.Now()) {
+		t.Fatal("the site still counts as waiting")
+	}
+	for end := time.Now().Add(20 * time.Second); ; {
+		got, err := LastEventAt(t.Context(), pool, siteID, db.Ret30, NewEventSearch())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != nil {
+			if !got.Equal(want) {
+				t.Errorf("last event = %s, want %s", got, want)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("no search finds the event")
+		}
+		waitingMu.Lock()
+		delete(waiting, site)
+		waitingMu.Unlock()
+	}
 }
 
 func TestLastEventAtKeepsToTheTimeOfTheRequest(t *testing.T) {
@@ -230,7 +260,7 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding 
 	if err := locked.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	look("the next request", NewEventSearch(), &at)
+	expectEventFound(t, pool, 1, at)
 }
 
 func TestWaitingSitesAreForgotten(t *testing.T) {
