@@ -87,7 +87,7 @@ for (const locale of ['en', 'ar']) {
   test(`headings stand over the start of their column (${locale})`, async ({ page, owner }) => {
     await page.addInitScript((code) => window.localStorage.setItem('supermetry.locale', code), locale)
     await page.route('**/api/private/query', (route) => route.fulfill({ json: {
-      columns: ['source', 'total_revenue', 'average_revenue'], rows: [{ source: 'newsletter', channel: 'Email', utm_campaign: 'autumn', total_revenue: 40, average_revenue: 20 }],
+      columns: ['source', 'total_revenue', 'average_revenue'], rows: [{ time: '2026-09-28', source: 'newsletter', channel: 'Email', utm_campaign: 'autumn', total_revenue: 40, average_revenue: 20 }],
       totals: { total_revenue: 640, average_revenue: 53 }, meta: { sources_used: ['closed'], cached: false, imported_included: true },
     } }))
     await page.setViewportSize({ width: 1440, height: 1000 })

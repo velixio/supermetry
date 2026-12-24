@@ -102,7 +102,7 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-3">
-          <strong className="text-3xl font-semibold tabular-nums">{formatP75(metric, value.p75)}</strong>
+          <strong className="text-3xl font-semibold whitespace-nowrap tabular-nums">{formatP75(metric, value.p75)}</strong>
           <span className={cn('text-sm font-medium', state === 'good' && 'text-success', state === 'needsImprovement' && 'text-warning', state === 'poor' && 'text-destructive', state === 'noData' && 'text-muted-foreground')}>{pagesReportVitals.ratings[state]}</span>
         </div>
         <Distribution value={value} />
@@ -148,8 +148,8 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
               <CartesianGrid yAxisId="value" vertical={false} />
-              <XAxis dataKey="date" axisLine={false} tickLine={false} minTickGap={24} tickFormatter={formatDay} />
-              <YAxis yAxisId="value" axisLine={false} tickLine={false} width={56} tickFormatter={(value: number) => formatP75(metric, value)} />
+              <XAxis dataKey="date" axisLine={false} tickLine={false} minTickGap={24} fontSize={12} tickFormatter={formatDay} />
+              <YAxis yAxisId="value" axisLine={false} tickLine={false} width={56} fontSize={12} tickFormatter={(value: number) => formatP75(metric, value)} />
               {/* On the left it would push the numbers of the visible axis out of the chart, although it is hidden. */}
               <YAxis yAxisId="samples" orientation="right" hide />
               <Tooltip

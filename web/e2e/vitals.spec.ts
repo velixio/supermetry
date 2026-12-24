@@ -47,7 +47,7 @@ test('Web Vitals diagnostic breakdowns work at desktop and mobile widths', async
   await expect(trend.getByRole('img', { name: 'Largest Contentful Paint daily percentiles' })).toBeVisible()
   // The numbers of the y axis are inside the chart, one for each grid line, and "Good" has the colour of its line.
   const chart = trend.locator('svg.recharts-surface').first()
-  const numbers = chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick-value')
+  const numbers = chart.locator('.recharts-yAxis-tick-labels text')
   await expect(numbers.first()).toHaveText('0 ms')
   const left = (await chart.boundingBox())!.x
   for (const number of await numbers.all()) expect((await number.boundingBox())!.x).toBeGreaterThanOrEqual(left)
