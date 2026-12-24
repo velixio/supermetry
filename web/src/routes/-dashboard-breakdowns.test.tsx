@@ -376,7 +376,7 @@ describe('dashboard breakdown route', () => {
     const router = await renderAt('/app/acme/example?period=30d&f=country%3Ais%3AIN')
 
     const chip = await screen.findByRole('button', { name: /country.*India/i })
-    expect(chip).toHaveTextContent('country is India')
+    expect(chip).toHaveTextContent('Country is India')
     expect(chip).not.toHaveTextContent('IN')
     expect(chip.querySelector('img')).toHaveAttribute('src', '/flags/in.svg')
   })
