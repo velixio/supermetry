@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"supermetry/internal/appmonitors"
@@ -60,9 +61,10 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	if err != nil {
 		return nil, err
 	}
-	// failed holds, per monitor, the failure notices of the current outage
-	// that were (or will be, this run) sent; a recovery resolves only those.
-	failed := map[int64]bool{}
+	// failed holds, per monitor in an outage, the key of its first failure notice
+	// that was (or will be, this run) sent, or "" when none was; a recovery
+	// resolves only that.
+	failed := map[int64]string{}
 	var out []Candidate
 	for _, ev := range events {
 		if len(trig.Slugs) > 0 && !slices.Contains(trig.Slugs, ev.Slug) {
@@ -72,17 +74,28 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 			continue
 		}
 		id := strconv.FormatInt(ev.MonitorID, 10)
-		var key, status, severity string
+		var key, status, severity, openedBy string
 		var when time.Time
 		switch {
 		case ev.Recovery:
-			sent := failed[ev.MonitorID]
+			var known bool
+			openedBy, known = failed[ev.MonitorID]
 			delete(failed, ev.MonitorID)
-			if !notifyResolve || !sent {
+			if !notifyResolve {
+				continue
+			}
+			if !known { // the outage began before the time these events are from
+				if openedBy, err = e.openFailure(ctx, alert.ID, "monitor:"+id+":"); err != nil {
+					return nil, err
+				}
+			}
+			if openedBy == "" {
 				continue
 			}
 			key, status, when = "monitor:"+id+":"+strconv.FormatInt(ev.At.Unix(), 10)+":resolved", ruleStatusResolve, ev.At
 		default:
+			openedBy = failed[ev.MonitorID]
+			failed[ev.MonitorID] = openedBy
 			if !slices.Contains(trig.On, monitorTriggerName(ev.Status)) {
 				continue
 			}
@@ -91,8 +104,8 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 				when = *ev.ExpectedAt
 			}
 			key, status, severity = "monitor:"+id+":"+strconv.FormatInt(when.Unix(), 10)+":"+ev.Status, ruleStatusFiring, "critical"
-			if !withheld[key] {
-				failed[ev.MonitorID] = true
+			if openedBy == "" && !withheld[key] {
+				failed[ev.MonitorID] = key
 			}
 		}
 		out = append(out, Candidate{
@@ -104,11 +117,26 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 					MonitorSlug: ev.Slug, MonitorEnvironment: ev.Environment, MonitorStatus: ev.Status,
 					IssueURL: fmt.Sprintf("/app/%s/%s/settings/monitors", info.OrgSlug, info.SiteSlug),
 				},
-				Rule: &RuleNotification{ID: alert.ID, Name: alert.Name, TriggerType: TriggerMonitor, Severity: severity, Status: status},
+				Rule: &RuleNotification{ID: alert.ID, Name: alert.Name, TriggerType: TriggerMonitor, Severity: severity, Status: status, OpenedBy: openedBy},
 			},
 		})
 	}
 	return out, nil
+}
+
+// openFailure returns the key of the newest failure notice of a monitor, or "" when
+// a recovery came after it or it was not sent.
+func (e *RuleEvaluator) openFailure(ctx context.Context, alertID int64, prefix string) (string, error) {
+	key, err := e.dedup.LastFiredKey(ctx, alertID, prefix)
+	if err != nil || key == "" || strings.HasSuffix(key, ":resolved") {
+		return "", err
+	}
+	marker := suppressedKeyPrefix + key
+	withheld, err := e.dedup.AppFired(ctx, alertID, []string{marker})
+	if _, ok := withheld[marker]; ok || err != nil {
+		return "", err
+	}
+	return key, nil
 }
 
 // withheldFailures returns the failure keys whose notice was committed without
