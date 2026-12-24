@@ -17,7 +17,7 @@ test('unknown organizations preserve sign-in intent without creating a redirect 
   await page.getByLabel('Password').fill(owner.password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   // Another test on the same server may have added a project that comes first, so any project of the organization will do.
-  const project = new RegExp(`^/app/${owner.orgSlug}/(?!settings|sites)[^/?]+$`)
+  const project = new RegExp(`^/app/${owner.orgSlug}/(?!(?:settings|sites)$)[^/?]+$`)
   await expect(page).toHaveURL((url) => project.test(url.pathname))
 
   await page.goto('/app/missing-organization')

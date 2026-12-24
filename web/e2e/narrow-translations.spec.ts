@@ -139,8 +139,39 @@ const readName = (table: Locator, name: string) => table.locator('span').filter(
   return { copied, found, pieces: box.querySelectorAll('[data-text]').length }
 }, name)
 
+/** Thirty days, with a deploy on the first, the two in the middle and the last. */
+async function withDeploys(page: Page) {
+  const days = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10))
+  const releases = ['shop@12.4.0-rc.1', 'My Shop App 1.2.3 (45)', 'shop@2.0.0', 'shop@12.5.0+c0ffee12c0ffee12']
+  const deploys = releases.map((release, index) => ({ id: index + 1, release, environment: 'production', name: '', url: '', at: `${days[[0, 14, 15, 29][index]!]}T12:00:00Z` }))
+  const change = (url: RegExp, more: object) => page.route(url, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, ...more } })
+  })
+  await change(/\/app\/overview\?/, { series: days.map((day) => ({ day, events: 2000, crashes: 5, crash_free_users: 0.9, crash_free_sessions: 0.9 })) })
+  await change(/\/app\/deploys\?/, { deploys })
+  await change(/\/app\/releases\/[^/?]+\?/, { deploys, rollout: days.map((day) => ({ day, sessions: 10, adoption: 0.5, crash_free_sessions: 0.9 })) })
+}
+
+/** The labels of the deploys in a chart, and what is wrong with them: turned round, outside the plot or on another one. */
+const deployLabels = (chart: Locator) => chart.evaluate((box) => {
+  const plot = box.querySelector('.recharts-cartesian-grid')!.getBoundingClientRect()
+  const labels = [...box.querySelectorAll<SVGTextElement>('.recharts-label')]
+  const at = labels.map((label) => label.getBoundingClientRect())
+  const problems = labels.flatMap((label, index) => {
+    const text = label.textContent!
+    const mine = at[index]!
+    return [
+      label.getStartPositionOfChar(0).x < label.getStartPositionOfChar(text.length - 1).x ? '' : `${text} is turned round`,
+      mine.left >= plot.left - 1 && mine.right <= plot.right + 1 ? '' : `${text} leaves the plot`,
+      ...at.slice(index + 1).map((other, later) => Math.min(mine.right, other.right) - Math.max(mine.left, other.left) > 1 && Math.min(mine.bottom, other.bottom) - Math.max(mine.top, other.top) > 1 ? `${text} over ${labels[index + 1 + later]!.textContent}` : ''),
+    ].filter(Boolean)
+  })
+  return { texts: labels.map((label) => label.textContent), problems }
+})
+
 test('pages with long release names fit narrow and middle widths, and the full name can be read', async ({ page, owner }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const names = ['a', 'b'].map((end) => `com.example.shop-frontend@12.4.0+${'c0ffee12'.repeat(21)}`.slice(0, 199) + end)
   const short = 'shop@2.14.0'
   const fits = ['com.example.shop@12.4.0', 'My Shop App 1.2.3 (456)']
@@ -181,7 +212,7 @@ test('pages with long release names fit narrow and middle widths, and the full n
     [`${base}/issues?status=all&release=${b}`, issues],
     [issue, () => expect(page.getByText(/reports|Activity/).first()).toBeVisible()],
     [`${issue}/events/${JSON.parse(releaseEnvelopes(1, names[0]!)[0]!.split('\n')[0]!).event_id}`, () => expect(page.getByRole('list', { name: 'Breadcrumbs' })).toBeVisible()],
-    [`${base}/users`, () => expect(page.getByRole('heading', { level: 1, name: 'Sessions & users' })).toBeAttached()],
+    [`${base}/users`, () => expect(page.getByRole('tablist', { name: 'Adoption by' })).toBeVisible()],
     [`${base}/performance`, () => expect(page.getByRole('combobox', { name: 'Target release' })).toBeVisible()],
     [`${base}/performance/${encodeURIComponent('GET /items')}`, () => expect(page.getByRole('table', { name: 'Slowest samples' })).toBeVisible()],
   ]
@@ -269,6 +300,21 @@ test('pages with long release names fit narrow and middle widths, and the full n
     }
   }
   expect(problems).toEqual({})
+
+  // The labels of deploys read left to right and stay inside the chart, in Arabic too.
+  await withDeploys(page)
+  for (const locale of ['en', 'ar']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    for (const path of [base, `${base}/releases/${b}`]) {
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 640 })
+        await page.goto(path)
+        const chart = page.locator('main [role=img]').filter({ has: page.locator('.recharts-label') })
+        await expect(chart.locator('.recharts-label')).toHaveCount(4)
+        expect(await deployLabels(chart), `${path}, ${locale}, ${width} px`).toEqual({ texts: ['12.4.0-rc.1', '1.2.3', '2.0.0', '12.5.0+c0f…'], problems: [] })
+      }
+    }
+  }
 })
 
 test('realtime, goals and replays fit a 320 px window in English and German', async ({ page, owner }) => {

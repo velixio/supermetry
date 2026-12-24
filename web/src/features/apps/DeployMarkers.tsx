@@ -7,9 +7,10 @@ import { dayInZone } from './format'
 
 export type DeployMarker = { key: number; day: string; label: string; title: string; early: boolean }
 
-/** The version of a release such as `package@version+commit`, short enough for half of a chart on a phone. The list below the chart has the full names. */
+/** The version of a release such as `package@version+commit` or `Shop 1.2.3 (45)`, short enough for half of a chart on a phone. The list below the chart has the full names. */
 function shortLabel(release: string): string {
-  const version = release.slice(release.lastIndexOf('@') + 1) || release
+  const name = release.slice(release.lastIndexOf('@') + 1) || release
+  const version = /v?\d+\.\d\S*/.exec(name)?.[0] ?? name
   return version.length > 11 ? `${version.slice(0, 10)}…` : version
 }
 
@@ -24,11 +25,13 @@ export function deployMarkers(deploys: readonly AppDeployRow[], timezone: string
   })
 }
 
-/** The label points to the middle of the chart, away from the numbers of the axis.
+/** The label points to the middle of the chart, away from the numbers of the axis. The later half has its labels one
+ * line lower, so that two deploys around the middle do not cover each other. The chart needs dir="ltr", or right-to-left
+ * pages turn the versions round.
  * Recharts children: spread the result into a chart whose x axis is the day string. */
 export function deployReferenceLines(markers: readonly DeployMarker[], yAxisId?: string) {
   return markers.map((marker) => (
-    <ReferenceLine key={marker.key} x={marker.day} yAxisId={yAxisId} stroke="var(--chart-5)" strokeDasharray="4 3" ifOverflow="visible" label={{ value: marker.label, position: marker.early ? 'insideTopLeft' : 'insideTopRight', fontSize: 10 }} />
+    <ReferenceLine key={marker.key} x={marker.day} yAxisId={yAxisId} stroke="var(--chart-5)" strokeDasharray="4 3" ifOverflow="visible" label={{ value: marker.label, position: marker.early ? 'insideTopLeft' : 'insideTopRight', dy: marker.early ? 0 : 12, fontSize: 10 }} />
   ))
 }
 

@@ -24,6 +24,11 @@ describe('deploy markers', () => {
     expect(markers[1]!.title).toContain('com.example.shop@12.4.0+c0ffee12c0ffee12')
   })
 
+  it('keeps the version of a name without a package', () => {
+    const label = (release: string) => deployMarkers([deploy(1, '2026-11-15T10:00:00Z', release)], 'UTC', ['2026-11-15'])[0]!.label
+    expect(['My Shop App 1.2.3 (45)', 'shop-frontend-v2.0.1', 'c0ffee12c0ffee12', 'nightly'].map(label)).toEqual(['1.2.3', 'v2.0.1', 'c0ffee12c0…', 'nightly'])
+  })
+
   it('places a deploy on the local day of the site time zone', () => {
     expect(dayInZone('2026-11-15T20:00:00Z', 'Asia/Kolkata')).toBe('2026-11-16')
     const markers = deployMarkers([deploy(1, '2026-11-15T20:00:00Z')], 'Asia/Kolkata', ['2026-11-15'])
