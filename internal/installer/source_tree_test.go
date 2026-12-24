@@ -165,6 +165,57 @@ func TestTheInstallerSaysWhetherTheSourceWasChecked(t *testing.T) {
 	}
 }
 
+// lastRead calls then when everything was read.
+type lastRead struct {
+	io.Reader
+	then func()
+}
+
+func (r lastRead) Read(buffer []byte) (int, error) {
+	n, err := r.Reader.Read(buffer)
+	if err == io.EOF {
+		r.then()
+	}
+	return n, err
+}
+
+func TestAStopAfterTheDownloadEndsTheInstaller(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(lastRead{bytes.NewReader(packSource(t, releaseSource())), stop})}, nil
+	})}
+	if err := fetchDockerBuildSource(ctx, client, Options{Dir: t.TempDir(), Version: "1.2.3"}, releaseTree); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the stop", err)
+	}
+}
+
+func TestTheInstallerNamesFoldersLeftBehind(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	left := filepath.Join(dir, ".src-1.old")
+	if err := errors.Join(os.Mkdir(left, 0o755), os.Mkdir(filepath.Join(dir, "src"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	sys := System{
+		LookPath: allCommands, Runner: &fakeRunner{}, GOOS: "darwin", ReplaceFile: noReplace,
+		WriteFile:     func(string, []byte, os.FileMode) error { return nil },
+		Ready:         func(context.Context, string, time.Duration) error { return nil },
+		PrepareSource: func(context.Context, Options, string) error { return nil },
+	}
+	opts := Options{Mode: "docker", BaseURL: "https://analytics.supermetry.com", Listen: "127.0.0.1:8787", Proxy: "none", Image: "build", Dir: dir, Version: "1.2.3", Yes: true}
+	if err := Run(t.Context(), opts, NewPrompter(strings.NewReader(""), &output), sys); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "\n  "+left+"\n") {
+		t.Errorf("the folder is not named:\n%s", output.String())
+	}
+	if _, err := os.Stat(left); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAFailedSwapKeepsTheOldSource(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

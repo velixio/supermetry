@@ -287,7 +287,7 @@ type handler struct {
 	adminLimits     map[int64]adminRateWindow
 	downloadMu      sync.Mutex
 	downloads       map[int64]struct{} // organizations with a running or waiting export download
-	updateMu        sync.Mutex         // held while an update gets its number; see startUpdate
+	updateTurn      chan struct{}      // full while an update gets its number; see startUpdate
 	systemMu        sync.Mutex
 	systemFlight    singleflight.Group
 	systemCache     adminSystemResponse
@@ -325,6 +325,7 @@ func New(deps Deps) http.Handler {
 		deps.Shares.SetCookieSecret(deps.SecretKey)
 	}
 	h := &handler{
+		updateTurn:      make(chan struct{}, 1),
 		deps:            deps,
 		iconDiscoveries: make(chan struct{}, 4),
 		iconRefetched:   make(map[int32]time.Time),
