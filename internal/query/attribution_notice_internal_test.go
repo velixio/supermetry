@@ -1,0 +1,100 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"supermetry/internal/api"
+	"supermetry/internal/db"
+	"supermetry/internal/testpg"
+)
+
+func TestAttributionNoticeNeverFailsTheReport(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	date := func(value string) time.Time {
+		parsed, err := time.Parse(time.DateOnly, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	if err := db.EnsurePartitions(ctx, pool, date("2026-07-01"), date("2026-10-31")); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(pool, nil, nil)
+	req := Normalized{SiteID: 1, EventAttribution: true, Metrics: []api.Metric{api.TotalRevenue}, Dimensions: []string{"source"}}
+	parts := []Part{
+		{Route: RouteClosed, From: date("2026-07-01"), To: date("2026-10-30")},
+		{Route: RouteHot, From: date("2026-10-31"), To: date("2026-10-31")},
+	}
+	want := func(name string, leftOut bool) {
+		t.Helper()
+		start := time.Now()
+		meta, err := engine.eventAttributionMeta(ctx, req, parts)
+		if err != nil || meta == nil {
+			t.Fatalf("%s: meta=%+v err=%v", name, meta, err)
+		}
+		coverage := api.QueryEventAttributionCoverageExact
+		if leftOut {
+			coverage = api.QueryEventAttributionCoverageAvailableOnly
+		}
+		if meta.LegacyExcluded != leftOut || meta.Coverage != coverage {
+			t.Fatalf("%s: meta=%+v, want left out %v", name, meta, leftOut)
+		}
+		if took := time.Since(start); took > noticeTimeout+5*time.Second {
+			t.Fatalf("%s: took %v", name, took)
+		}
+	}
+	setLimit := func(limit time.Duration) {
+		before := noticeTimeout
+		noticeTimeout = limit
+		t.Cleanup(func() { noticeTimeout = before })
+	}
+	setLimit(time.Minute) // The answers below must not come from the limit.
+
+	want("no events", false)
+	// An event in any piece of the period counts, also on its first and last day.
+	for _, day := range []string{"2026-07-01", "2026-08-19", "2026-10-30"} {
+		if _, err := pool.Exec(ctx, `insert into custom_closed
+ (site_id,day,visitor_id,name_id,path_id,source_id,utm_source_id,utm_medium_id,medium_id,campaign_id,utm_content_id,utm_term_id,revenue_micros,revenue_currency)
+ values(1,$1::date,9,99,1,10,10,11,11,12,13,14,5000000,'USD')`, day); err != nil {
+			t.Fatal(err)
+		}
+		want("event on "+day, true)
+		if _, err := pool.Exec(ctx, `delete from custom_closed`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("events removed", false)
+
+	lock, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(ctx) }()
+	if _, err := lock.Exec(ctx, `lock table custom_closed in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+
+	setLimit(400 * time.Millisecond)
+	want("check that runs into its limit", true)
+
+	// The client that goes away gets no answer, however careful.
+	setLimit(time.Minute)
+	gone, cancel := context.WithCancel(ctx)
+	time.AfterFunc(200*time.Millisecond, cancel)
+	if meta, err := engine.eventAttributionMeta(gone, req, parts); !errors.Is(err, context.Canceled) || meta != nil {
+		t.Fatalf("cancelled request: meta=%+v err=%v", meta, err)
+	}
+	late, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if meta, err := engine.eventAttributionMeta(late, req, parts); !errors.Is(err, context.DeadlineExceeded) || meta != nil {
+		t.Fatalf("request at its end: meta=%+v err=%v", meta, err)
+	}
+}

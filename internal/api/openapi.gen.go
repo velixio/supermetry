@@ -6131,7 +6131,7 @@ type QueryEventAttribution struct {
 	// Coverage available_only when legacy_excluded is true, otherwise exact.
 	Coverage QueryEventAttributionCoverage `json:"coverage"`
 
-	// LegacyExcluded True when the answer leaves out events of closed days that were stored before events kept their own source. For a request about revenue alone, only events with revenue count.
+	// LegacyExcluded True when the answer leaves out events of closed days that were stored before events kept their own source. For a request about revenue alone, only events with revenue count. Also true when the check for such events did not finish within its short time limit.
 	LegacyExcluded bool `json:"legacy_excluded"`
 }
 

@@ -144,7 +144,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
         </Tabs>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
+        <div dir="ltr" className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
               <CartesianGrid yAxisId="value" vertical={false} />
