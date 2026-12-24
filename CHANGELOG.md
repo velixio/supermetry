@@ -207,6 +207,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An email template without a subject gets the subject of the standard message instead of none.
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 - App Monitoring: source maps that were uploaded for one project now also work in a second project when the same bundle is uploaded for it. Before, the second upload was reported as done, but the project did not get the files. Upload the bundle again for a project that is missing them.
+- App Monitoring: a source map bundle that failed, for example because the storage limit was reached, can be uploaded again a minute later. Before, every later upload of the same bundle got the old error.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
 
 ## v0.1.38 (2026-12-22)
