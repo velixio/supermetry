@@ -72,6 +72,27 @@ describe('SilencesPage', () => {
     }))
   })
 
+  it('reads times in UTC, and says so, when the browser does not know the zone of the project', async () => {
+    renderPage(true, 'Mars/Olympus')
+    expect(await screen.findByText('Times are in the time zone of the project, UTC.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2026-11-15T10:30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create silence' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/alert-silences', {
+      orgId: 3, body: { kind: 'silence', reason: '', starts_at: undefined, ends_at: '2026-11-15T10:30:00.000Z' },
+    }))
+  })
+
+  it('names the zone in which the end of a repeated window is read', async () => {
+    renderPage(true, 'Asia/Kathmandu')
+    fireEvent.change(await screen.findByLabelText('Type'), { target: { value: 'maintenance' } })
+    const until = screen.getByLabelText(/^Repeat until/)
+    expect(until).toHaveAccessibleDescription('Time zone · Asia/Kathmandu')
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } })
+    expect(until).toHaveAccessibleDescription('Time zone · Europe/Berlin')
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Europe/Ber' } })
+    expect(until).toHaveAccessibleDescription('Time zone · Asia/Kathmandu')
+  })
+
   it('hides the form and delete from viewers', async () => {
     renderPage(false)
     await screen.findByText(/weekly deploy/)

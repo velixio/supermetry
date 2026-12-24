@@ -1,3 +1,4 @@
+import { knownZone } from '@/lib/format'
 import { activeLocale, activeLocaleCode } from '@/lib/i18n/intl'
 
 // Next occurrences of a weekly maintenance window, computed in its time zone
@@ -47,8 +48,9 @@ export function nextOccurrences(weekdays: number[], startTime: string, durationM
   return out
 }
 
-/** A moment in the project's time zone (or the one of a window), in the chosen language, to the minute. */
+/** A moment in the project's time zone (or the one of a window), in the chosen language, to the minute; in UTC, and saying so, if the browser does not know the zone. */
 export function formatInZone(date: Date, timeZone: string): string {
+  const zone = knownZone(timeZone)
   // English keeps the day-first form it has always shown; other languages use their own.
-  return new Intl.DateTimeFormat(activeLocaleCode() === 'en' || activeLocaleCode() === 'en-XA' ? 'en-GB' : activeLocale(), { timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
+  return new Intl.DateTimeFormat(activeLocaleCode() === 'en' || activeLocaleCode() === 'en-XA' ? 'en-GB' : activeLocale(), { timeZone: zone, ...(zone === timeZone ? {} : { timeZoneName: 'short' }), weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
 }

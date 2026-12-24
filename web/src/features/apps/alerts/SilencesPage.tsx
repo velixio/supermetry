@@ -11,6 +11,7 @@ import { uiAlerts as t } from '@/messages/uiAlerts'
 import { type AlertRule, useAlerts } from '@/features/settings/alertsApi'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { knownZone } from '@/lib/format'
 
 import { CheckField, selectClass } from './fieldBits'
 import { formatInZone, localInstant, nextOccurrences } from './maintenance'
@@ -84,15 +85,18 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
   const [duration, setDuration] = useState(120)
   const [tz, setTz] = useState(siteTimezone)
   const [reason, setReason] = useState('')
+  // Until the zone of a window is typed in full, the date is read in the zone of the project.
+  const projectZone = knownZone(siteTimezone)
+  const windowZone = knownZone(tz) === tz ? tz : projectZone
   const preview = kind === 'maintenance' ? safePreview(weekdays, startTime, duration, tz) : []
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const input: SilenceInput = { kind, reason, ...(alertId ? { alert_id: Number(alertId) } : {}) }
     if (kind === 'silence') {
-      Object.assign(input, { starts_at: localInstant(starts, siteTimezone), ends_at: localInstant(ends, siteTimezone) })
+      Object.assign(input, { starts_at: localInstant(starts, projectZone), ends_at: localInstant(ends, projectZone) })
     } else {
-      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: localInstant(ends, validZone(tz) ? tz : siteTimezone) } : {}) })
+      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: localInstant(ends, windowZone) } : {}) })
     }
     void onCreate(input).catch(() => undefined)
   }
@@ -126,7 +130,7 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
               <FieldLabel htmlFor="silence-ends">{t.silences.ends}</FieldLabel>
               <Input id="silence-ends" required type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
             </Field>
-            <FieldDescription className="sm:col-span-2">{t.silences.zoneNote(siteTimezone)}</FieldDescription>
+            <FieldDescription className="sm:col-span-2">{t.silences.zoneNote(projectZone)}</FieldDescription>
           </div>
         ) : (
           <>
@@ -155,7 +159,8 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
             </div>
             <Field>
               <FieldLabel htmlFor="silence-until">{t.silences.until}</FieldLabel>
-              <Input id="silence-until" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <Input id="silence-until" aria-describedby="silence-until-zone" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <FieldDescription id="silence-until-zone">{t.silences.tz} · <bdi>{windowZone}</bdi></FieldDescription>
             </Field>
             <div aria-label={t.silences.next} role="status" className="rounded-lg bg-muted/40 p-3 text-sm">
               <p className="font-medium">{t.silences.nextTz(tz)}</p>
@@ -182,14 +187,5 @@ function safePreview(weekdays: number[], startTime: string, duration: number, tz
     return nextOccurrences(weekdays, startTime, duration, tz, new Date())
   } catch {
     return []
-  }
-}
-
-/** The server refuses an unknown zone; until then the project's zone is good enough to read the date. */
-function validZone(timeZone: string): boolean {
-  try {
-    return Boolean(new Intl.DateTimeFormat('en', { timeZone }))
-  } catch {
-    return false
   }
 }

@@ -9,10 +9,10 @@ vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { AppSettingsPage } from './AppSettingsPage'
 
-function renderPage(role = 'owner') {
+function renderPage(role = 'owner', timezone = 'UTC') {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AppSettingsPage orgId={3} siteId={7} publicId="pub7" role={role} />
+      <AppSettingsPage orgId={3} siteId={7} publicId="pub7" timezone={timezone} role={role} />
     </QueryClientProvider>,
   )
 }
@@ -63,6 +63,18 @@ describe('AppSettingsPage', () => {
       },
     }))
     await waitFor(() => expect(screen.getByLabelText('Tag allowlist')).toHaveValue('beta\nstable'))
+  })
+
+  it('shows the dates of the ingest keys in the zone of the project', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    // 18:20 UTC is five minutes past midnight in Kathmandu, but the same day in India and every zone west of it.
+    privateRequest.mockImplementation((method: string, path: string, options?: unknown) => path.endsWith('/ingest-keys') && method === 'GET'
+      ? Promise.resolve({ keys: [{ prefix: 'old00000', created_at: '2026-10-01T18:20:00Z', expires_at: '2026-11-20T18:20:00Z' }] })
+      : answer(method, path, options))
+    renderPage('owner', 'Asia/Kathmandu')
+    const key = (await screen.findByText('smk_old00000…')).closest('li')
+    expect(key).toHaveTextContent('Oct 2, 2026')
+    expect(key).toHaveTextContent('Nov 21, 2026')
   })
 
   it('saves the inbound filter switches; localhost stays on the server default until changed', async () => {

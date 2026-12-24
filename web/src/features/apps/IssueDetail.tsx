@@ -160,7 +160,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
         </Card>
       ) : null}
       <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
-      <IssueFeedback siteId={siteId} issueId={issueId} />
+      <IssueFeedback siteId={siteId} timezone={timezone} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />
       <IssueActivity siteId={siteId} timezone={timezone} issueId={issueId} />

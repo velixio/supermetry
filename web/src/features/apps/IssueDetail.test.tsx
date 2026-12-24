@@ -186,6 +186,14 @@ describe('IssueDetail', () => {
     expect(screen.queryByRole('list', { name: 'Suspect commits' })).not.toBeInTheDocument()
   })
 
+  it('shows the time of the user feedback in the zone of the project', async () => {
+    mockApi(() => Promise.resolve({}))
+    renderWithQuery(<IssueDetail {...props} timezone="Asia/Kathmandu" canEdit />)
+    const report = (await screen.findByText('It froze when I saved')).closest('li')
+    // 09:00 UTC
+    expect(report).toHaveTextContent(/Nov 14, 2026, 0?2:45 PM/)
+  })
+
   it('lists the user feedback of the issue', async () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)
