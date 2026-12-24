@@ -58,6 +58,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- After an update that needed a manual recovery, the update page offers updates again as soon as the version of that update, or a newer one, runs. Before, the button stayed away for good.
+- Updates of a binary install: the way back checks once more that nobody has installed another version, directly before it changes the version link and before it starts the previous version. If systemd does not answer when the way back begins, the updater asks for up to 30 seconds longer. Before, it gave up after a few seconds and left the new version running. The update helper gets this when you run the installer again.
 - Reports no longer leave out data without saying so: heatmaps say from when clicks are available, cohorts from when activity is counted, and revenue by first or last click from when earlier visits are known. The API has `clicks_available_from`, `data_available_from` and `visits_available_from` for this, and the revenue CSV export has the response header `X-Supermetry-Visits-Available-From`.
 - When a day is closed again after its raw data has expired, for example during a data purge, the expired visits stay in the daily totals, also in time zones other than UTC. This does not cover days from before the retention was made longer, if they expired only in part or a late app event arrives for them. Closing a day again also no longer creates empty tables for expired raw data.
 - After the raw data retention of a website is changed, events, Web Vitals, retention and revenue include the data stored before the change that is still kept.
