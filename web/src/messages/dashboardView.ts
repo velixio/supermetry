@@ -24,13 +24,17 @@ export const dashboardView = {
       engagement_time: 'Engagement time',
     } as Record<string, string>,
     deltaNone: 'no previous data to compare',
-    /** Today alone is not compared: it is not over. */
+    /** Today alone, when there is nothing to compare a part of a day with. */
     dayOpen: 'Compared when the day is over',
     deltaUnchanged: 'unchanged',
     up: 'up',
     down: 'down',
     vsPrevious: fmt('vs previous {days, plural, one {# day} other {# days}}', (days: number) => ({ days })),
     vsPreviousYear: 'vs same dates last year',
+    /** The day is still running, so the last day compared with counts only until the same time. */
+    vsYesterdayUntil: fmt('vs yesterday until {time}', (time: string) => ({ time })),
+    vsPreviousUntil: fmt('vs previous {days, plural, one {# day} other {# days}} until {time}', (days: number, time: string) => ({ days, time })),
+    vsPreviousYearUntil: fmt('vs same dates last year until {time}', (time: string) => ({ time })),
     /** Footnote under the dashboard figures: what every change is measured against. */
     changesVs: fmt('Changes {reference}', (reference: string) => ({ reference })),
     ariaDelta: fmt('{label} {value}, {direction} {percent} {reference}', (label: string, value: string, direction: string, percent: string, reference: string) => ({ label, value, direction, percent, reference })),

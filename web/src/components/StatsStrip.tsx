@@ -116,9 +116,12 @@ export function deltaTrend(metric: StatMetric, value: number | undefined): 'good
 }
 
 /** The wording after "vs": the previous period of the same length, or the same dates a year earlier. */
-export function referenceLabel(range: StatsQuery['dateRange'], compare: Compare): string {
-  if (compare === 'previous_year') return dashboardView.kpi.vsPreviousYear
-  return dashboardView.kpi.vsPrevious(rangeLengthDays(range.from, range.to))
+export function referenceLabel(range: StatsQuery['dateRange'], compare: Compare, until?: string): string {
+  const t = dashboardView.kpi
+  const days = rangeLengthDays(range.from, range.to)
+  if (compare === 'previous_year') return until ? t.vsPreviousYearUntil(until) : t.vsPreviousYear
+  if (!until) return t.vsPrevious(days)
+  return days === 1 ? t.vsYesterdayUntil(until) : t.vsPreviousUntil(days, until)
 }
 
 function Delta({ metric, value, reference }: { metric: StatMetric; value?: number; reference: string }) {
@@ -159,33 +162,46 @@ export function cardAriaLabel(metric: StatMetric, valueText: string, delta: numb
   return t.ariaDelta(label, `${valueText} ${formatDelta(delta)}`, delta > 0 ? t.up : t.down, fmt.percent(Math.abs(delta)), reference)
 }
 
-/**
- * The two queries behind the strip: the period itself and the period it is compared with. The delta is always
- * computed: with comparison off the previous period is still requested, but not drawn on the chart. The dashboard
- * summary builds the same queries so both share one cache entry each.
- */
-export function statsStripQueries(query: StatsQuery, compare: Compare): {
-  currentQuery: StatsQuery
-  comparisonQuery: StatsQuery
-  /** The range is just today: a part of a day says nothing next to a whole one, so there is no change to show. */
+type StripStats = {
+  current: ReturnType<typeof useStats>
+  /** The totals to compare with, when there are any. */
+  previous?: Record<string, number>
+  comparisonLoading: boolean
+  /** The time of day up to which the last day of the comparison counts, while the last day of the range is running. */
+  until?: string
+  /** The range is just today and there is nothing to compare a part of a day with. */
   dayOpen: boolean
   reference: 'previous_year' | 'previous_period'
-} {
-  const currentQuery: StatsQuery = {
-    ...query,
-    metrics: [...statMetrics],
-    dimensions: undefined,
-    compare: undefined,
-  }
+}
+
+/**
+ * The figures behind the strip: the period itself and the one it is compared with. The change is always computed: with
+ * comparison off the previous period is still requested, but not drawn on the chart. The dashboard summary uses the
+ * same hook, so both share the cached answers.
+ *
+ * A range that ends today is compared up to the same time of day, in one request. Without the hours of that day (they
+ * expire with the raw data) a longer range is compared with whole days instead, and today alone is not compared.
+ */
+export function useStripStats(query: StatsQuery, compare: Compare): StripStats {
   const reference = compare === 'previous_year' ? 'previous_year' : 'previous_period'
   const today = resolveRange('today', query.timezone || 'UTC', new Date()).to
-  const dayOpen = query.dateRange.from === today && query.dateRange.to === today
+  const running = query.dateRange.to === today
+  const onlyToday = running && query.dateRange.from === today
+  const wholeQuery: StatsQuery = { ...query, metrics: [...statMetrics], dimensions: undefined, compare: undefined }
+  const currentQuery: StatsQuery = running ? { ...wholeQuery, compare: reference, compareUntilNow: true } : wholeQuery
+  const current = useStats(currentQuery)
+  const cut = running ? current.data?.comparison : undefined
+  const separate = !running || (!onlyToday && current.data !== undefined && !cut)
   // The same query again costs no request; its answer is not used.
-  const comparisonQuery: StatsQuery = dayOpen ? currentQuery : {
-    ...currentQuery,
-    dateRange: comparisonRange(query.dateRange, reference),
+  const comparison = useStats(separate ? { ...wholeQuery, dateRange: comparisonRange(query.dateRange, reference) } : currentQuery)
+  return {
+    current,
+    previous: separate ? comparison.data?.totals : cut?.totals,
+    comparisonLoading: comparison.isLoading,
+    until: cut?.until ? fmt.time(cut.until, query.timezone || 'UTC') : undefined,
+    dayOpen: onlyToday && !cut,
+    reference,
   }
-  return { currentQuery, comparisonQuery, dayOpen, reference }
 }
 
 const primaryMetrics: readonly StatMetric[] = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration']
@@ -206,20 +222,18 @@ export function StatsStrip({
   useEffect(() => {
     if (selectedSecondary) setExpanded(true)
   }, [selectedSecondary])
-  const { currentQuery, comparisonQuery, dayOpen, reference } = statsStripQueries(query, compare)
-  const current = useStats(currentQuery)
-  const comparison = useStats(comparisonQuery)
+  const { current, previous, comparisonLoading, until, dayOpen, reference } = useStripStats(query, compare)
   const importedIncluded = current.data?.meta.imported_included
   if (current.isError) {
     return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
   }
-  const referenceText = dayOpen ? dashboardView.kpi.dayOpen : referenceLabel(query.dateRange, reference)
+  const referenceText = dayOpen ? dashboardView.kpi.dayOpen : referenceLabel(query.dateRange, reference, until)
 
   const card = (metric: StatMetric) => {
     const primary = primaryMetrics.includes(metric)
     const value = current.data?.totals[metric] ?? 0
     const valueText = current.isLoading ? '\u2014' : metricValue(metric, value)
-    const delta = !dayOpen && comparison.data && current.data ? deltaValue(value, comparison.data.totals[metric] ?? 0) : undefined
+    const delta = previous && current.data ? deltaValue(value, previous[metric] ?? 0) : undefined
     const isSelected = selected === metric
     const className = tabs
       ? 'relative flex h-full min-w-0 flex-col items-start gap-1 px-4 py-3 text-start text-card-foreground'
@@ -231,7 +245,7 @@ export function StatsStrip({
         {' '}
         <span className="text-2xl font-semibold leading-none tabular-nums">{valueText}</span>
         {' '}
-        {comparison.isLoading ? <span className="h-4" aria-hidden="true" /> : <Delta metric={metric} value={delta} reference={referenceText} />}
+        {comparisonLoading ? <span className="h-4" aria-hidden="true" /> : <Delta metric={metric} value={delta} reference={referenceText} />}
       </>
     )
     if (!onSelectMetric) {
@@ -283,7 +297,7 @@ export function StatsStrip({
     return (
       <div aria-label={dashboardView.kpi.groupLabel} className="flex flex-col" role="group">
         <div className="overflow-hidden">
-          <section aria-busy={current.isLoading || comparison.isLoading} className={grid}>
+          <section aria-busy={current.isLoading || comparisonLoading} className={grid}>
             {shown.map(card)}
           </section>
         </div>
@@ -305,7 +319,7 @@ export function StatsStrip({
       {importedIncluded ? (
         <p className="self-start rounded-sm bg-muted px-2 py-0.5 text-xs text-muted-foreground">{dashboardView.importedChip}</p>
       ) : null}
-      <section aria-busy={current.isLoading || comparison.isLoading} className={grid}>
+      <section aria-busy={current.isLoading || comparisonLoading} className={grid}>
         {shown.map(card)}
       </section>
       {dayOpen ? <p className="text-xs text-muted-foreground" data-testid="kpi-reference">{referenceText}</p> : null}

@@ -104,4 +104,14 @@ function date(value: string, timeZone: string): string {
   }
 }
 
-export const fmt = { number, full, percent, bytes, duration, date }
+/** The time of day in `timeZone`, for example 07:00 or 7:00 AM. */
+function time(value: string, timeZone: string): string {
+  const options = { hour: 'numeric', minute: '2-digit' } as const
+  try {
+    return new Intl.DateTimeFormat(activeLocale(), { ...options, timeZone }).format(new Date(value))
+  } catch {
+    return new Intl.DateTimeFormat(activeLocale(), { ...options, timeZone: 'UTC' }).format(new Date(value))
+  }
+}
+
+export const fmt = { number, full, percent, bytes, duration, date, time }

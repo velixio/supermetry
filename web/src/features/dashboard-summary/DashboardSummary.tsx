@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRightIcon, ChevronUpIcon } from 'lucide-react'
 
-import { statsStripQueries } from '@/components/StatsStrip'
+import { useStripStats } from '@/components/StatsStrip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -33,6 +33,14 @@ function periodPhrase(sentence: Extract<Sentence, { kind: 'headline' }>): string
   }
 }
 
+/** What the headline compares with ("yesterday until 07:00", "the 7 days before"). */
+function referencePhrase({ reference, until, days }: Extract<Sentence, { kind: 'headline' }>): string {
+  const t = en.dashboardSummary.reference
+  if (reference === 'previous_year') return until ? interpolate(t.previousYearUntil, { time: until }) : t.previousYear
+  if (!until) return interpolate(t.previousPeriod, { days })
+  return days === 1 ? interpolate(t.yesterdayUntil, { time: until }) : interpolate(t.previousPeriodUntil, { days, time: until })
+}
+
 /** Fills {placeholders}, wrapping the numeric ones in the emphasis style. */
 function fill(template: string, values: Record<string, string>, strong: readonly string[] = []): ReactNode[] {
   return template.split(/(\{\w+\})/).map((part, index) => {
@@ -53,9 +61,7 @@ export function sentenceNodes(sentence: Sentence): ReactNode[] {
         people: interpolate(t.people, { count: sentence.visitors }),
         period: periodPhrase(sentence),
         scope: sentence.filtered ? t.matchingFilters : '',
-        reference: sentence.reference === 'previous_year'
-          ? t.reference.previousYear
-          : interpolate(t.reference.previousPeriod, { days: sentence.days }),
+        reference: referencePhrase(sentence),
       }
       const { delta } = sentence
       if (delta === undefined) return fill(t.headlineOnly, values, ['people'])
@@ -95,12 +101,11 @@ function rowsOf(data: { rows?: Array<Record<string, unknown>> } | undefined, dim
   return (data?.rows ?? []).map((row) => ({ name: String(row[dimension] ?? ''), visitors: Number(row.visitors ?? 0) }))
 }
 
-function totalsOf(data: { totals: Record<string, number> } | undefined): SummaryTotals | undefined {
-  if (!data) return undefined
-  return { visitors: data.totals.visitors ?? 0, bounce_rate: data.totals.bounce_rate ?? 0, visit_duration: data.totals.visit_duration ?? 0 }
+function totalsOf(totals: Record<string, number> | undefined): SummaryTotals | undefined {
+  if (!totals) return undefined
+  return { visitors: totals.visitors ?? 0, bounce_rate: totals.bounce_rate ?? 0, visit_duration: totals.visit_duration ?? 0 }
 }
 
-type StatsResult = ReturnType<typeof useStats>
 type Summary = { sentences?: Sentence[]; loading: boolean; failed: boolean }
 
 /** The open summary. On an error the shell is hidden, because the key-metric strip already shows the error. */
@@ -118,32 +123,26 @@ function LeadText({ summary, compact }: { summary: Summary; compact: boolean }) 
   )
 }
 
-/** The queries of the key-metric strip: same keys, so these reads are served from its cache entries. */
-function useStripTotals(props: Props): { reference: SummaryInput['reference']; dayOpen: boolean; current: StatsResult; comparison: StatsResult } {
-  const { currentQuery, comparisonQuery, dayOpen, reference } = statsStripQueries(props.query, props.compare)
-  return { reference, dayOpen, current: useStats(currentQuery), comparison: useStats(comparisonQuery) }
-}
-
 /** Anonymous mode has no source or page breakdowns, so only the totals are used. */
 function TotalsLead(props: Props) {
-  const { reference, dayOpen, current, comparison } = useStripTotals(props)
-  const totals = totalsOf(current.data)
+  const { reference, until, dayOpen, current, previous, comparisonLoading } = useStripStats(props.query, props.compare)
+  const totals = totalsOf(current.data?.totals)
   return (
     <Lead compact={props.compact} onFailed={props.onFailed} summary={{
-      loading: current.isLoading || comparison.isLoading,
+      loading: current.isLoading || comparisonLoading,
       failed: current.isError,
-      sentences: totals ? buildSummary({ ...props, reference, dayOpen, totals, previous: dayOpen ? undefined : totalsOf(comparison.data) }) : undefined,
+      sentences: totals ? buildSummary({ ...props, reference, until, dayOpen, totals, previous: totalsOf(previous) }) : undefined,
     }} />
   )
 }
 
 /** Also reads the first tabs of the Pages and Sources cards, again with the cards' own query shape. */
 function FullLead(props: Props) {
-  const { reference, dayOpen, current, comparison } = useStripTotals(props)
+  const { reference, until, dayOpen, current, previous, comparisonLoading } = useStripStats(props.query, props.compare)
   const sources = useStats({ ...props.query, metrics: ['visitors'], dimensions: ['source'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
   const pages = useStats({ ...props.query, metrics: ['visitors', 'pageviews', 'time_on_page', 'exit_rate'], dimensions: ['page'], orderBy: [{ column: 'visitors', direction: 'desc' }], limit: 10 })
-  const totals = totalsOf(current.data)
-  const loading = current.isLoading || comparison.isLoading || sources.isLoading || pages.isLoading
+  const totals = totalsOf(current.data?.totals)
+  const loading = current.isLoading || comparisonLoading || sources.isLoading || pages.isLoading
   // A failed breakdown only drops its sentence; the totals decide whether there is a summary at all.
   const comparisonRows = sources.data?.comparison?.rows
   return (
@@ -155,8 +154,9 @@ function FullLead(props: Props) {
           ...props,
           reference,
           totals,
+          until,
           dayOpen,
-          previous: dayOpen ? undefined : totalsOf(comparison.data),
+          previous: totalsOf(previous),
           sources: sources.data ? { rows: rowsOf(sources.data, 'source'), previousRows: comparisonRows ? rowsOf({ rows: comparisonRows }, 'source') : undefined } : undefined,
           topPage: pages.data ? rowsOf(pages.data, 'page')[0]?.name || undefined : undefined,
         })

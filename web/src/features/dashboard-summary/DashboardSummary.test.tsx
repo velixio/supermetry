@@ -87,6 +87,21 @@ describe('DashboardSummary', () => {
     }
   })
 
+  it('compares today with yesterday until the same hour, but not its sources', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-18T07:02:00Z'), toFake: ['Date'] })
+    try {
+      const range = { from: '2026-11-18', to: '2026-11-18' }
+      const totals = ok({ visitors: 65, bounce_rate: 50, visit_duration: 100 })
+      useStats.mockImplementation((request: StatsQuery) => request.dimensions?.[0] === 'source'
+        ? ok({}, [{ source: 'google.com', visitors: 60 }], [{ source: 'google.com', visitors: 10 }])
+        : request.dimensions ? ok({}) : { ...totals, data: { ...totals.data, comparison: { rows: [], totals: { visitors: 50, bounce_rate: 50, visit_duration: 100 }, date_range: range, until: '2026-11-17T07:00:00Z' } } })
+      renderSummary({ period: 'today', range, query: { ...query, dateRange: range } })
+      expect(screen.getByTestId('dashboard-summary-text').textContent?.replace(/\s/g, ' ')).toBe('65 people visited today, 30% more than yesterday until 7:00 AM.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('adds the biggest source mover and the top page from the cards queries', () => {
     serve({
       sources: ok({}, [{ source: 'google.com', visitors: 400 }], [{ source: 'google.com', visitors: 300 }]),

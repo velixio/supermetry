@@ -409,6 +409,9 @@ export const en = {
     reference: {
       previousPeriod: 'the {days, plural, one {# day} other {# days}} before',
       previousYear: 'the same dates last year',
+      yesterdayUntil: 'yesterday until {time}',
+      previousPeriodUntil: 'the {days, plural, one {# day} other {# days}} before until {time}',
+      previousYearUntil: 'the same dates last year until {time}',
     },
   },
 

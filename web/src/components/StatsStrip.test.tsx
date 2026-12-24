@@ -55,25 +55,63 @@ describe('StatsStrip', () => {
     expect(screen.queryByRole('button', { name: /^Visitors/ })).not.toBeInTheDocument()
   })
 
-  it('does not compare today with a whole day, and says why', () => {
-    vi.useFakeTimers({ now: new Date('2026-12-24T03:00:00Z'), toFake: ['Date'] })
-    try {
-      useStats.mockReturnValue(result({ visitors: 65 }))
-      // Still December 23 in New York.
-      const today = { ...query, timezone: 'America/New_York', dateRange: { from: '2026-12-23', to: '2026-12-23' } }
-      const view = render(<StatsStrip query={today} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
-      expect(screen.getByRole('button', { name: /^Visitors/ })).toHaveAccessibleName('Visitors 65 \u2014, Compared when the day is over')
-      expect(screen.getByTestId('kpi-reference')).toHaveTextContent(/^Compared when the day is over$/)
-      expect(useStats.mock.calls.every(([request]) => request.dateRange.from === '2026-12-23')).toBe(true)
-      view.unmount()
+  describe('a range that ends today', () => {
+    // Still December 23 in New York, 22:00.
+    beforeEach(() => void vi.useFakeTimers({ now: new Date('2026-12-24T03:00:00Z'), toFake: ['Date'] }))
+    afterEach(() => void vi.useRealTimers())
 
-      useStats.mockReset()
+    const newYork = { ...query, timezone: 'America/New_York' }
+    const today = { ...newYork, dateRange: { from: '2026-12-23', to: '2026-12-23' } }
+    const week = { ...newYork, dateRange: { from: '2026-12-17', to: '2026-12-23' } }
+    const withComparison = (totals: Record<string, number>, previous: Record<string, number>) => {
+      const answer = result(totals)
+      return { ...answer, data: { ...answer.data, comparison: { date_range: today.dateRange, rows: [], totals: previous, until: '2026-12-22T22:00:00-05:00' } } }
+    }
+    const reference = () => screen.getByTestId('kpi-reference').textContent?.replace(/\s/g, ' ')
+
+    it('compares today with yesterday until the same hour, with one request', () => {
+      useStats.mockReturnValue(withComparison({ visitors: 65 }, { visitors: 50 }))
+      render(<StatsStrip query={today} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /^Visitors 65 \+30%, up 30% vs yesterday until 10:00.PM$/ })).toBeVisible()
+      expect(reference()).toBe('Changes vs yesterday until 10:00 PM')
+      expect(new Set(useStats.mock.calls.map(([request]) => JSON.stringify(request))).size).toBe(1)
+      expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ dateRange: today.dateRange, compare: 'previous_period', compareUntilNow: true }))
+    })
+
+    it('names the hour for longer ranges and for the previous year', () => {
+      useStats.mockReturnValue(withComparison({ visitors: 65 }, { visitors: 50 }))
+      const view = render(<StatsStrip query={week} compare="previous_period" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(reference()).toBe('Changes vs previous 7 days until 10:00 PM')
+      view.rerender(<StatsStrip query={week} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(reference()).toBe('Changes vs same dates last year until 10:00 PM')
+      expect(useStats).toHaveBeenLastCalledWith(expect.objectContaining({ compare: 'previous_year', compareUntilNow: true }))
+    })
+
+    it('does not compare today with a whole day when the hours are gone, and says why', () => {
+      useStats.mockReturnValue(result({ visitors: 65 }))
+      render(<StatsStrip query={today} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /^Visitors/ })).toHaveAccessibleName('Visitors 65 \u2014, Compared when the day is over')
+      expect(reference()).toBe('Compared when the day is over')
+      expect(useStats.mock.calls.every(([request]) => request.dateRange.from === '2026-12-23')).toBe(true)
+    })
+
+    it('compares a longer range with whole days when the hours are gone', () => {
+      mockQuery({ visitors: 65 }, { visitors: 130 })
+      render(<StatsStrip query={week} compare="previous_year" variant="tabs" onSelectMetric={vi.fn()} />)
+      expect(screen.getByText('\u221250%')).toBeVisible()
+      expect(reference()).toBe('Changes vs same dates last year')
+      const request = useStats.mock.calls[1]![0] as StatsQuery
+      expect(request.dateRange).toEqual({ from: '2025-12-17', to: '2025-12-23' })
+      expect(request.compare).toBeUndefined()
+    })
+
+    it('leaves a day that is over as it was', () => {
       mockQuery({ visitors: 65 }, { visitors: 130 })
       render(<StatsStrip query={{ ...today, dateRange: { from: '2026-12-22', to: '2026-12-22' } }} compare="off" variant="tabs" onSelectMetric={vi.fn()} />)
       expect(screen.getByText('\u221250%')).toBeVisible()
-    } finally {
-      vi.useRealTimers()
-    }
+      expect(reference()).toBe('Changes vs previous 1 day')
+      expect(useStats.mock.calls.every(([request]) => !request.compareUntilNow)).toBe(true)
+    })
   })
 
   it('shows signed deltas with arrows and good/bad color', async () => {
