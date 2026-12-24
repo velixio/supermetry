@@ -93,6 +93,7 @@ func TestBackendPreservesExactComposeBytesAndDigestBeforeStopping(t *testing.T) 
 func TestBackendBackupFailureNeverMutatesComposeAndRecoveryStartsOnlyApp(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
+	fixture.probe.schema = 41 // as in the backup
 	job := updatehelper.Job{ID: "8", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
 	original := string(fixture.fs.files[updatedocker.ComposeFilePath])
 
@@ -109,7 +110,6 @@ func TestBackendBackupFailureNeverMutatesComposeAndRecoveryStartsOnlyApp(t *test
 	if err := fixture.backend.RunStep(context.Background(), updatehelper.StateBackup, job); err == nil {
 		t.Fatal("backup unexpectedly succeeded")
 	}
-	fixture.probe.schema = 41
 	if err := fixture.backend.Recover(context.Background(), updatehelper.RecoveryFailSafely, job); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,17 @@ func (b *fakeBackup) Create(_ context.Context, request updatedocker.BackupReques
 	return result, b.err
 }
 
+// upTo is a schema with every migration up to version.
+func upTo(version int64) updatehelper.Schema {
+	schema := updatehelper.Schema{Version: version, Migrations: []int64{}}
+	for n := int64(1); n <= version; n++ {
+		schema.Migrations = append(schema.Migrations, n)
+	}
+	return schema
+}
+
 type fakeProbe struct {
+	applied      func() updatehelper.Schema // instead of every migration up to schema
 	inspected    string
 	image        updatedocker.ImageInfo
 	readyURL     string
@@ -419,16 +429,20 @@ func (p *fakeProbe) Container(context.Context) (updatedocker.Container, error) {
 	return p.containerOf(), nil
 }
 
-func (p *fakeProbe) SchemaVersion(context.Context) (int64, error) {
+func (p *fakeProbe) Schema(context.Context) (updatehelper.Schema, error) {
+	if p.applied != nil {
+		return p.applied(), nil
+	}
 	if p.schemaOf != nil {
-		return p.schemaOf()
+		version, err := p.schemaOf()
+		return upTo(version), err
 	}
 	if len(p.schemas) > 0 {
 		value := p.schemas[0]
 		p.schemas = p.schemas[1:]
-		return value, nil
+		return upTo(value), nil
 	}
-	return p.schema, nil
+	return upTo(p.schema), nil
 }
 
 func containsCall(calls []command, parts ...string) bool {

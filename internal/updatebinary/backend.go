@@ -92,7 +92,7 @@ type HealthStatus struct {
 
 type Probe interface {
 	Check(context.Context, string) (HealthStatus, error)
-	CurrentSchema(context.Context) (int64, error)
+	CurrentSchema(context.Context) (updatehelper.Schema, error)
 }
 
 type Config struct {
@@ -104,7 +104,7 @@ type Config struct {
 	Backup         BackupCreator
 	Probe          Probe
 	CurrentVersion string
-	CurrentSchema  int64
+	CurrentSchema  updatehelper.Schema
 	Environment    []string
 	GOOS           string
 	GOARCH         string
@@ -126,7 +126,7 @@ type Backend struct {
 	backup         BackupCreator
 	probe          Probe
 	currentVersion string
-	currentSchema  int64
+	currentSchema  updatehelper.Schema
 	environment    []string
 	goos           string
 	goarch         string
@@ -152,7 +152,7 @@ func New(config Config) (*Backend, error) {
 	if config.CurrentVersion != "" && !stableVersion(config.CurrentVersion) {
 		return nil, errors.New("current version must be a canonical stable semantic version")
 	}
-	if config.CurrentSchema < 0 {
+	if config.CurrentSchema.Version < 0 {
 		return nil, errors.New("current schema version cannot be negative")
 	}
 	if config.GOOS == "" {
@@ -249,14 +249,18 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		return errors.Join(ErrRecoveryRequired, err)
 	}
 	unsafe := func(err error) error { return errors.Join(ErrRecoveryRequired, err) }
+	before, err := b.schemaBefore(job, state)
+	if err != nil {
+		return unsafe(err)
+	}
 	service, err := b.look(ctx, job, state)
 	if err == nil && !service.running {
-		var liveSchema int64
+		var liveSchema updatehelper.Schema
 		if liveSchema, err = b.probe.CurrentSchema(ctx); err != nil {
 			return fmt.Errorf("read current database schema: %w", err)
 		}
-		if liveSchema != state.CurrentSchema && (!state.Manifest.Schema.RollbackCompatible || liveSchema > state.Manifest.Schema.Version) {
-			return unsafe(fmt.Errorf("the schema changed from %d to %d", state.CurrentSchema, liveSchema))
+		if !before.Same(liveSchema) && (!state.Manifest.Schema.RollbackCompatible || liveSchema.Version > state.Manifest.Schema.Version) {
+			return unsafe(errors.New(before.Change(liveSchema)))
 		}
 		service, err = b.look(ctx, job, state)
 	}
@@ -301,6 +305,10 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err != nil {
 		return unsafe(err)
 	}
+	before, err := b.schemaBefore(job, state)
+	if err != nil {
+		return unsafe(err)
+	}
 	var service runningService
 	look := func() error {
 		if service, err = b.look(ctx, job, state); err != nil {
@@ -332,12 +340,12 @@ func (b *Backend) CheckResume(ctx context.Context, job updatehelper.Job) error {
 	if err := look(); err != nil { // it may have taken a while
 		return err
 	}
-	latest := state.Manifest.Schema.Version
+	ours := before.KeptIn(schema) && schema.Version <= state.Manifest.Schema.Version
 	if service.link == state.OldTarget && !state.Manifest.Schema.RollbackCompatible {
-		latest = state.CurrentSchema
+		ours = before.Same(schema)
 	}
-	if schema < state.CurrentSchema || schema > latest {
-		return unsafe(fmt.Errorf("schema %d belongs to another version", schema))
+	if !ours {
+		return unsafe(fmt.Errorf("schema %d belongs to another version: %s", schema.Version, before.Change(schema)))
 	}
 	return nil
 }
@@ -530,7 +538,14 @@ func (b *Backend) preflight(job updatehelper.Job) error {
 	if err := b.requireFreeSpace(); err != nil {
 		return err
 	}
-	return b.saveState(job, persistedState{CurrentVersion: b.currentVersion, CurrentSchema: b.currentSchema, OldTarget: target})
+	migrations, err := b.currentSchema.EncodeMigrations()
+	if err != nil {
+		return err
+	}
+	if err := b.writeAtomic(b.migrationsPath(job), migrations, 0o600); err != nil {
+		return fmt.Errorf("preserve the list of migrations: %w", err)
+	}
+	return b.saveState(job, persistedState{CurrentVersion: b.currentVersion, CurrentSchema: b.currentSchema.Version, OldTarget: target})
 }
 
 // minFreeBytes covers the downloaded archive, its extracted binary and the new version slot
@@ -844,6 +859,9 @@ func (b *Backend) jobDir(job updatehelper.Job) string { return filepath.Join(b.s
 func (b *Backend) statePath(job updatehelper.Job) string {
 	return filepath.Join(b.jobDir(job), "state.json")
 }
+func (b *Backend) migrationsPath(job updatehelper.Job) string {
+	return filepath.Join(b.jobDir(job), "migrations.json")
+}
 func (b *Backend) manifestPath(job updatehelper.Job) string {
 	return filepath.Join(b.jobDir(job), "release-manifest.json")
 }
@@ -855,6 +873,19 @@ func (b *Backend) archivePath(job updatehelper.Job) string {
 }
 func (b *Backend) binaryPath(job updatehelper.Job) string {
 	return filepath.Join(b.jobDir(job), "supermetry")
+}
+
+// schemaBefore is the schema that the previous version ran with.
+func (b *Backend) schemaBefore(job updatehelper.Job, state persistedState) (updatehelper.Schema, error) {
+	before := updatehelper.Schema{Version: state.CurrentSchema}
+	data, err := b.fs.ReadFile(b.migrationsPath(job))
+	if errors.Is(err, os.ErrNotExist) {
+		return before, nil // an older helper began this job
+	}
+	if err != nil {
+		return before, fmt.Errorf("read the preserved list of migrations: %w", err)
+	}
+	return before.WithMigrations(data)
 }
 
 func (b *Backend) saveState(job updatehelper.Job, state persistedState) error {
