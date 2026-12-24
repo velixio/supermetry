@@ -14,6 +14,9 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '@/lib/queryClient'
 
+// Every test starts on a page of its own, which is no change of page.
+vi.mock('@/lib/returnFocus', async (original) => ({ ...(await original<typeof import('@/lib/returnFocus')>()), pageChanged: () => undefined }))
+
 const { loadPalette, useLiveSummary, useUpdateStatus, useReplayAvailability, privateRequest, shortcuts, toggleTheme, requestLogout } = vi.hoisted(() => ({
   loadPalette: vi.fn(),
   useLiveSummary: vi.fn(),
@@ -171,9 +174,12 @@ describe('AppShell live visitor badge', () => {
     document.cookie = 'sidebar_state=; path=/; max-age=0'
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     document.cookie = 'sidebar_state=; path=/; max-age=0'
     cleanup()
+    // Ends the watch over the focus that a closed dialog leaves behind.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    fireEvent.pointerDown(document.body)
     toast.dismiss()
     vi.clearAllMocks()
   })

@@ -8,3 +8,6 @@ if (typeof window !== 'undefined' && typeof window.ResizeObserver === 'undefined
   }
   window.ResizeObserver = ResizeObserverFallback as unknown as typeof ResizeObserver
 }
+
+// jsdom calls a document without a focused element unfocused; in a browser its window still has the focus.
+if (typeof document !== 'undefined') document.hasFocus = () => true

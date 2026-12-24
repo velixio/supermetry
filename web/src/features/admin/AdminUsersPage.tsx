@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -13,24 +13,25 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
-import { returnFocus } from '@/lib/returnFocus'
 import { en } from '@/messages/en'
 import { pagesAdmin } from '@/messages/pagesAdmin'
+import { loadPage } from '@/lib/returnFocus'
 import { uiFlows } from '@/messages/uiFlows'
 import {
-  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, useUpdateAdminUser,
+  useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, usePasswordLinkState, useUpdateAdminUser,
   type AdminUser, type AdminUserCreated, type AdminUserPatch,
 } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, SearchForm, SortHeader, useAdminSort, cellClass, formatDate, tableClass, useAdminSearch } from './AdminCommon'
+import { OneTimeLink } from './OneTimeLink'
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (email: string) => void; onCloseAutoFocus: (event: Event) => void }) {
+function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (email: string) => void }) {
   const create = useCreateAdminUser()
   const [sendReset, setSendReset] = useState(true)
   const [created, setCreated] = useState<AdminUserCreated | null>(null)
-  const { copied, copy } = useCopyStatus()
+  const linkState = usePasswordLinkState(created?.id ?? 0, created?.reset_id)
+  const linkOpen = created !== null && linkState === 'open'
   const close = (next: boolean) => {
     if (create.isPending) return
     if (!next) {
@@ -57,18 +58,20 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   }
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent step={created ? 'link' : 'form'} onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        step={created ? 'link' : 'form'}
+        {...(created ? { 'aria-describedby': linkOpen ? 'one-time-link-hint' : undefined } : {})}
+        // The link is shown only once, so a stray key or click must not close it.
+        onEscapeKeyDown={(event) => { if (linkOpen) event.preventDefault() }}
+        onInteractOutside={(event) => { if (linkOpen) event.preventDefault() }}
+      >
         <DialogHeader>
           <DialogTitle>{created ? uiFlows.admin.linkTitle : uiFlows.admin.addUserTitle}</DialogTitle>
-          <DialogDescription>{created ? uiFlows.admin.linkHint : uiFlows.admin.addUserDescription}</DialogDescription>
+          {created ? null : <DialogDescription>{uiFlows.admin.addUserDescription}</DialogDescription>}
         </DialogHeader>
         {created?.reset_url ? (
           <div className="flex flex-col gap-3">
-            <code className="rounded-md bg-muted px-3 py-2 text-xs break-all select-all" aria-label={uiFlows.admin.linkTitle}>{created.reset_url}</code>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" onClick={() => void copy(created.reset_url ?? '')}>{uiFlows.common.copy}</Button>
-              {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
-            </div>
+            <OneTimeLink userId={created.id} url={created.reset_url} resetId={created.reset_id} hintId="one-time-link-hint" />
             <DialogFooter><Button type="button" onClick={() => close(false)}>{uiFlows.common.close}</Button></DialogFooter>
           </div>
         ) : (
@@ -108,7 +111,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, onCloseAutoFocus }: {
   )
 }
 
-function ImpersonateDialog({ user, adminTotpEnabled, onClose, onCloseAutoFocus, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onCloseAutoFocus: (event: Event) => void; onSignedIn: () => void }) {
+function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onSignedIn: () => void }) {
   const impersonate = useImpersonateUser()
   const close = () => {
     if (impersonate.isPending) return
@@ -126,7 +129,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onCloseAutoFocus, 
   }
   return (
     <Dialog open={user !== null} onOpenChange={(open) => { if (!open) close() }}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{user ? uiFlows.admin.signInAsTitle(user.email) : uiFlows.admin.signInAs}</DialogTitle>
           <DialogDescription>{uiFlows.admin.signInAsBody}</DialogDescription>
@@ -152,7 +155,7 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onCloseAutoFocus, 
 
 type PendingAction = { user: AdminUser; patch: AdminUserPatch; title: string; body: string } | null
 
-export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => window.location.assign('/app') }: {
+export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => loadPage('/app') }: {
   currentUserId?: number
   /** Whether the signed-in admin uses two-factor authentication (their code is then required to sign in as a user). */
   adminTotpEnabled?: boolean
@@ -169,15 +172,8 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [pending, setPending] = useState<PendingAction>(null)
   const [creating, setCreating] = useState(false)
   const [impersonating, setImpersonating] = useState<AdminUser | null>(null)
-  // The dialogs have no trigger of their own to return the focus to.
-  const opener = useRef<HTMLButtonElement | null>(null)
-  const toOpener = (event: Event) => returnFocus(event, opener.current)
   const [notice, setNotice] = useState('')
 
-  const ask = (button: HTMLButtonElement, action: PendingAction) => {
-    opener.current = button
-    setPending(action)
-  }
   const act = (user: AdminUser, patch: AdminUserPatch) => {
     setNotice('')
     update.mutate({ id: user.id, patch }, { onSuccess: () => setNotice(uiFlows.admin.actionDone) })
@@ -187,7 +183,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
     <AdminPage title={en.admin.users}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SearchForm onSearch={setSearch} initial={search} />
-        <Button type="button" className="max-sm:min-h-11" onClick={(event) => { opener.current = event.currentTarget; setCreating(true) }}>{uiFlows.admin.addUser}</Button>
+        <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>
       </div>
       <ErrorLine error={users.error ?? (pending ? null : update.error)} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
@@ -221,9 +217,9 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                       <div className="flex flex-wrap gap-1">
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || self}
                           aria-label={user.disabled ? pagesAdmin.users.enableFor(user.email) : pagesAdmin.users.disableFor(user.email)}
-                          onClick={(event) => user.disabled
+                          onClick={() => user.disabled
                             ? act(user, { disabled: false })
-                            : ask(event.currentTarget, { user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
+                            : setPending({ user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
                           {user.disabled ? en.admin.enable : en.admin.disable}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || user.password_reset_required}
@@ -232,14 +228,14 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || (self && user.instance_admin)}
                           aria-label={user.instance_admin ? pagesAdmin.users.demoteFor(user.email) : pagesAdmin.users.promoteFor(user.email)}
-                          onClick={(event) => user.instance_admin
-                            ? ask(event.currentTarget, { user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
+                          onClick={() => user.instance_admin
+                            ? setPending({ user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
                             : act(user, { instance_admin: true })}>
                           {user.instance_admin ? en.admin.demote : en.admin.promote}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11"
                           disabled={self || user.instance_admin || user.disabled || user.password_reset_required}
-                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={(event) => { opener.current = event.currentTarget; setImpersonating(user) }}>
+                          aria-label={uiFlows.admin.signInAsAria(user.email)} onClick={() => setImpersonating(user)}>
                           {uiFlows.admin.signInAs}
                         </Button>
                       </div>
@@ -253,7 +249,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
       ) : null}
       <LoadMore query={users} />
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !update.isPending) { update.reset(); setPending(null) } }}>
-        <AlertDialogContent onCloseAutoFocus={toOpener}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{pending?.title}</AlertDialogTitle>
             <AlertDialogDescription>{pending?.body}</AlertDialogDescription>
@@ -271,8 +267,8 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={(email) => setNotice(uiFlows.admin.created(email))} onCloseAutoFocus={toOpener} />
-      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onCloseAutoFocus={toOpener} onSignedIn={onImpersonated} />
+      <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={(email) => setNotice(uiFlows.admin.created(email))} />
+      <ImpersonateDialog user={impersonating} adminTotpEnabled={adminTotpEnabled} onClose={() => setImpersonating(null)} onSignedIn={onImpersonated} />
     </AdminPage>
   )
 }

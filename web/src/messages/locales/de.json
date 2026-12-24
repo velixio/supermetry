@@ -4934,6 +4934,8 @@
   "uiFlows.admin.created": "Benutzer {email} angelegt.",
   "uiFlows.admin.linkTitle": "Einmal-Link für das Passwort",
   "uiFlows.admin.linkHint": "E-Mail ist aus. Teilen Sie diesen Einmal-Link.",
+  "uiFlows.admin.linkUsed": "Dieser Link wurde verwendet. Das Passwort ist festgelegt.",
+  "uiFlows.admin.linkExpired": "Dieser Link funktioniert nicht mehr. Senden Sie einen Passwort-Reset, um einen neuen zu erhalten.",
   "uiFlows.admin.signInAs": "Als Benutzer anmelden",
   "uiFlows.admin.signInAsAria": "Als Benutzer anmelden: {email}",
   "uiFlows.admin.signInAsTitle": "Als {email} anmelden?",

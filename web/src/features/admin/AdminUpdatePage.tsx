@@ -24,6 +24,15 @@ function newIdempotencyKey() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+// Whether the running version is the target of the update that failed, or a newer
+// one: then someone has finished the recovery.
+function runs(version: string | null | undefined, target: string) {
+  const [running, wanted] = [version, target].map((value) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value ?? '')?.slice(1).map(Number))
+  if (!running || !wanted) return false
+  const different = running.findIndex((part, index) => part !== wanted[index])
+  return different < 0 || running[different]! > wanted[different]!
+}
+
 function VersionValue({ value }: { value: string | null | undefined }) {
   return <dd className="break-all text-sm font-medium">{value || en.admin.unknownVersion}</dd>
 }
@@ -183,7 +192,8 @@ export function AdminUpdatePage() {
   // While an update restarts the service, failed status polls are expected, not an error.
   const errors = [activeJob ? undefined : status.error instanceof Error ? status.error.message : status.error, check.error instanceof Error ? check.error.message : undefined, status.data?.check_error]
     .filter((error): error is string => typeof error === 'string' && error.length > 0)
-  const canApply = Boolean(status.data?.update_supported && status.data.update_available && status.data.latest_version && !activeJob && job?.status !== 'recovery_required')
+  const needsRecovery = job?.status === 'recovery_required' && !runs(status.data?.current_version, job.target_version)
+  const canApply = Boolean(status.data?.update_supported && status.data.update_available && status.data.latest_version && !activeJob && !needsRecovery)
 
   return (
     <AdminPage title={en.admin.update} description={en.admin.updateDescription}>
@@ -216,7 +226,7 @@ export function AdminUpdatePage() {
           </CardFooter>
         </Card>
       ) : null}
-      {job ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
+      {job && (job.status !== 'recovery_required' || needsRecovery) ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
       {status.data ? <UpdateHistory jobs={status.data.history ?? []} /> : null}
       {status.data && !status.data.update_supported ? (
         <Alert role="status" className="max-w-xl"><InfoIcon aria-hidden="true" /><AlertTitle>{en.admin.installUnavailable}</AlertTitle><AlertDescription>{en.admin.installUnavailableDescription}</AlertDescription></Alert>

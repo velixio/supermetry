@@ -99,3 +99,8 @@ describe('a dialog without controls', () => {
     expect(body()).toHaveFocus()
   })
 })
+
+it('has a ring of its own only while it is a tab stop', () => {
+  render(wizard('one'))
+  expect(body().className).not.toContain('focus-visible:')
+})

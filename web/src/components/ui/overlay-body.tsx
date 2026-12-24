@@ -108,7 +108,10 @@ export function OverlayBody({
       role={needsFocus ? "group" : undefined}
       aria-labelledby={needsFocus ? name : undefined}
       className={cn(
-        "min-h-0 flex-auto scroll-py-6 overflow-y-auto overscroll-contain rounded-[inherit] wrap-break-word outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid",
+        "min-h-0 flex-auto scroll-py-6 overflow-y-auto overscroll-contain rounded-[inherit] wrap-break-word outline-none",
+        // Only as a tab stop: a click can focus the area too, and the next key would draw a ring around all of it.
+        needsFocus &&
+          "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid",
         className
       )}
       onFocus={(event) => {

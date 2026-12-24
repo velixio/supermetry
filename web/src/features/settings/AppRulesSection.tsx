@@ -53,7 +53,7 @@ export function AppRulesSection({ orgId, siteId, canEdit }: { orgId: number; sit
     <section className="flex flex-col gap-6 rounded-lg bg-card p-4" aria-label={m.label}>
       <div className="flex flex-col gap-3">
         <div>
-          <h3 className="text-sm font-semibold">{m.ownership.title}</h3>
+          <h2 className="text-sm font-semibold">{m.ownership.title}</h2>
           <p className="text-sm text-muted-foreground">
             {m.ownership.description.beforeStar} <code>*</code> {m.ownership.description.afterStar} <code>?</code> {m.ownership.description.afterQuestionMark}
           </p>
@@ -91,7 +91,7 @@ export function AppRulesSection({ orgId, siteId, canEdit }: { orgId: number; sit
 
       <div className="flex flex-col gap-3">
         <div>
-          <h3 className="text-sm font-semibold">{m.grouping.title}</h3>
+          <h2 className="text-sm font-semibold">{m.grouping.title}</h2>
           <p className="text-sm text-muted-foreground">
             {m.grouping.description.beforeCode} <code>{'{{ default }}'}</code> {m.grouping.description.afterCode}
           </p>

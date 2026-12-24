@@ -3,6 +3,7 @@ package platformhttp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,10 +107,19 @@ func TestAdminCreateUserResetURLWithoutMail(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body)
 	}
 	var body struct {
+		ID       int64  `json:"id"`
 		ResetURL string `json:"reset_url"`
+		ResetID  string `json:"reset_id"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/private/admin/users/%d/password-reset/%s", body.ID, body.ResetID), nil)
+	request.Header.Set("X-Test-Actor", "admin")
+	state := httptest.NewRecorder()
+	e.handler.ServeHTTP(state, request)
+	if state.Code != http.StatusOK || !strings.HasPrefix(state.Body.String(), `{"state":"open","expires_in":`) {
+		t.Fatalf("link state = %d %s", state.Code, state.Body)
 	}
 	if !strings.HasPrefix(body.ResetURL, "https://app.example.test/reset/") || len(body.ResetURL) < 80 {
 		t.Fatalf("reset_url = %q", body.ResetURL)

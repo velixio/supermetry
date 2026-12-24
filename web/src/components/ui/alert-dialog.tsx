@@ -6,6 +6,7 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { OverlayBody } from "@/components/ui/overlay-body"
+import { RememberFocus, useReturnFocus } from "@/lib/returnFocus"
 
 function AlertDialog({
   ...props
@@ -49,14 +50,17 @@ function AlertDialogContent({
   className,
   size = "default",
   children,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
 }) {
+  const focus = useReturnFocus(onCloseAutoFocus)
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
+        ref={focus.memory.content}
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
@@ -64,7 +68,9 @@ function AlertDialogContent({
           className
         )}
         {...props}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
       >
+        <RememberFocus {...focus.memory} />
         <OverlayBody className="grid grid-cols-[minmax(0,1fr)] gap-4 p-[min(1.5rem,24px)]">
           {children}
         </OverlayBody>
