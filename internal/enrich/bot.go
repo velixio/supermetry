@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -192,30 +191,36 @@ var crawlerPatternOverrides = map[string]string{
 }
 
 // httpClientPatterns are the patterns of the list that name an HTTP library or tool
-// and not a crawler. Servers, apps and scripts report their own errors with them.
-var httpClientPatterns = map[string]bool{
-	"[wW]get":               true,
-	"^Apache-HttpClient":    true,
-	"^HTTPie\\/":            true,
-	"^PHP-Curl-Class":       true,
-	"^curl":                 true,
-	"CustomAsyncHttpClient": true,
-	"Fetch\\/":              true, // also matches node-fetch/1.0
-	"Go-http-client":        true,
-	"HttpUrlConnection":     true,
-	"Indy Library":          true,
-	"Pcore-HTTP":            true,
-	"Python-urllib":         true,
-	"aiohttp":               true,
-	"axios":                 true,
-	"http_get":              true,
-	"httpx":                 true,
-	"libwww-perl":           true,
-	"lwp-trivial":           true,
-	"node-fetch":            true,
-	"okhttp":                true,
-	"python-requests":       true,
-	"sindresorhus\\/got":    true,
+// and not a crawler. Servers, apps and scripts report their own errors with them. The
+// value is what still counts as a crawler, if anything.
+var httpClientPatterns = map[string]string{
+	"[wW]get":               `.wget|^wgetbot`,
+	"^Apache-HttpClient":    "",
+	"^HTTPie\\/":            "",
+	"^PHP-Curl-Class":       "",
+	"^curl":                 "",
+	"CustomAsyncHttpClient": "",
+	"Fetch\\/":              "", // also matches node-fetch/1.0
+	"Go-http-client":        "",
+	"HttpUrlConnection":     "",
+	"Indy Library":          "",
+	"Pcore-HTTP":            "",
+	"Python-urllib":         "",
+	"aiohttp":               "",
+	"axios":                 "",
+	"http_get":              "",
+	"httpx":                 "",
+	"libwww-perl":           `.libwww-perl`,
+	"lwp-trivial":           "",
+	"node-fetch":            "",
+	"okhttp":                "",
+	"python-requests":       "",
+	"sindresorhus\\/got":    "",
+	"AHC\\/":                "",
+	"Jetty":                 "",
+	"AnyEvent":              "",
+	"httpunit":              "",
+	"Salesforce\\.com":      "",
 }
 
 func crawlerPatterns() ([]string, error) {
@@ -295,16 +300,25 @@ var loadAppCrawlers = sync.OnceValues(func() (*regexp.Regexp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return compileCrawlers(slices.DeleteFunc(patterns, func(pattern string) bool { return httpClientPatterns[pattern] }))
+	kept := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		if rest, client := httpClientPatterns[pattern]; client {
+			pattern = rest
+		}
+		if pattern != "" {
+			kept = append(kept, pattern)
+		}
+	}
+	return compileCrawlers(kept)
 })
 
 // IsCrawlerUA reports whether an app event with this user agent comes from a
 // crawler. Unlike Bot it needs no Enricher and treats an empty user agent as not
-// a crawler, because SDKs outside browsers may send none. HTTP libraries and
-// headless browsers are none either: servers, scripts and automated test runs
-// report their own errors.
+// a crawler, because SDKs outside browsers may send none. Sentry SDKs, HTTP
+// libraries and headless browsers are none either: servers, scripts and automated
+// test runs report their own errors.
 func IsCrawlerUA(ua string) bool {
-	if ua == "" || headlessPattern.MatchString(ua) {
+	if ua == "" || strings.HasPrefix(ua, "sentry.") || strings.HasPrefix(ua, "sentry-") || headlessPattern.MatchString(ua) {
 		return false
 	}
 	crawlers, err := loadAppCrawlers()

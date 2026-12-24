@@ -233,6 +233,9 @@ func TestIsCrawlerUA(t *testing.T) {
 	for ua, want := range map[string]bool{
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)": true,
 		"Scrapy/2.13.4 (+https://scrapy.org)":                                      true,
+		"WordPress/6.9; https://shop.example.test":                                 true,
+		"WGETbot/1.0 (+http://wget.alanreed.org)":                                  true,
+		"2Bone_LinkChecker/1.0 libwww-perl/6.03":                                   true,
 		"":                                                                         false,
 		desktopUserAgent():                                                         false,
 	} {
@@ -255,7 +258,7 @@ func TestHTTPLibrariesAreBotsOnlyForWebsites(t *testing.T) {
 		"Apache-HttpClient/5.5 (Java/21.0.1)", "Jersey/2.25.1 (HttpUrlConnection 1.8.0_141)", "axios/1.13.2",
 		"node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", "got (https://github.com/sindresorhus/got)",
 		"HTTPie/3.2.4", "libwww-perl/6.80", "PHP-Curl-Class/9.19.2 PHP/8.4.1 curl/8.17.0",
-		"Mozilla/3.0 (compatible; Indy Library)",
+		"Mozilla/3.0 (compatible; Indy Library)", "AHC/2.1", "Jetty/12.0.5",
 	} {
 		if enrich.IsCrawlerUA(ua) {
 			t.Errorf("IsCrawlerUA(%q) = true", ua)
