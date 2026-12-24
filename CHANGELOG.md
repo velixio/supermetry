@@ -240,6 +240,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App Monitoring: an issue shows its kind, status, number of events and dates on a phone too.
 - App Monitoring: issues, releases and transactions whose name contains the word Detail show their title and facts.
 - **Retry** after an error keeps the keyboard focus: it goes to the heading of the card, or to the title of the page. Before, it was lost.
+- Settings, General can be saved without a revenue currency. Before, the page asked for one every time, although the choice is permanent. When you enter a currency, the page now asks first and says that it cannot be changed later.
 
 ## v0.1.38 (2026-12-22)
 

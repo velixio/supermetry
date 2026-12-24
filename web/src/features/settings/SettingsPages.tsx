@@ -177,7 +177,17 @@ export function SiteGeneralPage({
   const config = useInstanceConfig();
   const policy = retentionPolicy(config.data);
   const isApp = site.data?.kind === "app";
-  const [pendingLower, setPendingLower] = useState<Record<string, unknown> | null>(null);
+  // What a save still has to ask about, one question after the other. Cancelling any of them saves nothing.
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; ask: "currency" | "retention" } | null>(null);
+  function askOrSave(body: Record<string, unknown>, currencyConfirmed = false) {
+    const current = site.data?.retention_days;
+    if (body.revenue_currency !== undefined && !currencyConfirmed) setPending({ body, ask: "currency" });
+    else if (current !== undefined && lowersRetention(current, Number(body.retention_days))) setPending({ body, ask: "retention" });
+    else {
+      setPending(null);
+      save.mutate(body);
+    }
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -195,13 +205,10 @@ export function SiteGeneralPage({
       retention_days: Number(data.get("retention")),
       ...(revenueCurrency ? { revenue_currency: revenueCurrency } : {}),
     };
-    const current = site.data?.retention_days;
-    if (current !== undefined && lowersRetention(current, Number(body.retention_days))) {
-      setPendingLower(body);
-      return;
-    }
-    save.mutate(body);
+    askOrSave(body);
   }
+  const pendingDays = Number(pending?.body.retention_days ?? 0);
+  const pendingCurrency = String(pending?.body.revenue_currency ?? "");
   return (
     <Page title={pagesSettingsSite.general.title}>
       <Surface>
@@ -287,19 +294,31 @@ export function SiteGeneralPage({
                 {save.isPending ? uiFlows.common.saving : pagesSettingsSite.general.save}
               </Button>
             </form>
-            <AlertDialog open={pendingLower !== null} onOpenChange={(open) => { if (!open) setPendingLower(null); }}>
+            <AlertDialog open={pending?.ask === "currency"} onOpenChange={(open) => { if (!open) setPending(null); }}>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{uiFlows.site.lowerTitle(Number(pendingLower?.retention_days ?? 0))}</AlertDialogTitle>
-                  <AlertDialogDescription>{uiFlows.site.lowerBody(Number(pendingLower?.retention_days ?? 0))}</AlertDialogDescription>
+                  <AlertDialogTitle>{uiFlows.site.currencyTitle(pendingCurrency)}</AlertDialogTitle>
+                  <AlertDialogDescription>{uiFlows.site.currencyBody}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
+                  <Button onClick={() => { if (pending) askOrSave(pending.body, true); }}>{uiFlows.site.currencyConfirm(pendingCurrency)}</Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={pending?.ask === "retention"} onOpenChange={(open) => { if (!open) setPending(null); }}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{uiFlows.site.lowerTitle(pendingDays)}</AlertDialogTitle>
+                  <AlertDialogDescription>{uiFlows.site.lowerBody(pendingDays)}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{uiFlows.common.cancel}</AlertDialogCancel>
                   <AlertDialogAction
                     variant="destructive"
                     onClick={() => {
-                      if (pendingLower) save.mutate(pendingLower);
-                      setPendingLower(null);
+                      if (pending) save.mutate(pending.body);
+                      setPending(null);
                     }}
                   >
                     {uiFlows.site.lowerConfirm}
@@ -342,7 +361,7 @@ export function RevenueCurrencySettings({ site, role }: { site: Site; role: Role
   const allowed = role === "owner" || role === "admin";
   return (
     <Field>
-      <LabelTip htmlFor="site-revenue-currency" tip={allowed ? pagesSettingsSite.revenue.chooseTip : pagesSettingsSite.revenue.unauthorizedTip}>{pagesSettingsSite.revenue.currency}</LabelTip>
+      <LabelTip htmlFor="site-revenue-currency" tip={allowed ? pagesSettingsSite.revenue.chooseTip : pagesSettingsSite.revenue.unauthorizedTip}>{uiFlows.site.currency}</LabelTip>
       <Input
         id="site-revenue-currency"
         name="revenue_currency"
@@ -350,7 +369,6 @@ export function RevenueCurrencySettings({ site, role }: { site: Site; role: Role
         pattern="[A-Za-z]{3}"
         placeholder="USD"
         disabled={!allowed}
-        required={allowed}
       />
     </Field>
   );

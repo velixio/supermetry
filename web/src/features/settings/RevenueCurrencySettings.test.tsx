@@ -17,10 +17,10 @@ const site = {
 describe('RevenueCurrencySettings', () => {
   afterEach(cleanup)
 
-  it('lets an owner configure an unconfigured project with permanent-choice copy', () => {
+  it('does not require a currency and says that the choice is permanent', () => {
     render(<RevenueCurrencySettings role="owner" site={{ ...site, revenue_currency_state: 'unconfigured' }} />)
-    expect(screen.getByLabelText('Revenue currency')).toBeRequired()
-    fireEvent.click(screen.getByRole('button', { name: 'About Revenue currency' }))
+    expect(screen.getByLabelText('Revenue currency (optional)')).not.toBeRequired()
+    fireEvent.click(screen.getByRole('button', { name: 'About Revenue currency (optional)' }))
     expect(screen.getAllByText(/Permanent once chosen/i).length).toBeGreaterThan(0)
   })
 

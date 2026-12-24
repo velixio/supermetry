@@ -133,10 +133,55 @@ describe('site retention', () => {
     renderPage()
     await screen.findByLabelText('Name')
     expect(screen.queryByLabelText('Allowed hosts')).toBeNull()
-    expect(screen.queryByLabelText('Revenue currency')).toBeNull()
+    expect(screen.queryByLabelText(/Revenue currency/)).toBeNull()
     expect(screen.queryByText(/Site icon/i)).toBeNull()
     expect(screen.queryByText(/profiles/i)).toBeNull()
     expect(screen.getByLabelText('Time zone')).toBeInTheDocument()
     expect(screen.getByLabelText('Raw data retention')).toBeInTheDocument()
+  })
+})
+
+describe('revenue currency', () => {
+  beforeEach(() => {
+    privateRequest.mockReset()
+    privateRequest.mockImplementation(async (method: string) => (method === 'GET'
+      ? { ...site, retention_days: 365, revenue_currency: undefined, revenue_currency_state: 'unconfigured' }
+      : { ...site, retention_days: 365 }))
+  })
+  afterEach(cleanup)
+
+  const patches = () => privateRequest.mock.calls.filter(([method]) => method === 'PATCH').map(([, , options]) => options.body)
+  function renderPage() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    renderWithRouter(<QueryClientProvider client={client}><SiteGeneralPage orgId={3} role="owner" siteId={7} /></QueryClientProvider>)
+  }
+
+  it('saves other settings without a currency and does not mention it', async () => {
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Allowed hosts'), { target: { value: 'voicestudio.sh, www.voicestudio.sh' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    expect(patches()[0]).toMatchObject({ hosts: ['voicestudio.sh', 'www.voicestudio.sh'] })
+    expect(patches()[0]).not.toHaveProperty('revenue_currency')
+    expect((screen.getByLabelText('Allowed hosts') as HTMLInputElement).form!.checkValidity()).toBe(true)
+  })
+
+  it('asks before a currency is set for good, and Cancel saves nothing', async () => {
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Revenue currency (optional)'), { target: { value: 'eur' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Use EUR for all revenue of this project?' })).toHaveTextContent(/permanent/)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(patches()).toHaveLength(0)
+
+    // Both questions are asked if raw data would be deleted too.
+    fireEvent.change(screen.getByLabelText('Raw data retention'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use EUR' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Lower retention to 30 days?' })).toBeVisible()
+    expect(patches()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Lower retention' }))
+    await waitFor(() => expect(patches()).toEqual([expect.objectContaining({ revenue_currency: 'EUR', retention_days: 30 })]))
   })
 })
