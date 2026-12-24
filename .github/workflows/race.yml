@@ -1,6 +1,7 @@
 # Go tests with the race detector, started by hand for the packages that a change touches:
 #   gh workflow run race.yml --ref <branch> -f packages="./internal/query ./internal/writer"
 # They take several times as long as the normal tests, so CI does not run them on every push.
+# The repository is public, and so are the branch, the inputs and the log of such a run.
 name: Race tests
 run-name: "Race tests: ${{ inputs.packages }}"
 
@@ -106,19 +107,40 @@ jobs:
           COUNT: ${{ inputs.count }}
         run: |
           set -euo pipefail
-          read -r -a pkgs <<< "$PACKAGES"
+          read -r -d '' -a pkgs <<< "$PACKAGES" || true # also over several lines
           if [ "${#pkgs[@]}" -eq 0 ]; then echo "::error::no packages"; exit 1; fi
           for pkg in "${pkgs[@]}"; do
             [[ "$pkg" =~ ^\./[A-Za-z0-9_./-]+$ ]] || { echo "::error::not a package path: $pkg"; exit 1; }
           done
           [[ "$COUNT" =~ ^[1-9][0-9]?$ ]] || { echo "::error::count must be 1 to 99"; exit 1; }
-          args=(-race -v -p 2 -timeout 50m "-count=$COUNT")
-          if [ -n "$RUN" ]; then args+=(-run "$RUN"); fi
+          args=(-race -v -p 2 -timeout 40m "-count=$COUNT")
+          if [ -n "$RUN" ]; then args+=("-run=$RUN"); fi
+          log="$RUNNER_TEMP/race.log"
           status=0
-          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 go test "${args[@]}" "${pkgs[@]}" > "$RUNNER_TEMP/race.log" 2>&1 || status=$?
-          grep -E '^(ok|FAIL|panic:|\?|---? FAIL|--- SKIP)|^ +--- (FAIL|SKIP)|DATA RACE|no tests to run|build failed' "$RUNNER_TEMP/race.log" | head -200 || true
+          # Go's own limit is for each package; this one is for all, and leaves time for the report.
+          SUPERMETRY_SKIP_PERFORMANCE_GUARDS=1 timeout --signal=INT --kill-after=1m 45m \
+            go test "${args[@]}" "${pkgs[@]}" > "$log" 2>&1 || status=$?
+          count() { grep -cE "$1" "$log" || true; }
+          show() { grep -E "$@" "$log" | head -n 400 || true; }
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Data races"; show -A 60 'WARNING: DATA RACE'; echo "::endgroup::"
+            echo "::group::Failed tests"; show -B 30 '^ *--- FAIL'; echo "::endgroup::"
+            echo "::group::End of the log"; tail -n 300 "$log"; echo "::endgroup::"
+          fi
+          echo "::group::Skipped tests"; show '^ *--- SKIP'; echo "::endgroup::"
+          show '^(ok|FAIL|panic:|\?)|^ *--- FAIL|no tests to run|build failed'
+          passed="$(count '^--- PASS')"
+          echo "$passed tests passed, $(count '^--- FAIL') failed, $(count '^--- SKIP') skipped, $(count 'WARNING: DATA RACE') data races, exit status $status"
+          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then echo "::error::stopped after 45 minutes"; fi
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
           # A run in which no test ran proves nothing.
-          passed="$(grep -c '^--- PASS' "$RUNNER_TEMP/race.log" || true)"
-          echo "$passed tests passed, exit status $status"
-          if [ "$status" -ne 0 ]; then tail -n 300 "$RUNNER_TEMP/race.log"; exit "$status"; fi
           if [ "$passed" -eq 0 ]; then echo "::error::no test ran"; exit 1; fi
+
+      - name: Keep the whole log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: race-log
+          path: ${{ runner.temp }}/race.log
+          if-no-files-found: ignore
+          retention-days: 5
