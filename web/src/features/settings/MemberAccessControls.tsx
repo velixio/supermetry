@@ -58,11 +58,11 @@ export function MemberAccessControls({
             onChange={(role) => onChange({ role })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-sites`}>
+        <label className="flex max-w-full min-w-0 flex-col gap-1 text-sm" htmlFor={`${id}-sites`}>
           {m.projectAccess}
           <select
             id={`${id}-sites`}
-            className="h-9 rounded-lg border bg-background px-3 text-sm disabled:opacity-50"
+            className="h-9 max-w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-50"
             value={preset ? 'all' : scope}
             disabled={disabled || preset}
             onChange={(event) =>

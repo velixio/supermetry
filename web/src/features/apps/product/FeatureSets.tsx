@@ -73,7 +73,7 @@ export function FeatureSets({ siteId, search, timezone, canEdit }: { siteId: num
               <FieldDescription>{t.features.eventsNote}</FieldDescription>
             </Field>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-            <div><Button type="submit" disabled={create.isPending}>{t.features.create}</Button></div>
+            <div><Button type="submit" className="h-auto min-h-9 max-w-full whitespace-normal" disabled={create.isPending}>{t.features.create}</Button></div>
           </form>
         ) : null}
       </CardContent>

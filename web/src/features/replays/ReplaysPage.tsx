@@ -121,14 +121,14 @@ function ReplaysPageContent({ siteId, org, site, from, to, cursor, page, replayI
       <PageHeader title={en.replays.title} description={en.replays.description} actions={toolbar} />
       {/* One dense toolbar row so the list keeps the height; labels stay as accessible names. */}
       <section aria-label={en.replays.filters} className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-48 flex-1">
+        <div className="relative min-w-[min(12rem,100%)] flex-1">
           <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-s-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input aria-label={en.replays.search} className="h-8 ps-8 text-sm" id="replay-search" maxLength={200} role="searchbox" value={search} placeholder={en.replays.searchPlaceholder} onChange={(event) => setSearch(event.currentTarget.value)} />
         </div>
         <ToggleGroup aria-label={en.replays.view} className="h-8" type="single" value={filters.saved ? 'saved' : 'all'} onValueChange={(value) => value && onFiltersChange({ saved: value === 'saved' ? true : undefined })}><ToggleGroupItem className="text-xs" value="all">{en.replays.all}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="saved">{en.replays.saved}</ToggleGroupItem></ToggleGroup>
         <ToggleGroup aria-label={en.replays.layout} className="hidden h-8 md:inline-flex" type="single" value={layout} onValueChange={(value) => (value === 'table' || value === 'cards') && onLayoutChange(value)}><ToggleGroupItem className="text-xs" value="table">{en.replays.table}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="cards">{en.replays.cards}</ToggleGroupItem></ToggleGroup>
         <ToggleGroup aria-label={en.replays.events} className="h-8 max-sm:h-auto max-sm:max-w-full max-sm:flex-wrap" type="single" value={filters.has_events === undefined ? 'any' : filters.has_events ? 'yes' : 'no'} onValueChange={(value) => value && onFiltersChange({ has_events: value === 'any' ? undefined : value === 'yes' })}><ToggleGroupItem className="text-xs" value="any">{en.replays.any}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="yes">{en.replays.hasEvents}</ToggleGroupItem><ToggleGroupItem className="text-xs" value="no">{en.replays.noEvents}</ToggleGroupItem></ToggleGroup>
-        <div role="group" aria-label={en.replays.duration} className="flex items-center gap-1.5">
+        <div role="group" aria-label={en.replays.duration} className="flex flex-wrap items-center gap-1.5">
           <span aria-hidden="true" className="text-xs text-muted-foreground">{en.replays.duration}</span>
           <Input aria-label={en.replays.minimumDuration} className="h-8 w-20 text-xs" id="replay-min-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder={pagesSiteReplay.list.minDurationPlaceholder} value={filters.min_duration ?? ''} onChange={(event) => updateDuration('min_duration', event.currentTarget.value)} />
           <Input aria-label={en.replays.maximumDuration} className="h-8 w-20 text-xs" id="replay-max-duration" inputMode="numeric" min={0} max={31_536_000} type="number" placeholder={pagesSiteReplay.list.maxDurationPlaceholder} value={filters.max_duration ?? ''} onChange={(event) => updateDuration('max_duration', event.currentTarget.value)} />
