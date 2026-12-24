@@ -47,6 +47,8 @@ describe('Attachments', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/private/sites/7/app/events/evt%201/attachments/0', expect.objectContaining({ credentials: 'same-origin' }))
     expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument()
     expect(document.querySelector('script')).toBeNull()
+    // It scrolls, so the keyboard must reach it.
+    expect(screen.getByRole('group', { name: 'Contents of log.txt' })).toHaveAttribute('tabindex', '0')
   })
 
   it('says when a file was not stored and offers no link', () => {

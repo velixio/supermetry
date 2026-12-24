@@ -27,6 +27,15 @@ describe('TraceWaterfall', () => {
     expect(bars.map((bar) => bar.style.width)).toEqual(['100%', '20%', '50%'])
   })
 
+  it('indents from the side the language starts on, while time always runs from left to right', () => {
+    const trace = trace3()
+    trace.spans[1].depth = 2
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
+    const item = screen.getAllByRole('listitem')[1]
+    expect(item.firstElementChild).toHaveStyle({ paddingInlineStart: '24px' })
+    expect(within(item).getByRole('img')).toHaveAttribute('dir', 'ltr')
+  })
+
   it('marks failing spans and links the errors of the trace to their issue', () => {
     render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace3()} />)
     const items = within(screen.getByRole('list', { name: 'Spans' })).getAllByRole('listitem')
@@ -43,6 +52,20 @@ describe('TraceWaterfall', () => {
     render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
     expect(screen.getAllByRole('listitem')[2]).toHaveAttribute('data-failed', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('Showing the first 10,000 spans')
+  })
+
+  it('shows a long description in full at the press of a button, and a short one without', () => {
+    const trace = trace3()
+    const sql = 'select id, name, email from customers where region = $1 order by created_at'
+    trace.spans[1].description = sql
+    render(<TraceWaterfall timezone="Asia/Kathmandu" org="acme" site="desk" trace={trace} />)
+    const button = screen.getByRole('button', { name: sql })
+    expect(button).toHaveClass('truncate')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).not.toHaveClass('truncate')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 
   it('keeps bars inside the track and visible for tiny spans', () => {

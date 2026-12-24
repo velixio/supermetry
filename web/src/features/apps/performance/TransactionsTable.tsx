@@ -35,7 +35,7 @@ export function TransactionsTable({ org, site, rows, search, label = t.common.tr
       <TableBody>
         {sorted.map((row) => (
           <TableRow key={`${row.name}|${row.op}`}>
-            <TableCell className="max-w-80 truncate font-medium">
+            <TableCell className="max-w-80 min-w-40 font-medium whitespace-normal wrap-anywhere">
               <Link className="underline" to="/app/$org/$site/performance/$transaction" params={{ org, site, transaction: row.name }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{row.name}</Link>
             </TableCell>
             <TableCell className="text-muted-foreground">{row.op || t.common.notAvailable}</TableCell>

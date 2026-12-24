@@ -566,7 +566,7 @@ The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetr
 An issue can carry one link to an existing GitHub issue, `https://github.com/<owner>/<repo>/issues/<number>`. Other addresses are refused. Supermetry stores the link and never calls GitHub. Linking (not unlinking) can also be sent as a `github_linked` issue webhook.
 ### Merging and unmerging issues
 
-Two issues that are really the same bug can be merged. Open the issue you want to keep, type the ids of the others in "Merged issues" and choose Merge. Owners, admins and editors can merge; viewers can read the list.
+Two issues that are really the same bug can be merged. Open the issue you want to keep, type the numbers of the others in "Merged issues" (each issue page shows its own, such as #123) and choose Merge. Owners, admins and editors can merge; viewers can read the list.
 
 - The merged issues' events, fingerprints and daily and hourly counts move to the kept issue, whose counts are recomputed from its events. The merged issues disappear from the issue list, and their detail page says which issue they were merged into.
 - New events that arrive with a merged issue's fingerprint land on the kept issue; they never create the old issue again. Merging a kept issue into a third one moves everything to the third, so a merge is always one level deep.
