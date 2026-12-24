@@ -84,3 +84,39 @@ func TestEnsureEventPartitionsForLateAppEvents(t *testing.T) {
 		}
 	}
 }
+
+// A backup can hold a lock on the tables for long. The server starts all the same
+// when the partitions that it needs now exist.
+func TestStartWhileThePartitionsAreLocked(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	if err := ensureStartupPartitions(ctx, pool, now); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback(ctx)
+	if _, err := lock.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureStartupPartitions(ctx, pool, now.Add(time.Hour)); err != nil {
+		t.Errorf("with the partitions of today and tomorrow: %v", err)
+	}
+	if err := ensureStartupPartitions(ctx, pool, now.AddDate(0, 0, 20)); !db.IsLockError(err) {
+		t.Errorf("without them: %v, want a lock timeout", err)
+	}
+
+	// Late app reports wait for the lock instead: their writer gives up after two errors.
+	short, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	time.AfterFunc(14*time.Second, func() { _ = lock.Rollback(ctx) })
+	if err := db.EnsureAppEventPartitions(short, pool, now.AddDate(0, -8, 0), now.AddDate(0, -7, 0)); err != nil {
+		t.Errorf("a partition for late app reports: %v", err)
+	}
+}

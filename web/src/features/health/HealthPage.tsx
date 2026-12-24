@@ -67,7 +67,11 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
       ) : null}
       {instanceScope && writerProblem && writerProblem !== "none" ? (
         <Alert variant="destructive">
-          <AlertTitle>{pagesReportHealth.page.writerTitle}</AlertTitle>
+          <AlertTitle>
+            {writerProblem === "partition"
+              ? pagesReportHealth.page.writerTitleSomeDays
+              : pagesReportHealth.page.writerTitle}
+          </AlertTitle>
           <AlertDescription>
             {pagesReportHealth.page.writerProblems[writerProblem]}
           </AlertDescription>

@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "プロフィールの消去に対応が必要です",
   "pagesReportHealth.page.erasureBody": "{count, plural, other {#件のプロファイル消去リクエストの対応が必要です。}}",
   "pagesReportHealth.page.writerTitle": "新しい統計データが保存されていません",
+  "pagesReportHealth.page.writerTitleSomeDays": "一部の日の統計が保存されていません",
   "pagesReportHealth.page.writerProblems.permission": "権限が不足しているため、PostgreSQL がアクセスを拒否しています。不足している権限はサーバーログに記録されています。Supermetry は再試行を続けますが、キューがいっぱいになったとき、またはサーバーが再起動されたときに、新しいイベントが失われます。",
   "pagesReportHealth.page.writerProblems.partition": "影響があるのは一部の日だけです。その日のテーブルパーティションがなく、現在は作成できません。理由はサーバーログに記録されています。Supermetry は再試行を続けますが、待機中の統計が多すぎる場合やサーバーが再起動された場合、これらの統計は失われます。",
   "pagesReportHealth.page.writerProblems.database": "現在、データベースが新しいデータを受け付けていません。理由はサーバーログに記録されています。Supermetry は再試行を続けますが、キューがいっぱいになったとき、またはサーバーが再起動されたときに、新しいイベントが失われます。",

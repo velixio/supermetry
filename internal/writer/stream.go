@@ -35,6 +35,7 @@ const (
 type partition struct {
 	class   db.RetentionClass
 	day     time.Time
+	table   string // "sessions" for visits; both tables get theirs together
 	heatmap bool
 }
 
@@ -51,7 +52,7 @@ func (p partition) String() string {
 	if p.heatmap {
 		return "heatmap_cells " + p.day.Format("2006-01")
 	}
-	return db.RawPartitionName("events", p.class, p.day)
+	return db.RawPartitionName(cmp.Or(p.table, "events"), p.class, p.day)
 }
 
 // expired says that the retention job would drop the partition at once.
@@ -88,6 +89,7 @@ type stream[T any] struct {
 	changed bool                    // some of the held rows can be tried again
 	round   *round
 	next    time.Time // no round starts before
+	last    string    // the partition that failed last; the next round starts after it
 
 	invalid  int
 	crowded  int            // rows left out because too many wait
@@ -343,19 +345,31 @@ func (s *stream[T]) advance() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), partitionLimit)
 	s.round = &round{done: make(chan struct{}), cancel: cancel}
-	go s.round.run(ctx, slices.SortedFunc(maps.Keys(s.absent), func(a, b partition) int { return cmp.Compare(a.String(), b.String()) }), s.create)
+	go s.round.run(ctx, s.needed(), s.what, s.create)
 }
 
-func (r *round) run(ctx context.Context, needed []partition, create func(context.Context, partition) error) {
+// needed lists the missing partitions, those after the one that failed last first,
+// so that a lock on one class does not hold up the others.
+func (s *stream[T]) needed() []partition {
+	return slices.SortedFunc(maps.Keys(s.absent), func(a, b partition) int {
+		x, y := a.String(), b.String()
+		if (x > s.last) != (y > s.last) {
+			return cmp.Compare(y, s.last) - cmp.Compare(x, s.last)
+		}
+		return cmp.Compare(x, y)
+	})
+}
+
+func (r *round) run(ctx context.Context, needed []partition, what string, create func(context.Context, partition) error) {
 	defer close(r.done)
 	defer r.cancel()
 	for _, p := range needed {
 		switch err := create(ctx, p); {
 		case err == nil:
-			slog.Warn("writer made a missing partition", "partition", p.String())
+			slog.Warn("a partition was missing and exists now", "partition", p.String(), "rows", what)
 			r.made = append(r.made, p)
 		case isPermanentWriteError(err):
-			slog.Error("writer cannot make a missing partition", "partition", p.String(), "error", problemText(err))
+			slog.Error("writer cannot make a missing partition", "partition", p.String(), "rows", what, "error", problemText(err))
 			r.impossible = append(r.impossible, p)
 		default:
 			if r.err == nil {
@@ -380,7 +394,7 @@ func (s *stream[T]) take(r *round) {
 	if r.err == nil {
 		return
 	}
-	s.next = now.Add(partitionEvery)
+	s.next, s.last = now.Add(partitionEvery), r.failed.String()
 	problem := health.WriterPartition
 	if missingAccess(r.err) {
 		problem = health.WriterPermission

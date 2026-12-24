@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "Profil silme ilgi gerektiriyor",
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# profil silme isteği dikkat gerektiriyor.} other {# profil silme isteği dikkat gerektiriyor.}}",
   "pagesReportHealth.page.writerTitle": "Yeni istatistikler kaydedilmiyor",
+  "pagesReportHealth.page.writerTitleSomeDays": "Bazı günlerin istatistikleri kaydedilmiyor",
   "pagesReportHealth.page.writerProblems.permission": "Bir izin eksik olduğu için PostgreSQL erişimi reddediyor. Hangisi olduğu sunucu günlüğünde yazar. Supermetry denemeye devam eder, ancak kuyruk dolduğunda veya sunucu yeniden başlatıldığında yeni olayları kaybeder.",
   "pagesReportHealth.page.writerProblems.partition": "Yalnızca bazı günler etkileniyor: Bu günlerin tablo bölümü eksik ve şu anda oluşturulamıyor. Nedeni sunucu günlüğünde yazıyor. Supermetry denemeye devam eder, ancak çok fazla istatistik beklerse veya sunucu yeniden başlatılırsa bu istatistikleri kaybeder.",
   "pagesReportHealth.page.writerProblems.database": "Veritabanı şu anda yeni veri kabul etmiyor. Nedeni sunucu günlüğünde yazar. Supermetry denemeye devam eder, ancak kuyruk dolduğunda veya sunucu yeniden başlatıldığında yeni olayları kaybeder.",

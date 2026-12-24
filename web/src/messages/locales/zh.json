@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "用户档案清除需要处理",
   "pagesReportHealth.page.erasureBody": "{count, plural, other {有 # 个资料删除请求需要处理。}}",
   "pagesReportHealth.page.writerTitle": "新的统计数据未能保存",
+  "pagesReportHealth.page.writerTitleSomeDays": "部分日期的统计数据未被保存",
   "pagesReportHealth.page.writerProblems.permission": "由于缺少权限，PostgreSQL 拒绝访问。服务器日志中写明了缺少的权限。Supermetry 会继续重试，但在队列已满或服务器重新启动时会丢失新事件。",
   "pagesReportHealth.page.writerProblems.partition": "只有部分日期受影响：这些日期的表分区缺失，目前无法创建。原因见服务器日志。Supermetry 会继续尝试，但如果等待的统计数据过多或服务器重新启动，这些统计数据会丢失。",
   "pagesReportHealth.page.writerProblems.database": "数据库目前不接受新数据。服务器日志中写明了原因。Supermetry 会继续重试，但在队列已满或服务器重新启动时会丢失新事件。",

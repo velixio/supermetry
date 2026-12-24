@@ -493,3 +493,32 @@ func TestTheWriterRepairsPartitionsInPostgreSQL(t *testing.T) {
 		t.Errorf("the log does not say that the schema may be the cause:\n%s", log)
 	}
 }
+
+// Each round stops at the first lock. The next one starts with another partition.
+func TestALockOnOneClassDoesNotHoldUpOthers(t *testing.T) {
+	recordLog(t)
+	day := time.Now()
+	w := New(nil, nil, 10, time.Hour, time.Hour)
+	s := w.eventRows
+	made := map[db.RetentionClass]bool{}
+	s.create = func(_ context.Context, p partition) error {
+		if p.class == db.Ret30 || p.class == db.Ret365 {
+			return &pgconn.PgError{Code: "55P03"}
+		}
+		made[p.class] = true
+		return nil
+	}
+	for _, class := range []db.RetentionClass{db.Ret7, db.Ret30, db.Ret365, db.Ret90} {
+		s.absent[rawPartition(class, day)] = true
+	}
+	for range 3 {
+		s.next = time.Time{}
+		s.advance()
+		<-s.round.done
+		s.advance() // takes the result and plans the next round for later
+	}
+	if !made[db.Ret7] || !made[db.Ret90] || len(s.absent) != 2 {
+		t.Errorf("made %v, %d still missing", made, len(s.absent))
+	}
+	s.stop()
+}

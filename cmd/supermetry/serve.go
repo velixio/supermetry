@@ -248,13 +248,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		return fmt.Errorf("load salts: %w", err)
 	}
 	now := settings.clock.Now()
-	if err := ensureSpanPartitions(ctx, pool, now, 13); err != nil {
-		return fmt.Errorf("ensure startup span partitions: %w", err)
-	}
-	if err := ensureLogPartitions(ctx, pool, now); err != nil {
-		return fmt.Errorf("ensure startup log partitions: %w", err)
-	}
-	if err := ensureEventPartitions(ctx, pool, now); err != nil {
+	if err := ensureStartupPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
 	}
 	enricher := geo.enricher
@@ -1454,14 +1448,7 @@ func scheduledJobs(
 			return err
 		}},
 		{Name: "partitions", Every: time.Hour, Run: func(ctx context.Context) error {
-			now := clk.Now()
-			if err := ensureSpanPartitions(ctx, pool, now, 1); err != nil {
-				return err
-			}
-			if err := ensureLogPartitions(ctx, pool, now); err != nil {
-				return err
-			}
-			return ensureEventPartitions(ctx, pool, now)
+			return ensureAllPartitions(ctx, pool, clk.Now(), 1)
 		}},
 		{Name: "retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := retention.Run(ctx, pool, clk.Now())
@@ -1836,6 +1823,43 @@ func closedDayKey(siteID int32, day time.Time) string {
 func civilDay(value time.Time) time.Time {
 	value = value.UTC()
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// ensureStartupPartitions is the partition job at the start. Another program can
+// hold a lock on the tables for long, for example a backup. The server then starts
+// all the same if today and tomorrow have their partitions; the hourly job makes
+// the others.
+func ensureStartupPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+	err := ensureAllPartitions(ctx, pool, now, 13)
+	if err == nil || !db.IsLockError(err) {
+		return err
+	}
+	var needed []string
+	for _, day := range []time.Time{now, now.AddDate(0, 0, 1)} {
+		for _, class := range db.RetentionClasses() {
+			needed = append(needed, db.RawPartitionName("events", class, day), db.RawPartitionName("sessions", class, day))
+		}
+		for _, table := range []string{"spans", "metric_points", "logs"} {
+			needed = append(needed, table+"_"+day.UTC().Format("20060102"))
+		}
+	}
+	if exist, checkErr := db.HasTables(ctx, pool, needed...); checkErr != nil || !exist {
+		return errors.Join(err, checkErr)
+	}
+	slog.Warn("cannot create partitions because of a lock on the tables; those of today and tomorrow exist, and the hourly job tries again", "error", err)
+	return nil
+}
+
+// ensureAllPartitions creates the daily partitions around now, those of the spans
+// from spanDays days ago on.
+func ensureAllPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time, spanDays int) error {
+	if err := ensureSpanPartitions(ctx, pool, now, spanDays); err != nil {
+		return err
+	}
+	if err := ensureLogPartitions(ctx, pool, now); err != nil {
+		return err
+	}
+	return ensureEventPartitions(ctx, pool, now)
 }
 
 // ensureSpanPartitions pre-creates the daily spans and metric_points partitions from daysBack

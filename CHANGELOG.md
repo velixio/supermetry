@@ -79,7 +79,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
   - With a missing permission to write, also the one to use the schema, the server keeps trying. The server log says so at the start, about once a minute, and at the end, and Data health shows the reason.
   - Limits: new events are lost when the queue is full (65,536 events by default) or when the server is restarted. Events that wait for a partition take at most half of the queue; when more wait, the oldest are left out, with their number in the server log. The same holds for more than 50,000 visits that wait.
   - On a new server, the partitions for the days before its first start are created for app projects, as far back as each accepts late events.
+  - Rows that wait for storage follow deletions: when a data purge or the erasure of a profile or project ends before they are stored, they are left out.
+  - The server also starts while another program locks the tables, if the partitions of today and tomorrow exist.
   - The same messages appear when the database does not accept new data for another reason for longer than five seconds.
+- A visit that is stored after its day was closed again is now part of that day's totals. Before, it could be missing when its events were stored some seconds earlier.
 - The metrics now include `ingest_stale_pings_total`, which was counted but never shown.
 - The server stops within its time limit while it sorts out a batch with many invalid rows, for example because a partition is missing. Before, that could take more than a minute, and Docker ends the server after 10 seconds, with statistics that were not stored yet. Click counts of heatmaps that cannot be written in time are counted as abandoned, as events are.
 - After an update that needed a manual recovery, the update page offers updates again as soon as the version of that update, or a newer one, runs. Before, the button stayed away for good.

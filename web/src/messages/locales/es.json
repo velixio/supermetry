@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "El borrado de perfiles requiere atención",
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# solicitud de eliminación de perfil requiere atención.} other {# solicitudes de eliminación de perfil requieren atención.}}",
   "pagesReportHealth.page.writerTitle": "Las estadísticas nuevas no se están guardando",
+  "pagesReportHealth.page.writerTitleSomeDays": "No se están guardando las estadísticas de algunos días",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL deniega el acceso porque falta un permiso. El registro del servidor indica cuál. Supermetry lo sigue intentando, pero pierde eventos nuevos cuando la cola está llena o cuando se reinicia el servidor.",
   "pagesReportHealth.page.writerProblems.partition": "Solo afecta a algunos días: falta su partición de tabla y no se puede crear por el momento. El registro del servidor indica el motivo. Supermetry lo sigue intentando, pero pierde estas estadísticas si esperan demasiadas o si se reinicia el servidor.",
   "pagesReportHealth.page.writerProblems.database": "La base de datos no acepta datos nuevos en este momento. El registro del servidor indica el motivo. Supermetry lo sigue intentando, pero pierde eventos nuevos cuando la cola está llena o cuando se reinicia el servidor.",

@@ -68,6 +68,9 @@ type Event struct {
 	ReferrerID           int32
 	RevenueMicros        int64
 	RevenueCurrency      string
+
+	received time.Time // when it was queued
+	erased   []byte    // the hash of its profile, after that was erased
 }
 
 // EventReservation owns one bounded writer slot. Call Commit or Cancel exactly
@@ -114,6 +117,8 @@ type Writer struct {
 	eventRows   *stream[Event]
 	sessionRows *stream[session.Snapshot]
 	heatmapRows *stream[cellClicks]
+
+	sessionsTaken time.Time // when all changed sessions were taken; only for runSessions
 }
 
 // New constructs a writer. Run must be called exactly once to consume queued
@@ -223,6 +228,7 @@ func (r *EventReservation) Commit(e Event) bool {
 			queued = new(Event)
 		}
 		*queued = e
+		queued.received = time.Now()
 		w.ch <- queued
 		committed = true
 	})
@@ -465,7 +471,9 @@ func (w *Writer) checked(write func(context.Context, []Event) error) func(contex
 func eventPartition(event *Event) partition { return rawPartition(event.Retention, event.TS) }
 
 func sessionPartition(snapshot *session.Snapshot) partition {
-	return rawPartition(snapshot.Retention, snapshot.Start)
+	p := rawPartition(snapshot.Retention, snapshot.Start)
+	p.table = "sessions"
+	return p
 }
 
 // sessionID names one row of sessions.
@@ -491,6 +499,7 @@ func (w *Writer) runSessions(ctx context.Context) error {
 		return nil
 	}
 	defer w.sessionRows.stop()
+	w.sessionsTaken = time.Now()
 	ticker := time.NewTicker(w.sessionFlush)
 	defer ticker.Stop()
 	var pending []session.Snapshot
@@ -530,7 +539,7 @@ func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) ([]session.Snapshot, error) {
 	for {
 		if len(pending) == 0 {
-			pending = w.sess.Dirty(sessionBatchSize)
+			pending = w.takeSessions()
 		}
 		empty := len(pending) == 0 // then only for the sessions that wait for a partition
 		done, err := w.sessionRows.flush(ctx, ctx, pending, w.upsertSessions)
@@ -543,6 +552,27 @@ func (w *Writer) flushSessions(ctx context.Context, pending []session.Snapshot) 
 		clear(pending)
 		pending = nil
 	}
+}
+
+// takeSessions takes the changed sessions and notes when their last hit arrived. A
+// hit can carry an older time, but it came after everything was taken before.
+func (w *Writer) takeSessions() []session.Snapshot {
+	now := time.Now()
+	taken := w.sess.Dirty(sessionBatchSize)
+	for i := range taken {
+		received := taken[i].Last
+		if received.Before(w.sessionsTaken) {
+			received = w.sessionsTaken
+		}
+		if received.After(now) {
+			received = now
+		}
+		taken[i].Received = received
+	}
+	if len(taken) < sessionBatchSize {
+		w.sessionsTaken = now
+	}
+	return taken
 }
 
 func waitBackoff(ctx context.Context, duration time.Duration) error {
@@ -579,11 +609,11 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	lateDays := w.olderLocalDays(events, w.now())
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return storeUndeleted(ctx, pool, events, lateEvent, func(tx pgx.Tx, events []Event) error {
+		lateDays := olderLocalDays(w, events, w.now(), func(e *Event) siteDay { return siteDay{e.SiteID, e.LocalDay} })
 		if len(lateDays) != 0 {
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared($1)`, dayCloseLockID); err != nil {
-				return fmt.Errorf("lock day close for late events: %w", err)
+			if err := lockDayClose(ctx, tx); err != nil {
+				return err
 			}
 		}
 		if err := upsertProfiles(ctx, tx, events); err != nil {
@@ -596,25 +626,38 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 			return err
 		}
 		if len(lateDays) != 0 {
-			siteIDs := make([]int32, len(lateDays))
-			days := make([]time.Time, len(lateDays))
-			for i, key := range lateDays {
-				siteIDs[i], days[i] = key.site, key.day
-			}
-			if _, err := tx.Exec(ctx, `
-insert into dirty_day(site_id, day, reason)
-select distinct late.site_id, late.day, 'late_event'
-from unnest($1::integer[], $2::date[]) as late(site_id, day)
-where exists (
-  select 1 from day_close closed
-  where closed.site_id=late.site_id and closed.day=late.day and closed.status='done'
-)
-on conflict (site_id, day) do nothing`, siteIDs, days); err != nil {
-				return fmt.Errorf("mark closed days dirty: %w", err)
-			}
+			return markClosedDays(ctx, tx, lateDays)
 		}
 		return nil
 	})
+}
+
+func lateEvent(e *Event) (lateRow, bool) {
+	if e.received.IsZero() || time.Since(e.received) < lateAfter {
+		return lateRow{}, false
+	}
+	row := lateRow{site: e.SiteID, session: e.SessionID, visitor: e.VisitorID, day: rowDay(e.LocalDay, e.TS),
+		first: e.TS, last: e.TS, received: e.received, profile: e.erased}
+	if e.ProfileExternalID != "" {
+		hash := sha256.Sum256([]byte(e.ProfileExternalID))
+		row.profile = hash[:]
+	}
+	return row, true
+}
+
+func lateVisit(s *session.Snapshot) (lateRow, bool) {
+	if s.Received.IsZero() || time.Since(s.Received) < lateAfter {
+		return lateRow{}, false
+	}
+	return lateRow{site: s.SiteID, session: s.SessionID, visitor: s.VisitorID, day: rowDay(s.LocalDay, s.Start),
+		first: s.Start, last: s.Last, received: s.Received, visit: true, source: s.Source, country: s.Country}, true
+}
+
+func rowDay(day, at time.Time) time.Time {
+	if day.IsZero() {
+		return at.UTC()
+	}
+	return day
 }
 
 func upsertSiteLastEvents(ctx context.Context, tx pgx.Tx, events []Event) error {
@@ -647,31 +690,35 @@ last_event_at=greatest(site_last_event.last_event_at,excluded.last_event_at)`, s
 	return nil
 }
 
-func (w *Writer) olderLocalDays(events []Event, now time.Time) []siteDay {
+// olderLocalDays lists the days of the rows that are over in their site.
+func olderLocalDays[T any](w *Writer, rows []T, now time.Time, dayOf func(*T) siteDay) []siteDay {
 	w.trackingMu.RLock()
 	registry := w.trackingSites
 	w.trackingMu.RUnlock()
 	unique := make(map[siteDay]struct{})
-	for _, event := range events {
-		if event.LocalDay.IsZero() {
+	last := siteDay{}
+	for i := range rows {
+		key := dayOf(&rows[i])
+		if key.day.IsZero() || key == last {
 			continue
 		}
+		last = key
 		if registry == nil {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+			unique[key] = struct{}{}
 			continue
 		}
-		site, ok := registry.Site(event.SiteID)
+		site, ok := registry.Site(key.site)
 		if !ok || site.TZ == nil {
-			// The event's LocalDay was derived while the site was known. If the
+			// The row's local day was derived while the site was known. If the
 			// registry entry is unavailable at flush time, conservatively check
 			// that day under the close lock instead of assuming UTC.
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+			unique[key] = struct{}{}
 			continue
 		}
 		localNow := now.In(site.TZ)
 		currentDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
-		if event.LocalDay.Before(currentDay) {
-			unique[siteDay{site: event.SiteID, day: event.LocalDay}] = struct{}{}
+		if key.day.Before(currentDay) {
+			unique[key] = struct{}{}
 		}
 	}
 	result := make([]siteDay, 0, len(unique))
@@ -779,6 +826,7 @@ func upsertProfiles(ctx context.Context, tx pgx.Tx, events []Event) error {
 			key := profileKey{siteID: events[i].SiteID, externalID: events[i].ProfileExternalID}
 			id, ok := ids[key]
 			if !ok {
+				events[i].erase()
 				events[i].ProfileExternalID = ""
 				events[i].ProfileTraits = nil
 				events[i].ProfileID = 0
@@ -896,14 +944,21 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return storeUndeleted(ctx, pool, snapshots, lateVisit, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+		// A closed day is made from the visits, too, and they come after their events.
+		lateDays := olderLocalDays(w, snapshots, w.now(), func(s *session.Snapshot) siteDay { return siteDay{s.SiteID, s.LocalDay} })
+		if len(lateDays) != 0 {
+			if err := lockDayClose(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `create temporary table sessions_stage (like sessions) on commit drop`); err != nil {
 			return err
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"sessions_stage"}, sessionColumns, &sessionSource{snapshots: snapshots}); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
 			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
 			on conflict (site_id, start, session_id, retention_class) do update set
@@ -913,8 +968,13 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 				events = excluded.events,
 				engagement_ms = excluded.engagement_ms,
 				bounce = excluded.bounce
-			where excluded.last >= sessions.last`)
-		return err
+			where excluded.last >= sessions.last`); err != nil {
+			return err
+		}
+		if len(lateDays) != 0 {
+			return markClosedDays(ctx, tx, lateDays)
+		}
+		return nil
 	})
 }
 

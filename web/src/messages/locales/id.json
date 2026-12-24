@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "Penghapusan profil perlu perhatian",
   "pagesReportHealth.page.erasureBody": "{count, plural, other {# permintaan penghapusan profil perlu ditangani.}}",
   "pagesReportHealth.page.writerTitle": "Statistik baru tidak tersimpan",
+  "pagesReportHealth.page.writerTitleSomeDays": "Statistik untuk beberapa hari tidak disimpan",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL menolak akses karena ada izin yang kurang. Log server menyebutkan izin tersebut. Supermetry terus mencoba, tetapi kehilangan peristiwa baru saat antrean penuh atau saat server dimulai ulang.",
   "pagesReportHealth.page.writerProblems.partition": "Hanya beberapa hari yang terpengaruh: partisi tabelnya tidak ada dan saat ini tidak dapat dibuat. Alasannya ada di log server. Supermetry terus mencoba, tetapi statistik ini hilang jika terlalu banyak yang menunggu atau server dimulai ulang.",
   "pagesReportHealth.page.writerProblems.database": "Saat ini database tidak menerima data baru. Log server menyebutkan alasannya. Supermetry terus mencoba, tetapi kehilangan peristiwa baru saat antrean penuh atau saat server dimulai ulang.",

@@ -166,6 +166,8 @@ it("shows failed profile erasure requests that need attention", async () => {
 
 it.each([
   ["permission", true, "PostgreSQL refuses access because a permission is missing."],
+  ["permission", true, "New statistics are not being stored"],
+  ["partition", true, "Statistics for some days are not being stored"],
   ["none", true, ""],
   ["none", false, ""],
 ])("says why statistics are not stored: %s", async (writer_problem, instance_scope, text) => {

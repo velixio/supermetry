@@ -2793,6 +2793,7 @@
   "pagesReportHealth.page.erasureTitle": "L’effacement de profils requiert votre attention",
   "pagesReportHealth.page.erasureBody": "{count, plural, one {# demande d’effacement de profil nécessite votre attention.} other {# demandes d’effacement de profil nécessitent votre attention.}}",
   "pagesReportHealth.page.writerTitle": "Les nouvelles statistiques ne sont pas enregistrées",
+  "pagesReportHealth.page.writerTitleSomeDays": "Les statistiques de certains jours ne sont pas enregistrées",
   "pagesReportHealth.page.writerProblems.permission": "PostgreSQL refuse l’accès, car une autorisation manque. Le journal du serveur indique laquelle. Supermetry continue d’essayer, mais perd de nouveaux événements lorsque la file d’attente est pleine ou que le serveur redémarre.",
   "pagesReportHealth.page.writerProblems.partition": "Seuls certains jours sont concernés : leur partition de table est absente et ne peut pas être créée pour le moment. Le journal du serveur en donne la raison. Supermetry continue d'essayer, mais ces statistiques sont perdues si trop d'entre elles attendent ou si le serveur redémarre.",
   "pagesReportHealth.page.writerProblems.database": "La base de données n’accepte pas de nouvelles données pour le moment. Le journal du serveur en indique la raison. Supermetry continue d’essayer, mais perd de nouveaux événements lorsque la file d’attente est pleine ou que le serveur redémarre.",
