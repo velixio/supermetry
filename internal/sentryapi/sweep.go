@@ -38,7 +38,8 @@ type SweepResult struct {
 //  1. bundles whose organization was erased, or whose projects were all
 //     erased, with their file index rows (by cascade) and per-file blobs, and
 //     bundles whose assembly failed more than FailedBundleAge ago;
-//  2. debug file uploads in the same situation, with their raw and cache blobs;
+//  2. debug file uploads whose organization was erased, or whose projects were
+//     all erased, with their raw and cache blobs;
 //  3. chunk blobs that no bundle or debug file row lists and that are older
 //     than grace.
 //
