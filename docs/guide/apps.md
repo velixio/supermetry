@@ -642,7 +642,7 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them.
 
 **Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 

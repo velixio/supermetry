@@ -97,7 +97,7 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 	total := 0
 	for sum, e := range req {
 		total += len(e.Chunks)
-		if !validSHA1(sum) || len(e.Chunks) == 0 || len(e.Chunks) > maxChunksPerFile || total > maxDIFRequestChunks {
+		if !validSHA1(sum) || len(e.Chunks) == 0 || len(e.Chunks) > maxChunksPerFile || total > maxDIFRequestChunks || !storable(e.Name, e.DebugID) {
 			writeDetail(w, http.StatusBadRequest, "invalid assemble request")
 			return
 		}
