@@ -361,7 +361,7 @@ export const en = {
   // F04 design polish.
   polish: {
     filters: 'Filters',
-    filtersDescription: 'Adjust the date range, comparison, and data filters.',
+    filtersDescription: 'Adjust the date range and the filters.',
     chooseRange: 'Choose date range',
     chooseRangeDescription: 'Choose a preset or select a start and end date.',
     preset: 'Preset',

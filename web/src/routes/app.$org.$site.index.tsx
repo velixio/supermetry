@@ -259,7 +259,7 @@ function WebDashboardStateRoute() {
           dateRange={query.dateRange}
           labels={en.dashboard}
           onChange={updateSearch}
-          showCompare={false}
+          timezone={timezone}
         />}
         trailing={dashboardActions}
       >

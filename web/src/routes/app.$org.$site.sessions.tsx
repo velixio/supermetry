@@ -64,6 +64,7 @@ function SessionsRoute() {
             onApply={(segmentFilters) => void navigate({ search: firstPage({ ...search, ...replaceFilters(search, segmentFilters) }) })}
           />
           <DatePicker
+            timezone={timezone}
             labels={en.dashboard}
             search={search}
             onChange={(next) => void navigate({ search: firstPage({ ...search, ...next }) })}

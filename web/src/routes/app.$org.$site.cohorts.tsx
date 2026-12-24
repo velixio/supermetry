@@ -29,7 +29,7 @@ function CohortsRoute() {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <CohortsPage
-        toolbar={policy ? undefined : <DatePicker labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />}
+        toolbar={policy ? undefined : <DatePicker timezone={timezone} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />}
         canEdit={membership?.role !== 'viewer'}
         dateRange={resolveRange(search.period, timezone, new Date(), search.from, search.to)}
         orgSlug={org}

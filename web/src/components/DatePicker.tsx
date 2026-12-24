@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { cn } from '@/lib/utils'
 import { en } from '@/messages/en'
 import { dashboardView } from '@/messages/dashboardView'
-import { compareValues, periodValues, type Compare, type DashboardSearch, type Period } from '../lib/search'
+import { compareValues, periodValues, resolveRange, type Compare, type DashboardSearch, type Period } from '../lib/search'
 import { activeLocale, weekStart } from '@/lib/i18n/intl'
 import { interpolate } from '@/lib/i18n'
 import { shellDashboard } from '@/messages/shellDashboard'
@@ -23,11 +23,13 @@ export type DatePickerLabels = {
 
 type DatePickerProps = {
   search: DashboardSearch
+  /** The project's time zone: it decides which day is today, the last one that can be chosen. */
+  timezone: string
   /** The resolved range. With it the date button reads "Last 30 days · Oct 20 – Nov 18". */
   dateRange?: { from: string; to: string }
   labels: DatePickerLabels
   onChange: (search: DashboardSearch) => void
-  /** False when the page shows the comparison control on the chart instead (the dashboard). */
+  /** Only for a page that uses the comparison and does not show the control elsewhere. */
   showCompare?: boolean
 }
 
@@ -50,11 +52,11 @@ export function rangeLabel(search: DashboardSearch, labels: DatePickerLabels, da
   if (search.period !== 'custom') {
     return dateRange ? dashboardView.dateButton(labels.periods[search.period], formatRange(dateRange.from, dateRange.to)) : labels.periods[search.period]
   }
-  if (!search.from) return labels.periods.custom
+  // Half a range counts for nothing on the page either.
+  if (!search.from || !search.to) return labels.periods.custom
   const format = new Intl.DateTimeFormat(activeLocale(), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
   const from = format.format(dateValue(search.from))
-  const to = search.to ? format.format(dateValue(search.to)) : en.polish.selectEnd
-  return `${from} – ${to}`
+  return `${from} – ${format.format(dateValue(search.to))}`
 }
 
 /** Short weekday names in the locale's own week order, starting on its first day. */
@@ -74,32 +76,36 @@ function monthDays(month: Date): Date[] {
   })
 }
 
-export function DatePicker({ search, dateRange, labels, onChange, showCompare = true }: DatePickerProps) {
+export function DatePicker({ search, timezone, dateRange, labels, onChange, showCompare = false }: DatePickerProps) {
   const initial = dateValue(search.from) ?? new Date()
   const [month, setMonth] = useState(() => new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)))
+  // The first day of a new range. The page changes only when the last day is chosen too.
   const [draftFrom, setDraftFrom] = useState<string>()
-  const [selectingEnd, setSelectingEnd] = useState(false)
+  const today = resolveRange('today', timezone, new Date()).to
   const days = useMemo(() => monthDays(month), [month])
   const selectedFrom = draftFrom ?? search.from
-  const selectedTo = selectingEnd ? undefined : search.to
+  const selectedTo = draftFrom ? undefined : search.to
   const monthName = new Intl.DateTimeFormat(activeLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(month)
   const fullDay = new Intl.DateTimeFormat(activeLocale(), { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
   const selectDay = (day: Date) => {
     const value = isoDay(day)
-    if (!selectingEnd || !selectedFrom || value < selectedFrom) {
+    if (!draftFrom || value < draftFrom) {
       setDraftFrom(value)
-      setSelectingEnd(true)
-      onChange({ ...search, period: 'custom', from: value, to: undefined })
       return
     }
-    setSelectingEnd(false)
-    onChange({ ...search, period: 'custom', from: selectedFrom, to: value })
+    setDraftFrom(undefined)
+    onChange({ ...search, period: 'custom', from: draftFrom, to: value })
+  }
+  const selectPeriod = (period: Period) => {
+    setDraftFrom(undefined)
+    // "Custom" starts from the days on the page, so that the button and the numbers stay the same.
+    onChange(period === 'custom' ? { ...search, period, ...resolveRange(search.period, timezone, new Date(), search.from, search.to) } : { ...search, period })
   }
 
   return (
     <div className="-m-1 flex max-w-full min-w-0 items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0">
-      <Popover>
+      <Popover onOpenChange={(open) => { if (!open) setDraftFrom(undefined) }}>
         <PopoverTrigger asChild>
           <Button aria-label={`${en.polish.chooseRange}: ${rangeLabel(search, labels, dateRange)}`} className="max-sm:min-h-11 justify-start" size="sm" type="button" variant="ghost">
             <CalendarDaysIcon data-icon="inline-start" />
@@ -112,7 +118,7 @@ export function DatePicker({ search, dateRange, labels, onChange, showCompare = 
               <h2 className="font-medium">{labels.period}</h2>
               <p className="text-sm text-muted-foreground">{en.polish.chooseRangeDescription}</p>
             </div>
-            <Select value={search.period} onValueChange={(value) => onChange({ ...search, period: value as Period })}>
+            <Select value={search.period} onValueChange={(value) => selectPeriod(value as Period)}>
               <SelectTrigger aria-label={en.polish.preset} className="max-sm:min-h-11 w-full"><SelectValue /></SelectTrigger>
               <SelectContent><SelectGroup>{periodValues.map((period) => <SelectItem key={period} value={period}>{labels.periods[period]}</SelectItem>)}</SelectGroup></SelectContent>
             </Select>
@@ -133,6 +139,7 @@ export function DatePicker({ search, dateRange, labels, onChange, showCompare = 
                     key={value}
                     aria-label={interpolate(shellDashboard.datePicker.chooseDay, { day: fullDay.format(day) })}
                     aria-pressed={endpoint}
+                    disabled={value > today}
                     className={cn('max-sm:size-11 p-0 tabular-nums', outside ? 'text-muted-foreground opacity-50' : null, inRange ? 'bg-muted' : null)}
                     size="icon"
                     type="button"
@@ -141,6 +148,8 @@ export function DatePicker({ search, dateRange, labels, onChange, showCompare = 
                   >{day.getUTCDate()}</Button>
                 })}
               </div>
+              {/* Always mounted, so that screen readers hear the change. */}
+              <p className="min-h-5 pt-2 text-sm text-muted-foreground" role="status">{draftFrom ? `${fullDay.format(dateValue(draftFrom))} – ${en.polish.selectEnd}` : ''}</p>
             </div>
           </div>
         </PopoverContent>

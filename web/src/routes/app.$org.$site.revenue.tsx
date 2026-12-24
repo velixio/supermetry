@@ -57,7 +57,7 @@ function RevenueRoute() {
         canEdit={membership?.role !== 'viewer'}
         onApply={(next) => void navigate({ search: { ...search, ...replaceFilters(search, next) } })}
       />
-      <DatePicker labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />
+      <DatePicker showCompare timezone={timezone} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />
     </>
   )
 

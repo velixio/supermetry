@@ -42,9 +42,57 @@ beforeAll(() => {
 afterEach(cleanup)
 
 describe('DatePicker', () => {
+  it('changes the page only when both days are chosen, and drops half a choice on closing', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T03:00:00Z'), toFake: ['Date'] })
+    try {
+      const onChange = vi.fn()
+      const search = dashboardSearch.parse({ period: '30d' })
+      // Still December 23 in New York.
+      render(<DatePicker timezone="America/New_York" search={search} dateRange={{ from: '2026-11-24', to: '2026-12-23' }} labels={labels} onChange={onChange} />)
+      const button = screen.getByRole('button', { name: /date range/i })
+      const shown = button.textContent
+      const day = (name: string) => screen.getByRole('button', { name: `Choose ${name}` })
+      fireEvent.click(button)
+      expect(day('December 24, 2026')).toBeDisabled()
+      expect(day('December 23, 2026')).toBeEnabled()
+      fireEvent.click(day('December 9, 2026'))
+      expect(onChange).not.toHaveBeenCalled()
+      expect(button).toHaveTextContent(shown!)
+      expect(screen.getByRole('status')).toHaveTextContent('December 9, 2026 – Select end')
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(screen.queryByRole('grid')).not.toBeInTheDocument()
+
+      fireEvent.click(button)
+      expect(day('December 9, 2026')).toHaveAttribute('aria-pressed', 'false')
+      fireEvent.click(day('December 9, 2026'))
+      fireEvent.click(day('December 12, 2026'))
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...search, period: 'custom', from: '2026-12-09', to: '2026-12-12' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts a custom range from the days on the page', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T12:00:00Z'), toFake: ['Date'] })
+    try {
+      const onChange = vi.fn()
+      const search = dashboardSearch.parse({ period: '7d' })
+      render(<DatePicker timezone="UTC" search={search} labels={labels} onChange={onChange} />)
+      fireEvent.click(screen.getByRole('button', { name: /date range/i }))
+      fireEvent.click(screen.getByRole('combobox', { name: 'Preset' }))
+      fireEvent.click(screen.getByRole('option', { name: 'Custom' }))
+      expect(onChange).toHaveBeenLastCalledWith({ ...search, period: 'custom', from: '2026-12-18', to: '2026-12-24' })
+      // No comparison unless the page says that it uses one.
+      expect(screen.queryByTestId('compare-control')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('names the preset and the dates in one button', () => {
     render(
       <DatePicker
+        timezone="UTC"
         search={dashboardSearch.parse({})}
         dateRange={{ from: '2026-10-20', to: '2026-11-18' }}
         labels={labels}
@@ -57,6 +105,7 @@ describe('DatePicker', () => {
   it('shows the year when the range crosses a year', () => {
     render(
       <DatePicker
+        timezone="UTC"
         search={dashboardSearch.parse({ period: '30d' })}
         dateRange={{ from: '2026-12-20', to: '2027-01-18' }}
         labels={labels}
@@ -69,6 +118,7 @@ describe('DatePicker', () => {
   it('lists every period in calendar order', () => {
     render(
       <DatePicker
+        timezone="UTC"
         search={dashboardSearch.parse({})}
         labels={labels}
         onChange={vi.fn()}
@@ -96,6 +146,8 @@ describe('DatePicker', () => {
   it('merges compare into one control that names its state and lists every choice', () => {
     render(
       <DatePicker
+        timezone="UTC"
+        showCompare
         search={dashboardSearch.parse({})}
         labels={labels}
         onChange={vi.fn()}
@@ -113,7 +165,7 @@ describe('DatePicker', () => {
     const onChange = vi.fn()
     const search = dashboardSearch.parse({ f: ['country:is:IN'] })
     render(
-      <DatePicker search={search} labels={labels} onChange={onChange} />,
+      <DatePicker showCompare timezone="UTC" search={search} labels={labels} onChange={onChange} />,
     )
 
     fireEvent.click(screen.getByRole('button', { name: /date range/i }))
@@ -140,7 +192,6 @@ describe('DatePicker', () => {
     'month',
     'last_month',
     'year',
-    'custom',
   ] as const)(
     'sets the %s search period while preserving other state',
     (period) => {
@@ -151,7 +202,7 @@ describe('DatePicker', () => {
         compare: 'previous_period',
       })
       render(
-        <DatePicker search={search} labels={labels} onChange={onChange} />,
+        <DatePicker showCompare timezone="UTC" search={search} labels={labels} onChange={onChange} />,
       )
 
       fireEvent.click(screen.getByRole('button', { name: /date range/i }))
@@ -170,11 +221,11 @@ describe('DatePicker', () => {
       to: '2026-10-07',
       f: ['country:is:IN'],
     })
-    render(<DatePicker search={search} labels={labels} onChange={onChange} />)
+    render(<DatePicker showCompare timezone="UTC" search={search} labels={labels} onChange={onChange} />)
 
     fireEvent.click(screen.getByRole('button', { name: /date range/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Choose October 10, 2026' }))
-    expect(onChange).toHaveBeenLastCalledWith({ ...search, period: 'custom', from: '2026-10-10', to: undefined })
+    expect(onChange).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose October 12, 2026' }))
     expect(onChange).toHaveBeenLastCalledWith({ ...search, period: 'custom', from: '2026-10-10', to: '2026-10-12' })
