@@ -83,9 +83,24 @@ func DefaultTemplateFor(kind ChannelKind, alert AlertKind) TemplateInput {
 	return TemplateInput{Subject: subject, Body: body}
 }
 
-// RenderTemplate fills in a customized template.
+// RenderTemplate fills in a customized template. An email template without a
+// subject gets the one of the default message.
 func RenderTemplate(kind ChannelKind, input TemplateInput, notification Notification) (RenderedMessage, error) {
-	return renderTemplate(kind, input, notification, true)
+	out, err := renderTemplate(kind, input, notification, true)
+	if err != nil {
+		return out, err
+	}
+	if kind == ChannelEmail && input.Subject == "" {
+		standard, err := renderDefault(kind, notification)
+		if err != nil {
+			return RenderedMessage{}, err
+		}
+		out.Subject = standard.Subject
+	}
+	if kind == ChannelDiscord {
+		out.Body = clipDiscord(out.Body)
+	}
+	return out, nil
 }
 
 func renderTemplate(kind ChannelKind, input TemplateInput, notification Notification, customized bool) (RenderedMessage, error) {
@@ -100,9 +115,11 @@ func renderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 	}
 	values := templateValues(kind, notification, customized)
 	body, err := executeTemplate("body", input.Body, values)
-	if err != nil || len(body) > MaxTemplateBodyBytes {
+	if err != nil {
 		return RenderedMessage{}, ErrInvalidTemplate
 	}
+	// Long names and titles must not keep an alert from being sent.
+	body = clipBytes(body, MaxTemplateBodyBytes)
 	subject := ""
 	if input.Subject != "" {
 		subject, err = executeTemplate("subject", input.Subject, values)
