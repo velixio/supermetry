@@ -147,7 +147,9 @@ func main() {
         $run = Invoke-Installer $quick $url
         Assert ($run.Status -ne 0) "${url}: succeeded: $($run.Output)"
         Assert ($run.Output.Contains("trying again (3 of 3)")) "${url}: gave up too early: $($run.Output)"
-        Assert (($run.Output -replace "\s+", " ").Contains("the server did not answer")) "${url}: unexpected output: $($run.Output)"
+        # PowerShell 7 colors the message and breaks it over lines with a bar.
+        $message = $run.Output -replace "\x1b\[[\d;]*m", "" -replace "[\s|]+", " "
+        Assert ($message.Contains("the server did not answer")) "${url}: unexpected output: $($run.Output)"
         # Four attempts of 2 seconds and pauses of 6 seconds.
         Assert ($run.Seconds -lt 30) "${url}: took $($run.Seconds) seconds"
     }
