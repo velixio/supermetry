@@ -12,17 +12,24 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
+// closeUploads is how many recordings are uploaded at once when the server stops.
+const closeUploads = 8
+
 type S3Store struct {
 	client *minio.Client
 	bucket string
 	prefix string
 	spills *spillSet
+	// noConditions is set when the storage refuses uploads with a condition.
+	noConditions atomic.Bool
 }
 
 func NewS3Store(cfg S3Settings, spillDir string) (*S3Store, error) {
@@ -63,8 +70,10 @@ func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	if _, err := validateBlobPath(key); err != nil {
 		return nil, err
 	}
-	if reader, ok, err := s.spills.open(key); err != nil || ok {
-		return reader, err
+	if spill, ok, err := s.spills.open(key); err != nil {
+		return nil, err
+	} else if ok {
+		return s.openWithSpill(ctx, key, spill)
 	}
 	objectKey := s.objectKey(key)
 	if _, err := s.client.StatObject(ctx, s.bucket, objectKey, minio.StatObjectOptions{}); err != nil {
@@ -276,34 +285,50 @@ func (s *S3Store) CloseIdleSessions(ctx context.Context, idleBefore time.Time) e
 	return result
 }
 
+// closeSpill uploads the spill and removes it. If that fails, the spill stays and
+// takes more parts until the next try. The caller holds the lock of the spill.
 func (s *S3Store) closeSpill(ctx context.Context, spill *spillFile) error {
 	spill.sealed = true
-	file, err := ioFileWithSize(spill.path)
+	err := s.uploadSpill(ctx, spill)
+	if err == nil {
+		err = s.spills.remove(spill)
+	}
 	if err != nil {
-		return err
+		spill.sealed = false
 	}
-	defer file.Close()
-	_, err = s.client.PutObject(ctx, s.bucket, s.objectKey(spill.key), file, file.size, minio.PutObjectOptions{
-		DisableMultipart: true, DisableContentSha256: true,
-	})
-	if err != nil {
-		return fmt.Errorf("upload replay spill: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close replay spill: %w", err)
-	}
-	if err := s.spills.remove(spill); err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
+// Close uploads all spills, several at once, until ctx ends. The others stay on the
+// disk for the next start.
 func (s *S3Store) Close(ctx context.Context) error {
 	s.spills.markClosed()
-	var result error
-	for _, key := range s.spills.keys() {
-		result = errors.Join(result, s.CloseSession(ctx, key))
+	var (
+		result error
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+	)
+	places := make(chan struct{}, closeUploads)
+	keys := s.spills.keys()
+	for i, key := range keys {
+		places <- struct{}{}
+		if err := ctx.Err(); err != nil {
+			mu.Lock()
+			result = errors.Join(result, fmt.Errorf("%d recordings are uploaded after the next start: %w", len(keys)-i, err))
+			mu.Unlock()
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer func() { <-places; wg.Done() }()
+			if err := s.CloseSession(ctx, key); err != nil {
+				mu.Lock()
+				result = errors.Join(result, err)
+				mu.Unlock()
+			}
+		}()
 	}
+	wg.Wait()
 	return result
 }
 
