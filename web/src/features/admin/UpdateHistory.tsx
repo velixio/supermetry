@@ -34,9 +34,9 @@ export function UpdateHistory({ jobs }: { jobs: AdminUpdateJob[] }) {
             <TableBody>
               {jobs.map((job) => (
                 <TableRow key={job.id}>
-                  <TableCell className="font-mono text-xs">{job.from_version} → {job.target_version}</TableCell>
-                  <TableCell><Badge variant={resultVariant(job.status)}>{en.admin.updateStages[job.status]}</Badge></TableCell>
-                  <TableCell className="text-muted-foreground">{formatDate(job.finished_at ?? job.created_at)}</TableCell>
+                  <TableCell className="font-mono text-xs max-sm:whitespace-normal">{job.from_version} → {job.target_version}</TableCell>
+                  <TableCell><Badge className="max-sm:shrink max-sm:whitespace-normal" variant={resultVariant(job.status)}>{en.admin.updateStages[job.status]}</Badge></TableCell>
+                  <TableCell className="text-muted-foreground max-sm:whitespace-normal">{formatDate(job.finished_at ?? job.created_at)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

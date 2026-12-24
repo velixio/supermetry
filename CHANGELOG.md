@@ -162,6 +162,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An alert rule that fails each time no longer makes the other rules run only every 5 minutes.
 - The server needs less memory while nothing happens, 1 to 5 MB after traffic: the daily storage measurement no longer loads its whole work list for each step, and two queues of App Monitoring and session replay take memory only when they hold something.
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
+- App Monitoring: the label of a deploy in a chart shows the version of names such as `App 1.2.3 (4.5)`, `Shop 1.2.3 for iOS 17.0` or `shop@release-1.2.3`, not the build number, the system or a part of the name.
+- On a phone, the columns of the revenue tables no longer touch with large amounts, the result of an update is fully visible in the update history, and with text at 200% the pages keep the width of the screen while an update is available.
 
 ## v0.1.38 (2026-12-22)
 

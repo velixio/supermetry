@@ -104,7 +104,7 @@ export function AppHeader({
   toolbarRef?: Ref<HTMLDivElement>
 }) {
   return (
-    <header aria-label={en.a11y2.applicationHeader} className="group/header sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 bg-background px-4">
+    <header aria-label={en.a11y2.applicationHeader} className="group/header sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 bg-background px-[min(1rem,5vw)]">
       <div className="flex min-w-0 shrink items-center gap-2">
         <SidebarTrigger aria-label={en.navigation.collapse} />
         <Breadcrumbs membership={membership} />
@@ -119,7 +119,8 @@ export function AppHeader({
         role="group"
         aria-label={ui.appShell.pageControls}
       />
-      <div className="flex shrink-0 items-center gap-1">
+      {/* The gaps do not grow with the text on a phone, or a waiting update makes the page too wide at 200%. */}
+      <div className="flex shrink-0 items-center gap-[min(0.25rem,1.25vw)]">
         {/* One search field for the command palette. The shortcut hint sits beside the button's text,
             not inside it, so the button's name is exactly its visible text. */}
         <span className="relative inline-flex">

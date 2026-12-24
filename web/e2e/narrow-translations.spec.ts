@@ -119,12 +119,48 @@ const outOfPlace = (page: Page) => page.evaluate(() => {
   return problems
 })
 
+/** A version that waits, which shows a button in the header, and an update that needed a manual recovery. */
+const withWaitingUpdate = (page: Page) => page.route('**/api/private/admin/update', (route) => route.fulfill({ json: {
+  current_version: '1.2.0', latest_version: '1.3.0', update_available: true, release_url: null, published_at: null,
+  checked_at: null, check_error: null, update_supported: true, deployment_mode: 'binary', job: null,
+  history: [{ id: 'job-1', status: 'recovery_required', from_version: '1.1.10', target_version: '1.2.0', created_at: '2026-12-20T22:10:00Z', finished_at: '2026-12-20T22:14:00Z' }],
+} }))
+
+/** Revenue in the millions, which needs the most room. */
+async function withRevenue(page: Page) {
+  const amounts = { total_revenue: 1234567.89, average_revenue: 432.1 }
+  const row = { source: 'newsletter', channel: 'Organic Search', utm_campaign: 'autumn-campaign-2026', ...amounts }
+  await page.route('**/api/private/query', async (route) => {
+    if (!page.url().includes('/revenue')) return route.fallback()
+    const { dimensions } = route.request().postDataJSON() as { dimensions?: string[] }
+    await route.fulfill({ json: {
+      columns: [...dimensions ?? [], 'total_revenue', 'average_revenue'], rows: [dimensions?.includes('time') ? { time: '2026-09-28', ...amounts } : row], totals: amounts,
+      meta: { sources_used: ['closed'], cached: false, imported_included: true, event_attribution: { basis: 'event', coverage: 'exact', legacy_excluded: false } },
+    } })
+  })
+  const orders = { orders: 12000, revenue: 1234567.89, average_order_value: 1432.1, unique_customers: 9000, repeat_customers: 2000, repeat_rate: 22.2 }
+  await page.route('**/revenue/report?*', (route) => route.fulfill({ json: {
+    currency: 'USD', breakdown: 'source', attribution: 'event', lookback_days: 30, visitors: 48000, revenue_per_visitor: 25.72, truncated: false, ...orders, rows: [{ key: 'newsletter', ...orders }],
+  } }))
+  await page.route('**/revenue/customers?*', (route) => route.fulfill({ json: { data: [
+    { profile_id: 1, external_id: 'customer-a', orders: 3000, revenue: 1234567.89, first_order_at: '2026-09-20T10:00:00Z', last_order_at: '2026-09-29T10:00:00Z' },
+  ] } }))
+}
+
+/** Neighbours in a table row whose texts have less than 8 px between them. */
+const touching = (page: Page) => page.evaluate(() => [...document.querySelectorAll('main table tr')].flatMap((row) => {
+  const cells = [...row.children].filter((cell) => cell.getClientRects().length > 0 && !cell.closest('.sr-only')).map((cell) => {
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    return { text: cell.textContent, box: range.getBoundingClientRect() }
+  })
+  return cells.slice(1).flatMap((cell, index) => cell.box.left - cells[index]!.box.right < 8 ? [`${cells[index]!.text} touches ${cell.text}`] : [])
+}))
+
 test('account, organization and administration pages fit a 320 px window while an update waits, in English and German', async ({ page, owner }) => {
   test.setTimeout(120_000)
-  await page.route('**/api/private/admin/update', (route) => route.fulfill({ json: {
-    current_version: '1.2.0', latest_version: '1.3.0', update_available: true, release_url: null, published_at: null,
-    checked_at: null, check_error: null, update_supported: true, deployment_mode: 'binary', job: null, history: [],
-  } }))
+  await withWaitingUpdate(page)
+  await withRevenue(page)
   const org = `/app/${owner.orgSlug}`
   const site = `${org}/${owner.siteSlug}`
   await owner.login(page, org)
@@ -134,7 +170,7 @@ test('account, organization and administration pages fit a 320 px window while a
     for (const path of [
       `${org}/sites`, `${org}/settings/invites`, `${org}/settings/members`, `${org}/settings/replay-storage`, `${org}/github-stars`,
       `${site}/revenue?period=custom&from=2026-09-28&to=2026-09-30`, `${site}/heatmaps`, `${site}/settings/replay`,
-      '/app/account/profile', '/app/account/sessions', '/app/admin/email', '/app/admin/users', '/app/admin/system',
+      '/app/account/profile', '/app/account/sessions', '/app/admin/email', '/app/admin/users', '/app/admin/system', '/app/admin/update',
     ]) {
       await page.goto(path)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
@@ -142,8 +178,10 @@ test('account, organization and administration pages fit a 320 px window while a
       await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined)
       // Room for a longer highlight in the card of a project.
       if (path.endsWith('/sites')) await page.getByTestId('site-overview-card').first().locator('p').first().evaluate((text) => { text.style.cssText = 'height: 6rem; white-space: normal' })
+      if (path.includes('/revenue')) await expect(page.getByRole('cell', { name: /1[.,]234[.,]567/ }).first()).toBeVisible()
       const headings = await page.locator('main h1').count()
-      const found = [...await tooWide(page), ...await outOfPlace(page), ...headings === 1 ? [] : [`${headings} h1`]]
+      const cut = path.endsWith('/admin/update') ? await page.locator('main [data-slot=table-container]').evaluate((box) => box.scrollWidth > box.clientWidth ? [`the history is ${box.scrollWidth - box.clientWidth} px too wide`] : []) : []
+      const found = [...await tooWide(page), ...await outOfPlace(page), ...path.includes('/revenue') ? await touching(page) : [], ...cut, ...headings === 1 ? [] : [`${headings} h1`]]
       if (found.length) problems[`${path}, ${locale}`] = found
     }
   }
@@ -323,11 +361,24 @@ test('pages with long release names fit narrow and middle widths, and the full n
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   await page.waitForTimeout(100)
   note('issues, text 200%', await tooWide(page))
-  await page.goto(`${base}/users`)
-  await expect(page.getByRole('tablist', { name: 'Adoption by' })).toBeVisible()
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
-  await page.waitForTimeout(100)
-  note('users, text 200%', await tooWide(page))
+  // The header has a button more while an update waits.
+  await withWaitingUpdate(page)
+  for (const locale of ['en', 'de']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.goto(`${base}/users`)
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    const tabs = page.locator('main [role=tablist]').last()
+    await expect(tabs).toBeVisible()
+    await expect(page.locator('header.sticky a[href="/app/admin/update"]')).toBeVisible()
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+    await page.waitForTimeout(100)
+    note(`users, ${locale}, text 200%`, [...await tooWide(page), ...await tabs.evaluate((list) => {
+      const card = list.closest('.bg-card')!.getBoundingClientRect()
+      return [list, ...list.children].filter((part) => part.getBoundingClientRect().right > card.right || part.scrollWidth > part.clientWidth + 1).map((part) => `${part.textContent} sticks out of its card`)
+    })])
+  }
+  await page.unroute('**/api/private/admin/update')
+  await page.evaluate(() => window.localStorage.setItem('supermetry.locale', 'en'))
   await page.goto(`${base}/performance/${encodeURIComponent('GET /items')}`)
 
   // By keyboard, the cut name in the table opens to the full one. Its version and its end are visible in the table too.
@@ -394,7 +445,8 @@ test('pages with long release names fit narrow and middle widths, and the full n
   }
 })
 
-test('realtime, goals and replays fit a 320 px window in English and German', async ({ page, owner }) => {
+test('realtime, goals and replays fit a 320 px window while an update waits, in English and German', async ({ page, owner }) => {
+  await withWaitingUpdate(page)
   const site = `/app/${owner.orgSlug}/${owner.siteSlug}`
   await owner.login(page, site)
   const problems: Record<string, string[]> = {}
@@ -404,6 +456,7 @@ test('realtime, goals and replays fit a 320 px window in English and German', as
       await page.goto(`${site}/${path}`)
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
       await expect(ready).toBeVisible()
+      await expect(page.locator('header.sticky a[href="/app/admin/update"]')).toBeVisible()
       const found = await tooWide(page)
       if (found.length) problems[`${path}, ${locale}`] = found
       if (path === 'goals') continue

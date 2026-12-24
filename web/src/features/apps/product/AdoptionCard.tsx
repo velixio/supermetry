@@ -22,8 +22,8 @@ export function AdoptionCard({ siteId, search, timezone }: { siteId: number; sea
       <CardHeader>
         <CardTitle>{t.adoption.title} <InfoTip label={t.adoption.about}>{t.adoption.tip}</InfoTip></CardTitle>
         <Tabs value={by} onValueChange={(value) => setBy(value as AdoptionDimension)}>
-          <TabsList aria-label={t.adoption.by} className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">
-            {DIMENSIONS.map((value) => <TabsTrigger key={value} value={value}>{t.adoption.dimensions[value]}</TabsTrigger>)}
+          <TabsList aria-label={t.adoption.by} className="max-w-full max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">
+            {DIMENSIONS.map((value) => <TabsTrigger key={value} value={value} className="max-sm:min-w-0 max-sm:whitespace-normal">{t.adoption.dimensions[value]}</TabsTrigger>)}
           </TabsList>
         </Tabs>
       </CardHeader>

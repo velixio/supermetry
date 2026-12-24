@@ -118,10 +118,10 @@ function Breakdown({
       {limited ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
       <div className="overflow-x-auto" tabIndex={0}>
         <table className="w-full min-w-72 text-sm">
-          <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
+          <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
           <tbody>{(query.data?.rows ?? []).map((row, index) => {
             const label = typeof row[dimension] === 'string' && row[dimension] ? String(row[dimension]) : pagesReportRevenue.breakdown.unknown
-            return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
+            return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
           })}</tbody>
         </table>
       </div>
