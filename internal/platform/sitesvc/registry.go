@@ -27,13 +27,14 @@ type Registry struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
+	failed string // the last error of a scheduled refresh; empty when it worked
 }
 
 func NewRegistry(data *store.Store, refresh time.Duration) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
 	registry := &Registry{store: data, cancel: cancel, done: make(chan struct{})}
 	registry.value.Store(&registrySnapshot{byPublic: map[string]coresites.Site{}, byID: map[int32]coresites.Site{}, byDSN: map[string]int32{}})
-	_ = registry.refresh(ctx)
+	registry.scheduledRefresh(ctx)
 	go registry.run(ctx, refresh)
 	return registry
 }
@@ -100,10 +101,24 @@ func (r *Registry) run(ctx context.Context, interval time.Duration) {
 	for {
 		select {
 		case <-ticker.C:
-			_ = r.refresh(ctx)
+			r.scheduledRefresh(ctx)
 		case <-ctx.Done():
 			return
 		}
+	}
+}
+
+// scheduledRefresh logs an error once, until it changes or a refresh works again.
+func (r *Registry) scheduledRefresh(ctx context.Context) {
+	err := r.refresh(ctx)
+	switch {
+	case ctx.Err() != nil:
+	case err != nil && err.Error() != r.failed:
+		slog.Error("refresh of the project list failed; changes and new projects do not take effect", "error", err)
+		r.failed = err.Error()
+	case err == nil && r.failed != "":
+		slog.Info("refresh of the project list works again")
+		r.failed = ""
 	}
 }
 
