@@ -19,6 +19,7 @@ import (
 const (
 	defaultMaxSites    = 10_000
 	defaultFlushEvery  = 30 * time.Second
+	flushTimeout       = 10 * time.Second
 	maxDaysPerSite     = 3
 	maxBotRules        = 20
 	maxRuleBytes       = 160
@@ -583,19 +584,23 @@ func (r *Recorder) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := r.Flush(flushCtx)
-			cancel()
-			return err
+			return r.flushWithin(context.Background())
 		case <-ticker.C:
 			// The counts of a failed flush stay for the next one.
-			if err := r.Flush(ctx); err == nil {
+			if err := r.flushWithin(ctx); err == nil {
 				trouble.Ended()
 			} else if ctx.Err() == nil {
 				trouble.Failed(err)
 			}
 		}
 	}
+}
+
+// flushWithin does not wait for a connection that stays silent.
+func (r *Recorder) flushWithin(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	return r.Flush(ctx)
 }
 
 // SiteDay identifies a site's current local day.

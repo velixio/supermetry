@@ -1,11 +1,12 @@
 package replay
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,13 @@ const (
 	// maxWaitingReplays is how many visits with a recording can wait for the
 	// database before new chunks are refused. Chunks on their way still count.
 	maxWaitingReplays = 50_000
+	// Entries that the database refuses while it stores others are limited in number
+	// and in time, so that they never take the places of all.
+	maxRefusedReplays = 10_000
+	refusedReplayAge  = 24 * time.Hour
+	// maxIndexSplits is how many more statements one flush uses to find the entries
+	// that the database refuses for their content.
+	maxIndexSplits = 200
 )
 
 type IndexUpdate struct {
@@ -48,6 +56,8 @@ type IndexWriter struct {
 	stateMu   sync.RWMutex
 	accepting bool
 	started   atomic.Bool
+
+	unplaced int // visits without a partition at the last flush; only Run uses it
 
 	waiting  atomic.Int64 // visits that Run holds
 	reserved atomic.Int64 // places in ch for chunks that are being stored
@@ -107,6 +117,8 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 	started := make(map[indexKey]sessionStart)
 	trouble := outage.Log{Start: "recordings cannot be added to the index; the entries wait in memory", Still: "recordings still cannot be added to the index",
 		End: "recordings can be added to the index again"}
+	missing := outage.Log{Start: "a partition of replay_sessions is missing; the entries of its recordings wait in memory",
+		Still: "a partition of replay_sessions is still missing", End: "no recording waits for a partition any more"}
 
 	for {
 		select {
@@ -121,10 +133,15 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return w.shutdown(pending, started)
 			}
-			if err == nil {
-				trouble.Ended()
-			} else {
+			if err != nil {
 				trouble.Failed(err, "waiting", len(pending))
+			} else {
+				trouble.Ended()
+				if w.unplaced > 0 {
+					missing.Failed(errNoPartition, "waiting", w.unplaced)
+				} else {
+					missing.Ended()
+				}
 			}
 			w.waiting.Store(int64(len(pending)))
 		case <-ctx.Done():
@@ -152,6 +169,13 @@ type indexRow struct {
 	pages      int64
 	trigger    string
 	profileID  *int64
+	refused    time.Time // since when it waits although the database stores others
+}
+
+// month is that of the partition.
+func (r indexRow) month() int {
+	at := r.startedAt.UTC()
+	return at.Year()*12 + int(at.Month())
 }
 
 func coalesceIndexUpdate(pending map[indexKey]indexRow, started map[indexKey]sessionStart, update IndexUpdate) {
@@ -194,8 +218,13 @@ func (w *IndexWriter) drain(pending map[indexKey]indexRow, started map[indexKey]
 	}
 }
 
-// flush stores the rows and takes those that are stored out of pending.
+var errNoPartition = errors.New("no partition for the start of the visit")
+
+// flush stores the rows and takes those that are stored out of pending. An error
+// means that the database cannot be used. A row that it refuses does not hold up the
+// others: it is left out and counted, or waits if only its partition is missing.
 func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) error {
+	w.unplaced = 0
 	if len(pending) == 0 {
 		return nil
 	}
@@ -206,54 +235,173 @@ func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) 
 	for key := range pending {
 		keys = append(keys, key)
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].siteID != keys[j].siteID {
-			return keys[i].siteID < keys[j].siteID
-		}
-		return keys[i].sessionID < keys[j].sessionID
+	// By partition, then by site, and those that were refused before come last.
+	slices.SortFunc(keys, func(a, b indexKey) int {
+		x, y := pending[a], pending[b]
+		return cmp.Or(cmp.Compare(x.month(), y.month()), cmp.Compare(a.siteID, b.siteID),
+			x.refused.Compare(y.refused), cmp.Compare(a.sessionID, b.sessionID))
 	})
-	var failed error
-	for batch := range slices.Chunk(keys, indexBatchSize) {
-		if err := w.store(ctx, pending, batch); err != nil {
-			failed = err
-			if !refusedRow(err) {
+	f := indexFlush{IndexWriter: w, pending: pending, splits: maxIndexSplits}
+	for len(keys) > 0 {
+		month := pending[keys[0]].month()
+		end := slices.IndexFunc(keys, func(key indexKey) bool { return pending[key].month() != month })
+		if end < 0 {
+			end = len(keys)
+		}
+		for batch := range slices.Chunk(keys[:end], indexBatchSize) {
+			err := f.store(ctx, batch)
+			if missingPartition(err) {
+				w.unplaced += f.wait(keys[:end])
 				break
 			}
+			if err != nil {
+				return err
+			}
 		}
+		keys = keys[end:]
 	}
-	return failed
+	// The other rows are stored. The small groups first: most of their rows are good.
+	slices.SortStableFunc(f.refused, func(a, b []indexKey) int { return cmp.Compare(len(a), len(b)) })
+	for _, group := range f.refused {
+		f.split(ctx, group)
+	}
+	f.giveUp(time.Now())
+	if f.left > 0 {
+		slog.Warn("recordings left out of the index, because the database refuses their entries", "count", f.left)
+	}
+	return nil
 }
 
-// refusedRow says that the database answers, but does not take a row, for example
-// because its partition is missing.
+// indexFlush is one round of storing the pending rows.
+type indexFlush struct {
+	*IndexWriter
+	pending map[indexKey]indexRow
+	refused [][]indexKey // groups of one site with a row that the database refuses
+	splits  int          // how many more statements may look for these rows
+	left    int          // rows that are left out
+}
+
+// refusedRow says that the database answers, but does not take the content of a row.
 func refusedRow(err error) bool {
 	var refused *pgconn.PgError
-	return errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23"))
+	return errors.As(err, &refused) && !missingPartition(err) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23"))
 }
 
-// store writes the rows of keys in one statement, or in ever smaller ones when the
-// database refuses one of them, so that this one does not hold up the others.
-func (w *IndexWriter) store(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
-	err := w.upsert(ctx, pending, keys)
-	if err == nil {
-		for _, key := range keys {
-			delete(pending, key)
-		}
-		return nil
-	}
-	if len(keys) == 1 || !refusedRow(err) {
+// missingPartition recognizes the error by the function that raises it: its code is
+// also the one of a check constraint.
+func missingPartition(err error) bool {
+	var refused *pgconn.PgError
+	return errors.As(err, &refused) && refused.Code == "23514" && refused.Routine == "ExecFindPartition"
+}
+
+// store writes the rows of keys in one statement. If the database refuses one of
+// them, it writes the rows of each site for itself, and notes the sites with such a row.
+func (f *indexFlush) store(ctx context.Context, keys []indexKey) error {
+	err := f.write(ctx, keys)
+	if !refusedRow(err) {
 		return err
 	}
-	var failed error
-	for half := range slices.Chunk(keys, (len(keys)+1)/2) {
-		if err := w.store(ctx, pending, half); err != nil {
-			failed = err
-			if !refusedRow(err) {
-				break
-			}
+	at := siteBorder(keys)
+	if at == 0 {
+		f.refused = append(f.refused, keys)
+		return nil
+	}
+	if err := f.store(ctx, keys[:at]); err != nil {
+		return err
+	}
+	return f.store(ctx, keys[at:])
+}
+
+// siteBorder is where another site begins, near the middle, or 0 if there is only one.
+func siteBorder(keys []indexKey) int {
+	middle := len(keys) / 2
+	for at := middle; at > 0; at-- {
+		if keys[at].siteID != keys[at-1].siteID {
+			return at
 		}
 	}
-	return failed
+	for at := middle + 1; at < len(keys); at++ {
+		if keys[at].siteID != keys[at-1].siteID {
+			return at
+		}
+	}
+	return 0
+}
+
+// split stores the good rows of a group that the database refused, and leaves the
+// others out. What it does not reach waits for the next flush.
+func (f *indexFlush) split(ctx context.Context, keys []indexKey) {
+	if len(keys) == 1 {
+		f.leaveOut(keys[0])
+		return
+	}
+	for half := range slices.Chunk(keys, (len(keys)+1)/2) {
+		if f.splits == 0 {
+			f.wait(half)
+			continue
+		}
+		f.splits--
+		if err := f.write(ctx, half); refusedRow(err) {
+			f.split(ctx, half)
+		} else if err != nil {
+			if !missingPartition(err) {
+				f.splits = 0 // if the database is away, the next flush says so
+			}
+			f.wait(half)
+		}
+	}
+}
+
+func (f *indexFlush) write(ctx context.Context, keys []indexKey) error {
+	if err := f.upsert(ctx, f.pending, keys); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		delete(f.pending, key)
+	}
+	return nil
+}
+
+func (f *indexFlush) leaveOut(key indexKey) {
+	delete(f.pending, key)
+	f.left++
+	f.onDrop()
+}
+
+// wait notes since when the rows wait, and returns how many there are.
+func (f *indexFlush) wait(keys []indexKey) int {
+	now, waiting := time.Now(), 0
+	for _, key := range keys {
+		row, ok := f.pending[key]
+		if !ok {
+			continue
+		}
+		waiting++
+		if row.refused.IsZero() {
+			row.refused = now
+			f.pending[key] = row
+		}
+	}
+	return waiting
+}
+
+// giveUp leaves out the refused rows that have waited too long, and the oldest ones if
+// there are too many.
+func (f *indexFlush) giveUp(now time.Time) {
+	var waiting []indexKey
+	for key, row := range f.pending {
+		if !row.refused.IsZero() {
+			waiting = append(waiting, key)
+		}
+	}
+	slices.SortFunc(waiting, func(a, b indexKey) int {
+		return cmp.Or(f.pending[a].refused.Compare(f.pending[b].refused), cmp.Compare(a.sessionID, b.sessionID))
+	})
+	for i, key := range waiting {
+		if len(waiting)-i > maxRefusedReplays || now.Sub(f.pending[key].refused) >= refusedReplayAge {
+			f.leaveOut(key)
+		}
+	}
 }
 
 func (w *IndexWriter) upsert(ctx context.Context, pending map[indexKey]indexRow, keys []indexKey) error {
@@ -302,6 +450,12 @@ func (w *IndexWriter) shutdown(pending map[indexKey]indexRow, started map[indexK
 	defer cancel()
 	if err := w.flush(shutdownCtx, pending); err != nil {
 		return fmt.Errorf("flush replay index at shutdown: %w", err)
+	}
+	if len(pending) > 0 {
+		slog.Warn("recordings left out of the index at the stop, because the database did not take their entries", "count", len(pending))
+		for range pending {
+			w.onDrop()
+		}
 	}
 	return nil
 }

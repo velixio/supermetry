@@ -129,6 +129,7 @@ type serveOptions struct {
 	listen    func(network, address string) (net.Listener, error)
 	// How often the recordings' index entries and the counts of dropped events are stored.
 	replayIndexEvery, dropStatsEvery time.Duration
+	diskLow                          func(directory string) bool
 }
 
 type serveOption func(*serveOptions)
@@ -158,6 +159,11 @@ func withFlushEvery(every time.Duration) serveOption {
 	}
 }
 
+// withFreeDisk lets a test record visits however full the disk is.
+func withFreeDisk() serveOption {
+	return func(options *serveOptions) { options.diskLow = func(string) bool { return false } }
+}
+
 func withListen(value func(network, address string) (net.Listener, error)) serveOption {
 	return func(options *serveOptions) {
 		if value != nil {
@@ -173,7 +179,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	logTrackingMode(slog.Default(), cfg.Tracking)
 	warnLocalURLPortMismatch(slog.Default(), cfg.BaseURL, cfg.Listen)
 	warnPublicSignup(ctx, slog.Default(), cfg.Signup)
-	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen}
+	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen, diskLow: replay.DiskLow}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -217,7 +223,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	var refreshReplayDiskGuard func()
 	if replayStorage.Backend.V == "disk" {
 		refreshReplayDiskGuard = func() {
-			low := replay.DiskLow(replayStorage.Dir.V)
+			low := settings.diskLow(replayStorage.Dir.V)
 			replayDiskLow.Store(low)
 			if low {
 				health.ReplayDiskLow.Store(1)
@@ -979,27 +985,28 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		cause = errors.Join(cause, <-appWriterDone)
 	}
 	cause = errors.Join(cause, <-appBodiesDone, <-appReportsDone, <-appFeedbackDone)
+	// These do not need each other, so their last attempts share the time.
 	cancelDropStats()
+	cancelLinkStats()
+	cancelPixelStats()
+	cancelPixelRegistry()
+	cancelCounterStats()
+	cancelReplayIndex()
 	if dropStatsDone != nil {
 		cause = errors.Join(cause, <-dropStatsDone)
 	}
-	cancelLinkStats()
 	if linkStatsDone != nil {
 		cause = errors.Join(cause, <-linkStatsDone)
 	}
-	cancelPixelStats()
 	if pixelStatsDone != nil {
 		cause = errors.Join(cause, <-pixelStatsDone)
 	}
-	cancelPixelRegistry()
 	if pixelRegistryDone != nil {
 		cause = errors.Join(cause, <-pixelRegistryDone)
 	}
-	cancelCounterStats()
 	if counterStatsDone != nil {
 		cause = errors.Join(cause, <-counterStatsDone)
 	}
-	cancelReplayIndex()
 	if replayIndexDone != nil {
 		cause = errors.Join(cause, <-replayIndexDone)
 	}

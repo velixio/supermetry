@@ -136,7 +136,7 @@ select id,'outagesite01','Site','UTC',30,array['example.com'],'{"replay":{"enabl
 	defer stop()
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(serveCtx, cfg, withFlushEvery(200*time.Millisecond), withListen(func(string, string) (net.Listener, error) {
+		served <- serve(serveCtx, cfg, withFlushEvery(200*time.Millisecond), withFreeDisk(), withListen(func(string, string) (net.Listener, error) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err == nil {
 				listening <- listener.Addr().String()
@@ -231,6 +231,10 @@ select id,'outagesite01','Site','UTC',30,array['example.com'],'{"replay":{"enabl
 	link.set(false)
 	stored("events", `select count(*) from events`, 3)
 	stored("recordings", `select count(*) from replay_sessions`, 1)
+	var size, pages int64
+	if err := pool.QueryRow(ctx, `select bytes, pages from replay_sessions`).Scan(&size, &pages); err != nil || size != int64(chunk.Len()) || pages != 1 {
+		t.Errorf("the recording has %d bytes and %d pages, %v; want %d and 1", size, pages, err, chunk.Len())
+	}
 	stored("filtered events", `select coalesce(sum(count),0) from site_drop_daily where reason like 'bot%'`, 1)
 	stop()
 	if err := <-served; err != nil {

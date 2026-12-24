@@ -93,14 +93,15 @@ func TestIndexWriterFlushesOnShutdown(t *testing.T) {
 	}
 }
 
-// brokenPool gives a pool whose connections all fail while down is set.
-func brokenPool(t *testing.T, pool *pgxpool.Pool) (*pgxpool.Pool, *atomic.Bool) {
+// brokenPool gives a pool whose connections all fail while down is set, and counts them.
+func brokenPool(t *testing.T, pool *pgxpool.Pool) (broken *pgxpool.Pool, down *atomic.Bool, failed *atomic.Int64) {
 	t.Helper()
-	down := &atomic.Bool{}
+	down, failed = &atomic.Bool{}, &atomic.Int64{}
 	config := pool.Config()
 	config.MaxConnIdleTime = time.Hour
 	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
 		if down.Load() {
+			failed.Add(1)
 			return true, errors.New("the database is away")
 		}
 		return true, nil
@@ -110,7 +111,7 @@ func brokenPool(t *testing.T, pool *pgxpool.Pool) (*pgxpool.Pool, *atomic.Bool) 
 		t.Fatal(err)
 	}
 	t.Cleanup(broken.Close)
-	return broken, down
+	return broken, down, failed
 }
 
 func TestIndexWriterKeepsItsRowsWhileTheDatabaseIsAway(t *testing.T) {
@@ -123,9 +124,10 @@ func TestIndexWriterKeepsItsRowsWhileTheDatabaseIsAway(t *testing.T) {
 	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
 		t.Fatal(err)
 	}
-	broken, down := brokenPool(t, pool)
+	broken, down, failed := brokenPool(t, pool)
+	var dropped atomic.Int64
 	down.Store(true)
-	writer := NewIndexWriter(broken, 5*time.Millisecond, func() { t.Error("unexpected drop") })
+	writer := NewIndexWriter(broken, 5*time.Millisecond, func() { dropped.Add(1) })
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
@@ -139,13 +141,24 @@ func TestIndexWriterKeepsItsRowsWhileTheDatabaseIsAway(t *testing.T) {
 		add(session+1, day)
 	}
 	add(visits+1, day.AddDate(5, 0, 0))
-	time.Sleep(100 * time.Millisecond)
-	add(1, day.Add(time.Second))
-	select {
-	case err := <-done:
-		t.Fatalf("the writer ended: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	// The writer takes all that has come before each attempt.
+	attempts := func(more int64) {
+		t.Helper()
+		enough := failed.Load() + more
+		for wait := time.Now().Add(20 * time.Second); failed.Load() < enough; time.Sleep(5 * time.Millisecond) {
+			select {
+			case err := <-done:
+				t.Fatalf("the writer ended: %v", err)
+			default:
+			}
+			if time.Now().After(wait) {
+				t.Fatal("the writer does not try again")
+			}
+		}
 	}
+	attempts(3)
+	add(1, day.Add(time.Second))
+	attempts(3)
 	if writer.waiting.Load() != visits+1 {
 		t.Errorf("%d visits wait, want %d", writer.waiting.Load(), visits+1)
 	}
@@ -159,9 +172,127 @@ func TestIndexWriterKeepsItsRowsWhileTheDatabaseIsAway(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select count(*),sum(bytes) from replay_sessions`).Scan(&rows, &bytes); err != nil || rows != visits || bytes != 10*(visits+1) {
 		t.Errorf("%d rows with %d bytes, %v; want %d and %d", rows, bytes, err, visits, 10*(visits+1))
 	}
+	if dropped.Load() != 0 {
+		t.Errorf("%d visits are left out, want none before the stop", dropped.Load())
+	}
 	cancel()
-	if err := <-done; err == nil {
-		t.Error("the stop does not name the row that is not stored")
+	if err := <-done; err != nil || dropped.Load() != 1 {
+		t.Errorf("the stop ends with %v and %d visits left out; want no error and 1", err, dropped.Load())
+	}
+}
+
+// Many rows of the first project cannot be stored. They hold up neither the others of
+// that project nor the ones of the next.
+func TestIndexWriterStoresTheRowsBesideRefusedOnes(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	add := func(site int32, session int64, at, day time.Time) {
+		coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: site, SessionID: session, Day: day, At: at, Bytes: 1})
+	}
+	const refused, good, unplaced = 1500, 30, 40
+	impossible := time.Date(5_880_000, 1, 1, 0, 0, 0, 0, time.UTC) // PostgreSQL has no such date
+	for i := range int64(refused) {
+		add(1, i, day, impossible)
+	}
+	for i := range int64(good) {
+		add(1, refused+i*7, day, day)
+		add(2, i, day, day)
+	}
+	for i := range int64(unplaced) {
+		add(1, 10_000+i, day.AddDate(-1, 0, 0), day)
+	}
+	stored := func(site int32) (count int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `select count(*) from replay_sessions where site_id=$1`, site).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if err := writer.flush(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	if stored(2) != good || dropped == 0 {
+		t.Errorf("after one flush %d rows of the second project are stored and %d left out; want %d and some", stored(2), dropped, good)
+	}
+	for flushes := 1; len(pending) > unplaced; flushes++ {
+		if flushes == 100 {
+			t.Fatalf("%d rows still wait", len(pending))
+		}
+		if err := writer.flush(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stored(1) != good || dropped != refused || writer.unplaced != unplaced {
+		t.Errorf("%d rows stored, %d left out and %d without a partition; want %d, %d and %d", stored(1), dropped, writer.unplaced, good, refused, unplaced)
+	}
+
+	// They wait for their partition, but not for ever.
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(-1, 0, 0), day.AddDate(-1, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	add(1, 20_000, day.AddDate(-2, 0, 0), day)
+	if err := writer.flush(ctx, pending); err != nil || stored(1) != good+unplaced || len(pending) != 1 {
+		t.Fatalf("%d rows stored and %d wait, %v; want %d and 1", stored(1), len(pending), err, good+unplaced)
+	}
+	for key, row := range pending {
+		row.refused = time.Now().Add(-refusedReplayAge)
+		pending[key] = row
+	}
+	if err := writer.flush(ctx, pending); err != nil || len(pending) != 0 || dropped != refused+1 {
+		t.Fatalf("%d rows wait and %d are left out, %v; want none and %d", len(pending), dropped, err, refused+1)
+	}
+}
+
+func TestIndexWriterLimitsTheRowsWithoutAPartition(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range int64(maxRefusedReplays + 7) {
+		coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: 1, SessionID: i, Day: at, At: at, Bytes: 1})
+	}
+	if err := writer.flush(ctx, pending); err != nil || len(pending) != maxRefusedReplays || dropped != 7 {
+		t.Fatalf("%d rows wait and %d are left out, %v; want %d and 7", len(pending), dropped, err, maxRefusedReplays)
+	}
+}
+
+func TestIndexWriterStopsWithARefusedRow(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	dropped := 0
+	writer := NewIndexWriter(pool, time.Hour, func() { dropped++ })
+	writer.Add(IndexUpdate{SiteID: 1, SessionID: 1, Day: time.Date(5_880_000, 1, 1, 0, 0, 0, 0, time.UTC), At: day, Bytes: 1})
+	writer.Add(IndexUpdate{SiteID: 1, SessionID: 2, Day: day, At: day, Bytes: 1})
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := writer.Run(stopped); err != nil {
+		t.Fatal(err)
+	}
+	var stored int64
+	if err := pool.QueryRow(ctx, `select sum(session_id) from replay_sessions`).Scan(&stored); err != nil || stored != 2 || dropped != 1 {
+		t.Errorf("stored %d, left out %d, %v; want only visit 2, and 1", stored, dropped, err)
 	}
 }
 
