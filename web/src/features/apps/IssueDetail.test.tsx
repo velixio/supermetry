@@ -321,6 +321,13 @@ describe('IssueDetail', () => {
     for (const name of ['Resolve', 'Resolve in next release', 'Ignore', 'Reopen']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
+  it('shows the number that merging asks for', async () => {
+    mockApi(() => Promise.resolve({}))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText('Issue #11')).toBeInTheDocument()
+    expect(screen.getByText(/their numbers, for example #12, #15/)).toBeInTheDocument()
+  })
+
   it('assigns the issue to a member and changes the priority', async () => {
     mockApi(() => Promise.resolve({}))
     renderWithQuery(<IssueDetail {...props} canEdit />)

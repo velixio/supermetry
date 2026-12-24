@@ -136,8 +136,8 @@ export const appsMoreIssues = {
     row: fmt('Issue {issue} · {events} events here', (issue: number, events: string) => ({ issue, events })),
     unmergeLabel: fmt('Unmerge {title}', (title: string) => ({ title })),
     unmerge: 'Unmerge',
-    field: 'Merge issues into this one (ids, comma separated)',
-    input: 'Issue ids to merge in',
+    field: 'Merge issues into this one (their numbers, for example #12, #15; each issue page shows its own)',
+    input: 'Numbers of the issues to merge in',
     submit: 'Merge',
   },
   search: {
@@ -176,6 +176,7 @@ export const appsMoreIssues = {
   },
   workflow: {
     title: 'Workflow',
+    issueNumber: fmt('Issue #{issue}', (issue: string) => ({ issue })),
     assignee: 'Assignee',
     formerMember: 'Former member',
     priority: 'Priority',

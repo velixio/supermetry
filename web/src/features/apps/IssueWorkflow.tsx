@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { ActionSelect } from './ActionSelect'
@@ -27,7 +27,7 @@ export function IssueWorkflow({ siteId, timezone, issue, canEdit }: { siteId: nu
   const closed = issue.status === 'archived'
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">{t.workflow.title}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">{t.workflow.title}</CardTitle><CardDescription>{t.workflow.issueNumber(String(issue.id))}</CardDescription></CardHeader>
       <CardContent className="flex flex-wrap items-center gap-4 text-sm">
         <div className="flex max-w-full items-center gap-2">
           <span className="text-muted-foreground">{t.workflow.assignee}</span>

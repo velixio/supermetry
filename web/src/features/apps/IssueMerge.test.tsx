@@ -14,8 +14,9 @@ const merged = [{ issue_id: 5, hash, title: 'Old crash', kind: 'crash', events: 
 
 describe('parseIssueIds', () => {
   it('accepts comma and space separated positive ids and rejects anything else', () => {
-    expect(parseIssueIds('12, 15 16')).toEqual([12, 15, 16])
+    expect(parseIssueIds('12, #15 16')).toEqual([12, 15, 16])
     expect(parseIssueIds('')).toBeNull()
+    expect(parseIssueIds('1#2')).toBeNull()
     expect(parseIssueIds('12,x')).toBeNull()
     expect(parseIssueIds('0')).toBeNull()
     expect(parseIssueIds('-3')).toBeNull()
@@ -43,7 +44,7 @@ describe('IssueMerge', () => {
     renderWithQuery(<IssueMerge siteId={7} issueId={11} canEdit />)
     await screen.findByText('Old crash')
     expect(screen.getByRole('button', { name: 'Merge' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Issue ids to merge in'), { target: { value: '12, 15' } })
+    fireEvent.change(screen.getByLabelText('Numbers of the issues to merge in'), { target: { value: '#12, 15' } })
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/issues/11/merge', { body: { source_ids: [12, 15] } }))
   })

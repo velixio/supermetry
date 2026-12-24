@@ -9,11 +9,11 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { useMergedIssues, useMergeMutations } from './api'
 
-/** Parses "12, 15 16" into issue ids; null when any part is not a positive whole number. */
+/** Parses "12, #15 16" into issue ids; null when any part is not a positive whole number. */
 export function parseIssueIds(text: string): number[] | null {
   const parts = text.split(/[\s,]+/).filter(Boolean)
   if (parts.length === 0) return null
-  const ids = parts.map((part) => (/^[1-9][0-9]{0,15}$/.test(part) ? Number(part) : NaN))
+  const ids = parts.map((part) => (/^#?[1-9][0-9]{0,15}$/.test(part) ? Number(part.replace('#', '')) : NaN))
   return ids.some((id) => !Number.isSafeInteger(id)) ? null : ids
 }
 
@@ -49,7 +49,7 @@ export function IssueMerge({ siteId, issueId, canEdit }: { siteId: number; issue
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (ids) merge.mutate(ids, { onSuccess: () => setDraft('') }) }}>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{t.merge.field}</span>
-              <Input aria-label={t.merge.input} value={draft} inputMode="numeric" onChange={(event) => setDraft(event.target.value)} placeholder="12, 15" />
+              <Input aria-label={t.merge.input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="#12, #15" />
             </label>
             <Button type="submit" disabled={merge.isPending || ids === null}>{t.merge.submit}</Button>
           </form>
