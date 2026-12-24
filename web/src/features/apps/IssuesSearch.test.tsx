@@ -99,8 +99,11 @@ describe('issue search, saved views and bulk actions', () => {
     renderWithQuery(<Harness />)
     expect(await screen.findByRole('alert')).toHaveTextContent('This took too long')
     fail = false
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    retry.focus()
+    fireEvent.click(retry)
     expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
   })
 
   it('applies a saved view and saves the current query as a new one', async () => {
