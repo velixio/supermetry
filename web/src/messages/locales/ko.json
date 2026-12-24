@@ -4540,6 +4540,8 @@
   "uiAlerts.history.retry": "전송 다시 시도",
   "uiAlerts.history.issueWebhook": "이슈 웹훅",
   "uiAlerts.history.notDelivered": "{count, plural, other {이벤트 #개 전송 안 됨}}",
+  "uiAlerts.history.since": "시작 {when}",
+  "uiAlerts.history.recipientsFailed": "수신자 {total}명 중 {failed}명에게 보내지 못함",
   "uiAlerts.history.lastFailure": "마지막 {when}",
   "uiAlerts.incidents.list": "인시던트",
   "uiAlerts.incidents.empty": "이 규칙에 대한 인시던트가 아직 없습니다.",

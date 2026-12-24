@@ -399,3 +399,28 @@ func TestPreviewDescribesAPendingInvitationWithoutConsumingIt(t *testing.T) {
 		t.Fatalf("expired preview err = %v", err)
 	}
 }
+
+type stuckMail struct{ limit time.Duration }
+
+func (*stuckMail) Enabled() bool { return true }
+
+func (m *stuckMail) Send(ctx context.Context, _ mail.Message) error {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("no limit")
+	}
+	m.limit = time.Until(end)
+	return context.DeadlineExceeded
+}
+
+func TestInvitationSaysWhenTheMailServerIsStuck(t *testing.T) {
+	sender := &stuckMail{}
+	env := newInviteEnv(t, sender)
+	link, err := env.service.Create(context.Background(), env.owner, "new@example.test", authz.RoleViewer, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || link != "" {
+		t.Fatalf("Create() = %q, %v", link, err)
+	}
+	if sender.limit > mail.RequestTimeout {
+		t.Fatalf("limit = %s", sender.limit)
+	}
+}

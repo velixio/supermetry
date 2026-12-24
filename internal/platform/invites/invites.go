@@ -162,7 +162,9 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 		from orgs o, users u where o.id=$1 and u.id=$2`, principal.OrgID, principal.UserID).
 		Scan(&info.OrgName, &info.InviterName, &info.InviterEmail)
 	message := mail.Invitation(i.baseURL, link, info).Message(email)
-	if err := i.mail.Send(ctx, message); err != nil {
+	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
+	defer cancel()
+	if err := i.mail.Send(sendCtx, message); err != nil {
 		return "", fmt.Errorf("send invitation: %w", err)
 	}
 	i.replaceOlder(ctx, principal, invitationID, email)
