@@ -208,6 +208,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The API for `sentry-cli` answers names with a NUL byte or invalid UTF-8 with 400 or 404 instead of 500.
 - App Monitoring: source maps that were uploaded for one project now also work in a second project when the same bundle is uploaded for it. Before, the second upload was reported as done, but the project did not get the files. Upload the bundle again for a project that is missing them.
 - Daily cleanup jobs, such as the one for source map uploads that nothing uses any more, run for the first time an hour after the server starts. Before, it took a day, so on a server that starts again every day they never ran.
+- Cron monitors: the limit of 200 monitors per project now also holds when the first check-ins of several new monitors arrive at the same time.
 
 ## v0.1.38 (2026-12-22)
 
