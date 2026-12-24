@@ -3,7 +3,7 @@
 Read your analytics, manage sites and send server-side events over HTTP.
 
 - **Base URL:** `https://<your-supermetry-host>/api/public/v1`
-- **Auth:** `Authorization: Bearer <api-key>`. See [api-auth.md](api-auth.md) for keys, scopes, errors and rate limits.
+- **Auth:** `Authorization: Bearer <api-key>`. See [api-auth.md](api-auth.md) for keys, scopes, errors and rate limits. The codes of errors are in [api-errors.md](api-errors.md).
 - **Spec:** the full OpenAPI 3.1 document is served at `/api/public/openapi.json`. In the dashboard, **Organization settings → API** shows a readable reference with examples and a "Try it" form.
 - **Client:** a typed TypeScript client lives in `web/packages/api-client`.
 - **AI assistants:** the same data is available to MCP clients at `POST /api/public/v1/mcp` (see the bottom of this page).

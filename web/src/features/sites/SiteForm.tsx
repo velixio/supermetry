@@ -24,13 +24,19 @@ export function retentionLabel(days: number): string {
 
 type FieldName = 'domain' | 'timezone' | 'retention' | 'currency'
 
-/** Which field a server problem is about, so the message appears next to it. */
-export function siteErrorField(message: string): FieldName {
-  const text = message.toLowerCase()
-  if (text.includes('timezone') || text.includes('time zone')) return 'timezone'
-  if (text.includes('currency')) return 'currency'
-  if (text.includes('retention') || text.includes('forever')) return 'retention'
-  return 'domain'
+const errorFields = new Map<string, FieldName>([
+  ['site_timezone_invalid', 'timezone'],
+  ['site_retention_invalid', 'retention'],
+  ['site_retention_limited', 'retention'],
+  ['site_currency_invalid', 'currency'],
+  ['site_currency_permanent', 'currency'],
+  ['currency_owner_only', 'currency'],
+])
+
+/** Which field an error of the server is about, so the message appears next to it. */
+export function siteErrorField(error: unknown): FieldName {
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
+  return errorFields.get(code) ?? 'domain'
 }
 
 /**
@@ -109,7 +115,7 @@ export function SiteForm({
       })
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : uiFlows.site.createFailed
-      const field = siteErrorField(message)
+      const field = siteErrorField(cause)
       setError({ field, message })
       focusField(field)
     } finally {

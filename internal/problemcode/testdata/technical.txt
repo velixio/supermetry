@@ -1,0 +1,140 @@
+API route not found
+MCP-Protocol-Version is unsupported
+a and b must be release names
+alert_id is invalid
+annotation id is invalid
+annotation patch must include day or text
+app_site_id is required (an app project id, or null to unlink)
+app_site_id must be an app project in this organization
+app_site_id must be an integer or null
+assigned, resolved and regressed are required
+at is required
+at most 10 filters are allowed
+backend must be disk or s3
+before is invalid
+before must be an RFC 3339 time
+before_id must be a report ID and needs before
+by must be release, platform, country, os or device
+campaign must be 1 to 64 letters, digits, dot, underscore, colon or hyphen
+capabilities must be an array or null
+channel is invalid
+client address is invalid
+compare must be previous_period
+cursor is invalid
+cursor or limit is invalid
+custom period requires valid date_from and date_to dates
+date_from and date_to require period=custom
+date_range is required
+date_range.from must not be after date_range.to
+days is required: a whole number from 1 to 365, or null for no cap
+days must be a whole number from 1 to 365, or null
+dimension is required
+dimension must not contain duplicates
+dimension must not contain empty values
+each hash must be 64 hex characters
+end_path must not be empty
+event must not exceed 2000 characters
+expires_in_days is required
+expires_in_days must be null, 7, 30, 90, or 365
+filter must be dimension:operator:value[,value]
+filter values must not be empty
+format must be json or csv
+from and to must be dates as YYYY-MM-DD
+from and to must be dates in YYYY-MM-DD form
+from and to must be dates like 2026-10-01
+from and to must be valid dates
+from and to must be valid dates in ascending order
+from must be a date as YYYY-MM-DD
+from must not be after to
+give either ids or query
+has_replay must be true or false
+hour interval is limited to 30 days
+id must be a positive integer
+ids must be positive
+ids must hold 1 to 1000 issue ids
+import must be a positive integer
+include must be issue_webhooks
+include_imported must be true or false
+install_id must not be blank and is at most 512 bytes
+interval must be hour, day, week, or month
+invalid JSON body
+invalid JSON request body
+invalid search
+journey limit must be between 1 and 10
+journey steps must be between 2 and 5
+kind or q is too long or invalid
+landing_page must be overview or last_site
+last_site_id must name a readable site
+limit is invalid
+limit is required: a number, 0 for none, or null for unlimited
+limit must be 1-100
+limit must be a positive integer
+limit must be a whole number of 0 or more, or null
+limit must be an integer
+limit must be between 1 and 100
+limit must be between 1 and 1000
+limit must be between 1 and 1000, or all for CSV
+limit must be between 1 and 200
+limit, cursor or action is invalid
+limit=all requires a CSV response
+link patch must include at least one field
+linked must be true or false
+locale must be empty, en, es, de, bn, hi, ru, zh, fr, pt, it, nl, pl, tr, id, ja, ko, ar or en-XA
+login is invalid
+members_limit is invalid
+min_duration must not exceed max_duration
+name must not exceed 2000 characters
+name or preferences is required
+offset must be a non-negative integer
+order must be newest or oldest
+org is invalid
+organization is invalid
+organization must be a positive integer
+period is invalid
+period is required
+period must be 24h, 7d, or 30d
+pixel must be a positive integer
+property key must be between 1 and 2000 characters
+provide either start_path or end_path, not both
+q must be at most 200 characters
+q must not exceed 2000 characters
+release is empty or too long
+replace must be true or false
+repo_id is required
+repository id and delete_data (true or false) are required
+repository id is invalid
+request body must be a valid JSON object
+request body must contain exactly one JSON object
+request body must contain one JSON value
+request body too large or unreadable
+retention identity must be anonymous or profile
+retention interval must be day, week, or month
+retention_days is required
+schedule must be a positive integer
+search must not exceed 128 characters
+search, limit or cursor is invalid
+send allowed_origins, label or both
+send either a password or clear_password, not both
+session is invalid
+session must be a positive integer
+site is invalid
+site must be a positive integer
+site_id must be a positive integer
+site_id must be positive
+site_ids must be an array or null
+sites_view must be cards or table
+start_path and end_path must be at most 2048 bytes
+start_path must not be empty
+status is invalid
+the credential cannot manage API keys
+the credential cannot use this route
+the credential does not grant the data:export scope
+the credential does not grant the required scope
+to must be a date as YYYY-MM-DD
+trace_id must be 32 hex characters
+tracker must be a JSON object of booleans
+tracker settings are invalid
+tracking pixel patch must include name
+use kind app_rule
+user is invalid
+user_id is required and at most 512 bytes

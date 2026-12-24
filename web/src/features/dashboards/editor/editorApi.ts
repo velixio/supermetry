@@ -13,9 +13,8 @@ export type ConflictKind = 'stale' | 'name' | 'limit'
 
 export function conflictKind(problem: Problem | undefined): ConflictKind | undefined {
   if (problem?.status !== 409) return undefined
-  const detail = (problem.detail ?? '').toLowerCase()
-  if (detail.includes('changed since')) return 'stale'
-  if (detail.includes('at most')) return 'limit'
+  if (problem.code === 'dashboard_changed') return 'stale'
+  if (problem.code === 'dashboard_limit') return 'limit'
   return 'name'
 }
 
