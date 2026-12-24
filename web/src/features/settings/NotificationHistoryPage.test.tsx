@@ -17,7 +17,7 @@ vi.mock('./notificationHistoryApi', async (original) => ({
     { id: 4, alert_id: 8, site_id: 4, channel_id: 5, channel_kind: 'pagerduty', channel_name: 'On call', status: 'succeeded', attempts: 1, fired_at: '2026-10-12T12:30:00Z', created_at: '2026-10-12T12:30:00Z', updated_at: '2026-10-12T12:30:00Z' },
     { id: 5, source: 'issue_webhook', events: 12, alert_id: 0, site_id: 4, channel_id: 6, channel_kind: 'pagerduty', channel_name: 'Night shift', status: 'failed', attempts: 1, error_text: 'PagerDuty rejected the event with status 400', fired_at: '2026-10-12T13:00:00Z', last_attempt_at: '2026-10-12T13:00:00Z', created_at: '2026-10-12T08:00:00Z', updated_at: '2026-10-12T13:00:00Z' },
     { id: 2, alert_id: 9, site_id: 4, channel_id: 3, channel_kind: 'slack', channel_name: 'Incidents', status: 'succeeded', attempts: 1, fired_at: '2026-10-12T11:00:00Z', created_at: '2026-10-12T11:00:00Z', updated_at: '2026-10-12T11:00:00Z' },
-  ] }, isPending: false, error: null }),
+  ] }, isPending: false, error: null, hasNextPage: false, isFetchNextPageError: false, isFetchingNextPage: false }),
   useRetryNotification: () => ({ mutate, isPending: false, error: null }),
 }))
 

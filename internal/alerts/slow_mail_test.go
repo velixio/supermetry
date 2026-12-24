@@ -108,7 +108,7 @@ type deliveryRow struct {
 
 func deliveryRows(t *testing.T, f *ruleFixture, alertID int64) map[ChannelKind]deliveryRow {
 	t.Helper()
-	rows, err := f.service.ListHistory(context.Background(), f.principal, f.siteID, HistoryFilter{AlertID: alertID})
+	rows, _, err := f.service.ListHistory(context.Background(), f.principal, f.siteID, HistoryFilter{AlertID: alertID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func trafficFixture(t *testing.T, server *slowMailServer, limits deliveryLimits,
 	}
 	row = func(alert Alert) DeliveryRecord {
 		t.Helper()
-		rows, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{AlertID: alert.ID})
+		rows, _, err := service.ListHistory(ctx, principal, siteID, HistoryFilter{AlertID: alert.ID})
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("history = %+v, %v", rows, err)
 		}

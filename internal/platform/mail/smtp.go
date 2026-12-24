@@ -14,6 +14,7 @@ import (
 	"net"
 	stdmail "net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -202,6 +203,13 @@ func TimedOut(err error) bool {
 	}
 	var network net.Error
 	return errors.Is(failed.cause, context.DeadlineExceeded) || errors.As(failed.cause, &network) && network.Timeout()
+}
+
+// MaybeSent reports whether err leaves open that the mail server has taken the
+// email: the whole of it was sent, but no answer came.
+func MaybeSent(err error) bool {
+	var answer *textproto.Error
+	return ErrorStep(err) == "finish SMTP message" && !errors.As(err, &answer)
 }
 
 // ErrorStep returns the step an SMTP send error names ("connect SMTP",

@@ -44,6 +44,9 @@ type scope interface {
 	// until is when a read that starts to wait now must have its place. The zero
 	// time means no limit.
 	until(ctx context.Context, l *Limiter) time.Time
+	// refusal is when the first of those who wait for the read is refused if the
+	// read waits from now on. The zero time means never.
+	refusal(ctx context.Context, l *Limiter) time.Time
 	// left is the time that the statements may still take, if that is limited.
 	left() (time.Duration, bool)
 }
@@ -88,6 +91,8 @@ func (r *request) until(ctx context.Context, l *Limiter) time.Time {
 	}
 	return end
 }
+
+func (r *request) refusal(ctx context.Context, l *Limiter) time.Time { return r.until(ctx, l) }
 
 func (r *request) left() (time.Duration, bool) {
 	return time.Until(r.end), !r.end.IsZero()

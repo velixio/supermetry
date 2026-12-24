@@ -1,6 +1,6 @@
 """Usage: python app.py <case>
-Generator for sentry-sdk fixtures, version 2 (requirements.txt) and 3 (testdata/python3
-and transactions/python-v3-stream are from 3.1.0). Only init plus real behaviour; no manual
+Generator for sentry-sdk fixtures, version 2 (requirements.txt) and 3 (requirements-v3.txt,
+for testdata/python3 and transactions/python-v3-stream). Only init plus real behaviour; no manual
 capture calls. Cases: unhandled-exception, logging-error, logging-stack, wsgi-sessions,
 client-report, transaction. Set SENTRY_FIXTURE_COMPRESSION=br to send brotli bodies
 (requires the brotli package; default is gzip).

@@ -454,11 +454,6 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		Meta:       api.QueryMeta{SourcesUsed: sources, Cached: false, ImportedIncluded: importedIncluded},
 		NextCursor: nextCursor,
 	}
-	var provisional bool
-	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, normalized, parts)
-	if err != nil {
-		return api.QueryResponse{}, false, err
-	}
 	for _, row := range rows {
 		item := make(map[string]interface{}, len(normalized.Dimensions)+len(normalized.Metrics))
 		for i, dimension := range normalized.Dimensions {
@@ -469,47 +464,63 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		response.Rows = append(response.Rows, item)
 	}
+	comparisonProvisional := false
 	if normalized.Compare != nil {
-		comparisonFrom, comparisonTo := comparisonRange(normalized.From, normalized.To, *normalized.Compare)
-		comparisonRequest := req
-		comparisonRequest.Period = nil
-		comparisonRequest.Compare = nil
-		comparisonRequest.DateRange = &api.DateRange{
-			From: openapi_types.Date{Time: comparisonFrom},
-			To:   openapi_types.Date{Time: comparisonTo},
-		}
-		comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
-		if problem != nil {
-			return api.QueryResponse{}, false, inputError(problemDetail(problem))
-		}
-		if err := e.resolveGoalFilters(&comparisonNormalized); err != nil {
+		if comparisonProvisional, err = e.addComparison(ctx, req, site, normalized, now, metadata, &response); err != nil {
 			return api.QueryResponse{}, false, err
 		}
-		if containsDimension(comparisonNormalized.Dimensions, "goal") {
-			if err := e.resolveGoalBreakdown(&comparisonNormalized); err != nil {
-				return api.QueryResponse{}, false, err
-			}
-		}
-		comparisonResponse, comparisonProvisional, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
-		var refused *api.RawRangeError
-		if errors.As(comparisonErr, &refused) {
-			// The requested range itself is complete: answer it, and say why
-			// there is nothing to compare it with.
-			response.Meta.ComparisonAvailableFrom = &openapi_types.Date{Time: refused.AvailableFrom}
-			return response, provisional, nil
-		}
-		if comparisonErr != nil {
-			return api.QueryResponse{}, false, comparisonErr
-		}
-		provisional = provisional || comparisonProvisional
-		response.Comparison = &api.ComparisonResult{
-			EventAttribution: comparisonResponse.Meta.EventAttribution,
-			DateRange:        *comparisonRequest.DateRange,
-			Rows:             comparisonResponse.Rows,
-			Totals:           comparisonResponse.Totals,
+	}
+	// The check for the notice comes last: the report can do without it, but not
+	// without the reads above.
+	var provisional bool
+	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, normalized, parts)
+	if err != nil {
+		return api.QueryResponse{}, false, err
+	}
+	return response, provisional || comparisonProvisional, nil
+}
+
+// addComparison answers the request for the period to compare with. It also says
+// whether that answer is provisional (see queryNormalized).
+func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, response *api.QueryResponse) (bool, error) {
+	comparisonFrom, comparisonTo := comparisonRange(normalized.From, normalized.To, *normalized.Compare)
+	comparisonRequest := req
+	comparisonRequest.Period = nil
+	comparisonRequest.Compare = nil
+	comparisonRequest.DateRange = &api.DateRange{
+		From: openapi_types.Date{Time: comparisonFrom},
+		To:   openapi_types.Date{Time: comparisonTo},
+	}
+	comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
+	if problem != nil {
+		return false, inputError(problemDetail(problem))
+	}
+	if err := e.resolveGoalFilters(&comparisonNormalized); err != nil {
+		return false, err
+	}
+	if containsDimension(comparisonNormalized.Dimensions, "goal") {
+		if err := e.resolveGoalBreakdown(&comparisonNormalized); err != nil {
+			return false, err
 		}
 	}
-	return response, provisional, nil
+	comparisonResponse, provisional, comparisonErr := e.queryNormalized(ctx, comparisonRequest, site, comparisonNormalized, now, metadata)
+	var refused *api.RawRangeError
+	if errors.As(comparisonErr, &refused) {
+		// The requested range itself is complete: answer it, and say why
+		// there is nothing to compare it with.
+		response.Meta.ComparisonAvailableFrom = &openapi_types.Date{Time: refused.AvailableFrom}
+		return false, nil
+	}
+	if comparisonErr != nil {
+		return false, comparisonErr
+	}
+	response.Comparison = &api.ComparisonResult{
+		EventAttribution: comparisonResponse.Meta.EventAttribution,
+		DateRange:        *comparisonRequest.DateRange,
+		Rows:             comparisonResponse.Rows,
+		Totals:           comparisonResponse.Totals,
+	}
+	return provisional, nil
 }
 
 // rawOnlyDimensions need the time of day, which only raw rows have.
@@ -531,8 +542,8 @@ func (e *Engine) validateTrafficRange(ctx context.Context, req Normalized, site 
 
 // noticeTimeout is what each statement of the check for the notice about left-out
 // events may take. The wait for a place does not count: it says how busy the
-// server is, not how long the check takes. Like every read of the report, the
-// wait is bounded by the request.
+// server is, not how long the check takes. The wait ends shortly before the
+// request would be refused, so that the finished report is answered.
 var noticeTimeout = 2 * time.Second
 
 // eventAttributionMeta says whether the answer leaves out events of closed days
@@ -548,7 +559,7 @@ func (e *Engine) eventAttributionMeta(ctx context.Context, req Normalized, parts
 		Basis:    api.QueryEventAttributionBasisEvent,
 		Coverage: api.QueryEventAttributionCoverageExact,
 	}
-	complete, err := e.nothingLeftOut(ctx, req, parts)
+	complete, err := e.nothingLeftOut(querylimit.Optional(ctx), req, parts)
 	if ctx.Err() != nil {
 		return nil, false, ctx.Err()
 	}

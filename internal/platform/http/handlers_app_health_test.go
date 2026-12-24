@@ -114,6 +114,42 @@ func TestAppHealthOverviewShape(t *testing.T) {
 	}
 }
 
+// The project keeps 30 days: at 02:15 on 13 October in Kathmandu, since 02:15 on 13 September.
+func TestAppReportsSayFromWhenTheyAreComplete(t *testing.T) {
+	h := newAppHealthFixture(t)
+	reports := map[string]string{
+		"overview": "2026-09-14", "issues": "2026-09-14", fmt.Sprintf("issues/%d", h.crashIssue): "2026-09-14",
+		"compatibility": "2026-09-14", "releases": "2026-09-14", "releases/1.0.0": "2026-09-14", "platforms": "2026-09-14",
+		"performance": "2026-09-14", "transactions": "2026-09-14", "performance/network": "2026-09-14",
+		"performance/regressions?base=1.0.0&target=1.1.0": "2026-09-14", "product/engagement": "2026-09-14",
+		// These come from stored days, and all of 13 September is stored.
+		"product/active-users": "2026-09-13", "product/adoption?by=release": "2026-09-13",
+	}
+	check := func(name, period string, set bool) {
+		t.Helper()
+		for path, want := range reports {
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&"
+			}
+			code, body, raw := h.get(t, "viewer", path+sep+period)
+			got, found := body["data_available_from"]
+			if code != http.StatusOK || found != set || set && got != want {
+				t.Errorf("%s: %s = %d %s", name, path, code, raw)
+			}
+		}
+	}
+	if _, err := h.pool.Exec(context.Background(), `update sites set created_at='2026-01-01' where id=$1`, h.siteID); err != nil {
+		t.Fatal(err)
+	}
+	check("long period", "from=2026-08-01&to=2026-10-13", true)
+	check("kept period", "from=2026-09-14&to=2026-10-13", false)
+	if _, err := h.pool.Exec(context.Background(), `update sites set created_at='2026-10-01' where id=$1`, h.siteID); err != nil {
+		t.Fatal(err)
+	}
+	check("new project", "from=2026-08-01&to=2026-10-13", false)
+}
+
 func TestAppHealthRangeAndFilterValidation(t *testing.T) {
 	h := newAppHealthFixture(t)
 	for _, q := range []string{

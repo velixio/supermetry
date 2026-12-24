@@ -10,6 +10,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppReleases } from './api'
 import { dayInZone, formatRate } from './format'
 import { CutName } from './ReleaseName'
@@ -33,6 +34,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
           : <Button variant="outline" size="sm" disabled title={t.table.compareHint}>{t.table.compareSelected}</Button>}
         <AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />
       </>} />
+      <AvailableFrom day={releases.data?.data_available_from} />
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {releases.isError ? <p role="alert" className="text-sm text-destructive">{releases.error.message}</p> : null}
       {releases.data && releases.data.releases.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p> : null}

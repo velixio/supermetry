@@ -1,7 +1,7 @@
 import { ApiProblem } from '@/lib/apiProblem'
 import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
 import { useCapability } from '@/lib/authorization'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DownloadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -14,7 +14,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { downloadStatsCSV } from '@/lib/csv'
+import { fmt } from '@/lib/format'
 import type { StatsQuery } from '@/lib/stats'
+import { en } from '@/messages/en'
 import { shellDashboard } from '@/messages/shellDashboard'
 
 type ExportOption = {
@@ -41,6 +43,8 @@ const exportOptions: ExportOption[] = [
 export function DashboardExportMenu({ query, anonymous = false }: { query: StatsQuery; anonymous?: boolean }) {
   const canExport = useCapability('data.export')
   const [exporting, setExporting] = useState(false)
+  // The notice about the last file, which the next export removes.
+  const notice = useRef<string | number>(undefined)
   const t = shellDashboard.exportMenu
 
   const exportCSV = async (option: ExportOption) => {
@@ -48,13 +52,21 @@ export function DashboardExportMenu({ query, anonymous = false }: { query: Stats
     if (anonymous && option.dimension !== 'page' && !isAnonymousDimensionAllowed(option.dimension)) return
     if (anonymous && option.dimension === 'page' && query.filters.length > 0) return
     setExporting(true)
+    if (notice.current !== undefined) toast.dismiss(notice.current)
+    notice.current = undefined
     try {
-      await downloadStatsCSV({
+      const limit = await downloadStatsCSV({
         ...query,
         dimensions: [option.dimension],
         metrics: [option.metric],
         ...(anonymous && option.dimension === 'page' ? { includeImported: false } : {}),
       })
+      if (limit) {
+        notice.current = toast.warning(t.limited(fmt.full(limit)), {
+          duration: Infinity,
+          action: { label: en.common.close, onClick: () => {} },
+        })
+      }
     } catch (problem) {
       toast.error(problem instanceof ApiProblem ? problem.message : t.failed)
     } finally {

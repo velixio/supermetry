@@ -9,6 +9,7 @@ import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
 import { AppFilters } from './AppFilters'
+import { AvailableFrom } from './AvailableFrom'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
 import { dayInZone, formatRate, tooltipStyles } from './format'
@@ -72,7 +73,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
 }) {
   const detail = useAppRelease(siteId, release, search, timezone)
   const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
-  if (detail.isPending) return <PageContainer><PageHeader title={release} /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
+  if (detail.isPending) return <PageContainer><PageHeader title={release} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
   if (detail.isError) return <PageContainer><PageHeader title={release} actions={back} /><p role="alert" className="text-sm text-destructive">{detail.error.message}</p></PageContainer>
   const data = detail.data
   const fromEvents = data.health_source === 'events'
@@ -81,6 +82,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   return (
     <PageContainer>
       <PageHeader title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} />
+      <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{data.status}</Badge>
         {data.ref ? <span className="wrap-anywhere text-muted-foreground">{t.detail.ref} <span className="font-mono">{data.ref}</span></span> : null}

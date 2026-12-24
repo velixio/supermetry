@@ -74,10 +74,16 @@ func (m Monitor) limits() Limits {
 }
 func (m Monitor) margin() time.Duration { return time.Duration(m.MarginMinutes) * time.Minute }
 
+// checkinLockWait is how long a check-in waits for a lock. All check-ins of a server are
+// recorded one after the other, so without a limit another server that hangs while it holds
+// the lock of one monitor would stop them all.
+const checkinLockWait = 3 * time.Second
+
 // Store reads and writes monitors and check-ins.
 type Store struct {
-	pool *pgxpool.Pool
-	now  func() time.Time
+	pool     *pgxpool.Pool
+	now      func() time.Time
+	lockWait time.Duration
 
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
@@ -89,7 +95,7 @@ func NewStore(pool *pgxpool.Pool, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{pool: pool, now: now, partitions: map[time.Time]struct{}{}}
+	return &Store{pool: pool, now: now, lockWait: checkinLockWait, partitions: map[time.Time]struct{}{}}
 }
 
 func (s *Store) ensurePartition(ctx context.Context, at time.Time) error {
@@ -235,6 +241,10 @@ func pick(v, current int) int {
 // errCreatedMeanwhile: a check-in at the same time created the monitor first.
 var errCreatedMeanwhile = errors.New("monitor created by another check-in")
 
+// createLock names the lock that is held from the count of a project's monitors until the
+// new one is committed. Check-ins of monitors that exist do not take it.
+func createLock(siteID int32) string { return fmt.Sprintf("app-monitors:%d", siteID) }
+
 func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, error) {
 	if ci.Config == nil {
 		return Monitor{}, ErrUnknownMonitor
@@ -253,17 +263,26 @@ func (s *Store) create(ctx context.Context, tx pgx.Tx, ci CheckIn) (Monitor, err
 	if err != nil {
 		return Monitor{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
 	}
-	var count int
-	var exists bool
-	if err := tx.QueryRow(ctx, `select count(*), coalesce(bool_or(slug=$2 and environment=$3), false) from app_monitors where site_id=$1`,
-		ci.SiteID, ci.Slug, ci.Environment).Scan(&count, &exists); err != nil {
-		return Monitor{}, err
-	}
-	if exists {
-		return Monitor{}, errCreatedMeanwhile
-	}
-	if count >= MaxMonitorsPerSite {
-		return Monitor{}, ErrMonitorLimit
+	// The first count refuses at the limit without a wait. The second one, under the lock,
+	// sees the monitors that other check-ins have just created.
+	for _, locked := range []bool{false, true} {
+		if locked {
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, createLock(ci.SiteID)); err != nil {
+				return Monitor{}, err
+			}
+		}
+		var count int
+		var exists bool
+		if err := tx.QueryRow(ctx, `select count(*), coalesce(bool_or(slug=$2 and environment=$3), false) from app_monitors where site_id=$1`,
+			ci.SiteID, ci.Slug, ci.Environment).Scan(&count, &exists); err != nil {
+			return Monitor{}, err
+		}
+		if exists {
+			return Monitor{}, errCreatedMeanwhile
+		}
+		if count >= MaxMonitorsPerSite {
+			return Monitor{}, ErrMonitorLimit
+		}
 	}
 	m, err := scanMonitor(tx.QueryRow(ctx, `insert into app_monitors (site_id, slug, environment, schedule_type, schedule, tz,
   checkin_margin_minutes, max_runtime_minutes, failure_threshold, recovery_threshold, created_at, updated_at)
@@ -286,7 +305,8 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err := s.ensurePartition(ctx, ci.At); err != nil {
 		return err
 	}
-	tx, err := s.pool.Begin(ctx)
+	// Both statements go to the database at once.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d", s.lockWait.Milliseconds())})
 	if err != nil {
 		return err
 	}

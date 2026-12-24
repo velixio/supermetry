@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -94,5 +95,31 @@ func TestStreamQueryCSVClearsWriteDeadline(t *testing.T) {
 	}}, QueryRequest{}, "site-query.csv")
 	if !w.writeDeadlineCleared {
 		t.Fatal("streaming CSV did not clear the server write deadline")
+	}
+}
+
+// endlessQueries has another full page after each one.
+type endlessQueries struct {
+	queryService
+	pages int
+}
+
+func (q *endlessQueries) Query(context.Context, QueryRequest) (QueryResponse, error) {
+	q.pages++
+	next, rows := "next", make([]map[string]any, csvPageSize)
+	for i := range rows {
+		rows[i] = map[string]any{"visitors": 1}
+	}
+	return QueryResponse{Columns: []string{"visitors"}, Rows: rows, NextCursor: &next}, nil
+}
+
+func TestCSVExportNamesItsRowLimit(t *testing.T) {
+	service, w := &endlessQueries{}, httptest.NewRecorder()
+	streamQueryCSV(w, httptest.NewRequest("GET", "/query", nil), service, QueryRequest{}, "site-query.csv")
+	if limit := w.Result().Header.Get("X-Supermetry-Row-Limit"); limit != "100000" {
+		t.Errorf("X-Supermetry-Row-Limit = %q, want 100000", limit)
+	}
+	if lines := strings.Count(w.Body.String(), "\r\n"); lines != 100001 || service.pages != 100 {
+		t.Errorf("%d lines from %d pages, want a header and 100000 rows from 100", lines, service.pages)
 	}
 }

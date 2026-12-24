@@ -20,6 +20,7 @@ const (
 	maxPathsPerCommit = 1000
 	maxCommitMessage  = 2000
 	maxPathLen        = 1024
+	maxPathBytes      = 2600 // an index entry of app_commit_files holds at most 2,704 bytes
 	maxRepoNameLen    = 200
 	maxAuthorNameLen  = 200
 	maxAuthorEmailLen = 320
@@ -97,8 +98,11 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 		files := make([]patchEntry, 0, len(c.PatchSet))
 		for _, p := range c.PatchSet {
 			p.Path = cleanText(p.Path)
-			if p.Path == "" || utf8.RuneCountInString(p.Path) > maxPathLen {
+			if p.Path == "" {
 				return nil, "invalid file path in a commit"
+			}
+			if len(p.Path) > maxPathBytes || utf8.RuneCountInString(p.Path) > maxPathLen {
+				return nil, "a file path in a commit is too long"
 			}
 			if p.Type != "A" && p.Type != "D" {
 				p.Type = defaultChangeType

@@ -8,10 +8,11 @@ import { fmt } from '@/lib/format'
 import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
 
 import { AppFilters } from '../AppFilters'
+import { AvailableFrom } from '../AvailableFrom'
 import { formatDay, tooltipStyles } from '../format'
 import type { AppSearch } from '../search'
 import { AdoptionCard } from './AdoptionCard'
-import { formatStickiness, useActiveUsers } from './api'
+import { formatStickiness, useActiveUsers, useEngagement } from './api'
 import { EngagementCard } from './EngagementCard'
 import { FeatureSets } from './FeatureSets'
 
@@ -30,7 +31,11 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const active = useActiveUsers(siteId, search, timezone)
-  const header = <PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} />
+  const engagement = useEngagement(siteId, search, timezone)
+  // Sessions can start a day later than the stored totals: one line names the later day, once both are known.
+  const days = [active.data?.data_available_from, engagement.data?.data_available_from].filter((day) => day !== undefined)
+  const availableFrom = active.data && !engagement.isPending ? days.sort().at(-1) : undefined
+  const header = <><PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={availableFrom} text={t.activeUsers.availableFrom} /></>
   if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.activeUsers.loading}</p></PageContainer>
   if (active.isError) return <PageContainer>{header}<p role="alert" className="text-sm text-destructive">{active.error.message}</p></PageContainer>
   const data = active.data

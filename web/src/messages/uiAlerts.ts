@@ -78,6 +78,8 @@ export const uiAlerts = {
     attempts: fmt('{count, plural, one {# attempt} other {# attempts}}', (count: number) => ({ count })),
     fired: fmt('Fired {when}', (when: string) => ({ when })),
     retry: 'Retry delivery',
+    loadMore: 'Load more',
+    loadingMore: 'Loading…',
     issueWebhook: 'Issue webhook',
     notDelivered: fmt('{count, plural, one {# event not delivered} other {# events not delivered}}', (count: number) => ({ count })),
     since: fmt('Since {when}', (when: string) => ({ when })),

@@ -481,13 +481,25 @@ describe('AppShell live visitor badge', () => {
     queryClient.clear()
   })
 
+  /** Waits for the code of the palette and looks once: `findByRole` looks again and again through the whole shell, for seconds on a busy machine. */
+  const openedPalette = async () => {
+    await act(async () => { await Promise.all(loadPalette.mock.results.map((result) => result.value)) })
+    await settle({})
+    return screen.getByRole('dialog', { name: 'Command palette' })
+  }
+  const openPalette = () => {
+    const header = screen.getByRole('banner', { name: 'Application header' })
+    fireEvent.click(within(header).getByRole('button', { name: 'Search or jump to…' }))
+    return openedPalette()
+  }
+
   it('opens the command palette from the header trigger and returns focus to it on Escape', async () => {
     await renderShell('/app/acme/docs/settings/general')
     const header = await screen.findByRole('banner', { name: 'Application header' })
     const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
     trigger.focus()
     fireEvent.click(trigger)
-    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const dialog = await openedPalette()
     const input = within(dialog).getByRole('combobox', { name: 'Search commands' })
     await waitFor(() => expect(input).toHaveFocus())
     fireEvent.keyDown(input, { key: 'Escape' })
@@ -499,7 +511,7 @@ describe('AppShell live visitor badge', () => {
     const { router } = await renderShell('/app/acme/docs/settings/general')
     await screen.findByRole('banner', { name: 'Application header' })
     act(() => shortcuts.current['mod+k']())
-    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const dialog = await openedPalette()
     const input = within(dialog).getByRole('combobox', { name: 'Search commands' })
     fireEvent.change(input, { target: { value: 'Realtime' } })
     await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Realtime' })).toHaveAttribute('aria-selected', 'true'))
@@ -511,8 +523,7 @@ describe('AppShell live visitor badge', () => {
 
   it('lists settings destinations read from the router tree and remembers the command run as recent', async () => {
     const { router } = await renderShell('/app/acme/docs/realtime')
-    fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const dialog = await openPalette()
     const settings = within(dialog).getByRole('group', { name: 'Settings' })
     expect(within(settings).getByRole('option', { name: 'Organization settings: Members' })).toBeVisible()
     // Project settings > General is already the Pages entry for site settings, so it is not listed twice.
@@ -520,15 +531,9 @@ describe('AppShell live visitor badge', () => {
     fireEvent.click(within(settings).getByRole('option', { name: 'Organization settings: Members' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/app/acme/settings/members'))
     expect(JSON.parse(localStorage.getItem('sm.palette.recent.v1.1') ?? '[]')).toEqual(['settings:/app/acme/settings/members'])
-    fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
-    const again = await screen.findByRole('dialog', { name: 'Command palette' })
+    const again = await openPalette()
     expect(within(within(again).getByRole('group', { name: 'Recent' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Organization settings: Members'])
   })
-
-  const openPalette = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Search or jump to…' }))
-    return screen.findByRole('dialog', { name: 'Command palette' })
-  }
 
   it('lists the create, language, theme, help, about and sign-out actions and switches the theme', async () => {
     await renderShell('/app/acme/docs/settings/general')
@@ -560,7 +565,7 @@ describe('AppShell live visitor badge', () => {
     const header = await screen.findByRole('banner', { name: 'Application header' })
     const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
     act(() => shortcuts.current['mod+k']())
-    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const dialog = await openedPalette()
     fireEvent.click(within(dialog).getByRole('option', { name: 'Switch theme' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
@@ -569,8 +574,7 @@ describe('AppShell live visitor badge', () => {
   it('offers no blocked analytics screen in the palette for an anonymous site', async () => {
     const anonymousMembership: Membership = { ...membership, sites: membership.sites.map((site) => ({ ...site, tracking_policy: { instance_mode: 'anonymous', effective_mode: 'anonymous', configured_profiles_enabled: true, restrictions: ['instance_anonymous'] } })) }
     await renderShell('/app/acme/docs-public/settings/general', anonymousMembership)
-    fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
-    const pages = within(await screen.findByRole('dialog', { name: 'Command palette' })).getByRole('group', { name: 'Pages' })
+    const pages = within(await openPalette()).getByRole('group', { name: 'Pages' })
     const names = within(pages).getAllByRole('option').map((option) => option.textContent)
     expect(names).toContain('Dashboard')
     for (const label of ['Events', 'Sessions', 'Profiles', 'Replays', 'Journeys', 'Retention', 'Heatmaps', 'Web Vitals', 'Funnels', 'Realtime', 'Goals', 'Revenue', 'Cohorts']) {
@@ -590,8 +594,7 @@ describe('AppShell live visitor badge', () => {
 
   it('limits the palette to account pages and organizations outside an organization', async () => {
     await renderAppShell('/app/account/profile')
-    fireEvent.click(await screen.findByRole('button', { name: 'Search or jump to…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const dialog = await openPalette()
     expect(within(within(dialog).getByRole('group', { name: 'Pages' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Account settings', 'GitHub stars'])
     expect(within(within(dialog).getByRole('group', { name: 'Organizations' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Acme'])
     expect(within(dialog).queryByRole('group', { name: 'Projects' })).toBeNull()

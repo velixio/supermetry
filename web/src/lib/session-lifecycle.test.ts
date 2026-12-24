@@ -67,8 +67,8 @@ describe('session lifecycle', () => {
     await done
     expect(own.replace).toHaveBeenCalledExactlyOnceWith('/login')
   })
+  const tab = (href: string, sessionStorage: Storage) => ({ localStorage: window.localStorage, sessionStorage, location: new URL(href, 'http://localhost') }) as unknown as Window
   it('finds a logout that happened while the tab was on its way to the sign-in page', () => {
-    const tab = (href: string, sessionStorage: Storage) => ({ localStorage: window.localStorage, sessionStorage, location: new URL(href, 'http://localhost') }) as unknown as Window
     const back = '/login?next=%2Fapp%2Facme'
     const mine = window.sessionStorage
     window.localStorage.clear()
@@ -91,6 +91,47 @@ describe('session lifecycle', () => {
     const late = watchLogouts(tab('/app/acme', mine))
     other.mark()
     expect(late.elsewhere()).toBe(true)
+  })
+  it('finds a logout that came while a page of the app loaded', () => {
+    const mine = window.sessionStorage
+    window.localStorage.clear()
+    mine.clear()
+    const other = watchLogouts(tab('/app/acme', { ...mine, getItem: () => null, setItem: () => undefined, removeItem: () => undefined }))
+    watchLogouts(tab('/app/acme', mine)).signedInAfter('')
+
+    // A reload after an expiry only keeps `next`.
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(false)
+    // The new page finds the note already there and has not heard the message.
+    other.mark()
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(true)
+
+    // Signed in again, later expiries keep `next`.
+    const again = watchLogouts(tab('/app/acme', mine))
+    again.signedInAfter(again.latest())
+    expect(again.elsewhere()).toBe(false)
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(false)
+
+    // Also after signing in on the sign-in page, which forgets what the tab knew.
+    const signIn = watchLogouts(tab('/login', mine))
+    signIn.signedInAfter(signIn.latest())
+    other.mark()
+    expect(watchLogouts(tab('/app/acme', mine)).elsewhere()).toBe(true)
+  })
+  it('takes the logout from before the request as known, and only when the server knew the session', async () => {
+    let latest = 'first'
+    const signedInAfter = vi.fn()
+    const answers = [200, 401, 200]
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => { latest = 'second'; return new Response('{}', { status: answers.shift() }) })
+    const session = createSessionLifecycle({
+      client: new QueryClient(), fetch, origin: 'http://localhost', cookie: () => '', replace: vi.fn(), broadcast: vi.fn(),
+      latestLogout: () => latest, signedInAfter,
+    })
+    await session.fetch('/api/private/me')
+    expect(signedInAfter).toHaveBeenCalledExactlyOnceWith('first')
+    await session.fetch('/api/private/me')
+    // Other addresses may answer without a session.
+    await session.fetch('/api/private/other')
+    expect(signedInAfter).toHaveBeenCalledOnce()
   })
   it('resumes with empty cache after a failure', async () => {
     const { session, client } = setup(vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('offline')))

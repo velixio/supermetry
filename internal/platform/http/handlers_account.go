@@ -78,8 +78,9 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]membershipResponse, 0, len(memberships))
 	totalSites := 0
+	search := coresites.NewEventSearch() // for the sites of all memberships together
 	for _, membership := range memberships {
-		sites, err := h.membershipSites(r.Context(), membership)
+		sites, err := h.membershipSites(r.Context(), membership, search)
 		if err != nil {
 			serviceError(w, err)
 			return
@@ -177,7 +178,7 @@ func effectiveUserPreferences(preferences store.UserPreferences) store.UserPrefe
 	return preferences
 }
 
-func (h *handler) membershipSites(ctx context.Context, membership orgs.Membership) ([]siteResponse, error) {
+func (h *handler) membershipSites(ctx context.Context, membership orgs.Membership, search *coresites.EventSearch) ([]siteResponse, error) {
 	rows, err := h.deps.Store.Pool.Query(ctx, `
 		select id,org_id,public_id,slug,name,timezone,retention_class,allowed_hosts,
 		       coalesce(settings->'exclude_ips','[]'::jsonb),coalesce(settings->'exclude_paths','[]'::jsonb),
@@ -205,7 +206,7 @@ func (h *handler) membershipSites(ctx context.Context, membership orgs.Membershi
 		}
 		site.RetentionDays = int(db.RetentionClass(retention))
 		if site.LastSeenAt == nil {
-			site.LastSeenAt, err = coresites.LastEventAt(ctx, h.deps.Store.Pool, site.ID, db.RetentionClass(retention))
+			site.LastSeenAt, err = coresites.LastEventAt(ctx, h.deps.Store.Pool, site.ID, db.RetentionClass(retention), search)
 			if err != nil {
 				return nil, err
 			}
