@@ -315,9 +315,10 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 	lookback := ci.At.Add(-lateWindow)
 
 	// The same check_in_id again: an in-progress, timed-out or missed row is completed.
+	// One in progress can be older if the server was stopped for long.
 	var row checkinRow
 	err := tx.QueryRow(ctx, `select ts, checkin_id::text, status, expected_at, coalesce(release, '') from app_checkins
-  where site_id=$1 and checkin_id=$2 and ts >= $3 order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
+  where site_id=$1 and checkin_id=$2 and (ts >= $3 or status = 'in_progress') order by ts desc limit 1`, ci.SiteID, ci.ID, lookback).
 		Scan(&row.ts, &row.id, &row.status, &row.expects, &row.release)
 	switch {
 	case err == nil:
@@ -397,9 +398,9 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 	if ci.Status == StatusOK {
 		state, outcome = Transition(state, m.limits(), StatusOK)
 	}
-	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,'')
+	if _, err := tx.Exec(ctx, `update app_checkins set status=$4, checkin_id=$5, duration_ms=$6, release=nullif($7,''), started_at=$8
   where site_id=$1 and checkin_id=$2 and ts=$3`,
-		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release); err != nil {
+		ci.SiteID, row.id, row.ts, ci.Status, ci.ID, ci.DurationMS, ci.Release, ci.At); err != nil {
 		return err
 	}
 	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, row.expects, ci.Release); err != nil {
@@ -494,8 +495,8 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 	}
 	timeoutRows, err := s.pool.Query(ctx, `select c.site_id, c.checkin_id::text, c.ts, c.monitor_id from app_checkins c
   join app_monitors m on m.id = c.monitor_id
-  where c.status='in_progress' and c.ts >= $1 and c.ts + m.max_runtime_minutes * interval '1 minute' < $2 and m.status <> 'disabled'
-  order by c.ts limit 500`, now.Add(-49*time.Hour), now)
+  where c.status='in_progress' and coalesce(c.started_at, c.ts) + m.max_runtime_minutes * interval '1 minute' < $1 and m.status <> 'disabled'
+  order by coalesce(c.started_at, c.ts) limit 500`, now)
 	if err != nil {
 		return 0, 0, fmt.Errorf("list timeouts: %w", err)
 	}
@@ -789,6 +790,11 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 			}
 			next := sched.After(now)
 			m.Status, m.Failures, m.OKs, m.NextExpectedAt = StatusOK, 0, 0, &next
+			// Runs whose time ran out while nobody watched are no news.
+			if _, err := tx.Exec(ctx, `update app_checkins set status='timeout'
+  where monitor_id=$1 and status='in_progress' and coalesce(started_at, ts) + $2 * interval '1 minute' < $3`, m.ID, m.MaxRuntimeMinutes, now); err != nil {
+				return Monitor{}, err
+			}
 		}
 	}
 	m.RefusedSettings = nil // the next check-in sets it again if its settings are still wrong
