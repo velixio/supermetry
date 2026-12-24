@@ -435,6 +435,8 @@ test('pages with long release names fit narrow and middle widths, and the full n
         const chart = page.locator('main [role=img]').filter({ has: page.locator('.recharts-label') })
         await expect(chart.locator('.recharts-label')).toHaveCount(4)
         expect(await deployLabels(chart), `${path}, ${locale}, ${width} px`).toEqual({ texts: ['12.4.0-rc.1', '1.2.3', '2.0.0', '12.5.0+c0f…'], problems: [] })
+        // One grid line for each number, not only the first and the last.
+        expect(await chart.locator('.recharts-cartesian-grid-horizontal line').count(), `grid on ${path}, ${locale}, ${width} px`).toBeGreaterThan(2)
         if (width !== 320) continue
         await chart.hover({ position: { x: 150, y: 100 } })
         const tooltip = chart.locator('.recharts-tooltip-wrapper')

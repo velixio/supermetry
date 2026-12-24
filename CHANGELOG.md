@@ -166,6 +166,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The names and descriptions of the sensitive data permissions on the Members and Invitations pages appear in the chosen language; they were always English.
 - App Monitoring: the label of a deploy in a chart shows the version of names such as `App 1.2.3 (4.5)`, `Shop 1.2.3 for iOS 17.0` or `shop@release-1.2.3`, not the build number, the system or a part of the name.
 - On a phone, the columns of the revenue tables no longer touch with large amounts, the result of an update is fully visible in the update history, and with text at 200% the pages keep the width of the screen while an update is available.
+- The charts of the App Monitoring overview and of GitHub stars have a grid line for each number of the axis.
 - "Try again" on the page "Something went wrong" opens the page once the server answers again. Before, it showed the error until you loaded the page anew.
 - A click right after a dialog closes keeps the keyboard focus where you clicked, also when the button that opened the dialog is enabled again only a moment later.
 
