@@ -3,6 +3,7 @@ package updaterdaemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,8 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/testpg"
 	"supermetry/internal/updatedocker"
@@ -114,9 +119,40 @@ func TestReadyTellsNoAnswerFromAnError(t *testing.T) {
 	}
 }
 
+// psqlRunner answers "docker compose exec postgres psql -Atc <query>" from a real
+// database, one row per line.
+type psqlRunner struct{ pool *pgxpool.Pool }
+
+func (r psqlRunner) Run(ctx context.Context, _ string, args []string, _ updatehelper.RunOptions) (updatehelper.RunResult, error) {
+	if !slices.Contains(args, "psql") || args[len(args)-2] != "-Atc" {
+		return updatehelper.RunResult{}, fmt.Errorf("unexpected command %q", args)
+	}
+	rows, err := r.pool.Query(ctx, args[len(args)-1])
+	if err != nil {
+		return updatehelper.RunResult{}, err
+	}
+	lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (string, error) {
+		values, err := row.Values()
+		if err != nil || len(values) != 1 {
+			return "", fmt.Errorf("%d columns, %w", len(values), err)
+		}
+		return fmt.Sprintln(values[0]), nil
+	})
+	return updatehelper.RunResult{Stdout: []byte(strings.Join(lines, ""))}, err
+}
+
+// useMigrations has the database of a test name these migrations.
+func useMigrations(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `create table if not exists schema_migrations(version int primary key); delete from schema_migrations; insert into schema_migrations(version) values (41),(1),(2)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDockerSchemaHasEveryMigration(t *testing.T) {
-	probe := &dockerProbe{runner: dockerOutput{"compose": "1\n41\n2\n"}}
-	got, err := probe.Schema(context.Background())
+	pool, _ := testpg.New(t)
+	useMigrations(t, pool)
+	got, err := (&dockerProbe{runner: psqlRunner{pool}}).Schema(context.Background())
 	if want := []int64{1, 2, 41}; err != nil || got.Version != 41 || !slices.Equal(got.Migrations, want) {
 		t.Errorf("Docker: %+v, %v", got, err)
 	}
@@ -127,9 +163,7 @@ func TestDockerSchemaHasEveryMigration(t *testing.T) {
 
 func TestDatabaseSchemaHasEveryMigration(t *testing.T) {
 	pool, schema := testpg.New(t)
-	if _, err := pool.Exec(context.Background(), `create table if not exists schema_migrations(version int primary key); delete from schema_migrations; insert into schema_migrations(version) values (41),(1),(2)`); err != nil {
-		t.Fatal(err)
-	}
+	useMigrations(t, pool)
 	address, err := url.Parse(os.Getenv("SUPERMETRY_TEST_DSN"))
 	if err != nil {
 		t.Fatal(err)

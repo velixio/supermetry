@@ -3,6 +3,7 @@ package updatedocker_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,44 @@ func TestAMigrationBelowTheHighestBlocksTheWayBack(t *testing.T) {
 			}
 			if h.job.State != tt.state || tt.runs != "" && h.running != tt.runs || tt.runs == "" && h.running == oldImage {
 				t.Errorf("%s (restarted %t): job %s, running %q", tt.name, restarted, h.job.State, h.running)
+			}
+		}
+	}
+}
+
+// The helper stopped during the activation. It goes on only if the database can have
+// become like this by the update: the new version keeps every migration, and as long as
+// the old image is in place, nothing has applied one.
+func TestAnActivationResumesOnlyWithItsOwnMigrations(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		now      updatehelper.Schema
+		old, new bool // may go on with this image in the Compose file
+	}{
+		{"nothing applied", migrations(1, 2, 41), true, true},
+		{"a lower one applied", migrations(1, 2, 3, 41), false, true},
+		{"a higher one applied", migrations(1, 2, 41, 42), false, true},
+		{"one is missing", migrations(1, 41), false, false},
+		{"one is missing, a higher one applied", migrations(1, 41, 42), false, false},
+		{"a migration of a later version", migrations(1, 2, 41, 42, 43), false, false},
+	} {
+		for image, want := range map[string]bool{oldImage: tt.old, newImage: tt.new} {
+			h := newHost()
+			h.probe.applied = func() updatehelper.Schema { return migrations(1, 2, 41) }
+			h.failFrom = updatehelper.StateActivating
+			_ = h.update(t)
+			if image == newImage {
+				install(newImage, 42)(h) // as the activation and the start do
+			}
+			h.running = ""
+			if got := h.imageOf(updatedocker.ComposeFilePath); got != image || h.container != image {
+				t.Fatalf("Compose file %q, container %q; want %q", got, h.container, image)
+			}
+			h.probe.applied = func() updatehelper.Schema { return tt.now }
+			err := h.engine.Backend.(updatehelper.ActivationResumer).CheckResume(context.Background(), h.job)
+			if want != (err == nil) || !want && !errors.Is(err, updatehelper.ErrRecoveryRequired) {
+				t.Errorf("%s, image %s: %v, want it to go on: %t", tt.name, image, err, want)
 			}
 		}
 	}
