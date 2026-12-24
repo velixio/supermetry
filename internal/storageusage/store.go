@@ -101,16 +101,34 @@ func (s *Store) SaveManifest(ctx context.Context, runID int64, units []WorkUnit)
 	})
 }
 
-func (s *Store) LoadManifest(ctx context.Context, runID int64) ([]WorkUnit, bool, error) {
-	var ready bool
+// ManifestReady reports whether the work of a run was saved.
+func (s *Store) ManifestReady(ctx context.Context, runID int64) (ready bool, err error) {
 	if err := s.pool.QueryRow(ctx, `select manifest_ready from storage_usage_runs where id=$1`, runID).Scan(&ready); err != nil {
-		return nil, false, fmt.Errorf("load manifest state: %w", err)
+		return false, fmt.Errorf("load manifest state: %w", err)
 	}
-	if !ready {
-		return nil, false, nil
+	return ready, nil
+}
+
+// NextWork returns the first unit after the cursor and how many units are left with
+// it, or 0 when all are done. The manifest has a unit for each table and partition,
+// so one step does not load all of it.
+func (s *Store) NextWork(ctx context.Context, runID int64, cursor string) (unit WorkUnit, left int, err error) {
+	var payload []byte
+	err = s.pool.QueryRow(ctx, `
+		select work, count(*) over ()
+		from storage_usage_run_work
+		where run_id=$1 and source_key collate "C" > $2
+		order by ordinal limit 1`, runID, cursor).Scan(&payload, &left)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return WorkUnit{}, 0, nil
 	}
-	units, err := loadManifest(ctx, s.pool, runID)
-	return units, true, err
+	if err != nil {
+		return WorkUnit{}, 0, fmt.Errorf("load next storage work: %w", err)
+	}
+	if err := json.Unmarshal(payload, &unit); err != nil {
+		return WorkUnit{}, 0, fmt.Errorf("decode storage work: %w", err)
+	}
+	return unit, left, nil
 }
 
 type manifestQuerier interface {

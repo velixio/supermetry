@@ -2,13 +2,18 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/appmonitors"
 )
@@ -332,7 +337,7 @@ func (p *monitorPlay) sent(t *testing.T) string {
 }
 
 func TestMonitorOutagesAreReportedOnce(t *testing.T) {
-	const h, m = time.Hour, time.Minute
+	const h, m, ms = time.Hour, time.Minute, time.Millisecond
 	for _, tt := range []struct {
 		name  string
 		on    string
@@ -378,6 +383,13 @@ func TestMonitorOutagesAreReportedOnce(t *testing.T) {
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "silence"}, {at: 10 * m, do: "error"}, {at: 3 * h, do: "disable"}}, ""},
 		{"a new outage begins in the run that ends the old one, and lasts two days", "failed",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "error"}, {at: h, do: "ok", quiet: true}, {at: h + 5*m, do: "error"}, {at: 49 * h, do: "ok"}}, "firing resolved firing resolved"},
+		{"two outages in one second", "failed",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "error", quiet: true}, {at: h + 100*ms, do: "ok", quiet: true}, {at: h + 200*ms, do: "error", quiet: true}, {at: h + 300*ms, do: "ok"}}, "firing resolved firing resolved"},
+		{"two outages end in one second", "failed",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "error"}, {at: 2 * h, do: "ok"}, {at: 2*h + 200*ms, do: "error"}, {at: 2*h + 300*ms, do: "delete"}}, "firing resolved firing off"},
+		{"two outages, the second one with the time of the first", "missed timeout failed",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "start A"}, {at: 2 * h, do: "sweep", quiet: true}, {at: 2*h + 5*time.Second, do: "ok", quiet: true},
+				{at: h, do: "start B", quiet: true}, {at: 2 * h, do: "sweep"}, {at: 3 * h, do: "ok"}}, "firing resolved firing resolved"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := newMonitorPlay(t, strings.Fields(tt.on)...).play(t, tt.steps); got != tt.want {
@@ -488,80 +500,99 @@ func TestMonitorIncidentsFollowTheMonitor(t *testing.T) {
 }
 
 // storeAsBefore moves the events to where releases without app_monitor_events kept
-// them, and lets the migration copy them back.
-func (p *monitorPlay) storeAsBefore(t *testing.T) {
+// them, and lets the migration copy them back. reported are the times of the failures
+// that such a release sent an alert for; oldKey is the time in its keys. It returns
+// the last of these keys.
+func (p *monitorPlay) storeAsBefore(t *testing.T, reported []time.Duration, oldKey string) (last string) {
 	t.Helper()
 	file, err := os.ReadFile("../db/migrations/0340_app_monitor_events.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, insert, ok := strings.Cut(string(file), "\nINSERT INTO")
+	_, insert, ok := strings.Cut(string(file), "\nWITH ")
 	if !ok {
 		t.Fatal("the migration copies nothing")
 	}
-	insert = strings.ReplaceAll("INSERT INTO"+insert, "now()", "'"+p.now.Format(time.RFC3339)+"'::timestamptz")
-	if _, err := p.pool.Exec(context.Background(), `do $$ declare e record; begin
+	insert = strings.ReplaceAll("WITH "+insert, "now()", "'"+p.now.Format(time.RFC3339)+"'::timestamptz")
+	if _, err := p.pool.Exec(context.Background(), `create table moved (at timestamptz, ts timestamptz, expected_at timestamptz, monitor_id bigint, status text);
+do $$ declare e record; row_ts timestamptz; begin
   for e in select * from app_monitor_events order by id loop
     if e.status = 'ok' then
       update app_checkins set recovery_at = e.at where monitor_id = e.monitor_id and ts = e.at;
-    elsif e.status = 'timeout' then
-      update app_checkins set failure_status = e.status where monitor_id = e.monitor_id and status = 'timeout';
-    else
-      update app_checkins set failure_status = e.status where monitor_id = e.monitor_id and ts = e.at;
+    else -- the row of a run has the time of its start
+      select ts into row_ts from app_checkins where monitor_id = e.monitor_id and
+        (ts = e.at or ts < e.at and status = e.status and failure_status is distinct from e.status) order by ts desc limit 1;
+      insert into moved values (e.at, row_ts, e.expected_at, e.monitor_id, e.status);
+      update app_checkins set failure_status = e.status where monitor_id = e.monitor_id and ts = row_ts;
     end if;
     if not found then raise 'no check-in for %', e; end if;
   end loop;
   delete from app_monitor_events;
-end $$;`+insert); err != nil {
+end $$`); err != nil {
 		t.Fatal(err)
 	}
+	for _, at := range reported {
+		if err := p.pool.QueryRow(context.Background(), `insert into app_alert_fired(alert_id,dedup_key,fired_at)
+  select $1, 'monitor:'||monitor_id||':'||`+oldKey+`||':'||status, $2::timestamptz + interval '1 minute'
+  from moved where at=$2 returning dedup_key`, p.alert.ID, p.begin.Add(at)).Scan(&last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.pool.Exec(context.Background(), insert); err != nil {
+		t.Fatal(err)
+	}
+	return last
 }
 
 // Releases up to v0.1.38 used the expected time in the key of a failure, and did
 // not send the recovery of an outage longer than a day.
 func TestMonitorAlertsAfterAnUpdate(t *testing.T) {
-	const h = time.Hour
+	const h, m = time.Hour, time.Minute
 	for _, tt := range []struct {
 		name     string
 		before   []monitorStep
 		reported []time.Duration // the failures the old release reported
 		after    []monitorStep
 		want     string
+		sameSlot bool // two failures of the same kind before the same slot
 	}{
 		{"an open incident is not reported again, and closes",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "error"}}, []time.Duration{0},
-			[]monitorStep{{at: 2 * h, do: "ok"}}, "resolved"},
+			[]monitorStep{{at: 2 * h, do: "ok"}}, "resolved", false},
 		{"a new failure before the same slot is reported",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "error"}, {at: h, do: "ok"}}, []time.Duration{0},
-			[]monitorStep{{at: 2 * h, do: "error"}, {at: 3 * h, do: "ok"}}, "resolved firing resolved"},
+			[]monitorStep{{at: 2 * h, do: "error"}, {at: 3 * h, do: "ok"}}, "resolved firing resolved", false},
 		{"the recovery of a long outage does not end the next one",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "error"}, {at: 130 * h, do: "ok"}, {at: 138 * h, do: "ok"}, {at: 140 * h, do: "error"}}, []time.Duration{0, 140 * h},
-			[]monitorStep{{at: 145 * h, do: "ok"}}, "resolved"},
+			[]monitorStep{{at: 145 * h, do: "ok"}}, "resolved", false},
 		{"an open incident closes when the monitor is disabled",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 0, do: "error"}}, []time.Duration{0},
-			[]monitorStep{{at: 2 * h, do: "disable"}}, "off"},
+			[]monitorStep{{at: 2 * h, do: "disable"}}, "off", false},
 		{"a time-out noticed after a recovery is not ended by it",
 			[]monitorStep{{at: 0, do: "rule"}, {at: 138*h + 2*time.Minute, do: "sweep"}, {at: 138*h + 10*time.Minute, do: "start A"},
 				{at: 138*h + 32*time.Minute, do: "ok B"}, {at: 138*h + 33*time.Minute, do: "sweep"}}, []time.Duration{138*h + 2*time.Minute},
-			[]monitorStep{{at: 140 * h, do: "ok"}}, "resolved firing resolved"},
+			[]monitorStep{{at: 140 * h, do: "ok"}}, "resolved firing resolved", false},
+		{"the run that timed out last started before another failure",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "start A"}, {at: h + 2*m, do: "error"}, {at: h + 5*m, do: "ok"}, {at: h + 21*m, do: "sweep"}}, []time.Duration{h + 2*m, h + 21*m},
+			[]monitorStep{{at: 3 * h, do: "ok"}}, "resolved", false},
+		{"the run that failed last started before another failure",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "start A"}, {at: h + 2*m, do: "error"}, {at: h + 5*m, do: "ok"}, {at: h + 10*m, do: "error A"}}, []time.Duration{h + 2*m, h + 10*m},
+			[]monitorStep{{at: 3 * h, do: "ok"}}, "resolved", true},
+		{"a time-out noticed long after the start is not reported yet",
+			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "start A"}, {at: 2 * h, do: "error"}, {at: 2*h + m, do: "ok"}, {at: 2*h + 2*m, do: "sweep"}}, []time.Duration{2 * h},
+			[]monitorStep{{at: 4 * h, do: "ok"}}, "resolved firing resolved", false},
 	} {
-		for release, key := range map[string]string{"v0.1.38": "extract(epoch from expected_at)::bigint", "after v0.1.38": "(extract(epoch from at)*1000000)::bigint"} {
+		for release, key := range map[string]string{"v0.1.38": "extract(epoch from expected_at)::bigint", "after v0.1.38": "(extract(epoch from ts)*1000000)::bigint"} {
 			t.Run(tt.name+", "+release, func(t *testing.T) {
+				if release == "v0.1.38" && tt.sameSlot {
+					t.Skip("it sent only one alert for a slot")
+				}
 				p := newMonitorPlay(t, "missed", "timeout", "failed")
 				p.do(t, monitorStep{at: -time.Hour, do: "ok"}) // from here on there is an expected time
 				for _, step := range tt.before {
 					p.do(t, step)
 				}
-				var last string
-				for _, at := range tt.reported {
-					ts := p.begin.Add(at)
-					if err := p.pool.QueryRow(context.Background(), `insert into app_alert_fired(alert_id,dedup_key,fired_at)
-  select $1, 'monitor:'||monitor_id||':'||`+key+`||':'||status, $2::timestamptz + interval '1 minute'
-  from app_monitor_events where site_id=$3 and at=$2 returning dedup_key`, p.alert.ID, ts, p.siteID).Scan(&last); err != nil {
-						t.Fatal(err)
-					}
-				}
-				p.storeAsBefore(t)
+				last := p.storeAsBefore(t, tt.reported, key)
 				// The rule runs once more before anything else happens.
 				steps := append([]monitorStep{{at: tt.after[0].at - time.Hour/2, do: "sweep"}}, tt.after...)
 				if got := p.play(t, steps); got != tt.want {
@@ -571,6 +602,91 @@ func TestMonitorAlertsAfterAnUpdate(t *testing.T) {
 					t.Fatalf("the first recovery closes %q, want %q", got, last)
 				}
 			})
+		}
+	}
+}
+
+// The same with several things at a time, as on a server: check-ins, sweeps and
+// changes by a user.
+func TestMonitorIncidentsWithParallelSteps(t *testing.T) {
+	ctx := context.Background()
+	seed := rand.Uint64()
+	t.Logf("seed %d", seed)
+	rnd := rand.New(rand.NewPCG(seed, 0))
+	p := newMonitorPlay(t, "missed", "timeout", "failed")
+	p.do(t, monitorStep{do: "rule"})
+	p.do(t, monitorStep{do: "ok"})
+	var log []string
+	ids := []string{appmonitors.NewUUID(), appmonitors.NewUUID(), appmonitors.NewUUID()}
+	at := time.Duration(0)
+	for range 120 {
+		at += time.Duration(1+rnd.IntN(60)) * time.Minute
+		p.now = p.begin.Add(at + 30*time.Second)
+		all, err := p.store.ListMonitors(ctx, p.siteID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var id int64
+		if len(all) == 1 {
+			id = all[0].ID
+		}
+		steps := make([]string, 2+rnd.IntN(5))
+		errs := make([]error, len(steps))
+		var wg sync.WaitGroup
+		for i := range steps {
+			do := []string{"ok", "error", appmonitors.StatusInProgress, "ok", "error", "sweep", "sweep", "disable", "enable", "enable", "delete"}[rnd.IntN(11)]
+			run := ids[rnd.IntN(3)]
+			if rnd.IntN(3) == 0 {
+				run = appmonitors.NewUUID()
+			}
+			steps[i] = do
+			when := p.begin.Add(at + time.Duration(i)*time.Second)
+			store := appmonitors.NewStore(p.pool, func() time.Time { return when })
+			wg.Go(func() {
+				switch do {
+				case "sweep":
+					_, _, errs[i] = store.Sweep(ctx, when)
+				case "disable", "enable":
+					off := do == "disable"
+					_, errs[i] = store.Update(ctx, p.siteID, id, appmonitors.Patch{Disabled: &off})
+				case "delete":
+					errs[i] = store.Delete(ctx, p.siteID, id)
+				default:
+					errs[i] = store.Record(ctx, appmonitors.CheckIn{SiteID: p.siteID, Slug: "nightly", Environment: "production", ID: run, Status: do, At: when,
+						Config: &appmonitors.Config{ScheduleType: appmonitors.ScheduleCrontab, Schedule: "0 * * * *", MarginMinutes: 1, MaxRuntimeMinutes: 20}})
+				}
+			})
+		}
+		if rnd.IntN(2) == 0 {
+			p.runRule(t)
+		}
+		wg.Wait()
+		log = append(log, at.String()+" "+strings.Join(steps, ", "))
+		for i, err := range errs {
+			var pgErr *pgconn.PgError
+			switch {
+			case err == nil, errors.Is(err, appmonitors.ErrNotFound), errors.Is(err, pgx.ErrNoRows): // deleted in the meantime
+			case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.TableName == "app_monitors": // another one created it
+			default:
+				t.Fatalf("%s: %v\n%s", steps[i], err, log[len(log)-1])
+			}
+		}
+		if rnd.IntN(3) == 0 {
+			ids[rnd.IntN(3)] = appmonitors.NewUUID()
+		}
+		p.runRule(t)
+		if all, err = p.store.ListMonitors(ctx, p.siteID); err != nil {
+			t.Fatal(err)
+		}
+		failing := len(all) == 1 && all[0].Status != appmonitors.StatusOK && all[0].Status != appmonitors.StatusDisabled
+		sent := strings.Fields(p.sent(t))
+		for i, what := range sent {
+			if (what == ruleStatusFiring) != (i%2 == 0) {
+				t.Fatalf("sent %v\n%s", sent, strings.Join(log, "\n"))
+			}
+		}
+		if open := len(sent)%2 == 1; open != failing || t.Failed() {
+			t.Fatalf("incident open: %t, monitor fails: %t\n%s", open, failing, strings.Join(log, "\n"))
 		}
 	}
 }

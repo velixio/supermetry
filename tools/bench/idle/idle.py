@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import socket
 import statistics
@@ -28,6 +29,8 @@ from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 DEFAULT_DSN = "postgres://supermetry:supermetry@127.0.0.1:5433/supermetry?sslmode=disable"
+STATES = {"fresh": "Fresh, empty server", "traffic": "Idle after traffic", "app": "Idle after App Monitoring traffic", "later": "Some time later"}
+APP_PROJECTS = 40
 EMAIL = "idle@example.test"
 PASSWORD = "Idle-run-2026-long!"
 MIB = 1024 * 1024
@@ -73,6 +76,7 @@ def build(directory: pathlib.Path) -> None:
     run(["go", "build", *probe, "-o", str(directory / "supermetry-probe"), "./cmd/supermetry"], env=env)
     run(["go", "build", "-o", str(directory / "gen"), "./tools/gen"])
     run(["go", "build", "-o", str(directory / "loadtest"), "./loadtest"], cwd=ROOT / "tools/bench/load")
+    run(["go", "build", "-o", str(directory / "envelope"), "./tools/bench/envelope"])
 
 
 def traffic_file(directory: pathlib.Path, events: int) -> pathlib.Path:
@@ -114,6 +118,7 @@ class Server:
         self.env.update(
             SUPERMETRY_ENV_FILE=str(directory / "empty.env"), SUPERMETRY_DATABASE_URL=database_url, SUPERMETRY_SECRET_KEY=secret,
             SUPERMETRY_BASE_URL=self.base, SUPERMETRY_LISTEN=f"127.0.0.1:{self.port}", SUPERMETRY_TRUSTED_PROXIES="127.0.0.1/32",
+            SUPERMETRY_MAX_SITES_PER_ORG=str(APP_PROJECTS + 1),
         )
         self.probe = binary.name.endswith("-probe")
         if self.probe:
@@ -225,6 +230,16 @@ class Owner:
             raw = response.read()
         return json.loads(raw) if raw else None
 
+    def app_keys(self, count: int) -> list[str]:
+        """App projects with one key each, because a key has a limit per minute."""
+        keys = []
+        for number in range(count):
+            site = self.call("/api/private/sites", {"name": f"App {number}", "kind": "app", "timezone": "UTC"})
+            site_id = site.get("id", site.get("ID"))
+            key = self.call(f"/api/private/sites/{site_id}/app/dsn-keys", {"label": "idle"})
+            keys.append(f"{site_id} {key['public_key']}")
+        return keys
+
     def open_dashboard(self) -> None:
         with urllib.request.urlopen(self.base + "/app", timeout=10) as response:
             page = response.read().decode()
@@ -256,6 +271,22 @@ def burst(directory: pathlib.Path, traffic: pathlib.Path, server: Server, public
     return {"accepted": accepted, "p99_ms": loaded["latency_service"]["p99_ms"], "cpu_us_per_event": (server.cpu_seconds() - cpu) / accepted * 1e6}
 
 
+def app_burst(directory: pathlib.Path, server: Server, keys: list[str], events: int, rate: int) -> dict[str, float]:
+    """Errors and transactions of several SDKs, recorded as their envelopes."""
+    listed = directory / "keys.txt"
+    listed.write_text("\n".join(keys) + "\n")
+    cpu = server.cpu_seconds()
+    report = run([str(directory / "envelope"), "-base", server.base, "-keys", str(listed), "-rate", str(rate), "-workers", "16", "-minutes", str(events / rate / 60)])
+    found = re.search(r"requests=(\d+) .* ok=(\d+) 429=(\d+) 503=(\d+)", report)
+    latency = re.search(r"p99=([0-9.]+)(ms|s|µs)", report)
+    if not found or int(found[2]) < int(found[1]) * 0.9:
+        raise RuntimeError("the server did not accept the App Monitoring load: " + report[-400:])
+    result = {"requests": float(found[1]), "accepted": float(found[2]), "refused": float(found[3]) + float(found[4]), "cpu_us_per_request": (server.cpu_seconds() - cpu) / int(found[2]) * 1e6}
+    if latency:
+        result["p99_ms"] = float(latency[1]) * {"s": 1000, "ms": 1, "µs": 0.001}[latency[2]]
+    return result
+
+
 def settle(server: Server, seconds: float, label: str, trace: bool) -> dict[str, float]:
     deadline = time.monotonic() + seconds
     while (left := deadline - time.monotonic()) > 0:
@@ -271,17 +302,25 @@ def measure(args: argparse.Namespace, directory: pathlib.Path, traffic: pathlib.
     secret = base64.b64encode(os.urandom(32)).decode()
     extra = dict(item.split("=", 1) for item in args.env)
     profile = {}
-    for name in ("fresh", "traffic"):
+    for name in STATES:
         profile[name] = args.profile / name if args.profile else None
         if args.profile:
             profile[name].mkdir(parents=True, exist_ok=True)
+    def settled(server: Server, seconds: float, name: str) -> dict[str, float]:
+        memory = settle(server, seconds, name, args.trace)
+        written = server.probe_file.parent
+        if args.profile and written != profile[name]:
+            for kind in ("heap", "goroutine"):
+                shutil.copy(written / f"{kind}.pprof", profile[name])
+        return memory
+
     result: dict[str, dict[str, float]] = {}
     database.recreate()
     with tempfile.TemporaryDirectory(prefix="run-", dir=directory) as work:
         rundir = pathlib.Path(work)
         server = Server(binary, database.url, rundir, secret, profile["fresh"], extra)
         try:
-            result["fresh"] = settle(server, args.fresh_settle, "fresh", args.trace) | {"first_start_ms": server.ready_ms}
+            result["fresh"] = settled(server, args.fresh_settle, "fresh") | {"first_start_ms": server.ready_ms}
         finally:
             server.stop()
         # The same installation started again: the usual start, without migrations.
@@ -291,7 +330,12 @@ def measure(args: argparse.Namespace, directory: pathlib.Path, traffic: pathlib.
             owner = Owner(server)
             load = burst(directory, traffic, server, owner.public_id, args.events, args.rate)
             owner.open_dashboard()
-            result["traffic"] = settle(server, args.traffic_settle, "traffic", args.trace) | load | {"restart_ms": restart_ms}
+            result["traffic"] = settled(server, args.traffic_settle, "traffic") | load | {"restart_ms": restart_ms}
+            if args.app_events:
+                load = app_burst(directory, server, owner.app_keys(APP_PROJECTS), args.app_events, args.app_rate)
+                result["app"] = settled(server, args.traffic_settle, "app") | load
+            if args.later:
+                result["later"] = settled(server, args.later, "later")
         finally:
             server.stop()
     return result
@@ -299,7 +343,9 @@ def measure(args: argparse.Namespace, directory: pathlib.Path, traffic: pathlib.
 
 def summarize(runs: list[dict[str, dict[str, float]]]) -> str:
     lines = []
-    for state, title in (("fresh", "Fresh, empty server"), ("traffic", "Idle after traffic")):
+    for state, title in STATES.items():
+        if state not in runs[0]:
+            continue
         lines += [f"{title} ({len(runs)} runs; sizes in MiB)", f"  {'':<18}{'median':>9}{'min':>9}{'max':>9}"]
         for key in runs[0][state]:
             values = [item[state][key] for item in runs]
@@ -314,6 +360,9 @@ def main() -> int:
     parser.add_argument("--rate", type=int, default=800, help="burst events per second; must stay below what the machine can take")
     parser.add_argument("--fresh-settle", type=float, default=30)
     parser.add_argument("--traffic-settle", type=float, default=150)
+    parser.add_argument("--app-events", type=int, default=3000, help="size of the App Monitoring burst after the web traffic; 0 leaves it out")
+    parser.add_argument("--app-rate", type=int, default=150, help="App Monitoring events per second")
+    parser.add_argument("--later", type=float, default=0, help="measure once more after this many further idle seconds")
     parser.add_argument("--probe", action="store_true", help="use the binary with the memory probe and add the Go runtime's numbers")
     parser.add_argument("--profile", type=pathlib.Path, help="also write heap and goroutine profiles to this directory (implies --probe; profiling adds memory)")
     parser.add_argument("--trace", action="store_true", help="print a sample every 5 seconds")
@@ -338,14 +387,14 @@ def main() -> int:
             runs = []
             for number in range(1, args.runs + 1):
                 runs.append(measure(args, directory, traffic, database))
-                print(f"run {number}: fresh RSS {runs[-1]['fresh']['rss']:.1f}, after traffic RSS {runs[-1]['traffic']['rss']:.1f} MiB", file=sys.stderr)
+                print(f"run {number}: RSS in MiB: " + ", ".join(f"{state} {values['rss']:.1f}" for state, values in runs[-1].items()), file=sys.stderr)
         finally:
             database.drop()
     print(summarize(runs))
     if args.json:
         args.json.write_text(json.dumps(runs, indent=1) + "\n")
     if args.limit is not None:
-        worst = max(statistics.median(item[state]["rss"] for item in runs) for state in ("fresh", "traffic"))
+        worst = max(statistics.median(item[state]["rss"] for item in runs) for state in runs[0])
         if worst > args.limit:
             print(f"idle memory {worst:.1f} MiB is above the limit of {args.limit:.1f} MiB", file=sys.stderr)
             return 1

@@ -33,7 +33,7 @@ type IndexWriter struct {
 	pool       *pgxpool.Pool
 	flushEvery time.Duration
 	onDrop     func()
-	ch         chan IndexUpdate
+	ch         chan *IndexUpdate // pointers keep an empty queue small
 
 	stateMu   sync.RWMutex
 	accepting bool
@@ -49,7 +49,7 @@ func NewIndexWriter(pool *pgxpool.Pool, flushEvery time.Duration, onDrop func())
 	}
 	return &IndexWriter{
 		pool: pool, flushEvery: flushEvery, onDrop: onDrop,
-		ch: make(chan IndexUpdate, indexBufferSize), accepting: true,
+		ch: make(chan *IndexUpdate, indexBufferSize), accepting: true,
 	}
 }
 
@@ -61,7 +61,7 @@ func (w *IndexWriter) Add(update IndexUpdate) {
 		return
 	}
 	select {
-	case w.ch <- update:
+	case w.ch <- &update:
 		w.stateMu.RUnlock()
 	default:
 		w.stateMu.RUnlock()
@@ -82,7 +82,7 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 	for {
 		select {
 		case update := <-w.ch:
-			coalesceIndexUpdate(pending, started, update)
+			coalesceIndexUpdate(pending, started, *update)
 		case <-ticker.C:
 			w.drain(pending, started)
 			if err := w.flush(ctx, pending); err != nil {
@@ -151,7 +151,7 @@ func (w *IndexWriter) drain(pending map[indexKey]indexRow, started map[indexKey]
 	for {
 		select {
 		case update := <-w.ch:
-			coalesceIndexUpdate(pending, started, update)
+			coalesceIndexUpdate(pending, started, *update)
 		default:
 			return
 		}

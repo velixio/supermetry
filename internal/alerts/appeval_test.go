@@ -30,8 +30,8 @@ type fakeAppSource struct {
 }
 
 func (f *fakeAppSource) Site(context.Context, int32) (AppSite, error) { return f.site, nil }
-func (f *fakeAppSource) NewIssues(_ context.Context, _ int32, since time.Time, kinds []string, _ int) ([]AppIssue, error) {
-	f.newSince, f.newKinds = since, kinds
+func (f *fakeAppSource) NewIssues(_ context.Context, _ int32, _ int64, since time.Time, filters Filters, _ int) ([]AppIssue, error) {
+	f.newSince, f.newKinds = since, filters.Kinds
 	return f.newIssues, nil
 }
 func (f *fakeAppSource) RegressedIssues(context.Context, int32, time.Time, int) ([]AppIssue, error) {

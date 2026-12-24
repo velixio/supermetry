@@ -52,11 +52,20 @@ func scanIssueInto(row rowScanner, i *AppIssue, extra ...any) error {
 	return row.Scan(append(dest, extra...)...)
 }
 
-func (s *AppStore) NewIssues(ctx context.Context, siteID int32, since time.Time, kinds []string, limit int) ([]AppIssue, error) {
+// NewIssues goes by the time the issue was created too: its first event can have
+// happened long before it arrived, for example on a device without a connection.
+// Everything that keeps an issue from an alert is checked before the limit, so
+// issues that cannot send one do not take the place of those that can.
+func (s *AppStore) NewIssues(ctx context.Context, siteID int32, alertID int64, since time.Time, f Filters, limit int) ([]AppIssue, error) {
+	args := &sqlArgs{}
+	site, from, alert := args.add(siteID), args.add(since), args.add(alertID)
 	rows, err := s.pool.Query(ctx, `
 select `+issueSelect("first_release")+` from app_issues i
-where i.site_id = $1 and i.merged_into is null and i.first_seen >= $2 and (coalesce(cardinality($3::text[]), 0) = 0 or i.kind = any($3))
-order by i.first_seen, i.id limit $4`, siteID, since, kinds, limit)
+where i.site_id = `+site+` and i.merged_into is null
+  and i.id in (select n.id from app_issues n where n.site_id = `+site+` and n.first_seen >= `+from+`
+    union select a.issue_id from app_issue_activity a where a.site_id = `+site+` and a.kind = 'first_seen' and a.at >= `+from+`)
+  and not exists (select 1 from app_alert_fired d where d.alert_id = `+alert+` and d.dedup_key = 'issue:' || i.id)`+issueFilterSQL(args, f)+`
+order by i.id desc limit `+args.add(limit), args.values...)
 	if err != nil {
 		return nil, fmt.Errorf("read new app issues: %w", err)
 	}
@@ -300,17 +309,18 @@ func (s *AppStore) LastFired(ctx context.Context, alertID int64, prefix string) 
 }
 
 // LastFiredKey returns the key with the newest fired_at among those that start with
-// prefix, or "". Of several from the same run it is the one with the latest time in
-// the key: monitor keys have microseconds for a failure and seconds for its end. The
-// key of a failure from a release up to v0.1.38 has the expected time, in seconds,
-// and counts as earlier than an end.
+// prefix, or "". Of several from the same run it is the one with the highest event
+// id: see eventKey. Keys of earlier releases have a time instead and come before
+// those: microseconds for a failure, seconds for an end, and up to v0.1.38 the
+// expected time in seconds for a failure, which counts as earlier than an end.
 // openedBy is the OpenedBy its notification had, if the history still has it.
 func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix string) (key, openedBy string, err error) {
 	err = s.pool.QueryRow(ctx, `select f.dedup_key, coalesce((
   select l.notification->'rule'->>'opened_by' from alert_delivery_log l
   where l.alert_id = f.alert_id and l.fired_at = f.fired_at and l.notification->'rule'->>'key' = f.dedup_key limit 1), '')
 from app_alert_fired f where f.alert_id = $1 and left(f.dedup_key, length($2)) = $2
-order by f.fired_at desc, case when f.dedup_key like '%:resolved' then split_part(f.dedup_key, ':', 3)::numeric
+order by f.fired_at desc, substring(f.dedup_key from ':event([0-9]+):')::bigint desc nulls last,
+  case when f.dedup_key like '%:event%' then 0 when f.dedup_key like '%:resolved' then split_part(f.dedup_key, ':', 3)::numeric
   when length(split_part(f.dedup_key, ':', 3)) > 12 then trunc(split_part(f.dedup_key, ':', 3)::numeric / 1000000) else 0 end desc,
   right(f.dedup_key, 9) = ':resolved' desc limit 1`, alertID, prefix).Scan(&key, &openedBy)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
