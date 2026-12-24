@@ -337,7 +337,7 @@ func TestForgettingTheClasses(t *testing.T) {
 	if _, err := engine.pool.Exec(context.Background(), `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values (1,7,'2026-10-31','2026-10-31 10:00Z',1,1,0)`); err != nil {
 		t.Fatal(err)
 	}
-	rawclass.For(engine.pool).Forget()
+	rawclass.For(engine.pool).ForgetSite(1)
 	if got := mustClasses(t, engine, 1); got[0] != 7 {
 		t.Errorf("classes = %v, want 7 among them", got)
 	}

@@ -1,13 +1,14 @@
 package sentryapi
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/apprelease"
 )
 
 const (
@@ -28,7 +29,7 @@ func (h *Handler) listOrgReleases(w http.ResponseWriter, r *http.Request, c *cal
 }
 
 // listProjectReleases serves GET /projects/{org}/{project}/releases/: the
-// project's releases plus the org-wide ones.
+// project's releases plus the org-wide ones, one for each version.
 func (h *Handler) listProjectReleases(w http.ResponseWriter, r *http.Request, c *call) {
 	site, ok := h.findSite(c.orgID, r.PathValue("project"))
 	if !ok || !c.canUseSites([]int32{site.ID}) {
@@ -68,31 +69,34 @@ func (h *Handler) listReleases(w http.ResponseWriter, r *http.Request, c *call, 
 	if siteID != 0 {
 		project = siteID
 	}
-	rows, err := h.deps.Pool.Query(r.Context(), `
-		select `+releaseColumns+` from app_releases
+	var rels []releaseRow
+	err := pgx.BeginFunc(r.Context(), h.deps.Pool, func(tx pgx.Tx) error {
+		// PostgreSQL overestimates the subquery and would compile this query, which takes
+		// several times as long as running it.
+		if _, err := tx.Exec(r.Context(), `set local jit = off`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(r.Context(), `
+		select `+releaseColumns+` from app_releases rel
 		where org_id = $1
 		  and ($2::bigint = 0 or id < $2::bigint)
 		  and ($3::text = '' or position(lower($3) in lower(version)) > 0)
 		  and ($4::int is null or site_ids = '{}' or $4 = any(site_ids))
+		  and ($4::int is null or id = `+apprelease.SiteRow("rel.org_id", "rel.version", "$4::int")+`)
 		  and ($5::int[] is null or (site_ids <> '{}' and site_ids <@ $5))
 		order by id desc limit $6`,
-		c.orgID, cursor, q.Get("query"), project, restrict, perPage+1)
+			c.orgID, cursor, q.Get("query"), project, restrict, perPage+1)
+		if err != nil {
+			return err
+		}
+		rels, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (rel releaseRow, err error) {
+			err = rel.scan(row)
+			return rel, err
+		})
+		return err
+	})
 	if err != nil {
 		serverError(w, r, err)
-		return
-	}
-	defer rows.Close()
-	var rels []releaseRow
-	for rows.Next() {
-		var rel releaseRow
-		if err := rel.scan(rows); err != nil {
-			serverError(w, r, err)
-			return
-		}
-		rels = append(rels, rel)
-	}
-	if rows.Err() != nil {
-		serverError(w, r, rows.Err())
 		return
 	}
 	more := len(rels) > perPage
@@ -130,17 +134,8 @@ func releaseLink(r *http.Request, rel string, results bool, cursor string) strin
 // deleteRelease removes a release and, by cascade, its deploys. Events keep
 // their release text (decision 2b-D3).
 func (h *Handler) deleteRelease(w http.ResponseWriter, r *http.Request, c *call) {
-	rel, err := h.loadRelease(r.Context(), c.orgID, r.PathValue("version"))
-	if errors.Is(err, pgx.ErrNoRows) {
-		notFound(w)
-		return
-	}
-	if err != nil {
-		serverError(w, r, err)
-		return
-	}
-	if !h.canUseRelease(c, rel) {
-		notFound(w)
+	rel, ok := h.release(w, r, c, nil, ownRelease)
+	if !ok {
 		return
 	}
 	if _, err := h.deps.Pool.Exec(r.Context(), `delete from app_releases where id=$1 and org_id=$2`, rel.id, c.orgID); err != nil {

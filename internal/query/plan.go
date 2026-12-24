@@ -212,7 +212,7 @@ func (e *Engine) InvalidateSite(siteID int32) {
 	}
 	e.closeMemo.InvalidateSite(siteID)
 	e.rawMemo.invalidate(siteID)
-	rawclass.For(e.pool).Forget()
+	rawclass.For(e.pool).ForgetSite(siteID)
 }
 
 // WithForcedRoute returns a shallow test engine that reads the entire range
