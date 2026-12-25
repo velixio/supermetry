@@ -21,6 +21,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The server always stops within 75 seconds, also when the database or the storage for recordings gives no answer. The Compose files and the Helm chart give it 90. Before, a stop could take two and a half minutes, so that it was ended by force. It stores visits and events first; the erase of deleted projects and the uploads of recordings come last, because the next start goes on with them. The server log names what was left out.
 - When PostgreSQL has stored visits or clicks for heatmaps, but its answer was lost, they are not stored a second time.
 - When the storage for recordings cannot be reached, playing a recording says so and asks to try again in a few minutes. Before, it said that the recording was not found, or nothing helpful after a long wait. The API answers with status 503 and the code `replay_storage_unavailable`, also when the storage gives no data within 30 seconds. A recording that the storage does not have is still a 404. If its bucket does not exist, it counts as not reachable. The error in the player has a "Try again" button.
+- Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
+- The lists of the administration can be searched for the words true and false.
+- GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 
 ## v0.2.0 (2026-12-25)

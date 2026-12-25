@@ -54,8 +54,10 @@ export function StarsAlerts({ org, repoId }: { org: string; repoId: number }) {
           <form className="flex flex-col gap-5" onSubmit={submit}>
             <fieldset className="flex flex-col gap-3" disabled={!canManage}>
               <legend className="text-sm font-medium">{alertsText.events}</legend>
-              {(settings.data?.event_kinds ?? []).map((kind) => (
-                <div className="flex items-start gap-3" key={kind.kind}>
+              {(settings.data?.event_kinds ?? []).map((kind) => {
+                // A newer server may have an event that this page does not know yet.
+                const text = (alertsText.kinds as Partial<typeof alertsText.kinds>)[kind.kind] ?? kind
+                return <div className="flex items-start gap-3" key={kind.kind}>
                   <Checkbox
                     id={`stars-alert-event-${kind.kind}`}
                     checked={events[kind.kind] === true}
@@ -63,11 +65,11 @@ export function StarsAlerts({ org, repoId }: { org: string; repoId: number }) {
                     onCheckedChange={(checked) => setEvents((value) => ({ ...value, [kind.kind]: checked === true }))}
                   />
                   <div className="flex flex-col gap-0.5">
-                    <label className="text-sm font-medium" htmlFor={`stars-alert-event-${kind.kind}`}>{kind.label}</label>
-                    <span className="text-sm text-muted-foreground">{kind.description}</span>
+                    <label className="text-sm font-medium" htmlFor={`stars-alert-event-${kind.kind}`}>{text.label}</label>
+                    <span className="text-sm text-muted-foreground">{text.description}</span>
                   </div>
                 </div>
-              ))}
+              })}
             </fieldset>
 
             <fieldset className="flex flex-col gap-3" disabled={!canManage}>

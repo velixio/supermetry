@@ -130,3 +130,16 @@ test('compare, CSV, theme persistence, and the M shortcut work', async ({ page, 
   await page.keyboard.press('m')
   await expect.poll(() => new URL(page.url()).searchParams.get('period')).toBe('30d')
 })
+
+for (const value of ['granularity=junk', 'from=junk']) {
+  test(`the dashboard shows its chart for ${value} in the address`, async ({ page, owner }) => {
+    const dates = value === 'from=junk' ? '' : `&from=${range.from}&to=${range.to}`
+    // Not login(page, address): it waits until the whole address is there, and the dashboard takes this value out of it.
+    await owner.login(page)
+    const series = page.waitForResponse((response) => response.url().includes('/stats/timeseries'))
+    await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}?period=custom${dates}&${value}`)
+    expect((await series).status()).toBe(200)
+    await expect(page).not.toHaveURL(/junk/)
+    await expect(page.getByTestId('kpi-chart').getByRole('img').locator('svg.recharts-surface')).toBeVisible()
+  })
+}
