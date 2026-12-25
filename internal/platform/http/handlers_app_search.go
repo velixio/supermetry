@@ -155,7 +155,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var res appissues.Result
-	// The writer of events locks issues in another order.
+	// The writer of events can still lock an issue in between, when it is new or just merged.
 	err := h.deps.Store.TxRepeat(r.Context(), func(tx pgx.Tx) error {
 		var err error
 		if res, err = h.appIssues().UpdateTx(r.Context(), tx, site.ID, ids, appIssueActor(principal), in.Change); err != nil {

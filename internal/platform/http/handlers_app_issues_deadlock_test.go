@@ -2,6 +2,7 @@ package platformhttp_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"sync"
@@ -12,8 +13,8 @@ import (
 	"supermetry/internal/sites"
 )
 
-// The event writer locks issues by their fingerprints, a change of several issues by their
-// IDs. PostgreSQL ends the change as a deadlock. It is made again, with nothing doubled.
+// The event writer and a change of several issues lock the issues in the same order, whatever
+// their fingerprints are, so the change only waits. Nothing is lost or doubled.
 func TestChangesOfSeveralIssuesMeetTheirEvents(t *testing.T) {
 	for _, change := range []string{"bulk", "merge"} {
 		t.Run(change, func(t *testing.T) {
@@ -41,8 +42,15 @@ func TestChangesOfSeveralIssuesMeetTheirEvents(t *testing.T) {
 				}
 			}
 			const blocked = `select count(*)=%d from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`
+			deadlocks := func() (n int) {
+				t.Helper()
+				if err := f.pool.QueryRow(ctx, `select pg_stat_force_next_flush(), deadlocks from pg_stat_database where datname=current_database()`).Scan(nil, &n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
 			ids := map[string]int64{}
-			for _, fingerprint := range []string{"z", "a"} { // the writer takes them the other way round
+			for _, fingerprint := range []string{"z", "a"} { // not in the order of the IDs
 				var id int64
 				if err := f.pool.QueryRow(ctx, `insert into app_issues(site_id,fingerprint,kind,first_seen,last_seen,event_count) values ($1,$2,'error',now(),now(),0) returning id`, f.siteID, fingerprint).Scan(&id); err != nil {
 					t.Fatal(err)
@@ -107,6 +115,9 @@ func TestChangesOfSeveralIssuesMeetTheirEvents(t *testing.T) {
 			waitFor("the change waits for the writer", fmt.Sprintf(blocked, 2))
 			resume()
 			got := <-answered
+			if n := deadlocks(); n != 0 {
+				t.Errorf("%d transactions ended as a deadlock", n)
+			}
 			if got.status != http.StatusOK {
 				t.Fatalf("the person sees status %d after %s: %s", got.status, got.took.Round(100*time.Millisecond), got.text)
 			}
@@ -130,5 +141,47 @@ func TestChangesOfSeveralIssuesMeetTheirEvents(t *testing.T) {
 			}
 			t.Logf("answered after %s", got.took.Round(100*time.Millisecond))
 		})
+	}
+}
+
+// A deadlock with the event writer is still possible, for example with one that began before a
+// merge. PostgreSQL then ends the change, and it is made again, with nothing doubled.
+func TestChangesOfIssuesAreMadeAgainAfterADeadlock(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var a, b int64
+	for fingerprint, id := range map[string]*int64{"a": &a, "b": &b} {
+		if err := f.pool.QueryRow(t.Context(), `insert into app_issues(site_id,fingerprint,kind,first_seen,last_seen,event_count) values ($1,$2,'error',now(),now(),0) returning id`, f.siteID, fingerprint).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The audit entry is the last write of each change. A sequence keeps its value after a rollback.
+	exec(`create sequence tries`)
+	exec(`create function deadlock() returns trigger language plpgsql as $$ begin
+	if nextval('tries') = 1 then raise exception 'deadlock detected' using errcode = '40P01'; end if; return new; end $$`)
+	exec(`create trigger deadlock before insert on audit_log for each row execute function deadlock()`)
+	for _, change := range []struct{ name, path, body, kind string }{
+		{"bulk", f.bulkPath(), fmt.Sprintf(`{"ids":[%d,%d],"change":{"status":"resolved"}}`, a, b), "status"},
+		{"merge", fmt.Sprintf("/api/private/sites/%d/app/issues/%d/merge", f.siteID, a), fmt.Sprintf(`{"source_ids":[%d]}`, b), "merged"},
+		{"unmerge", fmt.Sprintf("/api/private/sites/%d/app/issues/%d/unmerge", f.siteID, a), fmt.Sprintf(`{"hashes":["%x"]}`, sha256.Sum256([]byte("b"))), "unmerged"},
+	} {
+		exec(`alter sequence tries restart`)
+		exec(`delete from audit_log`)
+		if res := f.request(t, "editor", http.MethodPost, change.path, change.body); res.Code != http.StatusOK {
+			t.Errorf("%s: the person sees status %d: %s", change.name, res.Code, res.Body.String())
+			continue
+		}
+		var tries, audits, entries int
+		if err := f.pool.QueryRow(t.Context(), `select (select last_value from tries), (select count(*) from audit_log), (select count(*) from app_issue_activity where kind=$1 and issue_id in ($2,$3))`, change.kind, a, b).Scan(&tries, &audits, &entries); err != nil {
+			t.Fatal(err)
+		}
+		if tries != 2 || audits != 1 || entries != 2 {
+			t.Errorf("%s: %d tries, %d audit entries, %d timeline entries; want 2, 1, 2", change.name, tries, audits, entries)
+		}
 	}
 }

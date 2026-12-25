@@ -1,7 +1,9 @@
 package obsmetrics
 
 import (
+	"bytes"
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -239,5 +241,46 @@ func TestSeriesAreRegisteredInOneOrder(t *testing.T) {
 	var sorted bool
 	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(attrs_hash) order by ctid)=array_agg(row(attrs_hash) order by attrs_hash) from metric_series`).Scan(&sorted); err != nil || !sorted {
 		t.Errorf("30 rows in one order: %t, %v", sorted, err)
+	}
+}
+
+// The hourly update of known series takes them in the order of their registration, not by ID.
+func TestSeriesAreTouchedInOneOrder(t *testing.T) {
+	pool := fixture(t)
+	points := []Point{gaugePoint("g", 1, 1), gaugePoint("g", 2, 1)}
+	slices.SortFunc(points, func(a, b Point) int { return bytes.Compare(b.Hash, a.Hash) })
+	for _, p := range points { // so that the higher hash has the lower ID
+		if err := newWriter(t, pool, WriterConfig{}, nil).resolve(t.Context(), []Point{p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `update metric_series set last_seen=$1`, testNow.Add(-2*touchEvery)); err != nil {
+		t.Fatal(err)
+	}
+	w := newWriter(t, pool, WriterConfig{}, nil)
+	last, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = last.Rollback(context.Background()) }()
+	if _, err := last.Exec(t.Context(), `select from metric_series where attrs_hash=$1 for update`, points[0].Hash); err != nil {
+		t.Fatal(err)
+	}
+	touched := make(chan error, 1)
+	go func() { touched <- w.resolve(t.Context(), points) }()
+	for deadline := time.Now().Add(10 * time.Second); count(t, pool, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the update does not wait for the locked series")
+		}
+	}
+	if n := count(t, pool, `select count(*) from (select from metric_series where attrs_hash=$1 for update skip locked) free`, points[1].Hash); n != 0 {
+		t.Error("the update waits for the last series before it has the first one")
+	}
+	_ = last.Rollback(t.Context())
+	if err := <-touched; err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `select count(*) from metric_series where last_seen=$1`, testNow); n != 2 {
+		t.Errorf("%d series are updated, want 2", n)
 	}
 }

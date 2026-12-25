@@ -102,3 +102,59 @@ func TestTwoServersStoreTheSameIssues(t *testing.T) {
 		}
 	}
 }
+
+// The events of one server belong to an issue by a detour: it was merged into another one, or
+// is found by the alias. The servers must still lock the issues in one order.
+func TestTwoServersStoreMergedIssues(t *testing.T) {
+	for _, detour := range []string{"merged", "alias"} {
+		t.Run(detour, func(t *testing.T) {
+			pool, _, first := writerFixture(t)
+			ctx := context.Background()
+			for _, fingerprint := range []string{"z", "m", "a"} {
+				if fingerprint == "a" && detour == "alias" {
+					continue
+				}
+				if err := first.flush(ctx, []Queued{queued("known-"+fingerprint, fingerprint, "1.0.0", testNow.Add(-5*time.Hour), 1)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			execAll(t, pool, `update app_issues set merged_into=(select id from app_issues where fingerprint='z') where fingerprint='a'`)
+			log := captureLog(t)
+			resume := pauseBeforeCommit(t, pool, "app_issues")
+			for server, fingerprints := range [][]string{{"a", "m"}, {"m", "z"}} {
+				in := NewIntake(Config{QueueSize: 100})
+				w := NewWriter(secondPool(t, pool), in, WriterConfig{BatchSize: 2, FlushEvery: time.Hour})
+				var events []Queued
+				for _, fingerprint := range fingerprints {
+					q := queued(fmt.Sprintf("new-%d-%s", server, fingerprint), fingerprint, "1.0.0", testNow.Add(-time.Hour), 1)
+					if fingerprint == "a" && detour == "alias" {
+						q.Event.GroupingAlias = "z"
+					}
+					events = append(events, q)
+				}
+				defer runWriter(t, w)()
+				accept(t, in, events)
+			}
+			// As above: one waits for the other, or both have an issue and pause.
+			waitFor(t, func() bool {
+				var n int
+				if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n == 2
+			})
+			resume()
+			waitFor(t, func() bool { return countOf(t, pool, "new") == 4 })
+			if strings.Contains(log.String(), "app event write failed") {
+				t.Errorf("a write failed: %s", log)
+			}
+			var got string
+			if err := pool.QueryRow(ctx, `select string_agg(format('%s %s', fingerprint, event_count), ', ' order by fingerprint) from app_issues where merged_into is null`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if want := "m 3, z 3"; got != want {
+				t.Errorf("stored %s, want %s", got, want)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package appingest
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -106,6 +107,7 @@ type issueGroup struct {
 	count                      int64
 	releases                   map[string]struct{}
 	id                         int64
+	lockedFirst                int64 // see sortAsLocked
 	status                     string
 	resolvedIn                 *string
 	resolvedNext               bool
@@ -228,10 +230,6 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		g.releases[e.Release] = struct{}{}
 	}
 
-	// All servers lock the issues in one order. In different ones, two that store events of the
-	// same issues at the same time wait for each other, until PostgreSQL ends one of them.
-	slices.SortFunc(order, func(a, b *issueGroup) int { return strings.Compare(a.key, b.key) })
-
 	var xid string // set once everything but the commit has succeeded
 	var looked []oldBuild
 	waited := 0
@@ -247,6 +245,9 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 			return err
 		}
 		if len(order) > 0 {
+			if err := sortAsLocked(ctx, tx, order); err != nil {
+				return err
+			}
 			pgBatch := &pgx.Batch{}
 			for _, g := range order {
 				pgBatch.Queue(upsertIssueSQL, g.upsertArgs()...)
@@ -344,6 +345,43 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		w.oldBuilds.add(looked) // only now: a batch that is written again has to look again
 	}
 	return err
+}
+
+// lockedFirstSQL returns for each group the issue that upsertIssueSQL locks first, and the
+// highest ID if there is none yet. It has to find the issue as that statement does.
+const lockedFirstSQL = `
+select coalesce((select coalesce(i.merged_into, i.id) from app_issues i
+  where i.site_id = g.site_id and i.fingerprint in (g.fingerprint, g.alias) order by i.id + 0 limit 1), 9223372036854775807)
+from unnest($1::int[], $2::text[], $3::text[]) with ordinality g(site_id, fingerprint, alias, n) order by g.n`
+
+// sortAsLocked puts the groups into the order in which all servers, and the changes of several
+// issues in the dashboard, lock issues: by ID, and new ones last. In different orders, two
+// transactions wait for each other until PostgreSQL ends one of them. That is still possible
+// when an issue is created, merged or unmerged between this look and the upserts.
+func sortAsLocked(ctx context.Context, tx pgx.Tx, groups []*issueGroup) error {
+	if len(groups) < 2 {
+		return nil
+	}
+	sites := make([]int32, len(groups))
+	fingerprints, aliases := make([]string, len(groups)), make([]string, len(groups))
+	for i, g := range groups {
+		sites[i], fingerprints[i], aliases[i] = g.siteID, g.fingerprint, g.alias
+	}
+	rows, err := tx.Query(ctx, lockedFirstSQL, sites, fingerprints, aliases)
+	if err != nil {
+		return fmt.Errorf("find the issues of a batch: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return fmt.Errorf("find the issues of a batch: %w", err)
+	}
+	for i, g := range groups {
+		g.lockedFirst = ids[i]
+	}
+	slices.SortFunc(groups, func(a, b *issueGroup) int {
+		return cmp.Or(cmp.Compare(a.lockedFirst, b.lockedFirst), strings.Compare(a.key, b.key))
+	})
+	return nil
 }
 
 // recordIssueHashes stores each (version, fingerprint hash) to issue pair of
