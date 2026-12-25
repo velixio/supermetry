@@ -462,6 +462,10 @@ Only if you see `Ready to restore`, run the block under "Restore the backup" in 
 in the same shell. It restores only into an empty database. Only if you see
 `Restore completed`, run `systemctl start supermetry`.
 
+**To update again later,** the first press of the update button on 0.1.39 can do nothing and
+show the result of the earlier update. Press it again, or run the installer. With Docker and
+our installer, run the installer.
+
 **If a step fails, do not delete `supermetry_before`:** it is the only copy of the updated
 data. If the database was already renamed, do not rename it again; remove the cause and go
 on with the step that failed. If `supermetry_before` was there before you began, give it
