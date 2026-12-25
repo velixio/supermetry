@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/testpg"
@@ -118,5 +119,56 @@ func TestPartitionCreationTriesAgainByItself(t *testing.T) {
 			t.Errorf("left on the connection: idle %s, lock %s, unanswered %s", idle, lock, unanswered)
 		}
 		conn.Release()
+	}
+}
+
+// PostgreSQL ends the connection when this server was silent for too long inside the
+// transaction, for example because the machine stood still. That attempt is repeated.
+func TestPartitionCreationAfterTheDatabaseEndedTheConnection(t *testing.T) {
+	t.Parallel()
+	pool, _ := testpg.New(t)
+	for name, before := range map[string]bool{"before a statement": true, "before the commit": false} {
+		attempts := 0
+		create := func(ctx context.Context, tx pgx.Tx) error {
+			attempts++
+			if attempts == 1 {
+				if _, err := tx.Exec(ctx, `select set_config('idle_in_transaction_session_timeout', '100', true)`); err != nil {
+					return err
+				}
+				if before {
+					time.Sleep(500 * time.Millisecond)
+				}
+			}
+			_, err := tx.Exec(ctx, `create table if not exists made_again (n int)`)
+			if attempts == 1 {
+				time.Sleep(500 * time.Millisecond)
+			}
+			return err
+		}
+		if err := underPartitionLock(t.Context(), pool, 1, create); !endedForSilence(err) || !IsPassing(err) {
+			t.Errorf("%s, one attempt: %v", name, err)
+		}
+		attempts = 0
+		if err := createPartitions(t.Context(), pool, create); err != nil || attempts != 2 {
+			t.Errorf("%s: %d attempts, %v", name, attempts, err)
+		}
+		if _, err := pool.Exec(t.Context(), `drop table made_again`); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An attempt that used up its time is a reason that passes, so the server can start.
+func TestPartitionAttemptOutOfTime(t *testing.T) {
+	t.Parallel()
+	direct, _ := testpg.New(t)
+	pool, link := testpg.Linked(t, direct)
+	link.SilenceAt(testpg.Commit)
+	err := underPartitionLock(t.Context(), pool, 1, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `create table if not exists made (n int)`)
+		return err
+	})
+	if err == nil || !IsPassing(err) {
+		t.Errorf("error: %v", err)
 	}
 }

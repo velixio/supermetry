@@ -28,6 +28,19 @@ const migrationCleanupTimeout = 5 * time.Second
 // limit how long a statement runs. A migration can set another one for itself.
 const migrationLockTimeout = 15 * time.Second
 
+// migrationSilence is how long the connection that migrates may be silent between two
+// statements. PostgreSQL then ends it, and with it the lock for which every other server waits
+// at its start. Without this limit, a server that vanished behind a dead network path keeps
+// the lock for as long as TCP takes to notice: hours. It is below the 30 seconds of the
+// updater.
+//
+// It never ends a migration that works: PostgreSQL counts only the time in which no statement
+// runs, and here there is none between two statements but a round trip. Limits of the
+// connection itself, as in SilenceSettings, would break a long migration when the network is
+// away for a moment, so they are not used here. If the server vanishes while a statement runs,
+// the statement ends first; then the time begins.
+const migrationSilence = 20 * time.Second
+
 const lockNotAvailable = "55P03"
 
 type migration struct {
@@ -51,13 +64,25 @@ func LatestMigrationVersion() (int, error) {
 }
 
 // Migrate applies each embedded migration once, in numeric order.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) (resultErr error) {
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	migrations, err := loadMigrations()
+	if err != nil {
+		return err
+	}
+	return migrate(ctx, pool, migrations)
+}
+
+func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration) (resultErr error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire migration connection: %w", err)
 	}
 	defer conn.Release()
 
+	// Before the lock, so that there is no moment with the lock and without the limits.
+	if _, err := conn.Exec(ctx, `select set_config('idle_in_transaction_session_timeout', $1, false), set_config('idle_session_timeout', $1, false)`, strconv.FormatInt(migrationSilence.Milliseconds(), 10)); err != nil {
+		return fmt.Errorf("limit the silence of the migration connection: %w", err)
+	}
 	if _, err := conn.Exec(ctx, `select pg_advisory_lock(hashtext('supermetry:migrate:' || current_schema()))`); err != nil {
 		return fmt.Errorf("lock migrations: %w", err)
 	}
@@ -68,6 +93,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (resultErr error) {
 		var unlocked bool
 		unlockErr := conn.QueryRow(cleanupCtx, `select pg_advisory_unlock(hashtext('supermetry:migrate:' || current_schema()))`).Scan(&unlocked)
 		if unlockErr == nil && unlocked {
+			// The pool keeps the connection, with the limits that it had before.
+			if _, err := conn.Exec(cleanupCtx, `reset idle_in_transaction_session_timeout; reset idle_session_timeout`); err != nil {
+				_ = conn.Conn().Close(cleanupCtx)
+			}
 			return
 		}
 		if unlockErr == nil {
@@ -77,10 +106,6 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (resultErr error) {
 		resultErr = errors.Join(resultErr, fmt.Errorf("unlock migrations: %w", unlockErr), closeErr)
 	}()
 
-	migrations, err := loadMigrations()
-	if err != nil {
-		return err
-	}
 	for _, migration := range migrations {
 		applied, err := migrationApplied(ctx, conn, migration.version)
 		if err != nil {
