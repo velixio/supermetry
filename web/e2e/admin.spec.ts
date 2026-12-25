@@ -151,6 +151,8 @@ for (const [locale, width, names] of [
       expect(seen.shift, name).toBeLessThan(0.1)
       await expect(current, name).toBeInViewport({ ratio: 1 })
     }
+    // At 1440 px only the empty edge of a German tab is hidden, so nothing is faded.
+    if (width === 1440) expect(await tabs.evaluate((row) => ['--more-left', '--more-right'].map((side) => row.style.getPropertyValue(side)))).toEqual(['0px', '0px'])
     // One line, no label cut off or broken, and the keyboard reaches each of them, clear of the faded edges.
     await expect(links).toHaveCount(adminPages.length)
     expect(await links.evaluateAll((all) => new Set(all.map((link) => link.getBoundingClientRect().top)).size)).toBe(1)
@@ -196,6 +198,23 @@ test('the row of administration tabs follows a late font and another width', asy
   await expect(last).toHaveAttribute('aria-current', 'page')
   await page.setViewportSize({ width: 320, height: 844 })
   await expect(last).toBeInViewport({ ratio: 1 })
+})
+
+test('the administration page stays where it is in another width while a tab has the focus', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 390, height: 300 })
+  await owner.login(page, '/app/admin/security')
+  const tabs = page.getByRole('navigation', { name: 'Instance administration sections' })
+  await expect(tabs.locator('[aria-current=page]')).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Tab')
+  await tabs.getByRole('link').last().focus()
+  // Once the page is there and long enough.
+  await expect.poll(() => page.evaluate(() => { window.scrollTo(0, 300); return window.scrollY })).toBe(300)
+  await page.setViewportSize({ width: 340, height: 300 })
+  await page.waitForTimeout(300)
+  // The texts can take more lines now, but the page must not go back up to the tabs.
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+  // The row alone follows.
+  expect(await tabs.getByRole('link').last().evaluate((link) => link.parentElement!.getBoundingClientRect().right - link.getBoundingClientRect().right)).toBeGreaterThanOrEqual(0)
 })
 
 test('the current tab of the administration is in sight after Back', async ({ page, owner }) => {

@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { parseAdminSearch } from '@/features/admin/adminSearch'
+import { adminSearch } from '@/features/admin/adminSearch'
 import { AdminSitesPage } from '@/features/admin/AdminSitesPage'
 
-export const Route = createFileRoute('/app/admin/sites')({ validateSearch: parseAdminSearch, component: SitesRoute })
+export const Route = createFileRoute('/app/admin/sites')({ validateSearch: adminSearch('id', 'created_at', 'name', 'storage'), component: SitesRoute })
 
 function SitesRoute() {
   const { q, sort, order } = Route.useSearch()

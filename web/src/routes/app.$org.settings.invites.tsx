@@ -3,7 +3,7 @@ import { InvitationsPage } from "@/features/settings/SettingsPages";
 import { useOrganization } from "@/features/settings/routeContext";
 
 export const Route = createFileRoute("/app/$org/settings/invites")({
-  validateSearch: (search: Record<string, unknown>): { invite?: 1 } => (search.invite === 1 || search.invite === "1" ? { invite: 1 } : {}),
+  validateSearch: (search: Record<string, unknown>): { invite?: 1 } => ({ invite: search.invite === 1 || search.invite === "1" ? 1 : undefined }),
   component: InvitesRoute,
 });
 function InvitesRoute() {

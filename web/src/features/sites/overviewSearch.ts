@@ -16,7 +16,7 @@ export function parseSitesOverviewSearch(value: unknown): SitesOverviewSearch {
   return {
     ...(typeof search.q === 'string' && search.q ? { q: search.q.slice(0, 120) } : {}),
     ...(typeof search.org === 'string' && search.org ? { org: search.org.slice(0, 120) } : {}),
-    ...(typeof search.period === 'string' && periods.has(search.period) ? { period: search.period as SitesOverviewSearch['period'] } : {}),
-    ...(typeof search.sort === 'string' && sorts.has(search.sort as SitesOverviewSort) ? { sort: search.sort as SitesOverviewSort } : {}),
+    period: typeof search.period === 'string' && periods.has(search.period) ? search.period as SitesOverviewSearch['period'] : undefined,
+    sort: typeof search.sort === 'string' && sorts.has(search.sort as SitesOverviewSort) ? search.sort as SitesOverviewSort : undefined,
   }
 }

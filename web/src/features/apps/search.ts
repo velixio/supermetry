@@ -70,7 +70,7 @@ export type FeedbackFilter = (typeof FEEDBACK_FILTERS)[number]
 /** Search of the feedback page: `show` is left out when it lists everything. */
 export function feedbackSearchInput(search: Record<string, unknown>): { show?: FeedbackFilter } {
   const show = oneOf(FEEDBACK_FILTERS, search.show)
-  return show && show !== 'all' ? { show } : {}
+  return { show: show === 'all' ? undefined : show }
 }
 
 /** The issue search `query` with the process filter appended as a `process:` term (the issues API has no separate parameter). */
