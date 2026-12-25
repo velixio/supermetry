@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "트래픽 감소",
   "uiAlerts.alerts.kinds.goal_reached": "목표 달성",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "최근 60분의 활성 방문자입니다.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "일주일 전 같은 24시간 대비 방문자 비율(%)입니다.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "일주일 전 같은 24시간 대비 방문자 비율(%)입니다. 우연일 수 있는 감소는 알리지 않으므로, 하루 방문자가 몇 명뿐인 사이트는 알림을 받지 못할 수 있습니다.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "오늘의 전환입니다.",
   "uiAlerts.alerts.threshold": "임계값 {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

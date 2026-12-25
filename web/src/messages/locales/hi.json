@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "ट्रैफ़िक में गिरावट",
   "uiAlerts.alerts.kinds.goal_reached": "लक्ष्य पूरा हुआ",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "सक्रिय विज़िटर, पिछले 60 मिनट।",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "एक हफ़्ते पहले के उसी 24 घंटे की तुलना में विज़िटर का %।",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "एक हफ़्ते पहले के उसी 24 घंटे की तुलना में विज़िटर का %। जो गिरावट संयोग हो सकती है, उसकी सूचना नहीं दी जाती, इसलिए दिन में बहुत कम विज़िटर वाली साइट को शायद कोई अलर्ट न मिले।",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "आज के कन्वर्ज़न।",
   "uiAlerts.alerts.threshold": "सीमा {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

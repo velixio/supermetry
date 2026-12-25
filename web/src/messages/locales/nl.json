@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Verkeersdaling",
   "uiAlerts.alerts.kinds.goal_reached": "Doel bereikt",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Actieve bezoekers, laatste 60 minuten.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% van de bezoekers t.o.v. dezelfde 24 uur een week eerder.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% van de bezoekers t.o.v. dezelfde 24 uur een week eerder. Dalingen die toeval kunnen zijn, worden niet gemeld. Een site met maar een paar bezoekers per dag krijgt daardoor mogelijk geen melding.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Conversies vandaag.",
   "uiAlerts.alerts.threshold": "Drempel {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

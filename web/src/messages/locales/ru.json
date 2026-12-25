@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Падение трафика",
   "uiAlerts.alerts.kinds.goal_reached": "Цель достигнута",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Активные посетители за последние 60 минут.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% посетителей по сравнению с теми же 24 часами неделей ранее.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% посетителей по сравнению с теми же 24 часами неделей ранее. О падениях, которые могут быть случайными, не сообщается, поэтому для сайта всего с несколькими посетителями в день оповещений может не быть.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Конверсии за сегодня.",
   "uiAlerts.alerts.threshold": "Порог {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

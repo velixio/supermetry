@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "ট্রাফিক হ্রাস",
   "uiAlerts.alerts.kinds.goal_reached": "লক্ষ্য অর্জিত",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "গত ৬০ মিনিটের সক্রিয় দর্শক।",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "এক সপ্তাহ আগের একই ২৪ ঘণ্টার তুলনায় দর্শকের %।",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "এক সপ্তাহ আগের একই ২৪ ঘণ্টার তুলনায় দর্শকের %। যে হ্রাস কাকতালীয় হতে পারে তা জানানো হয় না, তাই দিনে মাত্র কয়েকজন দর্শক আছে এমন সাইট হয়তো কোনো অ্যালার্ট পাবে না।",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "আজকের কনভার্সন।",
   "uiAlerts.alerts.threshold": "সীমা {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

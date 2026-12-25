@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Spadek ruchu",
   "uiAlerts.alerts.kinds.goal_reached": "Osiągnięto cel",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Aktywni odwiedzający, ostatnie 60 minut.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% odwiedzających względem tych samych 24 godzin tydzień wcześniej.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% odwiedzających względem tych samych 24 godzin tydzień wcześniej. Spadki, które mogą być przypadkowe, nie są zgłaszane, więc witryna z zaledwie kilkoma odwiedzającymi dziennie może nie otrzymać żadnego alertu.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Konwersje dziś.",
   "uiAlerts.alerts.threshold": "Próg {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

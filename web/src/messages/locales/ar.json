@@ -4984,7 +4984,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "انخفاض في الزيارات",
   "uiAlerts.alerts.kinds.goal_reached": "تحقق الهدف",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "الزوار النشطون، آخر 60 دقيقة.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "نسبة % من الزوار مقارنة بالـ 24 ساعة نفسها قبل أسبوع.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "نسبة % من الزوار مقارنة بالـ 24 ساعة نفسها قبل أسبوع. لا يتم الإبلاغ عن الانخفاضات التي قد تكون مصادفة، لذلك قد لا يتلقى موقع لا يزوره سوى عدد قليل من الزوار يوميًا أي تنبيه.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "التحويلات اليوم.",
   "uiAlerts.alerts.threshold": "الحد {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",
