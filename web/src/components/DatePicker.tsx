@@ -79,11 +79,11 @@ function monthDays(month: Date): Date[] {
 }
 
 export function DatePicker({ search, timezone, dateRange, labels, onChange, showCompare = false, shorten = false }: DatePickerProps) {
-  const initial = dateValue(search.from) ?? new Date()
+  const today = resolveRange('today', timezone, new Date()).to
+  const initial = dateValue(search.from ?? today)!
   const [month, setMonth] = useState(() => new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)))
   // The first day of a new range. The page changes only when the last day is chosen too.
   const [draftFrom, setDraftFrom] = useState<string>()
-  const today = resolveRange('today', timezone, new Date()).to
   const days = useMemo(() => monthDays(month), [month])
   const selectedFrom = draftFrom ?? search.from
   const selectedTo = draftFrom ? undefined : search.to

@@ -19,11 +19,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
-- The lists of the administration can be searched for the words true and false.
+- Search fields accept the words true and false: in the lists of the administration, the overview of all projects, replays, profiles, events, issues and logs. Before, the word was lost, and the logs page could fail.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
-- The list of replays can be searched for the words true and false.
-- The export and import page takes today from the time zone of the project. Before, it used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
+- Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
 
 ## v0.2.0 (2026-12-25)

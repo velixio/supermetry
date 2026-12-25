@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { HeatmapsPage } from '@/features/heatmaps/HeatmapsPage'
 import type { HeatmapDevice } from '@/features/heatmaps/types'
-import { parseDashboardSearch, periodValues, resolveRange, searchEnum, type Period } from '@/lib/search'
+import { parseDashboardSearch, periodValues, resolveRange, searchEnum, searchString, type Period } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
@@ -11,7 +11,7 @@ function parseHeatmapSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   return {
     ...parseDashboardSearch(raw),
-    path: typeof raw.path === 'string' ? raw.path : '',
+    path: searchString(raw.path),
     device: searchEnum(raw.device, ['mobile', 'tablet', 'desktop'] as const, 'desktop'),
   }
 }

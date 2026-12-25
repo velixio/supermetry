@@ -4,6 +4,7 @@ import {
   parsePaginationSearch,
   positiveSearchID,
   searchRecord,
+  searchString,
   type DashboardSearch,
   type PaginationSearch,
 } from '@/lib/search'
@@ -34,8 +35,7 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function parseReplaySearch(value: unknown): ReplaySearch {
   const raw = searchRecord(value)
   const replay = positiveSearchID(raw.replay)
-  // The router reads ?q=true and ?q=false as booleans; here they are words.
-  const query = typeof raw.q === 'string' || typeof raw.q === 'boolean' ? String(raw.q).trim() : ''
+  const query = searchString(raw.q).trim()
   const minDuration = optionalBoundedInteger(raw.min_duration)
   const maxDuration = optionalBoundedInteger(raw.max_duration)
   const hasEvents = optionalBoolean(raw.has_events)
