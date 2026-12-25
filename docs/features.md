@@ -92,7 +92,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Configurable public share links (sections, locked scope, date, theme, opt-in embeds) | ✓ | ✓ | ✓ | ✅ |
 | Notification history, retries and editable message templates | ? | – | ? | ✅ |
 | Email reports | ✓ | – | ? | ✅ |
-| Alerts: traffic spike or drop, goal hit | ✓ (email, traffic spike) | – | ✓ | ✅ (a spike is measured over the whole local day) |
+| Alerts: traffic spike or drop, goal hit | ✓ (email, traffic spike) | – | ✓ | ✅ (a spike counts the active visitors of the last 60 minutes; a drop that could be chance is not reported) |
 | Webhooks, Slack, Discord | – | – | ✓ | ✅ |
 | CSV export | ✓ | ✓ | ? | ✅ (every report, streamed) |
 | Full export; import from Plausible, Umami, GA4, Mixpanel, Amplitude | ✓ | partial | ✓ | ✅ (file imports with dry-run preview, per-day de-duplication and undo; identifiers and IPs are never stored) |

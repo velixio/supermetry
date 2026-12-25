@@ -445,7 +445,9 @@ func groupingVersion(e Event) int16 {
 // merge target inside the same statement, so the redirect costs no extra round
 // trip: the redirect branch updates the target, and the insert branch skips the
 // merged row. Merging always points at an unmerged target, so one level is
-// enough. When a merge commits between this statement's snapshot and its row
+// enough. An unmerge can commit while the redirect branch waits for the target. The
+// event then stays with the target, and the insert branch does nothing, although the
+// issue is not merged any more: the event must count once. When a merge commits between this statement's snapshot and its row
 // locks neither branch returns a row, and the caller runs the statement again.
 const upsertIssueSQL = `
 with src as (
@@ -464,7 +466,8 @@ with src as (
   returning t.id, t.status, t.resolved_in_release, t.resolved_next, false as inserted
 ), upserted as (
   insert into app_issues (site_id, fingerprint, kind, error_type, title, first_seen, last_seen, first_release, last_release, event_count, level, culprit, grouping_version)
-  values ($1, coalesce((select fingerprint from src), $2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce((select grouping_version from src), $13))
+  select $1::integer, coalesce((select fingerprint from src), $2), $3, $4, $5, $6::timestamptz, $7::timestamptz, $8, $9, $10::bigint, $11, $12, coalesce((select grouping_version from src), $13::smallint)
+  where not exists (select from redirected)
   on conflict (site_id, fingerprint) do update set
     first_seen    = least(app_issues.first_seen, excluded.first_seen),
     last_seen     = greatest(app_issues.last_seen, excluded.last_seen),

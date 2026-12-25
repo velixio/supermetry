@@ -6446,7 +6446,7 @@ components:
     AdminSystem:
       type: object
       additionalProperties: false
-      required: [version, schema_version, latest_schema_version, started_at, uptime_seconds, database, data_dir, replay_dir, ingest, jobs, smtp_configured, update, generated_at]
+      required: [version, schema_version, latest_schema_version, started_at, uptime_seconds, database, data_dir, replay_dir, ingest, stored_names, jobs, smtp_configured, update, generated_at]
       properties:
         version: { type: string }
         schema_version: { type: integer, format: int64 }
@@ -6471,6 +6471,16 @@ components:
             queue_depth: { type: integer, format: int64 }
             drops_503: { type: integer, format: int64 }
             accepted_total: { type: integer, format: int64 }
+        stored_names:
+          type: array
+          description: How full each kind of stored names is on the server that answers. New names of a full kind are counted as "Other".
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, fill]
+            properties:
+              kind: { type: string, enum: [path, referrer, source, medium, campaign, utm_content, utm_term, event_name, browser, os, region, city, browser_version, os_version, language, hostname] }
+              fill: { type: number, minimum: 0, maximum: 1 }
         jobs:
           type: array
           items:

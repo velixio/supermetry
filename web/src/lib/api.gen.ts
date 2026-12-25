@@ -5619,6 +5619,12 @@ export interface components {
                 /** Format: int64 */
                 accepted_total: number;
             };
+            /** @description How full each kind of stored names is on the server that answers. New names of a full kind are counted as "Other". */
+            stored_names: {
+                /** @enum {string} */
+                kind: "path" | "referrer" | "source" | "medium" | "campaign" | "utm_content" | "utm_term" | "event_name" | "browser" | "os" | "region" | "city" | "browser_version" | "os_version" | "language" | "hostname";
+                fill: number;
+            }[];
             jobs: {
                 name: string;
                 /** Format: date-time */

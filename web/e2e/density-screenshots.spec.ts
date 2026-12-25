@@ -11,9 +11,10 @@ const label = process.env.SUPERMETRY_SCREENSHOT_LABEL ?? 'current'
 test.skip(!directory, 'set SUPERMETRY_SCREENSHOT_DIR to capture screenshots')
 
 test('captures the dashboard, site settings and admin users at desktop and phone widths', async ({ page, owner }) => {
+  test.setTimeout(90_000)
   mkdirSync(directory, { recursive: true })
   const pages = [
-    ['dashboard', `/app/${owner.orgSlug}/${owner.siteSlug}?period=custom&from=2026-09-28&to=2026-09-30`, 'Dashboard'],
+    ['dashboard', `/app/${owner.orgSlug}/${owner.siteSlug}?period=custom&from=2026-09-28&to=2026-09-30`, 'Site 1'],
     ['site-settings', `/app/${owner.orgSlug}/${owner.siteSlug}/settings/general`, 'Project settings'],
     ['admin-users', '/app/admin/users', 'Users'],
   ] as const
@@ -23,7 +24,8 @@ test('captures the dashboard, site settings and admin users at desktop and phone
     for (const [name, url, heading] of pages) {
       await page.goto(url)
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
-      await page.waitForLoadState('networkidle')
+      // The live stream never ends, so a page can stay busy.
+      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined)
       await page.screenshot({ path: `${directory}/${label}-${name}-${width}.png`, animations: 'disabled' })
     }
   }
