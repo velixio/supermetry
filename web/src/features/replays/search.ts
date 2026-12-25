@@ -34,7 +34,8 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function parseReplaySearch(value: unknown): ReplaySearch {
   const raw = searchRecord(value)
   const replay = positiveSearchID(raw.replay)
-  const query = typeof raw.q === 'string' ? raw.q.trim() : ''
+  // The router reads ?q=true and ?q=false as booleans; here they are words.
+  const query = typeof raw.q === 'string' || typeof raw.q === 'boolean' ? String(raw.q).trim() : ''
   const minDuration = optionalBoundedInteger(raw.min_duration)
   const maxDuration = optionalBoundedInteger(raw.max_duration)
   const hasEvents = optionalBoolean(raw.has_events)
