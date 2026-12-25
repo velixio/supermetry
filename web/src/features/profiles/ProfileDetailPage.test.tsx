@@ -31,10 +31,14 @@ function profileFixture() {
   }
 }
 
-function renderPage(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner') {
-  return render(
+function renderPage(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner', app = false) {
+  return render(page(role, app))
+}
+
+function page(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner', app = false) {
+  return (
     <QueryClientProvider client={new QueryClient()}>
-      <ProfileDetailPage
+      <ProfileDetailPage timeZone="UTC"
         onDeleted={() => undefined}
         onFirst={() => undefined}
         onNext={() => undefined}
@@ -43,13 +47,24 @@ function renderPage(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner') {
         page={1}
         profileId={12}
         siteId={7}
+        app={app}
         role={role}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
 }
 
 describe('ProfileDetailPage', () => {
+  it('names events without a name in the chosen language', () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
+    const fixture = profileFixture()
+    const event = { ts: '2026-10-08T10:00:00Z', name: '', path: '/', session_id: 'a', has_replay: false }
+    useProfile.mockReturnValue({ ...fixture, data: { ...fixture.data, timeline: [{ ...event, kind: 0 }, { ...event, kind: 1 }] } })
+    renderPage()
+    expect(screen.getByRole('cell', { name: 'Pageview' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Time on page' })).toBeVisible()
+  })
+
   it('does not render a cached profile from a different site', () => {
     useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
     useProfile.mockReturnValue({ data: { id: 12, site_id: 99, external_id: 'FOREIGN_PROFILE', traits: { email: 'private@example.test' }, timeline: [] }, isPending: false, isError: false })
@@ -88,6 +103,21 @@ describe('ProfileDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
   })
 
+  it('names the content of error events before an install of an app project is deleted', async () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false, error: null })
+    useProfile.mockReturnValue({
+      data: { id: 12, site_id: 7, external_id: 'i:ab', traits: {}, first_seen_at: '', last_seen_at: '', timeline: [], next_cursor: null },
+      isPending: false,
+      isError: false,
+      isFetching: false,
+    })
+    renderPage('owner', true)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete profile' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent("This deletes the event bodies, attachments and feedback of this install's error events, whoever used it, and removes the install's ID from error events and sessions. This permanently erases this profile")
+    expect(dialog).toHaveTextContent('This action cannot be undone.')
+  })
+
   it('requires an accessible confirmation before an owner deletes a profile', async () => {
     const mutate = vi.fn()
     useDeleteProfile.mockReturnValue({ mutate, isPending: false, error: null })
@@ -104,6 +134,7 @@ describe('ProfileDetailPage', () => {
     expect(await screen.findByRole('alertdialog')).toHaveAccessibleName('Delete ada-42?')
     expect(screen.getByText(/permanently erases this profile and its events/i)).toBeVisible()
     expect(screen.getByText(/historical aggregate rollups cannot be un-counted/i)).toBeVisible()
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('error events')
     fireEvent.click(screen.getByRole('button', { name: 'Delete profile permanently' }))
     expect(mutate).toHaveBeenCalledWith(12)
   })
@@ -161,6 +192,34 @@ describe('ProfileDetailPage', () => {
     renderPage()
     expect(screen.queryByText(/kept because|linked app project that/)).not.toBeInTheDocument()
     expect(screen.getByText(/^Not included: other app projects, exports and backups/)).toBeVisible()
+  })
+
+  it('still shows the erasure when the profile is gone after a reload of the data', () => {
+    const retry = vi.fn()
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false, data: { erasure_id: 91, status: 'pending' } })
+    useProfileErasure.mockReturnValue({ data: { id: 91, status: 'pending', last_error: 'the old storage was not cleaned' } })
+    useProfile.mockReturnValue(profileFixture())
+    const { rerender } = renderPage()
+    expect(screen.getByText('the old storage was not cleaned')).toBeVisible()
+
+    useProfile.mockReturnValue({ data: undefined, isPending: false, isError: true, error: new Error('profile not found') })
+    useProfileErasure.mockReturnValue({ data: { id: 91, status: 'failed', last_error: 'blob storage unavailable' } })
+    useRetryProfileErasure.mockReturnValue({ mutate: retry, isPending: false })
+    rerender(page())
+    expect(screen.queryByText('profile not found')).not.toBeInTheDocument()
+    expect(screen.getByText('blob storage unavailable')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(91)
+  })
+
+  it('says why an erasure waits', () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false, data: { erasure_id: 91, status: 'pending' } })
+    useProfileErasure.mockReturnValue({ data: { id: 91, status: 'pending', last_error: 'the old storage was not cleaned' } })
+    useProfile.mockReturnValue(profileFixture())
+
+    renderPage()
+    expect(screen.getByText('the old storage was not cleaned')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('shows a failed erasure and lets an owner retry it', () => {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"supermetry/internal/dropstats"
+	"supermetry/internal/lateerase"
 )
 
 // longestWait is how long an event with an unclear error may wait after the
@@ -156,7 +157,24 @@ func (w *Writer) giveUp(events []Queued, message string, err error) {
 	}
 	slog.Error(message, "events", len(events), "projects", len(byProject(events)), "error", describe(err))
 	w.in.lose(events, dropstats.AppInvalid)
+	w.deleteDetails(events)
 	w.in.settle(len(events))
+}
+
+// deleteDetails deletes the bodies and attachments of events that waited and are given
+// up now. Without their event, these details are of no use.
+func (w *Writer) deleteDetails(events []Queued) {
+	ctx, cancel := context.WithTimeout(context.Background(), firstAttempt)
+	defer cancel()
+	var gone details
+	for _, q := range events {
+		if lateerase.Late(q.ReceivedAt) {
+			gone.add(q)
+		}
+	}
+	if err := gone.delete(ctx, w.pool, "app_event_attachments", "app_event_bodies"); err != nil {
+		slog.Error("details of dropped app events were not deleted", "events", len(gone.ids), "error", describe(err))
+	}
 }
 
 // due returns a channel that is ready when the waiting events are tried again.

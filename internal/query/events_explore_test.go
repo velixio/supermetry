@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,47 @@ func TestEngine_EventsExploreSuggestions(t *testing.T) {
 			}
 			if len(values) != 1 || values[0].Value != tt.want || values[0].Count < 1 {
 				t.Fatalf("suggestions = %+v, want %q", values, tt.want)
+			}
+		})
+	}
+}
+
+// The filter for a city needs its country, so that the Paris of Texas is not the one of France.
+func TestEngine_PlaceSuggestionsNameTheirCountry(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	seedEventsExplore(t, pool)
+	if _, err := pool.Exec(context.Background(), `
+insert into dict(kind,id,value) values (12,8,'Paris'),(11,9,'Bavaria');
+insert into events (site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id,country,region_id,city_id)
+values
+  (1,30,'2026-10-07','2026-10-07 12:00Z',4,40,0,0,1,'FR',0,8),
+  (1,30,'2026-10-07','2026-10-07 12:01Z',4,40,0,0,2,'FR',0,8),
+  (1,30,'2026-10-07','2026-10-07 13:00Z',5,50,0,0,1,'US',0,8),
+  (1,30,'2026-10-07','2026-10-07 14:00Z',6,60,0,0,1,'DE',9,0)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ dimension, query, want string }{
+		{"city", "par", "Paris/FR/2 Paris/US/1"},
+		{"region", "", "Bavaria/DE/1"},
+		{"country", "fr", "FR/-/2"},
+	} {
+		t.Run(tt.dimension, func(t *testing.T) {
+			values, err := engine.Suggestions(context.Background(), api.SuggestionExploreRequest{
+				SiteID: 1, Dimension: tt.dimension, Query: tt.query, From: exploreDay("2026-10-06"), To: exploreDay("2026-10-07"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(values))
+			for _, value := range values {
+				country := "-"
+				if value.Country != nil {
+					country = *value.Country
+				}
+				got = append(got, fmt.Sprintf("%s/%s/%d", value.Value, country, value.Count))
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Fatalf("suggestions = %v, want %s", got, tt.want)
 			}
 		})
 	}

@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router'
 
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
-const t = en.linksUi
+const t = mainLinks
 const tabClass =
   'inline-flex h-8 max-sm:min-h-11 items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[status=active]:bg-accent data-[status=active]:text-foreground'
 

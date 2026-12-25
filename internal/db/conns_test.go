@@ -3,6 +3,7 @@ package db
 import (
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -55,5 +56,16 @@ func TestPoolSizeOfAConnectionString(t *testing.T) {
 		if config.MinConns != plain.MinConns || config.MinIdleConns != 0 {
 			t.Errorf("%s: keeps %d and %d idle connections open", dsn, config.MinConns, config.MinIdleConns)
 		}
+	}
+}
+
+// Without a limit, a connection that has gone silent holds up whoever asks the pool for one.
+func TestIdleConnectionsHaveToAnswer(t *testing.T) {
+	config, err := poolConfig("postgres://u:p@127.0.0.1/db", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.PingTimeout <= 0 || config.PingTimeout > 5*time.Second {
+		t.Errorf("ping timeout %s", config.PingTimeout)
 	}
 }

@@ -3,16 +3,22 @@
 package rowbatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"supermetry/internal/dbretry"
 )
 
 // maxRefused is how many refused writes one project may cause in a batch while
 // its refused rows are searched. After that the parts that are still refused
-// are given up, so one project cannot hold up the writer.
+// are given up, so one project cannot hold up the writer. Good rows between more than
+// about this many refused ones are then lost as well. That takes something that goes while
+// the batch is written, such as the partition of a day: the writers leave out rows without a
+// project or a partition before.
 const maxRefused = 64
 
 // Refused reports that the database refused the data itself: a value it cannot
@@ -41,6 +47,13 @@ type Batch[T any] struct {
 	RetryDelay time.Duration
 	// Retrying, when set, hears of each such failure.
 	Retrying func(rows int, err error)
+	// Keeper, when set, tries a write that failed because of the database until it
+	// succeeds or the context ends, instead of once more after RetryDelay. All other
+	// failures then count as refusals: the rows are searched for the one that causes it.
+	// Rows that run out of time again and again are written in halves.
+	Keeper *dbretry.Keeper
+	// Lost, when set, gets the rows that were not stored.
+	Lost func(rows []T)
 	// Final, when set, reports failures that must not be tried again.
 	Final func(error) bool
 }
@@ -52,16 +65,30 @@ func (b Batch[T]) Store(ctx context.Context, rows []T) (lost int, err error) {
 	if len(rows) == 0 {
 		return 0, nil
 	}
+	if b.Keeper != nil && b.Keeper.Rows() > 0 && len(rows) > b.Keeper.Rows() {
+		for part := rows; len(part) > 0; {
+			n := len(part)
+			if most := b.Keeper.Rows(); most > 0 {
+				n = min(n, most)
+			}
+			given, e := b.Store(ctx, part[:n])
+			lost, err, part = lost+given, cmp.Or(e, err), part[n:]
+		}
+		return lost, err
+	}
 	if err = b.write(ctx, rows); err == nil {
 		return 0, nil
 	}
-	if !Refused(err) || b.final(err) {
-		return len(rows), err
+	if dbretry.Slow(err) { // nothing is wrong with a row, there are too many of them
+		return b.Store(ctx, rows) // now in smaller parts
+	}
+	if !b.refused(err) || b.final(err) {
+		return b.lose(rows), err
 	}
 	failures := 0
 	for _, part := range b.bySite(rows) {
 		if failures > 1 { // the database is away: do not wait once per project
-			lost += len(part)
+			lost += b.lose(part)
 			continue
 		}
 		refused := 0
@@ -69,7 +96,7 @@ func (b Batch[T]) Store(ctx context.Context, rows []T) (lost int, err error) {
 		lost += n
 		if e != nil {
 			err = e
-			if !Refused(e) {
+			if !b.refused(e) {
 				failures++
 			}
 		}
@@ -85,17 +112,20 @@ func (b Batch[T]) halves(ctx context.Context, rows []T, refused *int) (lost int,
 	if err == nil {
 		return 0, nil
 	}
-	if !Refused(err) || b.final(err) {
-		return len(rows), err
+	slow := dbretry.Slow(err)
+	if !slow && (!b.refused(err) || b.final(err)) {
+		return b.lose(rows), err
 	}
-	*refused++
-	if len(rows) == 1 || *refused >= maxRefused {
-		return len(rows), err
+	if !slow {
+		*refused++
+	}
+	if len(rows) == 1 || !slow && *refused >= maxRefused {
+		return b.lose(rows), err
 	}
 	mid := len(rows) / 2
 	lost, first := b.halves(ctx, rows[:mid], refused)
-	if first != nil && !Refused(first) {
-		return lost + len(rows) - mid, first
+	if first != nil && !b.refused(first) {
+		return lost + b.lose(rows[mid:]), first
 	}
 	n, second := b.halves(ctx, rows[mid:], refused)
 	if second == nil {
@@ -104,8 +134,25 @@ func (b Batch[T]) halves(ctx context.Context, rows []T, refused *int) (lost int,
 	return lost + n, second
 }
 
+func (b Batch[T]) lose(rows []T) int {
+	if b.Lost != nil {
+		b.Lost(rows)
+	}
+	return len(rows)
+}
+
+func (b Batch[T]) refused(err error) bool {
+	if b.Keeper != nil {
+		return !dbretry.Away(err)
+	}
+	return Refused(err)
+}
+
 // write tries once more after a failure that is not about the data.
 func (b Batch[T]) write(ctx context.Context, rows []T) error {
+	if b.Keeper != nil {
+		return b.Keeper.DoOrSplit(ctx, len(rows), func(ctx context.Context) error { return b.Write(ctx, rows) })
+	}
 	var refused error
 	err := Retry(ctx, b.RetryDelay, func(err error) {
 		if b.Retrying != nil {

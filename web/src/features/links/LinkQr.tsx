@@ -2,7 +2,7 @@ import { DownloadIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { encodeQrMatrix } from '@/features/settings/TotpQr'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 const quietZone = 4
 
@@ -25,7 +25,7 @@ export default function LinkQr({ url, name }: { url: string; name: string }) {
   } catch {
     matrix = null
   }
-  if (!matrix) return <p className="text-sm text-muted-foreground" role="status">{en.linksUi.qrTooLong}</p>
+  if (!matrix) return <p className="text-sm text-muted-foreground" role="status">{mainLinks.qrTooLong}</p>
   const total = matrix.length + quietZone * 2
   const svg = qrSvg(matrix)
   const download = () => {
@@ -40,7 +40,7 @@ export default function LinkQr({ url, name }: { url: string; name: string }) {
   return (
     <div className="flex flex-col items-center gap-3">
       <svg
-        aria-label={en.linksUi.qrAlt.replace('{url}', url)}
+        aria-label={mainLinks.qrAlt.replace('{url}', url)}
         className="h-auto w-56 max-w-full rounded-md bg-white"
         role="img"
         viewBox={`0 0 ${total} ${total}`}
@@ -49,10 +49,10 @@ export default function LinkQr({ url, name }: { url: string; name: string }) {
         <rect width={total} height={total} fill="#fff" />
         <path d={qrPath(matrix)} fill="#000" />
       </svg>
-      <p className="text-center text-xs text-muted-foreground">{en.linksUi.qrNote}</p>
+      <p className="text-center text-xs text-muted-foreground">{mainLinks.qrNote}</p>
       <Button className="max-sm:min-h-11" type="button" variant="outline" onClick={download}>
         <DownloadIcon data-icon="inline-start" />
-        {en.linksUi.qrDownload}
+        {mainLinks.qrDownload}
       </Button>
     </div>
   )

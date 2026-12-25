@@ -27,7 +27,7 @@ values (8,'2026-11-17T10:00:00Z',9,'2026-11-17T10:00:00Z',9,'x',$1,'otlp')`, app
 		t.Fatal(err)
 	}
 	f.create(t, 7, "alice")
-	w := NewAppWorker(f.pool, f.store)
+	w := f.worker()
 	w.batch = 2 // exercise the batch loop
 	if err := w.RunOnce(ctx); err != nil {
 		t.Fatal(err)

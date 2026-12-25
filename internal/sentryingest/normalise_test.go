@@ -520,6 +520,31 @@ func TestNormalisePrivacy(t *testing.T) {
 	}
 }
 
+// Only user.id becomes a user. A session has just a device ID, which the
+// JavaScript SDK fills with the ID, else the email, else the username: nothing in
+// it tells the username "42" from the user ID "42".
+func TestUsernameIsNoUserID(t *testing.T) {
+	const ping = `{"sid":"s1","did":"42","init":true,"started":"2026-11-17T13:11:41Z","status":"ok"}`
+	for name, tc := range map[string]struct {
+		user string
+		id   string
+	}{
+		"id":                 {`{"id":"42","username":"jane"}`, "42"},
+		"username":           {`{"username":"42"}`, ""},
+		"email":              {`{"email":"42@example.com"}`, ""},
+		"username and email": {`{"username":"42","email":"42@example.com"}`, ""},
+	} {
+		ev, body := normalise(t, `{"event_id":"cccccccccccccccccccccccccccccccc","level":"error","message":"m","user":`+tc.user+`}`)
+		if ev.InstallID != tc.id || string(body.Row.UserHash) != string(HashUser(testSecret, tc.id)) || (len(body.Row.UserHash) == 0) != (tc.id == "") {
+			t.Errorf("%s: install ID %q, user hash %x; want those of %q", name, ev.InstallID, body.Row.UserHash, tc.id)
+		}
+	}
+	rows, ups, err := ParseSession([]byte(ping), EventContext{SDKName: "sentry.javascript.browser"}, testSite(), testNow)
+	if err != nil || len(rows) != 1 || len(ups) != 1 || rows[0].InstallID != "42" || string(ups[0].InstallHash) != string(HashUser(testSecret, "42")) {
+		t.Fatalf("session: %+v %+v %v, want the device ID as install", rows, ups, err)
+	}
+}
+
 func TestNormaliseCapsBody(t *testing.T) {
 	var bc []string
 	for i := 0; i < 300; i++ {

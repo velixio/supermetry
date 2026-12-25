@@ -26,6 +26,8 @@ var (
 	ErrGA4Connection    = errors.New("Google Analytics connection not found")
 )
 
+var errGA4SecretLost = errors.New("the stored Google credentials can no longer be decrypted; reconnect")
+
 const ga4StateTTL = 10 * time.Minute
 
 func ga4Random() (string, error) {
@@ -195,7 +197,7 @@ func (s *PullService) ga4RefreshToken(ctx context.Context, orgID, connectionID i
 	}
 	plain, err := s.box.Open(sealed)
 	if err != nil {
-		return "", errors.New("the stored Google credentials can no longer be decrypted; reconnect")
+		return "", errGA4SecretLost
 	}
 	return string(plain), nil
 }

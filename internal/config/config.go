@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"supermetry/internal/privacy"
 )
@@ -151,6 +153,8 @@ type Config struct {
 	// loopback S3 endpoints (a local MinIO) and plain HTTP.
 	AllowPrivateExportEndpoints bool
 	Replay                      ReplayEnv
+	// OIDC is the server's sign-in provider; nil when none is configured.
+	OIDC *OIDC
 
 	// SearchConsoleClientID and SearchConsoleClientSecret enable the Google
 	// Search Console integration; it stays hidden while either is empty.
@@ -173,6 +177,73 @@ type Config struct {
 	RealtimeStream         bool
 	RealtimeMaxStreams     int
 	RealtimeStreamsPerUser int
+}
+
+// OIDC configures sign-in through an OpenID Connect provider.
+type OIDC struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	Name         string // shown as "Continue with ..."
+	// AllowPrivate accepts a provider in a private network, there also over
+	// plain HTTP.
+	AllowPrivate bool
+	// ProviderMFA says that the provider enforces a second factor, so the
+	// server asks for its own no more at such a sign-in.
+	ProviderMFA     bool
+	SessionLifetime time.Duration
+	// PasswordSignInOff leaves the provider as the only way to sign in.
+	PasswordSignInOff bool
+}
+
+const maxOIDCName = 40
+
+func parseOIDC(getenv func(string) string) (*OIDC, error) {
+	c := OIDC{
+		Issuer:       strings.TrimSpace(getenv("SUPERMETRY_OIDC_ISSUER")),
+		ClientID:     strings.TrimSpace(getenv("SUPERMETRY_OIDC_CLIENT_ID")),
+		ClientSecret: getenv("SUPERMETRY_OIDC_CLIENT_SECRET"),
+		Name:         strings.TrimSpace(getenv("SUPERMETRY_OIDC_NAME")),
+
+		SessionLifetime: 24 * time.Hour,
+	}
+	var errs []error
+	if c.Name == "" {
+		c.Name = "SSO"
+	}
+	if utf8.RuneCountInString(c.Name) > maxOIDCName || !utf8.ValidString(c.Name) ||
+		strings.ContainsFunc(c.Name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		errs = append(errs, fmt.Errorf("SUPERMETRY_OIDC_NAME must be at most %d printable characters", maxOIDCName))
+	}
+	parseOptionalBool(getenv("SUPERMETRY_ALLOW_PRIVATE_OIDC"), "SUPERMETRY_ALLOW_PRIVATE_OIDC", &c.AllowPrivate, &errs)
+	switch getenv("SUPERMETRY_OIDC_MFA") {
+	case "", "local":
+	case "provider":
+		c.ProviderMFA = true
+	default:
+		errs = append(errs, errors.New("SUPERMETRY_OIDC_MFA must be local or provider"))
+	}
+	if raw := getenv("SUPERMETRY_OIDC_SESSION_HOURS"); raw != "" {
+		hours, err := strconv.Atoi(raw)
+		if err != nil || hours < 1 || hours > 720 {
+			errs = append(errs, errors.New("SUPERMETRY_OIDC_SESSION_HOURS must be between 1 and 720"))
+		}
+		c.SessionLifetime = time.Duration(hours) * time.Hour
+	}
+	passwordSignIn := true
+	parseOptionalBool(getenv("SUPERMETRY_PASSWORD_SIGNIN"), "SUPERMETRY_PASSWORD_SIGNIN", &passwordSignIn, &errs)
+	c.PasswordSignInOff = !passwordSignIn
+	off := c.Issuer == "" && c.ClientID == "" && c.ClientSecret == ""
+	if !off && (c.Issuer == "" || c.ClientID == "" || c.ClientSecret == "") {
+		errs = append(errs, errors.New("SUPERMETRY_OIDC_ISSUER, _CLIENT_ID and _CLIENT_SECRET must all be set together"))
+	}
+	if off && c.PasswordSignInOff {
+		errs = append(errs, errors.New("SUPERMETRY_PASSWORD_SIGNIN=false needs a sign-in provider: set SUPERMETRY_OIDC_ISSUER, _CLIENT_ID and _CLIENT_SECRET"))
+	}
+	if len(errs) > 0 || off {
+		return nil, errors.Join(errs...)
+	}
+	return &c, nil
 }
 
 type ReplayEnv struct {
@@ -366,6 +437,9 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 	parseOptionalBool(getenv("SUPERMETRY_ALLOW_PRIVATE_EXPORT_ENDPOINTS"), "SUPERMETRY_ALLOW_PRIVATE_EXPORT_ENDPOINTS", &c.AllowPrivateExportEndpoints, &errs)
 	parseOptionalBool(getenv("SUPERMETRY_REPLAY_ENABLED"), "SUPERMETRY_REPLAY_ENABLED", &c.Replay.Enabled, &errs)
+	if c.OIDC, err = parseOIDC(getenv); err != nil {
+		errs = append(errs, err)
+	}
 	parseOptionalBool(getenv("SUPERMETRY_NEUTRAL_PATHS"), "SUPERMETRY_NEUTRAL_PATHS", &c.NeutralPaths, &errs)
 	parseOptionalBool(getenv("SUPERMETRY_MANAGED"), "SUPERMETRY_MANAGED", &c.Managed, &errs)
 	parseOptionalBool(getenv("SUPERMETRY_RETENTION_FOREVER"), "SUPERMETRY_RETENTION_FOREVER", &c.RetentionForever, &errs)

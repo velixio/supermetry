@@ -16,6 +16,9 @@ import (
 // MaxCheckInBytes bounds one check_in item payload.
 const MaxCheckInBytes = 16 << 10
 
+// maxCrontab is the longest schedule that app_monitors stores.
+const maxCrontab = 200
+
 // CheckInQueue takes parsed check-ins for the monitor writer. Enqueue must not
 // block and must not read the database; it counts its own drops. A nil queue
 // discards check-ins.
@@ -170,6 +173,9 @@ func parseSchedule(raw json.RawMessage) (typ, value, refused string) {
 		readable := readField(p.Value, &value)
 		if value = textcut.TrimSpace(value); !readable || value == "" {
 			return "", "", "the value of a crontab must be a cron expression in a string"
+		}
+		if len(value) > maxCrontab {
+			return "", "", fmt.Sprintf("the cron expression is longer than %d characters", maxCrontab)
 		}
 		return typ, value, ""
 	case appmonitors.ScheduleInterval:

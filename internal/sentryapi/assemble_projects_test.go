@@ -454,9 +454,10 @@ func (b *deleteHook) DeletePrefix(ctx context.Context, prefix string) (int64, er
 }
 
 // A bundle of an erased project is uploaded for another one while the sweep runs: after it
-// was listed, or while its files are deleted.
+// was listed, or while its files are deleted. One that failed long ago is uploaded again
+// after it was listed.
 func TestBundleIsUploadedDuringASweep(t *testing.T) {
-	for _, name := range []string{"listed", "deleting"} {
+	for _, name := range []string{"listed", "deleting", "failed"} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, nil)
 			ctx := context.Background()
@@ -472,16 +473,22 @@ func TestBundleIsUploadedDuringASweep(t *testing.T) {
 			if resp := e.waitState(t, token, request("appsite00010")); resp["state"] != "ok" {
 				t.Fatalf("first upload = %v", resp)
 			}
-			e.eraseProject(t, 10)
+			project, files := "appsite00020", "{20} 20:"
+			if name == "failed" {
+				project, files = "appsite00010", "{10} 10:"
+				e.mustExec(t, `update app_artifact_bundles set state='error', created_at=now()-interval '8 days'`)
+			} else {
+				e.eraseProject(t, 10)
+			}
 			var upload sync.WaitGroup
 			send := func() {
-				if s, resp := e.json(t, "POST", assemblePath, token, request("appsite00020")); s != 200 || resp["state"] != "created" {
+				if s, resp := e.json(t, "POST", assemblePath, token, request(project)); s != 200 || resp["state"] != "created" {
 					t.Errorf("upload during the sweep = %d %v", s, resp)
 				}
 			}
 			blobs := &deleteHook{BlobStore: e.blobs, call: func(prefix string) {
 				switch {
-				case name == "listed" && strings.Contains(prefix, other):
+				case name != "deleting" && strings.Contains(prefix, other):
 					send()
 				case name == "deleting" && strings.Contains(prefix, sha(b)):
 					upload.Go(send)
@@ -495,14 +502,14 @@ func TestBundleIsUploadedDuringASweep(t *testing.T) {
 			}}
 			res, err := Sweep(ctx, e.deps.Pool, blobs, time.Now(), ChunkGrace)
 			upload.Wait()
-			want := map[string]int{"listed": 1, "deleting": 2}[name]
+			want := map[string]int{"listed": 1, "deleting": 2, "failed": 1}[name]
 			if err != nil || res.Bundles != want {
 				t.Fatalf("sweep = %+v, %v, want %d bundles", res, err, want)
 			}
-			if resp := e.waitState(t, token, request("appsite00020")); resp["state"] != "ok" {
+			if resp := e.waitState(t, token, request(project)); resp["state"] != "ok" {
 				t.Fatalf("upload = %v", resp)
 			}
-			if got := e.bundleFiles(t); !strings.HasPrefix(got, "{20} 20:") {
+			if got := e.bundleFiles(t); !strings.HasPrefix(got, files) {
 				t.Errorf("files = %q", got)
 			}
 			e.checkBundleBlobs(t)

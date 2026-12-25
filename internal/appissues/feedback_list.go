@@ -9,7 +9,7 @@ import (
 )
 
 // Feedback is a stored report as the API returns it. It never carries the
-// email hash; HasContact only says whether a contact address was given.
+// email hash or the user hash; HasContact only says whether a contact address was given.
 // Release and Environment are those of the event the report is about, read from
 // the stored event: reports have neither of their own.
 type Feedback struct {

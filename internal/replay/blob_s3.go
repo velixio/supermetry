@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -75,6 +76,9 @@ func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 		return s.openWithSpill(ctx, key, spill)
 	}
 	objectKey := s.objectKey(key)
+	if !validObjectKey(objectKey) {
+		return nil, fmt.Errorf("open replay S3 object: %w", fs.ErrNotExist)
+	}
 	if _, err := s.client.StatObject(ctx, s.bucket, objectKey, minio.StatObjectOptions{}); err != nil {
 		if isS3Missing(err) {
 			return nil, fmt.Errorf("open replay S3 object: %w", fs.ErrNotExist)
@@ -109,6 +113,14 @@ func (s *S3Store) PutIfAbsent(ctx context.Context, key string, r io.Reader) (boo
 	return true, nil
 }
 
+// putMarker needs no condition, because the name is random. Some storages refuse
+// conditional uploads.
+func (s *S3Store) putMarker(ctx context.Context, key, text string) error {
+	opts := minio.PutObjectOptions{DisableMultipart: true, DisableContentSha256: true}
+	_, err := s.client.PutObject(ctx, s.bucket, s.objectKey(key), strings.NewReader(text), int64(len(text)), opts)
+	return err
+}
+
 func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
 	clean, err := validateBlobPath(prefix)
 	if err != nil {
@@ -120,18 +132,16 @@ func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int64, error
 		return freed, err
 	}
 	objectPrefix := s.objectKey(prefix)
-	listCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	for object := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: objectPrefix, Recursive: true}) {
+	for object := range s.client.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: objectPrefix, Recursive: true}) {
 		if object.Err != nil {
-			return freed, fmt.Errorf("list replay S3 objects: %w", object.Err)
+			return freed, fmt.Errorf("list replay S3 objects: %w", kindError{object.Err})
 		}
 		if err := s.client.RemoveObject(ctx, s.bucket, object.Key, minio.RemoveObjectOptions{}); err != nil {
-			return freed, fmt.Errorf("delete replay S3 object: %w", err)
+			return freed, fmt.Errorf("delete replay S3 object: %w", kindError{err})
 		}
 		freed += object.Size
 	}
-	return freed, nil
+	return freed, ctx.Err() // a listing that is cancelled ends without an error
 }
 
 func (s *S3Store) Delete(ctx context.Context, key string) (int64, error) {
@@ -143,6 +153,9 @@ func (s *S3Store) Delete(ctx context.Context, key string) (int64, error) {
 		return 0, err
 	}
 	objectKey := s.objectKey(key)
+	if !validObjectKey(objectKey) {
+		return freed, nil
+	}
 	info, err := s.client.StatObject(ctx, s.bucket, objectKey, minio.StatObjectOptions{})
 	if isS3Missing(err) {
 		return freed, nil
@@ -171,6 +184,9 @@ func (s *S3Store) Size(ctx context.Context, key string) (int64, error) {
 		return s.sizeWithSpill(ctx, key, spill)
 	}
 	info, err := s.client.StatObject(ctx, s.bucket, s.objectKey(key), minio.StatObjectOptions{})
+	if isS3Missing(err) {
+		return 0, fmt.Errorf("stat replay S3 object: %w", fs.ErrNotExist)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("stat replay S3 object: %w", err)
 	}
@@ -202,13 +218,17 @@ func (s *S3Store) Walk(ctx context.Context, prefix string, visit func(BlobInfo) 
 		return err
 	}
 	objectPrefix := s.objectKey(prefix)
-	for object := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: objectPrefix, Recursive: true}) {
+	// Not ListObjects: its goroutine can stay behind when visit ends the walk early.
+	for object := range s.client.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: objectPrefix, Recursive: true}) {
 		if object.Err != nil {
-			return fmt.Errorf("walk replay S3 objects: %w", object.Err)
+			return fmt.Errorf("walk replay S3 objects: %w", kindError{object.Err})
 		}
 		key := object.Key
 		if s.prefix != "" {
 			key = strings.TrimPrefix(key, s.prefix+"/")
+		}
+		if strings.HasSuffix(key, "/") {
+			continue // some tools make an empty object for a folder
 		}
 		blob := BlobInfo{Key: key, Size: object.Size, Modified: object.LastModified}
 		if spill, ok := spills[key]; ok {
@@ -264,7 +284,7 @@ func (s *S3Store) spillInfos(ctx context.Context, prefix string) (map[string]spi
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("stat replay spill: %w", err)
+			return nil, fmt.Errorf("stat replay spill: %w", kindError{err})
 		}
 		infos[key] = spillInfo{file: file, info: BlobInfo{Key: key, Size: stat.Size(), Modified: stat.ModTime()}}
 	}
@@ -300,7 +320,7 @@ func (s *S3Store) CloseIdleSessions(ctx context.Context, idleBefore time.Time) e
 			continue
 		}
 		if err != nil {
-			result = errors.Join(result, fmt.Errorf("stat replay spill: %w", err))
+			result = errors.Join(result, fmt.Errorf("stat replay spill: %w", kindError{err}))
 			spill.mu.Unlock()
 			continue
 		}
@@ -320,6 +340,15 @@ func (s *S3Store) closeSpill(ctx context.Context, spill *spillFile) error {
 	}
 	spill.sealed, spill.uploaded = err == nil, err == nil
 	return err
+}
+
+// uploadWaiting uploads all spills of the folder, also those that came after the start.
+// Only for a storage that no server uses any more.
+func (s *S3Store) uploadWaiting(ctx context.Context) error {
+	if err := s.spills.scan(); err != nil {
+		return err
+	}
+	return s.CloseIdleSessions(ctx, time.Now().Add(24*time.Hour))
 }
 
 // Close uploads all spills, several at once, until ctx ends. The others stay on the
@@ -362,6 +391,10 @@ func (s *S3Store) objectKey(key string) string {
 	return s.prefix + "/" + key
 }
 
+// validObjectKey is false for the names that no S3 storage can have. The client refuses
+// them too, with an error that has no code.
+func validObjectKey(key string) bool { return len(key) <= 1024 && utf8.ValidString(key) }
+
 func isS3Missing(err error) bool {
 	if err == nil {
 		return false
@@ -378,12 +411,12 @@ type sizedFile struct {
 func ioFileWithSize(name string) (*sizedFile, error) {
 	file, err := os.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("open replay spill: %w", err)
+		return nil, fmt.Errorf("open replay spill: %w", kindError{err})
 	}
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("stat replay spill: %w", err)
+		return nil, fmt.Errorf("stat replay spill: %w", kindError{err})
 	}
 	return &sizedFile{File: file, size: info.Size()}, nil
 }

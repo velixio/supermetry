@@ -4,6 +4,9 @@ let uploads: Upload[] = [];
 let starts = 0;
 let cssPuts: Array<{ hash: string; text: string }> = [];
 let failCSSPut = false;
+// Answers of the next parts that are not stored; 0 closes the connection.
+let answers: number[] = [];
+let refused: Array<{ status: number; at: number }> = [];
 
 const root = import.meta.dir + "/../../../tracker";
 const tracker = await Bun.file(root + "/tracker.full.min.js").text();
@@ -46,12 +49,17 @@ Bun.serve({
       return Response.json({
         m: mode,
         v: "test-policy",
-        mask: false,
+        mask: body.u?.includes("/masked") ?? false,
         t: { e: true, r: true, u: body.u?.includes("/url-spa") ? ["*checkout*"] : [], x: !body.u?.includes("/manual-off") },
       });
     }
     if (url.pathname === "/api/replay/chunk" && request.method === "POST") {
       const compressed = new Uint8Array(await request.arrayBuffer());
+      const status = answers.shift();
+      if (status !== undefined) {
+        refused.push({ status, at: Date.now() });
+        return status ? new Response(null, { status }) : Response.error();
+      }
       uploads.push({
         text: new TextDecoder().decode(Bun.gunzipSync(compressed)),
         trigger: url.searchParams.get("t"),
@@ -73,10 +81,16 @@ Bun.serve({
       starts = 0;
       cssPuts = [];
       failCSSPut = false;
+      answers = [];
+      refused = [];
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === "/test/state") return Response.json({ uploads, starts, cssPuts });
-    if (["/full", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
+    if (url.pathname === "/test/state") return Response.json({ uploads, starts, cssPuts, refused });
+    if (url.pathname === "/test/answers" && request.method === "POST") {
+      answers = await request.json() as number[];
+      return new Response(null, { status: 204 });
+    }
+    if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
     return new Response("not found", { status: 404 });
   },
 });

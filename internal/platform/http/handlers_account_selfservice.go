@@ -137,7 +137,7 @@ func (h *handler) startEmailChange(w http.ResponseWriter, r *http.Request) {
 	err := h.deps.Auth.StartEmailChange(h.clientContext(r), principal.UserID, request.NewEmail, request.Password)
 	switch {
 	case errors.Is(err, platformauth.ErrRateLimited):
-		rateLimited(w)
+		authRateLimited(w, err)
 	case errors.Is(err, platformauth.ErrSMTPRequired):
 		writeProblem(w, http.StatusConflict, "Email unavailable", "email change requires SMTP to be configured")
 	case errors.Is(err, platformauth.ErrInvalid):
@@ -269,19 +269,32 @@ func (h *handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // authRateLimited answers a platformauth.ErrRateLimited. A locked second factor
-// gets the time that is left and a code of its own; every other limit answers
-// the same fixed delay.
+// gets the time that is left and a code of its own, too many emails the time that is
+// left; every other limit answers the same fixed delay.
 func authRateLimited(w http.ResponseWriter, err error) {
+	var emails *platformauth.MailLimitError
+	if errors.As(err, &emails) {
+		rateLimitedFor(w, emails.RetryAfter)
+		return
+	}
 	var locked *platformauth.SecondFactorLockedError
 	if !errors.As(err, &locked) {
 		rateLimited(w)
 		return
 	}
-	w.Header().Set("Retry-After", strconv.FormatInt(int64((locked.RetryAfter+time.Second-1)/time.Second), 10))
+	w.Header().Set("Retry-After", retrySeconds(locked.RetryAfter))
 	writeProblemCode(w, http.StatusTooManyRequests, "Rate limit exceeded", "too many wrong codes; retry after the indicated delay", "second_factor_locked")
 }
 
-func rateLimited(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "60")
+func rateLimitedFor(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", retrySeconds(wait))
 	writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")
+}
+
+func retrySeconds(wait time.Duration) string {
+	return strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10)
+}
+
+func rateLimited(w http.ResponseWriter) {
+	rateLimitedFor(w, time.Minute)
 }

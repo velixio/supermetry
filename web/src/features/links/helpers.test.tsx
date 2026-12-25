@@ -2,7 +2,9 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { buildInput, toLocalInput } from './LinkDialog'
+import { toLocalInput } from '@/lib/localTime'
+
+import { buildInput } from './LinkDialog'
 import LinkQr, { qrSvg } from './LinkQr'
 import type { ShortLink } from './types'
 
@@ -13,7 +15,7 @@ const form = {
 
 describe('buildInput', () => {
   it('trims values, omits an empty slug on create and clears optional limits', () => {
-    expect(buildInput(form, null)).toEqual({
+    expect(buildInput(form, null, 'UTC')).toEqual({
       name: 'N', destination: 'https://a.example', utm_source: 's', utm_medium: '', utm_campaign: '', utm_term: '', utm_content: '',
       enabled: false, expires_at: null, click_limit: null,
     })
@@ -21,15 +23,28 @@ describe('buildInput', () => {
 
   it('sends the slug on edit only when it changed', () => {
     const existing = { slug: 'keep' } as ShortLink
-    expect(buildInput({ ...form, slug: 'keep' }, existing)).not.toHaveProperty('slug')
-    expect(buildInput({ ...form, slug: 'moved' }, existing)).toHaveProperty('slug', 'moved')
+    expect(buildInput({ ...form, slug: 'keep' }, existing, 'UTC')).not.toHaveProperty('slug')
+    expect(buildInput({ ...form, slug: 'moved' }, existing, 'UTC')).toHaveProperty('slug', 'moved')
   })
 
-  it('round-trips an expiry through the local datetime input', () => {
-    const iso = new Date('2030-05-06T07:08:00').toISOString()
-    expect(toLocalInput(iso)).toBe('2030-05-06T07:08')
-    expect(toLocalInput(null)).toBe('')
-    expect(toLocalInput('garbage')).toBe('')
+  it('takes an expiry through the input as the time in the zone of the project', () => {
+    const iso = '2030-05-06T19:08:00.000Z'
+    expect(toLocalInput(iso, 'Asia/Kolkata')).toBe('2030-05-07T00:38')
+    expect(buildInput({ ...form, expires: '2030-05-07T00:38' }, null, 'Asia/Kolkata')).toHaveProperty('expires_at', iso)
+  })
+})
+
+describe('the expiry around a change of the clocks', () => {
+  // 01:30 comes twice on this night in New York; the input cannot say which one it is, nor the seconds.
+  const existing = { slug: 'keep', expires_at: '2030-11-03T06:30:45Z' } as ShortLink
+  const zone = 'America/New_York'
+
+  it('is sent on edit only when the field was changed', () => {
+    const shown = toLocalInput(existing.expires_at, zone)
+    expect(shown).toBe('2030-11-03T01:30')
+    expect(buildInput({ ...form, expires: shown }, existing, zone)).not.toHaveProperty('expires_at')
+    expect(buildInput({ ...form, expires: '2030-11-04T01:30' }, existing, zone)).toHaveProperty('expires_at', '2030-11-04T06:30:00.000Z')
+    expect(buildInput({ ...form, expires: '' }, existing, zone)).toHaveProperty('expires_at', null)
   })
 })
 

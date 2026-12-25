@@ -18,6 +18,10 @@ func TestEscapeTemplateValue(t *testing.T) {
 		{ChannelDiscord, "[a](b) <@1> @here", `\[a\]\(b\) \<@` + "\u200b" + `1\> @` + "\u200b" + "here"},
 		{ChannelDiscord, "see_this https://x.test/a_b?c=d_e and_that", `see\_this https://x.test/a_b?c=d_e and\_that`},
 		{ChannelDiscord, "https://x.test/@everyone|", "https://x.test/@\u200beveryone\\|"},
+		{ChannelDiscord, "https://!~x~ http://a.test~~b~~", `https://!\~x\~ http://a.test\~\~b\~\~`},
+		{ChannelDiscord, "http://localhost:3000/a_b#c_d x_y", `http://localhost:3000/a_b#c_d x\_y`},
+		{ChannelDiscord, "http://my_service:8080/api_v1/x a_b", `http://my_service:8080/api_v1/x a\_b`},
+		{ChannelDiscord, "http://a.test./x_y http://a__x__", `http://a.test./x_y http://a\_\_x\_\_`},
 		{ChannelTelegram, "@someone <b>", "@\u200bsomeone <b>"},
 		{ChannelEmail, "<b> @a", "<b> @a"},
 		{ChannelWebhook, "<b> @a", "<b> @a"},
@@ -74,6 +78,9 @@ func TestSlackValuesInCustomizedTemplates(t *testing.T) {
 		"*bold* _it_ ~s~ `code`":           "\u2217bold\u2217 \u02cdit\u02cd \u223cs\u223c \u02cbcode\u02cb",
 		"snake_case_name 2*3":              "snake_case_name 2*3",
 		"__init__ <a>":                     "\u02cd\u02cdinit\u02cd\u02cd &lt;a&gt;",
+		"https://!~x~":                     "https://!\u223cx\u223c",
+		"http://my_service:8080/api_v1/x":  "http://my_service:8080/api_v1/x",
+		"> quoted > text":                  "\u203a quoted &gt; text",
 		"see https://x.test/_a_?b=~c~ _d_": "see https://x.test/_a_?b=~c~ \u02cdd\u02cd",
 	} {
 		n := Notification{Kind: AlertAppNewIssue, App: &AppNotification{IssueTitle: in}}

@@ -24,7 +24,7 @@ describe('ReplayStorageForm', () => {
     fireEvent.change(screen.getByLabelText('Replay directory'), { target: { value: '/mnt/replays' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save storage settings' }))
 
-    expect(screen.getByRole('alertdialog', { name: 'Migrate existing replays?' })).toBeVisible()
+    expect(screen.getByRole('alertdialog', { name: 'Move existing recordings and release files?' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Migrate in background' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Leave in place' })).toBeVisible()
   })
@@ -48,5 +48,24 @@ describe('ReplayStorageForm', () => {
 
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(onSave).toHaveBeenCalledWith(expect.anything(), false)
+  })
+
+  it('says that leaving the files also ends the use of an older storage', () => {
+    render(
+      <ReplayStorageForm
+        settings={{
+          backend: { value: 'disk', locked: false },
+          dir: { value: '/mnt/new', locked: false },
+          s3: { value: { endpoint: '', bucket: '', region: '', access_key: '', prefix: '', secret_key_set: false }, locked: false },
+          old_storage: { backend: 'disk', place: '/mnt/old', state: 'files_left', files: 2 },
+        }}
+        saving={false}
+        onSave={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('Replay directory'), { target: { value: '/mnt/third' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save storage settings' }))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('also ends the use of /mnt/old')
   })
 })

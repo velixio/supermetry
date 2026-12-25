@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { en } from '@/messages/en'
+import { mainGithubStars } from '@/messages/mainGithubStars'
 import { uiFlows } from '@/messages/uiFlows'
 import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
@@ -20,7 +20,7 @@ import {
 } from './githubStarsApi'
 import { useStarsOrg } from './starsOrg'
 
-const t = en.githubStars
+const t = mainGithubStars
 
 /** What a create or a rotation returns: shown once, never retrievable again. */
 export type Reveal = Pick<StarsRepoSecret, 'webhook_secret' | 'webhook_url'> & { repo: string }

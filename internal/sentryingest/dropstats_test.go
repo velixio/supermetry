@@ -35,6 +35,13 @@ type dropEnv struct {
 // both projects and website 44. The first project's key allows one origin only.
 func newDropEnv(t *testing.T) *dropEnv {
 	t.Helper()
+	e := newStubEnv(t, sites.DSNKey{PublicKey: fdKey, AllowedOrigins: []string{"https://app.example.test"}})
+	e.reg.sites[44] = sites.Site{ID: 44, Kind: sites.KindWeb, TZ: time.UTC}
+	return withDropStats(e, dropPool(t))
+}
+
+func dropPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -45,8 +52,10 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overri
 values(42,1,'appsite00042','App','UTC',30,'app'),(43,1,'appsite00043','App 2','UTC',30,'app'),(44,1,'websit000044','Web','UTC',30,'web')`); err != nil {
 		t.Fatal(err)
 	}
-	e := newStubEnv(t, sites.DSNKey{PublicKey: fdKey, AllowedOrigins: []string{"https://app.example.test"}})
-	e.reg.sites[44] = sites.Site{ID: 44, Kind: sites.KindWeb, TZ: time.UTC}
+	return pool
+}
+
+func withDropStats(e *env, pool *pgxpool.Pool) *dropEnv {
 	recorder := dropstats.New(pool, dropstats.Options{MaxSites: 10})
 	e.intake = appingest.NewIntake(appingest.Config{DropStats: recorder})
 	e.h.intake = e.intake

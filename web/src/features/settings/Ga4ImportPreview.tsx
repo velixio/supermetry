@@ -1,10 +1,10 @@
 import { Button } from '@/components/ui/button'
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainGa4Import } from '@/messages/mainGa4Import'
 
 import type { ImportPreview } from './privateApi'
 
-const t = en.ga4Import
+const t = mainGa4Import
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

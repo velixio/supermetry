@@ -74,7 +74,7 @@ function ReplaysHarness() {
   const search = useSearch({ strict: false }) as { replay?: string }
   const navigate = useNavigate() as unknown as ReplayNavigate
   return (
-    <ReplaysPage
+    <ReplaysPage timeZone="UTC"
       from="2026-10-01"
       org="acme"
       replayId={search.replay}
@@ -94,7 +94,7 @@ function SessionsHarness() {
   const search = useSearch({ strict: false }) as { replay?: string }
   const navigate = useNavigate() as unknown as ReplayNavigate
   return (
-    <SessionsPage
+    <SessionsPage timeZone="UTC"
       dateRange={{ from: '2026-10-01', to: '2026-10-08' }}
       filters={[]}
       org="acme"

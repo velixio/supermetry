@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"supermetry/internal/dbretry"
 )
 
 // Events and reports are written by separate queues, so a report is often
@@ -23,6 +25,7 @@ const (
 	feedbackLoadMax     = 1000                // unlinked reports picked up at start
 	feedbackLoadAge     = 30 * 24 * time.Hour // event detail is kept no longer
 	feedbackDroppedLog  = 10 * time.Minute    // how often reports given up early are logged
+	feedbackKept        = time.Minute         // one stored later than this was kept during an outage
 )
 
 type waitingFeedback struct {
@@ -30,6 +33,17 @@ type waitingFeedback struct {
 	id   int64
 	at   time.Time
 	next time.Time // the arrival at first: due at once
+}
+
+// newWaiting returns the entry of a report that is stored now. The age of one that was kept
+// while the database was away counts from now, because its event was kept as well and can be
+// stored later.
+func newWaiting(it FeedbackItem, id int64) waitingFeedback {
+	at := it.At
+	if time.Since(at) > feedbackKept {
+		at = time.Now()
+	}
+	return waitingFeedback{site: it.SiteID, id: id, at: at, next: at}
 }
 
 // wait remembers reports. One that finds no room takes the place of the oldest
@@ -72,8 +86,15 @@ func (w *FeedbackWriter) logDropped(now time.Time) {
 }
 
 // loadWaiting picks up the newest unlinked reports of an earlier run, a limited
-// number of each project. Those older than feedbackLinkFor get one try.
+// number of each project. Those older than feedbackLinkFor get one try. Reports that are
+// waiting already are left alone.
 func (w *FeedbackWriter) loadWaiting(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, dbretry.FirstAttempt) // new reports wait for this
+	defer cancel()
+	known := make(map[int64]bool, len(w.waiting))
+	for _, it := range w.waiting {
+		known[it.id] = true
+	}
 	rows, err := w.pool.Query(ctx, `select site_id, id, at from (
 	select site_id, id, at, row_number() over (partition by site_id order by at desc) as n
 	from app_feedback
@@ -90,7 +111,9 @@ func (w *FeedbackWriter) loadWaiting(ctx context.Context) error {
 			return err
 		}
 		it.next = it.at
-		items = append(items, it)
+		if !known[it.id] {
+			items = append(items, it)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -102,8 +125,9 @@ func (w *FeedbackWriter) loadWaiting(ctx context.Context) error {
 
 // linkWaiting looks up the events of up to feedbackLinkBatch due reports. The
 // event body's primary key finds the event without scanning the project's
-// events; the event row then names the issue, always of the report's project.
-// The tables are named in the order in which new partitions lock them.
+// events; the event row then names the issue, always of the report's project, and
+// the user if the report does not. The tables are named in the order in which new
+// partitions lock them.
 func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) (err error) {
 	var ids []int64
 	defer func() {
@@ -131,8 +155,10 @@ func (w *FeedbackWriter) linkWaiting(ctx context.Context, now time.Time) (err er
 	if len(ids) == 0 {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, dbretry.FirstAttempt) // new reports wait for this
+	defer cancel()
 	rows, err := w.pool.Query(ctx, `
-update app_feedback f set issue_id = i.id
+update app_feedback f set issue_id = i.id, user_hash = coalesce(f.user_hash, e.user_hash)
 from app_events e
 join app_event_bodies b on b.site_id = e.site_id and b.ts = e.ts and b.event_id = e.event_id
 join app_issues i on i.id = e.issue_id and i.site_id = e.site_id

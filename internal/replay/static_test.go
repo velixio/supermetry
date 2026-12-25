@@ -2,6 +2,7 @@ package replay_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -59,5 +60,28 @@ func TestReplayJSRouteIsGuardedByInstanceSwitch(t *testing.T) {
 				t.Fatalf("Content-Type = %q, want it to contain %q", got, test.wantContent)
 			}
 		})
+	}
+}
+
+// Every recorded page loads the recorder. A deliberate addition may raise the limit.
+func TestReplayJSGzipSize(t *testing.T) {
+	t.Parallel()
+
+	body, _ := replay.ReplayJS()
+	var compressed bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&compressed, gzip.BestCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const limit = 66 << 10
+	t.Logf("recorder: %d raw / %d gzip bytes (limit %d)", len(body), compressed.Len(), limit)
+	if got := compressed.Len(); got > limit {
+		t.Fatalf("gzipped recorder = %d bytes, want at most %d bytes", got, limit)
 	}
 }

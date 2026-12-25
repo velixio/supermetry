@@ -4,6 +4,8 @@ import { createSessionLifecycle } from '@/lib/session-lifecycle'
 import { api } from '@/lib/api'
 import { disableTOTP, downloadSiteExport, enrollTOTP, privateRequest, regenerateTOTPRecoveryCodes, uploadSiteImport } from './privateApi'
 
+const { sessionKnown } = vi.hoisted(() => ({ sessionKnown: vi.fn<() => Promise<boolean> | undefined>() }))
+vi.mock('@/lib/session-lifecycle', async (original) => ({ ...await original<typeof import('@/lib/session-lifecycle')>(), sessionKnown }))
 vi.mock('@/lib/api', () => ({ api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() } }))
 
 class UploadRequest extends EventTarget {
@@ -52,6 +54,29 @@ it('unregisters completed uploads and keeps organization and CSRF headers', asyn
   await expect(result).resolves.toEqual({ id: 12 })
   session.resetAfterLogin()
   expect(request.abort).not.toHaveBeenCalled()
+})
+it('waits while the page asks who signed in, and then sends the new token', async () => {
+  const { start } = setup()
+  document.cookie = 'supermetry_csrf=old-token'
+  let answer!: (stays: boolean) => void
+  sessionKnown.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  const result = start()
+  const request = UploadRequest.latest
+  expect(request.open).not.toHaveBeenCalled()
+  document.cookie = 'supermetry_csrf=new-token'
+  answer(true)
+  await vi.waitFor(() => expect(request.send).toHaveBeenCalledOnce())
+  expect(request.setRequestHeader).toHaveBeenCalledWith('X-CSRF-Token', 'new-token')
+  request.dispatchEvent(new Event('load'))
+  await expect(result).resolves.toEqual({ id: 12 })
+})
+it('sends nothing when somebody else signed in', async () => {
+  const { session, start } = setup()
+  sessionKnown.mockReturnValueOnce(Promise.resolve(false))
+  const result = expect(start()).rejects.toMatchObject({ name: 'AbortError' })
+  session.sessionChanged()
+  await result
+  expect(UploadRequest.latest.send).not.toHaveBeenCalled()
 })
 it('unregisters failed uploads and prevents uploads after logout starts', async () => {
   const { session, start } = setup()

@@ -55,6 +55,7 @@ function ReplaysRoute() {
         replayId={search.replay}
         site={siteSlug}
         siteId={site.id}
+        timeZone={site.timezone || 'UTC'}
         to={range.to}
         page={search.page ?? 1}
         onFirst={() => void navigate({ search: firstPage(search) })}

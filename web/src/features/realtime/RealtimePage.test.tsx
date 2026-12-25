@@ -14,6 +14,9 @@ vi.mock('@/components/Flag', () => ({
   Flag: ({ code }: { code: string }) => <span data-testid={`flag-${code}`} />,
 }))
 
+import { AnalyticsPrivacyBoundary } from '@/components/AnalyticsPrivacyBoundary'
+import type { Site } from '@/lib/me'
+
 import { setLiveState } from './liveConnection'
 import { RealtimePage } from './RealtimePage'
 
@@ -97,6 +100,45 @@ describe('RealtimePage', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Operating systems' }), { button: 0, ctrlKey: false })
     expect(screen.getByText('Linux')).toBeVisible()
     expect(screen.getAllByTestId('flag-IN').length).toBeGreaterThan(0)
+  })
+
+  describe('where visitors came from', () => {
+    const site = (instance: 'identified' | 'anonymous', profiles: boolean, kind: Site['kind'] = 'web'): Site => ({
+      id: 7, name: 'Docs', kind, profiles_enabled: profiles,
+      tracking_policy: { instance_mode: instance, effective_mode: instance === 'identified' && profiles ? 'identified' : 'anonymous', configured_profiles_enabled: profiles, restrictions: [] },
+    })
+    const open = (project: Site) => render(
+      <AnalyticsPrivacyBoundary site={project} org="acme" pathname="/app/acme/docs/realtime">
+        <RealtimePage dateRange={{ from: '2026-10-08', to: '2026-10-08' }} siteId={7} timezone="UTC" />
+      </AnalyticsPrivacyBoundary>,
+    )
+    // What the server sends for a visit without a source, whatever the reason.
+    beforeEach(() => useRealtimePage.mockReturnValue({
+      data: { ...response, top_sources: [], recent_activity: [{ ...response.recent_activity[1], source: '' }] }, isPending: false, isError: false,
+    }))
+
+    it('says Direct with profiles on', () => {
+      open(site('identified', true))
+      expect(screen.getByRole('listitem', { name: 'Recent activity item' })).toHaveTextContent('Firefox on Desktop · Direct')
+      expect(screen.getByText('Sources')).toBeVisible()
+    })
+
+    it.each([
+      ['with profiles off', site('identified', false)],
+      ['in an app project', site('identified', true, 'app')],
+    ])('says nothing about it %s', (_, project) => {
+      open(project)
+      expect(screen.getByRole('listitem', { name: 'Recent activity item' })).toHaveTextContent('Firefox on Desktop')
+      expect(screen.queryByText(/Direct/)).toBeNull()
+      expect(screen.queryByText('Sources')).toBeNull()
+      expect(screen.getByText('Entry pages')).toBeVisible()
+    })
+
+    it('is not shown at all in anonymous tracking mode', () => {
+      open(site('anonymous', true))
+      expect(screen.getByRole('heading', { name: 'Unavailable in anonymous tracking mode' })).toBeVisible()
+      expect(screen.queryByText(/Direct/)).toBeNull()
+    })
   })
 
   it('orders recent activity newest first and updates relative seconds', () => {

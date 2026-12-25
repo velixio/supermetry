@@ -10,27 +10,32 @@ function sql(owner: Owner, statement: string) {
   return execFileSync('psql', [dsn.toString(), '-At', '-v', 'ON_ERROR_STOP=1', '-c', statement], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
 }
 
+// Days close to today, so that the rows are inside the window of the cohort and of any retention.
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+const firstDay = daysAgo(3)
+const secondDay = daysAgo(2)
+
 // Three identified profiles with hand-known activity (UTC):
-//   ada   : signup{plan:pro} + pageview on 09-28, pageview on 09-29  -> 2 sessions, 3 events
-//   grace : signup{plan:free} + pageview on 09-29                    -> 1 session, 2 events
-//   linus : one pageview on 09-28                                    -> 1 session, 1 event
+//   ada   : signup{plan:pro} + pageview on the first day, pageview on the second  -> 2 sessions, 3 events
+//   grace : signup{plan:free} + pageview on the second day                        -> 1 session, 2 events
+//   linus : one pageview on the first day                                         -> 1 session, 1 event
 function seed(owner: Owner) {
   const site = owner.siteId
   sql(owner, `
     insert into profiles(site_id,external_id,first_seen_at,last_seen_at) values
-      (${site},'e2e-ada','2026-09-20 08:00+00','2026-09-29 12:00+00'),
-      (${site},'e2e-grace','2026-09-25 08:00+00','2026-09-29 09:05+00'),
-      (${site},'e2e-linus','2026-09-26 08:00+00','2026-09-28 10:00+00');
+      (${site},'e2e-ada','${daysAgo(11)} 08:00+00','${secondDay} 12:00+00'),
+      (${site},'e2e-grace','${daysAgo(6)} 08:00+00','${secondDay} 09:05+00'),
+      (${site},'e2e-linus','${daysAgo(5)} 08:00+00','${firstDay} 10:00+00');
     insert into dict(kind,id,value) values (7,910001,'e2e_signup') on conflict do nothing;
     insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id,name_id,path_id,props)
-    select ${site},30,(v.ts at time zone 'UTC')::date,v.ts,v.sid,v.sid,v.kind,p.id,v.name,0,v.props::jsonb
+    select ${site},(select retention_class from sites where id=${site}),(v.ts at time zone 'UTC')::date,v.ts,v.sid,v.sid,v.kind,p.id,v.name,0,v.props::jsonb
     from (values
-      ('e2e-ada','2026-09-28 10:00+00'::timestamptz,990001,1,910001,'{"plan":"pro"}'),
-      ('e2e-ada','2026-09-28 10:01+00'::timestamptz,990001,0,0,null),
-      ('e2e-ada','2026-09-29 12:00+00'::timestamptz,990002,0,0,null),
-      ('e2e-grace','2026-09-29 09:00+00'::timestamptz,990003,1,910001,'{"plan":"free"}'),
-      ('e2e-grace','2026-09-29 09:05+00'::timestamptz,990003,0,0,null),
-      ('e2e-linus','2026-09-28 10:00+00'::timestamptz,990004,0,0,null)
+      ('e2e-ada','${firstDay} 10:00+00'::timestamptz,990001,1,910001,'{"plan":"pro"}'),
+      ('e2e-ada','${firstDay} 10:01+00'::timestamptz,990001,0,0,null),
+      ('e2e-ada','${secondDay} 12:00+00'::timestamptz,990002,0,0,null),
+      ('e2e-grace','${secondDay} 09:00+00'::timestamptz,990003,1,910001,'{"plan":"free"}'),
+      ('e2e-grace','${secondDay} 09:05+00'::timestamptz,990003,0,0,null),
+      ('e2e-linus','${firstDay} 10:00+00'::timestamptz,990004,0,0,null)
     ) v(ext,ts,sid,kind,name,props)
     join profiles p on p.site_id=${site} and p.external_id=v.ext`)
 }
@@ -43,7 +48,7 @@ test('cohorts: build, preview, save, evaluate, filter, duplicate, delete, power 
   expect(enabled.ok(), await enabled.text()).toBe(true)
   seed(owner)
 
-  const base = `/app/${owner.orgSlug}/${owner.siteSlug}/cohorts?period=custom&from=2026-09-28&to=2026-09-29`
+  const base = `/app/${owner.orgSlug}/${owner.siteSlug}/cohorts?period=custom&from=${firstDay}&to=${secondDay}`
   await page.setViewportSize({ width: 1440, height: 1000 })
   await owner.login(page, base)
 
@@ -143,7 +148,7 @@ test('cohorts: API enforces bounds, scopes and the person-level gate', async ({ 
     data: { cohort_id: 1, definition: { match: 'all', window_days: 7, conditions: [{ type: 'event', name: 'x' }] } },
   })
   expect(both.status()).toBe(400)
-  const power = await page.request.get(`/api/private/sites/${site}/power-users?from=2026-09-28&to=2026-09-29&min=-1`, { headers: owner.apiHeaders })
+  const power = await page.request.get(`/api/private/sites/${site}/power-users?from=${firstDay}&to=${secondDay}&min=-1`, { headers: owner.apiHeaders })
   expect(power.status()).toBe(400)
   const missing = await page.request.post(`/api/private/sites/${site}/cohorts/evaluate`, { headers: owner.apiHeaders, data: { cohort_id: 987654 } })
   expect(missing.status()).toBe(404)
@@ -155,7 +160,7 @@ test('cohorts: API enforces bounds, scopes and the person-level gate', async ({ 
   })
   expect(saved.status()).toBe(201)
   const { id } = await saved.json() as { id: number }
-  const dateRange = { from: '2026-09-28', to: '2026-09-29' }
+  const dateRange = { from: firstDay, to: secondDay }
   const filtered = await page.request.post('/api/private/query', {
     headers: owner.apiHeaders,
     data: { site_id: site, date_range: dateRange, metrics: ['visits'], filters: [{ dimension: 'cohort', operator: 'is', values: [String(id)] }] },

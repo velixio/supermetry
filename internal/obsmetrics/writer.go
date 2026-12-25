@@ -11,6 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/dbretry"
+	"supermetry/internal/dropstats"
+	"supermetry/internal/outage"
 	"supermetry/internal/rowbatch"
 )
 
@@ -31,12 +34,14 @@ type WriterConfig struct {
 	Flush            time.Duration // flush interval; 1s
 	SeriesCap        int           // series per site; 10000
 	Now              func() time.Time
-	RetryDelay       time.Duration // between the two write attempts; 500ms
 	PartitionRefresh time.Duration // minimum gap between partition-list reads; 5s
 	// OnWritten, when set, is called with each batch after its rows are
 	// stored (the rollup notes late points here). It runs on the writer
 	// goroutine and must not block.
 	OnWritten func(batch []Point)
+	// Drop, when set, counts an accepted point that is not stored in the statistics of its
+	// project.
+	Drop func(siteID int32, at time.Time, reason dropstats.Reason)
 }
 
 // Writer stores points in metric_points and series in metric_series. Enqueue
@@ -44,6 +49,9 @@ type WriterConfig struct {
 // queue, converts cumulative readings to deltas, registers new series and
 // copies the rows. It never creates partitions: a point whose day has no
 // partition is dropped and counted as metric_no_partition.
+//
+// While the database is away, the batch being written is tried again until it is stored.
+// Its points and those behind it keep their places in the queue, so memory does not grow.
 type Writer struct {
 	pool  *pgxpool.Pool
 	cfg   WriterConfig
@@ -53,10 +61,13 @@ type Writer struct {
 
 	mu          sync.Mutex
 	queue       [][]Point
-	queued      int
+	queued      int // with the points that Run has taken and not finished, like the bytes
+	held        int // those
 	queuedBytes int
 	closed      bool
 	wake        chan struct{}
+
+	stopLimit time.Duration // how long Run may take after ctx has ended
 
 	days        map[string]struct{}
 	daysChecked time.Time
@@ -100,16 +111,13 @@ func NewWriter(pool *pgxpool.Pool, reg *Registry, cfg WriterConfig, stats Stats)
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	if cfg.RetryDelay <= 0 {
-		cfg.RetryDelay = 500 * time.Millisecond
-	}
 	if cfg.PartitionRefresh <= 0 {
 		cfg.PartitionRefresh = 5 * time.Second
 	}
 	if reg == nil {
 		reg = NewRegistry(cfg.SeriesCap)
 	}
-	return &Writer{pool: pool, cfg: cfg, stats: stats, reg: reg, delta: NewDeltaCache(cfg.Now), wake: make(chan struct{}, 1)}
+	return &Writer{pool: pool, cfg: cfg, stats: stats, reg: reg, delta: NewDeltaCache(cfg.Now), wake: make(chan struct{}, 1), stopLimit: shutdownTimeout}
 }
 
 // Registry returns the writer's series registry.
@@ -161,7 +169,7 @@ func (w *Writer) Enqueue(batch []Point) (dropped int, ok bool) {
 	w.queue = append(w.queue, kept)
 	w.queued += len(kept)
 	w.queuedBytes += size
-	wake := w.queued >= w.cfg.Batch
+	wake := w.queued-w.held >= w.cfg.Batch
 	w.mu.Unlock()
 	if wake {
 		select {
@@ -179,31 +187,57 @@ func (w *Writer) take() []Point {
 	if len(w.queue) == 1 {
 		out = w.queue[0]
 	} else {
-		out = make([]Point, 0, w.queued)
+		out = make([]Point, 0, w.queued-w.held)
 		for _, b := range w.queue {
 			out = append(out, b...)
 		}
 	}
-	w.queue, w.queued, w.queuedBytes = nil, 0, 0
+	w.queue = nil
+	w.held = len(out)
 	return out
 }
 
+// finished gives the places of points back that are stored or lost.
+func (w *Writer) finished(batch []Point) {
+	size := 0
+	for i := range batch {
+		size += batch[i].size()
+	}
+	clear(batch) // the array lives until the last batch of it is written
+	w.mu.Lock()
+	w.queued -= len(batch)
+	w.held -= len(batch)
+	w.queuedBytes -= size
+	w.mu.Unlock()
+}
+
+func newKeeper(stopping <-chan struct{}) *dbretry.Keeper {
+	return &dbretry.Keeper{Stopping: stopping, Growing: true, Log: outage.Log{
+		Start: "metric points cannot be stored; they wait and are tried again", Still: "metric points still cannot be stored",
+		End: "metric points can be stored again"}}
+}
+
 // Run flushes on size and on an interval until ctx ends, then stops accepting
-// points and drains what is left.
+// points and drains what is left. After 20 seconds it gives that up.
 func (w *Writer) Run(ctx context.Context) error {
+	work, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
+	defer context.AfterFunc(ctx, func() {
+		w.Close()
+		time.AfterFunc(w.stopLimit, stop)
+	})()
+	keep := newKeeper(ctx.Done())
 	ticker := time.NewTicker(w.cfg.Flush)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-w.wake:
-			w.flushAll(ctx)
+			w.flushAll(work, keep)
 		case <-ticker.C:
-			w.flushAll(ctx)
+			w.flushAll(work, keep)
 		case <-ctx.Done():
 			w.Close()
-			final, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			defer cancel()
-			w.flushAll(final)
+			w.flushAll(work, keep)
 			return nil
 		}
 	}
@@ -217,13 +251,14 @@ func (w *Writer) Close() {
 }
 
 // Flush writes everything queued now (tests and shutdown paths).
-func (w *Writer) Flush(ctx context.Context) { w.flushAll(ctx) }
+func (w *Writer) Flush(ctx context.Context) { w.flushAll(ctx, newKeeper(nil)) }
 
-func (w *Writer) flushAll(ctx context.Context) {
+func (w *Writer) flushAll(work context.Context, keep *dbretry.Keeper) {
 	pts := w.take()
 	for len(pts) > 0 {
 		n := min(len(pts), w.cfg.Batch)
-		w.flushRetry(ctx, pts[:n])
+		w.store(work, keep, pts[:n])
+		w.finished(pts[:n])
 		pts = pts[n:]
 	}
 }
@@ -265,32 +300,45 @@ func (w *Writer) convert(batch []Point) []Point {
 	return out
 }
 
-// flushRetry converts once, then writes with one retry; a second failure drops
-// the batch. Points the database refuses are dropped alone. Both are counted as
-// metric_write_failed per point.
-func (w *Writer) flushRetry(ctx context.Context, batch []Point) {
+// store converts once, then writes the points for as long as it takes while the database is
+// away. Points that the database refuses are dropped alone. They, and what is left when work
+// ends, are counted as metric_write_failed.
+func (w *Writer) store(work context.Context, keep *dbretry.Keeper, batch []Point) {
 	pts := w.convert(batch)
 	if len(pts) == 0 {
 		return
 	}
-	retrying := func(points int, err error) {
-		slog.Warn("metric write failed, retrying once", "points", points, "error", err)
-	}
 	var prepared []Point
-	lost := len(pts)
-	err := rowbatch.Retry(ctx, w.cfg.RetryDelay, func(err error) { retrying(lost, err) }, func() (err error) {
+	err := keep.Do(work, func(ctx context.Context) (err error) {
 		prepared, err = w.prepare(ctx, pts)
 		return err
 	})
-	if err == nil {
-		lost, err = rowbatch.Batch[Point]{
-			Site:  func(p *Point) int32 { return p.SiteID },
-			Write: w.write, RetryDelay: w.cfg.RetryDelay, Retrying: retrying,
-		}.Store(ctx, prepared)
-	}
 	if err != nil {
-		w.count("metric_write_failed", lost)
-		slog.Error("metric write failed", "points", lost, "error", err)
+		w.drop(pts)
+		w.lost(len(pts), err)
+		return
+	}
+	lost, err := rowbatch.Batch[Point]{
+		Site: func(p *Point) int32 { return p.SiteID }, Keeper: keep, Lost: w.drop,
+		Write: func(ctx context.Context, rows []Point) error { return w.write(ctx, work, rows) },
+	}.Store(work, prepared)
+	if err != nil {
+		w.lost(lost, err)
+	}
+}
+
+func (w *Writer) lost(n int, err error) {
+	w.count("metric_write_failed", n)
+	slog.Error("metric points are lost", "points", n, "error", dbretry.Describe(err))
+}
+
+func (w *Writer) drop(batch []Point) {
+	if w.cfg.Drop == nil {
+		return
+	}
+	now := w.cfg.Now()
+	for i := range batch {
+		w.cfg.Drop(batch[i].SiteID, now, dropstats.AppNotStored)
 	}
 }
 
@@ -323,7 +371,11 @@ func (w *Writer) refreshDays(ctx context.Context) error {
 }
 
 // prepare keeps the points whose day has a partition and whose site still
-// exists; drops are counted once, before any retry.
+// exists. Drops are counted when that is known, not in each attempt.
+//
+// The writes of the batch rely on this answer for as long as they are tried. When a day goes
+// meanwhile, the database refuses its rows and rowbatch looks for them. Those of a project that
+// is deleted meanwhile are written, and a later pass of its deletion removes them.
 func (w *Writer) prepare(ctx context.Context, batch []Point) ([]Point, error) {
 	if w.days == nil {
 		if err := w.refreshDays(ctx); err != nil {
@@ -343,16 +395,20 @@ func (w *Writer) prepare(ctx context.Context, batch []Point) ([]Point, error) {
 		}
 	}
 	kept := batch[:0:0]
-	dropped := 0
+	var dropped []Point
 	for i := range batch {
 		if _, ok := w.days[dayKey(batch[i].TS)]; ok {
 			kept = append(kept, batch[i])
 		} else {
-			dropped++
+			dropped = append(dropped, batch[i])
 		}
 	}
-	w.count("metric_no_partition", dropped)
-	return w.existingSites(ctx, kept)
+	kept, err := w.existingSites(ctx, kept)
+	if err == nil {
+		w.count("metric_no_partition", len(dropped))
+		w.drop(dropped)
+	}
+	return kept, err
 }
 
 func (w *Writer) existingSites(ctx context.Context, batch []Point) ([]Point, error) {
@@ -367,7 +423,7 @@ func (w *Writer) existingSites(ctx context.Context, batch []Point) ([]Point, err
 	if len(ids) == 0 {
 		return batch, nil
 	}
-	rows, err := w.pool.Query(ctx, `select id from sites where id = any($1)`, ids)
+	rows, err := w.pool.Query(ctx, `select id from sites where id = any($1) and deleted_at is null`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("check metric sites: %w", err)
 	}
@@ -465,7 +521,8 @@ func (w *Writer) resolve(ctx context.Context, batch []Point) error {
 
 var columns = []string{"site_id", "series_id", "ts", "value", "count", "sum", "min", "max", "bucket_counts"}
 
-func (w *Writer) write(ctx context.Context, batch []Point) error {
+// write stores prepared points. work ends later than ctx, see dbretry.Once.
+func (w *Writer) write(ctx, work context.Context, batch []Point) error {
 	if err := w.resolve(ctx, batch); err != nil {
 		return err
 	}
@@ -477,14 +534,18 @@ func (w *Writer) write(ctx context.Context, batch []Point) error {
 		}
 		ids[i] = id
 	}
-	_, err := w.pool.CopyFrom(ctx, pgx.Identifier{"metric_points"}, columns, pgx.CopyFromSlice(len(batch), func(i int) ([]any, error) {
-		p := &batch[i]
-		var buckets any
-		if p.Buckets != nil {
-			buckets = p.Buckets
-		}
-		return []any{p.SiteID, ids[i], p.TS, p.Value, p.Count, p.Sum, p.Min, p.Max, buckets}, nil
-	}))
+	err := dbretry.Once{Pool: w.pool, What: "metric points"}.Do(ctx, work, func(ctx context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
+		_, err := tx.CopyFrom(ctx, pgx.Identifier{"metric_points"}, columns, pgx.CopyFromSlice(len(batch), func(i int) ([]any, error) {
+			p := &batch[i]
+			var buckets any
+			if p.Buckets != nil {
+				buckets = p.Buckets
+			}
+			return []any{p.SiteID, ids[i], p.TS, p.Value, p.Count, p.Sum, p.Min, p.Max, buckets}, nil
+		}))
+		return &dbretry.Sample{SQL: `select exists(select 1 from metric_points where series_id=$1 and ts=$2 and value is not distinct from $3::float8 and count is not distinct from $4::bigint)`,
+			Args: []any{ids[0], batch[0].TS, batch[0].Value, batch[0].Count}}, err
+	})
 	if err != nil {
 		w.days = nil // a partition may have been dropped by retention
 		return err

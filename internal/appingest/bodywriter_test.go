@@ -3,16 +3,17 @@ package appingest
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appattach"
+	"supermetry/internal/dbretry"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
 )
 
@@ -107,27 +108,6 @@ func TestBodyWriterFullQueueDropsAndCounts(t *testing.T) {
 	}
 }
 
-func TestBodyWriterRetriesOnceThenDropsAndCounts(t *testing.T) {
-	w := NewBodyWriter(nil, BodyWriterConfig{})
-	w.retryDelay = time.Millisecond
-	var mu sync.Mutex
-	calls := 0
-	w.copyRows = func(context.Context, []bodyRow) error {
-		mu.Lock()
-		defer mu.Unlock()
-		calls++
-		return errors.New("db down")
-	}
-	before := health.AppBodyWriteFailed.Load()
-	w.flushRetry(context.Background(), []bodyRow{{}, {}})
-	if calls != 2 {
-		t.Fatalf("calls = %d, want 2", calls)
-	}
-	if d := health.AppBodyWriteFailed.Load() - before; d != 2 {
-		t.Fatalf("write-failed count = %d", d)
-	}
-}
-
 func TestSiteDeletionCascadesBodiesAndClientReports(t *testing.T) {
 	pool, _, _ := writerFixture(t)
 	ctx := context.Background()
@@ -175,7 +155,8 @@ func TestBodyWriterStoresAttachmentsWithBodyAndSkipsDeletedSites(t *testing.T) {
 }
 
 func TestBodyWriterQueuedAttachmentBytesAreBounded(t *testing.T) {
-	w := NewBodyWriter(nil, BodyWriterConfig{AttachmentBytes: 100})
+	var counted []dropstats.Reason
+	w := NewBodyWriter(nil, BodyWriterConfig{AttachmentBytes: 100, Drop: func(_ int32, _ time.Time, reason dropstats.Reason) { counted = append(counted, reason) }})
 	w.copyRows = func(context.Context, []bodyRow) error { return nil }
 	before := health.AppAttachmentDropped.Load()
 	if !w.Enqueue(bodyWithFile(7, "a", 60)) || !w.Enqueue(bodyWithFile(7, "b", 60)) {
@@ -188,10 +169,10 @@ func TestBodyWriterQueuedAttachmentBytesAreBounded(t *testing.T) {
 	if strings.Contains(string(first.json), `"stored":false`) || !strings.Contains(string(second.json), `"stored":false`) {
 		t.Fatalf("stored flags: %s / %s", first.json, second.json)
 	}
-	if d := health.AppAttachmentDropped.Load() - before; d != 1 {
-		t.Fatalf("dropped = %d", d)
+	if d := health.AppAttachmentDropped.Load() - before; d != 1 || !slices.Equal(counted, []dropstats.Reason{dropstats.AppNotStored}) {
+		t.Fatalf("dropped = %d, counted %v", d, counted)
 	}
-	w.flushRetry(context.Background(), []bodyRow{*first, *second})
+	w.store(context.Background(), &dbretry.Keeper{}, []bodyRow{*first, *second})
 	if got := w.queuedBytes.Load(); got != 0 {
 		t.Fatalf("budget not released: %d", got)
 	}
@@ -200,9 +181,8 @@ func TestBodyWriterQueuedAttachmentBytesAreBounded(t *testing.T) {
 func TestBodyWriterKeepsOtherBodiesWhenOneIsRefused(t *testing.T) {
 	pool, _, _ := writerFixture(t)
 	w := NewBodyWriter(pool, BodyWriterConfig{})
-	w.retryDelay = time.Millisecond
 	before := health.AppBodyWriteFailed.Load()
-	w.flushRetry(context.Background(), []bodyRow{
+	w.store(context.Background(), &dbretry.Keeper{}, []bodyRow{
 		{siteID: 7, ts: testNow, eventID: "a", json: []byte(`{}`)},
 		{siteID: 7, ts: testNow, eventID: "b", json: []byte(`{"m":"\u0000"}`)},
 		{siteID: 7, ts: testNow, eventID: "c", json: []byte(`{}`)},
@@ -213,5 +193,21 @@ func TestBodyWriterKeepsOtherBodiesWhenOneIsRefused(t *testing.T) {
 	}
 	if d := health.AppBodyWriteFailed.Load() - before; d != 1 {
 		t.Fatalf("write-failed count = %d", d)
+	}
+}
+
+// Rows that wait during the deletion of their project are not written after it.
+func TestBodiesOfADeletedProjectAreNotStored(t *testing.T) {
+	pool, _, _ := writerFixture(t)
+	if _, err := pool.Exec(t.Context(), `update sites set deleted_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	w := NewBodyWriter(pool, BodyWriterConfig{})
+	w.Enqueue(testBody(7, "gone"))
+	if err := w.copyRows(t.Context(), []bodyRow{*<-w.ch}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countBodies(t, pool); n != 0 {
+		t.Errorf("%d stored", n)
 	}
 }

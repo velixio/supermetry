@@ -3,13 +3,18 @@ package exportschedule
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/minio/minio-go/v7"
 )
 
 func testDest(f *fakeS3) Destination {
@@ -105,6 +110,27 @@ func (r *failingReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+func TestStorageErrorTexts(t *testing.T) {
+	parsed := xml.Name{Local: "Error"}
+	for name, tt := range map[string]struct {
+		err  error
+		want string
+	}{
+		"storage":          {minio.ErrorResponse{XMLName: parsed, StatusCode: 403, Code: "SignatureDoesNotMatch", Message: "Check your key."}, "Check your key."},
+		"storage, long":    {minio.ErrorResponse{XMLName: parsed, StatusCode: 400, Message: strings.Repeat("ä", 400)}, strings.Repeat("ä", 250)},
+		"only a status":    {minio.ErrorResponse{StatusCode: 403, Code: "AccessDenied", Message: "Access Denied."}, "Access Denied."},
+		"other page":       {minio.ErrorResponse{StatusCode: 502, Code: "502 Bad Gateway", Message: "<html>upstream</html>"}, "the server answered with status 502"},
+		"no reason phrase": {minio.ErrorResponse{StatusCode: 500, Code: "500", Message: "<html>upstream</html>"}, "the server answered with status 500"},
+		"replaced code":    {minio.ErrorResponse{StatusCode: 500, Code: "AccessDenied", Message: "<html>upstream</html>"}, "the server answered with status 500"},
+		"replaced text":    {minio.ErrorResponse{StatusCode: 403, Code: "AccessDenied", Message: "upstream"}, "the server answered with status 403"},
+		"network":          {errors.New("dial tcp 192.0.2.7:443: connection refused"), ""},
+	} {
+		if got := (&StorageError{fmt.Errorf("write test object: %w", tt.err)}).Answer(); got != tt.want {
+			t.Errorf("%s: Answer() = %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
 func TestEndpointRejectsPrivateWithoutOptIn(t *testing.T) {
 	for _, endpoint := range []string{"https://127.0.0.1:9000", "https://10.0.0.5", "https://localhost:9000", "http://s3.example.com", "https://169.254.169.254", "https://[::1]:9000", "https://user:pw@s3.example.com", "https://s3.example.com/path", "ftp://s3.example.com"} {
 		if _, err := ValidateEndpoint(endpoint, false); !errors.Is(err, ErrInvalidDestination) {
@@ -159,5 +185,52 @@ func TestCheckWritesAndRemovesObject(t *testing.T) {
 	f.FailPut = true
 	if err := c.Check(context.Background()); err == nil {
 		t.Fatal("want access denied")
+	}
+}
+
+// A server that is no storage: its page is not shown, however it answers.
+func TestCheckOfAnotherServer(t *testing.T) {
+	const page = "<html>status page</html>"
+	for name, tt := range map[string]struct{ status, header, want string }{
+		"no reason phrase":      {"410", "", "the server answered with status 410"},
+		"replaced code":         {"410 Gone", "x-minio-error-code: AccessDenied\r\n", "the server answered with status 410"},
+		"replaced text":         {"410 Gone", "x-minio-error-desc: status page\r\n", "the server answered with status 410"},
+		"status with own texts": {"404 Not Found", "", "The specified key does not exist."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.Close()
+				_, _ = fmt.Fprintf(conn, "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s", tt.status, tt.header, len(page), page)
+			}))
+			defer server.Close()
+			c, err := NewS3(Destination{Endpoint: server.URL, Region: "us-east-1", Bucket: "bucket", AccessKeyID: "k", Secret: "s", PathStyle: true}, S3Options{AllowPrivate: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = c.Check(context.Background())
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := (&StorageError{err}).Answer(); got != tt.want {
+				t.Errorf("Answer() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBucketNameIsChecked(t *testing.T) {
+	d := Destination{Endpoint: "https://s3.example.com", Region: "us-east-1", AccessKeyID: "k", Secret: "s"}
+	for bucket, want := range map[string]string{"my bucket": "invalid characters", "ab": "shorter than 3", "backups": "", "my.backups-1": ""} {
+		d.Bucket = bucket
+		_, err := NewS3(d, S3Options{})
+		if want == "" && err != nil || want != "" && (!errors.Is(err, ErrInvalidDestination) || !strings.Contains(shown(err), want)) {
+			t.Errorf("%q: %v, want %q", bucket, err, want)
+		}
 	}
 }

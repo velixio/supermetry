@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -221,25 +222,17 @@ func (h *handler) trackingPixelPrincipal(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false
 	}
-	id, err := parseInt64(r.PathValue("id"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "tracking pixel not found")
-		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false
-	}
-	pixel, err := links.GetTrackingPixel(r.Context(), h.deps.Store.Pool, id, h.deps.Now().UTC().Format(time.DateOnly))
-	if err != nil {
-		h.trackingPixelError(w, err)
-		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false
-	}
-	_, site, ok := h.visibleSite(w, principal, pixel.SiteID)
+	site, pixel, ok := findNumbered(h, w, r, principal, numbered[links.TrackingPixel]{
+		name: "tracking pixel", param: "id", action: action, roles: linkRoles(), ready: h.deps.Store != nil, missing: links.ErrTrackingPixelNotFound,
+		get: func(ctx context.Context, id int64) (links.TrackingPixel, int32, error) {
+			pixel, err := links.GetTrackingPixel(ctx, h.deps.Store.Pool, id, h.deps.Now().UTC().Format(time.DateOnly))
+			return pixel, pixel.SiteID, err
+		},
+	})
 	if !ok {
 		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false
 	}
-	if !roleAllowed(principal.Role, linkRoles()) || !authz.Can(principal, action, pixel.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false
-	}
-	pixel, err = links.GetTrackingPixel(r.Context(), h.deps.Store.Pool, id, h.trackingPixelToday(site))
+	pixel, err := links.GetTrackingPixel(r.Context(), h.deps.Store.Pool, pixel.ID, h.trackingPixelToday(site))
 	if err != nil {
 		h.trackingPixelError(w, err)
 		return authz.Principal{}, coresites.Site{}, links.TrackingPixel{}, false

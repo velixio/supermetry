@@ -374,3 +374,45 @@ func TestAdapterAnonymousModeKeepsNoProfile(t *testing.T) {
 		t.Fatalf("profiles=%d events=%d", profiles, events)
 	}
 }
+
+func TestAdapterKeepsScreenNamesOnlyWherePathsAreAllowed(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mode     privacy.Mode
+		profiles bool
+		screen   bool
+		props    bool
+	}{
+		{"anonymous", privacy.Anonymous, true, false, false},
+		{"profiles off", privacy.Identified, false, true, false},
+		{"profiles on", privacy.Identified, true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := setupDB(t)
+			r := newRig(t, pool, tc.mode, 100)
+			r.site.ProfilesEnabled = tc.profiles
+			r.writer.SetTrackingPolicy(tc.mode, registry{site: r.site})
+			for _, h := range []struct{ screen, name string }{{"zzscreen", ""}, {"", "Signup"}} {
+				if out := r.adapter.Accept(context.Background(), r.site, appproduct.Hit{
+					SiteID: siteID, TS: at("10-09", "09:00"), InstallID: "zzinstall", Screen: h.screen, Name: h.name,
+					Props: map[string]string{"zzpropkey": "zzpropvalue"}, Release: "1.0.0", Platform: "ios", OSName: "OS", Country: "DE",
+				}); !out.Accepted() {
+					t.Fatalf("hit %+v: %+v", h, out)
+				}
+			}
+			r.stop()
+			for text, want := range map[string]bool{"zzscreen": tc.screen, "zzpropkey": tc.props, "zzpropvalue": tc.props, "zzinstall": false, "Signup": true} {
+				if tables := testpg.TablesWithText(t, pool, text); (len(tables) != 0) != want {
+					t.Errorf("%s is stored in %v, want stored: %v", text, tables, want)
+				}
+			}
+			var events, entries int
+			if err := pool.QueryRow(context.Background(), `select (select count(*) from events), (select count(*) from sessions where entry_path<>0)`).Scan(&events, &entries); err != nil {
+				t.Fatal(err)
+			}
+			if events != 2 || (entries != 0) != tc.screen {
+				t.Errorf("%d events, %d visits with an entry screen", events, entries)
+			}
+		})
+	}
+}

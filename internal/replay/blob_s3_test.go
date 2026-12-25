@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestS3StoreContract(t *testing.T) {
@@ -140,13 +141,15 @@ type fakeS3 struct {
 	objects   map[string][]byte
 	metadata  map[string]string // the names of the parts, by object
 	pageSize  int
+	modified  map[string]time.Time
+	listed    time.Time // the time of every object in listings, unless it is zero
 	listCalls int
 	before    func(http.ResponseWriter, *http.Request) bool // answers instead, if it returns true
 }
 
 func newFakeS3(t *testing.T) *fakeS3 {
 	t.Helper()
-	fake := &fakeS3{t: t, objects: make(map[string][]byte), metadata: make(map[string]string)}
+	fake := &fakeS3{t: t, objects: make(map[string][]byte), metadata: make(map[string]string), modified: make(map[string]time.Time)}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serveHTTP))
 	t.Cleanup(fake.server.Close)
 	return fake
@@ -173,6 +176,12 @@ func (f *fakeS3) setPageSize(size int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pageSize = size
+}
+
+func (f *fakeS3) setModified(modified time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listed = modified
 }
 
 func (f *fakeS3) listCallCount() int {
@@ -225,11 +234,16 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, "<IsTruncated>true</IsTruncated><NextContinuationToken>%d</NextContinuationToken>", end)
 		}
 		for _, objectKey := range keys[start:end] {
+			modified := f.modified[objectKey]
+			if !f.listed.IsZero() {
+				modified = f.listed
+			}
 			_ = xml.NewEncoder(w).Encode(struct {
 				XMLName xml.Name `xml:"Contents"`
 				Key     string   `xml:"Key"`
 				Size    int      `xml:"Size"`
-			}{Key: objectKey, Size: len(f.objects[objectKey])})
+				Time    string   `xml:"LastModified"`
+			}{Key: objectKey, Size: len(f.objects[objectKey]), Time: modified.UTC().Format(time.RFC3339Nano)})
 		}
 		_, _ = io.WriteString(w, `</ListBucketResult>`)
 		return
@@ -253,6 +267,7 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.objects[key] = sent
+		f.modified[key] = time.Now()
 		f.metadata[key] = r.Header.Get("X-Amz-Meta-" + partsMetadata)
 		w.Header().Set("ETag", fakeETag(sent))
 		w.WriteHeader(http.StatusOK)

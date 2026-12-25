@@ -82,7 +82,8 @@ type memoryShard struct {
 	utmMedium  map[*memorySession]int32
 	utmContent map[*memorySession]int32
 	utmTerm    map[*memorySession]int32
-	_          [24]byte // reduce false sharing between frequently locked shards
+	ended      map[sessionKey]endedVisit
+	_          [16]byte // reduce false sharing between frequently locked shards
 }
 
 // Memory is a sharded in-memory Store. A session is owned by exactly one
@@ -202,6 +203,10 @@ func (m *Memory) Touch(h Hit) Result {
 		m.deactivate(currentShard, currentKey, replaced)
 	}
 	currentShard.sessions[currentKey] = s
+	m.continueEnded(currentShard, currentKey, s)
+	if h.PrevVisitorID != 0 {
+		m.continueEnded(&m.shards[previousIndex], sessionKey{siteID: h.SiteID, visitorID: h.PrevVisitorID}, s)
+	}
 	m.markDirty(currentShard, s)
 	return Result{SessionID: s.sessionID, VisitorID: s.visitorID, New: true}
 }
@@ -291,11 +296,7 @@ func (m *Memory) Dirty(max int) []Snapshot {
 			out = append(out, m.snapshot(sh, s))
 			s.status &^= statusQueued
 			if s.status&statusActive == 0 {
-				delete(sh.overflow, s)
-				delete(sh.utmSource, s)
-				delete(sh.utmMedium, s)
-				delete(sh.utmContent, s)
-				delete(sh.utmTerm, s)
+				sh.forget(s)
 			}
 		}
 		copy(sh.dirty, sh.dirty[n:])
@@ -401,6 +402,12 @@ func (m *Memory) Expire(now time.Time) int {
 				expired++
 			}
 		}
+		for key, old := range sh.ended {
+			if time.Duration(nowNS-old.lastNS) > IdleTimeout {
+				delete(sh.ended, key)
+				m.dropProfileSession(key.siteID, old.sessionID)
+			}
+		}
 		sh.mu.Unlock()
 	}
 	m.activity.prune(now.Add(-IdleTimeout).UnixNano())
@@ -460,8 +467,12 @@ func (m *Memory) canContinue(s *memorySession, at time.Time) bool {
 	if s == nil {
 		return false
 	}
-	atNS := at.UnixNano()
-	return atNS >= s.startNS-int64(IdleTimeout) && atNS <= s.lastNS+int64(IdleTimeout)
+	return inReach(s.startNS, s.lastNS, at.UnixNano())
+}
+
+// inReach reports whether a hit at atNS belongs to a visit from startNS to lastNS.
+func inReach(startNS, lastNS, atNS int64) bool {
+	return atNS >= startNS-int64(IdleTimeout) && atNS <= lastNS+int64(IdleTimeout)
 }
 
 func (m *Memory) newSession(h Hit) *memorySession {
@@ -558,11 +569,7 @@ func (m *Memory) deactivate(sh *memoryShard, key sessionKey, s *memorySession) {
 	m.dropProfileSession(s.siteID, s.sessionID)
 	s.status &^= statusActive
 	if s.status&statusQueued == 0 {
-		delete(sh.overflow, s)
-		delete(sh.utmSource, s)
-		delete(sh.utmMedium, s)
-		delete(sh.utmContent, s)
-		delete(sh.utmTerm, s)
+		sh.forget(s)
 	}
 }
 

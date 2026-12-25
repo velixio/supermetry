@@ -2,12 +2,15 @@ package replay
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -53,10 +56,17 @@ func newSpillSet(dir string) (*spillSet, error) {
 	}
 
 	set := &spillSet{dir: abs, files: make(map[string]*spillFile), appending: make(map[*spillFile]int)}
-	entries, err := os.ReadDir(abs)
+	return set, set.scan()
+}
+
+// scan adds the files that are in the folder and not yet known.
+func (s *spillSet) scan() error {
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return nil, fmt.Errorf("scan replay spill directory: %w", err)
+		return fmt.Errorf("scan replay spill directory: %w", err)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spillSuffix) {
 			continue
@@ -70,9 +80,99 @@ func newSpillSet(dir string) (*spillSet, error) {
 		if _, err := validateBlobPath(key); err != nil {
 			continue
 		}
-		set.files[key] = &spillFile{key: key, path: filepath.Join(abs, entry.Name())}
+		if s.files[key] == nil {
+			s.files[key] = &spillFile{key: key, path: filepath.Join(s.dir, entry.Name())}
+		}
 	}
-	return set, nil
+	return nil
+}
+
+// SpillDir is the folder for the waiting parts of one S3 storage. Each storage has its
+// own below root, so that a part is never uploaded to another one, whatever the order of
+// saves and stops.
+func SpillDir(root string, storage S3Settings) (string, error) {
+	host, err := s3Host(storage.Endpoint)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(host + "\n" + storage.Bucket + "\n" + s3Root(storage.Prefix)))
+	return filepath.Join(root, hex.EncodeToString(sum[:8])), nil
+}
+
+// TakeSharedSpills moves the parts that are in root itself, where versions up to 0.1.39
+// kept those of every storage, to the folder of a storage. A part that is there already
+// stays, with an error.
+func TakeSharedSpills(root string, storage S3Settings) error {
+	names, err := spillNames(root)
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	dir, err := SpillDir(root, storage)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, blobDirMode); err != nil {
+		return fmt.Errorf("create replay spill directory: %w", err)
+	}
+	kept := 0
+	for _, name := range names {
+		target := filepath.Join(dir, name)
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			kept++
+		} else if err := os.Rename(filepath.Join(root, name), target); err != nil {
+			kept++
+		}
+	}
+	if kept > 0 {
+		return fmt.Errorf("%d waiting parts of recordings stay in the folder of an older version", kept)
+	}
+	return nil
+}
+
+// OtherSpills counts the waiting parts below root that are not in one of these folders,
+// and names the folders that have some.
+func OtherSpills(root string, used ...string) (count int, folders []string, err error) {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil, nil
+	}
+	if err != nil {
+		return 0, nil, fmt.Errorf("scan replay spill directory: %w", err)
+	}
+	dirs := []string{root}
+	for _, entry := range entries {
+		if dir := filepath.Join(root, entry.Name()); entry.IsDir() && !slices.Contains(used, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, dir := range dirs {
+		names, err := spillNames(dir)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(names) > 0 {
+			count += len(names)
+			folders = append(folders, dir)
+		}
+	}
+	return count, folders, nil
+}
+
+func spillNames(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan replay spill directory: %w", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), spillSuffix) {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, nil
 }
 
 func (s *spillSet) append(ctx context.Context, key string, r io.Reader) (int64, error) {
@@ -102,7 +202,7 @@ func (s *spillSet) append(ctx context.Context, key string, r io.Reader) (int64, 
 
 	handle, err := os.OpenFile(file.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, blobFileMode)
 	if err != nil {
-		return 0, fmt.Errorf("open replay spill: %w", err)
+		return 0, fmt.Errorf("open replay spill: %w", kindError{err})
 	}
 	written, copyErr := io.Copy(handle, contextReader{ctx: ctx, reader: r})
 	closeErr := handle.Close()
@@ -129,7 +229,7 @@ func (s *spillSet) open(key string) (*os.File, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("open replay spill: %w", err)
+		return nil, false, fmt.Errorf("open replay spill: %w", kindError{err})
 	}
 	return handle, true, nil
 }
@@ -159,7 +259,7 @@ func (s *spillSet) markClosed() {
 
 func (s *spillSet) remove(file *spillFile) error {
 	if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove replay spill: %w", err)
+		return fmt.Errorf("remove replay spill: %w", kindError{err})
 	}
 	s.mu.Lock()
 	if s.files[file.key] == file {
@@ -199,7 +299,7 @@ func (s *spillSet) removePrefix(prefix string) (int64, error) {
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			file.mu.Unlock()
-			return freed, fmt.Errorf("stat replay spill: %w", err)
+			return freed, fmt.Errorf("stat replay spill: %w", kindError{err})
 		}
 		err = s.remove(file)
 		file.mu.Unlock()
@@ -224,7 +324,7 @@ func (s *spillSet) removeKey(key string) (int64, error) {
 	if err == nil {
 		size = info.Size()
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("stat replay spill: %w", err)
+		return 0, fmt.Errorf("stat replay spill: %w", kindError{err})
 	}
 	if err := s.remove(file); err != nil {
 		return 0, err

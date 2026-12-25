@@ -9,7 +9,7 @@ import { retentionLabel } from '@/features/sites/SiteForm'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig, type RetentionPolicy } from '@/lib/instanceConfig'
 import { nativeSelectClass } from '@/lib/nativeSelect'
 import { useLoadMore } from '@/lib/useLoadMore'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminSites, type AdminSort, useSetAdminSiteRetention, type AdminSite } from './adminApi'
@@ -66,20 +66,20 @@ export function AdminSitesPage({ search: urlSearch, onSearch, sort: urlSort, onS
   const policy = retentionPolicy(config.data)
   const [notice, setNotice] = useState('')
   return (
-    <AdminPage title={en.admin.sites}>
+    <AdminPage title={mainAdmin.sites}>
       <SearchForm onSearch={setSearch} initial={search} />
       <ErrorLine error={listError} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
-      {sites.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
-      {sites.data && sites.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
+      {sites.isPending ? <p role="status" className="text-sm text-muted-foreground">{mainAdmin.loading}</p> : null}
+      {sites.data && sites.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{mainAdmin.empty}</p> : null}
       {sites.data && sites.data.data.length > 0 ? (
         <div className="relative overflow-x-auto rounded-lg" tabIndex={0}>
           <table className={tableClass}>
-            <caption className="sr-only">{en.admin.sites}</caption>
+            <caption className="sr-only">{mainAdmin.sites}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>
                 <SortHeader field="name" label={pagesAdmin.sites.columns.project} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.sites.columns.organization}</th>
-                <th scope="col" className={cellClass}>{en.admin.usage}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.lastEvent}</th><th scope="col" className={cellClass}>{en.admin.retention}</th>
+                <th scope="col" className={cellClass}>{mainAdmin.usage}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{mainAdmin.lastEvent}</th><th scope="col" className={cellClass}>{mainAdmin.retention}</th>
               </tr>
             </thead>
             <tbody ref={list}>

@@ -13,7 +13,9 @@ export type SummaryInput = {
   reference: 'previous_period' | 'previous_year'
   totals: SummaryTotals
   previous?: SummaryTotals
-  /** The range is just today, so nothing is compared. */
+  /** The time of day up to which the last day of the comparison counts, while the last day of the range is running. */
+  until?: string
+  /** The range is just today and there is nothing to compare a part of a day with. */
   dayOpen?: boolean
   /** Top sources now and, when comparison is on, in the previous period. */
   sources?: { rows: SummarySourceRow[]; previousRows?: SummarySourceRow[] }
@@ -23,7 +25,7 @@ export type SummaryInput = {
 /** A typed sentence; the component words it through the message catalogue. */
 export type Sentence =
   | { kind: 'few'; visitors: number }
-  | { kind: 'headline'; visitors: number; period: Period; from: string; to: string; days: number; delta?: number; reference: SummaryInput['reference']; filtered: boolean }
+  | { kind: 'headline'; visitors: number; period: Period; from: string; to: string; days: number; delta?: number; reference: SummaryInput['reference']; until?: string; filtered: boolean }
   | { kind: 'dayOpen' }
   | { kind: 'mover'; source: string; change: number }
   | { kind: 'topPage'; page: string }
@@ -50,6 +52,8 @@ function lengthDays(from: string, to: string): number {
 function mover(input: SummaryInput): Sentence | undefined {
   const { sources, previous } = input
   if (!sources?.previousRows || !comparable(previous)) return undefined
+  // The sources are those of whole days. In a short range that does not go with a total up to the same hour.
+  if (input.until && lengthDays(input.range.from, input.range.to) <= 7) return undefined
   const total = input.totals.visitors - previous.visitors
   if (total === 0) return undefined
   const before = new Map(sources.previousRows.map((row) => [row.name, row.visitors]))
@@ -90,6 +94,7 @@ export function buildSummary(input: SummaryInput): Sentence[] {
     days: lengthDays(input.range.from, input.range.to),
     delta: comparable(input.previous) ? deltaValue(input.totals.visitors, input.previous.visitors) : undefined,
     reference: input.reference,
+    ...(input.until ? { until: input.until } : {}),
     filtered: input.filtered,
   }
   const moved = mover(input)

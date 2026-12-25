@@ -1,13 +1,13 @@
 import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { FieldDescription, FieldError } from '@/components/ui/field'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 
-import { useChannels } from './notificationApi'
+import { availableChannelIds, MissingChannels, useFormChannels } from './MissingChannels'
 
 type Settings = components['schemas']['AppIssueWebhooks']
 type Kind = Settings['kinds'][number]
@@ -20,7 +20,9 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
   const client = useQueryClient()
   const path = `/api/private/sites/${siteId}/app/issue-webhooks`
   const settings = useQuery({ queryKey: ['app-issue-webhooks', siteId], queryFn: () => privateRequest<Settings>('GET', path, { orgId }) })
-  const channels = useChannels(orgId)
+  const { channels, known, refresh } = useFormChannels(orgId)
+  const refreshOnce = useRef(refresh)
+  useEffect(() => refreshOnce.current(), [])
   const [chosen, setChosen] = useState<number[]>([])
   const [kinds, setKinds] = useState<Kind[]>([])
   useEffect(() => {
@@ -29,12 +31,15 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
       setKinds(settings.data.kinds ?? [])
     }
   }, [settings.data])
+  const list = channels.data?.data ?? []
+  const available = availableChannelIds(chosen, list, known)
   const save = useMutation({
-    mutationFn: () => privateRequest<Settings>('PUT', path, { orgId, body: { channel_ids: chosen, kinds } }),
+    mutationFn: () => privateRequest<Settings>('PUT', path, { orgId, body: { channel_ids: available, kinds } }),
     onSuccess: (value) => client.setQueryData(['app-issue-webhooks', siteId], value),
+    // The server refuses a channel that was deleted since the list was loaded: load it again, so that the form names it.
+    onError: refresh,
   })
   const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
-  const list = channels.data?.data ?? []
   const m = pagesSettingsApp.webhooks
   return (
     <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.title}>
@@ -43,6 +48,7 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
       <fieldset className="flex flex-col gap-1" disabled={!canEdit}>
         <legend className="text-sm font-medium">{m.channels}</legend>
         {list.length === 0 ? <p className="text-sm text-muted-foreground">{m.noChannels}</p> : null}
+        {canEdit ? <MissingChannels count={chosen.length - available.length} /> : null}
         {list.map((channel) => (
           <label key={channel.id} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={chosen.includes(channel.id)} onChange={() => setChosen(toggle(chosen, channel.id))} />

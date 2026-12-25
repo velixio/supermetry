@@ -17,9 +17,10 @@ const (
 	// quotas per app project.
 	DefaultLogDailyQuota    int64 = 5_000_000
 	DefaultMetricDailyQuota int64 = 50_000_000
-	maxReportAgeDaysLimit         = 30
-	maxTagKeys                    = 50
-	maxEnvironments               = 20
+	// MaxReportAgeDaysLimit is the highest setting for the age of a report.
+	MaxReportAgeDaysLimit = 30
+	maxTagKeys            = 50
+	maxEnvironments       = 20
 )
 
 var (
@@ -115,8 +116,8 @@ func (a AppSettings) Normalize() (AppSettings, error) {
 	if a.MaxReportAgeDays == 0 {
 		a.MaxReportAgeDays = defaultMaxReportAgeDays
 	}
-	if a.MaxReportAgeDays < 1 || a.MaxReportAgeDays > maxReportAgeDaysLimit {
-		return AppSettings{}, fmt.Errorf("max_report_age_days must be between 1 and %d", maxReportAgeDaysLimit)
+	if a.MaxReportAgeDays < 1 || a.MaxReportAgeDays > MaxReportAgeDaysLimit {
+		return AppSettings{}, fmt.Errorf("max_report_age_days must be between 1 and %d", MaxReportAgeDaysLimit)
 	}
 	return a, nil
 }

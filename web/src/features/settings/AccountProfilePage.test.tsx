@@ -2,9 +2,13 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { apiProblem } from '@/lib/apiProblem'
 import { AccountProfilePage } from './AccountProfilePage'
 
 afterEach(cleanup)
+
+Element.prototype.scrollIntoView = () => undefined
+Element.prototype.hasPointerCapture = () => false
 
 describe('account profile self-service', () => {
   it('updates identity and confirms account deletion', async () => {
@@ -20,7 +24,11 @@ describe('account profile self-service', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('PATCH', '/api/private/me', { name: 'Updated' }))
 
-    fireEvent.change(screen.getByLabelText('After sign in'), { target: { value: 'last_site' } })
+    const landing = screen.getByRole('combobox', { name: 'After sign in' })
+    fireEvent.keyDown(landing, { key: 'l' })
+    fireEvent.keyDown(landing, { key: 'ArrowDown' })
+    expect(request).not.toHaveBeenCalledWith('PATCH', '/api/private/me', expect.objectContaining({ preferences: expect.anything() }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Last visited project' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('PATCH', '/api/private/me', {
       preferences: { landing_page: 'last_site' },
     }))
@@ -86,6 +94,15 @@ describe('account profile self-service', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
     expect(await screen.findByText('Display name saved.')).toHaveAttribute('role', 'status')
+  })
+
+  it('says how long to wait when too many email changes were asked for', async () => {
+    const limited = apiProblem(new Response(null, { status: 429, headers: { 'Retry-After': '1500' } }), { code: 'rate_limited', detail: 'retry after the indicated delay' })
+    renderPage(vi.fn().mockRejectedValue(limited))
+    fireEvent.change(screen.getByLabelText('New email'), { target: { value: 'new@example.test' } })
+    fireEvent.change(screen.getByLabelText('Email change password'), { target: { value: 'pw-123456789' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send confirmation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again in 25 minutes.')
   })
 
   it('confirms a password change', async () => {

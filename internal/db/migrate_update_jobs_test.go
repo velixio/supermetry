@@ -9,6 +9,7 @@ import (
 )
 
 func TestUpdateJobsMigrationEnforcesOneActiveJob(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -49,6 +50,7 @@ func TestUpdateJobsMigrationEnforcesOneActiveJob(t *testing.T) {
 }
 
 func TestUpdateJobsMigrationRejectsInvalidPersistentState(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {

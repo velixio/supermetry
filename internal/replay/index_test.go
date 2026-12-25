@@ -566,3 +566,30 @@ func TestIndexWriterAddDropsWhenFull(t *testing.T) {
 		t.Fatalf("onDrop calls = %d, want 1", got)
 	}
 }
+
+func TestIndexWriterForgetsTheStartsOfOldVisits(t *testing.T) {
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	at := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+	add := func(session int64, at time.Time) indexKey {
+		coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: 1, SessionID: session, Day: at, At: at, Bytes: 1})
+		return indexKey{siteID: 1, sessionID: session}
+	}
+	ended, waits, active := add(1, at), add(2, at), add(3, at)
+	delete(pending, ended) // stored
+	delete(pending, active)
+	later := time.Now().Add(startKept)
+	start := started[active]
+	start.used = later.Add(-startKept + time.Minute)
+	started[active] = start
+
+	forgetStarts(pending, started, later)
+	if _, ok := started[ended]; ok || len(started) != 2 {
+		t.Fatalf("%d starts stay, that of the visit that ended: %v; want 2 without it", len(started), ok)
+	}
+	for _, key := range []indexKey{waits, active} {
+		add(key.sessionID, at.Add(time.Hour))
+		if row := pending[key]; !row.startedAt.Equal(at) {
+			t.Errorf("visit %d goes on with the start %v, want %v", key.sessionID, row.startedAt, at)
+		}
+	}
+}

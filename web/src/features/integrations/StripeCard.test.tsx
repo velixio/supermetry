@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { privateRequest } from '@/features/settings/privateApi'
-import { en } from '@/messages/en'
+import { mainIntegrations } from '@/messages/mainIntegrations'
 
 import { IntegrationsPage } from './IntegrationsPage'
 import { absoluteWebhookURL, stripeState } from './StripeCard'
@@ -15,7 +15,7 @@ import type { StripeIntegration } from './api'
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest: vi.fn() }))
 
 const request = vi.mocked(privateRequest)
-const s = en.integrationsUi.stripe
+const s = mainIntegrations.stripe
 const path = '/api/private/sites/7/integrations/stripe'
 
 const off: StripeIntegration = {
@@ -77,7 +77,7 @@ function renderPage(role = 'owner') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <IntegrationsPage orgId={3} role={role} siteId={7} />
+      <IntegrationsPage orgId={3} role={role} siteId={7} timezone="Asia/Kolkata" />
     </QueryClientProvider>,
   )
 }
@@ -111,7 +111,7 @@ describe('stripe card', () => {
   it('renders next to an empty catalog and enables Stripe', async () => {
     serve(off)
     renderPage()
-    expect(await screen.findByText(en.integrationsUi.notConfiguredTitle)).toBeInTheDocument()
+    expect(await screen.findByText(mainIntegrations.notConfiguredTitle)).toBeInTheDocument()
     fireEvent.click(await within(card()).findByRole('button', { name: s.enable }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', path, { orgId: 3 }))
     const url = await within(card()).findByLabelText(s.webhookUrl)
@@ -119,6 +119,13 @@ describe('stripe card', () => {
     expect(within(card()).getByText('checkout.session.completed')).toBeInTheDocument()
     expect(within(card()).getByText('payment_intent.succeeded')).toBeInTheDocument()
     expect(within(card()).getByText(s.statusPending)).toBeInTheDocument()
+  })
+
+  it('shows the last event in the zone of the project and names it', async () => {
+    serve(active)
+    renderPage()
+    expect(await within(card()).findByText(/Nov 2, 2026, 3:30/)).toBeVisible()
+    expect(within(card()).getByText('Times in Asia/Kolkata')).toBeVisible()
   })
 
   it('validates and saves the signing secret', async () => {
@@ -185,7 +192,7 @@ describe('stripe card', () => {
     request.mockClear()
 
     renderPage('viewer')
-    expect(await screen.findByText(en.integrationsUi.notConfiguredTitle)).toBeInTheDocument()
+    expect(await screen.findByText(mainIntegrations.notConfiguredTitle)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: s.title })).not.toBeInTheDocument()
     expect(request).not.toHaveBeenCalledWith('GET', path, expect.anything())
   })

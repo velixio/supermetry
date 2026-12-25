@@ -3,8 +3,11 @@ package replay
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -86,5 +89,58 @@ func TestGarbageCollectCSSToleratesUnreadableRecording(t *testing.T) {
 	rows := []retainedReplay{{sessionID: 7, blobKey: key}}
 	if err := garbageCollectCSS(ctx, store, 1, rows, time.Now().Add(time.Hour)); err != nil {
 		t.Fatalf("garbageCollectCSS with an unreadable recording: %v", err)
+	}
+}
+
+// failingStore fails after the first bytes of the recording key.
+type failingStore struct {
+	BlobStore
+	key string
+	err error
+}
+
+func (s failingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	file, err := s.BlobStore.Open(ctx, key)
+	if err != nil || key != s.key || s.err == nil {
+		return file, err
+	}
+	defer file.Close()
+	first := make([]byte, 40)
+	n, _ := io.ReadFull(file, first)
+	return io.NopCloser(io.MultiReader(bytes.NewReader(first[:n]), iotest.ErrReader(s.err))), nil
+}
+
+// When the storage fails while a recording is read, nobody knows which style sheets it uses.
+func TestGarbageCollectCSSStopsWhenTheStorageFails(t *testing.T) {
+	disk, err := NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	used, unused := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, hash := range []string{used, unused} {
+		if _, err := disk.PutIfAbsent(ctx, CSSKey(1, hash), strings.NewReader("body{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := SessionKey(1, time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC), 5)
+	body := append(gzipMember(t, `{"type":4}`+"\n"), gzipMember(t, `{"type":2,"data":{"node":{"_cssRef":"`+used+`"}}}`+"\n")...)
+	if _, err := disk.PutIfAbsent(ctx, key, bytes.NewReader(body)); err != nil {
+		t.Fatal(err)
+	}
+	store := &failingStore{BlobStore: disk, key: key, err: errors.New("the storage is away")}
+	rows := []retainedReplay{{sessionID: 5, blobKey: key}}
+	if err := garbageCollectCSS(ctx, store, 1, rows, time.Now().Add(time.Hour)); !errors.Is(err, store.err) {
+		t.Fatalf("error = %v, want that of the storage", err)
+	}
+	if !cssExists(t, disk, used) || !cssExists(t, disk, unused) {
+		t.Fatal("a style sheet was deleted although the recording could not be read")
+	}
+	store.err = nil
+	if err := garbageCollectCSS(ctx, store, 1, rows, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !cssExists(t, disk, used) || cssExists(t, disk, unused) {
+		t.Fatal("afterwards only the used style sheet should be left")
 	}
 }

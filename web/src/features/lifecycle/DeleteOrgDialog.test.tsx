@@ -10,7 +10,7 @@ import { DeleteOrgDialog } from './DeleteOrgDialog'
 afterEach(cleanup)
 
 function renderDialog(node: ReactNode) {
-  render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>)
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>)
 }
 
 describe('DeleteOrgDialog', () => {
@@ -51,13 +51,34 @@ describe('DeleteOrgDialog', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
+  it('explains the grace period when only a project deleted before is left', async () => {
+    const loadDeletedSites = vi.fn().mockResolvedValue([{ id: 7, name: 'Docs', deleted_at: '2026-10-11T08:00:00Z', purge_at: '2026-10-18T08:00:00Z' }])
+    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites={false} totpEnabled={false} loadDeletedSites={loadDeletedSites} navigate={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete organization' }))
+    expect(await screen.findByText(/restore it for 7 days/i)).toBeVisible()
+    expect(loadDeletedSites).toHaveBeenCalledWith(4)
+  })
+
+  it.each([
+    ['loads', () => new Promise<never>(() => {})],
+    ['cannot be loaded', () => Promise.reject(new Error('offline'))],
+  ])('names both cases while the list of deleted projects %s', async (_, load) => {
+    const loadDeletedSites = vi.fn(load)
+    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites={false} totpEnabled={false} loadDeletedSites={loadDeletedSites} navigate={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete organization' }))
+    await waitFor(() => expect(loadDeletedSites).toHaveBeenCalled())
+    expect(await screen.findByText(/can still be restored, you can restore the organization for 7 days; otherwise/i)).toBeVisible()
+  })
+
   it('explains immediate deletion and navigates home', async () => {
     const remove = vi.fn().mockResolvedValue({ scheduled: false, purge_at: null })
     const navigate = vi.fn()
-    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites={false} totpEnabled={false} remove={remove} navigate={navigate} />)
+    renderDialog(<DeleteOrgDialog orgId={4} orgName="Acme" hasNonDemoSites={false} totpEnabled={false} remove={remove} loadDeletedSites={vi.fn().mockResolvedValue([])} navigate={navigate} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete organization' }))
-    expect(screen.getByText(/deleted now/i)).toBeVisible()
+    expect(await screen.findByText(/demo project data are deleted now/i)).toBeVisible()
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }))
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,8 +29,9 @@ const noticeTimeout = 2 * time.Minute
 // that had failed before is recorded all the same.
 func (s *Service) runSchedule(ctx context.Context, id int64) {
 	dest, sc, err := s.destination(ctx, id)
-	var errs []string
+	var errs, causes []string // for people, and for the log
 	skipped, done, interrupted := 0, 0, false
+	destination := false // an error is about the storage or its settings
 	if err == nil {
 		var client *S3
 		client, err = s.newS3(dest)
@@ -44,10 +46,15 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 				}
 				status, runErr := s.runSite(ctx, client, sc, siteID)
 				switch {
+				case errors.Is(runErr, errSiteDeleted) && sc.SiteID != nil:
+					return // the schedule stays due
+				case errors.Is(runErr, errSiteDeleted):
 				case runErr != nil && ctx.Err() != nil:
 					interrupted = true
 				case runErr != nil:
-					errs = append(errs, fmt.Sprintf("site %d: %v", siteID, runErr))
+					errs = append(errs, fmt.Sprintf("site %d: %s", siteID, shown(runErr)))
+					causes = append(causes, fmt.Sprintf("site %d: %v", siteID, runErr))
+					destination = destination || ofDestination(runErr)
 				case status == "skipped":
 					skipped++
 				default:
@@ -59,7 +66,9 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 	if err != nil && ctx.Err() != nil {
 		interrupted = true
 	} else if err != nil {
-		errs = append(errs, err.Error())
+		errs = append(errs, shown(err))
+		causes = append(causes, err.Error())
+		destination = destination || ofDestination(err)
 	}
 	if interrupted {
 		s.log.Warn("scheduled export interrupted by a server stop; it runs again after the start", "schedule_id", id)
@@ -83,12 +92,12 @@ func (s *Service) runSchedule(ctx context.Context, id int64) {
 		return
 	}
 	if status == "failed" {
-		s.log.Warn("scheduled export failed", "schedule_id", id, "error", message)
+		s.log.Warn("scheduled export failed", "schedule_id", id, "error", truncate(strings.Join(causes, "; "), 2000))
 		// The email goes first: if the server ends before the failure is
 		// recorded, the schedule is still due and the next run sends it.
 		_, mailed := s.mailed.Load(id)
 		if !mailed && (sc.LastStatus == nil || *sc.LastStatus != "failed") {
-			if err := s.notifyFailure(ctx, sc, message); err == nil {
+			if err := s.notifyFailure(ctx, sc, message, destination); err == nil {
 				s.mailed.Store(id, true)
 			} else if ctx.Err() != nil {
 				return
@@ -131,6 +140,9 @@ func (s *Service) sitesOf(ctx context.Context, sc Schedule) ([]int32, error) {
 	return out, rows.Err()
 }
 
+// errSiteDeleted says that a project was deleted, or erased, since the schedule began.
+var errSiteDeleted = errors.New("the project is deleted")
+
 // runSite exports the days not yet exported (all days on the first run or for
 // non-incremental schedules) up to the last closed day in the site's time zone.
 func (s *Service) runSite(ctx context.Context, client *S3, sc Schedule, siteID int32) (string, error) {
@@ -138,7 +150,10 @@ func (s *Service) runSite(ctx context.Context, client *S3, sc Schedule, siteID i
 	err := s.pool.QueryRow(ctx, `
 select (($2::timestamptz at time zone s.timezone)::date - 1)::text,
  least((s.created_at at time zone s.timezone)::date, coalesce((select min(day) from imported_day where site_id=s.id),'infinity'::date))::text
-from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
+from sites s join orgs o on o.id=s.org_id where s.id=$1 and `+siteActive, siteID, s.now()).Scan(&lastClosed, &earliest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errSiteDeleted
+	}
 	if err != nil {
 		return "", fmt.Errorf("load site: %w", err)
 	}
@@ -177,7 +192,7 @@ from sites s where s.id=$1`, siteID, s.now()).Scan(&lastClosed, &earliest)
 		return "", err
 	}
 	if err != nil {
-		_, _ = s.pool.Exec(bg, `update export_runs set status='failed',finished_at=now(),error=$2 where id=$1`, runID, truncate(err.Error(), 1000))
+		_, _ = s.pool.Exec(bg, `update export_runs set status='failed',finished_at=now(),error=$2 where id=$1`, runID, truncate(shown(err), 1000))
 		return "failed", err
 	}
 	tx, err := s.pool.Begin(bg)
@@ -218,6 +233,8 @@ func (s *Service) upload(ctx context.Context, client *S3, key string, siteID int
 	size, err := client.Put(ctx, key, upload)
 	if err != nil && errors.Is(context.Cause(ctx), errUploadStalled) {
 		err = errUploadStalled
+	} else if err != nil && !upload.failed.Load() {
+		err = &StorageError{err}
 	}
 	pr.CloseWithError(err)
 	return size, err
@@ -230,19 +247,25 @@ var errUploadStalled = errors.New("the storage accepted no data for too long")
 // upload waits for the export does not count.
 type uploadReader struct {
 	io.Reader
-	timer *time.Timer
-	stall time.Duration
+	timer  *time.Timer
+	stall  time.Duration
+	failed atomic.Bool // the export itself failed, not the storage
 }
 
 func (r *uploadReader) Read(p []byte) (int, error) {
 	r.timer.Stop()
 	defer r.timer.Reset(r.stall)
-	return r.Reader.Read(p)
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		r.failed.Store(true)
+	}
+	return n, err
 }
 
 // notifyFailure emails the organization's owners and admins once per failing
-// streak, also when ctx ends meanwhile. It fails if nobody could be told.
-func (s *Service) notifyFailure(ctx context.Context, sc Schedule, message string) error {
+// streak, also when ctx ends meanwhile. It fails if nobody could be told. The
+// email asks to check the destination only if that is the problem.
+func (s *Service) notifyFailure(ctx context.Context, sc Schedule, message string, destination bool) error {
 	if s.mailer == nil || !s.mailer.Enabled() {
 		return nil
 	}
@@ -259,12 +282,15 @@ func (s *Service) notifyFailure(ctx context.Context, sc Schedule, message string
 		log.Warn("could not read who gets the email about a failed scheduled export", "error", err)
 		return err
 	}
+	text := fmt.Sprintf("The scheduled export %q failed.\n\n%s\n\nIt will be retried automatically.\n", sc.Name, message)
+	if destination {
+		text = fmt.Sprintf("The scheduled export %q could not be written to its destination.\n\n%s\n\nIt will be retried automatically. Check the destination settings under Settings, Exports.\n", sc.Name, message)
+	}
 	var failed error
 	sent := false
 	for _, email := range emails {
 		sendCtx, done := context.WithTimeout(ctx, noticeTimeout)
-		err := s.mailer.Send(sendCtx, mail.Message{To: email, Subject: "Scheduled export failed: " + sc.Name,
-			Text: fmt.Sprintf("The scheduled export %q could not be written to its destination.\n\n%s\n\nIt will be retried automatically. Check the destination settings under Settings, Exports.\n", sc.Name, message)})
+		err := s.mailer.Send(sendCtx, mail.Message{To: email, Subject: "Scheduled export failed: " + sc.Name, Text: text})
 		done()
 		if err != nil {
 			log.Warn("email about a failed scheduled export not sent", "error", mail.ErrorStep(err)) // the whole error can name the recipient

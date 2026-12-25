@@ -10,9 +10,8 @@ describe('RetentionHeatmap', () => {
   it('shows hand-computed counts and percentages as within-day session returns', () => {
     render(
       <RetentionHeatmap
-        identityWindow="site-local day"
+        identityWindow="day"
         interval="day"
-        retentionMode="within_day_sessions"
         cohorts={[
           { start: '2026-10-06', size: 10, retained: [10, 4, 1] },
           { start: '2026-10-07', size: 8, retained: [8, 2] },
@@ -20,7 +19,6 @@ describe('RetentionHeatmap', () => {
       />,
     )
 
-    expect(screen.getByText(/site-local day/i)).toBeVisible()
     expect(screen.getByText(/cannot identify the same person across days/i)).toBeVisible()
     const table = screen.getByRole('table', { name: 'Within-day returning sessions' })
     expect(within(table).getByRole('columnheader', { name: 'Session 1' })).toBeVisible()
@@ -35,7 +33,6 @@ describe('RetentionHeatmap', () => {
       <RetentionHeatmap
         identityWindow="profile"
         interval="week"
-        retentionMode="classic_profile_return"
         cohorts={[{ start: '2026-10-06', size: 10, retained: [10, 4] }]}
       />,
     )
@@ -44,5 +41,14 @@ describe('RetentionHeatmap', () => {
     expect(screen.queryByText(/cannot identify the same person across days/i)).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Week 0' })).toBeVisible()
     expect(screen.getByRole('columnheader', { name: 'Week 1' })).toBeVisible()
+  })
+
+  it('counts installs across days in an app project', () => {
+    render(<RetentionHeatmap identityWindow="install" interval="day" cohorts={[{ start: '2026-10-06', size: 10, retained: [10, 4] }]} />)
+
+    expect(screen.queryByText(/cannot identify the same person across days/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Returning installs' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: 'Day 1' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: '4 installs, 40%' })).toBeVisible()
   })
 })

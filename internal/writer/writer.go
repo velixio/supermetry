@@ -963,7 +963,7 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	return storeUndeleted(ctx, pool, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting}, func(tx pgx.Tx, events []Event) error {
+	return storeUndeleted(ctx, pool, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits}, func(tx pgx.Tx, events []Event) error {
 		lateDays := olderLocalDays(w, events, w.now(), eventDay)
 		if len(lateDays) != 0 {
 			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
@@ -1304,7 +1304,7 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return storeUndeleted(ctx, pool, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+	return storeUndeleted(ctx, pool, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst, end: w.endVisits}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
 		// The database can have been away since these were taken.
 		for i := range snapshots {
 			if w.eventsFirst(&snapshots[i]) {

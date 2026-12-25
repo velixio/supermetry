@@ -25,7 +25,7 @@ func Resolve(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
 			if err != nil {
 				continue
 			}
-			hop = hop.Unmap()
+			hop = hop.Unmap().WithZone("") // a zone can be a text of any length
 			if isPublic(hop) && !contains(trusted, hop) {
 				return hop, true
 			}

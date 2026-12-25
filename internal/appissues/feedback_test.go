@@ -12,6 +12,8 @@ import (
 
 	"supermetry/internal/appissues"
 	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
+	"supermetry/internal/lateerase"
 )
 
 func (f fixture) event(t *testing.T, id string, issue int64, ts time.Time) {
@@ -337,6 +339,47 @@ func TestFeedbackDoesNotFindAnotherProjectsEvent(t *testing.T) {
 	}
 }
 
+// A report has the hash of its writer, or else that of the user of its event, never
+// that of another project's event.
+func TestFeedbackKeepsTheHashOfTheUser(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	own, users := strings.Repeat("o", 32), strings.Repeat("u", 32)
+	stored := func(id string, site int32) {
+		t.Helper()
+		f.event(t, id, f.issue, testNow)
+		f.exec(t, `update app_events set user_hash = $1, site_id = $2 where event_id = $3`, []byte(users), site, id)
+		f.eventBody(t, site, id, testNow)
+	}
+	stored("known", 7)
+	stored("foreign", 8)
+	w := appissues.NewFeedbackWriter(f.pool, 0)
+	if err := w.Write(ctx, []appissues.FeedbackItem{
+		{SiteID: 7, At: testNow, EventID: "known", Message: "from the event"},
+		{SiteID: 7, At: testNow, EventID: "known", UserHash: []byte(own), Message: "own before the event"},
+		{SiteID: 7, At: testNow, EventID: "foreign", Message: "event of another project"},
+		{SiteID: 7, At: testNow, EventID: "late", Message: "late event"},
+		{SiteID: 7, At: testNow, EventID: "late", UserHash: []byte(own), Message: "own and late event"},
+		{SiteID: 7, At: testNow, UserHash: []byte(own), Message: "own without event"},
+		{SiteID: 7, At: testNow, Message: "nothing known"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tick, _ := runFeedback(t, w) // after Write, which is not for two at once
+	stored("late", 7)
+	// The reports of testNow count as kept for long: the search begins when they are stored.
+	tick(time.Now().Add(3 * time.Second))
+	for message, want := range map[string]string{
+		"from the event": users, "own before the event": own, "event of another project": "", "late event": users,
+		"own and late event": own, "own without event": own, "nothing known": "",
+	} {
+		var got []byte
+		if err := f.pool.QueryRow(ctx, `select user_hash from app_feedback where message = $1`, message).Scan(&got); err != nil || string(got) != want {
+			t.Errorf("%s: hash %q, want %q (%v)", message, got, want, err)
+		}
+	}
+}
+
 func TestFeedbackWriterQueueIsBounded(t *testing.T) {
 	f := newFixture(t)
 	w := appissues.NewFeedbackWriter(f.pool, 2)
@@ -381,5 +424,245 @@ func TestImpactCountsTheLast30DaysOnly(t *testing.T) {
 	}
 	if _, err := f.svc.Impact(ctx, 7, f.foreign); err == nil {
 		t.Fatal("foreign issue readable")
+	}
+}
+
+func TestLateFeedbackOfAnErasedUserIsLeftOut(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	user := []byte(strings.Repeat("u", 32))
+	f.exec(t, `insert into app_erasure_requests(site_id,user_hash,status,requested_by,completed_at) values (7,$1,'done','user:1',now())`, user)
+	late, now := time.Now().Add(-10*time.Minute), time.Now()
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, []appissues.FeedbackItem{
+		{SiteID: 7, At: late, Message: "late", UserHash: user},
+		{SiteID: 7, At: late, Message: "nobody"},
+		{SiteID: 7, At: late, Message: "other", UserHash: []byte(strings.Repeat("o", 32))},
+		{SiteID: 7, At: now, Message: "new", UserHash: user},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := f.pool.QueryRow(ctx, `select string_agg(message,' ' order by message) from app_feedback`).Scan(&stored); err != nil || stored != "new nobody other" {
+		t.Fatalf("stored: %s, %v", stored, err)
+	}
+}
+
+func TestLateFeedbackWithoutAUserIsLeftOutWithItsErasedEvent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	hash := []byte(strings.Repeat("u", 32))
+	now := time.Now()
+	late := now.Add(-10 * time.Minute)
+	for _, id := range []string{"erased", "body", "user"} {
+		f.event(t, id, f.issue, late)
+	}
+	f.eventBody(t, 7, "body", late)                                                                        // it never had a user: an erasure takes the body too
+	f.exec(t, `update app_events set user_hash=$1 where event_id='user'`, []byte(strings.Repeat("o", 32))) // someone else
+	reports := func(suffix string, at time.Time) (items []appissues.FeedbackItem) {
+		for _, id := range []string{"erased", "body", "user", "unknown", ""} {
+			items = append(items, appissues.FeedbackItem{SiteID: 7, At: at, Message: id + suffix, EventID: id})
+		}
+		return items
+	}
+	stored := func() (messages string) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `select coalesce(string_agg(message,' ' order by message),'') from app_feedback`).Scan(&messages); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, `delete from app_feedback`)
+		return messages
+	}
+	write := func(items []appissues.FeedbackItem) {
+		t.Helper()
+		if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, items); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := "- body- erased- unknown- user-"
+	write(reports("-", late))
+	if got := stored(); got != all {
+		t.Fatalf("without an erasure: %s", got)
+	}
+	f.exec(t, `insert into app_erasure_requests(site_id,user_hash,status,requested_by,created_at,completed_at) values (7,$1,'done','user:1',$2,now())`, hash, late.Add(-time.Hour))
+	write(reports("-", late))
+	if got := stored(); got != all {
+		t.Fatalf("after an erasure before the reports: %s", got)
+	}
+	f.exec(t, `update app_erasure_requests set created_at=now()`)
+	write(append(reports("-", late), reports("+", now)...))
+	if got := stored(); got != "+ - body+ body- erased+ unknown+ unknown- user+ user-" {
+		t.Fatalf("after the erasure of a user: %s", got)
+	}
+	f.exec(t, `delete from app_erasure_requests`)
+	f.exec(t, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by) values (7,1,$1,'pending','user:1')`, hash)
+	f.exec(t, `update app_events set install_hash=$1 where event_id='user'`, hash)
+	write(reports("-", late))
+	if got := stored(); got != "- body- unknown- user-" {
+		t.Fatalf("during the erasure of an install: %s", got)
+	}
+}
+
+// The erasure is running, and the event still has its user: the report is compared by it.
+func TestLateFeedbackIsComparedByTheUserOfItsEvent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice, bob, phone := []byte(strings.Repeat("a", 32)), []byte(strings.Repeat("b", 32)), []byte(strings.Repeat("p", 32))
+	late := time.Now().Add(-10 * time.Minute)
+	for id, user := range map[string][]byte{"alice": alice, "bob": bob, "phone": bob} {
+		f.event(t, id, f.issue, late)
+		f.eventBody(t, 7, id, late)
+		f.exec(t, `update app_events set user_hash=$1 where event_id=$2`, user, id)
+	}
+	f.exec(t, `update app_events set install_hash=$1 where event_id='phone'`, phone)
+	f.exec(t, `insert into app_erasure_requests(site_id,user_hash,status,requested_by) values (7,$1,'pending','user:1')`, alice)
+	f.exec(t, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by)
+values (7,1,sha256(convert_to('i:'||encode($1::bytea,'hex'),'UTF8')),'pending','user:1')`, phone)
+	var items []appissues.FeedbackItem
+	for _, id := range []string{"alice", "bob", "phone"} {
+		items = append(items, appissues.FeedbackItem{SiteID: 7, At: late, Message: id + "-late", EventID: id},
+			appissues.FeedbackItem{SiteID: 7, At: time.Now(), Message: id + "-new", EventID: id})
+	}
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := f.pool.QueryRow(ctx, `select string_agg(message,' ' order by message) from app_feedback`).Scan(&stored); err != nil || stored != "alice-new bob-late bob-new phone-new" {
+		t.Fatalf("stored: %s, %v", stored, err)
+	}
+}
+
+// An erasure deletes the reports about the events of the user, whoever wrote them. A late one
+// is treated the same, and the reports about other events stay.
+func TestLateFeedbackOfAnotherUserIsLeftOutWithTheErasedEvent(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice, bob := []byte(strings.Repeat("a", 32)), []byte(strings.Repeat("b", 32))
+	late := time.Now().Add(-10 * time.Minute)
+	for _, event := range []struct {
+		id   string
+		user []byte
+		body bool
+	}{
+		{"alice", alice, true}, {"cleared", nil, false},
+		{"bob", bob, true}, {"bob-no-body", bob, false}, {"anonymous", nil, true},
+	} {
+		f.event(t, event.id, f.issue, late)
+		f.exec(t, `update app_events set user_hash=$1 where event_id=$2`, event.user, event.id)
+		if event.body {
+			f.eventBody(t, 7, event.id, late)
+		}
+	}
+	f.exec(t, `insert into app_erasure_requests(site_id,user_hash,status,requested_by) values (7,$1,'pending','user:1')`, alice)
+	items := []appissues.FeedbackItem{{SiteID: 7, At: late, Message: "no-event", UserHash: bob}}
+	for _, id := range []string{"alice", "cleared", "bob", "bob-no-body", "anonymous"} {
+		items = append(items, appissues.FeedbackItem{SiteID: 7, At: late, Message: id, EventID: id, UserHash: bob})
+	}
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := f.pool.QueryRow(ctx, `select string_agg(message,' ' order by message collate "C") from app_feedback`).Scan(&stored); err != nil || stored != "anonymous bob bob-no-body no-event" {
+		t.Fatalf("stored: %s, %v", stored, err)
+	}
+}
+
+// The database can be away when the server starts.
+func TestFeedbackOfAnEarlierRunIsLoadedLater(t *testing.T) {
+	f := newFixture(t)
+	at := time.Now()
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(t.Context(), []appissues.FeedbackItem{{SiteID: 7, At: at, EventID: lateEvent, Message: "broken"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.event(t, lateEvent, f.issue, at)
+	f.eventBody(t, 7, lateEvent, at)
+	f.exec(t, `alter table app_feedback rename to app_feedback_away`)
+	w := appissues.NewFeedbackWriter(f.pool, 0)
+	tick, stop := runFeedback(t, w)
+	tick(at) // after the first try
+	f.exec(t, `alter table app_feedback_away rename to app_feedback`)
+	tick(at.Add(2 * time.Minute))
+	tick(at.Add(3 * time.Minute))
+	if got, _ := f.feedbackIssue(t, lateEvent); got != f.issue {
+		t.Errorf("issue = %d, want %d", got, f.issue)
+	}
+	stop()
+	if n := w.Waiting(); n != 0 {
+		t.Errorf("%d reports still wait", n)
+	}
+}
+
+// While a late event of the project is being stored without its details, a late report about
+// an event waits and is stored afterwards, though its first attempts ran out of time. Other
+// reports do not wait, and reports do not wait for each other.
+func TestOnlyLateReportsAboutEventsWait(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	hold := func(lock func(context.Context, pgx.Tx, []int32) error) pgx.Tx {
+		t.Helper()
+		tx, err := f.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(ctx) })
+		if err := lock(ctx, tx, []int32{7}); err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	count := func() (n int) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `select count(*) from app_feedback`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	late := time.Now().Add(-10 * time.Minute)
+	about := appissues.FeedbackItem{SiteID: 7, At: late, Message: "late", EventID: "unknown"}
+	short, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	w := appissues.NewFeedbackWriter(f.pool, 0)
+
+	reports := hold(lateerase.LockReports)
+	if err := w.Write(short, []appissues.FeedbackItem{about}); err != nil {
+		t.Fatalf("beside another report: %v", err)
+	}
+	if err := reports.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	event := hold(lateerase.LockEvents)
+	if err := w.Write(short, []appissues.FeedbackItem{
+		{SiteID: 7, At: time.Now(), Message: "new", EventID: "unknown"},
+		{SiteID: 7, At: late, Message: "about no event", UserHash: []byte(strings.Repeat("u", 32))},
+	}); err != nil {
+		t.Fatalf("beside an event: %v", err)
+	}
+	if n := count(); n != 3 {
+		t.Fatalf("%d reports are stored, want 3", n)
+	}
+
+	w = appissues.NewFeedbackWriter(f.pool, 0)
+	w.SetFirstAttempt(100 * time.Millisecond)
+	w.CountDrops(func(int32, time.Time, dropstats.Reason) { t.Error("a report is lost") })
+	run, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- w.Run(run) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	w.Add(about)
+	time.Sleep(4 * time.Second) // a flush after two, then several attempts
+	if n := count(); n != 3 {
+		t.Fatalf("while the event is being stored: %d reports, want 3", n)
+	}
+	if err := event.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); count() != 4; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("after the event: %d reports, want 4", count())
+		}
 	}
 }

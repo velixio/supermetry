@@ -55,7 +55,7 @@ describe('site settings', () => {
 
   it('shows all settings tabs including Tracking', async () => {
     renderWithRouter(<SiteSettingsTabs org="acme" site="docs" current="installation" />)
-    for (const label of ['General', 'Installation', 'Tracking', 'Goals', 'Funnels', 'Shares', 'Reports', 'Alerts', 'Imports & export']) {
+    for (const label of ['General', 'Installation', 'Tracking', 'Shares', 'Reports', 'Alerts', 'Imports & export']) {
       expect(await screen.findByRole('link', { name: label })).toBeVisible()
     }
     expect(screen.getByRole('link', { name: 'Installation' })).toHaveAttribute(

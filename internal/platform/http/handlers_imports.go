@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func copyUpload(dst io.Writer, src io.Reader, max int64) error {
 func saveImportMultipart(r *http.Request, tempDir string, max int64) (upload importUpload, resultErr error) {
 	reader, err := r.MultipartReader()
 	if err != nil {
-		return upload, errors.New("request must be multipart/form-data")
+		return upload, uploadProblem("request must be multipart/form-data")
 	}
 	defer func() {
 		if resultErr != nil && upload.Path != "" {
@@ -79,7 +80,7 @@ func saveImportMultipart(r *http.Request, tempDir string, max int64) (upload imp
 		case "file":
 			if upload.Path != "" || part.FileName() == "" {
 				part.Close()
-				return upload, errors.New("exactly one import file is required")
+				return upload, uploadProblem("exactly one import file is required")
 			}
 			file, err := os.CreateTemp(tempDir, "supermetry-import-*")
 			if err != nil {
@@ -111,14 +112,38 @@ func saveImportMultipart(r *http.Request, tempDir string, max int64) (upload imp
 		}
 	}
 	if upload.Path == "" {
-		return upload, errors.New("import file is required")
+		return upload, uploadProblem("import file is required")
 	}
 	switch upload.Source {
 	case "plausible", "umami", "ga4", "mixpanel", "amplitude":
 	default:
-		return upload, errors.New("source must be plausible, umami, ga4, mixpanel or amplitude")
+		return upload, uploadProblem("source must be plausible, umami, ga4, mixpanel or amplitude")
 	}
 	return upload, nil
+}
+
+// uploadProblem is what is wrong with the fields of an upload, in words for the person who sent it.
+type uploadProblem string
+
+func (p uploadProblem) Error() string { return string(p) }
+
+// writeUploadError answers an error of saveImportMultipart. Errors of the connection and of the
+// temporary file name addresses and paths, so those are only logged.
+func writeUploadError(w http.ResponseWriter, err error) {
+	var problem uploadProblem
+	var tooLarge *http.MaxBytesError
+	var file *fs.PathError
+	switch {
+	case errors.As(err, &problem):
+		writeProblem(w, http.StatusBadRequest, "Bad request", problem.Error())
+	case errors.Is(err, errImportTooLarge), errors.As(err, &tooLarge):
+		writeProblem(w, http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge), "import file exceeds size limit")
+	case errors.As(err, &file):
+		internalError(w, err)
+	default:
+		reqlog.Failure(w, requestOf(w), "import upload could not be read", err)
+		writeProblem(w, http.StatusBadRequest, "Bad request", "the upload could not be read; try again")
+	}
 }
 
 func (h *handler) createImport(w http.ResponseWriter, r *http.Request) {
@@ -140,11 +165,7 @@ func (h *handler) createImport(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes+(1<<20))
 	upload, err := saveImportMultipart(r, "", maxImportBytes)
 	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, errImportTooLarge) || strings.Contains(err.Error(), "request body too large") {
-			status = http.StatusRequestEntityTooLarge
-		}
-		writeProblem(w, status, http.StatusText(status), err.Error())
+		writeUploadError(w, err)
 		return
 	}
 	replaceValue := r.URL.Query().Get("replace")
@@ -197,38 +218,33 @@ func (h *handler) listImports(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (h *handler) deleteImport(w http.ResponseWriter, r *http.Request) {
+// importPrincipal finds the import of the URL and authorizes access to it, see
+// findNumbered.
+func (h *handler) importPrincipal(w http.ResponseWriter, r *http.Request) (authz.Principal, imports.Import, bool) {
 	principal, ok := h.principal(w, r)
 	if !ok {
-		return
+		return authz.Principal{}, imports.Import{}, false
 	}
 	if h.deps.Imports == nil {
 		unavailable(w, "import")
-		return
+		return authz.Principal{}, imports.Import{}, false
 	}
-	id, err := parseInt64(r.PathValue("import"))
-	if err != nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "import not found")
-		return
-	}
-	item, err := h.deps.Imports.Get(r.Context(), id)
-	if errors.Is(err, imports.ErrNotFound) {
-		writeProblem(w, http.StatusNotFound, "Not found", "import not found")
-		return
-	}
-	if err != nil {
-		serviceError(w, err)
-		return
-	}
-	principal, _, ok = h.visibleSite(w, principal, item.SiteID)
+	_, item, ok := findNumbered(h, w, r, principal, numbered[imports.Import]{
+		name: "import", param: "import", action: authz.ActionSiteEdit, roles: []authz.Role{authz.RoleOwner, authz.RoleAdmin}, ready: true, missing: imports.ErrNotFound,
+		get: func(ctx context.Context, id int64) (imports.Import, int32, error) {
+			item, err := h.deps.Imports.Get(ctx, id)
+			return item, item.SiteID, err
+		},
+	})
+	return principal, item, ok
+}
+
+func (h *handler) deleteImport(w http.ResponseWriter, r *http.Request) {
+	principal, item, ok := h.importPrincipal(w, r)
 	if !ok {
 		return
 	}
-	if !roleAllowed(principal.Role, []authz.Role{authz.RoleOwner, authz.RoleAdmin}) || !authz.Can(principal, authz.ActionSiteEdit, item.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return
-	}
-	deleted, err := h.deps.Imports.Delete(r.Context(), id)
+	deleted, err := h.deps.Imports.Delete(r.Context(), item.ID)
 	if err != nil {
 		serviceError(w, err)
 		return
@@ -237,7 +253,7 @@ func (h *handler) deleteImport(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not found", "import not found")
 		return
 	}
-	if err := h.auditMutation(r.Context(), principal, "import.deleted", "import", id, item.SiteID); err != nil {
+	if err := h.auditMutation(r.Context(), principal, "import.deleted", "import", item.ID, item.SiteID); err != nil {
 		serviceError(w, err)
 		return
 	}

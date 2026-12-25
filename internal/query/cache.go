@@ -19,6 +19,17 @@ import (
 )
 
 const defaultCacheCapacity = 1024
+
+// maxCacheBytes limits what all results together take, by the estimate of
+// responseBytes. A card with ten rows takes about 5 KB. With a comparison it takes about
+// 15 KB, because the comparison period is also stored as a result of its own, so that
+// about 550 such cards fit. One result with 1,000 long paths can take several MB.
+const maxCacheBytes = 8 << 20
+
+// maxEntryShare: a result that takes more than this part of the limit is not kept,
+// because it would push out most of the others.
+const maxEntryShare = 4
+
 const closeMetadataTTL = 3 * time.Second
 
 // provisionalTTL is how long an answer is kept whose notice about left-out events
@@ -34,13 +45,16 @@ type Key [sha256.Size]byte
 type cacheEntry struct {
 	key       Key
 	response  api.QueryResponse
+	bytes     int
 	expiresAt time.Time // of a provisional answer; zero for the others
 }
 
-// Cache is a concurrency-safe, fixed-capacity LRU of closed-range results.
+// Cache is a concurrency-safe LRU of closed-range results, limited in number and bytes.
 type Cache struct {
 	mu       sync.Mutex
 	capacity int
+	maxBytes int
+	bytes    int // of all entries
 	entries  map[Key]*list.Element
 	recent   *list.List
 	now      func() time.Time
@@ -75,6 +89,7 @@ func NewCache(capacity int) *Cache {
 	}
 	return &Cache{
 		capacity:   capacity,
+		maxBytes:   maxCacheBytes,
 		entries:    make(map[Key]*list.Element, capacity),
 		recent:     list.New(),
 		now:        time.Now,
@@ -109,50 +124,68 @@ func (c *Cache) Get(key Key) (api.QueryResponse, bool) {
 
 // get is Get and also says whether the answer is provisional.
 func (c *Cache) get(key Key) (response api.QueryResponse, provisional, ok bool) {
+	entry := c.lookup(key)
+	if entry == nil {
+		return api.QueryResponse{}, false, false
+	}
+	// An entry never changes, so the copy needs no lock.
+	return cloneResponse(entry.response), !entry.expiresAt.IsZero(), true
+}
+
+func (c *Cache) lookup(key Key) *cacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	element, ok := c.entries[key]
 	if !ok {
-		return api.QueryResponse{}, false, false
+		return nil
 	}
 	entry := element.Value.(*cacheEntry)
-	provisional = !entry.expiresAt.IsZero()
-	if provisional && !c.now().Before(entry.expiresAt) {
-		delete(c.entries, key)
-		c.recent.Remove(element)
-		return api.QueryResponse{}, false, false
+	if !entry.expiresAt.IsZero() && !c.now().Before(entry.expiresAt) {
+		c.remove(element)
+		return nil
 	}
 	c.recent.MoveToFront(element)
-	return cloneResponse(entry.response), provisional, true
+	return entry
 }
 
-// Put adds or replaces a response and evicts the least recently used entry
-// when the cache is full.
+// Put adds or replaces a response and evicts the least recently used entries
+// when the cache is full. It does not keep a very large response.
 func (c *Cache) Put(key Key, response api.QueryResponse) { c.put(key, response, false) }
 
 // put is Put, and keeps a provisional answer only for provisionalTTL.
 func (c *Cache) put(key Key, response api.QueryResponse, provisional bool) {
+	size := responseBytes(response)
+	var entry *cacheEntry // nil if the response is too large
+	if size <= c.maxBytes/maxEntryShare {
+		entry = &cacheEntry{key: key, response: cloneResponse(response), bytes: size}
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	entry := &cacheEntry{key: key, response: cloneResponse(response)}
+	if element, ok := c.entries[key]; ok {
+		c.remove(element)
+	}
+	if entry == nil {
+		return
+	}
 	if provisional {
 		entry.expiresAt = c.now().Add(provisionalTTL)
 	}
-	if element, ok := c.entries[key]; ok {
-		element.Value = entry
-		c.recent.MoveToFront(element)
-		return
+	c.entries[key] = c.recent.PushFront(entry)
+	c.bytes += size
+	for c.recent.Len() > c.capacity || c.bytes > c.maxBytes {
+		c.remove(c.recent.Back())
 	}
-	element := c.recent.PushFront(entry)
-	c.entries[key] = element
-	if c.recent.Len() <= c.capacity {
-		return
-	}
-	oldest := c.recent.Back()
-	delete(c.entries, oldest.Value.(*cacheEntry).key)
-	c.recent.Remove(oldest)
+}
+
+// remove needs c.mu.
+func (c *Cache) remove(element *list.Element) {
+	entry := element.Value.(*cacheEntry)
+	delete(c.entries, entry.key)
+	c.recent.Remove(element)
+	c.bytes -= entry.bytes
 }
 
 // InvalidateSite expires close metadata immediately. Result entries do not
@@ -198,9 +231,16 @@ func (c *Cache) closeMetadata(ctx context.Context, engine *Engine, siteID int32)
 			return closeMetadata{}, loadErr
 		}
 		c.metadataMu.Lock()
+		// Those of sites that nobody looks at any more go too.
+		now = time.Now()
+		for site, entry := range c.metadata {
+			if !now.Before(entry.expiresAt) {
+				delete(c.metadata, site)
+			}
+		}
 		if c.generation[siteID] == generation {
 			c.metadata[siteID] = closeMetadataEntry{
-				value: loaded, expiresAt: time.Now().Add(closeMetadataTTL),
+				value: loaded, expiresAt: now.Add(closeMetadataTTL),
 			}
 		}
 		c.metadataMu.Unlock()

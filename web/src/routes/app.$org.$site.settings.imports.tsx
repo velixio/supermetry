@@ -23,6 +23,8 @@ function ImportsRoute() {
     <ImportsExportPage
       orgId={membership.org.id}
       siteId={site.id}
+      timezone={site.timezone || 'UTC'}
+      canImport={membership.role === 'owner' || membership.role === 'admin'}
       search={search}
       onSearchChange={(patch) => void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })}
     />

@@ -42,6 +42,27 @@ func SamePlace(a, b StorageSettings) (bool, error) {
 		leftInfo != nil && rightInfo != nil && os.SameFile(leftInfo, rightInfo), nil
 }
 
+// IsPlace reports whether two storages are exactly the same place. It returns an error
+// if it cannot tell.
+func IsPlace(a, b StorageSettings) (bool, error) {
+	same, err := SamePlace(a, b)
+	if err != nil || !same {
+		return false, err
+	}
+	if a.Backend.V == "s3" {
+		return s3Root(a.S3.V.Prefix) == s3Root(b.S3.V.Prefix), nil
+	}
+	left, leftInfo, err := realPath(a.Dir.V)
+	if err != nil {
+		return false, err
+	}
+	right, rightInfo, err := realPath(b.Dir.V)
+	if err != nil {
+		return false, err
+	}
+	return left == right || leftInfo != nil && rightInfo != nil && os.SameFile(leftInfo, rightInfo), nil
+}
+
 // inside reports whether the paths are the same or one contains the other.
 func inside(a, b, separator string) bool {
 	a, b = strings.TrimSuffix(a, separator)+separator, strings.TrimSuffix(b, separator)+separator

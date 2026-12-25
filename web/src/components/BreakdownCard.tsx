@@ -9,6 +9,7 @@ import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspec
 import { InspectButton } from './InspectButton'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
 import { fmt } from '@/lib/format'
+import { useSourcesKept } from '@/lib/sources-kept'
 import type { Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
 
@@ -51,6 +52,7 @@ function filterAccessibleLabel(dimension: string, label: string, display: string
 
 export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
   const filterDescriptionId = useId()
+  const sourcesAreKept = useSourcesKept()
   const panelId = useId()
   const siteHost = primaryHost(allowedHosts)
   const fullReportRef = useRef<HTMLButtonElement>(null)
@@ -156,7 +158,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
             <tbody>
               {rows.map((row, index) => {
                 const label = String(row[activeTab.dimension] ?? '')
-                const display = breakdownLabel(activeTab.dimension, label)
+                const display = breakdownLabel(activeTab.dimension, label, sourcesAreKept)
                 const placeCountry = String(row.country ?? '')
                 const placeWithoutCountry = (activeTab.dimension === 'region' || activeTab.dimension === 'city') && placeCountry === ''
                 const rawValue = Number(row[activeTab.metric] ?? 0)
@@ -210,7 +212,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
         <ol className="flex min-w-0 flex-col p-2">
           {rows.map((row, index) => {
             const label = String(row[activeTab.dimension] ?? '')
-            const display = breakdownLabel(activeTab.dimension, label)
+            const display = breakdownLabel(activeTab.dimension, label, sourcesAreKept)
             const country = String(row.country ?? (activeTab.dimension === 'country' ? label : ''))
             const placeWithoutCountry = (activeTab.dimension === 'region' || activeTab.dimension === 'city') && country === ''
             const rawValue = Number(row[activeTab.metric] ?? 0)

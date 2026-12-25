@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -186,29 +187,14 @@ func (h *handler) goalPrincipal(w http.ResponseWriter, r *http.Request, action a
 	if !ok {
 		return authz.Principal{}, goalResponse{}, false
 	}
-	id, err := parseInt64(r.PathValue("goal"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "goal not found")
-		return authz.Principal{}, goalResponse{}, false
-	}
-	var goal goalResponse
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `select id,site_id,kind,match,value,coalesce(prop_key,''),coalesce(prop_value,''),name,coalesce(currency,''),scroll_threshold from goals where id=$1`, id).Scan(&goal.ID, &goal.SiteID, &goal.Kind, &goal.Match, &goal.Value, &goal.PropKey, &goal.PropValue, &goal.Name, &goal.Currency, &goal.ScrollThreshold)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, "Not found", "goal not found")
-		return authz.Principal{}, goalResponse{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, goalResponse{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, goal.SiteID); !ok {
-		return authz.Principal{}, goalResponse{}, false
-	}
-	if !roleAllowed(principal.Role, h.resourceRoles(r)) || !authz.Can(principal, action, goal.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, goalResponse{}, false
-	}
-	return principal, goal, true
+	_, goal, ok := findNumbered(h, w, r, principal, numbered[goalResponse]{
+		name: "goal", param: "goal", action: action, roles: h.resourceRoles(r), ready: h.deps.Store != nil, missing: pgx.ErrNoRows,
+		get: func(ctx context.Context, id int64) (goal goalResponse, siteID int32, err error) {
+			err = h.deps.Store.Pool.QueryRow(ctx, `select id,site_id,kind,match,value,coalesce(prop_key,''),coalesce(prop_value,''),name,coalesce(currency,''),scroll_threshold from goals where id=$1`, id).Scan(&goal.ID, &goal.SiteID, &goal.Kind, &goal.Match, &goal.Value, &goal.PropKey, &goal.PropValue, &goal.Name, &goal.Currency, &goal.ScrollThreshold)
+			return goal, goal.SiteID, err
+		},
+	})
+	return principal, goal, ok
 }
 
 func validGoal(input goalInput) bool {
@@ -396,30 +382,17 @@ func (h *handler) funnelPrincipal(w http.ResponseWriter, r *http.Request, action
 	if !ok {
 		return authz.Principal{}, funnelResponse{}, false
 	}
-	id, err := parseInt64(r.PathValue("funnel"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "funnel not found")
-		return authz.Principal{}, funnelResponse{}, false
-	}
-	var funnel funnelResponse
-	var steps []byte
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `select id,site_id,name,steps from funnels where id=$1`, id).Scan(&funnel.ID, &funnel.SiteID, &funnel.Name, &steps)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, "Not found", "funnel not found")
-		return authz.Principal{}, funnelResponse{}, false
-	}
-	if err != nil || json.Unmarshal(steps, &funnel.Steps) != nil {
-		serviceError(w, err)
-		return authz.Principal{}, funnelResponse{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, funnel.SiteID); !ok {
-		return authz.Principal{}, funnelResponse{}, false
-	}
-	if !roleAllowed(principal.Role, h.resourceRoles(r)) || !authz.Can(principal, action, funnel.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, funnelResponse{}, false
-	}
-	return principal, funnel, true
+	_, funnel, ok := findNumbered(h, w, r, principal, numbered[funnelResponse]{
+		name: "funnel", param: "funnel", action: action, roles: h.resourceRoles(r), ready: h.deps.Store != nil, missing: pgx.ErrNoRows,
+		get: func(ctx context.Context, id int64) (funnel funnelResponse, siteID int32, err error) {
+			var steps []byte
+			if err := h.deps.Store.Pool.QueryRow(ctx, `select id,site_id,name,steps from funnels where id=$1`, id).Scan(&funnel.ID, &funnel.SiteID, &funnel.Name, &steps); err != nil {
+				return funnel, 0, err
+			}
+			return funnel, funnel.SiteID, json.Unmarshal(steps, &funnel.Steps)
+		},
+	})
+	return principal, funnel, ok
 }
 
 func validFunnel(input funnelInput) ([]byte, bool) {

@@ -12,11 +12,15 @@ import (
 type sessionSink struct {
 	mu    sync.Mutex
 	items []appsessions.Update
+	full  bool
 }
 
 func (s *sessionSink) Enqueue(u appsessions.Update) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.full {
+		return false
+	}
 	s.items = append(s.items, u)
 	return true
 }

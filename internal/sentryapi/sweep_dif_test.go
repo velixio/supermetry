@@ -5,10 +5,12 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"supermetry/internal/debugfile"
+	"supermetry/internal/replay"
 )
 
 func TestSweepKeepsChunksOfDebugFileUploads(t *testing.T) {
@@ -120,5 +122,158 @@ func TestDifsSameDebugIDDifferentContentKeepsSeparateCaches(t *testing.T) {
 	}
 	if len(keys) != 2 {
 		t.Fatalf("want one cache per distinct content, got %v", keys)
+	}
+}
+
+// newDIFEnv has a finished upload of a debug file for project 10, with a cache.
+func newDIFEnv(t *testing.T) (e *env, token, sum string, req map[string]any, raw, cache string) {
+	t.Helper()
+	e = newEnv(t, func(d *Deps) {
+		d.Builders = map[string]CacheBuilder{"proguard": {Version: 1, Build: func(_ context.Context, _ debugfile.Object, _ io.ReaderAt, _ int64, out io.Writer) ([]string, error) {
+			_, err := out.Write([]byte("cache"))
+			return nil, err
+		}}}
+	})
+	token = e.svc(t, e.owner, []string{Scope}, nil)
+	sum, req = e.difReq(proguardFile, proguardName)
+	e.sendDIF(t, token, "appsite00010", sum, req)
+	if err := e.deps.Pool.QueryRow(context.Background(), `select cache_key from app_debug_files limit 1`).Scan(&cache); err != nil {
+		t.Fatal(err)
+	}
+	raw = "difs/" + strconv.FormatInt(e.owner.OrgID, 10) + "/" + sum
+	if !e.hasBlob(t, raw) || !e.hasBlob(t, cache) {
+		t.Fatal("expected raw and cache blobs")
+	}
+	return e, token, sum, req, raw, cache
+}
+
+func (e *env) sendDIF(t *testing.T, token, project, sum string, req map[string]any) {
+	t.Helper()
+	e.difs(t, token, project, map[string]map[string]any{sum: req})
+	e.upload(t, token, "file", sum, proguardFile)
+	if got := e.waitDIF(t, token, project, sum, req); got["state"] != "ok" || got["dif"] == nil {
+		t.Fatal(got)
+	}
+}
+
+// The caches of an erased project go with the upload, though the rows that name them are
+// gone before.
+func TestEraseRemovesDebugFileCaches(t *testing.T) {
+	e, _, _, _, raw, cache := newDIFEnv(t)
+	ctx := context.Background()
+	e.mustExec(t, `update sites set deleted_at=now(), erased_at=now() where id=10`)
+	if err := EraseReleaseData(ctx, e.deps.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepErased(ctx, e.deps.Pool, e.blobs); err != nil {
+		t.Fatal(err)
+	}
+	if e.hasBlob(t, raw) || e.hasBlob(t, cache) {
+		t.Fatal("files of the erased project are left")
+	}
+}
+
+// A cache without an upload, as earlier releases left it, goes with the daily sweep. Those
+// of living uploads stay, and so do files that are not old.
+func TestSweepRemovesCachesWithoutAnUpload(t *testing.T) {
+	e, _, _, _, raw, cache := newDIFEnv(t)
+	ctx := context.Background()
+	lost := "difcache/" + strconv.FormatInt(e.owner.OrgID, 10) + "/" + strings.Repeat("d", 40) + "/id/proguard-v1"
+	other := "difcache/999/" + strings.Split(cache, "/")[2] + "/id/proguard-v1" // the checksum of the living one
+	odd := "difcache/some/other/file"
+	for _, key := range []string{lost, other, odd} {
+		if _, err := e.blobs.PutIfAbsent(ctx, key, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		at   time.Duration
+		left bool
+	}{{ChunkGrace - time.Hour, true}, {ChunkGrace + time.Hour, false}} {
+		if _, err := Sweep(ctx, e.deps.Pool, e.blobs, time.Now().Add(step.at), ChunkGrace); err != nil {
+			t.Fatal(err)
+		}
+		if e.hasBlob(t, lost) != step.left || e.hasBlob(t, other) != step.left || !e.hasBlob(t, raw) || !e.hasBlob(t, cache) || !e.hasBlob(t, odd) {
+			t.Fatalf("after %s: lost %t, other %t (want %t), living %t %t, odd %t", step.at, e.hasBlob(t, lost), e.hasBlob(t, other), step.left, e.hasBlob(t, raw), e.hasBlob(t, cache), e.hasBlob(t, odd))
+		}
+	}
+}
+
+// pausingStore calls before each delete.
+type pausingStore struct {
+	replay.BlobStore
+	before func()
+}
+
+func (s pausingStore) Delete(ctx context.Context, key string) (int64, error) {
+	s.before()
+	return s.BlobStore.Delete(ctx, key)
+}
+
+// A living project that sends the file of an erased one gets it, whenever the sweep runs.
+func TestSweepWhileAnotherProjectSendsTheFile(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"before", "during", "after the rows are gone"} {
+		t.Run(name, func(t *testing.T) {
+			e, token, sum, req, raw, cache := newDIFEnv(t)
+			if name == "before" { // the project joins while the other one lives
+				e.sendDIF(t, token, "appsite00020", sum, req)
+			}
+			e.mustExec(t, `update sites set deleted_at=now(), erased_at=now() where id=10`)
+			if err := EraseReleaseData(ctx, e.deps.Pool); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			var once sync.Once
+			store := pausingStore{e.blobs, func() {
+				once.Do(func() {
+					if name != "during" {
+						close(done)
+						return
+					}
+					go func() {
+						defer close(done)
+						e.sendDIF(t, token, "appsite00020", sum, req)
+					}()
+					time.Sleep(200 * time.Millisecond) // it waits, or it is too early
+				})
+			}}
+			if name == "after the rows are gone" {
+				e.sendDIF(t, token, "appsite00020", sum, req)
+			}
+			if err := SweepErased(ctx, e.deps.Pool, store); err != nil {
+				t.Fatal(err)
+			}
+			if name == "during" {
+				<-done
+			}
+			if err := SweepErased(ctx, e.deps.Pool, e.blobs); err != nil {
+				t.Fatal(err)
+			}
+			var files string
+			if err := e.deps.Pool.QueryRow(ctx, `select string_agg(concat_ws(' ', u.site_ids, f.site_id, f.cache_key), ',') from app_dif_uploads u left join app_debug_files f on f.upload_id=u.id`).Scan(&files); err != nil || files != "{20} 20 "+cache {
+				t.Errorf("upload = %q, %v", files, err)
+			}
+			if !e.hasBlob(t, raw) || !e.hasBlob(t, cache) {
+				t.Errorf("files of the living project are gone: raw %t, cache %t", e.hasBlob(t, raw), e.hasBlob(t, cache))
+			}
+		})
+	}
+}
+
+// A project that joins an upload gets the rows of a living project: those of one that is
+// being erased can be incomplete.
+func TestDebugFileRowsComeFromALivingProject(t *testing.T) {
+	e, token, sum, req, _, _ := newDIFEnv(t)
+	const copyRow = `insert into app_debug_files(upload_id,org_id,site_id,debug_id,kind) select upload_id,org_id,$1,gen_random_uuid()::text,kind from app_debug_files where site_id=10 limit 1`
+	e.mustExec(t, copyRow, 10)
+	e.mustExec(t, `insert into sites(id,org_id,public_id,name,timezone,retention_class,deleted_at,erasure_started_at) overriding system value values (5,$1,'appsite00005','Going','UTC',30,now(),now())`, e.owner.OrgID)
+	e.mustExec(t, `update app_dif_uploads set site_ids='{5,10}'`)
+	e.mustExec(t, copyRow, 5)
+	if got := e.waitDIF(t, token, "appsite00020", sum, req); got["state"] != "ok" {
+		t.Fatal(got)
+	}
+	if n := e.countOf(t, `select count(*) from app_debug_files where site_id=20`); n != 2 {
+		t.Errorf("%d rows, want the 2 of the living project", n)
 	}
 }

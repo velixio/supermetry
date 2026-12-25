@@ -203,6 +203,8 @@ describe('AppShell live visitor badge', () => {
 
     const badge = await screen.findByRole('link', { name: /12 live/ })
     expect(badge).toHaveTextContent('● 12 live')
+    // Room for three digits, in the words of the language.
+    expect(badge.querySelector('[data-room]')).toHaveAttribute('data-room', '888 live')
     expect(badge).toHaveAccessibleDescription('12 visitors in the last 5 minutes, 48 in the last 30. Bots, privacy signals and exclusions are not counted.')
     expect(badge).toHaveAttribute('href', '/app/acme/docs-public/realtime')
 

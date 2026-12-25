@@ -30,10 +30,18 @@ organization role. The current-session marker is derived server-side from the
 presented cookie. Responses do not contain login tokens, CSRF values or raw UAs.
 The existing opaque revocation identifier is not a login credential.
 
+## Sessions through a sign-in provider
+
+A session also records whether it was opened with a password, through the
+[single sign-on](guide/single-sign-on.md) provider or by an administrator's
+support access. A session through the provider ends after
+`SUPERMETRY_OIDC_SESSION_HOURS` (24 hours by default) even if it is active.
+The provider's ID of the person is stored with the account, not with the session.
+
 ## Retention
 
 IP metadata is new account security data, held on the existing `user_sessions`
-row only. Absolute expiry remains 90 days and idle expiry remains 14 days. The
+row only. Absolute expiry of password sessions remains 90 days and idle expiry remains 14 days. The
 existing hourly `user-session-cleanup` job deletes expired/idle rows and their
 metadata together, subject to successful scheduler execution; logout, revocation,
 account deletion and applicable password resets delete them earlier. There is no

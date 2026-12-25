@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/privacy"
+	"supermetry/internal/refusedhosts"
 	coresites "supermetry/internal/sites"
 )
 
@@ -544,6 +545,22 @@ func parseLimit(r *http.Request) (int, bool) {
 		return limit, err == nil && limit >= 1 && limit <= 100
 	}
 	return 50, true
+}
+
+// listRefusedHosts names the hosts this server refused events from in the last 24 hours.
+// Anybody can send such names, so only people who may change the allowed domains see them.
+func (h *handler) listRefusedHosts(w http.ResponseWriter, r *http.Request) {
+	_, site, ok := h.sitePrincipal(w, r, authz.ActionSiteEdit, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor)
+	if !ok {
+		return
+	}
+	hosts := []refusedhosts.Host{}
+	for _, host := range h.deps.RefusedHosts.List(site.ID, h.deps.Now()) {
+		if !site.Allows(host.Name) { // it can be allowed since
+			hosts = append(hosts, host)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hosts": hosts})
 }
 
 // siteSnippet returns the installation snippet for a site the caller can read.

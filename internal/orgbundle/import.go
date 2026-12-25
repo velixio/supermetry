@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -13,7 +15,9 @@ import (
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/invites"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/sitesvc"
+	"supermetry/internal/shownerror"
 	coresites "supermetry/internal/sites"
 )
 
@@ -252,14 +256,14 @@ func (s *Service) Import(ctx context.Context, principal authz.Principal, b Bundl
 			RetentionDays: site.RetentionDays, RevenueCurrency: site.RevenueCurrency,
 		})
 		if err != nil {
-			res.Action, res.Error = "failed", err.Error()
+			res.Action, res.Error = "failed", shown(ctx, "create site", err)
 			report.Sites = append(report.Sites, res)
 			continue
 		}
 		changed = true
 		slugToID[site.Slug] = created.ID
-		if err := s.apply(ctx, created.ID, site, items); err != nil {
-			res.Action, res.Error = "failed", "the site was created but its settings could not be applied: "+err.Error()
+		if err := s.apply(ctx, principal.OrgID, created.ID, site, items, &target, &res); err != nil {
+			res.Action, res.Error = "failed", "the site was created but its settings could not be applied: "+shown(ctx, "apply site settings", err)
 		} else {
 			res.Action = "created"
 		}
@@ -267,7 +271,7 @@ func (s *Service) Import(ctx context.Context, principal authz.Principal, b Bundl
 	}
 	if changed && s.Refresh != nil {
 		if err := s.Refresh(); err != nil {
-			report.warn("site registry refresh failed: %v", err)
+			report.warn("site registry refresh failed: %s", shown(ctx, "refresh site registry", err))
 		}
 	}
 	s.members(ctx, principal, b, opt, &target, slugToID, &report)
@@ -319,18 +323,45 @@ func (s *Service) prepare(t *plan, site Site, res *SiteResult) items {
 				t.report.warn("alert %q on %q: channel %s %q does not exist in this organization", a.Name, site.Slug, c.Kind, c.Name)
 			}
 		}
-		if len(ra.channelIDs) == 0 && ra.enabled {
-			ra.enabled = false
-			res.AlertsDisabled++
-			t.report.warn("alert %q on %q was imported disabled: no matching channel", a.Name, site.Slug)
-		}
+		disableWithoutChannels(&ra, t, site, res)
 		it.alerts = append(it.alerts, ra)
 		res.Alerts++
 	}
 	return it
 }
 
-func (s *Service) apply(ctx context.Context, siteID int32, site Site, it items) error {
+func disableWithoutChannels(a *resolvedAlert, t *plan, site Site, res *SiteResult) {
+	if len(a.channelIDs) == 0 && a.enabled {
+		a.enabled = false
+		res.AlertsDisabled++
+		t.report.warn("alert %q on %q was imported disabled: no matching channel", a.Name, site.Slug)
+	}
+}
+
+// holdChannels takes channels that were deleted since the plan was made out of
+// the alerts, and holds the others until the alerts are saved.
+func holdChannels(ctx context.Context, tx pgx.Tx, orgID int64, site Site, list []resolvedAlert, t *plan, res *SiteResult) error {
+	var ids []int64
+	for _, a := range list {
+		ids = append(ids, a.channelIDs...)
+	}
+	held, err := alerts.LockChannels(ctx, tx, orgID, ids, "")
+	if err != nil {
+		return fmt.Errorf("hold notification channels: %w", err)
+	}
+	for i := range list {
+		a := &list[i]
+		before := len(a.channelIDs)
+		a.channelIDs = slices.DeleteFunc(a.channelIDs, func(id int64) bool { return !slices.Contains(held, id) })
+		if len(a.channelIDs) < before {
+			t.report.warn("alert %q on %q: a channel was deleted during the import", a.Name, site.Slug)
+		}
+		disableWithoutChannels(a, t, site, res)
+	}
+	return nil
+}
+
+func (s *Service) apply(ctx context.Context, orgID int64, siteID int32, site Site, it items, t *plan, res *SiteResult) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `update sites set settings = settings || $2::jsonb where id=$1`, siteID, string(it.settings)); err != nil {
 			return err
@@ -341,19 +372,22 @@ func (s *Service) apply(ctx context.Context, siteID int32, site Site, it items) 
 			if err := tx.QueryRow(ctx, `insert into goals(site_id,kind,match,value,prop_key,prop_value,name,currency,scroll_threshold)
 				values($1,$2,$3,$4,nullif($5,''),nullif($6,''),$7,nullif($8,''),$9) returning id`,
 				siteID, g.Kind, g.Match, g.Value, g.PropKey, g.PropValue, g.Name, g.Currency, g.ScrollThreshold).Scan(&id); err != nil {
-				return fmt.Errorf("goal %q: %w", g.Name, err)
+				return &partError{fmt.Sprintf("goal %q", g.Name), err}
 			}
 			goalIDs[g.Ref] = id
 		}
 		for _, f := range site.Funnels {
 			if _, err := tx.Exec(ctx, `insert into funnels(site_id,name,steps) values($1,$2,$3)`, siteID, f.Name, []byte(f.Steps)); err != nil {
-				return fmt.Errorf("funnel %q: %w", f.Name, err)
+				return &partError{fmt.Sprintf("funnel %q", f.Name), err}
 			}
 		}
 		for _, g := range site.Segments {
 			if _, err := tx.Exec(ctx, `insert into segments(site_id,name,filters) values($1,$2,$3) on conflict do nothing`, siteID, g.Name, []byte(g.Filters)); err != nil {
-				return fmt.Errorf("segment %q: %w", g.Name, err)
+				return &partError{fmt.Sprintf("segment %q", g.Name), err}
 			}
+		}
+		if err := holdChannels(ctx, tx, orgID, site, it.alerts, t, res); err != nil {
+			return err
 		}
 		for _, a := range it.alerts {
 			var goalID *int64
@@ -371,7 +405,7 @@ func (s *Service) apply(ctx context.Context, siteID int32, site Site, it items) 
 			}
 			if _, err := tx.Exec(ctx, `insert into alerts(site_id,kind,threshold,goal_id,channel_ids,enabled,config,name) values($1,$2,$3,$4,$5,$6,$7,$8)`,
 				siteID, a.Kind, a.Threshold, goalID, ids, a.enabled, config, a.Name); err != nil {
-				return fmt.Errorf("alert %q: %w", a.Name, err)
+				return &partError{fmt.Sprintf("alert %q", a.Name), err}
 			}
 		}
 		return nil
@@ -402,13 +436,44 @@ func (s *Service) members(ctx context.Context, principal authz.Principal, b Bund
 				break
 			}
 			if _, err := s.inv.Create(ctx, principal, m.Email, authz.Role(m.Role), siteIDs, invites.Access{Capabilities: nz(m.Capabilities), BillingAdmin: m.BillingAdmin}); err != nil {
-				res.Action, res.Note = "failed", err.Error()
+				res.Action = "failed"
+				if errors.Is(err, invites.ErrNotSent) {
+					slog.ErrorContext(ctx, "settings import step failed", "step", "send invitation", "error", mail.ErrorStep(err)) // the whole error can name the recipient
+					res.Note = "the invitation was created, but the invitation email could not be sent"
+				} else {
+					res.Note = shown(ctx, "invite member", err)
+				}
 			} else {
 				res.Action = "invited"
 			}
 		}
 		report.Members = append(report.Members, res)
 	}
+}
+
+// partError is a part of a site that could not be stored, such as the goal "Signup".
+type partError struct {
+	part  string
+	cause error
+}
+
+func (e *partError) Error() string { return e.part + ": " + e.cause.Error() }
+func (e *partError) Unwrap() error { return e.cause }
+
+// shown is the text of err for the report. Errors that are not about the bundle or the rights of
+// the person, such as those of the database, are only logged. The part that failed is named.
+func shown(ctx context.Context, step string, err error) string {
+	for _, known := range []error{sitesvc.ErrInvalid, sitesvc.ErrSiteLimit, sitesvc.ErrSlugTaken, sitesvc.ErrForbidden, invites.ErrInvalid, invites.ErrForbidden} {
+		if errors.Is(err, known) {
+			return err.Error()
+		}
+	}
+	text := shownerror.Internal(ctx, "settings import step failed", err, "step", step)
+	var failed *partError
+	if errors.As(err, &failed) {
+		return failed.part + ": " + text
+	}
+	return text
 }
 
 // SanitizeSettings filters site settings like FilterSettings and then checks

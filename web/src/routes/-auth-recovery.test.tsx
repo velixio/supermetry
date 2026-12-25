@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ForgotPasswordForm } from '@/features/auth/ForgotPasswordForm'
 import { LoginForm } from '@/features/auth/LoginForm'
-import { ApiProblem } from '@/lib/apiProblem'
+import { ApiProblem, apiProblem } from '@/lib/apiProblem'
+import { connectedProvider } from './reset.$token'
 import { ResetPasswordForm } from '@/features/auth/ResetPasswordForm'
 import { SignupPageContent } from '@/features/auth/SignupPageContent'
 
@@ -57,6 +58,14 @@ describe('forgot password', () => {
     fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'a@example.test' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts')
+  })
+
+  it('says how long to wait when the server does', async () => {
+    const limited = apiProblem(new Response(null, { status: 429, headers: { 'Retry-After': '1500' } }), { code: 'rate_limited', detail: 'retry after the indicated delay' })
+    renderWithRouter(<ForgotPasswordForm request={vi.fn().mockResolvedValue({ ok: false, problem: limited })} />)
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'a@example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again in 25 minutes.')
   })
 })
 
@@ -130,5 +139,34 @@ describe('sign-up settings failure', () => {
     expect(screen.queryByText('Signups are invite-only.')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onRetryConfig).toHaveBeenCalled()
+  })
+})
+
+describe('after a password reset', () => {
+  function reset(linked: boolean) {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), window.location.origin).pathname
+      asked.push(path)
+      if (path === '/api/private/auth/config') return new Promise<Response>(() => {})
+      const body = path === '/api/private/me' ? { user: { sso_linked: linked }, memberships: [] } : { ok: true, signed_in: true }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    return asked
+  }
+
+  it('asks for the settings only for an account that is connected to the provider', async () => {
+    const asked = reset(false)
+    expect(await connectedProvider()).toBeUndefined()
+    expect(asked).toEqual(['/api/private/me'])
+  })
+
+  it('goes on when the settings never arrive', async () => {
+    const asked = reset(true)
+    vi.useFakeTimers()
+    const answer = connectedProvider()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await answer).toBeUndefined()
+    expect(asked).toContain('/api/private/auth/config')
   })
 })

@@ -180,6 +180,9 @@ export function parseDashboardSearch(value: unknown): DashboardSearch {
 
 export const dashboardSearch = { parse: parseDashboardSearch }
 
+/** For pages that have a period but do not apply filters: one in the address would look as if it counted. */
+export const periodSearch = { parse: (value: unknown): DashboardSearch => ({ ...parseDashboardSearch(value), f: [] }) }
+
 /** Search params a fresh link into an analytics page starts from: last 30 days, no comparison, no filters. */
 export function defaultSearch(): Pick<DashboardSearch, 'period' | 'compare' | 'f' | 'metric' | 'include_imported'> {
   return { period: '30d', compare: 'off', f: [], metric: 'visitors', include_imported: true }

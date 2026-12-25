@@ -11,7 +11,7 @@ import { AuthScreen } from './AuthScreen'
 import { PasswordInput } from './PasswordInput'
 import { authProblemMessage, type LoginResult } from './api'
 
-export function ResetPasswordForm({ submit, onDone, setup = false }: { submit: (password: string) => Promise<LoginResult>; onDone: (signedIn: boolean) => void; setup?: boolean }) {
+export function ResetPasswordForm({ submit, onDone, setup = false }: { submit: (password: string) => Promise<LoginResult>; onDone: (signedIn: boolean) => void | Promise<void>; setup?: boolean }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [invalidLink, setInvalidLink] = useState(false)
@@ -25,7 +25,7 @@ export function ResetPasswordForm({ submit, onDone, setup = false }: { submit: (
     try {
       const result = await submit(password)
       if (result.ok) {
-        onDone(result.signedIn === true)
+        await onDone(result.signedIn === true)
         return
       }
       const message = result.type?.endsWith('password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem)

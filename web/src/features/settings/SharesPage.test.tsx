@@ -12,11 +12,11 @@ vi.mock('./privateApi', async (importOriginal) => {
   return { ...actual, privateRequest: vi.fn() }
 })
 
-function renderPage() {
+function renderPage(timezone = 'UTC') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <SharesPage siteId={10} orgId={2} />
+      <SharesPage siteId={10} orgId={2} timezone={timezone} />
     </QueryClientProvider>,
   )
 }
@@ -45,6 +45,11 @@ describe('share settings expiry', () => {
     vi.useRealTimers()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('shows days in the zone of the project', async () => {
+    renderPage('Pacific/Kiritimati')
+    expect(await screen.findByText(/Nov 10, 2026/)).toBeVisible()
   })
 
   it('defaults new links to 90 days and submits the selected expiry', async () => {

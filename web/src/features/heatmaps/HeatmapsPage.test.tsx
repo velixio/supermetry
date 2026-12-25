@@ -11,6 +11,8 @@ const { useHeatmapReport, useHeatmapSite, useStats } = vi.hoisted(() => ({
 vi.mock('./api', () => ({ useHeatmapReport, useHeatmapSite }))
 vi.mock('@/lib/stats', () => ({ useStats }))
 
+import { tabsWithoutTheirPanel } from '@/components/ui/tabsTestUtils'
+
 import { HeatmapsPage } from './HeatmapsPage'
 
 const report = {
@@ -74,6 +76,12 @@ describe('HeatmapsPage', () => {
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('has no tab that names a panel which does not exist', () => {
+    renderPage()
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+    expect(tabsWithoutTheirPanel()).toEqual([])
   })
 
   it('renders the selected live page in a sandboxed device preview', () => {

@@ -30,7 +30,8 @@ test('fixture site reports Receiving after an accepted event', async ({ page, re
   await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/installation`)
   await expect(page.getByRole('heading', { name: 'Installation' })).toBeVisible()
   await expect(page.getByText('Receiving', { exact: true })).toBeVisible()
-  await expect(page.getByText(/^Last event /)).toBeVisible()
+  // Not the times of refused hosts, which another test can leave on this page.
+  await expect(page.locator('span:not([aria-live])', { hasText: /^Last event / })).toBeVisible()
   expect(consoleErrors).toEqual([])
   expect(serverErrors).toEqual([])
 })

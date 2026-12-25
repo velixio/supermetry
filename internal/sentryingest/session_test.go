@@ -308,3 +308,31 @@ func TestParseSessionMissingStartedNoUpdate(t *testing.T) {
 		t.Fatalf("%+v %+v", rows, ups)
 	}
 }
+
+func TestTokenOfLongText(t *testing.T) {
+	for in, want := range map[string]string{
+		" queue_overflow\n":                             "queue_overflow",
+		"a b":                                           "a_b",
+		strings.Repeat("\U0001f600", 100) + "a":         strings.Repeat("_", 64),
+		strings.Repeat("\U0001f600", 63) + "ab":         strings.Repeat("_", 63) + "a",
+		strings.Repeat(" ", 1<<20) + "x":                "x",
+		"rate" + strings.Repeat("/", 1<<20) + "limited": "rate" + strings.Repeat("_", 60),
+	} {
+		if got := token(in, 64); got != want {
+			t.Errorf("token of %d bytes = %q, want %q", len(in), got, want)
+		}
+	}
+}
+
+func TestAddressOfALongText(t *testing.T) {
+	for in, want := range map[string]string{
+		"0x7fff5fbff8a0":                         "0x7fff5fbff8a0",
+		" 0x 7fff\u00e9 1":                       "0x7fff1",
+		"0x1" + strings.Repeat("0", 1<<20):       "0x1" + strings.Repeat("0", 29),
+		"0x1" + strings.Repeat("/", 1<<20) + "f": "0x1",
+	} {
+		if got := parseFrame(map[string]any{"instruction_addr": in}, false, false, newStackBudget(false)).InstructionAddr; got != want {
+			t.Errorf("address of %d bytes = %q, want %q", len(in), got, want)
+		}
+	}
+}

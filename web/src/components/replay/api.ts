@@ -6,6 +6,7 @@ import {
   getReplayStorage,
   putReplaySettings,
   putReplayStorage,
+  stopOldReplayStorage,
   ReplayApiError,
   type ReplayStorageSettings,
   type SiteSettings,
@@ -51,10 +52,21 @@ export function useReplayStorage() {
   return useQuery({ queryKey: replayKeys.storage, queryFn: ({ signal }) => getReplayStorage(signal) })
 }
 
-export function useSaveReplayStorage() {
+/** `withReauth` of useReauth: these requests need a recent confirmation of the account. */
+type Confirm = <T>(run: () => Promise<T>) => Promise<T>
+
+export function useSaveReplayStorage(confirm: Confirm) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ settings, migrate }: { settings: ReplayStorageSettings; migrate: boolean }) => putReplayStorage(settings, migrate),
+    mutationFn: ({ settings, migrate }: { settings: ReplayStorageSettings; migrate: boolean }) => confirm(() => putReplayStorage(settings, migrate)),
+    onSuccess: (settings) => client.setQueryData(replayKeys.storage, settings),
+  })
+}
+
+export function useStopOldReplayStorage(confirm: Confirm) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (place: string) => confirm(() => stopOldReplayStorage(place)),
     onSuccess: (settings) => client.setQueryData(replayKeys.storage, settings),
   })
 }

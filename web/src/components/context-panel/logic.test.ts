@@ -50,15 +50,14 @@ describe('related pages', () => {
       '/app/acme/docs/events?period=7d&compare=previous_period',
       '/app/acme/docs/journeys?period=7d&compare=previous_period',
     ])
-    // Funnels and goals have no search params: plain links.
-    expect(CARRIES_SEARCH.has('funnels')).toBe(false)
+    expect(CARRIES_SEARCH.has('funnels')).toBe(true)
     expect(relatedLinks(parsePage('/app/acme/docs/events'), search).map((link) => link.href)).toEqual([
-      '/app/acme/docs/sessions?period=7d&compare=previous_period', '/app/acme/docs/funnels', '/app/acme/docs/goals',
+      '/app/acme/docs/sessions?period=7d&compare=previous_period', '/app/acme/docs/funnels?period=7d&compare=previous_period', '/app/acme/docs/goals?period=7d&compare=previous_period',
     ])
   })
 
   it('does not carry search from a page that ignores it, and drops project pages without a project', () => {
-    expect(relatedLinks(parsePage('/app/acme/docs/settings/goals'), { period: '7d' }).map((link) => link.href)[0]).toBe('/app/acme/docs/goals')
+    expect(relatedLinks(parsePage('/app/acme/docs/settings/general'), { period: '7d' }).map((link) => link.href)[0]).toBe('/app/acme/docs/settings/installation')
     expect(relatedLinks({ org: 'acme', key: 'sites' }).map((link) => link.key)).toEqual(['health', 'github-stars'])
     expect(relatedLinks({ org: 'acme', key: 'dashboard' })).toEqual([])
     expect(relatedLinks({})).toEqual([])

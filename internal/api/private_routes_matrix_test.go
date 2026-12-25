@@ -219,6 +219,7 @@ func privateMatrixRoutes() []privateMatrixRoute {
 		{name: "profiles list", method: http.MethodGet, path: "/api/private/sites/1/profiles"},
 		{name: "profile get", method: http.MethodGet, path: "/api/private/profiles/1"},
 		{name: "profile erase", method: http.MethodDelete, path: "/api/private/profiles/1"},
+		{name: "open erasures list", method: http.MethodGet, path: "/api/private/sites/1/erasures"},
 		{name: "erasure get", method: http.MethodGet, path: "/api/private/erasures/1"},
 		{name: "erasure retry", method: http.MethodPost, path: "/api/private/erasures/1/retry"},
 		{name: "replays list", method: http.MethodGet, path: "/api/private/sites/1/replays?from=2026-10-01&to=2026-10-02"},

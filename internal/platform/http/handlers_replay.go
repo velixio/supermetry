@@ -1,7 +1,9 @@
 package platformhttp
 
 import (
+	"bufio"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -22,6 +24,7 @@ import (
 	"supermetry/internal/platform/store"
 	"supermetry/internal/rawclass"
 	"supermetry/internal/replay"
+	"supermetry/internal/reqlog"
 	coresites "supermetry/internal/sites"
 )
 
@@ -260,17 +263,44 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer body.Close()
+	// The first bytes are read before the answer begins, so that an error before them gets an
+	// error status.
+	recording := bufio.NewReaderSize(replay.NewConcatReader(body), 32<<10)
+	if _, err := recording.Peek(1); err != nil && !errors.Is(err, io.EOF) {
+		if r.Context().Err() != nil { // the viewer has left
+			return
+		}
+		internalError(w, replay.KindError(err))
+		return
+	}
 	// Large replay downloads can legitimately outlive the server-wide write timeout.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Encoding", "gzip")
 	w.Header().Set("Cache-Control", "private, no-store")
-	zw := gzip.NewWriter(w)
-	_, copyErr := io.Copy(zw, replay.NewConcatReader(body))
-	closeErr := zw.Close()
-	if copyErr != nil || closeErr != nil {
-		return
+	out := &replayWriter{w: w}
+	zw := gzip.NewWriter(out)
+	if _, err := io.Copy(zw, recording); err != nil {
+		if !out.broken && r.Context().Err() == nil { // otherwise the viewer has left
+			reqlog.Failure(w, r, "replay download stopped early", replay.KindError(err))
+		}
+		// The status is sent, so only a broken connection shows that the recording is
+		// incomplete. The gzip stream must not get its end either.
+		panic(http.ErrAbortHandler)
 	}
+	_ = zw.Close() // fails only when the viewer has left
+}
+
+// replayWriter notes whether the viewer still takes the recording.
+type replayWriter struct {
+	w      io.Writer
+	broken bool
+}
+
+func (o *replayWriter) Write(p []byte) (int, error) {
+	n, err := o.w.Write(p)
+	o.broken = o.broken || err != nil
+	return n, err
 }
 
 func (h *handler) replayCSS(w http.ResponseWriter, r *http.Request) {
@@ -391,20 +421,102 @@ type replayStorageResponse struct {
 	Backend replay.Value[string]                  `json:"backend"`
 	Dir     replay.Value[string]                  `json:"dir"`
 	S3      replay.Value[replayStorageS3Response] `json:"s3"`
+	// The storage before a move, while files may be left there.
+	OldStorage *replay.OldStorage `json:"old_storage,omitempty"`
 }
 
 func (h *handler) getReplayStorage(w http.ResponseWriter, r *http.Request) {
 	if !h.instanceReplayAdmin(w, r) {
 		return
 	}
-	settings, ok := h.loadReplayStorage(w, r)
-	if ok {
-		writeJSON(w, http.StatusOK, replayStorageAPI(settings))
+	h.writeReplayStorage(w, r)
+}
+
+func (h *handler) writeReplayStorage(w http.ResponseWriter, r *http.Request) {
+	stored, ok := h.loadStoredReplayStorage(w, r)
+	if !ok {
+		return
 	}
+	move, err := store.InstanceReplayMove(r.Context(), h.deps.Store)
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	response := replayStorageAPI(h.resolveReplayStorage(stored))
+	if response.OldStorage = h.oldReplayStorage(stored, move); response.OldStorage != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		response.OldStorage.Look(ctx, h.deps.ReplayStore)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *handler) resolveReplayStorage(stored replay.StoredStorage) replay.StorageSettings {
+	return replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, stored)
+}
+
+func (h *handler) runningReplayStorage(stored replay.StoredStorage) replay.StorageSettings {
+	if h.deps.ReplayRunning != nil {
+		return *h.deps.ReplayRunning
+	}
+	return h.resolveReplayStorage(stored)
+}
+
+func (h *handler) oldReplayStorage(stored replay.StoredStorage, move []byte) *replay.OldStorage {
+	return replay.OldStorageOf(h.deps.SecretKey, move, h.runningReplayStorage(stored), h.resolveReplayStorage)
+}
+
+const replayMoveRunning = "the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place"
+
+var errOldStorageChanged = errors.New("this storage is not in use as the old one any more: load the page again")
+
+func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
+	actorUserID, ok := h.instanceReplayEditor(w, r)
+	if !ok {
+		return
+	}
+	current, ok := h.loadStoredReplayStorage(w, r)
+	if !ok {
+		return
+	}
+	move, err := store.InstanceReplayMove(r.Context(), h.deps.Store)
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	now := h.oldReplayStorage(current, move)
+	if now == nil || now.Place != r.URL.Query().Get("place") {
+		writeProblem(w, http.StatusConflict, "Conflict", errOldStorageChanged.Error())
+		return
+	}
+	look, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	now.Look(look, h.deps.ReplayStore)
+	cancel()
+	if !now.CanStop() {
+		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
+		return
+	}
+	err = store.StopOldReplayStorage(r.Context(), h.deps.Store, actorUserID, replay.OldStorageFailure, func(stored []byte) (map[string]any, error) {
+		old := h.oldReplayStorage(current, stored)
+		if old == nil || old.Place != now.Place {
+			return nil, errOldStorageChanged
+		}
+		return map[string]any{"backend": old.Backend, "place": old.Place, "state": now.State, "files": old.Files}, nil
+	})
+	if errors.Is(err, errOldStorageChanged) {
+		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
+		return
+	}
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	h.writeReplayStorage(w, r)
 }
 
 func (h *handler) putReplayStorage(w http.ResponseWriter, r *http.Request) {
-	if !h.instanceReplayAdmin(w, r) {
+	actorUserID, ok := h.instanceReplayEditor(w, r)
+	if !ok {
 		return
 	}
 	current, ok := h.loadStoredReplayStorage(w, r)
@@ -456,47 +568,38 @@ func (h *handler) putReplayStorage(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "all S3 fields except prefix are required")
 		return
 	}
-	if request.Migrate {
-		same, err := replay.SamePlace(
-			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, current),
-			replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, next),
-		)
-		if err != nil {
-			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the server cannot tell whether the new place is another one")
-			return
-		}
-		if same {
-			writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other")
-			return
-		}
-	}
 	sealed, err := replay.SealStoredStorage(h.deps.SecretKey, next)
 	if err != nil {
 		serviceError(w, err)
 		return
 	}
-	var migration any
-	if request.Migrate {
-		from, err := replay.SealStoredStorage(h.deps.SecretKey, current)
-		if err != nil {
-			serviceError(w, err)
-			return
+	save := replay.SavedStorage{Current: current, Next: next, Running: h.runningReplayStorage(current), Resolve: h.resolveReplayStorage, Move: request.Migrate}
+	err = store.SetInstanceReplayStorage(r.Context(), h.deps.Store, actorUserID, sealed, replay.OldStorageFailure, func(stored []byte) ([]byte, map[string]any, error) {
+		request, err := save.Request(h.deps.SecretKey, stored, time.Now())
+		old := h.oldReplayStorage(current, stored)
+		if err != nil || request != nil || old == nil {
+			return request, nil, err
 		}
-		migration = map[string]any{"from": json.RawMessage(from), "to": json.RawMessage(sealed), "requested_at": time.Now().UTC()}
-	}
-	if err := store.SetInstanceReplayStorage(r.Context(), h.deps.Store, sealed, migration); err != nil {
+		return nil, map[string]any{"backend": old.Backend, "place": old.Place, "files": old.Files, "left_in_place": true}, nil
+	})
+	switch {
+	case errors.Is(err, replay.ErrPlaceUnknown):
+		writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the server cannot tell whether the new place is another one")
+		return
+	case errors.Is(err, replay.ErrSamePlace):
+		writeProblem(w, http.StatusBadRequest, "Bad request", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other")
+		return
+	case errors.Is(err, replay.ErrOldStorageUsed):
+		writeProblem(w, http.StatusConflict, "Conflict", "files of the last move are still in the old storage: choose \"Stop using the old storage\" first")
+		return
+	case errors.Is(err, replay.ErrMoveRunning):
+		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
+		return
+	case err != nil:
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, replayStorageAPI(replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, next)))
-}
-
-func (h *handler) loadReplayStorage(w http.ResponseWriter, r *http.Request) (replay.StorageSettings, bool) {
-	stored, ok := h.loadStoredReplayStorage(w, r)
-	if !ok {
-		return replay.StorageSettings{}, false
-	}
-	return replay.ResolveStorage(h.deps.ReplayEnv, h.deps.DataDir, stored), true
+	h.writeReplayStorage(w, r)
 }
 
 func (h *handler) loadStoredReplayStorage(w http.ResponseWriter, r *http.Request) (replay.StoredStorage, bool) {
@@ -529,27 +632,39 @@ func replayStorageAPI(settings replay.StorageSettings) replayStorageResponse {
 }
 
 func (h *handler) instanceReplayAdmin(w http.ResponseWriter, r *http.Request) bool {
+	_, ok := h.instanceReplayAdminID(w, r)
+	return ok
+}
+
+// instanceReplayEditor also asks for a recent confirmation, except from the API key.
+func (h *handler) instanceReplayEditor(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	userID, ok := h.instanceReplayAdminID(w, r)
+	return userID, ok && h.requireRecentAuth(w, r, authz.Principal{UserID: userID})
+}
+
+// instanceReplayAdminID returns the user, or 0 for the API key of the instance.
+func (h *handler) instanceReplayAdminID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	if validAdminBearer(r.Header.Get("Authorization"), h.deps.AdminAPIKey) {
-		return true
+		return 0, true
 	}
 	principal, ok := h.privatePrincipal(w, r)
 	if !ok {
-		return false
+		return 0, false
 	}
 	if principal.Role != authz.RoleOwner || h.deps.Store == nil {
 		writeProblem(w, http.StatusForbidden, "Forbidden", "instance administration is required")
-		return false
+		return 0, false
 	}
 	var oldestOrgID int64
 	if err := h.deps.Store.Pool.QueryRow(r.Context(), `select id from orgs where deleted_at is null order by created_at,id limit 1`).Scan(&oldestOrgID); err != nil {
 		serviceError(w, err)
-		return false
+		return 0, false
 	}
 	if principal.OrgID != oldestOrgID {
 		writeProblem(w, http.StatusForbidden, "Forbidden", "instance administration is required")
-		return false
+		return 0, false
 	}
-	return true
+	return principal.UserID, true
 }
 
 func validAdminBearer(header, key string) bool {

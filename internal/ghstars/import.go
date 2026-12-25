@@ -103,7 +103,7 @@ func (s *Service) importChunk(ctx context.Context, r repoRow, store *Store, clie
 			return err
 		}
 		if page.HasNext && page.EndCursor == "" {
-			return errors.New("github graphql: page without a cursor")
+			return answerError{errors.New("github graphql: page without a cursor")}
 		}
 		var events []Event
 		for _, g := range page.Stargazers {

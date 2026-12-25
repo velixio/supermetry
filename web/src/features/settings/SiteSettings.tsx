@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { pagesSettingsTracking } from '@/messages/pagesSettingsTracking'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -94,8 +95,6 @@ const settingsTabs = [
   ['integrations', '/app/$org/$site/settings/integrations'],
   ['tracking', '/app/$org/$site/settings/tracking'],
   ['replay', '/app/$org/$site/settings/replay'],
-  ['goals', '/app/$org/$site/settings/goals'],
-  ['funnels', '/app/$org/$site/settings/funnels'],
   ['shares', '/app/$org/$site/settings/shares'],
   ['reports', '/app/$org/$site/settings/reports'],
   ['alerts', '/app/$org/$site/settings/alerts'],
@@ -113,7 +112,7 @@ export function SiteSettingsTabs({ org, site, current, showReplay = false, track
   return (
     <nav aria-label={pagesSettingsTracking.tabs.label} className="overflow-x-auto">
       <div className="flex min-w-max gap-1">
-        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || !['imports', 'goals', 'funnels'].includes(value))).map(([value, to]) => (
+        {settingsTabs.filter(([value]) => (kind === 'app' ? appSettingsTabs.includes(value) : value !== 'app') && (value !== 'replay' || showReplay) && (!trackingRestricted || value !== 'imports')).map(([value, to]) => (
           <Link
             key={value}
             aria-current={current === value ? 'page' : undefined}
@@ -168,13 +167,15 @@ function FeatureSetup({ currency }: { currency?: string }) {
   )
 }
 
-export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false }: {
+export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false, refusedHosts }: {
   publicId: string; allowedHosts?: string[]; snippet?: string; fullSnippet?: string; installStatus?: InstallStatus; lastSeenAt?: string | null; revenueCurrency?: string
   /** Managed (Cloud) instance: the proxy recipes use the site's proxy key. */
   managed?: boolean
   verify?: () => Promise<VerifyResult | undefined>; now?: Date
   /** In-app links for the status card; omitted outside the router. */
   dashboardHref?: string; domainsHref?: string
+  /** Below the status: the hosts whose events were refused. */
+  refusedHosts?: ReactNode
   snippetLoading?: boolean; snippetFailed?: boolean; onRetrySnippet?: () => void
 }) {
   const renderLink = (href: string, label: string) => <Link className="font-medium text-foreground underline underline-offset-4" to={href}>{label}</Link>
@@ -188,6 +189,7 @@ export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, ins
         troubleshooting={troubleshooting}
         dashboardLink={dashboardHref ? <Button asChild><Link to={dashboardHref}>{uiFlows.install.openDashboard}</Link></Button> : undefined}
       />
+      {refusedHosts}
       <TrackingSnippet publicId={publicId} snippet={snippet} fullSnippet={fullSnippet} loading={snippetLoading} failed={snippetFailed} onRetry={onRetrySnippet} />
       <SiteDetails publicId={publicId} snippet={snippet} />
       <AiInstallPrompt publicId={publicId} snippet={snippet} />

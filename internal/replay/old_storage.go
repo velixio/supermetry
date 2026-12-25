@@ -1,0 +1,139 @@
+package replay
+
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+// OldStorageFailure begins the error of a deletion that did not reach the old storage.
+const OldStorageFailure = "the old storage of the recordings was not cleaned"
+
+var errNotBegun = errors.New("the move has not begun; it begins about five minutes after the start of the server, and the deletion is tried again")
+
+const oldStorageWayOut = "if that storage is gone for good, choose \"Stop using the old storage\" in the replay storage settings"
+
+var errNoMarker = errors.New("it has no marker of the move: is its disk mounted?")
+
+// OldStorageError is a deletion that did not reach the old storage. It does not unwrap to
+// its cause: "not found" would read as "nothing to delete". Its text names no file.
+type OldStorageError struct{ cause error }
+
+func (e *OldStorageError) Error() string { return oldStorageText(ErrorKind(e.cause)) }
+
+func oldStorageText(kind string) string {
+	return OldStorageFailure + ": " + kind + " (" + oldStorageWayOut + ")"
+}
+
+// OldStorageText returns the text of an OldStorageError if it is in this one, and else "".
+func OldStorageText(text string) string {
+	_, rest, found := strings.Cut(text, OldStorageFailure+": ")
+	kind, _, whole := strings.Cut(rest, " ("+oldStorageWayOut+")")
+	if !found || !whole || strings.ContainsAny(kind, "\n\"") {
+		return ""
+	}
+	return oldStorageText(kind)
+}
+
+// OldStorage is the storage of a move that the server still reads and cleans.
+type OldStorage struct {
+	Backend string   `json:"backend"`
+	Place   string   `json:"place"`
+	State   OldState `json:"state"`
+	Files   int64    `json:"files"` // that a finished move has left there
+}
+
+type OldState string
+
+const (
+	OldNotBegun    OldState = "not_begun" // the move begins some minutes after the start; deletions wait
+	OldMoving      OldState = "moving"
+	OldFilesLeft   OldState = "files_left"
+	OldUnreachable OldState = "unreachable" // or without its files, or it refuses the marker of the move; deletions wait
+)
+
+// CanStop is false while the move goes on by itself.
+func (o *OldStorage) CanStop() bool { return o.State == OldFilesLeft || o.State == OldUnreachable }
+
+// Look asks the storage of the server how the old one is now.
+func (o *OldStorage) Look(ctx context.Context, store BlobStore) {
+	moving, ok := store.(*MovingStore)
+	if !ok {
+		return
+	}
+	_, err := moving.markedOld(ctx)
+	notBegun := errors.Is(err, errNotBegun)
+	if notBegun {
+		err = moving.oldAnswers(ctx)
+	}
+	switch {
+	case notBegun && moving.oldFailed.Load():
+		o.State = OldUnreachable
+	case errors.Is(err, errCheckpoint), errors.Is(err, context.Canceled):
+		// That says nothing about the old storage.
+	case err != nil:
+		o.State = OldUnreachable
+	case !notBegun && o.State == OldNotBegun:
+		o.State = OldMoving
+	}
+}
+
+// oldAnswers is for a storage without a marker.
+func (s *MovingStore) oldAnswers(ctx context.Context) error {
+	old, _, err := s.state(ctx)
+	if err == nil && old != nil {
+		_, err = blobExists(ctx, old, markerKey("none"))
+	}
+	return err
+}
+
+// OldStorageOf returns nil if there is none.
+func OldStorageOf(masterKey, raw []byte, running StorageSettings, resolve func(StoredStorage) StorageSettings) *OldStorage {
+	request, err := OpenMoveRequest(masterKey, raw)
+	if err != nil && request != nil {
+		// The server cannot open this storage, so every deletion fails.
+		if !request.fromKnown {
+			return &OldStorage{Backend: "unknown", Place: "unknown", State: OldUnreachable}
+		}
+		return &OldStorage{Backend: resolve(request.From).Backend.V, Place: placeText(resolve(request.From)), State: OldUnreachable}
+	}
+	if !request.NeedsOld() {
+		return nil
+	}
+	source := resolve(request.From)
+	if !MoveUses(running, source, resolve(request.To)) {
+		return nil
+	}
+	state := OldNotBegun
+	if request.Finished {
+		state = OldFilesLeft
+	}
+	return &OldStorage{Backend: source.Backend.V, Place: placeText(source), State: state, Files: request.Left}
+}
+
+// NeedsOld reports whether files of the request may be in the old storage.
+func (r *MoveRequest) NeedsOld() bool { return r != nil && (!r.Finished || r.Left > 0) }
+
+// MoveUses reports whether the server runs with the new storage. Before the restart it
+// still writes to the old one. If the new place cannot be compared, only the old one is
+// an answer.
+func MoveUses(running, source, destination StorageSettings) bool {
+	uses, err := IsPlace(running, destination)
+	if err == nil {
+		return uses
+	}
+	waits, err := IsPlace(running, source)
+	return err != nil || !waits
+}
+
+func placeText(storage StorageSettings) string {
+	if storage.Backend.V != "s3" {
+		return storage.Dir.V
+	}
+	s3 := storage.S3.V
+	place := strings.TrimSuffix(s3.Endpoint, "/") + "/" + s3.Bucket
+	if prefix := strings.Trim(s3.Prefix, "/"); prefix != "" {
+		place += "/" + prefix
+	}
+	return place
+}

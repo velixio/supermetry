@@ -100,6 +100,8 @@ func TestParseCheckInKeepsRefusedSchedules(t *testing.T) {
 		`{"type":"interval","value":1,"unit":"hour"}`:     "",
 		`{"type":"interval","value":10000,"unit":"hour"}`: "",
 		`{"type":"crontab","value":"0 2 * * *"}`:          "",
+
+		`{"type":"crontab","value":"` + strings.Repeat("1,", 100) + `1 * * * *"}`: "longer than 200",
 	} {
 		ci, err := ParseCheckIn([]byte(`{"check_in_id":"0f1e2d3c4b5a49788796a5b4c3d2e1f0","monitor_slug":"a","status":"ok","monitor_config":{"schedule":` + schedule + `,"checkin_margin":7}}`))
 		if err != nil || ci.Config == nil {

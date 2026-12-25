@@ -5,19 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"math"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/scrub"
 	"supermetry/internal/textcut"
 )
 
 const (
-	maxScrubInput        = 64 << 10
 	maxBreadcrumbs       = 100
 	maxBreadcrumbBytes   = 16 << 10
 	maxBreadcrumbMessage = 512
@@ -27,263 +25,8 @@ const (
 	maxContextValue      = 200
 )
 
-var (
-	reJWT       = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`)
-	reBearer    = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
-	reSecretKV  = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|auth)\b\s*[:=]\s*(?:(?:bearer|basic)\s+)?[^\s,;&"']+`)
-	rePrefixKey = regexp.MustCompile(`\b(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})`)
-	reEmail     = regexp.MustCompile(`[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`)
-	reUUID      = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
-	reIPv4      = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
-	reIPv6      = regexp.MustCompile(`(?i)(?:\b|:)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b`)
-	reCard      = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
-	reHomeUnix  = regexp.MustCompile(`(?:/home|/Users)/[^/\s:'"()\[\]]+`)
-	reHomeWin   = regexp.MustCompile(`(?i)[A-Za-z]:\\users\\[^\\\s:'"()\[\]]+`)
-	reLongToken = regexp.MustCompile(`\b[A-Za-z0-9_-]{32,}\b`)
-	reLongDigit = regexp.MustCompile(`\d{6,}`)
-	reMethod    = regexp.MustCompile(`^[A-Z]{1,16}$`)
-)
-
-// ScrubText removes personal data and secrets from free text: JWTs, bearer
-// tokens, "password=..." pairs, well-known API key shapes, emails, UUIDs, IPs,
-// card numbers (Luhn-valid), home-directory names, long token-like strings and
-// long digit runs. The values of secret-looking names are masked in quotes and
-// in JSON, YAML, environment and query style too (see maskSecrets). Input beyond
-// 64 KiB is cut first.
-func ScrubText(s string) string { return textcut.Own(scrubText(s, textProse), s) }
-
-// GroupingText is the text a message or an exception value groups by. Grouping
-// keys are computed from what the scrubber made before it knew maskSecrets, so
-// that existing issues keep their events. The result must only be hashed, never
-// stored or logged.
-func GroupingText(s string) string { return textcut.Own(scrubText(s, textGrouping), s) }
-
-// GroupsAsShown reports, cheaply, that GroupingText and ScrubText are the same
-// for s.
-func GroupsAsShown(s string) bool {
-	has := look(s)
-	return !has.secretWord && !has.ipv6()
-}
-
-type textKind int
-
-const (
-	textProse    textKind = iota
-	textCode              // a line of source code
-	textFrame             // a line of a stack trace, where numbers and long names are positions and functions
-	textPath              // a path or module name: "/home/x" may be a route, and it is part of grouping keys
-	textGrouping          // see GroupingText
-)
-
-// onScrub is told the texts that are scrubbed. Tests only.
-var onScrub func(string)
-
-func scrubText(s string, kind textKind) string {
-	if len(s) > maxScrubInput {
-		s = cutUTF8(s, maxScrubInput)
-	}
-	if onScrub != nil {
-		onScrub(s)
-	}
-	// Each pattern only runs on a text that has what it cannot match without.
-	// That is true for few texts, and saves most of the time. None of the
-	// replacements adds any of these signs.
-	has := look(s)
-	shown := kind == textProse || kind == textCode || kind == textFrame
-	if shown && has.secretWord {
-		s = maskSecrets(s, kind != textProse)
-	}
-	if has.jwt {
-		s = reJWT.ReplaceAllString(s, "[token]")
-	}
-	if has.bearer {
-		s = reBearer.ReplaceAllString(s, "[token]")
-	}
-	if has.secretWord && has.assign {
-		switch kind {
-		case textProse:
-			s = maskPairs(s)
-		case textPath, textGrouping:
-			s = reSecretKV.ReplaceAllString(s, "$1=[token]")
-		}
-	}
-	if has.keyPrefix {
-		s = rePrefixKey.ReplaceAllString(s, "[token]")
-	}
-	if has.at {
-		s = reEmail.ReplaceAllString(s, "[email]")
-	}
-	if has.dashes >= 4 && kind != textFrame {
-		s = reUUID.ReplaceAllString(s, "[uuid]")
-	}
-	if kind != textPath && kind != textFrame {
-		if has.homeUnix {
-			s = reHomeUnix.ReplaceAllString(s, "~")
-		}
-		if has.homeWin {
-			s = reHomeWin.ReplaceAllString(s, "~")
-		}
-	}
-	if has.dots >= 3 && has.digits >= 4 {
-		s = reIPv4.ReplaceAllString(s, "[ip]")
-	}
-	if has.ipv6() {
-		if shown {
-			s = scrubIPv6Shown(s)
-		} else {
-			s = scrubIPv6(s)
-		}
-	}
-	if kind == textFrame {
-		return s
-	}
-	if has.digits >= 13 {
-		s = reCard.ReplaceAllStringFunc(s, func(m string) string {
-			if luhn(m) {
-				return "[card]"
-			}
-			return m
-		})
-	}
-	if has.wordRun >= 32 {
-		s = reLongToken.ReplaceAllStringFunc(s, func(m string) string {
-			if strings.ContainsAny(m, "0123456789") && strings.ContainsAny(m, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-				return "[token]"
-			}
-			return m
-		})
-	}
-	if has.digitRun >= 6 {
-		s = reLongDigit.ReplaceAllString(s, "[num]")
-	}
-	return s
-}
-
-// signs are the parts of a text that the patterns above cannot match without.
-type signs struct {
-	digits, digitRun, wordRun, dots, colons, dashes                          int
-	at, assign, scope, jwt, bearer, secretWord, keyPrefix, homeUnix, homeWin bool
-}
-
-func (h signs) ipv6() bool { return h.colons >= 4 || h.scope }
-
-func look(s string) signs {
-	var h signs
-	digitRun, wordRun := 0, 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		digit := c >= '0' && c <= '9'
-		if digit {
-			h.digits++
-			digitRun++
-			h.digitRun = max(h.digitRun, digitRun)
-		} else {
-			digitRun = 0
-		}
-		if isWord(c) || c == '-' {
-			wordRun++
-			h.wordRun = max(h.wordRun, wordRun)
-		} else {
-			wordRun = 0
-		}
-		switch c {
-		case '.':
-			h.dots++
-		case ':':
-			h.colons++
-			h.assign = true
-		case '=':
-			h.assign = true
-		case '-':
-			h.dashes++
-		case '@':
-			h.at = true
-		}
-	}
-	h.scope = h.colons >= 2 && strings.Contains(s, "::")
-	h.jwt = strings.Contains(s, "eyJ")
-	h.homeUnix = strings.Contains(s, "/home/") || strings.Contains(s, "/Users/")
-	h.keyPrefix = containsAny(s, "_live_", "_test_", "gh", "AKIA", "xox", "AIza")
-	fold := strings.ToLower(s)
-	if strings.Contains(s, "\u017f") { // the (?i) patterns take this letter for an s
-		fold = strings.ReplaceAll(fold, "\u017f", "s")
-	}
-	h.bearer = containsAny(fold, "bearer", "basic")
-	h.homeWin = strings.Contains(fold, `:\users\`)
-	h.secretWord = containsAny(fold, "pass", "pwd", "secret", "token", "key", "auth", "cookie")
-	return h
-}
-
-func containsAny(s string, parts ...string) bool {
-	for _, p := range parts {
-		if strings.Contains(s, p) {
-			return true
-		}
-	}
-	return false
-}
-
-func scrubIPv6(s string) string {
-	return reIPv6.ReplaceAllStringFunc(s, func(m string) string {
-		if isIPv6(m) {
-			return "[ip]"
-		}
-		return m
-	})
-}
-
-// scrubIPv6Shown is scrubIPv6 without the names that only look like an address:
-// Cart::add, my_app::cart, a::b. An address does not touch another word and has
-// a digit, or more groups than such a name.
-func scrubIPv6Shown(s string) string {
-	var out strings.Builder
-	done := 0
-	for _, loc := range reIPv6.FindAllStringIndex(s, -1) {
-		m := s[loc[0]:loc[1]]
-		if loc[0] > 0 && isWord(s[loc[0]-1]) || loc[1] < len(s) && isWord(s[loc[1]]) ||
-			!strings.ContainsAny(m, "0123456789") && strings.Count(m, ":") < 4 || !isIPv6(m) {
-			continue
-		}
-		out.WriteString(s[done:loc[0]])
-		out.WriteString("[ip]")
-		done = loc[1]
-	}
-	if done == 0 {
-		return s
-	}
-	return out.String() + s[done:]
-}
-
-func isIPv6(m string) bool {
-	if strings.HasPrefix(m, ":") && !strings.HasPrefix(m, "::") {
-		return false
-	}
-	if strings.Count(m, ":") < 4 && !strings.Contains(m, "::") {
-		return false
-	}
-	_, err := netip.ParseAddr(m)
-	return err == nil
-}
-
-func luhn(s string) bool {
-	sum, double, n := 0, false, 0
-	for i := len(s) - 1; i >= 0; i-- {
-		c := s[i]
-		if c < '0' || c > '9' {
-			continue
-		}
-		d := int(c - '0')
-		if double {
-			if d *= 2; d > 9 {
-				d -= 9
-			}
-		}
-		sum += d
-		double = !double
-		n++
-	}
-	return n >= 13 && sum%10 == 0
-}
+// reMethod is an HTTP method.
+var reMethod = regexp.MustCompile(`^[A-Z]{1,16}$`)
 
 // HashUser is the HMAC-SHA256 of a user id under the app's secret, the same
 // MAC the writer applies to install ids. It returns nil for an empty id or
@@ -297,56 +40,13 @@ func HashUser(secret []byte, id string) []byte {
 	return h.Sum(nil)
 }
 
-// cutUTF8 returns a part of s, for texts that are read further. What an event
-// keeps goes through clip.
-func cutUTF8(s string, limit int) string {
-	if len(s) <= limit {
-		return s
-	}
-	for limit > 0 && !utf8.RuneStart(s[limit]) {
-		limit--
-	}
-	return s[:limit]
-}
-
-// clip cuts s to limit bytes on a rune boundary and drops NULs. A shorter result
-// is a copy: the event keeps it, and must not keep the whole of s with it.
-func clip(s string, limit int) string { return textcut.Own(clipPart(s, limit), s) }
-
-// clipPart is clip without the copy.
-func clipPart(s string, limit int) string {
-	s = strings.ReplaceAll(s, "\x00", "")
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "")
-	}
-	return cutUTF8(s, limit)
-}
-
-// scrubClip scrubs and clips free text.
-func scrubClip(s string, limit int) string { return scrubClipKind(s, limit, textProse) }
-
-// cutMargin is longer than the part of an email address, a key or a token that
-// no pattern knows once its end is cut off.
-const cutMargin = 256
-
-// scrubClipKind cuts the text to four times the limit before it is scrubbed. A
-// secret at that cut may no longer look like one, so the end is dropped.
-func scrubClipKind(s string, limit int, kind textKind) string {
-	in := clipPart(s, limit*4)
-	out := scrubText(in, kind)
-	if len(in) < len(s) && len(in) > limit*4-utf8.UTFMax {
-		out = cutUTF8(out, max(len(out)-min(3*limit, cutMargin), 0))
-	}
-	return textcut.Own(clipPart(out, limit), s)
-}
-
 // groupingClip is what scrubClip returned before maskSecrets, or "" when that
 // is the same as shown. See GroupingText.
 func groupingClip(s string, limit int, shown string) string {
 	if len(s) <= limit*4 && GroupsAsShown(s) {
 		return ""
 	}
-	if old := textcut.Own(clipPart(scrubText(clipPart(s, limit*4), textGrouping), limit), s); old != shown {
+	if old := textcut.Own(scrub.ClipPart(scrubText(scrub.ClipPart(s, limit*4), textGrouping), limit), s); old != shown {
 		return old
 	}
 	return ""
@@ -359,7 +59,7 @@ func groupingLine(raw, shown string) *string {
 	if shown != "" && shown != "[token]" && len(raw) <= 4*maxContextLine && GroupsAsShown(raw) {
 		return nil
 	}
-	if old := textcut.Own(clipPart(scrubText(clipPart(raw, 4*maxContextLine), textGrouping), maxContextLine), raw); old != shown {
+	if old := textcut.Own(scrub.ClipPart(scrubText(scrub.ClipPart(raw, 4*maxContextLine), textGrouping), maxContextLine), raw); old != shown {
 		return &old
 	}
 	return nil
@@ -442,16 +142,16 @@ func (b *stackBudget) line(s string) string {
 
 // source scrubs the lines around a frame's position.
 func (b *stackBudget) source(pre []string, cur string, post []string) ([]string, string, []string) {
-	l := sourceLines{clip: b.line}
+	l := scrub.SourceLines{Clip: b.line}
 	all := func(in []string) []string {
 		var out []string
 		for _, s := range in[:min(len(in), maxContextLines)] {
-			out = append(out, l.scrub(s))
+			out = append(out, l.Scrub(s))
 		}
 		return out
 	}
 	pre = all(pre)
-	cur = l.scrub(cur)
+	cur = l.Scrub(cur)
 	return pre, cur, all(post)
 }
 
@@ -495,14 +195,14 @@ func readPathPart(raw string) (string, int) {
 // number of bytes that were scrubbed.
 func scrubPathText(p string) (out string, read int) {
 	const limit = 512
-	for n := 8 * limit; n < len(p) && n < maxScrubInput; n *= 4 {
+	for n := 8 * limit; n < len(p) && n < scrub.MaxInput; n *= 4 {
 		out := scrubText(cutUTF8(p, n), textPath)
 		read += n
 		if len(out) >= 3*limit { // the end may hold a part of a match
 			return clip(out, limit), read
 		}
 	}
-	return clip(scrubText(p, textPath), limit), read + min(len(p), maxScrubInput)
+	return clip(scrubText(p, textPath), limit), read + min(len(p), scrub.MaxInput)
 }
 
 var requestHeaderAllow = map[string]struct{}{
@@ -566,16 +266,18 @@ func headerPairs(v any) map[string]string {
 	return out
 }
 
+// sensitiveKey are parts of the names whose values are dropped from breadcrumbs,
+// contexts, logs and metrics, besides the names of secrets (scrub.SecretName).
 var sensitiveKey = []string{"auth", "cookie", "password", "passwd", "secret", "token", "email", "ip_address", "apikey", "api_key", "session", "credential", "username", "geo"}
 
 func isSensitiveKey(k string) bool {
-	k = strings.ToLower(k)
+	lower := strings.ToLower(k)
 	for _, s := range sensitiveKey {
-		if strings.Contains(k, s) {
+		if strings.Contains(lower, s) {
 			return true
 		}
 	}
-	return false
+	return scrub.SecretName(k)
 }
 
 // scalar converts a decoded JSON scalar; ok is false for objects and arrays.
@@ -644,7 +346,13 @@ func scrubBreadcrumbs(in []any) []appingest.Breadcrumb {
 					b.Data[clip(k, 48)] = budget.path(u, false, readURLPath)
 					continue
 				}
-				if v, ok := scalar(d[k], maxBreadcrumbValue, text); ok {
+				field := func(s string, limit int) string {
+					if scrub.VersionField(k, s) {
+						return clip(s, limit)
+					}
+					return text(s, limit)
+				}
+				if v, ok := scalar(d[k], maxBreadcrumbValue, field); ok {
 					if b.Data == nil {
 						b.Data = map[string]any{}
 					}
@@ -694,7 +402,7 @@ func scrubContexts(in map[string]any) map[string]map[string]any {
 			if len(ctx) >= maxContextKeys || isSensitiveKey(k) || (k == "name" && name == "device") {
 				continue
 			}
-			if val, ok := scalar(m[k], maxContextValue, scrubClip); ok {
+			if val, ok := scalar(m[k], maxContextValue, func(s string, limit int) string { return scrub.Field(k, s, limit) }); ok {
 				if s, isStr := val.(string); isStr {
 					val = strings.TrimSpace(s)
 				}

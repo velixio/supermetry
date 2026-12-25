@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { useUpdateStatus, useApplyUpdate, useCheckUpdate, useMe, mutate, checkMutate } = vi.hoisted(() => ({
@@ -269,5 +270,17 @@ describe('AdminUpdatePage', () => {
     expect(alert).toHaveTextContent('Status endpoint unavailable.')
     expect(alert).toHaveTextContent('GitHub could not be reached.')
     expect(screen.queryByText('Supermetry is up to date.')).not.toBeInTheDocument()
+  })
+
+  it('does not ask an administrator without a password for one', () => {
+    available()
+    const client = new QueryClient()
+    client.setQueryData(['me'], { user: { password_set: false } })
+    client.setQueryData(['auth-config'], { signup: 'invite' })
+    render(<QueryClientProvider client={client}><AdminUpdatePage /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 1.3.0' }))
+    expect(screen.getByText(/^Your account has no password/)).toBeVisible()
+    expect(document.querySelector('input')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start update' })).toBeNull()
   })
 })

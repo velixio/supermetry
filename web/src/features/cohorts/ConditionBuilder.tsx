@@ -4,13 +4,13 @@ import { useId } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { en } from '@/messages/en'
+import { mainCohorts } from '@/messages/mainCohorts'
 
 import { blankCondition, type DraftCohort, type DraftCondition } from './conditions'
 import { maxConditions, maxWindowDays, type ConditionType } from './types'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
-const t = en.cohorts
+const t = mainCohorts
 
 const selectClass = 'max-sm:min-h-11 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9'
 const inputClass = 'max-sm:min-h-11 md:h-9'

@@ -4,10 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/closer"
@@ -336,6 +340,49 @@ func TestAVisitStaysWhileAnEventOfSomeoneElseWaits(t *testing.T) {
 	}
 }
 
+// endedVisits remembers which visits the writer ended.
+type endedVisits struct {
+	takenOnce
+	ended []int64
+}
+
+func (e *endedVisits) EndVisits(_ int32, visits []int64) []int64 {
+	e.ended = append(e.ended, visits...)
+	return visits
+}
+
+// The deletion knows the visit already, and this server has not heard of it yet. An event
+// that waits ends the visit of a deleted person, but not that of someone else.
+func TestAWaitingEventOfTheDeletedPersonDoesNotKeepTheVisit(t *testing.T) {
+	for waiting, want := range map[string][]int64{"customer-1": {1}, "customer-2": nil} {
+		t.Run(waiting, func(t *testing.T) {
+			pool, w, day := deletionFixture(t)
+			memory := &endedVisits{}
+			w.sess = memory
+			at := day.Add(9 * time.Hour)
+			if _, err := pool.Exec(context.Background(), `with r as (
+				insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+				values (1,7,sha256('customer-1'),'done','user:1',now()-interval '10 minutes') returning id)
+				insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,1,1,$1::date,$2,$2 from r`, day, at); err != nil {
+				t.Fatal(err)
+			}
+			var batch []Event
+			for _, person := range []string{waiting, ""} {
+				w.Enqueue(Event{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: 1}, SessionID: 1, ProfileExternalID: person})
+				batch = w.take(batch, <-w.ch)
+				batch[len(batch)-1].received = time.Now().Add(-time.Hour)
+			}
+			w.eventRows.held = []Event{batch[0]}
+			if _, err := w.storeEvents(context.Background(), []Event{batch[1]}, w.copyEvents); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(memory.ended, want) {
+				t.Errorf("ended visits %v, want %v", memory.ended, want)
+			}
+		})
+	}
+}
+
 // One visit of the batch is old already. The other becomes a minute old while the batch
 // waits for a lock, and its event is not stored yet.
 func TestAVisitThatBecomesLateWaitsForItsEvents(t *testing.T) {
@@ -568,6 +615,46 @@ func TestALongVisitDoesNotCloseItsDayAgainAndAgain(t *testing.T) {
 	}
 }
 
+// The visit is still active on the server that finds out about its deletion.
+func TestAVisitThatTheWriterAddsToADeletionEnds(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	memory := session.NewMemory(1, nil)
+	w.sess = memory
+	at := time.Now().Add(-time.Hour)
+	id := memory.Touch(session.Hit{SiteID: 1, Retention: db.Ret30, TS: at, LocalDay: utcDay(at), VisitorID: 1, Country: "BR"}).SessionID
+	later := memory.Touch(session.Hit{SiteID: 1, Retention: db.Ret30, TS: at, LocalDay: utcDay(at), VisitorID: 2, Country: "BR"}).SessionID
+	if _, err := pool.Exec(ctx, `insert into data_purge_requests(site_id,from_day,to_day,country,status,requested_by,created_at,updated_at,completed_at)
+		values (1,$1,$1::date+1,'BR','done','user:1',$2,$2,now())`, day, at); err != nil {
+		t.Fatal(err)
+	}
+	var waiting []session.Snapshot
+	for _, visit := range memory.Dirty(10) {
+		visit.Received = at
+		if visit.SessionID == later { // it began after the request
+			visit.Start = at.Add(10 * time.Minute)
+			visit.Last = visit.Start
+		}
+		waiting = append(waiting, visit)
+	}
+	if err := w.upsertSessions(ctx, waiting); err != nil {
+		t.Fatal(err)
+	}
+	var stored, known int64
+	var changed bool
+	if err := pool.QueryRow(ctx, `select (select sum(session_id) from sessions), (select sum(session_id) from data_purge_sessions), (select updated_at > created_at from data_purge_requests)`).
+		Scan(&stored, &known, &changed); err != nil || stored != later || known != id || !changed {
+		t.Errorf("stored %d, known to the deletion %d, changed %v, %v; want %d, %d, true", stored, known, changed, err, later, id)
+	}
+	hit := session.Hit{SiteID: 1, TS: at.Add(time.Minute)}
+	for visitor, active := range map[int64]bool{1: false, 2: true} {
+		hit.VisitorID = visitor
+		if got := memory.Join(hit).SessionID != 0; got != active {
+			t.Errorf("visitor %d has an active visit: %v, want %v", visitor, got, active)
+		}
+	}
+}
+
 // A purge finds visits that it does not know one by one, on one connection. From the
 // sixth on, PostgreSQL would also plan for all partitions and lock them.
 func TestLateVisitsLockOnlyThePartitionsOfTheirDays(t *testing.T) {
@@ -622,5 +709,104 @@ func TestLateVisitsLockOnlyThePartitionsOfTheirDays(t *testing.T) {
 	var known, left int
 	if err := pool.QueryRow(ctx, `select (select count(*) from data_purge_sessions), (select count(*) from sessions)`).Scan(&known, &left); err != nil || known != 8 || left != 1 {
 		t.Errorf("the purge knows %d visits and %d are left, %v; want 8 and 1", known, left, err)
+	}
+}
+
+// A server without the database can go on with a visit after its deletion.
+func TestRowsOfAKnownVisitAreLeftOutAfterTheDeletionToo(t *testing.T) {
+	for name, deletion := range map[string]string{
+		"purge": `with r as (insert into data_purge_requests(site_id,from_day,to_day,source,status,requested_by,completed_at)
+			values (1,$1::date,$1::date,'spam.test','done','user:1',now()-interval '1 hour') returning id)
+			insert into data_purge_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,1,1,$1::date,$2,$2 from r`,
+		"erasure of a profile": `with r as (insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+			values (1,7,decode(repeat('01',32),'hex'),'done','user:1',now()-interval '1 hour') returning id)
+			insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,1,1,$1::date,$2,$2 from r`,
+		"erasure of a profile three days ago": `with r as (insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+			values (1,7,decode(repeat('01',32),'hex'),'done','user:1',now()-interval '3 days') returning id)
+			insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,1,1,$1::date,$2,$2 from r`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, w, day := deletionFixture(t)
+			ctx := context.Background()
+			at, received := day.Add(9*time.Hour), time.Now().Add(-2*time.Minute)
+			if _, err := pool.Exec(ctx, deletion, day, at); err != nil {
+				t.Fatal(err)
+			}
+			var events []Event
+			var visits []session.Snapshot
+			for _, id := range []int64{1, 2} {
+				events = append(events, Event{Hit: session.Hit{SiteID: 1, Retention: db.Ret30, LocalDay: day, TS: at, VisitorID: id}, SessionID: id, received: received})
+				visits = append(visits, session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: at, Last: at.Add(time.Minute), LocalDay: day, Received: received})
+			}
+			if err := w.copyEvents(ctx, events); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.upsertSessions(ctx, visits); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"events", "sessions"} {
+				var got string
+				if err := pool.QueryRow(ctx, `select coalesce(string_agg(session_id::text,' ' order by session_id),'') from `+table).Scan(&got); err != nil || got != "2" {
+					t.Errorf("%s of the visits %q, %v; want only those of 2", table, got, err)
+				}
+			}
+		})
+	}
+}
+
+// Visit 1 of site 1 is in two purges and an erasure. Site 2 has a visit with the same ID.
+func TestAVisitOfSeveralDeletionsIsFoundOnItsOwnSite(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	at, received := day.Add(9*time.Hour), time.Now().Add(-2*time.Hour)
+	for _, sql := range []string{
+		`insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value values (2,1,'late00000002','Site 2','UTC',30)`,
+		`insert into dict(id,kind,value) overriding system value values (101,` + strconv.Itoa(int(dict.Source)) + `,'spam.test')`,
+		// Both purges select the visit by its source, but only the first one knows it.
+		`insert into data_purge_requests(id,site_id,from_day,to_day,source,status,requested_by,completed_at) overriding system value
+			select id,1,current_date-3,current_date,'spam.test','done','user:1',now()-interval '1 hour' from generate_series(1,2) as id`,
+		`insert into profile_erasure_requests(id,site_id,profile_id,external_hash,status,requested_by,completed_at) overriding system value
+			values (1,1,7,decode(repeat('01',32),'hex'),'done','user:1',now()-interval '1 hour')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"data_purge_sessions", "profile_erasure_sessions"} {
+		if _, err := pool.Exec(ctx, `insert into `+table+`(request_id,session_id,visitor_id,local_day,first_ts,last_ts) values (1,1,1,$1,$2,$2)`, day, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows []lateRow
+	for _, site := range []int32{1, 2} {
+		rows = append(rows, lateRow{site: site, session: 1, visitor: 1, day: day, first: at, last: at, received: received, visit: true, source: 101})
+	}
+	found := map[string]int{}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		deleted, err := findDeleted(ctx, tx, rows, func(i int) {
+			if i != 0 {
+				t.Errorf("row %d is covered, of the other site", i)
+			}
+		})
+		for _, row := range deleted {
+			found[fmt.Sprintf("%d %s %d %t", row.site, row.table, row.request, row.known)]++
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"1 data_purge_sessions 1 true": 1, "1 data_purge_sessions 2 false": 1, "1 profile_erasure_sessions 1 true": 1}
+	if !maps.Equal(found, want) {
+		t.Errorf("found %v, want %v", found, want)
+	}
+
+	// Then the second purge knows the visit too, and it is not stored.
+	if err := w.upsertSessions(ctx, []session.Snapshot{{SiteID: 1, SessionID: 1, VisitorID: 1, Retention: db.Ret30, Start: at, Last: at, LocalDay: day, Source: 101, Received: received}}); err != nil {
+		t.Fatal(err)
+	}
+	var known, stored int
+	if err := pool.QueryRow(ctx, `select (select count(*) from data_purge_sessions where session_id=1), (select count(*) from sessions)`).Scan(&known, &stored); err != nil || known != 2 || stored != 0 {
+		t.Errorf("%d purges know the visit and %d visits are stored, %v; want 2 and 0", known, stored, err)
 	}
 }

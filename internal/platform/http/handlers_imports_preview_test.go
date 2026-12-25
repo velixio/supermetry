@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -165,5 +168,26 @@ func TestGA4SourceIsAcceptedForUpload(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || data.input.Source != imports.SourceGA4 || !queue.queued {
 		t.Fatalf("status=%d source=%q", response.Code, data.input.Source)
+	}
+}
+
+func TestParseErrorTexts(t *testing.T) {
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	for name, tt := range map[string]struct {
+		ctx    context.Context
+		err    error
+		status int
+		want   string
+	}{
+		"file":     {context.Background(), errors.New("the file has no date column"), 422, "the file has no date column"},
+		"too long": {expired, context.DeadlineExceeded, 422, "import_preview_timeout"},
+		"path":     {context.Background(), fmt.Errorf("read: %w", &fs.PathError{Op: "open", Path: "/srv/tmp/x", Err: fs.ErrNotExist}), 500, "internal_error"},
+	} {
+		response := httptest.NewRecorder()
+		writeParseError(tt.ctx, response, tt.err)
+		if body := response.Body.String(); response.Code != tt.status || !strings.Contains(body, tt.want) || strings.Contains(body, "/srv/tmp") || strings.Contains(body, "deadline") {
+			t.Errorf("%s: status=%d body=%s", name, response.Code, body)
+		}
 	}
 }

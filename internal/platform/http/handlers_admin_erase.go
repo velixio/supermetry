@@ -79,11 +79,11 @@ func eraseOrgNowTx(ctx context.Context, tx pgx.Tx, actorUserID, orgID int64, slu
 	if err != nil {
 		return "", fmt.Errorf("lock organization for erasure: %w", err)
 	}
+	if erasedAt != nil { // its slug is gone, so the caller's cannot match any more
+		return OrgEraseStatusErased, nil
+	}
 	if slug != nil && orgSlug != *slug {
 		return "", errEraseSlugMismatch
-	}
-	if erasedAt != nil {
-		return OrgEraseStatusErased, nil
 	}
 	if requestedAt != nil {
 		return OrgEraseStatusErasing, nil

@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./githubStarsApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./githubStarsApi')>()), ...api }))
 
+vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
 vi.mock('./StarsTrending', () => ({ StarsTrending: () => null }))
 vi.mock('./StarsAlerts', () => ({ StarsAlerts: () => null }))
 
@@ -161,6 +162,21 @@ describe('StarsRepoPage', () => {
     expect(screen.getByText('No annotations yet.')).toBeVisible()
   })
 
+  it('adds an annotation at a time on the clocks of the reader, but not at one that they skip', () => {
+    const add = mutation()
+    ready({ add })
+    render(<Detail />)
+    const at = screen.getByLabelText('Date and time')
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Release' } })
+    fireEvent.change(at, { target: { value: '2030-03-31T02:30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
+    expect(at).toBeInvalid()
+    expect(add.mutate).not.toHaveBeenCalled()
+    fireEvent.change(at, { target: { value: '2030-03-31T03:30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2030-03-31T01:30:00.000Z', label: 'Release' }, expect.anything())
+  })
+
   it('loads more events with the cursor', () => {
     const fetchNextPage = vi.fn(async () => ({ error: null, isFetchNextPageError: false }))
     ready({ events: {
@@ -182,7 +198,7 @@ describe('StarsRepoPage', () => {
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: '  Show HN  ' } })
     fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: '2026-10-02T10:30' } })
     fireEvent.click(submit)
-    expect(add.mutate).toHaveBeenCalledWith({ at: new Date('2026-10-02T10:30').toISOString(), label: 'Show HN' }, expect.any(Object))
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2026-10-02T08:30:00.000Z', label: 'Show HN' }, expect.any(Object))
     fireEvent.click(screen.getByRole('button', { name: 'Delete annotation Launch' }))
     expect(remove.mutate).toHaveBeenCalledWith(9)
   })

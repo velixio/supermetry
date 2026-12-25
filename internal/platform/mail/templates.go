@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-// welcomeTimeout bounds one background welcome delivery.
-const welcomeTimeout = 30 * time.Second
+// asyncTimeout bounds one background delivery.
+const asyncTimeout = 30 * time.Second
 
 // cleanName makes a user-supplied name safe for a subject line or a sentence:
 // control characters become spaces, runs of space collapse, and the result is
@@ -255,6 +255,59 @@ func EmailChanged(baseURL, newEmail string, at time.Time) Notice {
 	}
 }
 
+// SignInConnected tells the owner of an account that a person at the sign-in
+// provider can now sign in to it. passwordSignIn is false when passwords open no
+// session on this server; the account cannot be disconnected then either.
+func SignInConnected(baseURL, provider string, at time.Time, passwordSignIn bool) Notice {
+	password := "Your password keeps working."
+	footer := "If you did not do this, disconnect it in your account's security settings, change your password, and tell the administrator of your Supermetry instance right away."
+	if !passwordSignIn {
+		password = "From now on, sign in through " + cleanName(provider, 80) + ". If you have a password, it only confirms important actions."
+		footer = "If you did not do this, tell the administrator of your Supermetry instance right away."
+	}
+	return Notice{
+		Subject:   "Single sign-on was connected to your Supermetry account",
+		Preheader: "Someone can now sign in to your account through " + cleanName(provider, 80) + ".",
+		Eyebrow:   "Account security",
+		Heading:   "Single sign-on was connected",
+		Paragraphs: []string{
+			"Your Supermetry account was connected to an account at " + cleanName(provider, 80) + ". Whoever signs in with that account there can now sign in to yours. " + password,
+		},
+		Sections: detailRows(
+			Row{"Provider", cleanName(provider, 80)},
+			Row{"Connected", formatTime(at)},
+		),
+		Footer:  footer,
+		Reason:  "You are receiving this because it is the email address of the account.",
+		BaseURL: baseURL,
+	}
+}
+
+// SignInDisconnected tells the owner of an account that the sign-in provider no
+// longer opens it.
+func SignInDisconnected(baseURL, provider string, at time.Time, byAdmin bool) Notice {
+	who := "Your Supermetry account is no longer connected to " + cleanName(provider, 80) + "."
+	if byAdmin {
+		who = "An administrator of your Supermetry instance disconnected your account from " + cleanName(provider, 80) + "."
+	}
+	return Notice{
+		Subject:   "Single sign-on was disconnected from your Supermetry account",
+		Preheader: "Sign in with your email address and password from now on.",
+		Eyebrow:   "Account security",
+		Heading:   "Single sign-on was disconnected",
+		Paragraphs: []string{
+			who + " From now on, sign in with your email address and password. If you do not know your password, choose \"Forgot password?\" on the sign-in page.",
+		},
+		Sections: detailRows(
+			Row{"Provider", cleanName(provider, 80)},
+			Row{"Disconnected", formatTime(at)},
+		),
+		Footer:  "If you did not expect this, contact the administrator of your Supermetry instance.",
+		Reason:  "You are receiving this because it is the email address of the account.",
+		BaseURL: baseURL,
+	}
+}
+
 // SendWelcomeAsync sends the welcome email in the background. It never blocks
 // the caller, never fails the caller, and does nothing when mail is not
 // configured.
@@ -262,12 +315,21 @@ func SendWelcomeAsync(sender Sender, baseURL, to, name string) {
 	if sender == nil || !sender.Enabled() || strings.TrimSpace(to) == "" {
 		return
 	}
-	message := Welcome(baseURL, name).Message(to)
+	SendAsync(sender, to, Welcome(baseURL, name))
+}
+
+// SendAsync sends a notice in the background, under the terms of
+// SendWelcomeAsync. The log names the notice but not the recipient.
+func SendAsync(sender Sender, to string, notice Notice) {
+	if sender == nil || !sender.Enabled() || strings.TrimSpace(to) == "" {
+		return
+	}
+	message := notice.Message(to)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), welcomeTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), asyncTimeout)
 		defer cancel()
 		if err := sender.Send(ctx, message); err != nil {
-			slog.Warn("send welcome email", "error", err)
+			slog.Warn("send email", "subject", notice.Subject, "step", ErrorStep(err))
 		}
 	}()
 }

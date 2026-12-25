@@ -106,7 +106,7 @@ export const ui = {
     aboutDescription: 'Version and credits for this installation.',
     version: 'Version',
   },
-  appShell: { loadingLive: 'Loading live visitors', pageControls: 'Page controls' },
+  appShell: { live: fmt('{count} live', (count: number | string) => ({ count })), loadingLive: 'Loading live visitors', pageControls: 'Page controls' },
   crumbs: {
     label: 'Breadcrumb',
     detail: 'Detail',

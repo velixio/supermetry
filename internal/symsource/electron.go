@@ -362,12 +362,14 @@ func (e *Electron) fetch(ctx context.Context, file, id string) (state string, si
 	}
 	key := CacheKey(SourceElectron, id)
 	// Replace whatever an earlier crashed fetch left under this key.
-	if _, err := e.blobs.Delete(ctx, key); err != nil {
-		return stateError, 0, err
-	}
-	if _, err := e.blobs.PutIfAbsent(ctx, key, tmp); err != nil {
+	_, deleteErr := e.blobs.Delete(ctx, key)
+	stored, err := e.blobs.PutIfAbsent(ctx, key, tmp)
+	if err != nil {
 		_, _ = e.blobs.Delete(context.WithoutCancel(ctx), key)
 		return stateError, 0, err
+	}
+	if !stored && deleteErr != nil {
+		return stateError, 0, deleteErr
 	}
 	return stateOK, size, nil
 }

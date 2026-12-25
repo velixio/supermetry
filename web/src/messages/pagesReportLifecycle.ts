@@ -51,6 +51,7 @@ export const pagesReportLifecycle = {
     dialogTitle: fmt('Delete {name}?', (name: string) => ({ name })),
     bodyRestorable: 'The organization stops collecting data now. You can restore it for 7 days; after that its data is permanently deleted.',
     bodyImmediate: 'The organization and any demo project data are deleted now.',
+    bodyUnknown: 'The organization stops collecting data now. If one of its projects can still be restored, you can restore the organization for 7 days; otherwise its data is deleted now.',
     password: 'Current password',
     cancel: 'Cancel',
     confirm: 'Confirm deletion',

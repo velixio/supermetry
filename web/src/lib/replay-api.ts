@@ -25,14 +25,14 @@ export type ReplayStorageSettings = Omit<GeneratedReplayStorageSettings, 'backen
 }
 
 export class ReplayApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
     super(message)
   }
 }
 
 function resultError(result: { error?: unknown; response: Response }): ReplayApiError {
-  const detail = (result.error as { detail?: string } | undefined)?.detail
-  return new ReplayApiError(result.response.status, detail ?? dataErrors.common.requestFailed(result.response.status))
+  const problem = result.error as { detail?: string; code?: string } | undefined
+  return new ReplayApiError(result.response.status, problem?.detail ?? dataErrors.common.requestFailed(result.response.status), problem?.code)
 }
 
 function requireData<T>(result: { data?: T; error?: unknown; response: Response }): T {
@@ -113,6 +113,10 @@ export async function putReplayStorage(settings: ReplayStorageSettings, migrate:
       migrate,
     },
   })) as ReplayStorageSettings
+}
+
+export async function stopOldReplayStorage(place: string): Promise<ReplayStorageSettings> {
+  return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place } } })) as ReplayStorageSettings
 }
 
 export type ReplayData = { events: unknown[]; truncated: boolean }

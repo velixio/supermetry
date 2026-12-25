@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -22,9 +22,13 @@ type GoalsPageProps = {
   timezone?: string
   revenueCurrency?: string
   revenueCurrencyState?: 'unconfigured' | 'configured' | 'conflict'
+  /** Date control, placed in the page header row. */
+  toolbar?: ReactNode
+  /** False for a viewer, who sees the goals but cannot change them. */
+  canEdit?: boolean
 }
 
-export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueCurrency, revenueCurrencyState }: GoalsPageProps) {
+export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueCurrency, revenueCurrencyState, toolbar, canEdit = true }: GoalsPageProps) {
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
   const remove = useDeleteGoal(siteId)
@@ -44,16 +48,17 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
 
   return (
     <PageContainer>
-      <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} />
+      <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} actions={toolbar} />
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <section aria-label={pagesReportGoals.page.title} className="relative overflow-x-auto rounded-lg bg-card focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
           <table className="w-full text-sm">
-            <thead className="text-start text-muted-foreground"><tr><th className="px-4 py-3 font-medium">{pagesReportGoals.page.columns.goal}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.conversions}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.rate}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.revenue}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.averageRevenue}</th><th><span className="sr-only">{pagesReportGoals.page.columns.actions}</span></th></tr></thead>
+            <thead className="text-start text-muted-foreground"><tr><th className="px-4 py-3 font-medium">{pagesReportGoals.page.columns.goal}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.conversions}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.rate}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.revenue}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.averageRevenue}</th>{canEdit ? <th><span className="sr-only">{pagesReportGoals.page.columns.actions}</span></th> : null}</tr></thead>
             <tbody>
               {(goals.data ?? []).map((goal) => <GoalRow
                 conversionsQuery={conversions}
                 conversions={conversions.data ? (conversionByGoal.get(String(goal.id)) ?? 0) : undefined}
                 dateRange={dateRange}
+                canEdit={canEdit}
                 goal={goal}
                 key={goal.id}
                 siteId={siteId}
@@ -69,9 +74,9 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
           </table>
           {goals.isPending ? <p className="p-5 text-sm text-muted-foreground" role="status">{pagesReportGoals.page.loading}</p> : null}
           {goals.isError ? <div className="p-5" role="alert">{pagesReportGoals.page.loadFailed} <Button variant="outline" size="sm" onClick={() => void goals.refetch()}>{pagesReportGoals.page.retryGoals}</Button></div> : null}
-          {!goals.isPending && !goals.isError && goals.data?.length === 0 ? <FeatureEmptyState kind="goals" onAction={() => document.getElementById('goal-name')?.focus()} /> : null}
+          {!goals.isPending && !goals.isError && goals.data?.length === 0 ? <FeatureEmptyState kind="goals" noAction={!canEdit} onAction={() => document.getElementById('goal-name')?.focus()} /> : null}
         </section>
-        <GoalEditor
+        {canEdit ? <GoalEditor
           projectCurrency={revenueCurrency}
           currencyState={revenueCurrencyState}
           goal={editing}
@@ -82,13 +87,14 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
             await save.mutateAsync({ id: editing?.id, input })
             setEditing(undefined)
           }}
-        />
+        /> : null}
       </div>
     </PageContainer>
   )
 }
 
-function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversions, visits, onEdit, onDelete }: {
+function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversions, visits, canEdit, onEdit, onDelete }: {
+  canEdit: boolean
   goal: Goal
   siteId: number
   dateRange: GoalsPageProps['dateRange']
@@ -114,7 +120,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
         ? <RevenueCells currency={goal.currency} dateRange={dateRange} goal={goal} siteId={siteId} timezone={timezone} />
         : <td colSpan={2} className="px-4 py-3 text-end text-muted-foreground">{pagesReportGoals.page.revenueUnavailable}</td>
         : <><td className="px-4 py-3 text-end text-muted-foreground">—</td><td className="px-4 py-3 text-end text-muted-foreground">—</td></>}
-      <td className="px-4 py-2 text-end whitespace-nowrap">
+      {canEdit ? <td className="px-4 py-2 text-end whitespace-nowrap">
         <Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.editNamed(goal.name)} onClick={onEdit}>{pagesReportGoals.page.edit}</Button>
         <ConfirmDangerDialog
           trigger={<Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.deleteNamed(goal.name)}>{pagesReportGoals.page.delete}</Button>}
@@ -123,7 +129,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
           confirmLabel={pagesReportGoals.page.deleteConfirm}
           onConfirm={onDelete}
         />
-      </td>
+      </td> : null}
     </tr>
   )
 }

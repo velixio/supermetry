@@ -305,6 +305,19 @@ type loadDimensions struct {
 }
 
 func (l *ndjsonLoader) dimensions(ctx context.Context, records []loadRecord) (loadDimensions, error) {
+	// Looking up an id stores the text for good, so leave out what the writer
+	// would not store for the site.
+	allowed := make([]loadRecord, len(records))
+	for i, record := range records {
+		if !l.writer.PathsAllowed(record.Site) {
+			record.Path = ""
+		}
+		if !l.writer.IdentityAllowed(record.Site) {
+			record.Referrer, record.UTMSource, record.UTMMedium, record.UTMCampaign = "", "", "", ""
+		}
+		allowed[i] = record
+	}
+	records = allowed
 	values := func(get func(loadRecord) string) []string {
 		out := make([]string, len(records))
 		for i, record := range records {
@@ -315,6 +328,9 @@ func (l *ndjsonLoader) dimensions(ctx context.Context, records []loadRecord) (lo
 	sources := make([]string, len(records))
 	mediums := make([]string, len(records))
 	for i, record := range records {
+		if !l.writer.IdentityAllowed(record.Site) {
+			continue
+		}
 		sources[i], mediums[i] = l.sourceClassifier.Source(
 			record.Referrer,
 			"https://"+record.Host+"/",
@@ -330,7 +346,7 @@ func (l *ndjsonLoader) dimensions(ctx context.Context, records []loadRecord) (lo
 		to     *[]int32
 	}{
 		{dict.Path, values(func(r loadRecord) string { return r.Path }), nil},
-		{dict.Referrer, values(func(r loadRecord) string { return r.Referrer }), nil},
+		{dict.Referrer, values(func(r loadRecord) string { return privacy.AnonymousURL(r.Referrer) }), nil},
 		{dict.Source, sources, nil},
 		{dict.Source, values(func(r loadRecord) string { return r.UTMSource }), nil},
 		{dict.Medium, mediums, nil},

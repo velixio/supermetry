@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { ApiProblem } from '@/lib/apiProblem'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
+import { mainRevenue } from '@/messages/mainRevenue'
 
 import {
   attributionKeys,
@@ -23,7 +24,7 @@ import {
 import { activeLocale } from '@/lib/i18n/intl'
 import { pagesReportRevenue } from '@/messages/pagesReportRevenue'
 
-const t = en.revenueReport
+const t = mainRevenue
 
 type Props = {
   siteId: number
@@ -133,7 +134,7 @@ export function RevenueBreakdown(props: Props) {
   const data = query.data
   const rows = data?.rows ?? []
   const maximum = Math.max(1, ...rows.map((row) => row.revenue))
-  const label = (key: string) => key === '' ? t.direct : key
+  const label = (key: string) => key === '' ? en.revenueReport.direct : key
   const top = rows[0]
 
   let body

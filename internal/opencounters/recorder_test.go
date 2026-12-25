@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"supermetry/internal/db"
 	"supermetry/internal/testpg"
@@ -94,6 +95,33 @@ func TestRecorderNegativelyCachesMisses(t *testing.T) {
 	}
 	if store.loads != 1 {
 		t.Fatalf("loads = %d, want one while miss is cached", store.loads)
+	}
+}
+
+func TestRecorderForgetsExpiredMisses(t *testing.T) {
+	recorder := NewRecorder(newMemoryStore(), 50, 500)
+	now := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
+	recorder.now = func() time.Time { return now }
+	flush := func() {
+		t.Helper()
+		if err := recorder.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 100 {
+		recorder.Total(fmt.Sprintf("github.com/missing-%d", i))
+	}
+	flush()
+	now = now.Add(negativeCacheTTL - time.Second)
+	recorder.Total("github.com/later")
+	flush()
+	if len(recorder.misses) != 101 {
+		t.Fatalf("%d misses before they expire, want 101", len(recorder.misses))
+	}
+	now = now.Add(time.Second)
+	flush()
+	if len(recorder.misses) != 1 {
+		t.Fatalf("%d misses kept, want only the later one", len(recorder.misses))
 	}
 }
 

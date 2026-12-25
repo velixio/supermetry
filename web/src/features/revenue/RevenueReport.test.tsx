@@ -60,6 +60,18 @@ describe('RevenueReport', () => {
     expect(screen.queryByText(/partial: legacy events are excluded/i)).not.toBeInTheDocument()
   })
 
+  it('does not compare today with a whole day, and says when it will', () => {
+    vi.useFakeTimers({ now: new Date('2026-03-09T02:00:00Z'), toFake: ['Date'] })
+    try {
+      render(<RevenueReport {...base} dateRange={{ from: '2026-03-08', to: '2026-03-08' }} />)
+      expect(screen.queryByText(/vs previous period/)).not.toBeInTheDocument()
+      expect(screen.getAllByText('Compared when the day is over')).toHaveLength(2)
+      expect(useStats.mock.calls.every(([query]) => query.compare === 'off')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('labels incomplete legacy attribution without reducing the full trend total', () => {
     useStats.mockImplementation((query: { dimensions?: string[] }) => {
       const data = response(query.dimensions?.[0])

@@ -382,6 +382,9 @@ func TestAppReasonNames(t *testing.T) {
 		dropstats.AppFiltered: "app_filtered", dropstats.AppKeyRefused: "app_key_refused", dropstats.AppOriginRefused: "app_origin_refused",
 		dropstats.AppRateLimitedIP: "app_rate_limited_ip", dropstats.AppCheckInInvalid: "app_checkin_invalid", dropstats.AppCheckInNoSchedule: "app_checkin_no_schedule",
 		dropstats.AppRequestBusy: "app_request_busy", dropstats.AppRequestTooLarge: "app_request_too_large",
+		dropstats.AppDetailsSkipped: "app_details_skipped", dropstats.AppMinidumpUnreadable: "app_minidump_unreadable",
+		dropstats.AppMinidumpEventLost: "app_minidump_event_lost", dropstats.AppSpansRateLimited: "app_spans_rate_limited",
+		dropstats.AppNotStored: "app_not_stored",
 	}
 	for reason, name := range want {
 		if reason.String() != name {

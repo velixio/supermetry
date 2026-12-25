@@ -8,6 +8,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { privateRequest } from '@/features/settings/privateApi'
+import { serverErrorText } from '@/lib/serverError'
 import { useReauth } from '@/lib/useReauth'
 import { uiSettings } from '@/messages/uiSettings'
 
@@ -66,8 +67,8 @@ function FormBody({ orgId, sites, schedule, onClose, onSaved }: { orgId: number;
     if (!schedule) return
     setTest(null)
     try {
-      const result = await withReauth(() => privateRequest<{ ok: boolean; error?: string }>('POST', `${base}/${schedule.id}/test`, { orgId }))
-      setTest(result.ok ? { ok: true, message: t.testOk } : { ok: false, message: pagesSettingsImports.schedule.testFailedWith(result.error ?? '') })
+      const result = await withReauth(() => privateRequest<{ ok: boolean; error?: string; code?: string }>('POST', `${base}/${schedule.id}/test`, { orgId }))
+      setTest(result.ok ? { ok: true, message: t.testOk } : { ok: false, message: pagesSettingsImports.schedule.testFailedWith(serverErrorText(result) ?? result.error ?? '') })
     } catch (failure) {
       setTest({ ok: false, message: pagesSettingsImports.schedule.testFailedWith(failure instanceof Error ? failure.message : String(failure)) })
     }

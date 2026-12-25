@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/apprelease"
 	"supermetry/internal/platform/authz"
@@ -17,15 +18,15 @@ import (
 )
 
 type releaseBody struct {
-	Version      string        `json:"version"`
-	Projects     projectList   `json:"projects"`
-	URL          *string       `json:"url"`
-	Ref          *string       `json:"ref"`
-	DateReleased *time.Time    `json:"dateReleased"`
-	DateStarted  *time.Time    `json:"dateStarted"`
-	Status       *string       `json:"status"`
-	Commits      *[]commitBody `json:"commits"`
-	Refs         *[]refBody    `json:"refs"`
+	Version      string      `json:"version"`
+	Projects     projectList `json:"projects"`
+	URL          *string     `json:"url"`
+	Ref          *string     `json:"ref"`
+	DateReleased *time.Time  `json:"dateReleased"`
+	DateStarted  *time.Time  `json:"dateStarted"`
+	Status       *string     `json:"status"`
+	Commits      *commitList `json:"commits"`
+	Refs         *refList    `json:"refs"`
 }
 
 // validate checks the optional fields shared by create and update.
@@ -35,6 +36,9 @@ func (b releaseBody) validate() string {
 	}
 	if b.Ref != nil && len(*b.Ref) > 200 {
 		return "ref is too long"
+	}
+	if b.URL != nil && len(*b.URL) > 8<<10 {
+		return "url is too long"
 	}
 	for _, text := range []*string{b.Ref, b.URL} {
 		if text != nil && !storable(*text) {
@@ -150,6 +154,8 @@ func (h *Handler) findRelease(ctx context.Context, q rowQuerier, c *call, versio
 	return h.selectRelease(ctx, q, c, version, projects, shared, "")
 }
 
+const lockForChange = "for no key update"
+
 // selectRelease is findRelease with a locking clause. PostgreSQL checks the condition
 // again if it had to wait for the lock and the release was changed in the meantime.
 func (h *Handler) selectRelease(ctx context.Context, q rowQuerier, c *call, version string, projects []int32, shared bool, lock string) (releaseRow, error) {
@@ -184,6 +190,12 @@ func addSites(param string) string {
 			else site_ids || array(select distinct id from unnest(` + param + `::int[]) id where not id = any(site_ids)) end`
 }
 
+// lockVersion lets only one transaction at a time decide which releases a version has.
+func lockVersion(ctx context.Context, tx pgx.Tx, orgID int64, version string) error {
+	_, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, fmt.Sprintf("app-release:%d:%s", orgID, version))
+	return err
+}
+
 // createOrReuse returns the release that the request means or creates it. If none has
 // the named projects, it is the one that the request would mean without them; only
 // the project of a project route is added to that one. Requests for one version run
@@ -196,15 +208,14 @@ func (h *Handler) createOrReuse(ctx context.Context, c *call, body releaseBody, 
 		return rel, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, fmt.Sprintf("app-release:%d:%s", c.orgID, body.Version)); err != nil {
+	if err := lockVersion(ctx, tx, c.orgID, body.Version); err != nil {
 		return rel, false, err
 	}
-	const lock = "for no key update"
-	rel, err = h.selectRelease(ctx, tx, c, body.Version, named, ownRelease, lock)
+	rel, err = h.selectRelease(ctx, tx, c, body.Version, named, ownRelease, lockForChange)
 	if errors.Is(err, pgx.ErrNoRows) && named != nil {
 		org := *c
 		org.site = 0
-		rel, err = h.selectRelease(ctx, tx, &org, body.Version, nil, ownRelease, lock)
+		rel, err = h.selectRelease(ctx, tx, &org, body.Version, nil, ownRelease, lockForChange)
 	}
 	if err == nil {
 		var add []int32
@@ -274,7 +285,7 @@ func (h *Handler) getRelease(w http.ResponseWriter, r *http.Request, c *call) {
 
 func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call) {
 	var body releaseBody
-	if !readJSONMax(w, r, &body, maxReleaseBody) {
+	if !h.readRelease(w, r, c, &body) {
 		return
 	}
 	if msg := body.validate(); msg != "" {
@@ -305,39 +316,36 @@ func (h *Handler) updateRelease(w http.ResponseWriter, r *http.Request, c *call)
 			return
 		}
 	}
-	rel, err := releaseRow{}, pgx.ErrNoRows
-	if siteIDs != nil && c.site == 0 {
-		rel, err = h.findRelease(r.Context(), h.deps.Pool, c, r.PathValue("version"), siteIDs, ownRelease)
-	}
-	if errors.Is(err, pgx.ErrNoRows) { // no release has these projects yet
-		var ok bool
-		if rel, ok = h.release(w, r, c, nil, ownRelease); !ok {
-			return
+	var rel releaseRow
+	err := pgx.BeginFunc(r.Context(), h.deps.Pool, func(tx pgx.Tx) error {
+		// The release stays as it was found until the end.
+		err := pgx.ErrNoRows
+		if siteIDs != nil && c.site == 0 {
+			rel, err = h.selectRelease(r.Context(), tx, c, r.PathValue("version"), siteIDs, ownRelease, lockForChange)
 		}
-	} else if err != nil {
-		serverError(w, r, err)
-		return
-	}
-	// One statement, so that requests for the same release at the same time keep
-	// each other's changes. A release of the whole organization stays one.
-	err = rel.scan(h.deps.Pool.QueryRow(r.Context(), `update app_releases set
-		site_ids = `+addSites("$2")+`,
-		url = coalesce($3, url), date_released = coalesce($4, date_released), date_started = coalesce($5, date_started),
-		ref = coalesce($6, ref), status = coalesce($7, status)
-		where id = $1 returning `+releaseColumns, rel.id, siteIDs, body.URL, body.DateReleased, body.DateStarted, body.Ref, body.Status))
-	if errors.Is(err, pgx.ErrNoRows) { // deleted in the meantime
+		if errors.Is(err, pgx.ErrNoRows) { // no release has these projects yet
+			rel, err = h.selectRelease(r.Context(), tx, c, r.PathValue("version"), nil, ownRelease, lockForChange)
+		}
+		if err != nil {
+			return err
+		}
+		// A release of the whole organization stays one.
+		if err := rel.scan(tx.QueryRow(r.Context(), `update app_releases set
+			site_ids = `+addSites("$2")+`,
+			url = coalesce($3, url), date_released = coalesce($4, date_released), date_started = coalesce($5, date_started),
+			ref = coalesce($6, ref), status = coalesce($7, status)
+			where id = $1 returning `+releaseColumns, rel.id, siteIDs, body.URL, body.DateReleased, body.DateStarted, body.Ref, body.Status)); err != nil {
+			return err
+		}
+		return replaceReleaseCommits(r.Context(), tx, c.orgID, rel.id, commits, body.Commits != nil, refs, body.Refs != nil)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		notFound(w)
 		return
 	}
 	if err != nil {
 		serverError(w, r, err)
 		return
-	}
-	if body.Commits != nil || body.Refs != nil {
-		if err := replaceReleaseCommits(r.Context(), h.deps.Pool, c.orgID, rel.id, commits, body.Commits != nil, refs, body.Refs != nil); err != nil {
-			serverError(w, r, err)
-			return
-		}
 	}
 	writeJSON(w, r, http.StatusOK, h.releaseJSON(r.Context(), c, rel))
 }
@@ -418,6 +426,11 @@ func (h *Handler) createDeploy(w http.ResponseWriter, r *http.Request, c *call) 
 	var created time.Time
 	err = h.deps.Pool.QueryRow(r.Context(), `insert into app_deploys(release_id, org_id, site_ids, environment, name, url, date_started, date_finished) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, date_created`,
 		rel.id, c.orgID, siteIDs, body.Environment, body.Name, body.URL, body.DateStarted, body.DateFinished).Scan(&id, &created)
+	var gone *pgconn.PgError
+	if errors.As(err, &gone) && gone.Code == "23503" { // the release was deleted just now
+		notFound(w)
+		return
+	}
 	if err != nil {
 		serverError(w, r, err)
 		return

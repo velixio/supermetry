@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useAppAssignees } from '@/features/apps/api'
 import { type AlertRule, useAlerts, useDeleteAlert, useSaveAlert } from '@/features/settings/alertsApi'
-import { useChannels } from '@/features/settings/notificationApi'
+import { useFormChannels } from '@/features/settings/MissingChannels'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 import { useMonitors } from './MonitorsPage'
@@ -17,7 +17,7 @@ import { describeRule } from './ruleTypes'
 /** The rule list and builder of an app project. */
 export function AppAlertsPage({ orgId, orgSlug, siteId, siteSlug }: { orgId: number; orgSlug: string; siteId: number; siteSlug: string }) {
   const alerts = useAlerts(siteId, orgId)
-  const channels = useChannels(orgId)
+  const { channels, known: channelsKnown, refresh: refreshChannels } = useFormChannels(orgId)
   const assignees = useAppAssignees(siteId)
   const monitors = useMonitors(siteId)
   const save = useSaveAlert(siteId, orgId)
@@ -54,7 +54,7 @@ export function AppAlertsPage({ orgId, orgSlug, siteId, siteSlug }: { orgId: num
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" asChild><Link to="/app/$org/$site/settings/notification-history" params={{ org: orgSlug, site: siteSlug }} search={{ alertId: alert.id }}>{t.common.history}</Link></Button>
-              <Button variant="outline" onClick={() => setEditing(alert)}>{t.common.edit}</Button>
+              <Button variant="outline" onClick={() => { refreshChannels(); setEditing(alert) }}>{t.common.edit}</Button>
               <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(alert.id)}>{t.common.delete}</Button>
             </div>
           </section>
@@ -63,6 +63,7 @@ export function AppAlertsPage({ orgId, orgSlug, siteId, siteSlug }: { orgId: num
       <RuleBuilder
         alert={editing}
         channels={channels.data?.data ?? []}
+        channelsKnown={channelsKnown}
         assignees={assignees.data?.members ?? []}
         monitorSlugs={(monitors.data?.monitors ?? []).map((m) => m.slug)}
         orgSlug={orgSlug}

@@ -77,6 +77,43 @@ describe('RuleBuilder', () => {
   })
 })
 
+describe('RuleBuilder with a channel that was deleted', () => {
+  afterEach(cleanup)
+
+  const alert = {
+    id: 4, kind: 'app_rule' as const, name: 'Crashes', enabled: true, channel_ids: [7, 8],
+    rule: {
+      trigger: { type: 'issue' as const, issue: { on: ['new' as const] } },
+      filters: {},
+      actions: [
+        { type: 'channel' as const, channel_ids: [7, 8] },
+        { type: 'webhook' as const, channel_ids: [5, 6, 9] },
+        { type: 'notify_owner' as const, fallback_channel_ids: [8] },
+      ],
+    },
+  } as unknown as Parameters<typeof RuleBuilder>[0]['alert']
+
+  it('says so in the action and saves without it', () => {
+    const onSave = open({ alert, channelsKnown: true })
+    expect(within(screen.getByRole('group', { name: 'Action 1' })).getByText('1 selected channel is no longer available. It is removed when you save.')).toBeVisible()
+    expect(within(screen.getByRole('group', { name: 'Action 2' })).getByText('2 selected channels are no longer available. They are removed when you save.')).toBeVisible()
+    expect(within(screen.getByRole('group', { name: 'Action 3' })).queryByText(/no longer available/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
+    expect(onSave.mock.calls[0][0].rule.actions).toEqual([
+      { type: 'channel', channel_ids: [8] },
+      { type: 'webhook', channel_ids: [9] },
+      { type: 'notify_owner', fallback_channel_ids: [8] },
+    ])
+  })
+
+  it('removes nothing while the channels are not known', () => {
+    const onSave = open({ alert, channels: [] })
+    expect(screen.queryByText(/no longer available/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
+    expect(onSave.mock.calls[0][0].rule.actions[0]).toEqual({ type: 'channel', channel_ids: [7, 8] })
+  })
+})
+
 describe('field error paths', () => {
   it('parses the path and matches parents and children', () => {
     const message = 'invalid alert configuration: actions[1].channel_ids needs at least one channel'

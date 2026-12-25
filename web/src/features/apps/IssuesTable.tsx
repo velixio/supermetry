@@ -107,8 +107,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <PageHeader title={t.table.title} description={t.table.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} showProcess onSearch={(next) => change(next)} />} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={search.status} onValueChange={(value) => change({ status: value as IssueStatusTab })}>
-          {/* The tabs filter the table; there is no tab panel for aria-controls to name. */}
-          <TabsList className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status} aria-controls={undefined}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
+          <TabsList className="max-sm:h-auto! max-sm:flex-wrap max-sm:justify-start">{ISSUE_STATUSES.map((status) => <TabsTrigger key={status} value={status}>{t.table.status[status]}</TabsTrigger>)}</TabsList>
         </Tabs>
         <div className="flex max-w-full min-w-0 flex-wrap gap-2">
           <Select value={search.kind ?? ALL} onValueChange={(value) => change({ kind: value === ALL ? undefined : value })}>

@@ -202,11 +202,14 @@ func parameteriseURL(raw string) (string, bool) {
 	if err != nil || u.Host == "" || u.Scheme == "" {
 		return "", false
 	}
-	return u.Scheme + "://" + u.Host + parameterisePath(u.EscapedPath()), true
+	// url.Parse decodes %FF in a host name.
+	return textattrs.CleanText(u.Scheme + "://" + u.Host + parameterisePath(u.EscapedPath())), true
 }
 
 // parameteriseName parameterises a span name that may embed a path ("GET
-// /users/42?x=1"): words stay, path tokens lose variable segments.
+// /users/42?x=1"): words stay, path tokens lose variable segments. What looks like
+// a URL and is none, such as http://{host}/x, stays too, but not with an "@": there
+// can be user info in front of it.
 func parameteriseName(name string) string {
 	var b strings.Builder
 	for f := range strings.FieldsSeq(name) {
@@ -215,7 +218,7 @@ func parameteriseName(name string) string {
 		} else if strings.Contains(f, "://") {
 			if p, ok := parameteriseURL(f); ok {
 				f = p
-			} else if len(f) > maxURLBytes {
+			} else if len(f) > maxURLBytes || strings.Contains(f, "@") {
 				f = "*"
 			}
 		}

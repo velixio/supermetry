@@ -2,6 +2,7 @@ package platformhttp_test
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -263,8 +264,40 @@ func TestPasswordResetLogsOnlyTheFailedMailStep(t *testing.T) {
 	// Nothing listens on port 1.
 	mailer := mail.NewManager(config.SMTP{Host: "127.0.0.1", Port: 1, From: "supermetry@example.com"}, nil, nil)
 	handler := platformhttp.New(platformhttp.Deps{Auth: platformauth.New(data, mailer, nil, "https://supermetry.example")})
+	lines := make(chan string, 10)
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(lineWriter(lines), nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/auth/password-reset", strings.NewReader(`{"email":"owner@example.test"}`)))
+	if response.Code != http.StatusAccepted || response.Body.Len() != 0 {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	// The email is sent in the background.
+	line := ""
+	select {
+	case line = <-lines:
+	case <-time.After(20 * time.Second):
+	}
+	if !strings.Contains(line, `error="send password link: connect SMTP"`) || strings.Contains(line, "owner@") || strings.Contains(line, "127.0.0.1") {
+		t.Fatalf("log = %q", line)
+	}
+}
+
+type lineWriter chan string
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	w <- string(p)
+	return len(p), nil
+}
+
+// A sign-in page that says "sent" while the database is down would be wrong for all.
+func TestPasswordResetWithoutDatabaseIsAServerError(t *testing.T) {
+	_, data, _ := newSetupTestHandler(t)
+	handler := platformhttp.New(platformhttp.Deps{Auth: platformauth.New(data, &mail.Fake{}, nil, "https://supermetry.example")})
+	data.Pool.Close()
 	log := captureLog(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/auth/password-reset", strings.NewReader(`{"email":"owner@example.test"}`)))
-	checkServerError(t, "password reset", response, log, `error="send password link: connect SMTP"`, "owner@example.test", "127.0.0.1")
+	checkServerError(t, "password reset", response, log, "closed pool", "owner@example.test")
 }

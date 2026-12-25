@@ -3,10 +3,14 @@ package rowbatch
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"supermetry/internal/dbretry"
 )
 
 type item struct {
@@ -120,5 +124,89 @@ func TestAFinalFailureIsNotRepeated(t *testing.T) {
 	}
 	if lost, err := b.Store(context.Background(), []item{{}, {}}); calls != 1 || lost != 2 || err == nil {
 		t.Fatalf("calls %d, lost %d, %v", calls, lost, err)
+	}
+}
+
+// With a keeper the rows wait for the database, and only its refusals cost rows.
+func TestKeeperWaitsForTheDatabase(t *testing.T) {
+	away, writes := 3, 0
+	var stored, lost []int
+	b := Batch[item]{
+		Site:   func(r *item) int32 { return r.site },
+		Keeper: &dbretry.Keeper{},
+		Lost: func(rows []item) {
+			for _, r := range rows {
+				lost = append(lost, r.n)
+			}
+		},
+		Write: func(_ context.Context, part []item) error {
+			writes++
+			if writes == 1 || writes == 4 || away > 0 {
+				away--
+				return io.ErrUnexpectedEOF
+			}
+			for _, r := range part {
+				if r.bad {
+					return errors.New("not known, so perhaps the row")
+				}
+			}
+			for _, r := range part {
+				stored = append(stored, r.n)
+			}
+			return nil
+		},
+	}
+	n, err := b.Store(t.Context(), []item{{site: 1, n: 1}, {site: 1, n: 2, bad: true}, {site: 2, n: 3}, {site: 1, n: 4}})
+	slices.Sort(stored)
+	if n != 1 || err == nil || !slices.Equal(stored, []int{1, 3, 4}) || !slices.Equal(lost, []int{2}) {
+		t.Errorf("stored %v, lost %d %v, %v", stored, n, lost, err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	away, stored, lost = 1000, nil, nil
+	if n, err := b.Store(ctx, []item{{site: 1, n: 1}, {site: 2, n: 2}}); n != 2 || err == nil || len(stored) != 0 || !slices.Equal(lost, []int{1, 2}) {
+		t.Errorf("at the end: stored %v, lost %d %v, %v", stored, n, lost, err)
+	}
+}
+
+// A batch that is too large for the time a statement may take is written in parts, and
+// nothing of it is lost but the row that the database refuses.
+func TestKeeperSplitsWhatIsTooSlow(t *testing.T) {
+	var stored, lost []int
+	tooSlow := 0
+	b := Batch[item]{
+		Site: func(r *item) int32 { return r.site }, Keeper: &dbretry.Keeper{},
+		Lost: func(rows []item) {
+			for _, r := range rows {
+				lost = append(lost, r.n)
+			}
+		},
+		Write: func(_ context.Context, part []item) error {
+			if len(part) > 2 {
+				tooSlow++
+				return &pgconn.PgError{Code: "57014"}
+			}
+			if slices.ContainsFunc(part, func(r item) bool { return r.bad }) {
+				return errRefused
+			}
+			for _, r := range part {
+				stored = append(stored, r.n)
+			}
+			return nil
+		},
+	}
+	var rows []item
+	for i := range 8 {
+		rows = append(rows, item{site: int32(i % 3), n: i, bad: i == 5})
+	}
+	n, err := b.Store(t.Context(), rows)
+	slices.Sort(stored)
+	if n != 1 || !Refused(err) || !slices.Equal(stored, []int{0, 1, 2, 3, 4, 6, 7}) || !slices.Equal(lost, []int{5}) {
+		t.Errorf("stored %v, lost %d %v, %v", stored, n, lost, err)
+	}
+	// The size that works is found once, by halves from 8, and tried larger only now and then.
+	if tooSlow > 9 {
+		t.Errorf("%d writes were too slow", tooSlow)
 	}
 }

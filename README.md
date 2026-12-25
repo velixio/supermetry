@@ -308,6 +308,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 - [Tracking and privacy](docs/tracking-privacy.md)
 - [API](docs/api.md) and [API authentication](docs/api-auth.md), with its [error codes](docs/api-errors.md)
 - [Authorization](docs/authorization.md)
+- [Single sign-on](docs/guide/single-sign-on.md) with Keycloak, Dex and other OpenID Connect providers
 - [Notifications](docs/guide/notifications.md)
 - [Stripe revenue](docs/guide/stripe.md)
 - Full docs at [supermetry.com/docs](https://supermetry.com/docs/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=docs-link)

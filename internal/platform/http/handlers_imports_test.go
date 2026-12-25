@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -322,6 +326,40 @@ func TestImportAndExportMutationsWriteAuditEntries(t *testing.T) {
 func withCSRF(request *http.Request) {
 	request.Header.Set("X-CSRF-Token", "token")
 	request.AddCookie(&http.Cookie{Name: "supermetry_csrf", Value: "token"})
+}
+
+func TestUploadErrorTexts(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	connection := &net.OpError{Op: "read", Net: "tcp", Err: errors.New("reset by 192.0.2.7")}
+	for _, tt := range []struct {
+		err          error
+		status       int
+		detail, code string
+		logged       string
+	}{
+		{uploadProblem("import file is required"), 400, "import file is required", "", ""},
+		{errImportTooLarge, 413, "import file exceeds size limit", "import_too_large", ""},
+		{fmt.Errorf("read multipart upload: %w", &http.MaxBytesError{Limit: 1}), 413, "import file exceeds size limit", "import_too_large", ""},
+		{fmt.Errorf("create import temp file: %w", &fs.PathError{Op: "open", Path: "/srv/tmp/x", Err: errors.New("no space left")}), 500, "the request could not be completed", "internal_error", "/srv/tmp/x"},
+		{fmt.Errorf("read multipart upload: %w", connection), 400, "the upload could not be read; try again", "import_upload_incomplete", "192.0.2.7"},
+	} {
+		log.Reset()
+		response := httptest.NewRecorder()
+		writeUploadError(response, tt.err)
+		var got struct{ Detail, Code string }
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != tt.status || got.Detail != tt.detail || got.Code != tt.code {
+			t.Errorf("%v: status=%d body=%s", tt.err, response.Code, response.Body)
+		}
+		if tt.logged == "" && log.Len() != 0 || !strings.Contains(log.String(), tt.logged) {
+			t.Errorf("%v: log %q, want %q in it", tt.err, log.String(), tt.logged)
+		}
+	}
 }
 
 func TestSaveImportMultipartStreamsFileAndAcceptsSourceAfterIt(t *testing.T) {

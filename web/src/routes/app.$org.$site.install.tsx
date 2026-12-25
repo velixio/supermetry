@@ -18,7 +18,7 @@ function InstallRoute() {
     <PageContainer width="narrow">
       <PageHeader title={site.name} titleIsData />
       <section className="rounded-lg bg-card p-4 md:p-5">
-        <SiteInstallStep orgId={membership.org.id} siteId={site.id} publicId={site.public_id ?? String(site.id)} dashboardHref={home} domainsHref={`${home}/settings/general`} />
+        <SiteInstallStep orgId={membership.org.id} siteId={site.id} publicId={site.public_id ?? String(site.id)} dashboardHref={home} domainsHref={`${home}/settings/general`} canEdit={membership.role !== 'viewer'} />
       </section>
     </PageContainer>
   )

@@ -8,6 +8,7 @@ import { privateRequest } from "@/features/settings/privateApi";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DroppedTrafficCard, reasonLabels } from "./DroppedTrafficCard";
 import { ObsIngestCard } from "./ObsIngestCard";
+import { OpenErasuresCard, type ErasureSite } from "./OpenErasuresCard";
 import { pagesReportHealth } from "@/messages/pagesReportHealth";
 
 type Health = components["schemas"]["DataHealthResponse"];
@@ -36,7 +37,7 @@ const collectionCounters: { key: HealthCounterKey }[] = [
   { key: "clock_skew_clamps" },
 ];
 
-export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: number; version?: string; appSites?: { id: number; name: string }[] } = {}) {
+export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, erasureSites = [] }: { siteNames?: Record<number, string>; orgId?: number; version?: string; appSites?: { id: number; name: string }[]; erasureSites?: ErasureSite[] } = {}) {
   const health = useQuery({
     queryKey: ["data-health", orgId],
     queryFn: () =>
@@ -96,6 +97,9 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
           </AlertDescription>
         </Alert>
       ) : null}
+      {erasureSites.map((site) => (
+        <OpenErasuresCard key={site.id} orgId={orgId} site={site} />
+      ))}
       {instanceScope ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {counters.map((counter) => (
@@ -162,7 +166,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [] }: { orgId?: 
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           {(health.data?.site_drops ?? []).map((site) => (
-            <DroppedTrafficCard key={site.site_id} site={site} />
+            <DroppedTrafficCard key={site.site_id} site={site} name={siteNames?.[site.site_id]} />
           ))}
         </div>
         {appSites.length ? (

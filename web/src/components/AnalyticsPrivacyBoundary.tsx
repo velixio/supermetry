@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { isAnonymousTracking, trackingPolicyKnown } from '@/lib/tracking-policy'
 import type { Site } from '@/lib/me'
+import { SourcesKeptContext, sourcesKept } from '@/lib/sources-kept'
 import { shell } from '@/messages/shell'
 
 // These screens issue detailed-history requests that anonymous instances deny.
@@ -39,7 +40,7 @@ export function AnalyticsPrivacyBoundary({
 }) {
   const restricted = [pathname, ...renderedPathnames].some(anonymousRouteRestricted)
   if (!restricted || !isAnonymousTracking(site)) {
-    return children
+    return <SourcesKeptContext.Provider value={sourcesKept(site)}>{children}</SourcesKeptContext.Provider>
   }
 
   const known = trackingPolicyKnown(site)

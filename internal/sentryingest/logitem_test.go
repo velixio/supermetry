@@ -17,6 +17,7 @@ type logSink struct {
 	mu   sync.Mutex
 	got  []obslogs.Record
 	full bool
+	room int // takes only this many of a batch when set
 }
 
 func (s *logSink) Enqueue(rs []obslogs.Record) int {
@@ -24,6 +25,9 @@ func (s *logSink) Enqueue(rs []obslogs.Record) int {
 	defer s.mu.Unlock()
 	if s.full {
 		return 0
+	}
+	if s.room > 0 {
+		rs = rs[:min(s.room, len(rs))]
 	}
 	s.got = append(s.got, rs...)
 	return len(rs)

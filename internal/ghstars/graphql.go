@@ -111,18 +111,18 @@ func (c *Client) graphqlOnce(ctx context.Context, payload []byte) (StargazerPage
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return StargazerPage{}, true, fmt.Errorf("github graphql request: %w", err)
+		return StargazerPage{}, true, connectionError{fmt.Errorf("github graphql request: %w", err)}
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return StargazerPage{}, false, fmt.Errorf("%w (POST /graphql)", ErrRateLimited)
+		return StargazerPage{}, false, answerError{fmt.Errorf("%w (POST /graphql)", ErrRateLimited)}
 	case resp.StatusCode == http.StatusUnauthorized:
-		return StargazerPage{}, false, fmt.Errorf("%w (POST /graphql)", ErrBadToken)
+		return StargazerPage{}, false, answerError{fmt.Errorf("%w (POST /graphql)", ErrBadToken)}
 	case resp.StatusCode >= 500:
-		return StargazerPage{}, true, fmt.Errorf("github graphql request: status %d", resp.StatusCode)
+		return StargazerPage{}, true, answerError{fmt.Errorf("github graphql request: status %d", resp.StatusCode)}
 	case resp.StatusCode != http.StatusOK:
-		return StargazerPage{}, false, fmt.Errorf("github graphql request: status %d%s", resp.StatusCode, githubMessage(resp))
+		return StargazerPage{}, false, answerError{fmt.Errorf("github graphql request: status %d%s", resp.StatusCode, githubMessage(resp))}
 	}
 	var body struct {
 		Data struct {
@@ -148,24 +148,24 @@ func (c *Client) graphqlOnce(ctx context.Context, payload []byte) (StargazerPage
 		} `json:"errors"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&body); err != nil {
-		return StargazerPage{}, true, fmt.Errorf("decode github graphql response: %w", err)
+		return StargazerPage{}, true, connectionError{fmt.Errorf("decode github graphql response: %w", err)}
 	}
 	if len(body.Errors) > 0 {
 		first := body.Errors[0]
 		switch first.Type {
 		case "NOT_FOUND":
-			return StargazerPage{}, false, fmt.Errorf("%w (POST /graphql)", ErrRepoNotFound)
+			return StargazerPage{}, false, answerError{fmt.Errorf("%w (POST /graphql)", ErrRepoNotFound)}
 		case "RATE_LIMITED":
-			return StargazerPage{}, false, fmt.Errorf("%w (POST /graphql)", ErrRateLimited)
+			return StargazerPage{}, false, answerError{fmt.Errorf("%w (POST /graphql)", ErrRateLimited)}
 		}
 		message := first.Message
 		if len(message) > maxGraphQLError {
 			message = message[:maxGraphQLError]
 		}
-		return StargazerPage{}, false, errors.New("github graphql: " + message)
+		return StargazerPage{}, false, answerError{errors.New("github graphql: " + message)}
 	}
 	if body.Data.Repository == nil {
-		return StargazerPage{}, false, fmt.Errorf("%w (POST /graphql)", ErrRepoNotFound)
+		return StargazerPage{}, false, answerError{fmt.Errorf("%w (POST /graphql)", ErrRepoNotFound)}
 	}
 	list := body.Data.Repository.Stargazers
 	page := StargazerPage{HasNext: list.PageInfo.HasNextPage, EndCursor: list.PageInfo.EndCursor}

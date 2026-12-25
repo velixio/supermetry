@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -33,6 +34,11 @@ const (
 	// and in time, so that they never take the places of all.
 	maxRefusedReplays = 10_000
 	refusedReplayAge  = 24 * time.Hour
+	// startKept is how long the start of a visit is remembered after its last chunk,
+	// far longer than the pause that ends a visit; startsEvery is how often the old
+	// ones are looked for.
+	startKept   = 24 * time.Hour
+	startsEvery = time.Hour
 	// maxIndexSplits is how many more statements one flush uses to find the entries
 	// that the database refuses for their content. The last search can take a few more.
 	maxIndexSplits = 200
@@ -62,10 +68,11 @@ type IndexWriter struct {
 	started   atomic.Bool
 
 	// Only Run uses these.
-	unplaced      int            // visits without a partition at the last flush
-	leftOut       int            // entries left out since the last log line about them
-	leftOutLogged time.Time      // when that line was written
-	lastSplit     int32          // the site whose group was split last
+	unplaced      int       // visits without a partition at the last flush
+	leftOut       int       // entries left out since the last log line about them
+	leftOutLogged time.Time // when that line was written
+	lastSplit     int32     // the site whose group was split last
+	starts        map[indexKey]sessionStart
 	zone          *time.Location // that of the database
 	zoneName      string
 
@@ -126,6 +133,8 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	pending := make(map[indexKey]indexRow)
 	started := make(map[indexKey]sessionStart)
+	w.starts = started
+	startsChecked := time.Now()
 	trouble := outage.Log{Start: "recordings cannot be added to the index; the entries wait in memory", Still: "recordings still cannot be added to the index",
 		End: "recordings can be added to the index again"}
 	missing := outage.Log{Start: "a partition of replay_sessions is missing; the entries of its recordings wait in memory",
@@ -158,6 +167,10 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 			if time.Since(w.leftOutLogged) >= leftOutLogEvery {
 				w.logLeftOut()
 			}
+			if now := time.Now(); now.Sub(startsChecked) >= startsEvery {
+				forgetStarts(pending, started, now)
+				startsChecked = now
+			}
 		case <-ctx.Done():
 			return w.shutdown(pending, started)
 		}
@@ -177,8 +190,21 @@ type indexKey struct {
 }
 
 type sessionStart struct {
-	at  time.Time
-	day time.Time
+	at   time.Time
+	day  time.Time
+	used time.Time // by the clock of the server, when its last chunk came
+	// looked: at is that of the entry in the database, if there was one already.
+	looked bool
+}
+
+// forgetStarts removes the starts of visits that sent nothing for startKept. Such a visit
+// is over: a chunk only joins a running one, which ends after session.IdleTimeout.
+func forgetStarts(pending map[indexKey]indexRow, started map[indexKey]sessionStart, now time.Time) {
+	for key, start := range started {
+		if _, waits := pending[key]; !waits && now.Sub(start.used) >= startKept {
+			delete(started, key)
+		}
+	}
 }
 
 type indexRow struct {
@@ -190,6 +216,7 @@ type indexRow struct {
 	pages      int64
 	trigger    string
 	profileID  *int64
+	looked     bool      // see sessionStart
 	refused    time.Time // since when it waits although the database stores others
 }
 
@@ -205,11 +232,12 @@ func coalesceIndexUpdate(pending map[indexKey]indexRow, started map[indexKey]ses
 	start, ok := started[key]
 	if !ok {
 		start = sessionStart{at: update.At, day: update.Day}
-		started[key] = start
 	}
+	start.used = time.Now()
+	started[key] = start
 	row, ok := pending[key]
 	if !ok {
-		row = indexRow{key: key, startedAt: start.at, lastSeenAt: update.At, day: start.day}
+		row = indexRow{key: key, startedAt: start.at, lastSeenAt: update.At, day: start.day, looked: start.looked}
 	}
 	if update.At.After(row.lastSeenAt) {
 		row.lastSeenAt = update.At
@@ -256,6 +284,9 @@ func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) 
 	if err := w.readZone(ctx); err != nil {
 		return err
 	}
+	if err := w.findStarts(ctx, pending); err != nil {
+		return err
+	}
 	keys := make([]indexKey, 0, len(pending))
 	for key := range pending {
 		keys = append(keys, key)
@@ -287,6 +318,81 @@ func (w *IndexWriter) flush(ctx context.Context, pending map[indexKey]indexRow) 
 	}
 	f.split(ctx) // the other rows are stored
 	f.giveUp(time.Now())
+	return nil
+}
+
+// Recorded says whether the visit has an entry for its recording of that day.
+func (w *IndexWriter) Recorded(ctx context.Context, siteID int32, sessionID int64, day time.Time) (bool, error) {
+	if w.pool == nil {
+		return false, errors.New("replay index writer has no database pool")
+	}
+	var found bool
+	err := w.pool.QueryRow(ctx, `select exists(select from replay_sessions
+where site_id=$1 and session_id=$2 and blob_key=$3 and started_at>=$4)`,
+		siteID, sessionID, SessionKey(siteID, day, sessionID), earliestStart(day)).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("look for the entry of a recording: %w", err)
+	}
+	return found, nil
+}
+
+// earliestStart is a time before every start of a recording whose visit began on day, in
+// any time zone. With it a query opens only the partitions since then.
+func earliestStart(day time.Time) time.Time { return day.Add(-24 * time.Hour) }
+
+// findStarts gives the rows of recordings that this server did not write to yet the start
+// of the entry that an earlier one made. The start is in the key, so with another one the
+// recording would have a second entry.
+func (w *IndexWriter) findStarts(ctx context.Context, pending map[indexKey]indexRow) error {
+	var keys []indexKey
+	for key, row := range pending {
+		if !row.looked {
+			keys = append(keys, key)
+		}
+	}
+	for batch := range slices.Chunk(keys, indexBatchSize) {
+		siteIDs, sessionIDs := make([]int32, len(batch)), make([]int64, len(batch))
+		files, before := make([]string, len(batch)), make([]time.Time, len(batch))
+		var since time.Time
+		for i, key := range batch {
+			row := pending[key]
+			siteIDs[i], sessionIDs[i], files[i], before[i] = key.siteID, key.sessionID, SessionKey(key.siteID, row.day, key.sessionID), row.startedAt
+			if at := earliestStart(row.day); i == 0 || at.Before(since) {
+				since = at
+			}
+		}
+		rows, err := w.pool.Query(ctx, `
+select k.n, r.started_at
+from unnest($1::int[],$2::bigint[],$3::text[],$4::timestamptz[]) with ordinality k(site_id,session_id,file,before,n)
+cross join lateral (
+  select started_at from replay_sessions r
+  where r.site_id=k.site_id and r.session_id=k.session_id and r.blob_key=k.file and r.started_at>=$5 and r.started_at<k.before
+  order by r.started_at limit 1) r`, siteIDs, sessionIDs, files, before, since)
+		if err != nil {
+			return fmt.Errorf("look for the entries of recordings: %w", err)
+		}
+		found := map[indexKey]time.Time{}
+		var n int
+		var at time.Time
+		if _, err := pgx.ForEachRow(rows, []any{&n, &at}, func() error {
+			found[batch[n-1]] = at
+			return nil
+		}); err != nil {
+			return fmt.Errorf("look for the entries of recordings: %w", err)
+		}
+		for _, key := range batch {
+			row, start := pending[key], w.starts[key]
+			if at, ok := found[key]; ok {
+				row.startedAt, start.at = at, at
+			}
+			row.looked = true
+			pending[key] = row
+			if _, ok := w.starts[key]; ok {
+				start.looked = true
+				w.starts[key] = start
+			}
+		}
+	}
 	return nil
 }
 

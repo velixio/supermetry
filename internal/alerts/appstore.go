@@ -312,7 +312,7 @@ func (s *AppStore) LastFired(ctx context.Context, alertID int64, prefix string) 
 // the one with the highest event id, whatever the clock said: see
 // appmonitors.AlertEvent.Key. Keys of earlier releases have a time instead and come
 // before those, in the order of fired_at. Of several from the same run the time counts:
-// microseconds for a failure, seconds for an end, and up to v0.1.38 the
+// microseconds for a failure, seconds for an end, and up to v0.1.39 the
 // expected time in seconds for a failure, which counts as earlier than an end.
 // openedBy is the OpenedBy its notification had, if the history still has it.
 func (s *AppStore) LastFiredKey(ctx context.Context, alertID int64, prefix string) (key, openedBy string, err error) {

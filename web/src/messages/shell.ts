@@ -34,6 +34,7 @@ export const shell = {
     retryLogout: 'Retry log out',
     returnToApp: 'Return to app',
     closing: 'Closing this session.',
+    checking: 'Checking who is signed in…',
   },
 }
 

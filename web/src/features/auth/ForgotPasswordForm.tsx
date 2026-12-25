@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 import { AuthScreen } from './AuthScreen'
-import type { LoginResult } from './api'
+import { authProblemMessage, type LoginResult } from './api'
 
 const cooldownSeconds = 60
 
@@ -37,7 +37,7 @@ export function ForgotPasswordForm({ request, cooldown = cooldownSeconds }: { re
     try {
       const result = await request(email.trim())
       if (!result.ok && result.problem?.status === 429) {
-        setError(en.auth.rateLimited)
+        setError(authProblemMessage(result.problem))
       } else if (!result.ok && (result.problem?.status ?? 0) >= 500) {
         setError(en.auth.serverError)
       } else {

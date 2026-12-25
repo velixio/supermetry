@@ -71,6 +71,10 @@ export const blankRule = (): RuleDoc => ({ trigger: defaultTrigger('issue'), fil
 /** Metric and monitor triggers drive incidents: no assign or notify_owner actions, no tag or owner filters. */
 export const isIncidental = (type: TriggerType) => type === 'metric' || type === 'monitor'
 
+/** A webhook action takes only webhook channels. */
+export const selectableChannels = <C extends { kind: string }>(type: ActionType, channels: C[]): C[] =>
+  type === 'webhook' ? channels.filter((channel) => channel.kind === 'webhook') : channels
+
 /**
  * The API names the offending field at the start of a 400 detail:
  * "invalid alert configuration: trigger.metric.window_minutes must be ...".

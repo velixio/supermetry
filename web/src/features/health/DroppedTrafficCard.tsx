@@ -12,12 +12,12 @@ export function reasonLabels(): Record<string, string> {
   return pagesReportHealth.reasons;
 }
 
-export function DroppedTrafficCard({ site }: { site: SiteDropHealth }) {
+export function DroppedTrafficCard({ site, name }: { site: SiteDropHealth; name?: string }) {
   const visible = site.reasons.filter((reason) => reason.today > 0 || reason.previous_7_days > 0);
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{site.site_public_id || pagesReportHealth.droppedCard.projectFallback(site.site_id)}</CardTitle>
+        <CardTitle>{name || site.site_public_id || pagesReportHealth.droppedCard.projectFallback(site.site_id)}</CardTitle>
         <CardDescription>{pagesReportHealth.droppedCard.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -25,7 +25,7 @@ export function DroppedTrafficCard({ site }: { site: SiteDropHealth }) {
           <div className="flex flex-col gap-2">
             {visible.map((reason) => (
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 text-sm" key={reason.reason}>
-                <span className="truncate">{reasonLabels()[reason.reason] ?? reason.reason}</span>
+                <span className="break-words">{reasonLabels()[reason.reason] ?? reason.reason}</span>
                 <span className="font-medium tabular-nums">{fmt.number(reason.today)}</span>
                 <span className="text-xs text-muted-foreground">{pagesReportHealth.droppedCard.previousSevenDays(fmt.number(reason.previous_7_days))}</span>
                 {reason.spike ? <Badge variant="destructive">{pagesReportHealth.droppedCard.spike}</Badge> : <span />}

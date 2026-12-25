@@ -10,6 +10,7 @@ import (
 )
 
 func TestAdminMigrationReservesSlugsAndCreatesPolicyState(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 
@@ -54,6 +55,7 @@ func TestAdminMigrationReservesSlugsAndCreatesPolicyState(t *testing.T) {
 }
 
 func TestAdminMigrationRenamesExistingReservedSlug(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {

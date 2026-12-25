@@ -41,10 +41,10 @@ insert into app_saved_views(site_id,owner_user_id,name,query,shared,created_at) 
  (7,50,'Fatal','level:fatal',true,'2026-10-02T14:00:00Z'),
  (7,50,'My private','assigned:me',false,'2026-10-02T14:00:00Z'),
  (9,null,'Theirs','is:resolved',true,'2026-10-02T14:00:00Z');
-insert into app_feedback(site_id,issue_id,event_id,at,email_hash,message,url) values
- (7,1,'evt-b','2026-10-02T13:10:00Z','\x0badc0de','Crashed on save','/save'),
- (7,null,null,'2026-01-01T13:10:00Z',null,'too old',null),
- (9,3,null,'2026-10-02T13:10:00Z',null,'theirs',null);
+insert into app_feedback(site_id,issue_id,event_id,at,email_hash,user_hash,message,url) values
+ (7,1,'evt-b','2026-10-02T13:10:00Z','\x0badc0de','\xcafebabe','Crashed on save','/save'),
+ (7,null,null,'2026-01-01T13:10:00Z',null,null,'too old',null),
+ (9,3,null,'2026-10-02T13:10:00Z',null,null,'theirs',null);
 insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,release,environment,platform,os_version,arch,device_class,runtime,occurrences,
   install_hash,session_hash,user_hash,sdk_name,sdk_version,dist,symbolication)
  values

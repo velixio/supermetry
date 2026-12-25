@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
@@ -288,5 +290,7 @@ func ParseClientReport(raw []byte) ([]ClientReportCount, error) {
 }
 
 func token(s string, limit int) string {
-	return clip(reToken.ReplaceAllString(textcut.TrimSpace(s), "_"), limit)
+	// Each character becomes one byte, so more than this cannot be in the result.
+	s = textcut.Own(cutUTF8(strings.TrimSpace(s), limit*utf8.UTFMax), s)
+	return clip(reToken.ReplaceAllString(s, "_"), limit)
 }

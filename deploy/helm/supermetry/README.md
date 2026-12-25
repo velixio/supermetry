@@ -169,8 +169,18 @@ extraEnv:
 helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.1.23
 ```
 
-Database migrations run automatically at startup. Back up first with
+Database migrations run automatically at startup. The startup probe restarts a pod that needs
+longer than 5 minutes, and the migration that was running then begins again. For a very large
+database, add `--set startupProbe.failureThreshold=720` (one hour) to the command.
+`--reuse-values` also keeps the old defaults of the chart: when you come from 0.1.39 or older,
+add `--set terminationGracePeriodSeconds=90`, so that the server has time to store waiting data
+when it stops.
+
+Back up first with
 `kubectl -n supermetry exec deploy/supermetry -- /supermetry backup --out /data/supermetry/backup.tar`
 (the backup excludes the secret key, GeoIP files and replays), then copy it out
-with `kubectl cp` and delete it from the volume. In-app updates are not available on
+with `kubectl cp` and delete it from the volume. To go back to the previous version, restore
+it into a new, empty database, never over the updated one. We have not tried this with Helm;
+[deploy/README.md](../../README.md#go-back-to-the-previous-version) has the order and the
+commands for Docker and the binary install. In-app updates are not available on
 Kubernetes; upgrade with Helm.

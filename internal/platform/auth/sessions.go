@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	platformcrypto "supermetry/internal/platform/crypto"
+	"supermetry/internal/platform/store"
 )
 
 const sessionIdleTimeout = 14 * 24 * time.Hour
@@ -26,6 +27,8 @@ type Session struct {
 	// ImpersonatedBy is the instance admin signed in as UserID; zero for the
 	// user's own session.
 	ImpersonatedBy int64
+	// secondFactorDone means that the provider enforced one at the sign-in.
+	secondFactorDone bool
 }
 
 type SessionInfo struct {
@@ -53,7 +56,7 @@ func (a *Auth) SessionForRequest(r *http.Request, cookieValue string) (Session, 
 	if err != nil || !ok {
 		return Session{}, false, err
 	}
-	if a.policy != nil {
+	if a.policy != nil && !session.secondFactorDone {
 		setupRequired, graceExpired, err := a.policy.RequiresTwoFactorSetup(r.Context(), session.UserID, a.clock.Now())
 		if err != nil {
 			return Session{}, false, lookupFailed("two-factor policy", err)
@@ -65,8 +68,21 @@ func (a *Auth) SessionForRequest(r *http.Request, cookieValue string) (Session, 
 	return session, true, nil
 }
 
+// SecondFactorByProvider reports whether the session satisfies the two-factor
+// policy because the provider enforced a second factor at the sign-in.
+func (a *Auth) SecondFactorByProvider(ctx context.Context, cookieValue string) (bool, error) {
+	if a.sso == nil || !a.sso.ProviderMFA {
+		return false, nil
+	}
+	session, ok, err := a.session(ctx, cookieValue, false)
+	return ok && session.secondFactorDone, err
+}
+
 func twoFactorRecoveryRequest(r *http.Request) bool {
-	if r.URL.Path == "/api/private/me" || r.URL.Path == "/api/private/auth/logout" {
+	switch r.URL.Path {
+	// Without a password, setting up a second factor needs a confirmation at
+	// the provider first.
+	case "/api/private/me", "/api/private/auth/logout", "/api/private/auth/oidc/begin":
 		return true
 	}
 	return strings.HasPrefix(r.URL.Path, "/api/private/me/totp")
@@ -134,7 +150,8 @@ func (a *Auth) session(ctx context.Context, cookieValue string, activity bool) (
 			return Session{}, false, lookupFailed("session activity", err)
 		}
 	}
-	return Session{UserID: record.UserID, ExpiresAt: record.ExpiresAt, DeviceLabel: record.DeviceLabel, ImpersonatedBy: record.ImpersonatedBy}, true, nil
+	return Session{UserID: record.UserID, ExpiresAt: record.ExpiresAt, DeviceLabel: record.DeviceLabel, ImpersonatedBy: record.ImpersonatedBy,
+		secondFactorDone: a.sso != nil && a.sso.ProviderMFA && record.AuthMethod == store.AuthMethodOIDC}, true, nil
 }
 
 // lookupFailed logs why a session could not be checked and returns the error. A
@@ -192,13 +209,13 @@ func (a *Auth) Revoke(ctx context.Context, userID int64, sessionID string) error
 }
 
 // RevokeOthers preserves the session named by the authenticated cookie and
-// revokes every other session for the same user.
+// revokes every other session for the same user, with sign-ins under way.
 func (a *Auth) RevokeOthers(ctx context.Context, userID int64, cookieValue string) error {
 	if cookieValue == "" {
 		return ErrInvalid
 	}
 	return a.store.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from user_sessions where user_id=$1 and id_hash<>$2`, userID, platformcrypto.HashToken(cookieValue)); err != nil {
+		if _, err := store.EndSignIns(ctx, tx, userID, platformcrypto.HashToken(cookieValue)); err != nil {
 			return err
 		}
 		return writeUserAudits(ctx, tx, userID, "sessions.revoked_all")

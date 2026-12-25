@@ -10,6 +10,8 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to)}>{children}</a>,
 }))
 
+import { tabsWithoutTheirPanel } from '@/components/ui/tabsTestUtils'
+
 import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
 import { issueRow, renderWithQuery } from './testing'
@@ -43,6 +45,7 @@ describe('IssuesTable', () => {
   it('changes the request status when a tab is chosen', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })
+    expect(tabsWithoutTheirPanel()).toEqual([])
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Regressed' }))
     await waitFor(() => expect(issueCalls().some((path) => path.includes('status=regressed'))).toBe(true))
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'All' }))

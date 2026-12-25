@@ -8,7 +8,7 @@ import { uiFlows } from '@/messages/uiFlows'
 
 export type InstallStatus = 'waiting' | 'receiving' | 'quiet'
 
-function relativeTime(value: string, now: Date): string {
+export function relativeTime(value: string, now: Date): string {
   const seconds = Math.round((new Date(value).getTime() - now.getTime()) / 1_000)
   const absolute = Math.abs(seconds)
   const formatter = new Intl.RelativeTimeFormat(activeLocale(), { numeric: 'always' })

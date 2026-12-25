@@ -18,7 +18,7 @@ export const uiAccount = {
     emailNote: fmt('Now {email}. The new address gets a one-hour confirmation link.', (email: string) => ({ email })),
     newEmail: 'New email',
     emailPassword: 'Email change password',
-    emailSent: 'Check the new address for a confirmation link.',
+    emailSent: 'If the new address can be used, a confirmation link is on its way. It can take a few minutes. Your address stays unchanged until you confirm the new one.',
     sendConfirmation: 'Send confirmation',
     passwordTitle: 'Password',
     passwordNote: 'Signs out your other sessions.',

@@ -51,6 +51,7 @@ func (h *Handler) acceptDiagnostic(w http.ResponseWriter, r *http.Request, paylo
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	event.SourceSiteID = site.ID
 	outcome := h.AppIntake.Accept(app, "link:"+site.PublicID, receivedAt, event)
 	if outcome.QueueFull {
 		h.unavailable(w)

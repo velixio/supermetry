@@ -7,7 +7,7 @@ import { ApiProblem } from '@/lib/apiProblem'
 import { keepFocus } from '@/lib/returnFocus'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
-import { ActionSelect } from './ActionSelect'
+import { ActionSelect } from '@/components/ActionSelect'
 import { useSavedViewMutations, useSavedViews } from './api'
 import { ConfirmDelete } from './ConfirmDelete'
 

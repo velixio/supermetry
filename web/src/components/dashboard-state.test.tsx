@@ -246,8 +246,6 @@ describe('FilterBar', () => {
           ]}
           dropped={['bad', 'also-bad']}
           invalidNotice="Some filters were removed"
-          filterLabel={(filter) => filter.values.join(', ')}
-          removeLabel={(filter) => `Remove ${filter.values.join(', ')}`}
           onApply={vi.fn()}
           onRemove={onRemove}
         />
@@ -255,7 +253,7 @@ describe('FilterBar', () => {
     )
 
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove IN' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Country is India' }))
     expect(onRemove).toHaveBeenCalledWith(0)
   })
 })

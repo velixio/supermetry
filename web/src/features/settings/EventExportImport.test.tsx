@@ -25,7 +25,7 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={client}>
-      <ImportsExportPage siteId={7} orgId={3} />
+      <ImportsExportPage siteId={7} orgId={3} timezone="UTC" canImport />
     </QueryClientProvider>,
   )
 }

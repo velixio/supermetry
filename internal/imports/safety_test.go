@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,4 +216,24 @@ func setLimit[T any](target *T, value T) func() {
 	previous := *target
 	*target = value
 	return func() { *target = previous }
+}
+
+func TestFailureTexts(t *testing.T) {
+	broken := &ConnectionError{Cause: errors.New("dial 192.0.2.7: refused")}
+	for name, tt := range map[string]struct{ cause, want error }{
+		"database":       {errors.New("relation imported_day does not exist"), errInternal},
+		"temporary file": {&fileError{&fs.PathError{Op: "open", Path: "/srv/tmp/x", Err: fs.ErrNotExist}}, errInternal},
+		"connection":     {&RemoteError{Err: fmt.Errorf("chunk: %w", broken)}, broken},
+		"stop":           {errInterrupted, errInterrupted},
+		"credentials":    {errSecretLost, errSecretLost},
+	} {
+		if got := shownFailure(tt.cause); got != tt.want {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+	for _, cause := range []error{&fileError{errors.New("no date column")}, &RemoteError{Err: errors.New("Matomo answered HTTP 500")}} {
+		if got := shownFailure(cause); got != cause {
+			t.Errorf("%v became %v", cause, got)
+		}
+	}
 }

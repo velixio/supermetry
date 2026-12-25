@@ -134,7 +134,7 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 | Fill the disk with replay data | Partly bounded | Up to 64 MiB/min per site. Quota is enforced only by the hourly job, so a site can overshoot by up to about 3.75 GiB per hour. CSS bytes are outside the quota. The 2 GiB disk guard is the last stop, and it stops replay for every site |
 | Forged replays from a non-browser client | **Yes** | An empty `Origin` is accepted (`internal/replay/handler.go:463-464`). A chunk needs a live analytics session, which a forged pageview creates |
 | Hostile replay content shown to dashboard users | Low | Content is stored as is (no server-side validation). Scripts are blocked by the sandbox and CSP, but `img-src https:` and `frame-src http: https:` let a replay load remote resources and reveal that it was viewed |
-| Capturing personal data | Depends on config | Masking runs in the browser only. Page text is masked only when the site or `SUPERMETRY_REPLAY_MASK=true` asks for it (`internal/replay/settings.go:240-250`); inputs are always masked |
+| Capturing personal data | Depends on config | Masking runs in the browser only. Password, one-time code, hidden and card fields are always masked. When the site or `SUPERMETRY_REPLAY_MASK=true` asks for it, texts, all other fields and every attribute that is not on a list of layout attributes and known states are masked too (`internal/replay/settings.go:240-250`, `internal/replay/static/src/mask.ts`); images, drawings, styles, links without their query, and the names in `id`, `class` and of fields stay |
 | Rate-limit evasion over IPv6 | Easier than ingest | The replay key uses the full address, not /64 (`internal/replay/handler.go:387-390`) |
 
 ### Residual risk and next steps
@@ -216,6 +216,11 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 | Invites: hashed token, 7-day lifetime, consumed under an org lock, email-bound for existing users, inviter must still be a manager | `internal/platform/invites/invites.go:23,100,158-200` |
 | TOTP: time step recorded so a code is not reused; recovery codes hashed and single use; sensitive actions re-verify password and TOTP | `internal/platform/auth/totp.go:78-110` |
 | Sessions: random token, SHA-256 at rest, 90-day absolute and 14-day idle expiry; `DELETE /api/private/me/sessions` revokes all | `internal/platform/auth/login.go:209-226`, `internal/platform/auth/sessions.go:15` |
+| Single sign-on (off unless configured): authorization code flow with PKCE, state and nonce; ID tokens need a public-key signature, and issuer, audience and times are checked; each answer is accepted once | `internal/platform/oidc/`, `internal/platform/auth/sso.go` |
+| Accounts are found by issuer and subject, never by email. New accounts only by invitation; connecting needs a confirmation with every factor and a fresh sign-in at the provider | `internal/platform/auth/sso.go`, `internal/platform/auth/sso_link.go` |
+| Requests to the provider: no redirects, bounded size and time; private networks only with `SUPERMETRY_ALLOW_PRIVATE_OIDC` | `internal/platform/oidc/client.go`, `internal/safehttp/safehttp.go` |
+| Provider sign-in starts only from our own pages, with a separate allowance for each step; cookies are sealed, `HttpOnly` and over HTTPS `__Host-` | `internal/platform/http/handlers_oidc.go` |
+| `SUPERMETRY_PASSWORD_SIGNIN=false`: passwords open no session, except for administrators while none is connected to the provider; that state is logged, audited and limits the session to that of the provider | `internal/platform/auth/password_signin.go` |
 | CLI recovery: `supermetry user reset-password --email` prints or sends a reset link | `cmd/supermetry/user.go:25-46,102-121` |
 
 ### Abuse cases

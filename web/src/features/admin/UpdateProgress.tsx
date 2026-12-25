@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { CheckIcon, CircleIcon, LoaderCircleIcon, WifiOffIcon } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import type { AdminUpdateJob } from './adminApi'
 
-type StepKey = keyof typeof en.admin.updateSteps
+type StepKey = keyof typeof mainAdmin.updateSteps
 
 // Typical seconds per step, used only for the time estimate. Stopping is the first step during
 // which Supermetry is unreachable.
@@ -67,34 +67,34 @@ export function UpdateProgress({ job, reconnecting }: { job: AdminUpdateJob; rec
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <div role="progressbar" aria-label={en.admin.updateProgress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div role="progressbar" aria-label={mainAdmin.updateProgress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${percent}%` }} />
         </div>
         <p className="text-sm text-muted-foreground">
-          {overdue ? en.admin.updateEtaLonger : en.admin.updateEta.replace('{seconds}', String(remaining))}
+          {overdue ? mainAdmin.updateEtaLonger : mainAdmin.updateEta.replace('{seconds}', String(remaining))}
         </p>
       </div>
       {offline ? (
         <Alert>
           <WifiOffIcon aria-hidden="true" />
-          <AlertTitle>{reconnecting ? en.admin.updateReconnecting : en.admin.updateOfflineTitle}</AlertTitle>
-          <AlertDescription>{waiting ? en.admin.updateWaiting : elapsed > longStep ? en.admin.updateOfflineLonger : en.admin.updateOfflineDescription}</AlertDescription>
+          <AlertTitle>{reconnecting ? mainAdmin.updateReconnecting : mainAdmin.updateOfflineTitle}</AlertTitle>
+          <AlertDescription>{waiting ? mainAdmin.updateWaiting : elapsed > longStep ? mainAdmin.updateOfflineLonger : mainAdmin.updateOfflineDescription}</AlertDescription>
         </Alert>
       ) : (
         <Alert>
           <WifiOffIcon aria-hidden="true" />
-          <AlertTitle>{en.admin.offlineWarningTitle}</AlertTitle>
-          <AlertDescription>{en.admin.offlineWarningDescription}</AlertDescription>
+          <AlertTitle>{mainAdmin.offlineWarningTitle}</AlertTitle>
+          <AlertDescription>{mainAdmin.offlineWarningDescription}</AlertDescription>
         </Alert>
       )}
-      <ol aria-label={en.admin.updateStepsLabel} className="flex flex-col gap-2">
+      <ol aria-label={mainAdmin.updateStepsLabel} className="flex flex-col gap-2">
         {updateSteps.map((step, position) => {
           const state = position < index ? 'done' : position === index ? 'active' : 'pending'
           return (
             <li key={step.key} aria-current={state === 'active' ? 'step' : undefined} className={`flex items-center gap-2 text-sm ${state === 'pending' ? 'text-muted-foreground' : ''}`}>
               {state === 'done' ? <CheckIcon aria-hidden="true" className="size-4 text-primary" /> : state === 'active' ? <LoaderCircleIcon aria-hidden="true" className="size-4 animate-spin" /> : <CircleIcon aria-hidden="true" className="size-4" />}
-              <span>{en.admin.updateSteps[step.key]}</span>
-              <span className="sr-only">{state === 'done' ? en.admin.stepDone : state === 'active' ? en.admin.stepActive : en.admin.stepPending}</span>
+              <span>{mainAdmin.updateSteps[step.key]}</span>
+              <span className="sr-only">{state === 'done' ? mainAdmin.stepDone : state === 'active' ? mainAdmin.stepActive : mainAdmin.stepPending}</span>
             </li>
           )
         })}

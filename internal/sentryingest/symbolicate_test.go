@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/appingest"
 	"supermetry/internal/replay"
 	"supermetry/internal/sourcemap"
+	"supermetry/internal/testpg"
 )
 
 const viteDir = "../sourcemap/testdata/vite/"
@@ -648,5 +649,24 @@ func TestSourceMapLinesGoToTheInnermostFrames(t *testing.T) {
 	}
 	if f[0].ContextLine != "" || f[0].Filename == "" {
 		t.Errorf("the outermost frame: %q %.80q", f[0].Filename, f[0].ContextLine)
+	}
+}
+
+// While the files move to another storage, the maps that are still in the old one count.
+func TestSymbolicateWithAMapInTheOldStorage(t *testing.T) {
+	v := loadVite(t)
+	pool, _ := testpg.New(t)
+	artifacts, old, current := newFakeArtifacts(), newMemBlobs(), newMemBlobs()
+	old.files["bundles/1/aa/app.js.map"] = v.mapBytes
+	artifacts.addDebug(42, v.debugID, "bundles/1/aa/app.js.map")
+	blobs := replay.NewMovingStore(pool, &replay.MoveRequest{}, current, func() (replay.BlobStore, error) { return old, nil })
+	s, col := newSymb(t, artifacts, blobs)
+	ev, body := jsEvent(t, v, "https://shop.example.com/assets/app.js", "1.0.0", v.debugID)
+	if !s.Submit(ev, body, body.Row.SDKFingerprint) {
+		t.Fatal("Submit refused a symbolicatable event")
+	}
+	got, gb := col.wait(t)
+	if f := topFrame(gb); f.Filename != "src/cart.js" || f.Lineno != 12 || got.Symbolication != "ok" {
+		t.Fatalf("frame = %+v, status %q", f, got.Symbolication)
 	}
 }

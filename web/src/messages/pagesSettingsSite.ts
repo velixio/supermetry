@@ -26,12 +26,6 @@ export const pagesSettingsSite = {
     demoTitle: 'Demo project',
     demoBody: "Demo projects don't accept real traffic.",
   },
-  links: {
-    goalsTitle: 'Goals settings',
-    funnelsTitle: 'Funnels settings',
-    openGoals: 'Open goals',
-    openFunnels: 'Open funnels',
-  },
   shares: {
     title: 'Shared dashboards',
     sections: {
@@ -98,10 +92,27 @@ export const pagesSettingsSite = {
   },
   reports: {
     title: 'Email reports',
-    subscribeWeekly: 'Subscribe weekly',
-    subscribeMonthly: 'Subscribe monthly',
+    loading: 'Loading email reports',
+    recipient: fmt('Reports go to your account address, {email}. The first one comes shortly after you subscribe.', (email: string) => ({ email })),
+    cadences: { weekly: 'Weekly', monthly: 'Monthly' },
+    schedule: {
+      weekly: fmt('Every Monday from 08:00 ({timezone}), about the week before.', (timezone: string) => ({ timezone })),
+      monthly: fmt('On the first day of each month from 08:00 ({timezone}), about the month before.', (timezone: string) => ({ timezone })),
+    },
+    subscribe: { weekly: 'Subscribe weekly', monthly: 'Subscribe monthly' },
+    unsubscribeNamed: { weekly: 'Unsubscribe from weekly', monthly: 'Unsubscribe from monthly' },
     lastSent: fmt('Last sent {date}', (date: string) => ({ date })),
-    unsubscribe: 'Unsubscribe',
+    notSent: 'Not sent yet',
+    subscribed: 'Subscribed',
+    notSubscribed: 'Not subscribed',
+    noMail: 'This server cannot send email yet, so no reports are sent.',
+    mailSettings: 'Set up email',
+    askAdmin: 'Ask the administrator of this server to set up email.',
+    others: 'Other subscribers',
+    otherMember: 'Another member',
+    remove: 'Remove',
+    removed: 'No longer gets reports',
+    removeNamed: fmt('Remove {name}, {cadence}', (name: string, cadence: string) => ({ name, cadence })),
   },
   audit: {
     title: 'Audit log',

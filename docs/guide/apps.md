@@ -62,7 +62,9 @@ runtime, browser), tags and attachments. Screenshots (PNG, JPEG, WebP) show as
 thumbnails and text or JSON files open in a viewer, both with a download link;
 text is scrubbed like the rest of the event. Files over 1 MiB, anything past 5 MiB
 per event and other file types keep their name and size only. Event detail and
-attachments are kept for 30 days; the issue and its counts are kept longer. Messages, emails, tokens, IP addresses,
+attachments are kept for 30 days; the issue and its counts are kept longer. After the
+update that adds the user's hash to stored [feedback](#user-feedback), expired event
+detail can stay up to 7 days longer, until all stored feedback has been looked at. Messages, emails, tokens, IP addresses,
 cookies and query strings are scrubbed before storage. See
 [Migrate from Sentry](migrate-from-sentry.md) for what is and is not supported.
 
@@ -80,7 +82,9 @@ Sentry.init({ dsn: "https://<public key>@<your host>/<project id>", release: "my
 
 If your app drops events in `beforeSend` (for example until the user consents), the SDK routes native crashes through the same hook, so a `beforeSend` that returns `null` sends no crash report either.
 
-Other Crashpad clients can post a dump straight to `POST /api/<project id>/minidump/` as `multipart/form-data` (field `upload_file_minidump`, plus optional `sentry[release]`, `sentry[environment]`, `sentry[dist]`, `sentry[user][id]`, `sentry[tags][<key>]` and Crashpad's `prod`, `ver`, `ptype` and `platform`; every other field is dropped). The DSN public key goes in the `sentry_key` query parameter or an `X-Sentry-Auth` header. A dump may be gzip-compressed and is limited to 16 MiB after decompression (larger is a 413).
+The SDK's optional `electronMinidumpIntegration` lets Electron upload the dump itself. Supermetry puts the event together that comes with it in parts. A crash of a renderer or GPU process then has only the release, environment, user and tags that the SDK knew when the app started, and no breadcrumbs, and `beforeSend` is not asked, so keep the default integration if you need consent. This is tested with uploads made after the source of `@sentry/electron` 8.6.0, not yet with a running app.
+
+Other Crashpad clients can post a dump straight to `POST /api/<project id>/minidump/` as `multipart/form-data` (field `upload_file_minidump`, plus an optional event as JSON in `sentry`, or cut into `sentry__1`, `sentry__2` and so on, up to 1 MiB in total, and optional `sentry[release]`, `sentry[environment]`, `sentry[dist]`, `sentry[user][id]`, `sentry[tags][<key>]` and Crashpad's `prod`, `ver`, `ptype` and `platform`; every other field is dropped, and a form with more than 100 fields is refused). If the event cannot be read, for example because a part is missing, the crash is stored without it and counts as **Crash dump without its event** on the **Data health** page. A part of exactly 20,320 bytes counts as cut off, because Electron cuts longer values there; if you cut the event yourself, use another size. The DSN public key goes in the `sentry_key` query parameter or an `X-Sentry-Auth` header. A dump may be gzip-compressed and is limited to 16 MiB after decompression (larger is a 413).
 
 **What is stored from a minidump.** A minidump holds raw process memory, so it is read in memory and thrown away; it is never written to the database, the attachment store or a log. Supermetry keeps only what it derives from it: the crash reason and address, the crashing thread's frames (function, source file and line, module file name and offset), and the modules' file names (paths are scrubbed) with their debug ids. Other threads, registers, stack contents and environment variables are not kept. Because the dump is not kept, a crash that arrives before its symbols are available stays unsymbolicated (frames show as `module+0xoffset`) and the issue is regrouped only for new events once the symbols are uploaded. The same module and offset always group into the same issue.
 
@@ -90,7 +94,7 @@ Other Crashpad clients can post a dump straight to `POST /api/<project id>/minid
 - **Your own native modules**: generate a `.sym` file with Breakpad's `dump_syms` and upload it with `sentry-cli debug-files upload`. Your own uploads are always used before the public server and are counted in the organization's storage like other debug files.
 - **Windows**: modules are matched by their PDB id. Upload `.sym` files made with `dump_syms` (reading `.pdb` files directly is not supported yet), or rely on Electron's public symbols for the Electron binaries. Frames of Windows x64 modules are unwound from the `STACK CFI` records of the `.sym` file, then by frame pointer, then by scanning the stack.
 
-`SUPERMETRY_MINIDUMP_INFLIGHT_MB` (default 128) bounds the minidump bytes waiting for or in processing; a dump over the budget is dropped with the event kept and counted as `minidump_skipped` on the **Data health** page. x86 and 32-bit ARM dumps keep their modules and crash reason, but only the crashing frame is shown.
+`SUPERMETRY_MINIDUMP_INFLIGHT_MB` (default 128) bounds the minidump bytes waiting for or in processing; a dump over the budget is dropped with the event kept. The **Data health** page counts it as **Errors without full details**, and dumps that cannot be read as **Crash dump unreadable**. x86 and 32-bit ARM dumps keep their modules and crash reason, but only the crashing frame is shown.
 
 ## Sending reports from desktop and mobile apps
 
@@ -222,6 +226,40 @@ to a name such as `password`, `secret`, `token`, `api_key`, `authorization`,
 one, such as `password = getPassword()`, stays readable. This catches common
 forms, not every secret, so keep secrets out of messages and source code.
 
+**Names of secrets.** A tag whose name is that of a secret keeps the name and gets
+`[token]` as its value; `true` and `false` stay. This holds for tags from Sentry
+SDKs, from the app endpoint and of `diagnostic_report` events. In breadcrumbs,
+contexts, logs and metrics such an attribute is left out.
+
+These words make a name one of a secret: `token`, `password`, `passwd`, `pwd`, `pass`,
+`passphrase`, `secret`, `api_key`, `private_key`, `signing_key`, `encryption_key`,
+`access_key`, `master_key`, `license_key`, `credential`, `cookie`, `authorization`,
+`bearer`, `jwt`, `otp`, `session_id`, `session_key` and `session_token`, and `auth` at the
+end. Whole words count, in any spelling: `X-Api-Key`, `api.key`, `apiKey` and
+`DB_PASSWORD` too. A name of more than 256 bytes counts as well.
+
+Names that only say something about a secret keep their value, such as `token_type`,
+`token_count`, `password_length`, `password_reset` and `pass_rate`, and so do `author`,
+`auth_method`, `session_count`, `email_template`, and `otp_release` and `otp_app` of Erlang
+and Elixir.
+
+In the values of all other tags, emails, IP addresses, tokens and numbers of six or
+more digits are replaced, as in messages. A code of up to ten digits in the tag
+`error_code`, such as `0x80070005` or `-2147024891`, stays. Rules, alert filters and
+saved searches that compare this tag with a text such as `0x[num]` must name the code now.
+
+Your grouping and ownership rules still compare the value of a tag with a secret's name.
+Alert filters and the issue search compare what is stored, so a filter with "is" or "is
+not" on such a tag no longer sees the value of new events. Events stored before stay as
+they are.
+
+Versions stay readable where the text says that they are versions: a package with a
+version of three numbers (`my-app@1.0.0`), and four numbers in a field named as a
+version (`java.version`, `app_version`) or right after a runtime's name
+(`OpenJDK 21.0.5.1`). Any other four numbers are replaced like an IP address, also in
+`my-app@1.2.3.4`. Do not put IP addresses in a field named as a version, because they
+are kept.
+
 An event with very long source lines keeps those of its innermost frames only.
 
 ### Inbound filters
@@ -243,7 +281,7 @@ switch to its default.
 
 ### Erasing a user's data
 
-To honour an erasure request for one end user, use **Settings, Erase a user's
+To honour an erasure request for one end user or one install, use **Settings, Erase a user's
 data** of the app project (owner or admin). The dashboard calls the private API
 with your signed-in session:
 
@@ -257,7 +295,11 @@ POST /api/private/sites/<site-id>/app/users/erase
 The erasure runs in the background, in batches, so the call replies at once.
 Poll the status URL (`GET`, owner or admin) until `status` is `done`; it then
 carries `bodies_deleted` and `events_anonymized`. The settings page does this
-for you. The work resumes by itself after a restart.
+for you. The work resumes by itself after a restart. It takes about two
+minutes: a second pass covers events that were still on their way when you sent
+the request. What the user sends after the request is not covered and still
+shows the user until you send another request. If you repeat the request before it
+is done, the two minutes start again.
 
 The user is matched by a keyed hash of `user_id`, so the id itself is never
 stored, and it is not written to the audit log either; only the counts are.
@@ -266,19 +308,70 @@ two ids that begin with the same 128 bytes are treated as one user.
 
 Erased:
 
-- the stored event bodies (the scrubbed event detail) of the user's events;
-- the user hash and the install hash on the user's event rows, which can no
-  longer be tied to them;
+- the stored event bodies (the scrubbed event detail) and attachments of the user's events;
+- user feedback about one of the user's events, and feedback that is stored with the
+  user's hash (see [User feedback](#user-feedback));
+- the user's hash on event rows and on app sessions, also where it is stored as
+  the install hash;
 - the user's log records.
 
 Not erased:
 
 - the event rows themselves and the aggregate counts built from them (issue,
-  release and session counts). They hold no user identifier once the hash is
-  cleared, so they are anonymous statistics.
+  release and session counts). They no longer hold the hash of the ID;
+- screens, custom events, visits and profile, if you give only the user ID;
+- user feedback without the user's hash that names no event, or an event that has
+  expired or was cleared by an erasure. Nothing in it says who wrote it, apart
+  from a hash of the contact email. Delete the project to remove it.
+
+**An install with the same ID** as the user loses its hash on error events and
+sessions too. Nothing else shows where the ID came from: a Sentry SDK can send the user
+ID, the email or the username as the device ID. Supermetry clears too much here rather
+than leave a person's identifier behind. The rows stay, but counts of affected installs
+can change.
+
+**Screens and custom events** carry an install ID and no user. A user ID alone deletes
+none of them, because they could be those of someone else with the same ID, and deleted
+rows cannot be restored. To erase them, also enter the install ID in the dashboard, or
+send it as `install_id` in the same API call. Then these go:
+
+- all screens, custom events, app opens, visits and the profile of that install;
+- the stored event bodies and attachments of the install's error events, and the
+  feedback about them, also if another user was signed in on a shared device: they hold
+  this install's data. The hash of that other user stays on the event row;
+- the install hash on error events and sessions, which stay as counts.
+
+If an install has the same ID, enter it now: its error events cannot be found later,
+because the user's erasure clears the hash that leads to them.
+
+If your app uses a Sentry SDK, find out what it sends as device ID (browser SDKs: the
+user ID, else the email, else the username; mobile SDKs often an installation ID) and
+give that as install ID to erase the app opens of its sessions.
+
+With both IDs the answer also has `install_status_url`. With a user ID alone it has it
+too while an erasure of the install with the same ID is under way. The first pass runs within
+seconds, the second about two minutes later; everything is erased when both statuses are
+`done`. Screens and custom events that arrive in the 48 hours after the erasure are
+stored without the profile. An app that keeps sending error events and sessions with the
+install ID creates new rows with its hash.
+
+You can also give **only an install ID**. Then logs and
+user hashes stay. The answer has the `id`, `status` and
+`status_url` of the install's erasure (`/api/private/erasures/<id>`). Its `status` can
+also be `settling`, between the two passes, and the audit entry is `profile.erased`
+or, if it is given up, `profile.erasure_failed`.
+
+**Deleting the profile** of an install on its profile page does the same as giving its
+install ID.
+
+Until it is finished, the erasure of an install is listed on the **Data health** page for
+owners and admins, like every profile deletion: with its number, its state, the times, the
+last error and what is still left. **Retry** starts one that has failed again. The API has the
+list at `GET /api/private/sites/<site-id>/erasures`. The erasures of a user, `app.user_erased`,
+are not in it.
 
 Asking again for a user whose erasure is still queued or running returns the
-same request. Once it is done, a repeat is a new request that reports zeros.
+same request. Once it is done, a repeat is a new request.
 The audit entry `app.user_erased` is written when the erasure finishes. An
 erasure that keeps failing is given up after several attempts: the audit log then
 has the entry `app.user_erase_failed`, and the Data health page shows server
@@ -296,9 +389,8 @@ before.
 
 Deleting a profile of the web site also removes the person's hashed ID and most
 tags from the reports it passed on. Records that may belong to someone else stay
-and are counted; erase them with **Erase a user's data** above. Product events
-(screens and custom events) of an install go only with `install_id` in the same
-API call. See [Erasure and retained data](../tracking-privacy.md#erasure-and-retained-data).
+and are counted; erase them with **Erase a user's data** above, with the ID both as
+user ID and as install ID. See [Erasure and retained data](../tracking-privacy.md#erasure-and-retained-data).
 
 ## Endpoint of the web events API
 
@@ -477,7 +569,7 @@ def nightly_export():
     ...
 ```
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. When the database could not be used for a while, received check-ins are stored first, for up to two minutes, and only then missed ones are reported. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
 ## Checking delivery
 
@@ -499,11 +591,44 @@ the project or the key, or dropped by an inbound filter. It also counts:
   growing, send fewer requests at once or give the server more CPU and memory.
 - **App requests too large:** requests with a valid key that got status 413. Send less data
   in one request, for example smaller batches.
+- **Spans over the project limit:** requests with more spans than the project may still send
+  in this minute. Lower the sample rate of your traces or raise `SUPERMETRY_SPANS_PER_MIN`.
+- **App data not stored:** cron check-ins, the details of events, user feedback, sessions, log
+  records, spans and metric points that the server accepted but could not store. While the
+  database cannot be used, they wait and are tried again, also for up to 20 seconds when the
+  server stops. The room for what waits is limited. Counted here is what is left when the
+  server stops, what the database refuses, a check-in that it does not take for 15 minutes
+  while it stores others, log records, spans and metric points with a time outside the days
+  that the server keeps, and what found no room in a request of which something else was
+  accepted. When there is no room for any of it, most requests get status 503 instead and
+  count as **server busy**. An event whose details are lost is still counted in its issue. When
+  its details found no room, it counts as **Errors without full details** instead.
 
-The first three and the last two count requests, not events. The first three may not come
+Three more count errors and crashes that may lack a part. Except for a refused upload, they are
+stored:
+
+- **Errors without full details:** the server had no room to resolve the stack trace with your
+  source maps or symbols, to read the crash dump, or to store the details, or it failed at it.
+  Check the database first: while it cannot be used, the queue for the details fills up. If
+  the number keeps growing, give the server more CPU and memory. For crash dumps you can also
+  raise `SUPERMETRY_MINIDUMP_INFLIGHT_MB`.
+- **Crash dump unreadable:** the dump was damaged, not a minidump, or larger than 16 MiB
+  in an envelope. An event that came with it is stored without the stack trace of the dump.
+  A direct upload that is not a minidump is refused with status 400; one over 16 MiB gets
+  status 413 and counts as **App requests too large**. A dump that comes in an envelope
+  without any event cannot be stored and counts as **App report invalid**.
+- **Crash dump without its event:** the event sent beside a crash dump was incomplete, damaged
+  or larger than 1 MiB. The crash is stored, but its release, user and tags can be missing.
+
+These three do not count attachments. The event shows one that is not stored as **Not stored**;
+if there was no room for it, it counts as **App data not stored**.
+
+Refused keys, origins and addresses, requests refused as busy or too large, and spans over the
+limit count requests, not events. The first three may not come
 from your app, so a high number does not always mean that it has a problem. A request that
-is sent again and refused again counts again. Many SDKs and Collectors repeat a request
-after a 503, so not every one of these means lost data.
+is sent again and refused again counts again. OpenTelemetry Collectors and many
+OpenTelemetry SDKs repeat a request after a 503, so not every one of these means lost data.
+The official Sentry SDKs do not: what they sent in it is lost.
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
 exist are not counted. Requests refused for their format or an old protocol version are
@@ -590,6 +715,7 @@ The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetr
 
 - The message is scrubbed like event text (emails, tokens, card numbers and the like are replaced) and cut to 5,000 characters. The page URL is reduced to its path.
 - The reporter's **email address is never stored**: only a keyed hash, so the list can show that a contact address was given. Their **name is not stored** either. Names are kept only after an opt-in that does not exist yet.
+- If your app sets a user ID with `Sentry.setUser`, a **keyed hash of the ID** is stored with the feedback, as on error events; without one, the hash of the event that the feedback is about. It only serves to delete the feedback with [the user's data](#erasing-a-users-data), also when the event is gone. The page, the API and the export do not show it. It is kept as long as the feedback. Feedback that an older version stores after the update gets no hash: once its event has expired, it is not found when the user's data is erased.
 - A report that names the event it is about is linked to that event's issue and appears under **User feedback** on the issue. A report for an unknown event is kept without a link and appears only on the project's **User feedback** page. Feedback itself has no release or environment: they are read from the linked event, while its details are stored (30 days).
 - API: `GET /api/private/sites/{site}/app/feedback`, with `linked=true` or `linked=false` for reports with or without an issue. Per issue: `GET .../issues/{issue}/feedback`. For the next page, send `at` and `id` of the last report as `before` and `before_id`.
 - Feedback text is user content: it is part of the project export (`app_feedback.csv`, without any email) and is removed with the project.
@@ -654,7 +780,7 @@ An unknown key is an error that names the key and where it is; it is never ignor
 
 **Bulk actions:** tick issues in the list (or "Select all N matching issues") and resolve, ignore, archive, assign or set a priority in one step. Each change appears on every issue's activity timeline. At most 1,000 issues change at once, and a bulk change only ever touches issues of the project you are in. The private API is `POST /api/private/sites/{site}/app/issues/bulk` with `{"ids": [...], "change": {...}}` or `{"query": "...", "change": {...}}`; the reply lists `updated` ids and `skipped` ids that are not issues of this project. Saved views live under `.../app/views`. The search itself is the `query` parameter of `GET .../app/issues`; a syntax error is a 400 whose `position` is the character offset of the problem.
 
-**What a tag search can find.** Tags are searched as they are stored, after scrubbing. A tag whose value looked like an ID, a token or an email was replaced on arrival, so `tag:order_id:20261222001` finds nothing and `tag:order_id:[num]` finds every event with a masked number.
+**What a tag search can find.** Tags are searched as they are stored, after scrubbing. A tag whose value looked like an ID, a token or an email was replaced on arrival, so `tag:order_id:20261222001` finds nothing and `tag:order_id:[num]` finds every event with a masked number. The same holds for a tag with a secret-looking name, see [what is scrubbed](#what-is-scrubbed).
 
 **Who can search by user.** `user:` needs the same permission as reading profiles: owners and admins have it, editors and viewers need the **Read profiles** grant, and an API key needs the `profiles:read` scope for the MCP tools. Without it the search is refused with a 403. A server in anonymous tracking mode refuses `user:` for everyone. See [authorization](../authorization.md).
 
@@ -686,7 +812,7 @@ sentry-cli deploys new -r 1.4.0 -e production
 
 A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.
 
-**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Of one commit, Supermetry keeps the first 1,000 files, and of one command 100,000 files in all, starting with the newest commit. If the oldest commit of a list has more than 1,000 files, none of them are kept: the first release of a repository often lists every file there, although that commit did not change them. It leaves out paths of more than 1,024 characters or 2,600 bytes. Suspect commits look only at the files that are kept. A list of more than 8 MB is refused with status 413. For a first release, send fewer commits then, for example with `--initial-depth 1` (sentry-cli sends 20). The checkout needs at least two commits for this (GitHub Actions: `fetch-depth: 2`); with only one, sentry-cli lists every file of the repository. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
+**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Of one commit, Supermetry keeps the first 1,000 files, and of one command 100,000 files in all, starting with the newest commit. If the oldest commit of a list has more than 1,000 files, none of them are kept: the first release of a repository often lists every file there, although that commit did not change them. It leaves out paths of more than 1,024 characters or 2,600 bytes. Suspect commits look only at the files that are kept. A list of more than 32 MB is refused with status 413. For a first release, send fewer commits then, for example with `--initial-depth 1` (sentry-cli sends 20). The checkout needs at least two commits for this (GitHub Actions: `fetch-depth: 2`); with only one, sentry-cli lists every file of the repository. A reverse proxy has to allow that much too (nginx: `client_max_body_size 33m`). The server reads two lists of more than 1 MB at a time; further ones get status 503 after a few seconds, and can be sent again. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
 In the dashboard:
 
@@ -723,7 +849,7 @@ X-Supermetry-Key: <public key>
 
 ### Limits
 
-- 60,000 spans per project per minute (`SUPERMETRY_SPANS_PER_MIN`). Spans over the limit are dropped and counted, and the reply is `429` with `X-Sentry-Rate-Limits` when nothing in the request was accepted. If the server's span queue is full the reply is `503`.
+- 60,000 spans per project per minute (`SUPERMETRY_SPANS_PER_MIN`). Spans over the limit are dropped, **Data health** counts the request as **Spans over the project limit**, and the reply is `429` with `X-Sentry-Rate-Limits` when nothing in the request was accepted. If the server's span queue is full the reply is `503`.
 - At most 1,000 spans per transaction or span container, and 1,000 distinct transaction names per project per day. Further names are grouped as `<other>`.
 - Raw spans are kept 14 days (setting `span_retention_days`, 1 to 14); hourly rollups for the transaction views follow the project's retention class. Late spans are accepted up to the project's maximum report age (at most 13 days) and update the hours they belong to.
 - Setting `performance_enabled` (default on) turns span ingest off per project; the SDK is then told that transactions are not supported.
@@ -778,9 +904,8 @@ features they use, and whether they come back. Open **Sessions & Users** and
 - **Sentry SDK sessions.** A Sentry SDK that has `release` set and sends a device id
   (the mobile and desktop SDKs do; browser SDKs do not) counts one `$app_open` event
   per session start. Session updates and aggregate session buckets add nothing, and a
-  browser session without a device id is counted on **Data health** as
-  `session_no_install` and creates no product session. Crash-free numbers are not
-  affected either way.
+  browser session without a device id creates no product session. This is normal, so
+  **Data health** does not count it. Crash-free numbers are not affected either way.
 - **`track()` and `screen()` in the Supermetry kits.** `track("purchase", { plan: "pro" })`
   records a custom event and `screen("paywall")` a screen view. Both need the kit's
   `installId`, are batched and queued like every other report (20 per request, offline
@@ -800,7 +925,13 @@ release, device class and locale as reserved `$` properties.
 
 Product hits are accepted up to `max report age` days late (7 by default). A hit for a
 day that has already been rolled up marks the day for recalculation, so the charts
-and rollups catch up; a hit older than the limit is dropped as `too_old`.
+and rollups catch up; a hit older than the limit is dropped as `too_old`. Late
+reports still raise the count of active installs of older days. Once a day is seven days
+old, its count is never lowered, because part of its raw data may have expired. A data
+purge corrects these counts. These days do not move to a new time zone. After you change
+the time zone, an install can count on two neighbouring days: when you run
+`supermetry recompute-rollups`, and, with a `max report age` above 7, also through the
+regular job, for days from seven days back up to that age.
 
 | Metric | Definition |
 |---|---|

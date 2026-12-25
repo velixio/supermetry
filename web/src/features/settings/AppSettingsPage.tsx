@@ -23,6 +23,9 @@ import { AppKeyDialog } from '@/features/sites/AppKeyDialog'
 import { rotateAppIngestKey } from '@/features/sites/api'
 import { ui } from '@/messages/ui'
 
+/** As maxAppUserIDBytes of the server. */
+const maxUserIdBytes = 512
+
 type AppSettings = {
   tag_allowlist: string[]
   max_report_age_days: number
@@ -38,9 +41,13 @@ type AppSettings = {
   metric_daily_quota?: number | null
   filter_localhost_default: boolean
 }
+// An install's erasure has no counts. The answer names the URL of its status: as
+// the only one, or next to that of the user's.
 type Erasure = {
   id: number
-  status: 'pending' | 'running' | 'done' | 'failed'
+  status: 'pending' | 'running' | 'settling' | 'done' | 'failed'
+  status_url?: string
+  install_status_url?: string
   bodies_deleted: number
   events_anonymized: number
   last_error: string | null
@@ -79,11 +86,14 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
   // Until the owner flips the localhost switch the project keeps following the server default.
   const [localhostTouched, setLocalhostTouched] = useState(false)
   const [eraseId, setEraseId] = useState('')
+  const [eraseInstall, setEraseInstall] = useState('')
+  const eraseBytes = new TextEncoder().encode(eraseId.trim()).length
+  const eraseTooLong = eraseBytes > maxUserIdBytes
   const [erasing, setErasing] = useState(false)
   // The button stays disabled while the server erases, so the focus goes to the title of its section.
   const eraseTitle = useRef<HTMLHeadingElement>(null)
   const eraseSent = useRef(false)
-  const [erasureId, setErasureId] = useState<number | null>(null)
+  const [erasureOf, setErasureOf] = useState<{ user?: string; install?: string } | null>(null)
   const canErase = role === 'owner' || role === 'admin'
 
   function show(value: AppSettings) {
@@ -124,26 +134,36 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
     },
   })
 
+  const eraseUser = eraseId.trim()
+  const install = eraseInstall.trim()
   const erase = useMutation({
-    mutationFn: () => privateRequest<Erasure>('POST', `${base}/app/users/erase`, { orgId, body: { user_id: eraseId.trim() } }),
+    mutationFn: () => privateRequest<Erasure>('POST', `${base}/app/users/erase`, { orgId, body: { ...(eraseUser ? { user_id: eraseUser } : {}), ...(install ? { install_id: install } : {}) } }),
     onSuccess: (value) => {
-      client.setQueryData(['app-erasure', siteId, value.id], value)
-      setErasureId(value.id)
+      const user = eraseUser ? `${base}/app/users/erasures/${value.id}` : undefined
+      client.setQueryData(['app-erasure', user ?? value.status_url], value)
+      setErasureOf({ user, install: user ? value.install_status_url : value.status_url })
     },
     onSettled: () => setErasing(false),
   })
-  // The server erases in the background; poll until the request settles.
-  const erasure = useQuery({
-    queryKey: ['app-erasure', siteId, erasureId],
-    enabled: erasureId !== null,
-    queryFn: () => privateRequest<Erasure>('GET', `${base}/app/users/erasures/${erasureId}`, { orgId }),
-    refetchInterval: (query) => {
+  // The server erases in the background; poll until each request settles.
+  const poll = (path: string | undefined) => ({
+    queryKey: ['app-erasure', path],
+    enabled: path !== undefined,
+    queryFn: () => privateRequest<Erasure>('GET', path!, { orgId }),
+    refetchInterval: (query: { state: { data?: Erasure } }) => {
       const status = query.state.data?.status
       return status === 'done' || status === 'failed' ? false : ERASURE_POLL_MS
     },
   })
-  const progress = erasureId !== null ? erasure.data : undefined
-  const working = erase.isPending || progress?.status === 'pending' || progress?.status === 'running'
+  const userErasure = useQuery(poll(erasureOf?.user))
+  const installErasure = useQuery(poll(erasureOf?.install))
+  const asked = [erasureOf?.user ? userErasure : null, erasureOf?.install ? installErasure : null].filter((query) => query !== null)
+  const user = erasureOf?.user ? userErasure.data : undefined
+  const failed = asked.find((query) => query.data?.status === 'failed')?.data
+  const pollError = asked.find((query) => query.error)?.error
+  const erased = asked.length > 0 && asked.every((query) => query.data?.status === 'done')
+  const underWay = asked.some((query) => query.data?.status !== 'done' && query.data?.status !== 'failed')
+  const working = erase.isPending || underWay
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -235,38 +255,46 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
           <p className="text-sm text-muted-foreground">
             {m.erase.description}
           </p>
-          <Field>
+          <Field data-invalid={eraseTooLong || undefined}>
             <FieldLabel htmlFor="erase-user-id">{m.erase.userId}</FieldLabel>
-            <Input id="erase-user-id" value={eraseId} maxLength={512} autoComplete="off"
-              onChange={(event) => { setEraseId(event.target.value); erase.reset(); setErasureId(null) }} />
-            <FieldDescription>{m.erase.userIdHelp.beforeCode} <code>setUser</code>{m.erase.userIdHelp.afterCode}</FieldDescription>
+            <Input id="erase-user-id" value={eraseId} autoComplete="off" aria-invalid={eraseTooLong || undefined}
+              aria-describedby={eraseTooLong ? 'erase-user-id-help erase-user-id-error' : 'erase-user-id-help'}
+              onChange={(event) => { setEraseId(event.target.value); erase.reset(); setErasureOf(null) }} />
+            <FieldDescription id="erase-user-id-help">{m.erase.userIdHelp.beforeCode} <code>setUser</code>{m.erase.userIdHelp.afterCode}</FieldDescription>
+            {eraseTooLong ? <FieldError id="erase-user-id-error">{m.erase.tooLong(eraseBytes, maxUserIdBytes)}</FieldError> : null}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="erase-install-id">{m.erase.installId}</FieldLabel>
+            <Input id="erase-install-id" value={eraseInstall} maxLength={512} autoComplete="off"
+              onChange={(event) => { setEraseInstall(event.target.value); erase.reset(); setErasureOf(null) }} />
+            <FieldDescription>{m.erase.installIdHelp}</FieldDescription>
           </Field>
           <div>
-            <Button type="button" variant="destructive" disabled={!eraseId.trim() || working} onClick={() => setErasing(true)}>
+            <Button type="button" variant="destructive" disabled={(!eraseUser && !install) || eraseTooLong || working} onClick={() => setErasing(true)}>
               {m.erase.submit}
             </Button>
           </div>
           {erase.error ? <p role="alert" className="text-sm text-destructive">{erase.error.message}</p> : null}
-          {erasure.error ? <p role="alert" className="text-sm text-destructive">{erasure.error.message}</p> : null}
-          {progress?.status === 'failed' ? (
-            <p role="alert" className="text-sm text-destructive">{progress.last_error ? m.erase.failedWith(progress.last_error) : m.erase.failed}</p>
+          {pollError ? <p role="alert" className="text-sm text-destructive">{pollError.message}</p> : null}
+          {failed ? (
+            <p role="alert" className="text-sm text-destructive">{failed.last_error ? m.erase.failedWith(failed.last_error) : m.erase.failed}</p>
           ) : null}
-          {progress && (progress.status === 'pending' || progress.status === 'running') ? (
+          {underWay ? (
             <p role="status" className="text-sm">
-              {m.erase.running(progress.bodies_deleted, progress.events_anonymized)}
+              {user && user.status !== 'done' && user.status !== 'failed' ? m.erase.running(user.bodies_deleted, user.events_anonymized) : m.erase.runningInstall}
             </p>
           ) : null}
-          {progress?.status === 'done' ? (
+          {erased ? (
             <p role="status" className="text-sm">
-              {m.erase.done(progress.bodies_deleted, progress.events_anonymized)}
+              {user ? m.erase.done(user.bodies_deleted, user.events_anonymized) : null} {erasureOf?.install ? m.erase.doneInstall : null}
             </p>
           ) : null}
           <AlertDialog open={erasing} onOpenChange={setErasing}>
             <AlertDialogContent onCloseAutoFocus={(event) => { focusInstead(event, eraseSent.current ? eraseTitle.current : null); eraseSent.current = false }}>
               <AlertDialogHeader>
-                <AlertDialogTitle>{m.erase.confirmTitle}</AlertDialogTitle>
+                <AlertDialogTitle>{eraseUser ? m.erase.confirmTitle : m.erase.confirmTitleInstall}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {m.erase.confirmBody}
+                  {!eraseUser ? m.erase.confirmInstall : install ? m.erase.confirmBoth : m.erase.confirmUser}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

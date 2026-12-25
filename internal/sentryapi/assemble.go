@@ -352,7 +352,7 @@ func (h *Handler) assembleBundle(ctx context.Context, id int64) {
 	}
 	bundle, err := sourcemap.ParseBundle(tmp, size, h.deps.Caps)
 	if err != nil {
-		h.fail(ctx, id, "invalid artifact bundle: "+err.Error())
+		h.fail(ctx, id, "invalid artifact bundle: "+shownFileError(ctx, id, err))
 		return
 	}
 	if release == "" {
@@ -370,7 +370,7 @@ func (h *Handler) assembleBundle(ctx context.Context, id int64) {
 		}
 		data, err := bundle.ReadFile(f.Path)
 		if err != nil {
-			h.fail(ctx, id, "invalid artifact bundle: "+err.Error())
+			h.fail(ctx, id, "invalid artifact bundle: "+shownFileError(ctx, id, err))
 			return
 		}
 		key := prefix + clean

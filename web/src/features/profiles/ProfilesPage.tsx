@@ -7,6 +7,7 @@ import { SearchIcon, UserRoundIcon } from 'lucide-react'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
+import { TimesIn } from '@/components/TimesIn'
 import { ListPager } from '@/components/ListPager'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
@@ -14,18 +15,19 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 import { useProfiles } from './api'
-import { activeLocale } from '@/lib/i18n/intl'
+import { fmt } from '@/lib/format'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
 
-function formatDate(value: string): string {
+function formatDate(value: string, timeZone: string): string {
   if (!value) return '—'
-  return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium' }).format(new Date(value))
+  return fmt.date(value, timeZone)
 }
 
 function ProfilesPageContent({
   siteId,
+  timeZone,
   orgId,
   orgSlug,
   siteSlug,
@@ -38,6 +40,8 @@ function ProfilesPageContent({
   onNext,
 }: {
   siteId: number
+  /** Zone of the project. */
+  timeZone: string
   orgId: number
   orgSlug: string
   siteSlug: string
@@ -96,6 +100,8 @@ function ProfilesPageContent({
               </EmptyHeader>
             </Empty>
           ) : (
+            <>
+            <TimesIn timeZone={timeZone} />
             <div className="rounded-lg bg-card">
               <Table aria-label={t.tableLabel}>
                 <TableHeader>
@@ -114,7 +120,7 @@ function ProfilesPageContent({
                           {profile.external_id}
                         </Link>
                       </TableCell>
-                      <TableCell>{formatDate(profile.last_seen_at)}</TableCell>
+                      <TableCell>{formatDate(profile.last_seen_at, timeZone)}</TableCell>
                       <TableCell className="text-end tabular-nums">{profile.sessions}</TableCell>
                       <TableCell className="text-end tabular-nums">{profile.events}</TableCell>
                     </TableRow>
@@ -122,6 +128,7 @@ function ProfilesPageContent({
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
           <ListPager
             fetching={profiles.isFetching}

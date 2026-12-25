@@ -269,6 +269,7 @@ func (s *Symbolicator) run(j *job) {
 				slog.Error("sentryingest: symbolication panic", "panic", r)
 				s.cfg.Stats.Add("symbolication_error", 1)
 				ev, body = j.ev, j.body
+				body.Unfinished = true
 			}
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), symbolicateTimeout)
@@ -366,6 +367,7 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 		// The minidump resolver built the exception, images and contexts; they
 		// are kept whether or not any frame resolved.
 		exceptions = work.Exceptions
+		body.BadMinidump = work.BadMinidump
 		body.Exceptions, body.DebugImages, body.Contexts, body.Platform = exceptions, work.DebugImages, work.Contexts, work.Platform
 		if len(exceptions) == 0 {
 			ev.Symbolication, body.Symbolication = "missing", "missing"

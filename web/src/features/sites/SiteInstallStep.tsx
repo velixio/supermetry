@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckIcon, CopyIcon } from 'lucide-react'
@@ -11,6 +11,8 @@ import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { buildRecipes, parseSnippet } from '@/features/settings/installRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import { InstallTroubleshooting } from '@/features/sites/InstallStatus'
+import { RefusedHosts } from '@/features/sites/RefusedHosts'
+import { takeCreated } from '@/features/sites/justCreated'
 import type { ManagedSite } from '@/features/sites/types'
 import { uiOnboarding } from '@/messages/uiOnboarding'
 
@@ -46,15 +48,20 @@ function CopyBlock({ label, ariaLabel, value }: { label: string; ariaLabel: stri
  * The step after creating a web site: pick a stack, copy the snippet, and watch for the first
  * event. The status polls the site until its install status leaves "waiting".
  */
-export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domainsHref }: {
+export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domainsHref, canEdit = false }: {
   orgId: number
   siteId: number
   publicId: string
   dashboardHref: string
   /** Where the allowed domains are changed; linked from the tips. */
   domainsHref?: string
+  /** May change the allowed domains, and so see which hosts were refused. */
+  canEdit?: boolean
 }) {
   const text = uiOnboarding.install
+  const heading = useRef<HTMLHeadingElement>(null)
+  // The form that created the project is gone, and the focus with it.
+  useEffect(() => { if (takeCreated(siteId)) heading.current?.focus() }, [siteId])
   const [tab, setTab] = useState<(typeof installTabIds)[number]>('html')
   const snippet = useQuery({
     queryKey: ['site-snippet', orgId, siteId],
@@ -77,7 +84,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
   return (
     <section aria-labelledby="install-step-title" className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="install-step-title" className="text-lg font-semibold">{text.title}</h2>
+        <h2 ref={heading} tabIndex={-1} id="install-step-title" className="outline-none text-lg font-semibold">{text.title}</h2>
         <p className="text-sm text-muted-foreground">{text.description}</p>
       </div>
       <div className="max-w-full overflow-x-auto pb-1">
@@ -98,8 +105,8 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
           <>
             <p className="text-sm"><span className="font-medium">{text.whereLabel}:</span> {recipe.where}</p>
             {recipe.note ? <p className="text-sm text-muted-foreground">{recipe.note}</p> : null}
-            {recipe.install ? <CopyBlock label={text.copyCommand} ariaLabel={`${recipe.label} install command`} value={recipe.install} /> : null}
-            <CopyBlock label={text.copySnippet} ariaLabel={`${recipe.label} snippet`} value={recipe.code} />
+            {recipe.install ? <CopyBlock label={text.copyCommand} ariaLabel={text.commandLabel(recipe.label)} value={recipe.install} /> : null}
+            <CopyBlock label={text.copySnippet} ariaLabel={text.snippetLabel(recipe.label)} value={recipe.code} />
           </>
         ) : null}
       </div>
@@ -117,6 +124,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
           </Button>
         </div>
       </div>
+      {canEdit ? <RefusedHosts orgId={orgId} siteId={siteId} waiting={!received} /> : null}
       {received ? null : (
         <InstallTroubleshooting
           domainsHref={domainsHref}

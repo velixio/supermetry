@@ -1,11 +1,16 @@
+import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 
 import { resetAfterLogin, requestLogout } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
 
+import { postPrivate, settingsPatience } from '@/features/auth/api'
+// In its own file, because what a route file exports is part of the first load.
 import { InvitationPage, type InvitationPreview, type SignedInUser } from '@/features/auth/InvitationPage'
-import { postPrivate } from '@/features/auth/api'
+import { startInvitation } from '@/features/auth/sso'
+import { forgetNext } from '@/features/auth/ssoSearch'
+import { useInstanceConfig } from '@/lib/instanceConfig'
 
 export const Route = createFileRoute('/invite/$token')({
   component: InvitationRoute,
@@ -39,15 +44,36 @@ function InvitationRoute() {
   const navigate = Route.useNavigate()
   const preview = useQuery({ queryKey: ['invitation-preview', token], queryFn: () => loadPreview(token), retry: false, staleTime: Infinity })
   const user = useQuery({ queryKey: ['invitation-user'], queryFn: loadSignedInUser, retry: false, staleTime: 0 })
+  const config = useInstanceConfig()
+  // A slow answer about the settings does not hold the form back; the page takes it when it comes.
+  const [patient, setPatient] = useState(true)
+  useEffect(() => {
+    if (!config.isPending) return
+    const timer = setTimeout(() => setPatient(false), settingsPatience)
+    return () => clearTimeout(timer)
+  }, [config.isPending])
+  // Late are settings that are missing when the form first appears, not those that came while the invitation loaded.
+  const loaded = !preview.isPending && !user.isPending
+  const [settingsLate, setSettingsLate] = useState<boolean>()
+  if (settingsLate === undefined && loaded && !(config.isPending && patient)) setSettingsLate(!config.data)
   const acceptPath = `/api/private/invitations/${encodeURIComponent(token)}/accept`
   return (
     <InvitationPage
       token={token}
       preview={preview.data}
       previewFailed={preview.isError}
-      loading={preview.isPending || user.isPending}
+      loading={!loaded || settingsLate === undefined}
+      settingsLate={settingsLate}
       user={user.data ?? null}
+      sso={config.data?.sso}
+      passwordOff={Boolean(config.data?.sso && config.data.password_signin)}
       accept={(body) => postPrivate(acceptPath, body)}
+      acceptAtProvider={async () => {
+        const url = await startInvitation(token)
+        // From an earlier visit in this tab, perhaps of someone else.
+        forgetNext()
+        window.location.assign(url)
+      }}
       signIn={(email, password) => postPrivate('/api/private/auth/login', { email, password })}
       onJoined={(slug) => {
         resetAfterLogin()

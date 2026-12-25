@@ -1,7 +1,9 @@
 import { pagesSettingsSite } from "@/messages/pagesSettingsSite";
 import { ConfirmDangerDialog } from "@/components/ConfirmDangerDialog";
+import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { RefusedHosts } from "@/features/sites/RefusedHosts";
 import type { TrackingPolicy } from "@/features/sites/types";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { copyWithToast } from "@/lib/copyWithToast";
@@ -101,7 +103,6 @@ const shareSectionOptions: { value: ShareSection & keyof typeof pagesSettingsSit
   { value: "where" }, { value: "weekly_rhythm" },
   { value: "goals" },
 ];
-type Report = { id: number; cadence: string; last_sent_at?: string };
 type AuditEntry = {
   id: number;
   action: string;
@@ -328,8 +329,10 @@ export function SiteGeneralPage({
               </div>
             ) : null}
           </>
+        ) : site.isError ? (
+          <ErrorState detail={site.error.message} onRetry={() => void site.refetch()} />
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-muted-foreground">
             {pagesSettingsSite.general.loading}
           </p>
         )}
@@ -377,6 +380,7 @@ export function InstallationPage({
   isDemo = false,
   dashboardHref,
   domainsHref,
+  canEdit = false,
 }: {
   siteId: number;
   publicId: string;
@@ -384,6 +388,8 @@ export function InstallationPage({
   isDemo?: boolean;
   dashboardHref?: string;
   domainsHref?: string;
+  /** May change the allowed domains, and so see which hosts were refused. */
+  canEdit?: boolean;
 }) {
   const status = useQuery({
     queryKey: ["tracking-status", siteId],
@@ -421,6 +427,7 @@ export function InstallationPage({
           snippetFailed={snippet.isError}
           onRetrySnippet={() => void snippet.refetch()}
           managed={config.data?.managed === true}
+          refusedHosts={canEdit ? <RefusedHosts orgId={orgId} siteId={siteId} waiting={status.data?.install_status === "waiting"} /> : undefined}
           verify={async () => {
             const result = await status.refetch();
             return { status: result.data?.install_status, lastSeenAt: result.data?.last_seen_at };
@@ -431,39 +438,15 @@ export function InstallationPage({
   );
 }
 
-export function SiteLinksPage({
-  org,
-  site,
-  kind,
-}: {
-  org: string;
-  site: string;
-  kind: "goals" | "funnels";
-}) {
-  const m = pagesSettingsSite.links;
-  return (
-    <Page title={kind === "goals" ? m.goalsTitle : m.funnelsTitle}>
-      <Surface>
-        <Button asChild className="self-start">
-          <Link
-            to={kind === "goals" ? "/app/$org/$site/goals" : "/app/$org/$site/funnels"}
-            params={{ org, site }}
-          >
-            {kind === "goals" ? m.openGoals : m.openFunnels}
-            <ExternalLinkIcon data-icon="inline-end" />
-          </Link>
-        </Button>
-      </Surface>
-    </Page>
-  );
-}
-
 export function SharesPage({
   siteId,
   orgId,
+  timezone,
 }: {
   siteId: number;
   orgId: number;
+  /** Zone of the project. */
+  timezone: string;
 }) {
   const queryClient = useQueryClient();
   const [createdLink, setCreatedLink] = useState("");
@@ -718,12 +701,12 @@ export function SharesPage({
                   new Date(share.expires_at).getTime() <= Date.now() ? (
                     <Badge variant="destructive">{m.expired}</Badge>
                   ) : (
-                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</Badge>
+                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, timezone))}</Badge>
                   )
                 ) : (
                   <Badge variant="outline">{m.neverExpires}</Badge>
                 )}
-                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, Intl.DateTimeFormat().resolvedOptions().timeZone))}</span> : null}
+                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, timezone))}</span> : null}
               </div>
               <div className="flex gap-2">
                 {share.expires_at && !share.revoked_at ? (
@@ -762,81 +745,6 @@ export function SharesPage({
         {sections.length === 0 ? <p className="mt-4 text-sm text-destructive">{m.preview.noSections}</p> : null}
       </aside>
       </div>
-    </Page>
-  );
-}
-
-export function ReportsPage({
-  siteId,
-  orgId,
-}: {
-  siteId: number;
-  orgId: number;
-}) {
-  const queryClient = useQueryClient();
-  const key = ["reports", siteId];
-  const reports = useQuery({
-    queryKey: key,
-    queryFn: () =>
-      privateRequest<ListResponse<Report>>(
-        "GET",
-        `/api/private/sites/${siteId}/reports`,
-        { orgId },
-      ),
-  });
-  const subscribe = useMutation({
-    mutationFn: (cadence: string) =>
-      privateRequest<void>("POST", `/api/private/sites/${siteId}/reports`, {
-        orgId,
-        body: { cadence },
-      }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
-    onError: toastError,
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) =>
-      privateRequest<void>(
-        "DELETE",
-        `/api/private/sites/${siteId}/reports/${id}`,
-        { orgId },
-      ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
-    onError: toastError,
-  });
-  return (
-    <Page title={pagesSettingsSite.reports.title}>
-      <Surface>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => subscribe.mutate("weekly")}>
-            {pagesSettingsSite.reports.subscribeWeekly}
-          </Button>
-          <Button variant="secondary" onClick={() => subscribe.mutate("monthly")}>
-            {pagesSettingsSite.reports.subscribeMonthly}
-          </Button>
-        </div>
-        <ul className="flex flex-col">
-          {reports.data?.data.map((report) => (
-            <li
-              className="flex items-center justify-between py-2"
-              key={report.id}
-            >
-              <span className="text-sm capitalize">
-                {report.cadence}
-                {report.last_sent_at
-                  ? ` · ${pagesSettingsSite.reports.lastSent(fmt.date(report.last_sent_at, "UTC"))}`
-                  : ""}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => remove.mutate(report.id)}
-              >
-                {pagesSettingsSite.reports.unsubscribe}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Surface>
     </Page>
   );
 }

@@ -7,15 +7,22 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	platformcrypto "supermetry/internal/platform/crypto"
 )
 
 // User is the authentication data needed for a platform user. PasswordHash,
 // TOTPSecretEnc, and TOTPRecovery must never be logged or returned by APIs.
 type User struct {
-	ID                      int64
-	Email                   string
-	Name                    string
-	PasswordHash            string
+	ID           int64
+	Email        string
+	Name         string
+	PasswordHash string
+	// PasswordSet is false when no password matches PasswordHash: the account
+	// was created without one and none has been set since.
+	PasswordSet bool
+	// SignInEpoch is what EndSignIns raises.
+	SignInEpoch             int64
 	TOTPSecretEnc           []byte
 	TOTPEnabled             bool
 	TOTPRecovery            [][]byte
@@ -45,6 +52,11 @@ type UserPreferences struct {
 // languages a user may choose. en-XA is a pseudo-locale used to test layouts.
 var SupportedLocales = map[string]bool{"": true, "en": true, "es": true, "de": true, "bn": true, "hi": true, "ru": true, "zh": true, "fr": true, "pt": true, "it": true, "nl": true, "pl": true, "tr": true, "id": true, "ja": true, "ko": true, "ar": true, "en-XA": true}
 
+// userColumns are the columns scanUser reads, in its order.
+const userColumns = `id,email,name,password_hash,password_set,totp_secret_enc,totp_enabled,
+	totp_recovery,totp_pending_secret_enc,totp_pending_recovery,
+	totp_last_step,created_at,last_login_at,is_admin,disabled_at,password_reset_required,two_factor_grace_started_at,preferences,sign_in_epoch`
+
 type DBTX interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -59,19 +71,27 @@ func CreateUser(ctx context.Context, db DBTX, email, name, passwordHash string, 
 	return id, err
 }
 
+// CreateUserWithoutPassword creates an account that no password opens. Setting
+// one later, through a reset or a change, makes password_set true (migration
+// 0348).
+func CreateUserWithoutPassword(ctx context.Context, db DBTX, email, name string, now time.Time) (int64, error) {
+	var id int64
+	err := db.QueryRow(ctx, `
+		insert into users(email,name,password_hash,password_set,created_at)
+		values ($1,$2,$3,false,$4)
+		returning id`, email, name, platformcrypto.UnusablePasswordHash(), now).Scan(&id)
+	return id, err
+}
+
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return scanUser(s.Pool.QueryRow(ctx, `
-		select id,email,name,password_hash,totp_secret_enc,totp_enabled,
-		       totp_recovery,totp_pending_secret_enc,totp_pending_recovery,
-		       totp_last_step,created_at,last_login_at,is_admin,disabled_at,password_reset_required,two_factor_grace_started_at,preferences
+		select `+userColumns+`
 		from users where lower(email)=lower($1) and deleted_at is null and not is_system`, email))
 }
 
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.Pool.QueryRow(ctx, `
-		select id,email,name,password_hash,totp_secret_enc,totp_enabled,
-		       totp_recovery,totp_pending_secret_enc,totp_pending_recovery,
-		       totp_last_step,created_at,last_login_at,is_admin,disabled_at,password_reset_required,two_factor_grace_started_at,preferences
+		select `+userColumns+`
 		from users where id=$1 and deleted_at is null`, id))
 }
 
@@ -83,6 +103,7 @@ func scanUser(row pgx.Row) (User, error) {
 		&user.Email,
 		&user.Name,
 		&user.PasswordHash,
+		&user.PasswordSet,
 		&user.TOTPSecretEnc,
 		&user.TOTPEnabled,
 		&user.TOTPRecovery,
@@ -96,6 +117,7 @@ func scanUser(row pgx.Row) (User, error) {
 		&user.PasswordResetRequired,
 		&user.TwoFactorGraceStartedAt,
 		&preferences,
+		&user.SignInEpoch,
 	)
 	if err == nil {
 		err = json.Unmarshal(preferences, &user.Preferences)

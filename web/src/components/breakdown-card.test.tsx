@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { addFilter, dashboardSearch, type Filter } from '@/lib/search'
 import type { StatsQuery } from '@/lib/stats'
+import { SourcesKeptContext } from '@/lib/sources-kept'
 
 const { post, refetch, useStats } = vi.hoisted(() => ({
   post: vi.fn(),
@@ -506,6 +507,23 @@ describe('BreakdownCard', () => {
       expect(screen.getAllByTestId('source-icon')).toHaveLength(2)
       expect(screen.queryByRole('button', { name: /Direct/ })).toBeNull()
       expect(onFilter).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { name: 'source', value: '', kept: 'Direct / none' },
+      { name: 'channel', value: 'Direct', kept: 'Direct' },
+    ])('calls an empty $name direct only where the project keeps sources', ({ name, value, kept }) => {
+      useStats.mockReturnValue(result({
+        data: { columns: [name, 'visitors'], rows: [{ [name]: value, visitors: 7 }], totals: { visitors: 7 }, meta: { sources_used: ['daily'], cached: false } },
+      }))
+      const card = <BreakdownCard title="Sources" tabs={tabs(name)} query={baseQuery} onFilter={vi.fn()} />
+      const { unmount } = render(card)
+      expect(screen.getByText(kept)).toBeVisible()
+      unmount()
+
+      render(<SourcesKeptContext.Provider value={false}>{card}</SourcesKeptContext.Provider>)
+      expect(screen.getByText('Direct or unknown')).toBeVisible()
+      expect(screen.queryByText(kept)).toBeNull()
     })
 
     it('switches sub-tabs with the shared segmented control', () => {

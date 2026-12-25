@@ -268,10 +268,13 @@ func (s *PullService) newPuller(ctx context.Context, request PullRequest, secret
 	return nil, fmt.Errorf("%w: unknown method", ErrPullInvalid)
 }
 
+var errSecretLost = errors.New("the stored credentials can no longer be decrypted; start the import again")
+
 // RunPull executes (or resumes) a pull import to completion. It is called by
 // the Manager worker after the import was marked running. Context
 // cancellation returns without changing the import's state, so the next
-// start resumes from the stored cursor.
+// start resumes from the stored cursor. While the project is deleted, the
+// import waits as pending: no other service is asked and nothing is stored.
 func (s *PullService) RunPull(ctx context.Context, id int64) error {
 	pull, err := s.store.loadPull(ctx, id)
 	if errors.Is(err, ErrNotFound) {
@@ -280,11 +283,14 @@ func (s *PullService) RunPull(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if !pull.Active {
+		return s.store.PausePull(ctx, id)
+	}
 	var secret string
 	if len(pull.Sealed) > 0 {
 		plain, err := s.box.Open(pull.Sealed)
 		if err != nil {
-			return errors.New("the stored credentials can no longer be decrypted; start the import again")
+			return errSecretLost
 		}
 		secret = string(plain)
 	}
@@ -301,12 +307,18 @@ func (s *PullService) RunPull(ctx context.Context, id int64) error {
 		}
 		aggregate, stats, err := puller.Fetch(ctx, chunk)
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return &RemoteError{Err: err}
 		}
 		if err := s.store.AppendPullChunk(ctx, id, chunk, clip(aggregate, chunk), stats); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				slog.Info("pull import was removed while running", "import_id", id)
 				return nil
+			}
+			if errors.Is(err, errSiteDeleted) {
+				return s.store.PausePull(ctx, id)
 			}
 			return err
 		}
@@ -317,7 +329,12 @@ func (s *PullService) RunPull(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Recover resets interrupted pulls to pending and returns their ids.
+// Recover resets interrupted pulls to pending and returns the ids to queue.
 func (s *PullService) Recover(ctx context.Context) ([]int64, error) {
 	return s.store.RecoverInterruptedPulls(ctx)
+}
+
+// Waiting returns the pulls that no worker has begun or that were paused.
+func (s *PullService) Waiting(ctx context.Context) ([]int64, error) {
+	return s.store.WaitingPulls(ctx)
 }

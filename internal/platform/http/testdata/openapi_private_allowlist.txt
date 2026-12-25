@@ -9,6 +9,14 @@ PATCH /api/private/annotations/{annotation}  # Dashboard or account flow; sessio
 GET /api/private/auth/config  # Dashboard or account flow; session/private UI contract.
 POST /api/private/auth/login  # Dashboard or account flow; session/private UI contract.
 POST /api/private/auth/logout  # Dashboard or account flow; session/private UI contract.
+GET /api/private/auth/oidc/start  # Browser redirect to the sign-in provider.
+GET /api/private/auth/oidc/callback  # Browser redirect back from the sign-in provider.
+POST /api/private/me/identity  # Dashboard or account flow; session/private UI contract.
+DELETE /api/private/me/identity  # Dashboard or account flow; session/private UI contract.
+POST /api/private/auth/oidc/begin  # Dashboard or account flow; session/private UI contract.
+POST /api/private/auth/oidc/invite  # Dashboard or account flow; session/private UI contract.
+POST /api/private/auth/oidc/code  # Dashboard or account flow; session/private UI contract.
+POST /api/private/auth/oidc/connected  # Dashboard or account flow; session/private UI contract.
 POST /api/private/auth/reauth  # Dashboard or account flow; session/private UI contract.
 POST /api/private/auth/password-reset  # Dashboard or account flow; session/private UI contract.
 POST /api/private/auth/password-reset/confirm  # Dashboard or account flow; session/private UI contract.
@@ -104,6 +112,7 @@ GET /api/private/sites/{site}/properties  # Dashboard or account flow; session/p
 GET /api/private/sites/{site}/properties/{key}/values  # Dashboard or account flow; session/private UI contract.
 GET /api/private/sites/{site}/purge-requests  # Dashboard or account flow; session/private UI contract.
 POST /api/private/sites/{site}/purge-requests  # Dashboard or account flow; session/private UI contract.
+GET /api/private/sites/{site}/refused-hosts  # Dashboard or account flow; session/private UI contract.
 GET /api/private/sites/{site}/reports  # Dashboard or account flow; session/private UI contract.
 POST /api/private/sites/{site}/reports  # Dashboard or account flow; session/private UI contract.
 DELETE /api/private/sites/{site}/reports/{report}  # Dashboard or account flow; session/private UI contract.

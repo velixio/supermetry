@@ -43,6 +43,33 @@ func TestFilterEvent(t *testing.T) {
 	}
 }
 
+func TestOnlyTheBeginningOfAUserAgentIsRead(t *testing.T) {
+	const bot = "Mozilla/5.0 (compatible; Googlebot/2.1)"
+	long := strings.Repeat("x", 600<<10)
+	event := func(ua string) []byte {
+		return []byte(`{"message":"hi","request":{"headers":{"User-Agent":"` + ua + `"}}}`)
+	}
+	on := filterSet{crawlers: true}
+	for name, test := range map[string]struct {
+		payload  []byte
+		ua, want string
+	}{
+		"bot first in the event":  {event(bot + long), "", filterCrawler},
+		"bot last in the event":   {event(long + bot), "", ""},
+		"bot first in the header": {event(""), bot + long, filterCrawler},
+		"bot last in the header":  {event(""), long + bot, ""},
+		"cut inside a character":  {event(bot + strings.Repeat("\u00e9", 600)), "", filterCrawler},
+	} {
+		started := time.Now()
+		if got := filterEvent(test.payload, test.ua, on); got != test.want {
+			t.Errorf("%s: filterEvent = %q, want %q", name, got, test.want)
+		}
+		if took := time.Since(started); took > 2*time.Second {
+			t.Errorf("%s took %v", name, took)
+		}
+	}
+}
+
 // Sentry SDKs outside browsers name themselves. Older ones, and proxies in front of
 // them, send what their HTTP library sets.
 func TestSDKsAndHTTPLibrariesAreNoCrawlers(t *testing.T) {

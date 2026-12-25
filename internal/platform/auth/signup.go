@@ -22,6 +22,9 @@ var ErrSetupRequired = errors.New("setup required")
 
 // Signup creates an ordinary account that owns a new organization.
 func (a *Auth) Signup(ctx context.Context, email, name, password, orgName, deviceLabel string) (string, error) {
+	if a.passwordOff() {
+		return "", ErrPasswordSignInOff
+	}
 	now := a.clock.Now()
 	if !a.limits.allowClient(clientKey(ctx), now) {
 		return "", ErrRateLimited
@@ -63,7 +66,7 @@ func (a *Auth) Signup(ctx context.Context, email, name, password, orgName, devic
 		if err := audit.Write(ctx, tx, authz.Principal{UserID: userID, OrgID: orgID}, "account.created", "user", userID, nil); err != nil {
 			return err
 		}
-		token, err = createSession(ctx, tx, userID, deviceLabel, now)
+		token, err = a.createPasswordSession(ctx, tx, userID, deviceLabel, now)
 		return err
 	})
 	if err != nil {

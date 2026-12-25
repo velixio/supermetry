@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { countryName } from '@/lib/country'
 import { fmt } from '@/lib/format'
 import { resolveRange, type Period } from '@/lib/search'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import { useLink, useLinkStats } from './api'
 import { CopyButton } from './CopyButton'
@@ -18,7 +18,7 @@ import { DailyBars } from './DailyBars'
 import { statusVariant, absoluteShortUrl } from './LinksPage'
 import type { LinkCount } from './types'
 
-const t = en.linksUi
+const t = mainLinks
 
 const periods = (): { value: Period; label: string }[] => [
   { value: '7d', label: t.last7 },

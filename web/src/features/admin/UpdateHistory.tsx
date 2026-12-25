@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { formatDate } from './AdminCommon'
 import type { AdminUpdateJob } from './adminApi'
 
@@ -16,26 +16,26 @@ export function UpdateHistory({ jobs }: { jobs: AdminUpdateJob[] }) {
   return (
     <Card className="max-w-xl">
       <CardHeader>
-        <CardTitle>{en.admin.updateHistory}</CardTitle>
-        <CardDescription>{en.admin.updateHistoryDescription}</CardDescription>
+        <CardTitle>{mainAdmin.updateHistory}</CardTitle>
+        <CardDescription>{mainAdmin.updateHistoryDescription}</CardDescription>
       </CardHeader>
       <CardContent>
         {jobs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{en.admin.updateHistoryEmpty}</p>
+          <p className="text-sm text-muted-foreground">{mainAdmin.updateHistoryEmpty}</p>
         ) : (
-          <Table aria-label={en.admin.updateHistory} className="max-sm:[&_:is(td,th)]:px-1">
+          <Table aria-label={mainAdmin.updateHistory} className="max-sm:[&_:is(td,th)]:px-1">
             <TableHeader>
               <TableRow>
-                <TableHead>{en.admin.historyVersion}</TableHead>
-                <TableHead>{en.admin.historyResult}</TableHead>
-                <TableHead>{en.admin.historyWhen}</TableHead>
+                <TableHead>{mainAdmin.historyVersion}</TableHead>
+                <TableHead>{mainAdmin.historyResult}</TableHead>
+                <TableHead>{mainAdmin.historyWhen}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {jobs.map((job) => (
                 <TableRow key={job.id}>
                   <TableCell className="font-mono text-xs max-sm:whitespace-normal">{job.from_version} → {job.target_version}</TableCell>
-                  <TableCell><Badge className="max-sm:shrink max-sm:whitespace-normal" variant={resultVariant(job.status)}>{en.admin.updateStages[job.status]}</Badge></TableCell>
+                  <TableCell><Badge className="max-sm:shrink max-sm:whitespace-normal" variant={resultVariant(job.status)}>{mainAdmin.updateStages[job.status]}</Badge></TableCell>
                   <TableCell className="text-muted-foreground max-sm:text-xs max-sm:whitespace-normal">{formatDate(job.finished_at ?? job.created_at)}</TableCell>
                 </TableRow>
               ))}

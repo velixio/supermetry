@@ -15,11 +15,15 @@ type Body struct {
 	SiteID        int32                     `json:"-"`
 	TS            time.Time                 `json:"-"`
 	EventID       string                    `json:"-"`
+	ReceivedAt    time.Time                 `json:"-"` // when the event arrived
+	InstallID     string                    `json:"-"` // the event's, in memory only
 	Row           RowExtras                 `json:"-"`
 	Release       string                    `json:"release,omitempty"`
 	Symbolication string                    `json:"symbolication,omitempty"` // "", "ok", "missing" or "partial"
 	DebugImages   []DebugImage              `json:"-"`                       // in memory only, for symbolication
 	Minidump      []byte                    `json:"-"`                       // raw crash dump, in memory only until symbolication; never stored
+	BadMinidump   bool                      `json:"-"`                       // set by symbolication when the dump could not be read
+	Unfinished    bool                      `json:"-"`                       // set when symbolication failed: the event is stored as it was sent
 	MissingDebug  []MissingDebug            `json:"missing_debug,omitempty"` // images no uploaded file covered, for the event banner
 	Level         string                    `json:"level,omitempty"`
 	Platform      string                    `json:"platform,omitempty"`
@@ -31,6 +35,7 @@ type Body struct {
 	Contexts      map[string]map[string]any `json:"contexts,omitempty"`
 	Request       *Request                  `json:"request,omitempty"`
 	Tags          map[string]string         `json:"tags,omitempty"`
+	GroupTags     map[string]string         `json:"-"` // in memory only, for the project's rules: see ruleTags
 	Attachments   []AttachmentMeta          `json:"attachments,omitempty"`
 	Files         []appattach.File          `json:"-"` // scrubbed content, stored beside the body
 	SDK           SDKInfo                   `json:"sdk"`

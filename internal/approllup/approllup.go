@@ -1,6 +1,7 @@
 // Package approllup rebuilds the App Health daily and hourly rollups from the
-// raw tables: app_events, app_sessions and, for active installs, events. Every run replaces whole buckets, so it is idempotent
-// and a late event simply reopens its day.
+// raw tables: app_events, app_sessions and, for active installs, events. Every run
+// replaces whole buckets, so it is idempotent and a late event simply reopens its
+// day. Only the active installs of older days are added to instead of replaced.
 package approllup
 
 import (
@@ -79,6 +80,24 @@ left join dict h on h.kind = ` + fmt.Sprint(int16(dict.Hostname)) + ` and h.id =
 where e.site_id = $1 and e.ts >= $3 and e.ts < $4 and e.kind in (0, 1)
 group by e.visitor_id`
 
+// raiseActive makes the insert into app_active_day (alias d) raise the numbers of
+// an install that is already stored, each on its own and only if the raw data has
+// more. The release, platform and other properties follow when a number rises, as
+// far as the raw data has them. A row that would not change is not written.
+const raiseActive = `
+on conflict (site_id, day, visitor_id) do update set
+  release = coalesce(nullif(excluded.release, ''), d.release),
+  platform = coalesce(nullif(excluded.platform, ''), d.platform),
+  country = coalesce(nullif(excluded.country, ''), d.country),
+  os_id = coalesce(nullif(excluded.os_id, 0), d.os_id),
+  device = coalesce(nullif(excluded.device, 0), d.device),
+  events = greatest(d.events, excluded.events),
+  screens = greatest(d.screens, excluded.screens),
+  sessions = greatest(d.sessions, excluded.sessions),
+  engagement_ms = greatest(d.engagement_ms, excluded.engagement_ms)
+where excluded.events > d.events or excluded.screens > d.screens
+   or excluded.sessions > d.sessions or excluded.engagement_ms > d.engagement_ms`
+
 // LockSite takes the per-site advisory lock that serialises rollup rewrites
 // for the rest of tx. Merging issues rewrites rollup rows outside the
 // scheduler job and takes the same lock.
@@ -115,8 +134,9 @@ func RecomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 }
 
 // recomputeDay replaces the rollups of app events and sessions if health is set.
-// It replaces the active installs of the day too, but with keepActive it only
-// writes them if the day has none.
+// It replaces the active installs of the day too. With keepActive, when part of the
+// raw data may have expired, it only adds to them: installs that are missing, and
+// higher numbers of installs that are stored. Nothing is lowered or deleted.
 func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, keepActive bool) error {
 	var zone string
 	if err := pool.QueryRow(ctx, `select timezone from sites where id = $1`, siteID).Scan(&zone); err != nil {
@@ -142,13 +162,15 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 			args []any
 		}
 		var statements []statement
-		if !keepActive {
+		insertActive := `
+insert into app_active_day as d (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
+select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`
+		if keepActive {
+			insertActive += raiseActive
+		} else {
 			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
 		}
-		statements = append(statements, statement{"insert app active day", `
-insert into app_active_day (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
-select $1, $2::date, a.* from (` + ActiveDaySelect + `) a
-where not exists (select 1 from app_active_day where site_id = $1 and day = $2::date)`, []any{siteID, date, start, end}})
+		statements = append(statements, statement{"insert app active day", insertActive, []any{siteID, date, start, end}})
 		ofHealth := []statement{
 			{"clear issue daily", `delete from app_issue_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert issue daily", `
@@ -255,7 +277,8 @@ type Target struct {
 // RecomputeRecent recomputes, for each target, the site-local today and the
 // LookbackDays days before it, so late events reopen closed days. It keeps
 // going after a failing day and returns the number of days done plus the
-// joined errors.
+// joined errors. Active installs of days whose raw data may have expired are only
+// added to, as in RecomputeAll.
 func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, now time.Time) (int, error) {
 	var errs []error
 	done := 0
@@ -275,7 +298,7 @@ func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, 
 				return done, errors.Join(append(errs, err)...)
 			}
 			d := time.Date(today.Year(), today.Month(), today.Day()-back, 0, 0, 0, 0, time.UTC)
-			if err := RecomputeDay(ctx, pool, t.SiteID, d); err != nil {
+			if err := recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, d.Format(time.DateOnly), err))
 				continue
 			}
@@ -304,10 +327,10 @@ func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) sche
 }
 
 // RecomputeAll rebuilds the days of every live app project from its first raw
-// data to today. Stored daily counts of active installs older than seven days
-// are kept, because part of their raw data may have expired: events keep the
-// retention they were stored with, so the first day can be incomplete and later
-// days can be missing. Such a day is only written if it has no counts. The
+// data to today. Stored active installs of days seven or more days back are never
+// lowered or deleted, because part of their raw data may have expired: events keep
+// the retention they were stored with, so the first day can be incomplete and
+// later days can be missing. What the raw data has more is added. The
 // rollups of app events and sessions are replaced from the first of these on.
 // The recompute-rollups command uses it.
 func RecomputeAll(ctx context.Context, pool *pgxpool.Pool, now time.Time) (int, error) {

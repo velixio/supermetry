@@ -218,10 +218,11 @@ func (s *Service) scan(row pgx.Row) (repoRow, error) {
 	return r, nil
 }
 
-// load reads a repository by id without checking its organization; it is for
-// the scheduler and the webhook, which are not acting for an organization.
+// load reads a repository by id without the id of its organization, for the scheduler.
+// Work in the background stops when an organization is deleted: ErrNotFound.
 func (s *Service) load(ctx context.Context, id int64) (repoRow, error) {
-	return s.scan(s.pool.QueryRow(ctx, `select `+repoColumns+` from github_star_repos where id=$1`, id))
+	return s.scan(s.pool.QueryRow(ctx, `select `+repoColumns+` from github_star_repos where id=$1
+		and exists (select 1 from orgs o where o.id = org_id and o.deleted_at is null)`, id))
 }
 
 // loadIn reads a repository of one organization; another organization's

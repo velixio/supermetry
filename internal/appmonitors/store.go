@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 )
 
 // Errors reported by Record.
@@ -112,8 +113,9 @@ func NewStore(pool *pgxpool.Pool, now func() time.Time) *Store {
 
 // begin starts a transaction that waits no longer than lockWait for each lock.
 func (s *Store) begin(ctx context.Context) (pgx.Tx, error) {
-	// Both statements go to the database at once.
-	return s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d", s.lockWait.Milliseconds())})
+	// The statements go to the database at once. The transaction locks a monitor, so it must
+	// not outlive its client.
+	return s.pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: fmt.Sprintf("begin; set local lock_timeout = %d; select %s", s.lockWait.Milliseconds(), db.SilenceSettings)})
 }
 
 func (s *Store) ensurePartition(ctx context.Context, at time.Time) error {
@@ -337,7 +339,7 @@ func (s *Store) Record(ctx context.Context, ci CheckIn) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	m, refused, err := s.loadOrCreate(ctx, tx, ci)
 	if err != nil {
 		return err
@@ -384,7 +386,7 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 		Scan(&row.ts, &row.id, &row.status, &row.expects, &row.release)
 	switch {
 	case err == nil:
-		return s.complete(ctx, tx, m, ci, row)
+		return s.complete(ctx, tx, m, sched, ci, row)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
@@ -423,15 +425,28 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
 }
 
+// saveMonitor stores the state after a check-in. An older check-in that another server
+// stores late does not bring back a slot that a newer one has passed. A last check-in in
+// the future is of a clock that was ahead and does not count; the next one corrects it.
 func (s *Store) saveMonitor(ctx context.Context, tx pgx.Tx, m Monitor, st State, next *time.Time, lastCheckin time.Time) error {
+	if next != nil && m.NextExpectedAt != nil && next.Before(*m.NextExpectedAt) && m.LastCheckinAt != nil && lastCheckin.Before(*m.LastCheckinAt) && !s.clockWasAhead(m) {
+		next = nil
+	}
 	_, err := tx.Exec(ctx, `update app_monitors set status=$2, consecutive_failures=$3, consecutive_ok=$4,
-  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=greatest(last_checkin_at, $6), updated_at=$6, refused_settings=$7 where id=$1`,
-		m.ID, st.Status, st.Failures, st.OKs, next, lastCheckin, m.RefusedSettings)
+  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=case when $8 then $6 else greatest(last_checkin_at, $6) end, updated_at=$6, refused_settings=$7 where id=$1`,
+		m.ID, st.Status, st.Failures, st.OKs, next, lastCheckin, m.RefusedSettings, next != nil && s.clockWasAhead(m)) // else the sweep still has to correct the slot
 	return err
 }
 
-// complete finishes the row a repeated check_in_id points at.
-func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn, row checkinRow) error {
+// clockWasAhead reports that m was last changed at a time that has not come yet.
+func (s *Store) clockWasAhead(m Monitor) bool {
+	return m.LastCheckinAt != nil && m.LastCheckinAt.After(s.now())
+}
+
+// complete finishes the row a repeated check_in_id points at. The start of the run has
+// moved the slot already, so only one that a clock ahead has moved since is set again. It
+// then follows from the latest start, because later runs can have checked in meanwhile.
+func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule, ci CheckIn, row checkinRow) error {
 	if ci.Status == StatusInProgress || (row.status != StatusInProgress && row.status != StatusTimeout) {
 		return nil // a duplicate, or the row is already final
 	}
@@ -450,7 +465,24 @@ func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, ci CheckIn, 
 	if err := addEvent(ctx, tx, m, outcome, ci.Status, ci.At, row.expects, cmp.Or(ci.Release, row.release)); err != nil {
 		return err
 	}
-	return s.saveMonitor(ctx, tx, m, state, nil, ci.At)
+	var next *time.Time
+	if sched.Type != "" && s.clockWasAhead(m) {
+		start := row.ts
+		if start.After(ci.At) { // the run began while the clock was ahead
+			start = ci.At
+		}
+		var latest *time.Time
+		if err := tx.QueryRow(ctx, `select max(coalesce(started_at, ts)) from app_checkins
+  where monitor_id=$1 and ts >= $2 and ts <= $3 and coalesce(started_at, ts) <= $3 and status <> 'missed'`, m.ID, ci.At.Add(-lateWindow), ci.At).Scan(&latest); err != nil {
+			return fmt.Errorf("find the latest check-in: %w", err)
+		}
+		if latest != nil && latest.After(start) {
+			start = *latest
+		}
+		n := sched.AfterCheckIn(start, m.margin())
+		next = &n
+	}
+	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
 }
 
 // completeLate turns the latest missed row into the check-in that arrived late.
@@ -469,8 +501,12 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 		return err
 	}
 	var next *time.Time
-	if sched.Type == ScheduleInterval {
+	switch {
+	case sched.Type == ScheduleInterval:
 		n := sched.After(ci.At)
+		next = &n
+	case sched.Type != "" && s.clockWasAhead(m): // the slot is too far away
+		n := sched.AfterCheckIn(ci.At, m.margin())
 		next = &n
 	}
 	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
@@ -523,6 +559,49 @@ func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
 	return all, nil
 }
 
+// correctSlots brings back the next slot of monitors that were changed while the clock was
+// ahead and got no check-in since. A last check-in in the future is the sign of that. A slot
+// that a check-in at this moment could lead to stays, so a long interval is not touched.
+// This moment is not the time of the sweep, which can have waited for the writer since: what
+// arrived meanwhile is not in the future.
+func (s *Store) correctSlots(ctx context.Context) error {
+	now := s.now()
+	rows, err := s.pool.Query(ctx, `select `+monitorColumns+`, greatest(last_checkin_at, updated_at) from app_monitors
+  where status <> 'disabled' and next_expected_at is not null and last_checkin_at > $1`, now.Add(time.Minute)) // clocks of two servers differ a little
+	if err != nil {
+		return fmt.Errorf("list monitors changed in the future: %w", err)
+	}
+	type fix struct {
+		id           int64
+		active, next time.Time
+	}
+	var fixes []fix
+	for rows.Next() {
+		var active time.Time
+		m, err := scanMonitor(rowWith{rows, &active})
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		sched, err := m.schedule()
+		if err != nil {
+			continue
+		}
+		if next := sched.AfterCheckIn(now, m.margin()); next.Before(*m.NextExpectedAt) {
+			fixes = append(fixes, fix{m.ID, active, next})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, f := range fixes {
+		if _, err := s.pullBackSlot(ctx, f.id, f.active, f.next); err != nil { // one that is locked: the next sweep
+			return err
+		}
+	}
+	return nil
+}
+
 // pullBackSlot changes nothing after a check-in or a change later than active. done is
 // false when another session has the monitor locked.
 func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Time) (done bool, err error) {
@@ -530,7 +609,7 @@ func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Ti
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	err = tx.QueryRow(ctx, `select true from app_monitors where id=$1 for update skip locked`, id).Scan(&done)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -557,6 +636,19 @@ func (r rowWith) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.extr
 // many of each. A monitor that errors is skipped and reported after the rest. One that
 // another session has locked is left for the next sweep.
 func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int, err error) {
+	return s.sweep(ctx, now, nil)
+}
+
+// writable reports whether the database can store something at this moment.
+func (s *Store) writable(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var readOnly bool
+	return s.pool.QueryRow(ctx, `select current_setting('transaction_read_only')::bool`).Scan(&readOnly) == nil && !readOnly
+}
+
+// sweep leaves out the monitors for which waits is true; it can be nil.
+func (s *Store) sweep(ctx context.Context, now time.Time, waits func(siteID int32, slug, environment string) bool) (missed, timeouts int, err error) {
 	if err := s.ensurePartition(ctx, now); err != nil {
 		return 0, 0, err
 	}
@@ -574,8 +666,13 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 			s.mu.Unlock()
 		}
 	}
-	timeoutRows, err := s.pool.Query(ctx, `select c.site_id, c.checkin_id::text, c.ts, c.monitor_id from app_checkins c
+	if err := s.correctSlots(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	timeoutRows, err := s.pool.Query(ctx, `select c.site_id, c.checkin_id::text, c.ts, c.monitor_id, m.slug, m.environment from app_checkins c
   join app_monitors m on m.id = c.monitor_id
+  join sites s on s.id = m.site_id and s.deleted_at is null
+  join orgs o on o.id = s.org_id and o.deleted_at is null
   where c.status='in_progress' and coalesce(c.started_at, c.ts) + m.max_runtime_minutes * interval '1 minute' < $1 and m.status <> 'disabled'
   order by coalesce(c.started_at, c.ts) limit 500`, now)
 	if err != nil {
@@ -590,9 +687,13 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 	var refs []timeoutRef
 	for timeoutRows.Next() {
 		var r timeoutRef
-		if err := timeoutRows.Scan(&r.site, &r.id, &r.ts, &r.monitor); err != nil {
+		var slug, environment string
+		if err := timeoutRows.Scan(&r.site, &r.id, &r.ts, &r.monitor, &slug, &environment); err != nil {
 			timeoutRows.Close()
 			return 0, 0, err
+		}
+		if waits != nil && waits(r.site, slug, environment) {
+			continue
 		}
 		refs = append(refs, r)
 	}
@@ -610,18 +711,25 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) (missed, timeouts int,
 		}
 	}
 
-	dueRows, err := s.pool.Query(ctx, `select id from app_monitors
-  where status <> 'disabled' and next_expected_at is not null and next_expected_at + checkin_margin_minutes * interval '1 minute' < $1
-  order by next_expected_at limit 500`, now)
+	dueRows, err := s.pool.Query(ctx, `select m.id, m.site_id, m.slug, m.environment from app_monitors m
+  join sites s on s.id = m.site_id and s.deleted_at is null
+  join orgs o on o.id = s.org_id and o.deleted_at is null
+  where m.status <> 'disabled' and m.next_expected_at is not null and m.next_expected_at + m.checkin_margin_minutes * interval '1 minute' < $1
+  order by m.next_expected_at limit 500`, now)
 	if err != nil {
 		return missed, timeouts, fmt.Errorf("list due monitors: %w", err)
 	}
 	var ids []int64
 	for dueRows.Next() {
 		var id int64
-		if err := dueRows.Scan(&id); err != nil {
+		var site int32
+		var slug, environment string
+		if err := dueRows.Scan(&id, &site, &slug, &environment); err != nil {
 			dueRows.Close()
 			return missed, timeouts, err
+		}
+		if waits != nil && waits(site, slug, environment) {
+			continue
 		}
 		ids = append(ids, id)
 	}
@@ -646,7 +754,7 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where id=$1 for update skip locked`, monitorID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil // locked by a check-in, or gone
@@ -675,12 +783,24 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 	return true, tx.Commit(ctx)
 }
 
+// restoredAfter returns when a project, or its organization, was last restored, if that was
+// after at.
+func restoredAfter(ctx context.Context, tx pgx.Tx, siteID int32, at time.Time) (restored *time.Time, err error) {
+	err = tx.QueryRow(ctx, `select greatest(
+  (select max(a.created_at) from audit_log a where a.org_id = s.org_id and a.created_at > $2
+    and (a.action = 'site.restored' and a.target_id = s.id or a.action = 'organization.restored')),
+  (select max(a.created_at) from audit_log a where a.org_id is null and a.created_at > $2
+    and a.action = 'instance.organization.restored' and a.target_id = s.org_id))
+from sites s where s.id = $1`, siteID, at).Scan(&restored)
+	return restored, err
+}
+
 func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where id=$1 for update skip locked`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil // locked by a check-in, or gone
@@ -696,6 +816,16 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 		return false, err
 	}
 	slot := *m.NextExpectedAt
+	restored, err := restoredAfter(ctx, tx, m.SiteID, slot)
+	if err != nil {
+		return false, err
+	}
+	if restored != nil { // the project was deleted then and could not receive a check-in
+		if _, err := tx.Exec(ctx, `update app_monitors set next_expected_at=$2 where id=$1`, m.ID, sched.After(*restored)); err != nil {
+			return false, err
+		}
+		return false, tx.Commit(ctx)
+	}
 	next := sched.After(slot)
 	if !next.After(now) {
 		next = sched.After(now) // long outage: one miss, then back on schedule
@@ -890,7 +1020,7 @@ func (s *Store) Update(ctx context.Context, siteID int32, id int64, p Patch) (Mo
 	if err != nil {
 		return Monitor{}, err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	m, err := scanMonitor(tx.QueryRow(ctx, `select `+monitorColumns+` from app_monitors where id=$1 and site_id=$2 for update`, id, siteID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Monitor{}, ErrNotFound
@@ -947,7 +1077,7 @@ func (s *Store) Delete(ctx context.Context, siteID int32, id int64) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
+	defer dbretry.Rollback(tx)
 	m, err := scanMonitor(tx.QueryRow(ctx, `delete from app_monitors where id=$1 and site_id=$2 returning `+monitorColumns, id, siteID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound

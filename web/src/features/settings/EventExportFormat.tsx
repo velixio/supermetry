@@ -1,8 +1,8 @@
-import { en } from '@/messages/en'
+import { mainEventExport } from '@/messages/mainEventExport'
 
 type EventExportSource = 'mixpanel' | 'amplitude'
 
-const t = en.eventExportImport
+const t = mainEventExport
 
 export function isEventExportSource(source: string): source is EventExportSource {
   return source === 'mixpanel' || source === 'amplitude'

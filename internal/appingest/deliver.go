@@ -3,16 +3,13 @@ package appingest
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/dropstats"
 )
 
@@ -21,10 +18,10 @@ import (
 // places of the intake meanwhile, so a long outage fills the queue and the front
 // doors refuse new events instead of accepting ones that would be lost.
 const (
-	firstPause    = 100 * time.Millisecond
-	longestPause  = 5 * time.Second
-	firstAttempt  = 15 * time.Second
-	longestTry    = 2 * time.Minute // a slow database gets more time per attempt
+	firstPause    = dbretry.FirstPause
+	longestPause  = dbretry.LongestPause
+	firstAttempt  = dbretry.FirstAttempt
+	longestTry    = dbretry.LongestTry
 	retryLogEvery = time.Minute
 )
 
@@ -69,6 +66,7 @@ func (w *Writer) Run(ctx context.Context) error {
 			}
 			sleep(work, time.Until(w.waiting.next))
 		}
+		w.noteOldest(batch)
 		if len(batch) == 0 {
 			batch = nil // a quiet interval: give a burst's buffer back
 		} else {
@@ -78,6 +76,7 @@ func (w *Writer) Run(ctx context.Context) error {
 		}
 		w.retryWaiting(work)
 		w.reviewHold()
+		w.noteOldest(batch)
 	}
 	w.reportAbandoned(append(batch, w.waiting.takeAll()...))
 	return nil
@@ -548,46 +547,21 @@ where site_id = $1 and ts = $2 and event_id = $3 and received_at = $4)`, q.SiteI
 	return stored, err == nil, err
 }
 
-type fault int
+type fault = dbretry.Fault
 
 const (
-	faultUnsure   fault = iota // could be the event or the database
-	faultDatabase              // unreachable, busy or shutting down: nothing is wrong with the events
-	faultEvent                 // the database refuses the data
+	faultUnsure   = dbretry.Unsure   // could be the event or the database
+	faultDatabase = dbretry.Database // unreachable, busy or shutting down: nothing is wrong with the events
+	faultEvent    = dbretry.Rows     // the database refuses the data
 )
 
 // blame says what a failed write tells about the events in it.
 func blame(err error) fault {
-	// First, because it can carry a code of the database too, such as that of a
-	// refused login. No event was sent yet.
-	var connectErr *pgconn.ConnectError
-	if errors.As(err, &connectErr) {
+	var unchecked *uncheckedError
+	if errors.As(err, &unchecked) || errors.Is(err, errUnclear) {
 		return faultDatabase
 	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && len(pgErr.Code) == 5 {
-		switch pgErr.Code[:2] {
-		case "22", "23": // bad data, broken constraint (also: the site is gone)
-			return faultEvent
-		case "57":
-			if strings.HasPrefix(pgErr.Message, "COPY from stdin failed") {
-				return faultUnsure // the client could not encode a row
-			}
-			return faultDatabase
-		case "08", "25", "40", "53", "55", "58":
-			return faultDatabase
-		case "42": // a table or a right is missing; the statements never vary with an event
-			return faultDatabase
-		}
-		return faultUnsure
-	}
-	var netErr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, errUnclear) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.As(err, &netErr) || pgconn.SafeToRetry(err) {
-		return faultDatabase
-	}
-	return faultUnsure
+	return dbretry.Blame(err)
 }
 
 // refusedForGood reports whether a refusal is about the data alone. Others can
@@ -600,18 +574,11 @@ func refusedForGood(err error) bool {
 	return pgErr.Code[:2] == "22" || pgErr.Code == "23502" || pgErr.Code == "23514" && pgErr.ConstraintName != ""
 }
 
-// describe names an error for the log. The text of an error about data can quote
-// the data, so only its code or type is given.
+// describe names an error for the log, without the data that it can quote.
 func describe(err error) string {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		return strings.TrimSpace(fmt.Sprintf("SQLSTATE %s %s %s", pgErr.Code, pgErr.TableName, pgErr.ConstraintName))
-	}
-	if err != nil && blame(err) == faultDatabase {
+	if err != nil && !errors.As(err, &pgErr) && blame(err) == faultDatabase {
 		return err.Error()
 	}
-	for next := errors.Unwrap(err); next != nil; next = errors.Unwrap(err) {
-		err = next
-	}
-	return fmt.Sprintf("%T", err)
+	return dbretry.Describe(err)
 }

@@ -9,6 +9,7 @@ import (
 )
 
 func TestUTMSourceMigrationAddsDefaultedColumns(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)

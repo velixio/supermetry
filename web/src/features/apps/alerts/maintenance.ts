@@ -1,30 +1,15 @@
 import { knownZone } from '@/lib/format'
 import { activeLocale, activeLocaleCode } from '@/lib/i18n/intl'
+import { zoneOffset } from '@/lib/localTime'
 
 // Next occurrences of a weekly maintenance window, computed in its time zone
 // the way the server does: the wall-clock start on each matching local date.
 
-/** The offset (ms) of a zone from UTC at an instant. */
-function zoneOffset(at: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-  }).formatToParts(new Date(at))
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
-  return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - Math.floor(at / 1000) * 1000
-}
-
-/** The instant of a wall-clock time in a zone. */
+/** The instant of a wall-clock time in a zone, as the server computes it. A time that a person chooses is read with readLocalTime. */
 export function zonedInstant(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): number {
   const guess = Date.UTC(year, month - 1, day, hour, minute)
   const first = guess - zoneOffset(guess, timeZone)
   return guess - zoneOffset(first, timeZone)
-}
-
-/** The instant of a datetime-local value ("2026-11-15T08:30"), read as wall-clock time in a zone. */
-export function localInstant(value: string, timeZone: string): string | undefined {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value)?.slice(1).map(Number)
-  if (!parts) return undefined
-  return new Date(zonedInstant(parts[0]!, parts[1]!, parts[2]!, parts[3]!, parts[4]!, timeZone)).toISOString()
 }
 
 export type Occurrence = { start: Date; end: Date }

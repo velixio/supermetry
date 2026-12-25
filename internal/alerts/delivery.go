@@ -88,14 +88,13 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		return ErrChannelUnreadable
 	}
 	notification = withLink(notification, d.baseURL)
-	var message RenderedMessage
-	var err error
-	customized := channel.Template.Body != ""
-	if customized {
-		message, err = RenderTemplate(channel.Kind, channel.Template, notification)
-	} else {
-		message, err = renderDefault(channel.Kind, notification)
+	shown := notification
+	if notification.Test && channel.Template.Body != "" {
+		// The fields of a webhook test have no values for a template of the customer. Its
+		// text is filled with the alert that the preview shows.
+		shown = withLink(sampleNotification(notification.FiredAt), d.baseURL)
 	}
+	message, customized, err := renderMessage(channel, shown)
 	if err != nil {
 		return err
 	}
@@ -112,8 +111,11 @@ func (d *Dispatcher) Deliver(ctx context.Context, channel DeliveryChannel, notif
 		if d.webhooks == nil {
 			return errors.New("webhook delivery is unavailable")
 		}
-		return d.webhooks.sendRendered(ctx, channel.Kind, channel.URL, channel.Secret, notification, message.Body,
-			messageStyle{customized: customized, mentions: templateMentions(channel.Template.Body)})
+		style := messageStyle{}
+		if customized {
+			style = messageStyle{customized: true, mentions: templateMentions(channel.Template.Body)}
+		}
+		return d.webhooks.sendRendered(ctx, channel.Kind, channel.URL, channel.Secret, notification, message.Body, style)
 	case ChannelTelegram:
 		if d.telegram == nil {
 			return errors.New("Telegram delivery is unavailable")

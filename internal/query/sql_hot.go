@@ -36,7 +36,11 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 	pageFilters, remainingFilters := splitPageFilters(req.Filters)
 	specialFilters, otherFilters := splitSpecialFilters(remainingFilters)
 	from := "sessions s"
-	ctes := make([]string, 0, 2)
+	ctes := make([]string, 0, 3)
+	if !part.Until.IsZero() {
+		ctes = append(ctes, cutSessionsSQL(builder, siteArg, part))
+		from = "cut_sessions s"
+	}
 	pageAlias := ""
 	if pageDimension || len(pageFilters) > 0 {
 		conditions, err := filterConditions(builder, pageFilters, func(string) (string, *dict.Kind, error) {
@@ -243,7 +247,15 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 }
 
 func hotEventRangeArgs(builder *sqlBuilder, part Part) (string, string) {
-	return builder.arg(part.From.AddDate(0, 0, -1)), builder.arg(part.To.AddDate(0, 0, 2))
+	end := part.To.AddDate(0, 0, 2)
+	if !part.Until.IsZero() {
+		end = part.Until
+	}
+	start := part.From.AddDate(0, 0, -1)
+	if part.Since.After(start) {
+		start = part.Since
+	}
+	return builder.arg(start), builder.arg(end)
 }
 
 func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {

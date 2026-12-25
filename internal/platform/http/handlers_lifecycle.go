@@ -239,7 +239,7 @@ func (h *handler) deletedOrgResult(ctx context.Context, orgID int64) (deletionRe
 		return deletionResponse{}, pgx.ErrNoRows
 	}
 	var scheduled bool
-	if err := h.deps.Store.Pool.QueryRow(ctx, `select exists(select 1 from sites where org_id=$1 and deleted_with_org)`, orgID).Scan(&scheduled); err != nil {
+	if err := h.deps.Store.Pool.QueryRow(ctx, `select `+store.OrgWaits+` from orgs o where o.id=$1`, orgID).Scan(&scheduled); err != nil {
 		return deletionResponse{}, err
 	}
 	return makeDeletionResponse(*deletedAt, scheduled), nil

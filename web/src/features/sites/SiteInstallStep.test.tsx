@@ -10,6 +10,7 @@ vi.mock('@/lib/clipboard', () => ({ copyText }))
 
 import { renderWithRouter } from '@/features/onboarding/testUtils'
 
+import { markCreated } from './justCreated'
 import { installPollInterval, SiteInstallStep } from './SiteInstallStep'
 
 const snippet = { snippet: '<script defer data-site="pub_1" src="https://stats.example.com/js/script.js"></script>', full_snippet: '' }
@@ -93,5 +94,14 @@ describe('SiteInstallStep', () => {
     expect(installPollInterval('waiting')).toBe(3_000)
     expect(installPollInterval('receiving')).toBe(false)
     expect(installPollInterval('quiet')).toBe(false)
+  })
+
+  it('takes the focus after the project was created, not on a later visit', async () => {
+    markCreated(7)
+    await mount()
+    expect(await screen.findByRole('heading', { name: 'Install the tracker' })).toHaveFocus()
+    cleanup()
+    await mount()
+    expect(await screen.findByRole('heading', { name: 'Install the tracker' })).not.toHaveFocus()
   })
 })

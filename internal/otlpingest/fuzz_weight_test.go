@@ -24,9 +24,10 @@ func FuzzWeight(f *testing.F) {
 			ct = ctJSON
 		}
 		weight, weighErr := weigh(k, ct, body, 1<<40)
+		sent := bytes.Clone(body) // the decoder repairs texts in place
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		_, err := process(path, asJSON, body)
+		_, err := process(path, asJSON, sent)
 		runtime.ReadMemStats(&after)
 		if weighErr != nil {
 			if err == nil && errors.Is(weighErr, ErrMalformed) && len(body) < 2*maxNesting && bytes.Count(body, []byte{0x32})+bytes.Count(body, []byte{0x3a}) < maxSegments {

@@ -74,7 +74,7 @@ describe('server capability UI boundaries', () => {
       <AuthorizationProvider
         membership={{ effective_capabilities: ['billing.manage'] }}
       >
-        <ProfilesPage
+        <ProfilesPage timeZone="UTC"
           {...pager}
           orgId={1}
           orgSlug="acme"
@@ -83,15 +83,16 @@ describe('server capability UI boundaries', () => {
           search=""
           onSearchChange={vi.fn()}
         />
-        <ProfileDetailPage
+        <ProfileDetailPage timeZone="UTC"
           {...pager}
           orgId={1}
           siteId={7}
+          app={false}
           profileId={1}
           role="viewer"
           onDeleted={vi.fn()}
         />
-        <ReplaysPage
+        <ReplaysPage timeZone="UTC"
           {...pager}
           siteId={7}
           org="acme"
@@ -100,7 +101,7 @@ describe('server capability UI boundaries', () => {
           to={range.to}
         />
         <ReplayPlayerPage siteId={7} sessionId="123" />
-        <ReplayOverlay
+        <ReplayOverlay timeZone="UTC"
           open
           org="acme"
           site="docs"
@@ -208,7 +209,7 @@ describe('server capability UI boundaries', () => {
       <AuthorizationProvider
         membership={{ effective_capabilities: ['stats.read'] }}
       >
-        <SessionsPage
+        <SessionsPage timeZone="UTC"
           {...pager}
           siteId={7}
           dateRange={range}

@@ -115,6 +115,18 @@ describe('AdminUsersPage', () => {
     expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/admin/users/3/impersonate', { body: { password: 'admin-password', totp_code: sent } })
   })
 
+  it('does not ask an administrator without a password for one', async () => {
+    const client = new QueryClient()
+    client.setQueryData(['me'], { user: { id: 1, password_set: false }, memberships: [] })
+    client.setQueryData(['auth-config'], { signup: 'invite' })
+    render(<QueryClientProvider client={client}><AdminUsersPage currentUserId={1} adminTotpEnabled /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in as user: cara@example.test' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/^Your account has no password/)).toBeVisible()
+    expect(dialog.querySelector('input')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /^Sign in as/ })).toBeNull()
+  })
+
   it.each(['Cancel', 'Escape'])('returns the focus to the button of the user after %s', async (way) => {
     renderPage(<AdminUsersPage currentUserId={1} />)
     const opener = screen.getByRole('button', { name: 'Sign in as user: cara@example.test' })

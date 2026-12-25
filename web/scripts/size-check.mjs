@@ -3,12 +3,20 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { importCircles } from './import-circles.mjs'
+
 const budget = 185_000
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distRoot = path.join(webRoot, 'dist')
 const manifest = JSON.parse(
   await readFile(path.join(distRoot, '.vite', 'manifest.json'), 'utf8'),
 )
+
+const circles = importCircles(manifest)
+if (circles.length > 0) {
+  throw new Error(`Built files import each other in a circle, so the page may not start:\n${circles.map((files) => files.join(' -> ')).join('\n')}`)
+}
+
 const entries = Object.values(manifest).filter((chunk) => chunk.isEntry)
 const files = new Set()
 

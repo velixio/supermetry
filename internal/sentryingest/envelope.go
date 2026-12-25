@@ -62,6 +62,7 @@ type RequestMeta struct {
 	UserAgent string     // raw; the normaliser parses it and discards it
 	Origin    string
 	SDKClient string // sentry_client query value or auth field
+	EventLost bool   // a crash upload came with an event that could not be read
 }
 
 // Item is one envelope item. Payload aliases the decoded body and must not be

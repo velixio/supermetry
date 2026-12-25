@@ -136,7 +136,8 @@ func accountRequest(r *http.Request) bool {
 		"GET /api/private/me/orgs/deleted", "GET /api/private/me/app-notifications",
 		"GET /api/private/me/ip", "HEAD /api/private/me/ip", "GET /api/private/me/sessions", "HEAD /api/private/me/sessions", "DELETE /api/private/me/sessions",
 		"POST /api/private/me/email", "POST /api/private/me/password", "POST /api/private/me/totp", "PATCH /api/private/me/totp", "DELETE /api/private/me/totp", "POST /api/private/me/totp/recovery-codes",
-		"GET /api/private/orgs", "HEAD /api/private/orgs", "POST /api/private/orgs", "POST /api/private/auth/logout", "POST /api/private/auth/reauth",
+		"GET /api/private/orgs", "HEAD /api/private/orgs", "POST /api/private/orgs", "POST /api/private/auth/logout", "POST /api/private/auth/reauth", "POST /api/private/auth/oidc/begin", "POST /api/private/auth/oidc/connected",
+		"POST /api/private/me/identity", "DELETE /api/private/me/identity",
 		"GET /api/private/auth/email-change/confirm", "HEAD /api/private/auth/email-change/confirm", "POST /api/private/auth/email-change/confirm":
 		return true
 	}
@@ -169,7 +170,8 @@ func impersonationBlocked(r *http.Request) bool {
 	case "DELETE /api/private/me",
 		"POST /api/private/me/email", "POST /api/private/me/password",
 		"POST /api/private/me/totp", "PATCH /api/private/me/totp", "DELETE /api/private/me/totp", "POST /api/private/me/totp/recovery-codes",
-		"DELETE /api/private/me/sessions", "POST /api/private/auth/reauth",
+		"DELETE /api/private/me/sessions", "POST /api/private/auth/reauth", "POST /api/private/auth/oidc/begin", "POST /api/private/auth/oidc/connected",
+		"POST /api/private/me/identity", "DELETE /api/private/me/identity",
 		"GET /api/private/auth/email-change/confirm", "HEAD /api/private/auth/email-change/confirm", "POST /api/private/auth/email-change/confirm":
 		return true
 	}

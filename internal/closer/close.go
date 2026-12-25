@@ -127,6 +127,9 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 			}
 		}
 		if expired {
+			if hasRaw {
+				slog.Warn("closing day from kept data because part of its raw data is gone", "site_id", siteID, "day", day.Format(time.DateOnly))
+			}
 			return rebuildExpiredDay(ctx, tx, day, siteIDs, time.Since(started).Milliseconds())
 		}
 		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs); errors.Is(err, ErrVerifiedPageSourceIncomplete) {
@@ -165,6 +168,11 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 		}
 
 		tag, err := tx.Exec(ctx, closeSessionsSQL, day, windowStart, windowEnd, siteIDs)
+		if err == nil && tag.RowsAffected() == 0 {
+			// The day has a split session or none to store. The longer statement is
+			// right for both, also if a row was written since.
+			tag, err = tx.Exec(ctx, closeSplitSessionsSQL, day, windowStart, windowEnd, siteIDs)
+		}
 		if err != nil {
 			return fmt.Errorf("build sessions_closed: %w", err)
 		}
@@ -219,10 +227,16 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 // expires in several steps: at UTC midnight, and at the moment at which the
 // site's retention was changed, which can be in the middle of a session.
 // Reclosing in between would replace the day with what is left of it.
+//
+// Older versions closed a session with raw rows in two retention classes twice,
+// and each copy has every event twice.
 const rawSourceIncompleteSQL = `
 select exists (select 1 from day_close where site_id=$4 and day=$1 and status='done')
    and exists (
-     select 1 from sessions_closed c
+     select 1 from (
+       select session_id, cardinality(seq) as steps, count(*) over (partition by session_id) as copies
+       from sessions_closed where day=$1 and site_id=$4
+     ) c
      left join (
        select session_id, count(*) filter (where kind in (0,1)) as steps
        from events where ts >= $2 and ts < $3 and site_id=$4 group by session_id
@@ -230,8 +244,7 @@ select exists (select 1 from day_close where site_id=$4 and day=$1 and status='d
      left join (
        select distinct session_id from sessions where local_day=$1 and start >= $2 and start < $3 and site_id=$4
      ) kept using (session_id)
-     where c.day=$1 and c.site_id=$4
-       and (kept.session_id is null or raw.session_id is null or raw.steps < cardinality(c.seq))
+     where kept.session_id is null or raw.session_id is null or raw.steps * c.copies < c.steps
    )`
 
 // rawPartitionExpiredSQL reports whether a daily events partition that the day's

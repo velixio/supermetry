@@ -40,6 +40,14 @@ var ErrUnsafeBaseURL = errors.New("base URL must be an http or https URL without
 // ErrRemoteAuth reports a rejected key or token (HTTP 401/403).
 var ErrRemoteAuth = errors.New("the remote service rejected the credentials")
 
+// ConnectionError reports that a request got no complete answer. Its text is for the person who
+// imports. Cause, without the secret, can name addresses of this network and is only for the log.
+type ConnectionError struct{ Cause error }
+
+func (e *ConnectionError) Error() string {
+	return "the remote service could not be reached; check its address, which must not be a private one, and try again"
+}
+
 type pullClient struct {
 	client *http.Client
 	sleep  func(context.Context, time.Duration) error
@@ -117,12 +125,12 @@ func (c *pullClient) do(ctx context.Context, secret string, build func() (*http.
 			if ctx.Err() != nil {
 				return 0, nil, context.Cause(ctx)
 			}
-			return 0, nil, fmt.Errorf("request failed: %s", redact(err.Error(), secret))
+			return 0, nil, &ConnectionError{Cause: errors.New(redact(err.Error(), secret))}
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxPullResponse+1))
 		response.Body.Close()
 		if readErr != nil {
-			return 0, nil, fmt.Errorf("read response: %s", redact(readErr.Error(), secret))
+			return 0, nil, &ConnectionError{Cause: fmt.Errorf("read response: %s", redact(readErr.Error(), secret))}
 		}
 		if len(body) > maxPullResponse {
 			return 0, nil, errors.New("response is larger than the import limit")

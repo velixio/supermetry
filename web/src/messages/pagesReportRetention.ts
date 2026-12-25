@@ -15,10 +15,13 @@ export const pagesReportRetention = {
   },
   heatmap: {
     cell: fmt('{count, plural, one {# visitor} other {# visitors}}, {percent}', (count: number, percent: string) => ({ count, percent })),
+    installCell: fmt('{count, plural, one {# install} other {# installs}}, {percent}', (count: number, percent: string) => ({ count, percent })),
+    installTitle: 'Returning installs',
+    installNote: 'This view follows installs that send data again on later days.',
     profileTitle: 'Profile retention',
     anonymousTitle: 'Within-day returning sessions',
-    profileNote: fmt('Identity window: {identityWindow}. This view follows identified users returning across days. Mode: {mode}.', (identityWindow: string, mode: string) => ({ identityWindow, mode })),
-    anonymousNote: fmt('Identity window: {identityWindow}. Supermetry cannot identify the same person across days; week and month views group daily cohorts without linking them. Mode: {mode}.', (identityWindow: string, mode: string) => ({ identityWindow, mode })),
+    profileNote: 'This view follows identified users returning across days.',
+    anonymousNote: 'Supermetry cannot identify the same person across days. This view counts further sessions on the same day; week and month views group these days without linking them.',
     cohort: 'Cohort',
     size: 'Size',
     period: {

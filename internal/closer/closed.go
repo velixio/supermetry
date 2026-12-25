@@ -57,19 +57,92 @@ pageviews as (
   group by site_id, session_id
 )`
 
-const closeSessionsSQL = `
+// closeSessionsSQL stores the sessions of a day in which each has one raw row, and
+// nothing in any other. It checks that itself: a second row can be written at any
+// moment, and only one statement sees the same rows throughout.
+const closeSessionsSQL = insertSessionsSQL + `
+with candidate_sessions as (
+  select s.*
+  from sessions s
+  where s.local_day = $1 and s.start >= $2 and s.start < $3 and s.site_id = any($4)
+    and not (` + splitSessionsSQL + `)
+), ` + sessionSourcesSQL + `
+  select s.*, q.seq, q.seq_engage, q.seq_scroll, q.seq_at
+  from candidate_sessions s
+  join sequences q using (site_id, session_id)
+` + closedSessionRowsSQL
+
+// splitSessionsSQL tells whether a session of the day has two raw rows. The
+// retention class is part of a raw session's key, so this happens when its site
+// changed its retention meanwhile and the session was recovered after a crash.
+const splitSessionsSQL = `
+select exists (
+  select 1 from sessions
+  where local_day = $1 and start >= $2 and start < $3 and site_id = any($4)
+  group by site_id, session_id having count(*) > 1
+)`
+
+// closeSplitSessionsSQL stores each session once also in such a day; it gives the
+// same rows as closeSessionsSQL in any other, but takes longer. Recovery reads the
+// events of one class, so neither row need have the totals: the earlier one says
+// where the visit came from, and the numbers are put together from both and the
+// events.
+const closeSplitSessionsSQL = insertSessionsSQL + `
+with candidate_sessions as (
+  select s.*
+  from sessions s
+  where s.local_day = $1 and s.start >= $2 and s.start < $3 and s.site_id = any($4)
+    and not exists (
+      select 1 from sessions o
+      where o.site_id = s.site_id and o.session_id = s.session_id
+        and o.local_day = $1 and o.start >= $2 and o.start < $3 and o.site_id = any($4)
+        and (o.start, o.retention_class) < (s.start, s.retention_class)
+    )
+), split_sessions as materialized (
+  select s.site_id, s.session_id, max(s.last) as last,
+         coalesce((array_agg(s.entry_path order by s.start, s.retention_class) filter (where s.entry_path <> 0))[1], 0) as entry_path,
+         coalesce((array_agg(s.exit_path order by s.last desc, s.pageviews desc, s.retention_class) filter (where s.exit_path <> 0))[1], 0) as exit_path,
+         max(s.pageviews) as pageviews, max(s.events) as events, max(s.engagement_ms) as engagement_ms
+  from sessions s
+  where s.local_day = $1 and s.start >= $2 and s.start < $3 and s.site_id = any($4)
+  group by s.site_id, s.session_id having count(*) > 1
+), split_totals as (
+  select p.site_id, p.session_id, p.last, p.entry_path, p.exit_path,
+         greatest(p.pageviews, count(*) filter (where e.kind = 0))::integer as pageviews,
+         greatest(p.events, count(*) filter (where e.kind = 1))::integer as events,
+         greatest(p.engagement_ms, least(coalesce(sum(e.engagement_ms), 0), 2147483647))::integer as engagement_ms
+  from split_sessions p
+  join events e using (site_id, session_id)
+  where e.ts >= $2 and e.ts < $3
+  group by p.site_id, p.session_id, p.last, p.entry_path, p.exit_path, p.pageviews, p.events, p.engagement_ms
+), ` + sessionSourcesSQL + `
+  select s.site_id, s.visitor_id, s.session_id, s.start,
+         s.source_id, s.utm_source_id, s.utm_medium_id, s.medium_id, s.campaign_id,
+         s.country, s.region_id, s.city_id, s.browser_id, s.os_id, s.browser_ver_id, s.os_ver_id,
+         s.language_id, s.hostname_id, s.screen_bucket, s.device,
+         coalesce(t.last, s.last) as last,
+         coalesce(t.entry_path, s.entry_path) as entry_path,
+         coalesce(t.exit_path, s.exit_path) as exit_path,
+         coalesce(t.pageviews, s.pageviews) as pageviews,
+         coalesce(t.events, s.events) as events,
+         coalesce(t.engagement_ms, s.engagement_ms) as engagement_ms,
+         q.seq, q.seq_engage, q.seq_scroll, q.seq_at
+  from candidate_sessions s
+  join sequences q using (site_id, session_id)
+  left join split_totals t using (site_id, session_id)
+` + closedSessionRowsSQL
+
+const insertSessionsSQL = `
 insert into sessions_closed (
   site_id, day, visitor_id, session_id, started_at, profile_id, source_id, utm_source_id, utm_medium_id, medium_id, campaign_id,
   utm_content_id, utm_term_id, country, region_id, city_id, browser_id, os_id,
   browser_ver_id, os_ver_id, language_id, hostname_id, screen_bucket, device,
   entry_path, exit_path, pageviews, custom, duration_ms, engagement_ms,
   vd_n, flags, seq, seq_engage, seq_scroll, seq_at
-)
-with candidate_sessions as (
-  select s.*
-  from sessions s
-  where s.local_day = $1 and s.start >= $2 and s.start < $3 and s.site_id = any($4)
-), ` + sessionSequencesSQL + `, first_attribution as (
+)`
+
+// sessionSourcesSQL reads what candidate_sessions need from the events.
+const sessionSourcesSQL = sessionSequencesSQL + `, first_attribution as (
   select distinct on (e.site_id, e.session_id)
          e.site_id, e.session_id, e.utm_content_id, e.utm_term_id
   from events e
@@ -86,11 +159,9 @@ with candidate_sessions as (
 ), stored_sessions as (
   -- Only sessions with a pageview or custom event are stored. The visitor
   -- columns below have to ignore the others, or a visitor whose first session
-  -- of the day is dropped would be missing from the day's totals.
-  select s.*, q.seq, q.seq_engage, q.seq_scroll, q.seq_at
-  from candidate_sessions s
-  join sequences q using (site_id, session_id)
-), session_rows as (
+  -- of the day is dropped would be missing from the day's totals.`
+
+const closedSessionRowsSQL = `), session_rows as (
 	 select s.site_id, s.visitor_id, s.session_id, s.start,
 	        profile.profile_id,
 	        s.source_id, s.utm_source_id, s.utm_medium_id, s.medium_id, s.campaign_id,

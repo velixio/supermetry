@@ -2,7 +2,6 @@ package profileerasure
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +30,12 @@ func hold(t *testing.T, pool *pgxpool.Pool, ids ...string) pgx.Tx {
 // waits for run.
 func commitUnder(t *testing.T, pool *pgxpool.Pool, tx pgx.Tx, run func(context.Context) error) {
 	t.Helper()
+	runUnder(t, pool, tx, run, func() {})
+}
+
+// runUnder is commitUnder that calls meanwhile before it commits.
+func runUnder(t *testing.T, pool *pgxpool.Pool, tx pgx.Tx, run func(context.Context) error, meanwhile func()) {
+	t.Helper()
 	ctx := context.Background()
 	holder := tx.Conn().PgConn().PID()
 	done := make(chan error, 1)
@@ -47,6 +52,7 @@ func commitUnder(t *testing.T, pool *pgxpool.Pool, tx pgx.Tx, run func(context.C
 			t.Fatal("the worker never waited for the other transaction")
 		}
 	}
+	meanwhile()
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +130,8 @@ func TestWorkerRetriesWhenReportsStayLocked(t *testing.T) {
 	tx = hold(t, f.pool, "b")
 	f.due(t)
 	run()
-	if got := f.expect(t, request.ID, StatusPending, "b"); got.Attempts != 2 {
-		t.Fatalf("attempts = %d, want 2", got.Attempts)
+	if got := f.expect(t, request.ID, StatusPending, "b"); got.Attempts != 1 {
+		t.Fatalf("attempts = %d, want 1: the run before cleared a report", got.Attempts)
 	}
 	if err := tx.Rollback(context.Background()); err != nil {
 		t.Fatal(err)
@@ -155,19 +161,34 @@ func TestWorkerGivesUpOnReportsSkippedAgainAndAgain(t *testing.T) {
 	skipUpdates(t, f.pool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	log := captureLog(t)
 	if err := f.worker().RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.expect(t, request.ID, StatusPending, "a"); !strings.Contains(errorText(got.LastError), "still being changed") {
-		t.Errorf("last error = %q", errorText(got.LastError))
-	}
+	f.expect(t, request.ID, StatusPending, "a")
+	wantOneError(t, log, "still being changed")
 }
 
-func TestWorkerClearsTheHashOfRequestsAnOlderServerFinished(t *testing.T) {
+func TestWorkerClearsWhatAnOlderServerLeftOnFinishedRequests(t *testing.T) {
 	f := newLinkedFixture(t)
 	ctx := context.Background()
 	request := f.request(t, f.siteID, f.profileID, "customer-1")
-	if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set status='done',completed_at=now()`); err != nil {
+	if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set status='done',completed_at=now()-interval '8 days'`); err != nil {
+		t.Fatal(err)
+	}
+	var openID int64
+	if err := f.pool.QueryRow(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,requested_by,status)
+		values ($1,99,sha256('open'),'user:1','running') returning id`, f.siteID).Scan(&openID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
+		select id,100,10,'2026-10-01',now(),now() from profile_erasure_requests`); err != nil {
+		t.Fatal(err)
+	}
+	// An older server does not count the deletions.
+	if _, err := f.pool.Exec(ctx, `insert into profile_erasure_blobs(request_id,blob_key,deletions,deleted_at)
+		select r.id,key,deletions,now()-days*interval '1 day' from profile_erasure_requests r,
+			(values ('a',0,9),('b',0,null),('c',4,6),('d',4,8)) blob(key,deletions,days)`); err != nil {
 		t.Fatal(err)
 	}
 	job := f.worker().HashJob()
@@ -180,6 +201,16 @@ func TestWorkerClearsTheHashOfRequestsAnOlderServerFinished(t *testing.T) {
 	got, err := f.store.Get(ctx, request.ID)
 	if err != nil || got.LinkedAppHash != nil || got.LinkedAppRecordsKept != nil {
 		t.Fatalf("request = %+v %v, want no hash and unknown counts", got, err)
+	}
+	var left []int64
+	if err := f.pool.QueryRow(ctx, `select array_agg(request_id) from profile_erasure_sessions`).Scan(&left); err != nil || len(left) != 1 || left[0] != openID {
+		t.Fatalf("session keys of requests %v %v, want only those of the open one %d", left, err, openID)
+	}
+	var finished, open string
+	if err := f.pool.QueryRow(ctx, `select string_agg(name,' ' order by name) filter (where request_id=$1),string_agg(name,' ' order by name) filter (where request_id=$2)
+		from (select request_id,blob_key||case when deleted_at is null then ' to delete' else '' end as name from profile_erasure_blobs) blob`,
+		request.ID, openID).Scan(&finished, &open); err != nil || finished != "a to delete b to delete c" || open != "a b to delete c d" {
+		t.Fatalf("recording keys of the finished request: %q, of the open one: %q, %v", finished, open, err)
 	}
 }
 
@@ -237,7 +268,7 @@ func TestAppWorkerClearsEventsChangedUnderIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newAppFixture(t)
 			r := f.create(t, 7, "alice")
-			commitUnder(t, f.pool, hold(t, f.pool, held...), NewAppWorker(f.pool, f.store).RunOnce)
+			commitUnder(t, f.pool, hold(t, f.pool, held...), f.worker().RunOnce)
 			got, err := f.store.GetForSite(context.Background(), r.ID, 7)
 			if err != nil {
 				t.Fatal(err)
@@ -253,7 +284,7 @@ func TestAppWorkerRetriesWhenEventsStayLockedOrSkipped(t *testing.T) {
 	for _, locked := range []bool{true, false} {
 		f := newAppFixture(t)
 		r := f.create(t, 7, "alice")
-		w := NewAppWorker(f.pool, f.store)
+		w := f.worker()
 		w.lockTimeout = 50 * time.Millisecond
 		if locked {
 			hold(t, f.pool, "a")
@@ -270,33 +301,82 @@ func TestAppWorkerRetriesWhenEventsStayLockedOrSkipped(t *testing.T) {
 	}
 }
 
-// Another transaction updates rows of the profile while a batch waits for them.
-// The statement then finds them and skips them; the next batch has to get them,
-// also when the skipped batch was not full.
+// touchRows changes every row of a table that the worker erases from and keeps
+// the transaction open.
+func touchRows(t *testing.T, pool *pgxpool.Pool, table string) pgx.Tx {
+	t.Helper()
+	ctx := context.Background()
+	column := map[string]string{"events": "scroll_pct", "sessions": "engagement_ms", "sessions_closed": "engagement_ms",
+		"verified_page_sessions": "pageviews", "custom_closed": "path_id", "replay_sessions": "pages"}[table]
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	if tag, err := tx.Exec(ctx, `update `+table+` set `+column+`=coalesce(`+column+`,0)+1`); err != nil || tag.RowsAffected() == 0 {
+		t.Fatalf("change %s: %v %v", table, tag, err)
+	}
+	return tx
+}
+
+var erasedTables = []string{"events", "sessions", "sessions_closed", "verified_page_sessions", "custom_closed", "replay_sessions"}
+
+// expectErased checks the state of the request and how many rows a table has.
+func (f workerFixture) expectErased(t *testing.T, table string, status Status, empty bool) Request {
+	t.Helper()
+	ctx := context.Background()
+	var left int
+	if err := f.pool.QueryRow(ctx, `select count(*) from `+table).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	request, err := f.store.Get(ctx, f.request.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if request.Status != status || (left == 0) != empty {
+		t.Fatalf("status %s (%s), %d rows in %s; want %s, no rows: %t", request.Status, errorText(request.LastError), left, table, status, empty)
+	}
+	return request
+}
+
+// The statement finds the rows that another transaction changed while it waited
+// for them, and skips them; the next batch has to get them, also when the
+// skipped batch was not full.
 func TestWorkerErasesRowsChangedUnderIt(t *testing.T) {
-	for _, table := range []string{"events", "sessions", "sessions_closed", "verified_page_sessions", "custom_closed", "replay_sessions"} {
+	for _, table := range erasedTables {
 		t.Run(table, func(t *testing.T) {
-			fixture := newWorkerFixture(t)
+			f := newWorkerFixture(t)
+			worker := NewWorker(f.pool, f.store, f.blobs, fakeWorkerClock{now: f.now})
+			commitUnder(t, f.pool, touchRows(t, f.pool, table), worker.RunOnce)
+			f.expectErased(t, table, StatusSettling, true)
+		})
+	}
+}
+
+func TestWorkerRetriesWhenRowsStayLocked(t *testing.T) {
+	for _, table := range erasedTables {
+		t.Run(table, func(t *testing.T) {
+			f := newWorkerFixture(t)
 			ctx := context.Background()
-			column := map[string]string{"events": "scroll_pct", "sessions": "engagement_ms", "sessions_closed": "engagement_ms",
-				"verified_page_sessions": "pageviews", "custom_closed": "path_id", "replay_sessions": "pages"}[table]
-			tx, err := fixture.pool.Begin(ctx)
-			if err != nil {
+			worker := NewWorker(f.pool, f.store, f.blobs, fakeWorkerClock{now: f.now})
+			worker.lockTimeout = 50 * time.Millisecond
+			tx := touchRows(t, f.pool, table)
+			log := captureLog(t)
+			if err := worker.RunOnce(ctx); err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = tx.Rollback(ctx) }()
-			if tag, err := tx.Exec(ctx, `update `+table+` set `+column+`=coalesce(`+column+`,0)+1`); err != nil || tag.RowsAffected() == 0 {
-				t.Fatalf("change %s: %v %v", table, tag, err)
+			if request := f.expectErased(t, table, StatusPending, false); request.Attempts != 1 {
+				t.Fatalf("attempts %d, want one", request.Attempts)
 			}
-			worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now})
-			commitUnder(t, fixture.pool, tx, worker.RunOnce)
-			var left int
-			if err := fixture.pool.QueryRow(ctx, `select count(*) from `+table).Scan(&left); err != nil {
+			wantOneError(t, log, "lock timeout")
+			if err := tx.Rollback(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if request, err := fixture.store.Get(ctx, fixture.request.ID); err != nil || request.Status != StatusSettling || left != 0 {
-				t.Fatalf("status %s, %d rows left in %s, %v; want none after the first pass", request.Status, left, table, err)
+			if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set settle_after=now()-interval '1 second'`); err != nil {
+				t.Fatal(err)
 			}
+			finishErasure(t, f, worker)
+			f.expectErased(t, table, StatusDone, true)
 		})
 	}
 }

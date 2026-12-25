@@ -1,7 +1,9 @@
 package clientip
 
 import (
+	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +35,21 @@ func TestRateLimitNetwork(t *testing.T) {
 	} {
 		if got := RateLimitNetwork(netip.MustParseAddr(tt.addr)); got != tt.want {
 			t.Errorf("RateLimitNetwork(%s) = %q, want %q", tt.addr, got, tt.want)
+		}
+	}
+}
+
+func TestResolveDropsTheZoneOfAForwardedAddress(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8:ffff::/48")}
+	for name, forwarded := range map[string]string{
+		"client": "2001:db8::1%" + strings.Repeat("a", 100_000),
+		"proxy":  "2001:db8::1, 2001:db8:ffff::1%zone",
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = "192.0.2.1:4000"
+		r.Header.Set("X-Forwarded-For", forwarded)
+		if got, ok := Resolve(r, trusted); !ok || got != netip.MustParseAddr("2001:db8::1") {
+			t.Errorf("%s: %.60s, %v", name, got, ok)
 		}
 	}
 }

@@ -72,6 +72,9 @@ func (k *Keys) Roll(ctx context.Context, principal authz.Principal, id int64, gr
 				return ErrForbidden
 			}
 		}
+		if oldKey.SiteIDs != nil && len(oldKey.SiteIDs) == 0 {
+			return ErrInvalid // a key for no project gets no successor
+		}
 		var successorExpiry *time.Time
 		if oldKey.ExpiresAt != nil {
 			lifetime := oldKey.ExpiresAt.Sub(oldKey.CreatedAt)

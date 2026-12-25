@@ -144,4 +144,59 @@ describe('AlertsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create alert' }))
     expect(await screen.findByRole('link', { name: 'Create a channel' })).toHaveAttribute('href', '/app/acme/settings/notifications')
   })
+
+  describe('with a selected channel that was deleted', () => {
+    const channel = (id: number, name: string) => ({ id, name, enabled: true })
+    const answer = (channels: () => Promise<unknown>) => get.mockImplementation(async (path: string) => ({
+      data: path.endsWith('/channels')
+        ? { data: await channels() }
+        : path.endsWith('/alerts') ? { data: [{ id: 5, kind: 'traffic_spike', threshold: 2, channel_ids: [8, 9], enabled: true }] } : [],
+      response: { ok: true, status: 200 },
+    }))
+    const edit = async () => fireEvent.click(await screen.findByRole('button', { name: 'Edit Traffic spike, threshold 2' }))
+
+    it('says so and saves without it', async () => {
+      answer(async () => [channel(8, 'Operations')])
+      renderPage()
+      await edit()
+      expect(await screen.findByText('1 selected channel is no longer available. It is removed when you save.')).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Save alert' }))
+      await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/private/sites/7/alerts/5', expect.objectContaining({
+        body: expect.objectContaining({ channel_ids: [8] }),
+      })))
+    })
+
+    it('asks for another channel when none is left', async () => {
+      answer(async () => [channel(10, 'Other')])
+      renderPage()
+      await edit()
+      expect(await screen.findByText('2 selected channels are no longer available. They are removed when you save.')).toBeVisible()
+      expect(screen.getByText('Select a channel to save.')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Save alert' })).toBeDisabled()
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Other' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save alert' }))
+      await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/private/sites/7/alerts/5', expect.objectContaining({
+        body: expect.objectContaining({ channel_ids: [10] }),
+      })))
+    })
+
+    // The list may be older than the alert, so it is read again first.
+    it('waits for a new list of channels before it says that one is gone', async () => {
+      let list = [channel(8, 'Operations')]
+      let release = () => {}
+      let wait: Promise<void> | undefined
+      answer(async () => { await wait; return list })
+      renderPage()
+      await screen.findByRole('button', { name: 'Edit Traffic spike, threshold 2' })
+      await waitFor(() => expect(get.mock.calls.filter(([path]) => String(path).endsWith('/channels'))).toHaveLength(1))
+      wait = new Promise((resolve) => { release = resolve })
+      list = [channel(8, 'Operations'), channel(9, 'New hook')]
+      await edit()
+      expect(await screen.findByRole('checkbox', { name: 'Operations' })).toBeChecked()
+      expect(screen.queryByText(/no longer available/)).not.toBeInTheDocument()
+      release()
+      expect(await screen.findByRole('checkbox', { name: 'New hook' })).toBeChecked()
+      expect(screen.queryByText(/no longer available/)).not.toBeInTheDocument()
+    })
+  })
 })

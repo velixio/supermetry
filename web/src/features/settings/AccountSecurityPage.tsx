@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { type FormEvent, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheckIcon } from "lucide-react";
+import { NoPasswordNotice, useProof } from "@/components/NoPasswordNotice";
 import { SecondFactorField, secondFactorCode } from "@/components/SecondFactorField";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +14,10 @@ import { TotpQr } from "@/features/settings/TotpQr";
 import { privateRequest } from "@/features/settings/privateApi";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PasswordInput } from "@/features/auth/PasswordInput";
+import type { SSOSearch } from "@/features/auth/ssoSearch";
+import { SSOCard } from "@/features/settings/SSOCard";
 import { copyText } from "@/lib/clipboard";
+import { useReauth } from "@/lib/useReauth";
 import { uiFlows } from "@/messages/uiFlows";
 import { routePagesAccount } from "@/messages/routePagesAccount";
 
@@ -25,20 +29,23 @@ type ReauthAction = "setup" | "disable" | "regenerate";
 /** Long translations wrap instead of making a narrow page wider. */
 const wrap = "h-auto min-h-9 max-w-full whitespace-normal";
 
-export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (method, path, body) => privateRequest(method, path, { body }) }: { totpEnabled: boolean; request?: Request }) {
+export function AccountSecurityPage({ totpEnabled: initialEnabled, sso, request = (method, path, body) => privateRequest(method, path, { body }) }: { totpEnabled: boolean; sso?: SSOSearch; request?: Request }) {
   const queryClient = useQueryClient();
   const [enabled, setEnabled] = useState(initialEnabled);
+  const proof = useProof();
+  const hasPassword = proof === "password";
+  const { withReauth, reauthDialog } = useReauth();
   const [action, setAction] = useState<ReauthAction | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [savedCodes, setSavedCodes] = useState(false);
   const [notice, setNotice] = useState("");
   const mutation = useMutation({
-    mutationFn: ({ action: next, body }: { action: ReauthAction; body: Record<string, string> }) => next === "setup"
+    mutationFn: ({ action: next, body }: { action: ReauthAction; body: Record<string, string> }) => withReauth(() => next === "setup"
       ? request("POST", "/api/private/me/totp", body)
       : next === "disable"
         ? request("DELETE", "/api/private/me/totp", body)
-        : request("POST", "/api/private/me/totp/recovery-codes", body),
+        : request("POST", "/api/private/me/totp/recovery-codes", body)),
     onSuccess: (result, variables) => {
       if (variables.action === "setup") {
         setEnrollment(result as Enrollment);
@@ -102,7 +109,9 @@ export function AccountSecurityPage({ totpEnabled: initialEnabled, request = (me
       </CardContent>
       {!enrollment ? <CardFooter className="flex flex-wrap gap-2">{enabled ? <><Button className={wrap} variant="outline" onClick={() => open("regenerate")}>{t.regenerateRecoveryCodes}</Button><Button className={wrap} variant="destructive" onClick={() => open("disable")}>{t.disableAuthenticator}</Button></> : <Button className={wrap} onClick={() => open("setup")}>{t.setUpAuthenticator}</Button>}</CardFooter> : null}
     </Card>
-    <Dialog open={action !== null} onOpenChange={(next) => { if (!next) close(); }}><DialogContent step={recoveryCodes ? "codes" : "form"}><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription></DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={close}>{t.done}</Button></DialogFooter></> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup><Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field>{enabled ? <SecondFactorField onSwitch={() => { if (mutation.isError) mutation.reset(); }} /> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" className={wrap} variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
+    <Dialog open={action !== null} onOpenChange={(next) => { if (!next) close(); }}><DialogContent step={recoveryCodes ? "codes" : "form"}><DialogHeader><DialogTitle>{title}</DialogTitle>{proof === "provider" ? <DialogDescription>{enabled ? t.enabled : t.notEnabled}</DialogDescription> : hasPassword ? <DialogDescription>{enabled ? t.enterPasswordAndCode : t.enterPassword}</DialogDescription> : <DialogDescription asChild><NoPasswordNotice /></DialogDescription>}</DialogHeader>{recoveryCodes ? <><RecoveryCodeList codes={recoveryCodes} /><DialogFooter><Button onClick={close}>{t.done}</Button></DialogFooter></> : proof === "none" ? <DialogFooter><Button type="button" variant="outline" onClick={close}>{t.cancel}</Button></DialogFooter> : <form className="flex flex-col gap-4" onSubmit={submit}><FieldGroup>{hasPassword ? <Field><FieldLabel htmlFor="totp-current-password">{t.currentPassword}</FieldLabel><PasswordInput id="totp-current-password" name="current_password" autoComplete="current-password" required /></Field> : null}{hasPassword && enabled ? <SecondFactorField onSwitch={() => { if (mutation.isError) mutation.reset(); }} /> : null}{mutation.error ? <FieldError>{mutation.error.message}</FieldError> : null}</FieldGroup><DialogFooter><Button type="button" variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" className={wrap} variant={action === "disable" ? "destructive" : "default"} disabled={mutation.isPending}>{mutation.isPending ? uiFlows.common.saving : action === "disable" ? t.disable2fa : action === "regenerate" ? t.regenerateCodes : t.continue}</Button></DialogFooter></form>}</DialogContent></Dialog>
+    {reauthDialog}
+    <SSOCard {...sso} />
   </PageContainer>;
 }
 

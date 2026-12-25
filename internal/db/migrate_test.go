@@ -17,6 +17,7 @@ import (
 )
 
 func TestMigrateIsIdempotentAndOrdered(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -97,6 +98,7 @@ func TestLatestMigrationVersionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestCustomClosedSessionMigrationMatchesEventSessionType(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -125,6 +127,7 @@ where table_schema=current_schema() and table_name='sessions_closed' and column_
 }
 
 func TestReplaySavedMigrationIsUserScopedAndCleansUpWithReplay(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -169,6 +172,7 @@ func TestReplaySavedMigrationIsUserScopedAndCleansUpWithReplay(t *testing.T) {
 }
 
 func TestRollupStateMigrationSchema(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -205,6 +209,7 @@ func TestRollupStateMigrationSchema(t *testing.T) {
 }
 
 func TestPlatformMigrationTables(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -231,6 +236,7 @@ func TestPlatformMigrationTables(t *testing.T) {
 }
 
 func TestProfilesMigrationSchema(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -335,6 +341,7 @@ func TestProfilesMigrationSchema(t *testing.T) {
 }
 
 func TestIntegrityMigrationSchema(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -363,6 +370,7 @@ func TestIntegrityMigrationSchema(t *testing.T) {
 }
 
 func TestDimensionsMigrationDefaultsClosedSessionColumns(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -393,6 +401,7 @@ func TestDimensionsMigrationDefaultsClosedSessionColumns(t *testing.T) {
 }
 
 func TestScrollGoalsMigration(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 
@@ -495,6 +504,7 @@ func TestScrollGoalsMigration(t *testing.T) {
 func int16Ptr(value int16) *int16 { return &value }
 
 func TestMigrateConcurrentRunnersSerialize(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	errs := make(chan error, 4)
 	for i := 0; i < 4; i++ {

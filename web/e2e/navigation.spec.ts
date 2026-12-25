@@ -32,7 +32,7 @@ test('keeps the app shell mounted across links, history, and lazy routes', async
   await expect(page.locator('[data-slot="sidebar"][data-state="collapsed"]')).toBeVisible()
 
   await page.getByRole('link', { name: 'Funnels' }).click()
-  await expect(page).toHaveURL(funnels)
+  await expect(page).toHaveURL((url) => url.pathname === funnels)
   await expect(page.getByRole('heading', { name: 'Funnels', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Funnels' })).toHaveAttribute(
     'aria-current',
@@ -54,7 +54,7 @@ test('keeps the app shell mounted across links, history, and lazy routes', async
     'page',
   )
   await page.goForward()
-  await expect(page).toHaveURL(funnels)
+  await expect(page).toHaveURL((url) => url.pathname === funnels)
   await expect(page.getByRole('heading', { name: 'Funnels', exact: true })).toBeVisible()
   expect(documentRequests).toBe(0)
   expect(meRequests).toBe(1)
@@ -172,7 +172,7 @@ test('opens the command palette with Ctrl+K and from the header, and navigates w
   await expect(palette).toBeVisible()
   await palette.getByRole('combobox', { name: 'Search commands' }).fill('Funnels')
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(`${dashboard}/funnels`)
+  await expect(page).toHaveURL((url) => url.pathname === `${dashboard}/funnels`)
   await expect(palette).toHaveCount(0)
   expect(documentRequests).toBe(0)
 

@@ -9,5 +9,16 @@ function HealthRoute() {
   const { org } = Route.useParams();
   const membership = useOrganization(org);
   const me = useMe();
-  return membership ? <HealthPage orgId={membership.org.id} version={me.data?.version} appSites={membership.sites.filter((site) => site.kind === "app").map((site) => ({ id: site.id, name: site.name }))} /> : null;
+  if (!membership) return null;
+  // Whoever may delete a profile sees what became of it.
+  const canDelete = membership.role === "owner" || membership.role === "admin";
+  return (
+    <HealthPage
+      orgId={membership.org.id}
+      version={me.data?.version}
+      siteNames={Object.fromEntries(membership.sites.map((site) => [site.id, site.name]))}
+      appSites={membership.sites.filter((site) => site.kind === "app").map((site) => ({ id: site.id, name: site.name }))}
+      erasureSites={canDelete ? membership.sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone ?? "UTC" })) : []}
+    />
+  );
 }

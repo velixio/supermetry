@@ -5,12 +5,14 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,9 +77,23 @@ func (*replayTestBlob) Delete(context.Context, string) (int64, error)       { re
 func (*replayTestBlob) List(context.Context, string) ([]BlobInfo, error)    { return nil, nil }
 
 type replayTestIndex struct {
-	full    bool
-	mu      sync.Mutex
-	updates []IndexUpdate
+	full     bool
+	mu       sync.Mutex
+	updates  []IndexUpdate
+	recorded func(IndexUpdate) (bool, error) // instead of a look at updates
+	looks    int
+}
+
+func (i *replayTestIndex) Recorded(_ context.Context, siteID int32, sessionID int64, day time.Time) (bool, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.looks++
+	if i.recorded != nil {
+		return i.recorded(IndexUpdate{SiteID: siteID, SessionID: sessionID, Day: day})
+	}
+	return slices.ContainsFunc(i.updates, func(update IndexUpdate) bool {
+		return update.SiteID == siteID && update.SessionID == sessionID && update.Day.Equal(day)
+	}), nil
 }
 
 func (i *replayTestIndex) Reserve() bool { return !i.full }
@@ -297,8 +313,8 @@ func TestChunkRejectsUnsampledWithoutTrigger(t *testing.T) {
 	h, sessions, blob, _, visitorID := newReplayTestHandler(t, replayInput(0))
 	touchReplaySession(t, sessions, visitorID)
 	response := requestChunk(h, 0, true, "", gzipBody(t, []byte("chunk")), "192.0.2.1:1234", "test-agent")
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", response.Code)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", response.Code)
 	}
 	if len(blob.keys) != 0 {
 		t.Fatalf("unsampled upload wrote %d blobs", len(blob.keys))
@@ -602,9 +618,9 @@ func TestAChosenVisitIsRecordedAfterMidnightToo(t *testing.T) {
 		status        int
 	}{
 		"chosen before midnight":              {true, false, true, "full", http.StatusAccepted},
-		"not chosen":                          {false, false, true, "off", http.StatusBadRequest},
+		"not chosen":                          {false, false, true, "off", http.StatusForbidden},
 		"chosen by the number of the new day": {false, true, true, "full", http.StatusAccepted},
-		"a visit of the new day":              {true, false, false, "off", http.StatusBadRequest},
+		"a visit of the new day":              {true, false, false, "off", http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var ip string
@@ -697,7 +713,10 @@ func (benchmarkBlob) Delete(context.Context, string) (int64, error)       { retu
 
 type benchmarkIndex struct{}
 
-func (benchmarkIndex) Reserve() bool   { return true }
+func (benchmarkIndex) Reserve() bool { return true }
+func (benchmarkIndex) Recorded(context.Context, int32, int64, time.Time) (bool, error) {
+	return true, nil
+}
 func (benchmarkIndex) Release()        {}
 func (benchmarkIndex) Add(IndexUpdate) {}
 
@@ -997,7 +1016,7 @@ func TestTriggerCannotBypassZeroSampleCap(t *testing.T) {
 		t.Fatalf("mode=%s", got)
 	}
 	response := requestChunk(h, 0, true, "error", gzipBody(t, []byte("{}\n")), "192.0.2.1:1234", "test-agent")
-	if response.Code != http.StatusBadRequest || len(blob.bodies) != 0 {
+	if response.Code != http.StatusForbidden || len(blob.bodies) != 0 {
 		t.Fatalf("status=%d writes=%d", response.Code, len(blob.bodies))
 	}
 }
@@ -1164,5 +1183,48 @@ func TestChunkRefusesATriggerThatCannotBeStored(t *testing.T) {
 	}
 	if response := requestChunk(h, 0, true, "käufer", body, "192.0.2.1:1234", "test-agent"); response.Code != http.StatusAccepted {
 		t.Fatalf("status %d", response.Code)
+	}
+}
+
+func TestMaskingRefusesAnOutdatedRecorder(t *testing.T) {
+	input := replayInput(100)
+	h, sessions, blob, _, visitor := newReplayTestHandler(t, input)
+	touchReplaySession(t, sessions, visitor)
+	setMask := func(on bool) sites.ReplaySiteInput {
+		reg := h.deps.Sites.(replayTestRegistry)
+		reg.site.Replay.Mask = &on
+		h.deps.Sites = reg
+		return reg.site.Replay
+	}
+	start := func(query string) startWire {
+		request := httptest.NewRequest(http.MethodPost, "/api/replay/start"+query, strings.NewReader(`{"s":"site-public","u":"https://supermetry.com/page"}`))
+		request.RemoteAddr = "192.0.2.1:1234"
+		request.Header.Set("User-Agent", "test-agent")
+		response := httptest.NewRecorder()
+		h.Start(response, request)
+		return decodeStart(t, response)
+	}
+	setMask(false)
+	if got := start("").Mode; got != "full" {
+		t.Errorf("masking off, older recorder: mode = %q, want full", got)
+	}
+	masked := setMask(true)
+	if got := start("").Mode; got != "off" {
+		t.Errorf("masking on, older recorder: mode = %q, want off", got)
+	}
+	if got := start("?r=" + recorderVersion); got.Mode != "full" {
+		t.Errorf("masking on, this recorder: %+v, want full", got)
+	}
+
+	// One that started before the update sends the policy as it was then.
+	encoded, _ := json.Marshal(ResolveSite(h.deps.Replay, masked))
+	digest := sha256.Sum256(encoded)
+	request := httptest.NewRequest(http.MethodPost, "/api/replay/chunk?s=site-public&q=0&p=1&v="+hex.EncodeToString(digest[:16]), bytes.NewReader(gzipBody(t, []byte("{}\n"))))
+	request.RemoteAddr = "192.0.2.1:1234"
+	request.Header.Set("User-Agent", "test-agent")
+	response := httptest.NewRecorder()
+	h.Chunk(response, request)
+	if response.Code != http.StatusForbidden || len(blob.bodies) != 0 {
+		t.Errorf("upload of a recorder that began before the update: status=%d writes=%d", response.Code, len(blob.bodies))
 	}
 }

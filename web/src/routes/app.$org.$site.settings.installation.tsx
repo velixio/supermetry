@@ -20,6 +20,7 @@ function InstallationRoute() {
       isDemo={site.is_demo}
       dashboardHref={`/app/${org}/${slug}`}
       domainsHref={`/app/${org}/${slug}/settings/general`}
+      canEdit={membership.role !== 'viewer'}
     />
   ) : null
 }

@@ -7,6 +7,8 @@ const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 
 vi.mock('@/lib/api', () => ({ api: { POST: post } }))
 
+import { tabsWithoutTheirPanel } from '@/components/ui/tabsTestUtils'
+
 import { VitalsPage } from './VitalsPage'
 
 const response = {
@@ -96,6 +98,7 @@ describe('Web Vitals page', () => {
     const trend = await screen.findByRole('region', { name: 'Web Vitals trend' })
     expect(within(trend).getByRole('img', { name: 'Largest Contentful Paint daily percentiles' })).toBeVisible()
     expect(within(trend).getByText('20 samples shown')).toBeVisible()
+    expect(tabsWithoutTheirPanel()).toEqual([])
     fireEvent.mouseDown(within(trend).getByRole('tab', { name: 'CLS' }), { button: 0 })
     fireEvent.click(within(trend).getByRole('tab', { name: 'CLS' }))
     expect(within(trend).getByRole('img', { name: 'Cumulative Layout Shift daily percentiles' })).toBeVisible()

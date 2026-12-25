@@ -7,10 +7,13 @@ export default defineConfig({
   testMatch: 'tracker.spec.ts',
   workers: 1,
   reporter: 'list',
+  outputDir: '../test-results/tracker',
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     colorScheme: 'light',
     reducedMotion: 'reduce',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: devices['Desktop Chrome'] }],
   webServer: {

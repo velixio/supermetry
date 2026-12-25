@@ -194,8 +194,12 @@ func (s *Service) Run(ctx context.Context) error {
 	return firstErr
 }
 
+// liveOrg is true for a repository whose organization is not deleted. Its episodes stay as
+// they are while an organization can be restored.
+const liveOrg = `exists (select 1 from orgs o where o.id = org_id and o.deleted_at is null)`
+
 func (s *Service) watchedRepos(ctx context.Context) ([]watched, error) {
-	rows, err := s.pool.Query(ctx, `select id, language from github_star_repos where enabled and trending_enabled order by id`)
+	rows, err := s.pool.Query(ctx, `select id, language from github_star_repos where enabled and trending_enabled and `+liveOrg+` order by id`)
 	if err != nil {
 		return nil, fmt.Errorf("list trending repos: %w", err)
 	}
@@ -265,6 +269,9 @@ func (s *Service) recordFailure(ctx context.Context, k listKey, cause error, at 
 		skip = &t
 	}
 	slog.Warn("trending list not read", "language", k.language, "since", k.since, "error", msg)
+	if connection := (connectionError{}); errors.As(cause, &connection) {
+		msg = "GitHub could not be reached or did not answer completely"
+	}
 	_, err := s.pool.Exec(ctx, `
 		insert into github_trending_list_state(list_language, since, last_attempt_at, last_error, parse_ok, skip_until)
 		values ($1,$2,$3,$4,$5,$6)
@@ -305,7 +312,7 @@ func (s *Service) apply(ctx context.Context, k listKey, entries []Entry, at time
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		entered, left = nil, nil
 		rows, err := tx.Query(ctx, `select id, repo, language from github_star_repos
-			where enabled and trending_enabled and ($1 = '' or lower(language) = $1) order by id`, k.language)
+			where enabled and trending_enabled and `+liveOrg+` and ($1 = '' or lower(language) = $1) order by id`, k.language)
 		if err != nil {
 			return err
 		}
@@ -392,7 +399,7 @@ func (s *Service) apply(ctx context.Context, k listKey, entries []Entry, at time
 func (s *Service) annotateOpen(ctx context.Context, k listKey) {
 	rows, err := s.pool.Query(ctx, `select t.id, t.repo_id, t.first_seen_at, t.first_rank, r.language
 		from github_trending_sightings t join github_star_repos r on r.id=t.repo_id
-		where t.list_language=$1 and t.since=$2 and t.left_at is null and t.annotation_id is null`, k.language, string(k.since))
+		where t.list_language=$1 and t.since=$2 and t.left_at is null and t.annotation_id is null and `+liveOrg, k.language, string(k.since))
 	if err != nil {
 		slog.Warn("trending annotations", "error", err)
 		return

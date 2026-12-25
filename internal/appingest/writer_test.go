@@ -728,7 +728,7 @@ func TestReleasesByTime(t *testing.T) {
 	}
 }
 
-// Up to version 0.1.38 a release name was cut to 64 bytes. After the update the
+// Up to version 0.1.39 a release name was cut to 64 bytes. After the update the
 // full names of builds that are still in use arrive for the first time.
 func TestLongReleaseNamesAfterTheUpdate(t *testing.T) {
 	name := func(n int) string {

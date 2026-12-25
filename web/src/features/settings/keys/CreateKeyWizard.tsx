@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import { useReauth } from '@/lib/useReauth'
-import { en } from '@/messages/en'
+import { mainApiKeys } from '@/messages/mainApiKeys'
 import { uiSettings } from '@/messages/uiSettings'
 
 import { CopyBlock } from './CopyBlock'
@@ -164,9 +164,9 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                       />
                       <FieldContent>
                         <FieldLabel className="flex-wrap" htmlFor={`wizard-scope-${scope}`}>
-                          {en.apiKeys.scopeLabels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
+                          {mainApiKeys.scopeLabels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
                         </FieldLabel>
-                        <FieldDescription>{en.apiKeys.scopeDescriptions[scope]}</FieldDescription>
+                        <FieldDescription>{mainApiKeys.scopeDescriptions[scope]}</FieldDescription>
                       </FieldContent>
                     </Field>
                   ))}

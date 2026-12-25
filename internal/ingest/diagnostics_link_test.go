@@ -140,6 +140,10 @@ func TestLinkedSiteStoresAThreeDayOldDiagnosticReportAsAnAppEvent(t *testing.T) 
 	if !eventTS.Equal(ts) || len(fp) != 64 {
 		t.Fatalf("ts=%v fingerprint=%q", eventTS, fp)
 	}
+	var source *int32
+	if err := f.pool.QueryRow(context.Background(), `select source_site_id from app_events`).Scan(&source); err != nil || source == nil || *source != 1 {
+		t.Fatalf("the report came from website %v, %v; want 1", source, err)
+	}
 	f.stop(t)
 	var custom int
 	if err := f.pool.QueryRow(context.Background(), `select count(*) from events where kind <> 0`).Scan(&custom); err != nil || custom != 0 {

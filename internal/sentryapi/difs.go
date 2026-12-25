@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"supermetry/internal/debugfile"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/shownerror"
 )
 
 const (
@@ -132,6 +134,9 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 // whole request with that HTTP status.
 func (h *Handler) assembleDIF(w http.ResponseWriter, r *http.Request, c *call, siteID int32, sum string, e difEntry) (difResponse, int) {
 	ctx := r.Context()
+	if err := difUploads.removeErased(ctx, h.deps.Pool, h.deps.Blobs, c.orgID, sum); err != nil {
+		return difResponse{}, failure(w, r, err)
+	}
 	state, detail, found, status := h.difState(w, r, c, siteID, sum)
 	if status != 0 {
 		return difResponse{}, status
@@ -153,12 +158,11 @@ func (h *Handler) assembleDIF(w http.ResponseWriter, r *http.Request, c *call, s
 		return difResponse{State: "not_found", MissingChunks: missing}, 0
 	}
 	declared := debugfile.NormalizeDebugID(e.DebugID)
-	var id int64
-	err := h.deps.Pool.QueryRow(ctx, `
+	id, err := difUploads.create(ctx, h.deps.Pool, c.orgID, sum, `
 		insert into app_dif_uploads(org_id, site_ids, checksum, name, declared_debug_id, chunks)
 		values ($1, $2, $3, $4, $5, $6)
 		on conflict (org_id, checksum) do nothing
-		returning id`, c.orgID, []int32{siteID}, sum, clipString(e.Name, maxNameLen), nullable(declared), e.Chunks).Scan(&id)
+		returning id`, c.orgID, []int32{siteID}, sum, clipString(e.Name, maxNameLen), nullable(declared), e.Chunks)
 	if errors.Is(err, pgx.ErrNoRows) { // lost a race with an identical request
 		state, detail, found, status = h.difState(w, r, c, siteID, sum)
 		if status != 0 {
@@ -213,11 +217,14 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 		if _, err := tx.Exec(ctx, `update app_dif_uploads set site_ids = array_append(site_ids, $2) where id=$1`, id, siteID); err != nil {
 			return "", nil, false, failure(w, r, err)
 		}
-		// Rows already written for the upload get a sibling for the new project.
+		// Rows already written for the upload get a sibling for the new project. The rows
+		// of a project that is being erased can be gone already, so a living one comes first.
 		if _, err := tx.Exec(ctx, `
 			insert into app_debug_files(upload_id, org_id, site_id, debug_id, code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail)
-			select upload_id, org_id, $3, debug_id, code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail
-			from app_debug_files where upload_id=$1 and site_id=$2`, id, sites[0], siteID); err != nil {
+			select upload_id, org_id, $2, debug_id, code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail
+			from app_debug_files where upload_id=$1 and site_id=(
+				select f.site_id from app_debug_files f join sites s on s.id=f.site_id where f.upload_id=$1
+				order by s.erased_at is not null or s.erasure_started_at is not null, s.id limit 1)`, id, siteID); err != nil {
 			return "", nil, false, failure(w, r, err)
 		}
 	}
@@ -353,7 +360,7 @@ func (h *Handler) assembleDIFUpload(ctx context.Context, u difUpload) {
 	}
 	objs, err := debugfile.Detect(tmp, size, u.name)
 	if err != nil {
-		h.failDIF(ctx, u.id, "invalid debug file: "+err.Error())
+		h.failDIF(ctx, u.id, "invalid debug file: "+shownFileError(ctx, u.id, err))
 		return
 	}
 	for i := range objs {
@@ -460,7 +467,7 @@ func (h *Handler) buildCaches(ctx context.Context, orgID, uploadID int64, checks
 				return
 			}
 			failed++
-			lastErr = clipString(err.Error(), 200)
+			lastErr = clipString(shownFileError(ctx, uploadID, err), 200)
 			_, _ = h.deps.Pool.Exec(ctx, `update app_debug_files set cache_state='error', detail=$5 where upload_id=$1 and debug_id=$2 and kind=$3 and arch=$4`, uploadID, o.DebugID, o.Kind, o.Arch, lastErr)
 			continue
 		}
@@ -528,7 +535,7 @@ func (h *Handler) buildOne(ctx context.Context, orgID int64, checksum string, b 
 	features, err = func() (f []string, err error) {
 		defer func() {
 			if r := recover(); r != nil { // a parser bug on hostile input must not take the process down
-				err = fmt.Errorf("cache builder panic: %v", r)
+				err = fmt.Errorf("%w: cache builder panic: %v", errServer, r)
 			}
 		}()
 		return b.Build(ctx, o, raw, size, &limitedWriter{w: out, left: h.difMax()})
@@ -550,9 +557,21 @@ func (h *Handler) buildOne(ctx context.Context, orgID int64, checksum string, b 
 		key += "-s" + strconv.Itoa(o.Slice)
 	}
 	if _, err := h.deps.Blobs.PutIfAbsent(ctx, key, out); err != nil {
-		return "", 0, nil, err
+		return "", 0, nil, fmt.Errorf("%w: store cache: %w", errServer, err)
 	}
 	return key, csize, features, nil
+}
+
+var errServer = errors.New("server error")
+
+// shownFileError is the text of err for who uploaded the file: what is wrong with
+// it. Errors of the server's own files and storage name paths and are logged.
+func shownFileError(ctx context.Context, uploadID int64, err error) string {
+	var path *fs.PathError
+	if errors.As(err, &path) || errors.Is(err, errServer) {
+		return shownerror.Internal(ctx, "sentryapi: read uploaded file", err, "upload", uploadID)
+	}
+	return err.Error()
 }
 
 var errCacheTooLarge = errors.New("cache exceeds the size limit")

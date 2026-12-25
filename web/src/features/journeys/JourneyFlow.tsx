@@ -1,12 +1,12 @@
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainJourneys } from '@/messages/mainJourneys'
 
 import type { JourneyLink, JourneyNode } from './types'
 
 type PositionedNode = JourneyNode & { x: number; y: number; height: number }
 
 const width = 960
-const t = en.journeyUi
+const t = mainJourneys
 const minNode = 40
 const gap = 12
 const pad = 24

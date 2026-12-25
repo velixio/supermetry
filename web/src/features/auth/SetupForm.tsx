@@ -28,7 +28,7 @@ export function SetupForm({ token }: { token: string }) {
       }),
     )
     setMessage(result)
-    if (result === en.auth.success) window.location.assign('/login')
+    if (result === en.auth.success) window.location.assign('/login?notice=setup')
     // A link from before the last restart: say where the current one is.
     setLinkHelp(result === en.auth.invalidToken && await fetchNeedsSetupHelp())
   }

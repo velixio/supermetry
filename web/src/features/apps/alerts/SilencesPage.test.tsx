@@ -93,6 +93,51 @@ describe('SilencesPage', () => {
     expect(until).toHaveAccessibleDescription('Time zone · Asia/Kathmandu')
   })
 
+  it('does not take a time that the clocks skip', async () => {
+    renderPage()
+    const ends = await screen.findByLabelText('Ends')
+    fireEvent.change(ends, { target: { value: '2027-03-28T02:30' } })
+    expect(ends).toBeInvalid()
+    expect(ends).toHaveAccessibleDescription(/^This time does not exist/)
+    fireEvent.click(screen.getByRole('button', { name: 'Create silence' }))
+    expect(privateRequest).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything())
+    fireEvent.change(ends, { target: { value: '2027-03-28T03:00' } })
+    expect(ends).toBeValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Create silence' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/alert-silences', {
+      orgId: 3, body: { kind: 'silence', reason: '', starts_at: undefined, ends_at: '2027-03-28T01:00:00.000Z' },
+    }))
+  })
+
+  it.each([['Starts', 'silence'], ['Ends', 'silence'], ['Repeat until', 'maintenance']])('does not send a silence without the time in %s that it cannot read', async (label, kind) => {
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Type'), { target: { value: kind } })
+    if (kind === 'silence') fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '2030-05-06T10:00' } })
+    const field = screen.getByLabelText(new RegExp(`^${label}`), { selector: '[type=datetime-local]' })
+    fireEvent.change(field, { target: { value: '20266-05-06T10:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create silence' }))
+    fireEvent.submit(field.closest('form')!)
+    expect(field).toHaveAccessibleDescription(/^Enter a full date and time/)
+    expect(privateRequest).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything())
+  })
+
+  it('forgets half a date when the type changes, because the new field is empty', async () => {
+    renderPage()
+    const kind = await screen.findByLabelText('Type')
+    for (const label of ['Starts', 'Ends']) {
+      const field = screen.getByLabelText(new RegExp(`^${label}`), { selector: '[type=datetime-local]' })
+      // jsdom has no fields for day, month and year.
+      Object.defineProperty(field, 'validity', { value: Object.create(Object.getPrototypeOf((field as HTMLInputElement).validity), { badInput: { value: true } }) })
+      fireEvent.keyUp(field, { key: '2' })
+    }
+    fireEvent.change(kind, { target: { value: 'maintenance' } })
+    expect(screen.getByLabelText(/^Repeat until/)).toBeValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Create silence' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/alert-silences', { orgId: 3, body: expect.not.objectContaining({ ends_at: expect.anything() }) }))
+    fireEvent.change(kind, { target: { value: 'silence' } })
+    expect(screen.getByLabelText(/^Starts/, { selector: '[type=datetime-local]' })).toBeValid()
+  })
+
   it('hides the form and delete from viewers', async () => {
     renderPage(false)
     await screen.findByText(/weekly deploy/)

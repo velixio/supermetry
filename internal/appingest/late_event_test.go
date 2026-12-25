@@ -225,7 +225,7 @@ func TestWhatReopensAnIssueResolvedInTheNextRelease(t *testing.T) {
 		happened, received time.Duration // before the resolution
 	}
 	seen := func(release string, before time.Duration) event { return event{release, before, before} }
-	// Up to version 0.1.38 the names were stored cut to 64 bytes.
+	// Up to version 0.1.39 the names were stored cut to 64 bytes.
 	long := func(n int) string {
 		return fmt.Sprintf("com.example.a-rather-long-application-name-for-the-shop@build-%d-of-the-main-branch-7f3a", n)
 	}

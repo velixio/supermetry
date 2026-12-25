@@ -298,7 +298,7 @@ and not exists (
 	windowStart, windowEnd := dayWindow(day)
 	if _, err := tx.Exec(ctx, `
 with candidate_sessions as (
-  select hot.*
+  select distinct on (closed.site_id,closed.session_id) hot.*
   from sessions hot
   join sessions_closed closed using (site_id,session_id)
   where closed.day=$1 and hot.local_day=$1 and hot.start >= $2 and hot.start < $3

@@ -95,6 +95,11 @@ func TestFailedStartNamesWhatWasReplaced(t *testing.T) {
 			if strings.Contains(got, "Previous version") != (tt.name == "upgrade") || strings.Contains(got, "restore a database backup made before") != (tt.want != "") {
 				t.Errorf("wrong claim about the previous version:\n%s", got)
 			}
+			for _, part := range []string{"into a new, empty database", "Do not restore it over the upgraded database", "deploy/README.md#go-back-to-the-previous-version"} {
+				if strings.Contains(got, part) != (tt.want != "") {
+					t.Errorf("wrong advice for going back, %q:\n%s", part, got)
+				}
+			}
 			if strings.Contains(strings.ToLower(got), "safe") {
 				t.Errorf("output judges whether going back is safe:\n%s", got)
 			}

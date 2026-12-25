@@ -10,6 +10,8 @@ vi.mock('recharts', async (original) => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
 
+import { tabsWithoutTheirPanel } from '@/components/ui/tabsTestUtils'
+
 import { renderWithQuery } from '../testing'
 import { ActiveUsersPage } from './ActiveUsersPage'
 import { formatSeconds, formatStickiness, parseFeatureNames } from './api'
@@ -91,6 +93,7 @@ describe('ActiveUsersPage', () => {
     const release = await screen.findByRole('table', { name: 'Adoption by release' })
     expect(release).toHaveTextContent('1.2.0')
     expect(release).toHaveTextContent('75.0%')
+    expect(tabsWithoutTheirPanel()).toEqual([])
     for (const [tab, name, value, share] of [['Platform', 'platform', 'ios', '62.5%'], ['Country', 'country', 'DE', '30.0%'], ['OS', 'os', 'iOS 18', '50.0%'], ['Device', 'device', 'phone', '95.0%']]) {
       fireEvent.mouseDown(screen.getByRole('tab', { name: tab }))
       fireEvent.click(screen.getByRole('tab', { name: tab }))

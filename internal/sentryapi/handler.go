@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/httpjson"
+	"supermetry/internal/intakeshare"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
 	"supermetry/internal/reqlog"
@@ -84,6 +85,7 @@ type Handler struct {
 	lim   *limits
 	mux   *http.ServeMux
 	queue chan int64
+	large *intakeshare.Shares // places for large release bodies
 	// difQueue feeds the single debug file worker, so only one file is held
 	// and converted at a time.
 	difQueue chan int64
@@ -103,7 +105,7 @@ func New(deps Deps) *Handler {
 	if deps.Caps == (sourcemap.Caps{}) {
 		deps.Caps = sourcemap.DefaultCaps()
 	}
-	h := &Handler{deps: deps, lim: newLimits(deps.IPPerMin, deps.TokenPerMin, deps.TrustedProxies), mux: http.NewServeMux(), queue: make(chan int64, assembleQueue), difQueue: make(chan int64, difQueueSize), done: make(chan struct{})}
+	h := &Handler{deps: deps, lim: newLimits(deps.IPPerMin, deps.TokenPerMin, deps.TrustedProxies), mux: http.NewServeMux(), queue: make(chan int64, assembleQueue), large: intakeshare.New(largeBodies), difQueue: make(chan int64, difQueueSize), done: make(chan struct{})}
 	h.routes()
 	return h
 }
@@ -287,6 +289,10 @@ type projectError struct {
 // With no slugs the key's own site restriction (nil for none) applies.
 func (h *Handler) resolveProjects(c *call, slugs []string) ([]int32, *projectError) {
 	if len(slugs) == 0 {
+		// An empty list that is stored would mean the whole organization.
+		if c.principal.SiteIDs != nil && len(c.principal.SiteIDs) == 0 {
+			return nil, &projectError{http.StatusForbidden, "the token may not use any project"}
+		}
 		return slices.Clone(c.principal.SiteIDs), nil
 	}
 	var ids []int32
@@ -396,21 +402,8 @@ func (h *Handler) chunkOptions(w http.ResponseWriter, r *http.Request, c *call) 
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return readJSONMax(w, r, v, maxJSONBody)
-}
-
-func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(v); err != nil {
-		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-			writeDetail(w, http.StatusRequestEntityTooLarge, "request body is too large")
-			return false
-		}
-		writeDetail(w, http.StatusBadRequest, "invalid JSON body")
-		return false
-	}
-	return true
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+	return decoded(w, json.NewDecoder(r.Body).Decode(v))
 }
 
 // writeJSON answers with v, or with a logged 500 if it cannot be encoded.

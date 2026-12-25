@@ -36,3 +36,16 @@ func TestProfileExternalIDNoRawID(t *testing.T) {
 		t.Fatal("external id leaks the raw install id")
 	}
 }
+
+func TestInstallMAC(t *testing.T) {
+	secret := []byte("secret")
+	mac, ok := appproduct.InstallMAC(appproduct.ProfileExternalID(secret, "install-1"))
+	if !ok || appproduct.VisitorIDOf(mac) != appproduct.VisitorID(secret, "install-1") {
+		t.Fatalf("mac = %x %t", mac, ok)
+	}
+	for _, id := range []string{"", "i:", "i:ab", "i:zz", "customer-1"} {
+		if _, ok := appproduct.InstallMAC(id); ok {
+			t.Errorf("%q is no install", id)
+		}
+	}
+}

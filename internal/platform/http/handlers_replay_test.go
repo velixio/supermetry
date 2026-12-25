@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -17,6 +21,7 @@ import (
 	"supermetry/internal/config"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
 	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/store"
@@ -27,6 +32,7 @@ import (
 
 type replayFixture struct {
 	handler     http.Handler
+	deps        platformhttp.Deps
 	pool        *store.Store
 	blobs       replay.BlobStore
 	siteID      int32
@@ -82,7 +88,7 @@ func newReplayFixture(t *testing.T, replayEnv config.ReplayEnv, modes ...privacy
 		foreignSite: {ID: foreignSite, OrgID: foreignOrgID, PublicID: "replaytest02", TZ: time.UTC, Retention: db.Ret30},
 	}
 	data := &store.Store{Pool: pool}
-	handler := platformhttp.New(platformhttp.Deps{TrackingMode: mode,
+	deps := platformhttp.Deps{TrackingMode: mode, StepUp: freshSession{},
 		Authenticator: actorAuthenticator{
 			"owner":        {UserID: ownerID, OrgID: orgID, Role: authz.RoleOwner},
 			"foreign":      {UserID: foreignID, OrgID: foreignOrgID, Role: authz.RoleOwner},
@@ -95,8 +101,8 @@ func newReplayFixture(t *testing.T, replayEnv config.ReplayEnv, modes ...privacy
 		},
 		Sites: registry, Store: data, ReplayStore: blobs, ReplayEnv: replayEnv,
 		DataDir: t.TempDir(), SecretKey: bytes.Repeat([]byte{7}, 32), AdminAPIKey: "instance-admin-key",
-	})
-	return replayFixture{handler: handler, pool: data, blobs: blobs, siteID: siteID, foreignSite: foreignSite}
+	}
+	return replayFixture{handler: platformhttp.New(deps), deps: deps, pool: data, blobs: blobs, siteID: siteID, foreignSite: foreignSite}
 }
 
 func (f replayFixture) request(t *testing.T, actor, method, path, body string) *httptest.ResponseRecorder {
@@ -608,6 +614,47 @@ func TestInstanceStorageRefusesAMoveToTheSamePlace(t *testing.T) {
 	}
 }
 
+// What a save does to the request of a move; the whole table is in internal/replay.
+func TestInstanceStorageSavesAndTheMove(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: a})
+	f.deps.ReplayRunning = &running
+	put := func(dir string, move bool, status int, want string) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPut, "/api/private/instance/replay-storage", strings.NewReader(fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":%v}`, dir, move)))
+		request.Header.Set("Authorization", "Bearer instance-admin-key")
+		response := httptest.NewRecorder()
+		platformhttp.New(f.deps).ServeHTTP(response, request)
+		if response.Code != status {
+			t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), status)
+		}
+		if status == http.StatusConflict && !strings.Contains(response.Body.String(), `"replay_move_running"`) {
+			t.Errorf("the answer has no code: %s", response.Body.String())
+		}
+		var got string
+		if err := f.pool.Pool.QueryRow(ctx, `
+			select concat_ws(' ', settings->'replay_storage'->>'dir', settings->'replay_migration'->'from'->>'dir', settings->'replay_migration'->'to'->>'dir')
+			from instance_settings where id`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("stored %q, want %q", got, want)
+		}
+	}
+	put(a, false, http.StatusOK, a)
+	put(b, true, http.StatusOK, b+" "+a+" "+b)
+	put(c, true, http.StatusOK, c+" "+a+" "+c)
+	put(c, false, http.StatusOK, c+" "+a+" "+c)
+	put(b, false, http.StatusOK, b)
+	put(c, true, http.StatusOK, c+" "+a+" "+c)
+
+	running.Dir.V = c // the restart
+	put(b, true, http.StatusConflict, c+" "+a+" "+c)
+	put(a, false, http.StatusOK, a)
+}
+
 func TestReplayEndpointsForbiddenAcrossOrgs(t *testing.T) {
 	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
 	response := f.request(t, "foreign", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/replays?from=2026-10-01&to=2026-10-09", f.siteID), "")
@@ -687,5 +734,371 @@ func TestReplaySettingsAllowStricterProjectCaps(t *testing.T) {
 	}
 	if !settings.Enabled || !settings.Mask.V || settings.SampleRate.V != 10 || settings.RetentionDays.V != 7 || settings.QuotaBytes.V != 500 {
 		t.Fatalf("settings=%+v", settings)
+	}
+}
+
+// While the recordings move to another storage, one that is still in the old one plays.
+func TestReplayDataFromTheOldStorage(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	old, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := replay.SessionKey(f.siteID, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), 123)
+	var recording bytes.Buffer
+	zw := gzip.NewWriter(&recording)
+	_, _ = zw.Write([]byte("recording"))
+	_ = zw.Close()
+	if _, err := old.Append(ctx, key, &recording); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Pool.Exec(ctx, `insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key) values ($1,123,'2026-10-08 10:00Z','2026-10-08 10:01Z','2026-10-08',9,1,$2)`, f.siteID, key); err != nil {
+		t.Fatal(err)
+	}
+	f.deps.ReplayStore = replay.NewMovingStore(f.pool.Pool, &replay.MoveRequest{}, f.blobs, func() (replay.BlobStore, error) { return old, nil })
+	f.handler = platformhttp.New(f.deps)
+	response := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/replays/123/data", f.siteID), "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
+	}
+	zr, err := gzip.NewReader(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := io.ReadAll(zr); err != nil || string(plain) != "recording" {
+		t.Fatalf("data=%q, %v", plain, err)
+	}
+}
+
+func TestStopUsingTheOldStorage(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	from, to := t.TempDir(), t.TempDir()
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: from})
+	f.deps.ReplayRunning = &running
+	f.handler = platformhttp.New(f.deps)
+	const path = "/api/private/instance/replay-storage"
+	stop := func(actor, place string) *httptest.ResponseRecorder {
+		return f.request(t, actor, http.MethodDelete, path+"/old?place="+url.QueryEscape(place), "")
+	}
+	old := func() *replay.OldStorage {
+		t.Helper()
+		response := f.request(t, "owner", http.MethodGet, path, "")
+		var got struct {
+			OldStorage *replay.OldStorage `json:"old_storage"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s, %v", response.Code, response.Body.String(), err)
+		}
+		return got.OldStorage
+	}
+	setMove := func(values string) {
+		t.Helper()
+		if _, err := f.pool.Pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings,'{replay_migration}',settings->'replay_migration' || $1::jsonb)`, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, body := range []string{fmt.Sprintf(`{"backend":"disk","dir":%q}`, from), fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, to)} {
+		if response := f.request(t, "owner", http.MethodPut, path, body); response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+	if got := old(); got != nil {
+		t.Errorf("before the restart: %+v, want none", got)
+	}
+	if response := stop("owner", from); response.Code != http.StatusConflict {
+		t.Errorf("before the restart: status=%d body=%s", response.Code, response.Body.String())
+	}
+	running.Dir.V = to // the restart
+	if got := old(); got == nil || *got != (replay.OldStorage{Backend: "disk", Place: from, State: replay.OldNotBegun}) {
+		t.Errorf("during the move: %+v", got)
+	}
+	if response := stop("owner", from); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"replay_move_running"`) {
+		t.Errorf("before the move begins: status=%d body=%s", response.Code, response.Body.String())
+	}
+	setMove(fmt.Sprintf(`{"complete":true,"version":%d}`, replay.MoveVersion))
+	if got := old(); got != nil {
+		t.Errorf("after a move that left nothing: %+v, want none", got)
+	}
+	setMove(`{"left":2}`)
+	raw, err := store.InstanceReplayMove(ctx, f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := replay.OpenMoveRequest(f.deps.SecretKey, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.ReplayStore = replay.NewMovingStore(f.pool.Pool, move, f.blobs, func() (replay.BlobStore, error) { return nil, errors.New("no answer") })
+	f.handler = platformhttp.New(f.deps)
+	if got := old(); got == nil || *got != (replay.OldStorage{Backend: "disk", Place: from, State: replay.OldUnreachable, Files: 2}) {
+		t.Errorf("after a move that left files: %+v", got)
+	}
+
+	if _, err := f.pool.Pool.Exec(ctx, `
+		insert into profile_erasure_requests(site_id, profile_id, external_hash, requested_by, status, attempts, last_error)
+		values ($1, 1, sha256('1'), 'user:1', 'failed', 5, 'delete replay: ' || $2 || ': no answer'),
+		       ($1, 2, sha256('2'), 'user:1', 'failed', 5, 'another error')`, f.siteID, replay.OldStorageFailure); err != nil {
+		t.Fatal(err)
+	}
+	// One waits for its recordings, the other only for the end of its waiting time.
+	if _, err := f.pool.Pool.Exec(ctx, `
+		insert into sites(org_id, public_id, name, timezone, retention_class, deleted_at, erasure_started_at, settings)
+		select org_id, 'old-stor0001', 'Waits', 'UTC', 30, now() - interval '8 days', now(), '{"rows_erased":"1"}'::jsonb from sites where id = $1
+		union all
+		select org_id, 'old-stor0002', 'Deleted', 'UTC', 30, now(), null, '{}' from sites where id = $1`, f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{"viewer", "editor", "foreign"} {
+		if response := stop(actor, from); response.Code != http.StatusForbidden {
+			t.Errorf("%s: status=%d body=%s", actor, response.Code, response.Body.String())
+		}
+	}
+	request := httptest.NewRequest(http.MethodDelete, path+"/old?place="+url.QueryEscape(from), nil)
+	request.Header.Set("X-Test-Actor", "owner")
+	response := httptest.NewRecorder()
+	f.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Errorf("without a CSRF token: status=%d body=%s", response.Code, response.Body.String())
+	}
+	if response := stop("owner", to); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"replay_old_storage_changed"`) {
+		t.Errorf("another place: status=%d body=%s", response.Code, response.Body.String())
+	}
+	if old() == nil {
+		t.Fatal("a refused request has stopped the use")
+	}
+
+	if response := stop("owner", from); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "old_storage") {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	var stored bool
+	var dir, erasures, audit string
+	if err := f.pool.Pool.QueryRow(ctx, `
+		select settings ? 'replay_migration', settings->'replay_storage'->>'dir',
+		       (select string_agg(concat_ws(' ', status, attempts, last_error), ', ' order by profile_id) from profile_erasure_requests),
+		       (select string_agg(concat_ws(' ', actor_user_id is not null, metadata->>'place', metadata->>'files', metadata->>'erasures_started_again', metadata->>'open_erasures', metadata->>'open_erasure_ids' = (select jsonb_agg(id order by id)::text from profile_erasure_requests), metadata->>'projects_waiting_for_recordings'), ', ')
+		        from audit_log where org_id is null and action = 'instance.replay_storage.old_stopped')
+		from instance_settings where id`).Scan(&stored, &dir, &erasures, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if stored || dir != to {
+		t.Errorf("request stored: %v, folder %q", stored, dir)
+	}
+	if want := "pending 0, failed 5 another error"; erasures != want {
+		t.Errorf("erasures %q, want %q", erasures, want)
+	}
+	if want := "t " + from + " 2 1 2 t 1"; audit != want {
+		t.Errorf("audit %q, want %q", audit, want)
+	}
+	if response := stop("owner", from); response.Code != http.StatusConflict {
+		t.Errorf("again: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+// "Leave in place" ends the use of the old storage like the action.
+func TestLeaveInPlaceEndsTheOldStorage(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	const path = "/api/private/instance/replay-storage"
+	from, to := t.TempDir(), t.TempDir()
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: from})
+	f.deps.ReplayRunning = &running
+	f.handler = platformhttp.New(f.deps)
+	put := func(dir string, move bool) {
+		t.Helper()
+		if response := f.request(t, "owner", http.MethodPut, path, fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":%v}`, dir, move)); response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+	entries := func() (got string) {
+		t.Helper()
+		if err := f.pool.Pool.QueryRow(ctx, `
+			select coalesce(string_agg(concat_ws(' ', actor_user_id is not null, metadata->>'place', metadata->>'left_in_place', metadata->>'open_erasures', metadata->>'erasures_started_again'), ', '), '')
+			from audit_log where action = 'instance.replay_storage.old_stopped'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	put(from, false)
+	put(to, true)
+	put(t.TempDir(), false) // before the restart, nothing was in use
+	put(to, true)
+	running.Dir.V = to
+	if _, err := f.pool.Pool.Exec(ctx, `
+		insert into profile_erasure_requests(site_id, profile_id, external_hash, requested_by, status, attempts, last_error, completed_at)
+		values ($1, 1, sha256('1'), 'user:1', 'failed', 20, $2, null), ($1, 2, sha256('2'), 'user:1', 'done', 0, null, now()), ($1, 3, sha256('3'), 'user:1', 'pending', 0, null, null)`, f.siteID, replay.OldStorageFailure); err != nil {
+		t.Fatal(err)
+	}
+	put(to, false) // new credentials
+	if got := entries(); got != "" {
+		t.Fatalf("audit entries %q, want none", got)
+	}
+	put(t.TempDir(), false)
+	if got, want := entries(), "t "+from+" true 2 1"; got != want {
+		t.Errorf("audit entries %q, want %q", got, want)
+	}
+	var states string
+	if err := f.pool.Pool.QueryRow(ctx, `select string_agg(status, ' ' order by profile_id) from profile_erasure_requests`).Scan(&states); err != nil || states != "pending done pending" {
+		t.Errorf("requests %q, %v", states, err)
+	}
+}
+
+type oldSession struct{}
+
+func (oldSession) RequireRecentAuth(context.Context, string) error { return auth.ErrReauthRequired }
+
+func TestReplayStorageNeedsAConfirmation(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	f.deps.StepUp = oldSession{}
+	f.handler = platformhttp.New(f.deps)
+	const path = "/api/private/instance/replay-storage"
+	body := fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, t.TempDir())
+	for _, response := range []*httptest.ResponseRecorder{
+		f.request(t, "owner", http.MethodPut, path, body),
+		f.request(t, "owner", http.MethodDelete, path+"/old?place=x", ""),
+	} {
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), `"reauth_required"`) {
+			t.Errorf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+	if response := f.request(t, "owner", http.MethodGet, path, ""); response.Code != http.StatusOK {
+		t.Errorf("read: status=%d", response.Code)
+	}
+	request := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer instance-admin-key")
+	response := httptest.NewRecorder()
+	f.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Errorf("with the API key: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+// failingReplayStore gives the first bytes of a recording, and then the result of rest.
+type failingReplayStore struct {
+	replay.BlobStore
+	first []byte
+	rest  func(context.Context) error
+}
+
+func (s failingReplayStore) Open(ctx context.Context, _ string) (io.ReadCloser, error) {
+	return io.NopCloser(io.MultiReader(bytes.NewReader(s.first), readerFunc(func([]byte) (int, error) { return 0, s.rest(ctx) }))), nil
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// A recording that the storage gives only in part must not look complete.
+func TestReplayDataWhenTheStorageFails(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	key := replay.SessionKey(f.siteID, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), 123)
+	if _, err := f.pool.Pool.Exec(context.Background(), `insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key) values ($1,123,'2026-10-08 10:00Z','2026-10-08 10:01Z','2026-10-08',9,1,$2)`, f.siteID, key); err != nil {
+		t.Fatal(err)
+	}
+	pack := func(size int) []byte {
+		plain := make([]byte, size) // random, so that it does not become smaller
+		_, _ = rand.Read(plain)
+		var packed bytes.Buffer
+		zw := gzip.NewWriter(&packed)
+		_, _ = zw.Write(plain)
+		_ = zw.Close()
+		return packed.Bytes()
+	}
+	away := func(context.Context) error { return errors.New("no answer from storage.example") }
+	small, large := pack(100), bytes.Repeat(pack(100<<10), 10) // more than the buffers on the way
+	var logged bytes.Buffer                                    // a log handler writes one line at a time; it is read after the server has ended
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+
+	leaveNow := func() {}
+	// get returns the answer and its body; leave ends the request after the first bytes.
+	get := func(t *testing.T, store failingReplayStore, leave bool) (*http.Response, []byte, error) {
+		t.Helper()
+		logged.Reset()
+		store.BlobStore = f.blobs
+		deps := f.deps
+		deps.ReplayStore = store
+		server := httptest.NewServer(platformhttp.New(deps))
+		defer server.Close() // waits for the handler
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		leaveNow = cancel
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/private/sites/%d/replays/123/data", server.URL, f.siteID), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("X-Test-Actor", "owner")
+		request.Header.Set("Accept-Encoding", "gzip")
+		response, err := http.DefaultTransport.RoundTrip(request)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer response.Body.Close()
+		if leave {
+			_, err := io.ReadFull(response.Body, make([]byte, 10))
+			cancel()
+			return response, nil, err
+		}
+		body, err := io.ReadAll(response.Body)
+		return response, body, err
+	}
+
+	for name, first := range map[string][]byte{
+		"between two parts, little sent": small, "between two parts, much sent": large,
+		"in a part, much sent": append(bytes.Clone(large), small[:50]...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if response, body, err := get(t, failingReplayStore{first: first, rest: away}, false); err == nil {
+				t.Errorf("status %d with %d bytes looks complete", response.StatusCode, len(body))
+			}
+			if got := logged.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "replay download stopped early") || strings.Contains(got, "storage.example") {
+				t.Errorf("log = %q, want one line without the text of the storage", got)
+			}
+		})
+	}
+	for name, first := range map[string][]byte{"nothing read": nil, "a piece of the first part read": small[:50]} {
+		t.Run(name, func(t *testing.T) {
+			response, body, err := get(t, failingReplayStore{first: first, rest: away}, false)
+			if err != nil || response.StatusCode != http.StatusInternalServerError || response.Header.Get("Content-Encoding") != "" ||
+				response.Header.Get("Content-Type") != "application/problem+json" || strings.Contains(string(body)+logged.String(), "storage.example") {
+				t.Errorf("answer %+v %q, %v; want a problem with status 500; log %q", response, body, err, logged.String())
+			}
+		})
+	}
+	t.Run("an empty recording", func(t *testing.T) {
+		response, _, err := get(t, failingReplayStore{rest: func(context.Context) error { return io.EOF }}, false)
+		if err != nil || response.StatusCode != http.StatusOK || logged.String() != "" {
+			t.Errorf("answer %+v, %v; log %q", response, err, logged.String())
+		}
+	})
+	t.Run("the viewer leaves before the first byte", func(t *testing.T) {
+		_, _, err := get(t, failingReplayStore{rest: func(ctx context.Context) error {
+			leaveNow()
+			<-ctx.Done()
+			return errors.New("connection closed")
+		}}, false)
+		if !errors.Is(err, context.Canceled) || logged.String() != "" {
+			t.Errorf("error = %v, log = %q, want nothing logged", err, logged.String())
+		}
+	})
+	leaves := map[string]failingReplayStore{
+		"while the storage is read": {first: large, rest: func(ctx context.Context) error {
+			<-ctx.Done()
+			return errors.New("connection closed")
+		}},
+		"while much is sent": {first: bytes.Repeat(large, 40), rest: func(context.Context) error { return io.EOF }},
+	}
+	for name, store := range leaves {
+		t.Run("the viewer leaves "+name, func(t *testing.T) {
+			if _, _, err := get(t, store, true); err != nil {
+				t.Fatal(err)
+			}
+			if got := logged.String(); got != "" {
+				t.Errorf("log = %q, want nothing", got)
+			}
+		})
 	}
 }

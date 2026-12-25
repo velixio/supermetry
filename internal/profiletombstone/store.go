@@ -294,6 +294,9 @@ func (s *Store) pollTombstones(ctx context.Context) error {
 	return rows.Err()
 }
 
+// pollCompletions reads the ends of the latest requests. No index covers finished requests,
+// so the statement has a form that reads the table twice and not once for each row. Without
+// a recent end in memory, every poll returns all of them.
 func (s *Store) pollCompletions(ctx context.Context) error {
 	s.mu.RLock()
 	after := s.lastCompletedAt.Add(-defaultPollOverlap)
@@ -302,10 +305,10 @@ func (s *Store) pollCompletions(ctx context.Context) error {
 		select r.site_id, r.external_hash, r.completed_at
 		from profile_erasure_requests r
 		where r.status='done' and r.completed_at is not null and r.completed_at >= $1
-			and r.id = (
-				select latest.id from profile_erasure_requests latest
-				where latest.site_id=r.site_id and latest.external_hash=r.external_hash
-				order by latest.created_at desc, latest.id desc limit 1
+			and not exists (
+				select 1 from profile_erasure_requests newer
+				where newer.site_id=r.site_id and newer.external_hash=r.external_hash
+					and (newer.created_at, newer.id) > (r.created_at, r.id)
 			)`, after)
 	if err != nil {
 		return err

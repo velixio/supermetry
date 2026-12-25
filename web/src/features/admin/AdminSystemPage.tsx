@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminSystem } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
@@ -29,9 +29,9 @@ export function AdminSystemPage() {
   const s = system.data
   const pct = s ? Math.min(100, Math.round((s.database.connections / Math.max(1, s.database.max_connections)) * 100)) : 0
   return (
-    <AdminPage title={en.admin.system}>
+    <AdminPage title={mainAdmin.system}>
       <ErrorLine error={system.error} />
-      {system.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
+      {system.isPending ? <p role="status" className="text-sm text-muted-foreground">{mainAdmin.loading}</p> : null}
       {s ? (
         <div className="grid gap-3 md:grid-cols-2">
           <Card title={pagesAdmin.system.version}>

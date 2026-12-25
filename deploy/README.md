@@ -271,6 +271,12 @@ the file, and deploy. Coolify fills the magic variables: the public URL
 domain on the `supermetry` service before deploying, or change
 `SUPERMETRY_BASE_URL` afterwards to the domain you use.
 
+The template lists only the settings it needs. Add others, for example those for
+[single sign-on](../docs/guide/single-sign-on.md), under **Environment Variables**
+of the resource and restart it: Coolify passes every variable there to the
+container. Versions before 4.0.0-beta.445 may not; add a line such as
+`- SUPERMETRY_OIDC_ISSUER=${SUPERMETRY_OIDC_ISSUER}` to the compose file there.
+
 ## Manage the service
 
 Binary install:
@@ -383,7 +389,94 @@ change. They also:
   container until you have the original key; the installer lists where it may be.
 - name the previous version and the backups when the new version does not start.
   Going back is not always safe, because the new version may have changed the
-  database. Restore the database backup before you start the old version.
+  database: see [Go back to the previous version](#go-back-to-the-previous-version).
+
+### Go back to the previous version
+
+Restore the backup that you made before the update into a **new, empty database**.
+**Do not restore it over the database that the new version has used:** 0.1.39 and older
+versions delete events there and then stop with an error, and the new version does not start
+on what is left. Everything recorded after the backup stays only in the database that you
+set aside.
+
+If an update from the dashboard stopped, use the steps for
+[Docker](#docker-when-an-update-stops-after-changing-the-database) or for the
+[binary install](#binary-install-when-an-update-stops-after-changing-the-database) instead:
+they use the backup of the updater.
+
+The settings file with the secret key and the recordings stay where they are. Go on only
+if the command before worked.
+
+**These commands are for a database and a role named `supermetry`, in the PostgreSQL
+container of the Compose file or on the same server.** `restore` writes to the database in
+`SUPERMETRY_DATABASE_URL`. If that names another server or database, create a new, empty
+database there, put its address in the settings file, and leave out the `psql` commands.
+
+**Docker**, from the folder that holds `docker-compose.yml`. If you installed with `sudo`,
+open a root shell with `sudo -i` and go to that folder first. Replace `backup-DATE.tar.gz`
+with the name of your backup:
+
+```sh
+ls -l backup-DATE.tar.gz &&
+  docker compose stop supermetry &&
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U supermetry -d postgres \
+    -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+    -c 'CREATE DATABASE supermetry'
+```
+
+Put your copy of the previous `docker-compose.yml` back, or set the previous version in its
+`image:` line. Then restore. This runs only if the database is empty:
+
+```sh
+docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
+  cat > /tmp/backup.tar.gz
+  password=$(printf %s "${POSTGRES_PASSWORD:-supermetry}" | od -An -v -tx1 | tr -d "\n" | tr " " %)
+  export SUPERMETRY_DATABASE_URL="${SUPERMETRY_DATABASE_URL:-postgres://${POSTGRES_USER:-supermetry}:$password@postgres:5432/${POSTGRES_DB:-supermetry}?sslmode=disable}"
+  tables=$(psql "$SUPERMETRY_DATABASE_URL" -XAtc "SELECT count(*) FROM pg_stat_user_tables")
+  if [ "$tables" = 0 ]; then
+    /supermetry restore /tmp/backup.tar.gz --yes
+  else
+    echo "Not restored: the database is not empty, or it does not answer."
+  fi' < backup-DATE.tar.gz
+```
+
+Only if you see `Restore completed`, start it with `docker compose up -d supermetry`.
+
+**Binary install.** Open a root shell with `sudo -i`. Replace `0.1.39` with your previous
+version (`ls /opt/supermetry/versions` lists them) and `/PATH/FILE` with your backup:
+
+```sh
+BACKUP=/PATH/FILE
+OLD=0.1.39
+cd / && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
+  systemctl stop supermetry &&
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
+    -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
+    -c 'CREATE DATABASE supermetry OWNER supermetry' &&
+  ln -sfn "/opt/supermetry/versions/$OLD" /opt/supermetry/current &&
+  echo 'Ready to restore'
+```
+
+Only if you see `Ready to restore`, run the block under "Restore the backup" in the
+[binary install steps](#binary-install-when-an-update-stops-after-changing-the-database),
+in the same shell. It restores only into an empty database. Only if you see
+`Restore completed`, run `systemctl start supermetry`.
+
+**If a step fails, do not delete `supermetry_before`:** it is the only copy of the updated
+data. If the database was already renamed, do not rename it again; remove the cause and go
+on with the step that failed. If `supermetry_before` was there before you began, give it
+another name first.
+
+**Helm, Coolify, Railway and others:** we have not tried these steps there. The order is
+the same: stop Supermetry, use a new, empty database, restore with the previous version,
+then start that version.
+
+**If you raised the retention period of the recordings after the backup,** the older, shorter
+one applies again. Check it before the first start, as described in
+[Backup and restore](#backup-and-restore).
+
+When everything works and you need nothing more from the updated database, delete it as in
+[When PostgreSQL cannot keep enough locks](#when-postgresql-cannot-keep-enough-locks).
 
 ### Docker: update from the dashboard
 
@@ -391,7 +484,7 @@ A Docker install in `/opt/supermetry` can be updated under **Instance administra
 update**. The installer writes the image by the digest in the signed release manifest,
 and the updater replaces only that `image:` line. It makes a database backup first.
 
-- **Installed with 0.1.38 or older:** run the installer once, as in step 3 above. From
+- **Installed with 0.1.39 or older:** run the installer once, as in step 3 above. From
   then on, dashboard updates work. Your settings and data stay.
 - **Changes to `docker-compose.yml`** are kept. The update stops before any change if
   the `image:` line has a version instead of a digest, or if there is another Compose
@@ -442,7 +535,8 @@ docker compose logs --tail 100 supermetry
 ```
 
 If you can fix the cause, start the new version with `docker compose up -d supermetry`.
-No data is lost that way.
+No data is lost that way. If the log says that another connection uses a table, a backup
+or a long query was running: wait until it has finished, then do the same.
 
 Otherwise go back to the previous version and the backup. **Everything recorded after
 the backup was made is lost.** Look for the newest file `update-….tar.gz`:
@@ -536,7 +630,7 @@ A binary install can be updated on the same page. The updater backs up the datab
 the new version next to the previous one in `/opt/supermetry/versions`, and points the
 link `/opt/supermetry/current` to it.
 
-- **Installed with 0.1.38 or older:** run the installer once, as in step 3 above. Only the
+- **Installed with 0.1.39 or older:** run the installer once, as in step 3 above. Only the
   installer replaces the updater itself, and an older one goes back to the previous
   version after 30 seconds, even while the new one still converts the database.
 - **The new version needs long to start,** for example because it converts the database:
@@ -569,7 +663,8 @@ journalctl -u supermetry.service -n 100
 ```
 
 If you can fix the cause, start the new version with `systemctl start supermetry`. No
-data is lost that way.
+data is lost that way. If the log says that another connection uses a table, a backup or
+a long query was running: wait until it has finished, then do the same.
 
 Otherwise go back to the previous version and the backup. **Everything recorded after
 the backup was made is lost.** Look for the newest file
@@ -711,8 +806,11 @@ read.
 **Restore deletes the current data.** Everything recorded after the backup was made is
 lost, and this cannot be undone. Back up the current database under another file name
 first. Restore accepts archives from the same or an older version of Supermetry, not
-from a newer one, and does not replace a database that a newer version has used. Stop
-Supermetry first, on every server that uses the database.
+from a newer one, and does not replace a database that a newer version has used. **0.1.39
+and older versions do not check that and can delete data:** to go back to one of them,
+restore into a new, empty database, as in
+[Go back to the previous version](#go-back-to-the-previous-version). Stop Supermetry
+first, on every server that uses the database.
 
 Restore replaces all of Supermetry's tables at once, at the end. If anything fails
 before, or you press Ctrl+C, the database stays as it was. Until the end, the old and
@@ -758,10 +856,27 @@ docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
 must be percent-encoded; the `password` line does that. If you set
 `SUPERMETRY_DATABASE_URL` for your own PostgreSQL, that address is used instead.
 
-Start Supermetry if you see `Restore completed`. Otherwise read the last lines. If they
+Go on if you see `Restore completed`. Otherwise read the last lines. If they
 say `Nothing was changed`, fix the cause and restore again, or start Supermetry with the
 old data. If something other than Ctrl+C ended `docker compose run`, look with `docker ps`
 whether its container still restores, and wait until it has ended.
+
+**Session recordings follow the retention period in the backup.** If you raised it after the
+backup was made, the older, shorter one applies again, and recordings beyond it are deleted
+soon after the start. So check the periods now, after the restore and before the first
+start, for example in `psql`:
+
+```sql
+SELECT id, name, settings->'replay'->'retention_days' AS days FROM sites;
+-- to keep project 3's recordings for 90 days:
+UPDATE sites SET settings = jsonb_set(settings, '{replay,retention_days}', '90')
+WHERE id = 3 AND settings ? 'replay';
+```
+
+An empty value means 30 days. A lower `SUPERMETRY_REPLAY_RETENTION_DAYS` or a limit of the
+organization still wins. See also [Session replay](#session-replay).
+
+Then start Supermetry:
 
 ```sh
 sudo systemctl start supermetry        # binary install
@@ -893,8 +1008,8 @@ selected, but never installs proxy packages.
 
 ### Request size
 
-A proxy must let request bodies of 33 MB through. Source map uploads take up to
-that much, error reports up to 20 MB.
+A proxy must let request bodies of 33 MB through. Source map uploads and commit
+lists of `sentry-cli` take up to that much, error reports up to 20 MB.
 
 - **nginx:** its default is 1 MB, and larger requests get a 413 that Supermetry never
   sees. The example sets `client_max_body_size 33m`. To import a file of up to
@@ -935,13 +1050,45 @@ replay turned on in each project's settings. Apply the server setting as describ
 - **S3:** set `SUPERMETRY_REPLAY_S3_URL=https://ACCESS_KEY:SECRET_KEY@host/bucket[/prefix]?region=REGION`
   (percent-encode special characters in the keys). The older separate `SUPERMETRY_REPLAY_S3_ENDPOINT`,
   `_BUCKET`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY` and `_PREFIX` variables still work. Uploads collect in
-  `$SUPERMETRY_DATA_DIR/replay-spill` until each session ends. On AWS, the key also needs the right to list
-  the bucket (`s3:ListBucket`): without it, AWS answers 403 for a new recording, and its upload fails.
+  `$SUPERMETRY_DATA_DIR/replay-spill`, in a folder for each storage, until each session ends. Uploaded
+  source maps and debug files go to the bucket too. On AWS, the key also needs the right to list the bucket (`s3:ListBucket`):
+  without it, AWS answers 403 for a new recording, and its upload fails.
+- **One installation per storage:** never let two installations use the same folder, or the
+  same bucket and prefix, and never point a test copy at the recordings of the real server.
+  Both number their projects from 1, and each deletes recordings by its own settings, and
+  uploaded files that its database does not know. Give every installation its own bucket or
+  prefix. The file `supermetry-installation.txt` has a random ID of the installation. If it
+  does not match the database, the server log says so, and recording files that are missing
+  in the list of recordings stay.
+- **Changing the storage:** a storage saved in the dashboard is used after the next restart. If you
+  chose to move the recordings, the move starts about five minutes after it. It takes along the
+  uploaded source maps and debug files, which are in the same storage. Stop the old server
+  before you start the new one: Supermetry runs as a single instance. Until the restart you can choose
+  another storage or go back. If the S3 keys may only use some folders, they also need `storage-move/`
+  in both storages. While the recordings are being moved, a further move is refused; a storage
+  saved with "Leave in place" ends the move, and the rest stays in the old storage. What stays there is not shown, and deletions do
+  not reach it. Until a recording is moved, it plays from the old storage; one that went on
+  during the restart shows only its later part until the move joins the two. Recordings that the
+  database does not know stay in the old storage; delete them there by hand. Keep the old storage
+  until the move has ended, and as long as the replay storage page says that files were left there:
+  deletions need it. If you no longer have it, choose "Stop using the old storage" on that page;
+  no restart is needed. Supermetry then no longer reads or deletes anything there, and you
+  have to delete by hand what is left. The page offers this when files were left or the storage
+  cannot be used. "Leave in place" ends the use of an older storage in the same way. Both
+  write `instance.replay_storage.old_stopped` to the audit log of the instance (Admin, Audit log),
+  with the IDs of the deletion requests for people that were open then. If you move back to a
+  storage in which files were left, deletions between the save and the restart do not reach
+  those files, so restart soon.
+  After a downgrade, a version up to 0.1.39 does not see the parts of recordings that wait for their
+  upload; they are uploaded after the next update.
 - **Limits:** 15% of sessions sampled, 30-day retention and a 5 GB quota per site by
   default (oldest deleted first). Any `SUPERMETRY_REPLAY_*` value set in the environment wins
   over the dashboard; see `.env.example`.
 - **Backups:** `supermetry backup` leaves replay files out; back up the replay directory or
-  bucket separately if you need them.
+  bucket separately if you need them. After you restore an older backup, recordings made
+  since then are missing in the list, but their files stay for the retention period of the
+  project plus seven days. If you go back to the newer database in that time, the list has
+  them again. Recordings that were deleted since the backup are in the list but cannot be played.
 - **Reverse proxy:** replay uploads are at most 256 KB per chunk and 1 MiB per
   stylesheet. See [Request size](#request-size) for what other uploads need.
 

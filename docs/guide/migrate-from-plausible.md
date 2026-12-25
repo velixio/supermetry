@@ -8,8 +8,8 @@ In Plausible, open the site's **Site settings → Imports & Exports** and choose
 
 ## 2. Import into Supermetry
 
-1. Create the site in Supermetry and set its **time zone** in Site settings → General to the same zone as in Plausible. Days are imported as Plausible wrote them.
-2. Open **Site settings → Imports & export**, choose **Plausible**, pick the ZIP and upload. The import runs in the background; its status shows in the history list on the same page.
+1. Create the site in Supermetry and set its **time zone** in Project settings → General to the same zone as in Plausible. Days are imported as Plausible wrote them.
+2. Open **Project settings → Imports & export**, choose **Plausible**, pick the ZIP and upload. The import runs in the background; its status shows in the history list on the same page.
 3. Charts include imported data when **Include imported data** is on in the dashboard.
 
 What is imported, per day: visitors, visits, pageviews, bounces and visit duration, plus breakdowns by page, entry page, exit page, source, country, region, city, browser, operating system, device and custom event name.
@@ -25,7 +25,7 @@ To check a file before importing it, use the dry-run endpoint `POST /api/private
 
 ## 3. Replace the script
 
-Copy the snippet from **Site settings → Installation**. It replaces the Plausible tag:
+Copy the snippet from **Project settings → Installation**. It replaces the Plausible tag:
 
 ```html
 <!-- Before -->
@@ -35,7 +35,7 @@ Copy the snippet from **Site settings → Installation**. It replaces the Plausi
 <script defer data-site="YOUR_SITE_ID" src="https://YOUR_SUPERMETRY_HOST/js/script.js"></script>
 ```
 
-Plausible's script variants (`script.outbound-links.js`, `script.file-downloads.js`, `script.hash.js`, `script.tagged-events.js` and so on) become switches in **Site settings → Tracking**. Supermetry builds one script with the options you turn on, so the URL never changes.
+Plausible's script variants (`script.outbound-links.js`, `script.file-downloads.js`, `script.hash.js`, `script.tagged-events.js` and so on) become switches in **Project settings → Tracking**. Supermetry builds one script with the options you turn on, so the URL never changes.
 
 | Plausible | Supermetry |
 |---|---|
@@ -47,13 +47,13 @@ Plausible's script variants (`script.outbound-links.js`, `script.file-downloads.
 | `localStorage.plausible_ignore = 'true'` | `supermetry.optOut()` |
 | 404 tracking with `plausible('404')` | Turn on **Track 404 pages** and add `<meta name="supermetry:404">` to your 404 template |
 
-Tagged elements (CSS classes or `data-supermetry-event`) are tracked when at least one switch in **Site settings → Tracking** is on, for example **Track outbound links**. In CSS class names, write a space in a value as `+`, as in Plausible.
+Tagged elements (CSS classes or `data-supermetry-event`) are tracked when at least one switch in **Project settings → Tracking** is on, for example **Track outbound links**. In CSS class names, write a space in a value as `+`, as in Plausible.
 
 If you proxied Plausible to avoid ad blockers, point the same proxy at Supermetry; [Ad blockers](ad-blockers.md) has ready-made nginx, Caddy, Cloudflare Worker and Next.js recipes.
 
 ## 4. Recreate goals and funnels
 
-Goals, funnels and revenue goals are configuration, not data, and are not part of the export. Add them in **Site settings → Goals** and **Site settings → Funnels** using the same event names, and imported custom event counts line up with them.
+Goals, funnels and revenue goals are configuration, not data, and are not part of the export. Add them under **Goals** and **Funnels** in the project's sidebar using the same event names, and imported custom event counts line up with them.
 
 ## Checklist
 

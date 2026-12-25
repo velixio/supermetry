@@ -216,3 +216,23 @@ func (l *ipLimiter) sweep(now time.Time) {
 		}
 	}
 }
+
+// fullLimits names what a refused envelope found no room for. A Sentry client drops the
+// envelope of a 503 and does not send it again; without this header some then drop errors
+// too for as long as Retry-After says. It is empty when an event found no room.
+func (o outcome) fullLimits() string {
+	if o.eventsFull > 0 {
+		return ""
+	}
+	var full []string
+	if o.reportsFull > 0 {
+		full = append(full, "feedback")
+	}
+	if o.logsFull > 0 {
+		full = append(full, "log_item;log_byte")
+	}
+	if o.spansFull > 0 {
+		full = append(full, "transaction;span")
+	}
+	return "5:" + strings.Join(full, ";") + ":project:queue_full"
+}

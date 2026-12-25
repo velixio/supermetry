@@ -215,7 +215,7 @@ func TestWorkerClearsForwardedReportsOfTheLinkedApp(t *testing.T) {
 	if err := f.pool.QueryRow(ctx, `select string_agg(event_id||(tags->>'category')||(tags->>'error_code')||(tags->>'process')||coalesce(tags->>'contact','-'),' ' order by event_id) from app_events where site_id=$1`, f.app).Scan(&tags); err != nil {
 		t.Fatal(err)
 	}
-	if want := "aapp_crashE1main- bapp_crashE1main- capp_crashE1mainme@example.test dapp_crashE1mainme@example.test eapp_crashE1mainme@example.test"; tags != want {
+	if want := "aapp_crashE1main- bapp_crashE1main- capp_crashE1main[email] dapp_crashE1main[email] eapp_crashE1main[email]"; tags != want {
 		t.Errorf("tags = %q, want %q", tags, want)
 	}
 	eventsAfter, installsAfter := f.totals(t)
@@ -247,6 +247,7 @@ func TestWorkerKeepsAndCountsAppRecordsThatMayBeSomeoneElses(t *testing.T) {
 	for _, statement := range []string{
 		`insert into app_sessions(site_id,started,session_hash,install_hash,status,updated_at) values ($1,$2,'s',$3,'ok',$2)`,
 		`insert into logs(site_id,ts,rid,observed_at,severity,body,user_hash,source) values ($1,$2,1,$2,9,'x',$3,'otlp')`,
+		`insert into app_feedback(site_id,at,message,user_hash) values ($1,$2,'x',$3)`,
 	} {
 		if _, err := f.pool.Exec(ctx, statement, f.app, f.now, hash); err != nil {
 			t.Fatal(err)
@@ -258,8 +259,8 @@ func TestWorkerKeepsAndCountsAppRecordsThatMayBeSomeoneElses(t *testing.T) {
 	}
 
 	done := f.finish(t, f.request(t, f.siteID, f.profileID, "customer-1"))
-	if got := linkedCounts(done); got != "1 7" {
-		t.Errorf("counts = %q, want 1 anonymized and 7 kept", got)
+	if got := linkedCounts(done); got != "1 8" {
+		t.Errorf("counts = %q, want 1 anonymized and 8 kept", got)
 	}
 	if left := f.named(t, "customer-1"); left != "direct early ping sentry" {
 		t.Errorf("events with the hash = %q", left)
@@ -316,6 +317,34 @@ func TestWorkerKeepsReportsWhenAnotherWebsiteFeedsTheApp(t *testing.T) {
 				t.Errorf("events with the hash = %q, want both", left)
 			}
 		})
+	}
+}
+
+// What counts is the first link: reports from before the website was unlinked are its own.
+func TestWorkerClearsReportsFromBeforeTheWebsiteWasLinkedAgain(t *testing.T) {
+	f := newLinkedFixture(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update sites set settings=settings-'app_link' where id=$1`, f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into audit_log(org_id,action,target_type,target_id,metadata)
+		select org_id,'site.app_link_changed','site',id,'{"linked": false}' from sites where id=$1`, f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	f.link(t, f.siteID)
+	// Linked 3 hours ago, unlinked 2 hours ago, linked again 1 hour ago.
+	if _, err := f.pool.Exec(ctx, `update audit_log l set created_at=$1::timestamptz-(4-n)*interval '1 hour'
+		from (select id,row_number() over (order by id) as n from audit_log where action='site.app_link_changed') o where o.id=l.id`, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, f.now.Add(-4*time.Hour), report(t, "a", "customer-1"))
+	f.send(t, f.now.Add(-150*time.Minute), report(t, "b", "customer-1"))
+	f.send(t, f.now, report(t, "c", "customer-1"))
+	if got := linkedCounts(f.finish(t, f.request(t, f.siteID, f.profileID, "customer-1"))); got != "2 1" {
+		t.Errorf("counts = %q, want 2 anonymized and 1 kept", got)
+	}
+	if left := f.named(t, "customer-1"); left != "a" {
+		t.Errorf("events with the hash = %q, want the one from before the first link", left)
 	}
 }
 
@@ -418,5 +447,60 @@ func TestTwoWorkersClearLinkedReportsOnce(t *testing.T) {
 	}
 	if got := linkedCounts(f.finish(t, request)); got != "3 0" {
 		t.Errorf("counts = %q, want 3 anonymized", got)
+	}
+}
+
+// Two websites with a person of the same ID each send reports to the app.
+func TestWorkerClearsOnlyTheReportsOfItsWebsite(t *testing.T) {
+	f := newLinkedFixture(t)
+	other := addSite(t, f.workerFixture, "otherweb0001")
+	f.link(t, other)
+	from := func(site int32, id string) appingest.Event {
+		event := report(t, id, "customer-1")
+		event.SourceSiteID = site
+		return event
+	}
+	// The source counts, not the shape or the time of the link.
+	shaped := from(f.siteID, "c")
+	shaped.Environment = "production"
+	f.send(t, f.now, from(f.siteID, "a"), from(other, "b"), shaped, report(t, "d", "customer-1"))
+	f.send(t, f.now.Add(-2*time.Hour), from(f.siteID, "e"))
+	if got := linkedCounts(f.finish(t, f.request(t, f.siteID, f.profileID, "customer-1"))); got != "3 2" {
+		t.Errorf("counts = %q, want 3 anonymized and 2 kept", got)
+	}
+	if left := f.named(t, "customer-1"); left != "b d" {
+		t.Errorf("events with the hash = %q, want that of the other website and the one without a source", left)
+	}
+}
+
+// A report without a source is a website's only if it is from before the column, or from
+// the day after, when a server without it can still run.
+func TestWorkerJudgesReportsWithoutASourceByTheirTime(t *testing.T) {
+	for name, c := range map[string]struct {
+		statement string // $1 is the time of the reports
+		two       bool   // websites linked to the app
+		left      string
+	}{
+		"before the column":          {`update schema_migrations set applied_at=$1::timestamptz+interval '1 second' where version=346`, false, ""},
+		"a day after the column":     {`update schema_migrations set applied_at=$1::timestamptz-interval '1 day'+interval '1 second' where version=346`, false, ""},
+		"later":                      {`update schema_migrations set applied_at=$1::timestamptz-interval '1 day'-interval '1 second' where version=346`, false, "a"},
+		"unknown time":               {`delete from schema_migrations where version=346 and $1::timestamptz is not null`, false, ""},
+		"unknown time, two websites": {`delete from schema_migrations where version=346 and $1::timestamptz is not null`, true, "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkedFixture(t)
+			if c.two {
+				f.link(t, addSite(t, f.workerFixture, "otherweb0001"))
+			}
+			tag, err := f.pool.Exec(context.Background(), c.statement, f.now)
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatalf("%v, %v", tag, err)
+			}
+			f.send(t, f.now, report(t, "a", "customer-1"))
+			f.finish(t, f.request(t, f.siteID, f.profileID, "customer-1"))
+			if left := f.named(t, "customer-1"); left != c.left {
+				t.Errorf("events with the hash = %q, want %q", left, c.left)
+			}
+		})
 	}
 }

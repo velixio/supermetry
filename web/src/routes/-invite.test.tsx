@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiProblem } from '@/lib/apiProblem'
 import { routeTree } from '../routeTree.gen'
 import { InvitationPage, type InvitationPreview } from '@/features/auth/InvitationPage'
 
@@ -61,6 +62,49 @@ it('submits the canonical invitation route token to the acceptance endpoint', as
   expect(await screen.findByText('Invitation accepted. Sign in to open your new organization.')).toBeVisible()
 })
 
+it('does not wait for the settings of the server, and keeps what was typed when they come', async () => {
+  const waiting: ((answer: Response) => void)[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(requestURL(input), window.location.origin).pathname
+    if (path === '/api/private/invitations/slow') return json(preview)
+    if (path === '/api/private/me') return json({}, 401)
+    if (path === '/api/private/auth/config') return new Promise<Response>((resolve) => { waiting.push(resolve) })
+    return json({})
+  }))
+  window.scrollTo = vi.fn()
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/invite/slow'] }) })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  const name = await screen.findByLabelText('Name', undefined, { timeout: 3_000 })
+  fireEvent.change(name, { target: { value: 'Half a na' } })
+  for (const answer of waiting) answer(json({ signup: 'invite', sso: { name: 'Example ID' }, password_signin: 'off' }))
+  const goOn = await screen.findByRole('button', { name: 'Continue with Example ID' })
+  expect(screen.getByLabelText('Name')).toBe(name)
+  expect(name).toHaveValue('Half a na')
+  expect(name.compareDocumentPosition(goOn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText('You cannot sign in to this server with a password. Continue with Example ID.')).toBeVisible()
+  expect(screen.queryByText('or')).not.toBeInTheDocument()
+})
+
+it('shows only the provider when the settings came before the invitation, however slow both were', async () => {
+  const after = (ms: number, answer: Response) => new Promise<Response>((resolve) => { setTimeout(() => resolve(answer), ms) })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(requestURL(input), window.location.origin).pathname
+    if (path === '/api/private/invitations/slow') return after(1_500, json(preview))
+    if (path === '/api/private/me') return json({}, 401)
+    // Later than the page waits for them alone, but before the invitation.
+    if (path === '/api/private/auth/config') return after(1_200, json({ signup: 'invite', sso: { name: 'Example ID' }, password_signin: 'off' }))
+    return json({})
+  }))
+  window.scrollTo = vi.fn()
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/invite/slow'] }) })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  expect(await screen.findByRole('button', { name: 'Continue with Example ID' }, { timeout: 4_000 })).toBeVisible()
+  expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+})
+
 describe('invitation page', () => {
   const base = {
     token: 't', previewFailed: false, loading: false,
@@ -98,6 +142,15 @@ describe('invitation page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('6+ characters')
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeEnabled()
+  })
+
+  it('says that password sign-in is off, also without the settings of the server', async () => {
+    const accept = vi.fn().mockResolvedValue({ ok: false, problem: new ApiProblem(403, { code: 'password_signin_off' }) })
+    render(<InvitationPage {...base} preview={preview} user={null} accept={accept} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password-1234' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You cannot sign in to this server with a password. Continue with SSO.')
   })
 
   it('asks the wrong signed-in account to sign out first', () => {

@@ -15,7 +15,7 @@ func TestStepUpGuardsExportSchedulesAndSettingsBundle(t *testing.T) {
 	stale := false
 	h, org1, _ := newExportEnvStepUp(t, toggleSession{stale: &stale})
 	base := "/api/private/orgs/" + jsonNumber(org1)
-	body := `{"name":"n","frequency":"daily","endpoint":"https://s3.example.com","region":"us-east-1","bucket":"b","access_key_id":"k","secret":"s"}`
+	body := `{"name":"n","frequency":"daily","endpoint":"https://s3.example.com","region":"us-east-1","bucket":"backups","access_key_id":"k","secret":"s"}`
 	created := starsRequest(h, http.MethodPost, base+"/export-schedules", "owner", body)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("fresh create = %d %s", created.Code, created.Body)

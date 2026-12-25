@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +62,7 @@ func RunRetentionConfigured(ctx context.Context, pool *pgxpool.Pool, store BlobS
 		return fmt.Errorf("load replay retention sites: %w", err)
 	}
 	var retentionSites []retentionSite
+	var failed []error // the other projects go on
 	for siteRows.Next() {
 		var siteID int32
 		var timezone string
@@ -72,14 +74,14 @@ func RunRetentionConfigured(ctx context.Context, pool *pgxpool.Pool, store BlobS
 		}
 		input, err := sites.ParseReplaySiteInput(raw)
 		if err != nil {
-			siteRows.Close()
-			return fmt.Errorf("parse replay settings for site %d: %w", siteID, err)
+			failed = append(failed, fmt.Errorf("parse replay settings for site %d: %w", siteID, err))
+			continue
 		}
 		input.OrgRetentionCapDays = orgCap
 		location, err := time.LoadLocation(timezone)
 		if err != nil {
-			siteRows.Close()
-			return fmt.Errorf("load timezone for replay site %d: %w", siteID, err)
+			failed = append(failed, fmt.Errorf("load timezone for replay site %d: %w", siteID, err))
+			continue
 		}
 		retentionSites = append(retentionSites, retentionSite{
 			id: siteID, orgCap: orgCap, location: location, settings: ResolveSite(environment, input),
@@ -91,15 +93,19 @@ func RunRetentionConfigured(ctx context.Context, pool *pgxpool.Pool, store BlobS
 	}
 	siteRows.Close()
 
+	merger := newMerger(pool, store, now)
 	for _, site := range retentionSites {
-		if err := retainSite(ctx, pool, store, site, now); err != nil {
-			return err
+		if err := retainSite(ctx, pool, store, site, now, merger); err != nil {
+			failed = append(failed, err)
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
-func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site retentionSite, now time.Time) error {
+func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site retentionSite, now time.Time, merger *merger) error {
 	rows, err := loadRetainedReplays(ctx, pool, site.id)
 	if err != nil {
 		return err
@@ -124,11 +130,12 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 	expired := firstKept
 	rows = rows[firstKept:]
 	logRetention(site, expired, len(rows))
+	rows, mergeErr := merger.merge(ctx, site.id, rows)
 
 	var total int64
 	for _, row := range rows {
 		if row.bytes < 0 {
-			return fmt.Errorf("replay session %d for site %d has negative bytes", row.sessionID, site.id)
+			return fmt.Errorf("a recording for site %d has negative bytes", site.id)
 		}
 		if row.bytes > int64(^uint64(0)>>1)-total {
 			return fmt.Errorf("replay byte total overflows for site %d", site.id)
@@ -162,7 +169,7 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 		rows = kept
 		break
 	}
-	return garbageCollectCSS(ctx, store, site.id, rows, cutoff)
+	return errors.Join(mergeErr, garbageCollectCSS(ctx, store, site.id, rows, cutoff))
 }
 
 // logRetention writes one line per site per run, with counts only. An
@@ -200,7 +207,7 @@ func garbageCollectCSS(ctx context.Context, store BlobStore, siteID int32, rows 
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("collect CSS references from replay session %d for site %d: %w", row.sessionID, siteID, err)
+			return fmt.Errorf("collect CSS references of a recording for site %d: %w", siteID, kindError{err})
 		}
 	}
 	for _, blob := range blobs {
@@ -224,38 +231,35 @@ func collectReplayCSSReferences(ctx context.Context, store BlobStore, key string
 		return err
 	}
 	defer reader.Close()
-	// Read the recording the way playback does: up to the first chunk that cannot
-	// be read. A damaged tail (zero padding after an unclean stop, or a cut-off
-	// last chunk) then ends the recording instead of failing retention for the
-	// whole site on every run. CSS referenced only beyond the damage is not
-	// playable either, so it is safe to treat as unreferenced.
-	decoder := json.NewDecoder(NewConcatReader(reader))
-	for {
-		var value any
-		if err := decoder.Decode(&value); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			break
-		} else if err != nil {
-			return err
-		}
-		collectCSSReferences(value, references)
-	}
-	return nil
+	// Read the recording the way playback does: without the parts that are not complete
+	// (zero padding or a cut-off part after an unclean stop), and up to the same limits. CSS
+	// that only the rest refers to is not playable either, so it is safe to treat it as
+	// unreferenced.
+	return collectCSSReferences(NewConcatReader(reader), references)
 }
 
-func collectCSSReferences(value any, references map[string]struct{}) {
-	switch value := value.(type) {
-	case map[string]any:
-		for key, child := range value {
-			if key == "_cssRef" {
-				if hash, ok := child.(string); ok && validCSSHash(hash) {
-					references[hash] = struct{}{}
-				}
+// cssReference finds what the recorder writes for a style sheet. Looking for it in the text
+// takes a fraction of the time that decoding all events takes. A match in the text of a page
+// only keeps a file longer.
+var cssReference = regexp.MustCompile(`"_cssRef"\s*:\s*"([0-9a-f]{64})"`)
+
+func collectCSSReferences(r io.Reader, references map[string]struct{}) error {
+	const overlap = 256 // a reference can be cut in two
+	buf := make([]byte, 0, 256<<10)
+	for {
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err != nil || len(buf) == cap(buf) {
+			for _, match := range cssReference.FindAllSubmatch(buf, -1) {
+				references[string(match[1])] = struct{}{}
 			}
-			collectCSSReferences(child, references)
+			buf = buf[:copy(buf, buf[max(0, len(buf)-overlap):])]
 		}
-	case []any:
-		for _, child := range value {
-			collectCSSReferences(child, references)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -345,10 +349,10 @@ func deleteReplayDay(ctx context.Context, pool *pgxpool.Pool, store BlobStore, s
 
 func deleteReplaySession(ctx context.Context, pool *pgxpool.Pool, store BlobStore, siteID int32, row retainedReplay) error {
 	if _, err := store.Delete(ctx, row.blobKey); err != nil {
-		return fmt.Errorf("delete replay session %d for site %d: %w", row.sessionID, siteID, err)
+		return fmt.Errorf("delete a recording for site %d: %w", siteID, kindError{err})
 	}
 	if _, err := pool.Exec(ctx, `delete from replay_sessions where site_id=$1 and session_id=$2 and started_at=$3`, siteID, row.sessionID, row.startedAt); err != nil {
-		return fmt.Errorf("delete replay index session %d for site %d: %w", row.sessionID, siteID, err)
+		return fmt.Errorf("delete the index entry of a recording for site %d: %w", siteID, err)
 	}
 	return nil
 }
@@ -410,10 +414,10 @@ func eraseSessions(ctx context.Context, database replayEraserDB, store BlobStore
 	rows.Close()
 	for _, row := range selected {
 		if _, err := store.Delete(ctx, row.blobKey); err != nil {
-			return fmt.Errorf("delete replay session %d for site %d: %w", row.sessionID, siteID, err)
+			return fmt.Errorf("delete a recording for site %d: %w", siteID, kindError{err})
 		}
 		if _, err := database.Exec(ctx, `delete from replay_sessions where site_id=$1 and session_id=$2 and started_at=$3`, siteID, row.sessionID, row.startedAt); err != nil {
-			return fmt.Errorf("delete replay index session %d for site %d: %w", row.sessionID, siteID, err)
+			return fmt.Errorf("delete the index entry of a recording for site %d: %w", siteID, err)
 		}
 	}
 	return nil

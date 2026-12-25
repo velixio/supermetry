@@ -20,7 +20,13 @@ type pullRow struct {
 	Sealed   []byte
 	Range    DayRange
 	Cursor   *time.Time
+	Active   bool // neither the project nor its organization is deleted
 }
+
+// siteActive is true while neither the project st nor its organization o is deleted.
+const siteActive = `st.deleted_at is null and o.deleted_at is null`
+
+var errSiteDeleted = errors.New("the project is deleted")
 
 // CreatePull stores a pending import and its pull row in one transaction. The
 // sealed credentials are the API key or token_auth, encrypted by the caller.
@@ -67,12 +73,13 @@ func (s *Store) loadPull(ctx context.Context, id int64) (pullRow, error) {
 	var row pullRow
 	var config []byte
 	err := s.pool.QueryRow(ctx, `
-		select i.id,i.site_id,st.org_id,i.status,p.config,p.credentials,p.range_from,p.range_to,p.cursor_day
+		select i.id,i.site_id,st.org_id,i.status,p.config,p.credentials,p.range_from,p.range_to,p.cursor_day,`+siteActive+`
 		from imports i
 		join import_pulls p on p.import_id=i.id
 		join sites st on st.id=i.site_id
+		join orgs o on o.id=st.org_id
 		where i.id=$1`, id).Scan(&row.ImportID, &row.SiteID, &row.OrgID, &row.Status, &config, &row.Sealed,
-		&row.Range.From, &row.Range.To, &row.Cursor)
+		&row.Range.From, &row.Range.To, &row.Cursor, &row.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, ErrNotFound
 	}
@@ -88,7 +95,8 @@ func (s *Store) loadPull(ctx context.Context, id int64) (pullRow, error) {
 // AppendPullChunk stores one fetched chunk and advances the cursor in one
 // transaction. Re-storing a chunk first removes its days, so a retry after a
 // crash between fetch and store never duplicates rows. It returns ErrNotFound
-// when the import was deleted (undone) or is no longer running.
+// when the import was deleted (undone) or is no longer running, and errSiteDeleted
+// when its project was deleted.
 func (s *Store) AppendPullChunk(ctx context.Context, id int64, chunk DayRange, aggregate Aggregate, stats ParseStats) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -99,6 +107,14 @@ func (s *Store) AppendPullChunk(ctx context.Context, id int64, chunk DayRange, a
 	err = tx.QueryRow(ctx, `select site_id from imports where id=$1 and status='running' for update`, id).Scan(&siteID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	// The lock makes a delete wait until this part is stored.
+	err = tx.QueryRow(ctx, `select st.id from sites st join orgs o on o.id=st.org_id where st.id=$1 and `+siteActive+` for share`, siteID).Scan(&siteID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errSiteDeleted
 	}
 	if err != nil {
 		return err
@@ -180,24 +196,34 @@ func (s *Store) FinishPull(ctx context.Context, id int64) error {
 
 // RecoverInterruptedPulls returns pull imports a previous process left
 // pending or running, reset to pending so they can be queued again. Their
-// stored cursor makes the run continue after the last completed chunk.
+// stored cursor makes the run continue after the last completed chunk. The ids
+// are those of WaitingPulls.
 func (s *Store) RecoverInterruptedPulls(ctx context.Context) ([]int64, error) {
-	rows, err := s.pool.Query(ctx, `
+	if _, err := s.pool.Exec(ctx, `
 		update imports set status='pending'
-		where status in ('pending','running')
-		  and exists (select 1 from import_pulls p where p.import_id=imports.id)
-		returning id`)
+		where status='running'
+		  and exists (select 1 from import_pulls p where p.import_id=imports.id)`); err != nil {
+		return nil, err
+	}
+	return s.WaitingPulls(ctx)
+}
+
+// PausePull puts a running pull back to those that wait. It keeps its cursor and its
+// credentials.
+func (s *Store) PausePull(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `update imports set status='pending' where id=$1 and status='running'`, id)
+	return err
+}
+
+// WaitingPulls returns the pull imports that wait for their turn, oldest first. Those
+// of a deleted project wait for its restore and are not among them.
+func (s *Store) WaitingPulls(ctx context.Context) ([]int64, error) {
+	rows, err := s.pool.Query(ctx, `
+		select i.id from imports i join import_pulls p on p.import_id=i.id
+		join sites st on st.id=i.site_id join orgs o on o.id=st.org_id
+		where i.status='pending' and `+siteActive+` order by i.id`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }

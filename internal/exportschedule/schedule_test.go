@@ -34,6 +34,8 @@ type recordingExporter struct {
 	mu    sync.Mutex
 	calls []call
 	err   error
+
+	onWrite func()
 }
 
 func (*recordingExporter) Begin(context.Context, time.Duration) (func(), error) {
@@ -44,6 +46,9 @@ func (e *recordingExporter) Write(_ context.Context, w io.Writer, siteID int32, 
 	e.mu.Lock()
 	e.calls = append(e.calls, call{siteID, from.Format(time.DateOnly), to.Format(time.DateOnly)})
 	e.mu.Unlock()
+	if e.onWrite != nil {
+		e.onWrite()
+	}
 	if e.err != nil {
 		return e.err
 	}
@@ -254,7 +259,7 @@ func TestFailureIsRecordedRetriedAndNotifiedOnce(t *testing.T) {
 	if got.LastStatus == nil || *got.LastStatus != "failed" || got.LastError == "" || !got.NextRunAt.Equal(r.now.Add(retryAfterFailure)) {
 		t.Fatalf("after failure: %+v", got)
 	}
-	if len(r.mail.sent) != 1 || r.mail.sent[0].To != "owner@example.test" {
+	if len(r.mail.sent) != 1 || r.mail.sent[0].To != "owner@example.test" || !strings.Contains(r.mail.sent[0].Text, "Check the destination settings") {
 		t.Fatalf("notifications = %+v (only owners and admins are told)", r.mail.sent)
 	}
 	var progress int
@@ -278,12 +283,24 @@ func TestFailureIsRecordedRetriedAndNotifiedOnce(t *testing.T) {
 
 func TestExporterFailureAbortsUploadAndRecordsError(t *testing.T) {
 	r := newRig(t, nil)
+	var log bytes.Buffer
+	r.svc.log = slog.New(slog.NewTextHandler(&log, nil))
 	r.exp.err = errors.New("anonymous history")
 	s, _ := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
 	r.runNow(t, s.ID)
 	got, _ := r.svc.Get(r.ctx, 1, s.ID)
-	if *got.LastStatus != "failed" || got.LastError == "" {
+	if *got.LastStatus != "failed" || got.LastError == "" || strings.Contains(got.LastError, "anonymous history") {
 		t.Fatalf("schedule = %+v", got)
+	}
+	runs, err := r.svc.Runs(r.ctx, 1, s.ID, 10)
+	if err != nil || len(runs) != 1 || runs[0].Error == "" || strings.Contains(runs[0].Error, "anonymous history") {
+		t.Fatalf("runs = %+v, %v; want a text without the internal cause", runs, err)
+	}
+	if len(r.mail.sent) != 1 || strings.Contains(r.mail.sent[0].Text, "anonymous history") || strings.Contains(r.mail.sent[0].Text, "destination") {
+		t.Fatalf("emails = %+v, want one without the internal cause and the destination", r.mail.sent)
+	}
+	if !strings.Contains(log.String(), "anonymous history") {
+		t.Fatalf("log = %q, want the cause", log.String())
 	}
 	if len(r.s3.keysStored()) != 0 {
 		t.Fatalf("objects stored after exporter failure: %v", r.s3.keysStored())

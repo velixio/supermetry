@@ -31,11 +31,11 @@ function SiteLiveBadge({ siteId, org, site, detailsAvailable }: { siteId: number
 
   const badge = (
     <LiveBadge
-      count={summary.data?.active_visitors ?? 0}
+      count={summary.data?.active_visitors}
       disableLabel={description}
       enableLabel={description}
       enabled
-      label={summary.data ? (count) => `${count} live` : () => '— live'}
+      label={(count) => ui.appShell.live(count ?? '—')}
       muted={summary.isPending}
     />
   )
@@ -114,7 +114,7 @@ export function AppHeader({
           `relative` keeps its sr-only text inside the scroll box, or that text widens the page. */}
       <div
         ref={toolbarRef}
-        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [&>:first-child]:ms-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
+        className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scroll-pe-64 [&>:first-child]:ms-auto [scrollbar-width:none] empty:hidden [&_.flex-wrap]:flex-nowrap [&>*]:shrink-0"
         data-slot="header-toolbar"
         role="group"
         aria-label={ui.appShell.pageControls}
@@ -122,14 +122,15 @@ export function AppHeader({
       {/* The gaps do not grow with the text on a phone, or a waiting update makes the page too wide at 200%. */}
       <div className="flex shrink-0 items-center gap-[min(0.25rem,1.25vw)]">
         {/* One search field for the command palette. The shortcut hint sits beside the button's text,
-            not inside it, so the button's name is exactly its visible text. */}
+            not inside it, so the button's name is exactly its visible text. Its width is not animated: until
+            that ends, the controls of the page have too little room, and then they jump. */}
         <span className="relative inline-flex">
           <Button
             ref={paletteTriggerRef}
             type="button"
             variant="ghost"
             size="sm"
-            className="justify-start gap-2 px-3 text-sm font-normal text-muted-foreground max-md:w-[min(2rem,10vw)] max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
+            className="justify-start gap-2 px-3 text-sm font-normal transition-[color,background-color,box-shadow] text-muted-foreground max-md:w-[min(2rem,10vw)] max-md:justify-center max-md:px-0 md:w-64 md:pe-16 lg:w-72 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:w-8 lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:justify-center lg:group-has-[[data-slot=header-toolbar]:not(:empty)]/header:px-0"
             aria-haspopup="dialog"
             aria-keyshortcuts="Control+K Meta+K"
             aria-label={ui.palette.searchField}

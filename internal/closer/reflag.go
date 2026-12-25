@@ -58,17 +58,24 @@ left join sequences using (table_id, row_id)
 where s.tableoid = flagged.table_id and s.ctid = flagged.row_id
   and (s.vd_n, s.flags, s.seq) is distinct from (flagged.vd_n, flagged.flags, coalesce(sequences.seq, s.seq))`
 
-// DeleteClosedSessions runs a delete on sessions_closed that returns the day
-// and visitor_id of every removed row, then repairs the remaining sessions of
-// those visitors. A visitor is counted on its first session of the day, so
+// DeleteClosedSessions deletes the rows of sessions_closed whose tableoid and
+// ctid targetSQL selects, then repairs the remaining sessions of those visitors. A visitor is counted on its first session of the day, so
 // without the repair the visitor would vanish from the totals together with
 // that session, and once raw events have expired nothing could restore it.
 //
+// It returns how many rows it found and how many it deleted: a row that another
+// transaction changed meanwhile is found but skipped, see db.DrainBatches.
+//
 // The caller must hold LockRollupRefresh in tx and rebuild the affected days.
-func DeleteClosedSessions(ctx context.Context, tx pgx.Tx, siteID int32, sql string, args ...any) (int64, error) {
-	rows, err := tx.Query(ctx, sql, args...)
+func DeleteClosedSessions(ctx context.Context, tx pgx.Tx, siteID int32, targetSQL string, args ...any) (found, deleted int64, err error) {
+	if err := tx.QueryRow(ctx, `select count(*) from (`+targetSQL+`) target`, args...).Scan(&found); err != nil || found == 0 {
+		return 0, 0, err
+	}
+	rows, err := tx.Query(ctx, `with target as (`+targetSQL+`)
+		delete from sessions_closed s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid
+		returning s.day,s.visitor_id`, args...)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var days []time.Time
 	var visitors []int64
@@ -80,15 +87,15 @@ func DeleteClosedSessions(ctx context.Context, tx pgx.Tx, siteID int32, sql stri
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if len(days) == 0 {
-		return 0, nil
+		return found, 0, nil
 	}
 	if _, err := tx.Exec(ctx, reflagVisitorsSQL, siteID, days, visitors); err != nil {
-		return 0, fmt.Errorf("repair visitor flags: %w", err)
+		return 0, 0, fmt.Errorf("repair visitor flags: %w", err)
 	}
-	return tag.RowsAffected(), nil
+	return found, tag.RowsAffected(), nil
 }
 
 // trimClosedSessionsSQL recomputes closed sessions $5 of site $4 on day $1 from

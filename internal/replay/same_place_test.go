@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -71,6 +70,30 @@ func TestSamePlace(t *testing.T) {
 	}
 }
 
+func TestIsPlace(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	s3 := s3Place("https://s3.example.com", "replays", "a")
+	for name, test := range map[string]struct {
+		a, b StorageSettings
+		want bool
+	}{
+		"symlink":       {diskPlace(dir), diskPlace(link), true},
+		"folder inside": {diskPlace(dir), diskPlace(filepath.Join(dir, "in")), false},
+		"disk and S3":   {diskPlace(dir), s3, false},
+		"same S3":       {s3, s3Place("https://S3.example.com/", "replays", "/a/"), true},
+		"other prefix":  {s3, s3Place("https://s3.example.com", "replays", "b"), false},
+		"inside":        {s3Place("https://s3.example.com", "replays", ""), s3Place("https://s3.example.com", "replays", "replay"), false},
+	} {
+		if got, err := IsPlace(test.a, test.b); err != nil || got != test.want {
+			t.Errorf("%s: IsPlace = %v, %v; want %v", name, got, err, test.want)
+		}
+	}
+}
+
 func TestSamePlaceThatCannotBeTold(t *testing.T) {
 	dir := t.TempDir()
 	link, loop := filepath.Join(dir, "link"), filepath.Join(dir, "loop")
@@ -93,13 +116,6 @@ func TestSamePlaceThatCannotBeTold(t *testing.T) {
 			t.Errorf("%s: SamePlace the other way = %v, want an error", name, same)
 		}
 	}
-}
-
-// ignoresConditions is an S3 storage that replaces an object despite If-None-Match.
-type ignoresConditions struct{ BlobStore }
-
-func (s ignoresConditions) PutIfAbsent(context.Context, string, io.Reader) (bool, error) {
-	return true, nil
 }
 
 func TestMoveOntoItselfKeepsTheRecordings(t *testing.T) {
@@ -131,10 +147,6 @@ func TestMoveOntoItselfKeepsTheRecordings(t *testing.T) {
 	}
 	for name, open := range map[string]func(*testing.T) (BlobStore, BlobStore){
 		"disk": disk, "S3": s3,
-		"S3 without conditions": func(t *testing.T) (BlobStore, BlobStore) {
-			from, to := s3(t)
-			return from, ignoresConditions{to}
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -145,101 +157,44 @@ func TestMoveOntoItselfKeepsTheRecordings(t *testing.T) {
 			// The second state is of an older version that stopped before a deletion.
 			for _, state := range []string{`{}`, `{"last_key":"` + keys[0] + `","pending_delete":"` + keys[0] + `"}`} {
 				setMigration(t, pool, state)
-				if err := RunMigration(ctx, pool, from, to); err != nil {
-					t.Fatal(err)
+				if err := moveAll(ctx, pool, &MoveRequest{}, from, to); !errors.Is(err, ErrSamePlace) {
+					t.Fatalf("error = %v, want ErrSamePlace", err)
 				}
 				for _, key := range keys {
 					assertBlob(t, ctx, from, key, "text")
 				}
-				assertLeft(t, pool, 2) // the style sheet is no conflict
+				if markers, err := from.List(ctx, moveFolder); err != nil || len(markers) != 0 {
+					t.Errorf("markers are left: %v, %v", markers, err)
+				}
 			}
 		})
 	}
 }
 
-func TestMoveKeepsTheOldFileIfTheNewPlaceHasOne(t *testing.T) {
-	ctx := context.Background()
-	pool, _ := testpg.New(t)
-	from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
-	first, second, third := "replay/1/2026-10-08/1.gz", "replay/1/2026-10-08/2.gz", "replay/1/2026-10-08/3.gz"
-	putBlobs(t, from, "old", first, second, third)
-	putBlobs(t, to, "new", second)
-	// An older version stopped before it deleted this one, which it had not copied.
-	setMigration(t, pool, `{"last_key":"`+first+`","pending_delete":"`+first+`"}`)
-	if err := RunMigration(ctx, pool, from, to); err != nil {
-		t.Fatal(err)
-	}
-	assertBlob(t, ctx, from, first, "old")
-	assertBlob(t, ctx, from, second, "old")
-	assertBlob(t, ctx, to, second, "new")
-	assertBlob(t, ctx, to, third, "old")
-	assertBlobMissing(t, ctx, from, third)
-	assertLeft(t, pool, 2)
-}
-
 // afterCopy calls then when a file was copied, before the source is deleted.
 type afterCopy struct {
-	BlobStore
+	taker
 	then func(key string)
 }
 
-func (s afterCopy) PutIfAbsent(ctx context.Context, key string, reader io.Reader) (bool, error) {
-	stored, err := s.BlobStore.PutIfAbsent(ctx, key, reader)
+func (s afterCopy) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error) {
+	taken, err := s.taker.take(ctx, key, source, size, mode)
 	s.then(key)
-	return stored, err
+	return taken, err
 }
 
-func TestMoveKeepsARecordingThatGrows(t *testing.T) {
-	ctx := context.Background()
-	const grows, other = "replay/1/2026-10-08/1.gz", "replay/1/2026-10-08/2.gz"
-	t.Run("disk", func(t *testing.T) {
-		pool, _ := testpg.New(t)
-		from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
-		putBlobs(t, from, "part 1", grows, other)
-		err := RunMigration(ctx, pool, from, afterCopy{to, func(key string) {
-			if key == grows {
-				if _, err := from.Append(ctx, key, bytes.NewBufferString(", part 2")); err != nil {
-					t.Error(err)
-				}
-			}
-		}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertBlob(t, ctx, from, grows, "part 1, part 2")
-		assertBlobMissing(t, ctx, from, other)
-		assertLeft(t, pool, 1)
-	})
-	t.Run("S3", func(t *testing.T) {
-		pool, _ := testpg.New(t)
-		server := newFakeS3(t)
-		from, err := NewS3Store(S3Settings{
-			Endpoint: server.URL(), Bucket: "replays", Region: "us-east-1", AccessKey: "a", SecretKey: "s",
-		}, t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		putBlobs(t, from, "part 1", grows, other)
-		err = RunMigration(ctx, pool, from, afterCopy{newMigrationDiskStore(t), func(key string) {
-			if key == grows {
-				server.mu.Lock()
-				defer server.mu.Unlock()
-				server.objects[key] = []byte("part 1, part 2")
-			}
-		}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertBlob(t, ctx, from, grows, "part 1, part 2")
-		assertBlobMissing(t, ctx, from, other)
-		assertLeft(t, pool, 1)
-	})
+// noSize is a storage that does not answer when it is asked for a size after the copy.
+type noSize struct {
+	*DiskStore
+	asked int
 }
 
-// noSize is a storage that does not answer when it is asked for a size.
-type noSize struct{ *DiskStore }
-
-func (noSize) Size(context.Context, string) (int64, error) { return 0, errors.New("no answer") }
+func (s *noSize) Size(ctx context.Context, key string) (int64, error) {
+	if s.asked++; s.asked > 1 {
+		return 0, errors.New("no answer")
+	}
+	return s.DiskStore.Size(ctx, key)
+}
 
 func TestMoveKeepsTheSourceIfItsSizeCannotBeRead(t *testing.T) {
 	ctx := context.Background()
@@ -247,44 +202,76 @@ func TestMoveKeepsTheSourceIfItsSizeCannotBeRead(t *testing.T) {
 	from := newMigrationDiskStore(t)
 	const key = "replay/1/2026-10-08/1.gz"
 	putBlobs(t, from, "text", key)
-	if err := RunMigration(ctx, pool, noSize{from}, newMigrationDiskStore(t)); err != nil {
-		t.Fatal(err)
+	if err := moveAll(ctx, pool, &MoveRequest{}, &noSize{DiskStore: from}, newMigrationDiskStore(t)); err == nil {
+		t.Fatal("the move goes on without the size")
 	}
 	assertBlob(t, ctx, from, key, "text")
-	assertLeft(t, pool, 1)
 }
 
 func TestMoveErrorsDoNotNameTheRecording(t *testing.T) {
 	ctx := context.Background()
 	const key = "replay/1/2026-10-08/424242.gz"
-	for name, state := range map[string]string{"destination": `{}`, "source of an old deletion": `{"last_key":"` + key + `","pending_delete":"` + key + `"}`} {
+	for name, inSource := range map[string]bool{"destination": false, "source": true} {
 		t.Run(name, func(t *testing.T) {
 			pool, _ := testpg.New(t)
 			from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
 			putBlobs(t, from, "text", key)
-			broken := to
-			if state != `{}` {
-				broken = from
-				if err := os.Remove(filepath.Join(from.dir, key)); err != nil {
+			path := filepath.Join(to.dir, key)
+			if inSource {
+				path = filepath.Join(from.dir, key)
+				if err := os.Chmod(path, 0); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// A link that leads to itself cannot be opened, and is not a missing file.
+				if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o750), os.Symlink(filepath.Base(path), path)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			// A link that leads to itself cannot be opened, and is not a missing file.
-			link := filepath.Join(broken.dir, key)
-			if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Base(link), link); err != nil {
-				t.Fatal(err)
-			}
-			setMigration(t, pool, state)
-			err := RunMigration(ctx, pool, from, to)
-			var path *fs.PathError
-			if !errors.As(err, &path) || strings.Contains(err.Error(), "424242") {
+			err := moveAll(ctx, pool, &MoveRequest{}, from, to)
+			var cause *fs.PathError
+			if !errors.As(err, &cause) || strings.Contains(err.Error(), "424242") {
 				t.Fatalf("error = %v, want the cause without the number of the visit", err)
 			}
 		})
 	}
+}
+
+// moveAll is a run of a new server. The database has the recordings.
+func moveAll(ctx context.Context, pool *pgxpool.Pool, request *MoveRequest, from, to BlobStore) error {
+	if err := indexRecordings(ctx, pool, from); err != nil {
+		return err
+	}
+	return newMoving(pool, request, from, to).Move(ctx)
+}
+
+func newMoving(pool *pgxpool.Pool, request *MoveRequest, from, to BlobStore) *MovingStore {
+	return NewMovingStore(pool, request, to, func() (BlobStore, error) { return from, nil })
+}
+
+func indexRecordings(ctx context.Context, pool *pgxpool.Pool, store BlobStore) error {
+	if s3, ok := store.(*S3Store); ok {
+		if err := s3.spills.scan(); err != nil {
+			return err
+		}
+	}
+	blobs, err := store.List(ctx, "replay")
+	if err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `create table if not exists replay_sessions_202610 partition of replay_sessions for values from ('2026-10-01') to ('2026-11-01')`); err != nil {
+		return err
+	}
+	for _, blob := range blobs {
+		if _, err := pool.Exec(ctx, `
+			insert into replay_sessions(site_id, session_id, started_at, last_seen_at, day, blob_key)
+			select part[1]::int, part[2]::bigint, '2026-10-08 10:00Z', now(), '2026-10-08', $1
+			from regexp_match($1, '^replay/([0-9]+)/[-0-9]+/([0-9]{1,18})\.gz$') part where part is not null
+			on conflict do nothing`, blob.Key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func setMigration(t *testing.T, pool *pgxpool.Pool, state string) {

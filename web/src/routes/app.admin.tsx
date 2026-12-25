@@ -4,7 +4,7 @@ import { ManagedNotice } from '@/features/admin/ManagedNotice'
 import { createAuthConfigApi } from '@/features/auth/api'
 import { PageContainer } from '@/components/PageContainer'
 import { queryClient } from '@/lib/queryClient'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { meQueryOptions } from './app.$org'
 
 export const Route = createFileRoute('/app/admin')({
@@ -21,15 +21,15 @@ export const Route = createFileRoute('/app/admin')({
 })
 
 const sections = [
-  ['/app/admin/users', en.admin.users],
-  ['/app/admin/organizations', en.admin.organizations],
-  ['/app/admin/sites', en.admin.sites],
-  ['/app/admin/settings', en.admin.settings],
-  ['/app/admin/email', en.admin.email],
-  ['/app/admin/security', en.admin.security],
-  ['/app/admin/audit', en.admin.audit],
-  ['/app/admin/system', en.admin.system],
-  ['/app/admin/update', en.admin.update],
+  ['/app/admin/users', mainAdmin.users],
+  ['/app/admin/organizations', mainAdmin.organizations],
+  ['/app/admin/sites', mainAdmin.sites],
+  ['/app/admin/settings', mainAdmin.settings],
+  ['/app/admin/email', mainAdmin.email],
+  ['/app/admin/security', mainAdmin.security],
+  ['/app/admin/audit', mainAdmin.audit],
+  ['/app/admin/system', mainAdmin.system],
+  ['/app/admin/update', mainAdmin.update],
 ] as const
 
 // Content inside the app shell: the administration section tabs and the page.
@@ -38,7 +38,7 @@ function AdminLayout() {
   if (managed) return <ManagedNotice />
   return (
     <PageContainer width="narrow">
-      <nav aria-label={en.admin.nav} className="flex flex-wrap gap-1">
+      <nav aria-label={mainAdmin.nav} className="flex flex-wrap gap-1">
         {sections.map(([to, label]) => (
           <Link key={to} to={to} className="inline-flex max-sm:min-h-11 items-center rounded-md px-3 text-sm hover:bg-muted" activeProps={{ className: 'bg-muted font-medium', 'aria-current': 'page' }}>{label}</Link>
         ))}

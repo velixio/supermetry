@@ -10,6 +10,7 @@ import (
 )
 
 func TestClosedSchemaHasExpectedColumns(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -45,6 +46,7 @@ select exists(
 }
 
 func TestClosedSchemaPartitionsCoverMonths(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {

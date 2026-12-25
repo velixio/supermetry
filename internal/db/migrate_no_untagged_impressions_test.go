@@ -8,6 +8,7 @@ import (
 )
 
 func TestNoUntaggedImpressionsMigrationCleansRowsAndRejectsEmptyCampaign(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	conn, err := pool.Acquire(ctx)

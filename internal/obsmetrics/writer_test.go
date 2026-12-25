@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/testpg"
 )
 
@@ -175,20 +176,25 @@ func TestWriterSeriesCapAndQueueFull(t *testing.T) {
 func TestWriterDropsPointsWithoutPartition(t *testing.T) {
 	pool := fixture(t)
 	st := &countStats{}
-	w := newWriter(t, pool, WriterConfig{}, st)
+	lost := 0
+	w := newWriter(t, pool, WriterConfig{Drop: func(site int32, _ time.Time, reason dropstats.Reason) {
+		if site == 7 && reason == dropstats.AppNotStored {
+			lost++
+		}
+	}}, st)
 	p := gaugePoint("m", 0, 1)
 	p.TS = testNow.AddDate(0, 0, -10)
 	w.Enqueue([]Point{p, gaugePoint("m", 0, 2)})
 	w.Flush(context.Background())
-	if st.m["metric_no_partition"] != 1 || count(t, pool, `select count(*) from metric_points`) != 1 {
-		t.Fatalf("stats %v", st.m)
+	if st.m["metric_no_partition"] != 1 || lost != 1 || count(t, pool, `select count(*) from metric_points`) != 1 {
+		t.Fatalf("stats %v, %d counted for the project", st.m, lost)
 	}
 }
 
 func TestWriterKeepsOtherPointsWhenOneIsRefused(t *testing.T) {
 	pool := fixture(t)
 	st := &countStats{}
-	w := newWriter(t, pool, WriterConfig{RetryDelay: time.Millisecond}, st)
+	w := newWriter(t, pool, WriterConfig{}, st)
 	points := []Point{gaugePoint("a", 1, 1), gaugePoint("b\x00", 2, 1), gaugePoint("c", 3, 1)}
 	if _, ok := w.Enqueue(points); !ok {
 		t.Fatal("enqueue refused")
@@ -196,5 +202,19 @@ func TestWriterKeepsOtherPointsWhenOneIsRefused(t *testing.T) {
 	w.Flush(context.Background())
 	if n := count(t, pool, `select count(*) from metric_points`); n != 2 || st.m["metric_write_failed"] != 1 {
 		t.Fatalf("stored %d, failed %d", n, st.m["metric_write_failed"])
+	}
+}
+
+// Rows that wait during the deletion of their project are not written after it.
+func TestPointsOfADeletedProjectAreNotStored(t *testing.T) {
+	pool := fixture(t)
+	if _, err := pool.Exec(t.Context(), `update sites set deleted_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	w := newWriter(t, pool, WriterConfig{}, &countStats{})
+	w.Enqueue([]Point{gaugePoint("m", 0, 1)})
+	w.Flush(t.Context())
+	if n := count(t, pool, `select count(*) from metric_points`); n != 0 {
+		t.Errorf("%d stored", n)
 	}
 }

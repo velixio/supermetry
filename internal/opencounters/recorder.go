@@ -123,6 +123,10 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
 	r.mu.Lock()
+	// Total removes a miss only when the same name is asked again.
+	for key := range r.misses {
+		r.missCachedLocked(key)
+	}
 	cold := make([]string, 0, min(coldBatchSize, len(r.cold)))
 	selected := make(map[string]bool, cap(cold))
 	for key, counted := range r.cold {

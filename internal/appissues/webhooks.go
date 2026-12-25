@@ -291,9 +291,11 @@ func (s *Service) givesUp(run *webhookRun) bool {
 // claimWebhook takes the next row that was due when the run began. While emails wait it
 // leaves out those that have only emails. They keep their time, so the one that has
 // waited longest is the first when emails go on. Those that are too old are given up.
+// The rows of a deleted project wait for its restore.
 func (s *Service) claimWebhook(ctx context.Context, run *webhookRun) (r outboxRow, ok bool, err error) {
 	err = s.pool.QueryRow(ctx, `update app_issue_webhook_outbox set next_at = $2
 where id = (select id from app_issue_webhook_outbox o where done_at is null and next_at <= $1
+  and exists(select 1 from sites s join orgs g on g.id = s.org_id where s.id = o.site_id and s.deleted_at is null and g.deleted_at is null)
   and (not $3 or ($5 and created_at <= $4) or exists(select 1 from notification_channels c where c.id = any(o.channel_ids) and c.kind <> 'email'))
   order by next_at, id limit 1 for update skip locked)
 returning id, site_id, issue_id, kind, actor_user_id, channel_ids, attempts, coalesce(sent_to, '{}'), created_at`, run.now, s.now().Add(webhookLease), run.emails.Waits(), run.now.Add(-webhookMaxAge), s.givesUp(run)).

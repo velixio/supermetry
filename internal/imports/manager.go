@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"supermetry/internal/shownerror"
 )
 
 var (
@@ -30,6 +33,9 @@ type Job struct {
 // untouched on shutdown so the import can resume at the next start.
 type PullRunner interface {
 	RunPull(ctx context.Context, importID int64) error
+	// Waiting lists the pulls to run. Those of a deleted project are not among them, so
+	// after a restore they are found here.
+	Waiting(ctx context.Context) ([]int64, error)
 }
 
 type LifecycleStore interface {
@@ -47,6 +53,8 @@ type Manager struct {
 	process func(context.Context, Source, string, *time.Location) (Aggregate, ParseStats, error)
 	pull    PullRunner
 
+	waitingEvery time.Duration
+
 	mu      sync.Mutex
 	running bool
 	stopped bool
@@ -56,7 +64,7 @@ func NewManager(store LifecycleStore, queueSize int) *Manager {
 	if queueSize < 1 {
 		queueSize = 1
 	}
-	return &Manager{store: store, jobs: make(chan Job, queueSize), process: ProcessFileInLocation}
+	return &Manager{store: store, jobs: make(chan Job, queueSize), process: ProcessFileInLocation, waitingEvery: time.Minute}
 }
 
 // SetPullRunner enables pull imports; call it before Run.
@@ -96,6 +104,8 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.mu.Unlock()
 	defer m.stopAndRemoveQueuedFiles()
 
+	waiting := time.NewTicker(m.waitingEvery)
+	defer waiting.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -106,6 +116,31 @@ func (m *Manager) Run(ctx context.Context) error {
 				return context.Cause(ctx)
 			}
 			m.runJob(ctx, job)
+		case <-waiting.C:
+			m.queueWaiting(ctx)
+		}
+	}
+}
+
+// queueWaiting queues the pulls that wait, if nothing else does. A pull that gets into
+// the queue twice runs once, because SetRunning takes only a pending one.
+func (m *Manager) queueWaiting(ctx context.Context) {
+	m.mu.Lock()
+	runner := m.pull
+	m.mu.Unlock()
+	if runner == nil || len(m.jobs) > 0 {
+		return
+	}
+	ids, err := runner.Waiting(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("could not look for waiting imports", "error", err)
+		}
+		return
+	}
+	for _, id := range ids {
+		if err := m.Queue(Job{ImportID: id, Pull: true}); err != nil {
+			return // the rest has its turn later
 		}
 	}
 }
@@ -115,9 +150,18 @@ func (m *Manager) Run(ctx context.Context) error {
 const failTimeout = 5 * time.Second
 
 func (m *Manager) markFailed(ctx context.Context, id int64, cause error) {
+	stored := shownFailure(cause)
+	if stored != cause {
+		logged := cause
+		var connection *ConnectionError
+		if errors.As(cause, &connection) {
+			logged = connection.Cause
+		}
+		slog.Error("import failed", "import_id", id, "error", logged)
+	}
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failTimeout)
 	defer cancel()
-	if err := m.store.SetFailed(failCtx, id, cause); err != nil {
+	if err := m.store.SetFailed(failCtx, id, stored); err != nil {
 		slog.Warn("mark import failed", "import_id", id, "error", err)
 	}
 }
@@ -160,7 +204,7 @@ func (m *Manager) runJob(ctx context.Context, job Job) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			slog.Error("import panicked", "import_id", job.ImportID, "panic", recovered, "stack", string(debug.Stack()))
-			m.markFailed(ctx, job.ImportID, fmt.Errorf("import failed unexpectedly"))
+			m.markFailed(ctx, job.ImportID, errInternal)
 		}
 	}()
 	if err := m.store.SetRunning(ctx, job.ImportID); err != nil {
@@ -179,7 +223,9 @@ func (m *Manager) runJob(ctx context.Context, job Job) {
 		return
 	}
 	aggregate, stats, err := m.process(ctx, job.Source, job.Path, location)
-	if err == nil {
+	if err != nil {
+		err = &fileError{err}
+	} else {
 		err = m.store.Complete(ctx, job.ImportID, aggregate, stats)
 	}
 	if err != nil {
@@ -190,7 +236,39 @@ func (m *Manager) runJob(ctx context.Context, job Job) {
 	}
 }
 
-var errInterrupted = errors.New("import interrupted by server shutdown")
+var (
+	errInterrupted = errors.New("import interrupted by server shutdown")
+	errInternal    = errors.New(shownerror.Text)
+)
+
+// fileError is what is wrong with an uploaded file, or that it could not be read.
+type fileError struct{ error }
+
+func (e *fileError) Unwrap() error { return e.error }
+
+// shownFailure is the error that the people of the site see for a failed import: cause if its text
+// is about the file or the other service, and errInternal for all others, such as database errors.
+func shownFailure(cause error) error {
+	var connection *ConnectionError
+	if errors.As(cause, &connection) {
+		return connection
+	}
+	var path *fs.PathError // it names the temporary file
+	if errors.As(cause, &path) {
+		return errInternal
+	}
+	var file *fileError
+	var remote *RemoteError
+	if errors.As(cause, &file) || errors.As(cause, &remote) {
+		return cause
+	}
+	for _, known := range []error{errInterrupted, ErrPullNotEnabled, ErrPullInvalid, ErrGA4NotConfigured, ErrGA4Connection, errSecretLost, errGA4SecretLost} {
+		if errors.Is(cause, known) {
+			return cause
+		}
+	}
+	return errInternal
+}
 
 func (m *Manager) stopAndRemoveQueuedFiles() {
 	m.mu.Lock()

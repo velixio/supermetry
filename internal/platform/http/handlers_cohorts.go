@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -102,35 +103,20 @@ func (h *handler) duplicateCohort(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, copied)
 }
 
-// cohortPrincipal resolves a cohort by id and authorizes a write against its
-// site. Unknown ids and cohorts of sites the caller cannot see are both 404.
+// cohortPrincipal finds the cohort of the URL and authorizes a write, see findNumbered.
 func (h *handler) cohortPrincipal(w http.ResponseWriter, r *http.Request) (authz.Principal, api.Cohort, bool) {
 	principal, ok := h.principal(w, r)
 	if !ok {
 		return authz.Principal{}, api.Cohort{}, false
 	}
-	id, err := parseInt64(r.PathValue("cohort"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "cohort not found")
-		return authz.Principal{}, api.Cohort{}, false
-	}
-	cohort, err := cohorts.New(h.deps.Store).Get(r.Context(), id)
-	if errors.Is(err, cohorts.ErrNotFound) {
-		writeProblem(w, http.StatusNotFound, "Not found", "cohort not found")
-		return authz.Principal{}, api.Cohort{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, api.Cohort{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, cohort.SiteId); !ok {
-		return authz.Principal{}, api.Cohort{}, false
-	}
-	if !roleAllowed(principal.Role, h.resourceRoles(r)) || !authz.Can(principal, authz.ActionSegmentsEdit, cohort.SiteId) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, api.Cohort{}, false
-	}
-	return principal, cohort, true
+	_, cohort, ok := findNumbered(h, w, r, principal, numbered[api.Cohort]{
+		name: "cohort", param: "cohort", action: authz.ActionSegmentsEdit, roles: h.resourceRoles(r), ready: h.deps.Store != nil, missing: cohorts.ErrNotFound,
+		get: func(ctx context.Context, id int64) (api.Cohort, int32, error) {
+			cohort, err := cohorts.New(h.deps.Store).Get(ctx, id)
+			return cohort, cohort.SiteId, err
+		},
+	})
+	return principal, cohort, ok
 }
 
 func cohortError(w http.ResponseWriter, err error) {

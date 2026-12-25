@@ -201,8 +201,7 @@ func needsUnmigratedDatabase() bool {
 	for {
 		frame, more := frames.Next()
 		file := filepath.ToSlash(frame.File)
-		if strings.HasSuffix(file, "_test.go") && (strings.Contains(file, "/internal/db/") ||
-			strings.HasSuffix(file, "/internal/replay/migrate_test.go")) {
+		if strings.HasSuffix(file, "_test.go") && strings.Contains(file, "/internal/db/") {
 			return true
 		}
 		if !more {

@@ -6,14 +6,14 @@ import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Filter } from '@/lib/search'
 import { useStats } from '@/lib/stats'
-import { en } from '@/messages/en'
+import { mainJourneys } from '@/messages/mainJourneys'
 
 import { useJourneyReport } from './api'
 import { JourneyControls } from './JourneyControls'
 import { JourneyFlow } from './JourneyFlow'
 import type { JourneyDirection } from './types'
 
-const t = en.journeyUi
+const t = mainJourneys
 
 type JourneysPageProps = {
   siteId: number

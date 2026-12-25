@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { authProblemMessage } from '@/features/auth/api'
-import { en } from '@/messages/en'
+import { serverErrors } from '@/messages/serverErrors'
 
 import { ApiProblem, readApiProblem, retryQuery } from './apiProblem'
 
@@ -13,11 +13,21 @@ describe('a locked second factor', () => {
     expect(problem.message).toBe(`Too many wrong codes. Try again in ${wait}.`)
     expect(authProblemMessage(problem)).toBe(problem.message)
   })
+})
 
-  it('keeps the message of other limits', async () => {
-    const problem = await answer('60', { detail: 'retry after the indicated delay' })
-    expect(problem.message).toBe('retry after the indicated delay')
-    expect(authProblemMessage(problem)).toBe(en.auth.rateLimited)
+describe('another limit', () => {
+  it.each([['60', '1 minute'], ['600', '10 minutes']])('says how long to wait for Retry-After %s', async (seconds, wait) => {
+    const problem = await answer(seconds, { code: 'rate_limited', detail: 'retry after the indicated delay' })
+    expect(problem.message).toBe(`Too many attempts. Try again in ${wait}.`)
+    expect(authProblemMessage(problem)).toBe(problem.message)
+  })
+
+  it.each(['', '0', '-5', '1', '59', 'Wed, 21 Oct 2026 07:28:00 GMT', '60, 60', '1e999'])('gives no time for Retry-After "%s", which is short or unusable', async (value) => {
+    expect((await answer(value, { code: 'rate_limited', detail: 'retry after the indicated delay' })).message).toBe(serverErrors.rate_limited)
+  })
+
+  it('keeps a text that gives its own reason', async () => {
+    expect((await answer('5', { detail: 'another import preview is already running' })).message).toBe('another import preview is already running')
   })
 })
 

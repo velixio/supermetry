@@ -194,7 +194,8 @@ select 7, $1::date, 9000 + n, 0, 1, 1, 0 from generate_series(1, $2::int) n`, da
 		}
 	}
 	want := map[string]int{
-		"2026-10-06": 5, "2026-10-10": 2, "2026-10-13": 2, // kept
+		"2026-10-06": 8,                  // kept, and the 3 with events added
+		"2026-10-10": 2, "2026-10-13": 2, // kept
 		"2026-10-07": 2, "2026-10-08": 2, "2026-10-09": 1, // had none
 		"2026-10-15": 1, // replaced, and nothing for 10-14
 	}
@@ -234,5 +235,112 @@ values (7, $1, $1, 'e1', 'error', '1.0.0', 'ios')`, day("2026-10-08").Add(12*tim
 	}
 	if days != 4 || releases != 2 || installs != 8 {
 		t.Fatalf("%d days, %d release rows, %d active installs, want 4, 2, 8", days, releases, installs)
+	}
+}
+
+// The job reaches as far back as reports may be late, which can be further than
+// the raw data of a project with a short retention.
+func TestRecomputeRecentKeepsStoredActiveInstallsOfOldDays(t *testing.T) {
+	ctx := context.Background()
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true) // events of 3, 2, 2 and 1 installs from 10-06 to 10-09
+	for _, d := range []string{"2026-10-04", "2026-10-06", "2026-10-07", "2026-10-08"} {
+		if _, err := p.Pool.Exec(ctx, `insert into app_active_day (site_id, day, visitor_id, events, screens, sessions, engagement_ms)
+select 7, $1::date, 9000 + n, 0, 1, 1, 0 from generate_series(1, 5) n`, day(d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	if _, err := approllup.RecomputeRecent(ctx, p.Pool, []approllup.Target{{SiteID: p.SiteID, LookbackDays: 10}}, now); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{
+		"2026-10-04": 5, "2026-10-06": 8, "2026-10-07": 7, // seven days back and more: kept and added to
+		"2026-10-08": 2, "2026-10-09": 1, // recent: replaced
+	}
+	if got := countByDay(t, p); !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows per day = %v, want %v", got, want)
+	}
+	// An old day without counts gets them.
+	if _, err := p.Pool.Exec(ctx, `delete from app_active_day where day = '2026-10-06'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := approllup.RecomputeRecent(ctx, p.Pool, []approllup.Target{{SiteID: p.SiteID, LookbackDays: 10}}, now); err != nil {
+		t.Fatal(err)
+	}
+	want["2026-10-06"] = 3
+	if got := countByDay(t, p); !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows per day = %v, want %v", got, want)
+	}
+}
+
+// The report age can be up to 30 days: every late report of an old day counts.
+func TestRollupsAddLateReportsToOldDays(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
+	runs := map[string]func(p *appfixture.Product) error{
+		"job": func(p *appfixture.Product) error {
+			_, err := approllup.RecomputeRecent(ctx, p.Pool, []approllup.Target{{SiteID: p.SiteID, LookbackDays: 30}}, now)
+			return err
+		},
+		"command": func(p *appfixture.Product) error {
+			_, err := approllup.RecomputeAll(ctx, p.Pool, now)
+			return err
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			p := appfixture.NewProduct(t, "UTC")
+			recompute := func(want int) []string {
+				t.Helper()
+				if err := run(p); err != nil {
+					t.Fatal(err)
+				}
+				if got := countByDay(t, p)["2026-10-06"]; got != want {
+					t.Fatalf("10-06 has %d active installs, want %d", got, want)
+				}
+				return dumpProduct(t, p)
+			}
+			at := func(hour int) time.Time { return time.Date(2026, 10, 6, hour, 0, 0, 0, time.UTC) }
+			hit := func(install string, hour int) appfixture.ProductHit {
+				return appfixture.ProductHit{Install: install, At: at(hour), Screen: "/home", Platform: "ios", Country: "DE", Release: "1.0.0", EngagementMS: 100}
+			}
+			p.Add(t, hit("A", 8))
+			recompute(1)
+			p.Add(t, hit("B", 8), hit("B", 14), hit("C", 8), hit("D", 14))
+			first := recompute(4)
+			if second := recompute(4); !reflect.DeepEqual(first, second) {
+				t.Fatalf("a second run changed the rows\nfirst  %q\nsecond %q", first, second)
+			}
+
+			// A stored install with more events than before is raised, and its
+			// last release follows.
+			late := hit("A", 16)
+			late.Release, late.Country = "1.1.0", ""
+			purchase := late
+			purchase.Screen, purchase.Event = "", "purchase"
+			p.Add(t, late, purchase)
+			raised := recompute(4)
+			var release, country string
+			var events, screens, sessions, engagement int
+			if err := p.Pool.QueryRow(ctx, `select release, country, events, screens, sessions, engagement_ms
+from app_active_day where day = '2026-10-06' and visitor_id = $1`, p.Visitor("A")).Scan(&release, &country, &events, &screens, &sessions, &engagement); err != nil {
+				t.Fatal(err)
+			}
+			if release != "1.1.0" || country != "DE" || events != 1 || screens != 2 || sessions != 1 || engagement != 300 {
+				t.Fatalf("A = %q %q ev=%d sc=%d se=%d ms=%d, want 1.1.0 DE 1 2 1 300", release, country, events, screens, sessions, engagement)
+			}
+
+			// Half of the raw data is gone: all of C, and part of A and B.
+			if tag, err := p.Pool.Exec(ctx, `delete from events where site_id = $1 and ts < $2`, p.SiteID, at(12)); err != nil || tag.RowsAffected() != 3 {
+				t.Fatalf("deleted %d events, %v; want 3", tag.RowsAffected(), err)
+			}
+			if got := recompute(4); !reflect.DeepEqual(got, raised) {
+				t.Fatalf("expired raw data changed the rows\nbefore %q\nafter  %q", raised, got)
+			}
+			// Another late report still counts.
+			p.Add(t, hit("E", 20))
+			recompute(5)
+		})
 	}
 }

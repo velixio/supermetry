@@ -108,7 +108,7 @@ func TestOrgExportEndpoints(t *testing.T) {
 		}
 	}
 	// Private endpoint without the operator opt-in is refused.
-	body := `{"name":"n","frequency":"daily","endpoint":"https://127.0.0.1:9000","region":"us-east-1","bucket":"b","access_key_id":"k","secret":"s"}`
+	body := `{"name":"n","frequency":"daily","endpoint":"https://127.0.0.1:9000","region":"us-east-1","bucket":"backups","access_key_id":"k","secret":"s"}`
 	if got := starsRequest(h, http.MethodPost, base+"/export-schedules", "owner", body); got.Code != http.StatusBadRequest {
 		t.Fatalf("private endpoint = %d %s", got.Code, got.Body)
 	}

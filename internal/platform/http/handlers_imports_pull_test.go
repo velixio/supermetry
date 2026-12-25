@@ -139,6 +139,7 @@ func TestPullErrorsMapToProblems(t *testing.T) {
 		{imports.ErrGA4Connection, 404, "connection not found"},
 		{&imports.RemoteError{Err: fmt.Errorf("%w: check the key", imports.ErrRemoteAuth)}, 422, "check the key"},
 		{&imports.RemoteError{Err: errors.New("Plausible answered HTTP 500")}, 502, "HTTP 500"},
+		{&imports.RemoteError{Err: &imports.ConnectionError{Cause: errors.New("dial 192.0.2.7: refused")}}, 502, "import_remote_unreachable"},
 		{fmt.Errorf("wrapped: %w", context.DeadlineExceeded), 504, "shorter date range"},
 	} {
 		handler := pullHandler(authz.RoleOwner, &pullStub{err: tt.err}, &pullQueue{}, &importTestStore{})
@@ -147,6 +148,9 @@ func TestPullErrorsMapToProblems(t *testing.T) {
 			handler.ServeHTTP(response, pullRequestFor("POST", target, `{"method":"plausible_api"}`))
 			if response.Code != tt.status || !strings.Contains(response.Body.String(), tt.detail) || response.Header().Get("Content-Type") != "application/problem+json" {
 				t.Fatalf("%v on %s: status=%d body=%s", tt.err, target, response.Code, response.Body.String())
+			}
+			if strings.Contains(response.Body.String(), "192.0.2.7") {
+				t.Fatalf("%s names an address of the network: %s", target, response.Body.String())
 			}
 		}
 	}

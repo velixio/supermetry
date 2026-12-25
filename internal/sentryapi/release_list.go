@@ -1,6 +1,7 @@
 package sentryapi
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -134,11 +135,19 @@ func releaseLink(r *http.Request, rel string, results bool, cursor string) strin
 // deleteRelease removes a release and, by cascade, its deploys. Events keep
 // their release text (decision 2b-D3).
 func (h *Handler) deleteRelease(w http.ResponseWriter, r *http.Request, c *call) {
-	rel, ok := h.release(w, r, c, nil, ownRelease)
-	if !ok {
+	err := pgx.BeginFunc(r.Context(), h.deps.Pool, func(tx pgx.Tx) error {
+		rel, err := h.selectRelease(r.Context(), tx, c, r.PathValue("version"), nil, ownRelease, "for update")
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(r.Context(), `delete from app_releases where id=$1`, rel.id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		notFound(w)
 		return
 	}
-	if _, err := h.deps.Pool.Exec(r.Context(), `delete from app_releases where id=$1 and org_id=$2`, rel.id, c.orgID); err != nil {
+	if err != nil {
 		serverError(w, r, err)
 		return
 	}

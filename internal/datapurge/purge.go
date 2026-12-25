@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -16,10 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/closer"
+	"supermetry/internal/db"
+	"supermetry/internal/deletedvisits"
 	"supermetry/internal/dict"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/scheduler"
+	"supermetry/internal/shownerror"
 )
 
 const (
@@ -31,12 +33,15 @@ const (
 	sourceMaxLen = 253
 	// keepSessions is how long the visits of a finished purge stay known. An event
 	// that had to wait in the writer until then is left out.
-	keepSessions  = 48 * time.Hour
-	statusPending = "pending"
-	statusRunning = "running"
-	statusSettle  = "settling"
-	statusDone    = "done"
-	statusFailed  = "failed"
+	keepSessions = 48 * time.Hour
+	// keepFailedSessions is how long those of a failed purge stay known, for the next
+	// purge of the project, which corrects their days.
+	keepFailedSessions = 30 * 24 * time.Hour
+	statusPending      = "pending"
+	statusRunning      = "running"
+	statusSettle       = "settling"
+	statusDone         = "done"
+	statusFailed       = "failed"
 )
 
 var (
@@ -153,10 +158,12 @@ type Worker struct {
 	invalidateSite func(int32)
 	now            func() time.Time
 	forgotten      time.Time
+	extra          deletedvisits.ExtraPasses
+	lockTimeout    time.Duration
 }
 
 func NewWorker(pool *pgxpool.Pool, invalidateSite func(int32)) *Worker {
-	return &Worker{pool: pool, invalidateSite: invalidateSite, now: time.Now}
+	return &Worker{pool: pool, invalidateSite: invalidateSite, now: time.Now, extra: deletedvisits.ExtraPasses{}, lockTimeout: db.BatchLockTimeout}
 }
 
 func (w *Worker) Job() scheduler.Job {
@@ -184,13 +191,13 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		return err
 	}
 	if err := w.process(ctx, request); err != nil {
-		slog.ErrorContext(ctx, "data purge failed", "purge_id", request.id, "site_id", request.siteID, "error", err)
-		return w.fail(ctx, request, err)
+		return w.fail(ctx, request, shownerror.Internal(ctx, "data purge failed", err, "purge_id", request.id, "site_id", request.siteID))
 	}
 	return nil
 }
 
-// forgetSessions deletes the visits of old purges, about once an hour.
+// forgetSessions deletes the visits of old purges, also of failed ones, about once
+// an hour.
 func (w *Worker) forgetSessions(ctx context.Context) error {
 	now := w.now()
 	if now.Sub(w.forgotten) < time.Hour {
@@ -198,7 +205,9 @@ func (w *Worker) forgetSessions(ctx context.Context) error {
 	}
 	if _, err := w.pool.Exec(ctx, `
 		delete from data_purge_sessions where request_id in (
-			select id from data_purge_requests where status='done' and completed_at < $1)`, now.Add(-keepSessions)); err != nil {
+			select id from data_purge_requests
+			where status='done' and completed_at < $1 or status='failed' and updated_at < $2)`,
+		now.Add(-keepSessions), now.Add(-keepFailedSessions)); err != nil {
 		return fmt.Errorf("forget the visits of old data purges: %w", err)
 	}
 	w.forgotten = now
@@ -212,7 +221,7 @@ func (w *Worker) claim(ctx context.Context) (claimed, bool, error) {
 			attempts=r.attempts+1, updated_at=now()
 		where r.id=(
 			select id from data_purge_requests
-			where (status='pending')
+			where (status='pending' and (settle_after is null or settle_after <= now()))
 			   or (status='running' and updated_at < now() - make_interval(secs => $1))
 			   or (status='settling' and settle_after <= now())
 			order by id for update skip locked limit 1)
@@ -227,7 +236,11 @@ func (w *Worker) claim(ctx context.Context) (claimed, bool, error) {
 	return c, true, nil
 }
 
-func (w *Worker) fail(ctx context.Context, request claimed, cause error) error {
+// fail returns the request to the queue after a pause that doubles from 5 s, or
+// fails it for good at the attempt limit. settle_after is also the time of the
+// next attempt. On a failed request it says that the first pass was over, see
+// correctFailedPurges.
+func (w *Worker) fail(ctx context.Context, request claimed, shown string) error {
 	status := statusPending
 	if request.attempts >= maxAttempts {
 		status = statusFailed
@@ -237,28 +250,43 @@ func (w *Worker) fail(ctx context.Context, request claimed, cause error) error {
 	}
 	_, err := w.pool.Exec(ctx, `
 		update data_purge_requests set status=$2,last_error=$3,updated_at=now(),
-			settle_after=case when $2='settling' then now() else settle_after end
-		where id=$1`, request.id, status, cause.Error())
+			settle_after=case when $2='failed' then case when $4 then now() end else
+				now()+least(600::double precision,5*power(2,greatest(attempts-1,0)))*interval '1 second' end
+		where id=$1`, request.id, status, shown, request.status == statusSettle)
 	return err
 }
 
 func (w *Worker) process(ctx context.Context, request claimed) error {
 	settling := request.status == statusSettle
+	before, err := deletedvisits.Listed(ctx, w.pool, "data_purge_sessions", request.id)
+	if err != nil {
+		return fmt.Errorf("count active sessions: %w", err)
+	}
 	if err := w.collect(ctx, request); err != nil {
 		return err
+	}
+	after, err := deletedvisits.Listed(ctx, w.pool, "data_purge_sessions", request.id)
+	if err != nil {
+		return fmt.Errorf("count active sessions: %w", err)
 	}
 	if err := w.deleteRows(ctx, request); err != nil {
 		return err
 	}
-	if !settling {
+	if !settling || after > before && w.extra.Another(request.id) {
 		// Events that were still in flight when the purge started can land
-		// after the first pass. A second pass after a short wait removes them.
+		// after the first pass, and the servers end the visits that are still
+		// active, see deletedvisits. A second pass after a short wait removes
+		// what they wrote until then. Only passes that fail count as attempts.
 		_, err := w.pool.Exec(ctx, `
-			update data_purge_requests set status='settling',settle_after=$2,last_error=null,updated_at=now() where id=$1`,
+			update data_purge_requests set status='settling',settle_after=$2,last_error=null,updated_at=now(),
+				attempts=greatest(attempts-1,0) where id=$1`,
 			request.id, w.now().Add(settleDelay))
 		return err
 	}
 	if err := w.rebuildDays(ctx, request); err != nil {
+		return err
+	}
+	if err := w.correctActiveDays(ctx, request); err != nil {
 		return err
 	}
 	if err := w.finish(ctx, request); err != nil {
@@ -271,7 +299,10 @@ func (w *Worker) process(ctx context.Context, request claimed) error {
 }
 
 // collect records the sessions that match the request. It is repeatable: later
-// passes add sessions that arrived since the first one.
+// passes add sessions that arrived since the first one. Visits that began after
+// the request stay: they include the next ones of visitors whose visit it ended.
+// Their start is from the visitor's clock, which intake lets run ahead by
+// deletedvisits.ClockAhead. A visit within that time after the request goes too.
 func (w *Worker) collect(ctx context.Context, request claimed) error {
 	var sourceIDs []int32
 	if request.source != "" {
@@ -302,6 +333,8 @@ func (w *Worker) collect(ctx context.Context, request claimed) error {
 		from sessions s
 		where s.site_id=$2 and coalesce(s.local_day,(s.start at time zone 'UTC')::date) between $3 and $4
 		  and (not $5 or s.source_id = any($6::int[])) and ($7='' or s.country=$7)
+		  and s.start <= (select created_at+$8::bigint*interval '1 second' from data_purge_requests where id=$1)
+		order by 2,4
 		on conflict do nothing`, `
 		insert into data_purge_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
 		select $1,s.session_id,s.visitor_id,s.day,coalesce(s.started_at,s.day::timestamptz),
@@ -309,8 +342,10 @@ func (w *Worker) collect(ctx context.Context, request claimed) error {
 		from sessions_closed s
 		where s.site_id=$2 and s.day between $3 and $4
 		  and (not $5 or s.source_id = any($6::int[])) and ($7='' or s.country=$7)
+		  and (s.started_at is null or s.started_at <= (select created_at+$8::bigint*interval '1 second' from data_purge_requests where id=$1))
+		order by 2,4
 		on conflict do nothing`} {
-		if _, err := w.pool.Exec(ctx, query, request.id, request.siteID, request.from, request.to, filterSource, sourceIDs, request.country); err != nil {
+		if _, err := w.pool.Exec(ctx, query, request.id, request.siteID, request.from, request.to, filterSource, sourceIDs, request.country, int64(deletedvisits.ClockAhead/time.Second)); err != nil {
 			return fmt.Errorf("collect sessions: %w", err)
 		}
 	}
@@ -319,70 +354,49 @@ func (w *Worker) collect(ctx context.Context, request claimed) error {
 
 func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
 	const closedSessions = "closed sessions"
-	deletes := []struct{ name, sql string }{
-		{"events", `with target as (
-				select e.tableoid,e.ctid from events e
-				where e.site_id=$1 and exists (
-					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=e.session_id
-					and e.ts between k.first_ts-interval '1 day' and k.last_ts+interval '1 day')
-				limit $3
-			) delete from events e using target t where e.tableoid=t.tableoid and e.ctid=t.ctid`},
-		{"sessions", `with target as (
-				select s.tableoid,s.ctid from sessions s where s.site_id=$1 and exists (
-					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
-					and s.start between k.first_ts-interval '1 day' and k.last_ts)
-				limit $3
-			) delete from sessions s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid`},
-		{closedSessions, `with target as (
-				select s.tableoid,s.ctid from sessions_closed s where s.site_id=$1 and exists (
-					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
-					and s.day between k.local_day-1 and k.local_day+1)
-				limit $3
-			) delete from sessions_closed s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid
-			returning s.day,s.visitor_id`},
-		{"verified sessions", `with target as (
-				select s.tableoid,s.ctid from verified_page_sessions s where s.site_id=$1 and exists (
-					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
-					and s.day between k.local_day-1 and k.local_day+1)
-				limit $3
-			) delete from verified_page_sessions s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid`},
-		{"closed custom events", `with target as (
-				select c.tableoid,c.ctid from custom_closed c where c.site_id=$1 and exists (
-					select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=c.session_id
-					and c.day between k.local_day-1 and k.local_day+1)
-				limit $3
-			) delete from custom_closed c using target t where c.tableoid=t.tableoid and c.ctid=t.ctid`},
+	// Each selects one batch of rows of its table.
+	targets := []struct{ name, table, sql string }{
+		{"events", "events", `
+			select e.tableoid,e.ctid from events e
+			where e.site_id=$1 and exists (
+				select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=e.session_id
+				and e.ts between k.first_ts-interval '1 day' and k.last_ts+interval '1 day')
+			limit $3`},
+		{"sessions", "sessions", `
+			select s.tableoid,s.ctid from sessions s where s.site_id=$1 and exists (
+				select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
+				and s.start between k.first_ts-interval '1 day' and k.last_ts)
+			limit $3`},
+		{closedSessions, "sessions_closed", `
+			select s.tableoid,s.ctid from sessions_closed s where s.site_id=$1 and exists (
+				select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
+				and s.day between k.local_day-1 and k.local_day+1)
+			limit $3`},
+		{"verified sessions", "verified_page_sessions", `
+			select s.tableoid,s.ctid from verified_page_sessions s where s.site_id=$1 and exists (
+				select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=s.session_id
+				and s.day between k.local_day-1 and k.local_day+1)
+			limit $3`},
+		{"closed custom events", "custom_closed", `
+			select c.tableoid,c.ctid from custom_closed c where c.site_id=$1 and exists (
+				select 1 from data_purge_sessions k where k.request_id=$2 and k.session_id=c.session_id
+				and c.day between k.local_day-1 and k.local_day+1)
+			limit $3`},
 	}
-	for _, deletion := range deletes {
-		for {
-			var deleted int64
-			err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-				if err := closer.LockRollupRefresh(ctx, tx); err != nil {
-					return fmt.Errorf("lock rollup refresh: %w", err)
-				}
-				if deletion.name == closedSessions {
-					var err error
-					if deleted, err = closer.DeleteClosedSessions(ctx, tx, request.siteID, deletion.sql, request.siteID, request.id, batchSize); err != nil {
-						return fmt.Errorf("delete %s: %w", deletion.name, err)
-					}
-					return nil
-				}
-				tag, err := tx.Exec(ctx, deletion.sql, request.siteID, request.id, batchSize)
-				if err != nil {
-					return fmt.Errorf("delete %s: %w", deletion.name, err)
-				}
-				deleted = tag.RowsAffected()
-				return nil
-			})
-			if err != nil {
-				return err
+	for _, target := range targets {
+		run := db.SQLBatch(`with target as (`+target.sql+`), deleted as (
+				delete from `+target.table+` d using target t where d.tableoid=t.tableoid and d.ctid=t.ctid returning 1
+			) select (select count(*) from target),(select count(*) from deleted)`, request.siteID, request.id, batchSize)
+		if target.name == closedSessions {
+			run = func(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
+				return closer.DeleteClosedSessions(ctx, tx, request.siteID, target.sql, request.siteID, request.id, batchSize)
 			}
-			if _, err := w.pool.Exec(ctx, `update data_purge_requests set updated_at=now() where id=$1`, request.id); err != nil {
-				return err
-			}
-			if deleted < batchSize {
-				break
-			}
+		}
+		if err := db.DrainBatches(ctx, w.pool, w.lockTimeout, closer.LockRollupRefresh, run, func(ctx context.Context, _ bool) error {
+			_, err := w.pool.Exec(ctx, `update data_purge_requests set updated_at=now() where id=$1`, request.id)
+			return err
+		}); err != nil {
+			return fmt.Errorf("delete %s: %w", target.name, err)
 		}
 	}
 	return nil

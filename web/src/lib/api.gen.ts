@@ -87,6 +87,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/admin/users/{user}/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a user from the sign-in provider
+         * @description Also ends the user's sessions opened through the provider and tells them by email. Audited as instance.user.sso_unlinked. With a cookie session the admin must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`. 403 for an instance administrator, 404 when no provider is configured.
+         */
+        delete: operations["adminDisconnectIdentity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/admin/users/{user}/password-reset/{reset}": {
         parameters: {
             query?: never;
@@ -1438,11 +1458,31 @@ export interface paths {
         get: operations["getReplayStorage"];
         /**
          * Replace instance replay storage settings
-         * @description migrate records a background migration request; migration execution is asynchronous.
+         * @description migrate records a background migration request; migration execution is asynchronous. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
          */
         put: operations["updateReplayStorage"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/private/instance/replay-storage/old": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Stop using the old replay storage
+         * @description Irreversible. The server no longer reads or deletes anything in the storage of old_storage, and a move from it ends. Its files stay there and have to be deleted by hand, also those of people whose deletion was requested. It works at once, without a restart. Deletions that failed because of the old storage start again. Audited as instance.replay_storage.old_stopped. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
+         */
+        delete: operations["stopOldReplayStorage"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1928,6 +1968,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/sites/{site_id}/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: components["parameters"]["SitePathID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the profile erasures of a project that are not finished
+         * @description Owner or Admin only. The oldest first, with those that wait, run or have failed. It names nobody: the number of a request is all that is needed to retry a failed one. Erasures of one user's data in an app project are not in this list, those of one install are.
+         */
+        get: operations["listOpenProfileErasures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/erasures/{erasure_id}": {
         parameters: {
             query?: never;
@@ -1958,7 +2020,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry a failed profile erasure */
+        /**
+         * Retry a failed profile erasure
+         * @description Owner or Admin only. Audited as profile.erasure_requested with retry set.
+         */
         post: operations["retryProfileErasure"];
         delete?: never;
         options?: never;
@@ -2432,14 +2497,29 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Erase what an app project stores about one end user
-         * @description Queues the erasure of the user's stored event bodies and of the user hash on their event rows, which stay
-         *     as anonymous counts, and of the user's log records. Of an id longer than 128 bytes the first 128 count. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
-         *     it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
-         *     request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
-         *     running returns the same request; after it is done a repeat is a new request that reports zeros.
+         * Erase what an app project stores about one end user or install
+         * @description At least one of `user_id` and `install_id` is required. `user_id` queues the erasure of the user's stored event
+         *     bodies and attachments, of the feedback about their events, of their log records and of their hash on event and
+         *     app session rows, which stay as anonymous counts. An install with the same id text loses its hash there too, so
+         *     counts of affected installs can change. `install_id` queues the erasure of the install's screens, custom events,
+         *     sessions and profile, of the bodies, attachments and feedback of its error events, and of the install hash on
+         *     these events and on app sessions. A user hash on them stays.
+         *
+         *     A user id alone deletes no screens, custom events or profile, because the install or the username of someone
+         *     else can have the same text. Sentry SDKs often send the user id as device id: give it as `install_id` in the
+         *     same request to erase those app opens too. Of an id longer than 128 bytes the first 128 count.
+         *
+         *     A worker does the batched deletion, so this returns 202 at once with a status URL. With `user_id` it is that of
+         *     the user's erasure and has the counts. With `install_id` alone it is that of the install's erasure, which has no
+         *     counts: here they are 0. `install_status_url` names the install's whenever `install_id` was sent, or when
+         *     an erasure of the install with the same id as `user_id` is under way. Everything is erased when both are done. IDs are
+         *     matched by their HMAC under the project's hash secret, and the request never stores the id. A repeat call for a
+         *     user or install whose erasure is still queued or running returns the same request, which then waits again; after
+         *     it is done a repeat is a new request. An erasure takes about two minutes: a second pass covers events that were
+         *     still on their way at the request. Data that arrives after the request is not covered.
          *     Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes, or as
-         *     app.user_erase_failed when it ran out of attempts.
+         *     app.user_erase_failed when it ran out of attempts; an install's erasure as profile.erased or
+         *     profile.erasure_failed.
          */
         post: operations["eraseAppUser"];
         delete?: never;
@@ -5041,10 +5121,11 @@ export interface components {
                 fingerprint: string;
             }[];
         };
+        /** @description At least one of user_id and install_id is required. */
         AppUserErase: {
             /** @description The user id the app's SDK reports. */
-            user_id: string;
-            /** @description Optional. The install id of the same person's device: also deletes the install's daily activity rows now and queues the erasure of its profile. Matched by keyed hash; never stored. */
+            user_id?: string;
+            /** @description The install id of a device. Deletes the install's daily activity rows now and queues the erasure of its screens, custom events, sessions and profile, of the bodies, attachments and feedback of its error events, and of its hash on them and on app sessions. Matched by keyed hash; never stored. */
             install_id?: string;
         };
         AppUserErasure: {
@@ -5059,13 +5140,18 @@ export interface components {
              * @description Present on the 202 response when install_id was sent.
              */
             install_active_days_deleted?: number;
+            /** @description The status URL of the install's erasure. Present on the 202 response when install_id was sent, unless the project never stored an id, and when an erasure of the install with the same ID as user_id is under way. */
+            install_status_url?: string;
             /** Format: int64 */
             bodies_deleted: number;
             /** Format: int64 */
             events_anonymized: number;
             attempts: number;
             last_error: string | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description The time of the latest request; a repeat moves it.
+             */
             created_at: string;
             /** Format: date-time */
             completed_at: string | null;
@@ -5482,6 +5568,8 @@ export interface components {
             /** @description Unexpired sessions. */
             active_sessions: number;
             two_factor_exempt: boolean;
+            /** @description Whether the user can sign in through the sign-in provider; absent when none is configured. */
+            sso_linked?: boolean;
         };
         AdminPasswordReset: {
             /** @description True when the link was emailed. */
@@ -6110,6 +6198,10 @@ export interface components {
                 email: string;
                 name: string;
                 totp_enabled: boolean;
+                /** @description False for an account that has no password yet. It cannot confirm sensitive actions with one. */
+                password_set: boolean;
+                /** @description Whether the account can sign in through the sign-in provider; absent when none is configured. */
+                sso_linked?: boolean;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -6371,6 +6463,7 @@ export interface components {
         CreateAPIKeyRequest: {
             name: string;
             scopes: string[];
+            /** @description Limits the key to these sites. Leave it out for every site of the organization; an empty list is refused. */
             site_ids?: number[];
             /**
              * Format: date-time
@@ -8048,6 +8141,11 @@ export interface components {
             cursor?: string;
             /** @enum {string} */
             compare?: "previous_period" | "previous_year";
+            /**
+             * @description With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+             * @enum {string}
+             */
+            compare_until?: "now";
         };
         QueryPrivacy: {
             /** @enum {string} */
@@ -8067,7 +8165,7 @@ export interface components {
             imported_included: boolean;
             /**
              * Format: date
-             * @description Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+             * @description Set, with no comparison in the response, when the comparison needs raw data from before this date: for an hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its last day.
              */
             comparison_available_from?: string;
         };
@@ -8140,6 +8238,11 @@ export interface components {
         ComparisonResult: {
             event_attribution?: components["schemas"]["QueryEventAttribution"];
             date_range: components["schemas"]["DateRange"];
+            /**
+             * Format: date-time
+             * @description Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset of the site's time zone.
+             */
+            until?: string;
             rows: {
                 [key: string]: unknown;
             }[];
@@ -8409,6 +8512,24 @@ export interface components {
             backend: components["schemas"]["ReplayValueString"];
             dir: components["schemas"]["ReplayValueString"];
             s3: components["schemas"]["ReplayStorageS3Value"];
+            old_storage?: components["schemas"]["ReplayOldStorage"];
+        };
+        /** @description The storage used before, while files are left there. The server reads and deletes them there too. */
+        ReplayOldStorage: {
+            /** @enum {string} */
+            backend: "disk" | "s3" | "unknown";
+            /** @description The folder, or endpoint, bucket and prefix. */
+            place: string;
+            /**
+             * @description not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+             * @enum {string}
+             */
+            state: "not_begun" | "moving" | "files_left" | "unreachable";
+            /**
+             * Format: int64
+             * @description How many files a finished move has left there.
+             */
+            files: number;
         };
         ReplaySummary: {
             session_id: string;
@@ -8571,9 +8692,51 @@ export interface components {
             linked_app_events_anonymized?: number | null;
             /**
              * Format: int64
-             * @description Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+             * @description Error events, sessions, logs, user feedback and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
              */
             linked_app_records_kept?: number | null;
+        };
+        OpenProfileErasureList: {
+            data: components["schemas"]["OpenProfileErasure"][];
+            next_cursor: string | null;
+        };
+        OpenProfileErasure: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description pending: waits for its turn or, after an error, for the next attempt. settling: waits for the last check, about two minutes after everything found was deleted. failed: starts again only with a retry.
+             * @enum {string}
+             */
+            status: "pending" | "running" | "settling" | "failed";
+            /** Format: date-time */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description Null before the first attempt, and after a retry until the next one.
+             */
+            last_attempt_at: string | null;
+            /**
+             * Format: date-time
+             * @description Null if the erasure runs, has failed, or starts as soon as it is its turn.
+             */
+            next_attempt_at: string | null;
+            last_error: string | null;
+            left: components["schemas"]["OpenProfileErasureLeft"];
+        };
+        /** @description What is still to be deleted. With nothing left, only the last check is missing. */
+        OpenProfileErasureLeft: {
+            /** @description The profile is deleted after its visits, so false means that both are gone. */
+            profile_and_visits: boolean;
+            /**
+             * Format: int64
+             * @description Recording files found so far that are not deleted yet. More can be found while profile_and_visits is true.
+             */
+            recordings: number;
+            /**
+             * @description Reports in the linked app project. started: reports were looked for, and are again in each further attempt. Null without a linked app project, or if the caller may not read profiles of it.
+             * @enum {string|null}
+             */
+            linked_app: "not_started" | "started" | null;
         };
         EventExploreItem: {
             /** Format: date-time */
@@ -8657,6 +8820,11 @@ export interface components {
             value: string;
             /** Format: int64 */
             count: number;
+            /**
+             * @description Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+             *     countries are two suggestions. Left out for other dimensions and when the country is unknown.
+             */
+            country?: string;
         };
         TopPage: {
             page: string;
@@ -8852,11 +9020,14 @@ export interface components {
             late_drops: number;
             /** Format: int64 */
             clock_skew_clamps: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Profile erasures that ran out of attempts or are not finished 24 hours after they were requested.
+             */
             failed_profile_erasures: number;
             /**
              * Format: int64
-             * @description Erasures of one user's data in an app project that ran out of attempts.
+             * @description Erasures of one user's data in an app project that ran out of attempts or are not finished 24 hours after they were requested.
              */
             failed_app_user_erasures: number;
             rollup_backfill: components["schemas"]["RollupBackfillProgress"];
@@ -8878,7 +9049,7 @@ export interface components {
         };
         DropReasonHealth: {
             /** @enum {string} */
-            reason: "bot_user_agent" | "bot_headless" | "bot_spam_referrer" | "rate_limited_ip" | "rate_limited_site" | "rate_limited_global" | "privacy_signal" | "dimension_overflow" | "host_not_allowed" | "clock_skew" | "too_old" | "app_invalid" | "app_duplicate" | "app_rate_limited" | "app_filtered" | "app_key_refused" | "app_origin_refused" | "app_rate_limited_ip" | "app_checkin_invalid" | "app_checkin_no_schedule" | "app_request_busy" | "app_request_too_large";
+            reason: "bot_user_agent" | "bot_headless" | "bot_spam_referrer" | "rate_limited_ip" | "rate_limited_site" | "rate_limited_global" | "privacy_signal" | "dimension_overflow" | "host_not_allowed" | "clock_skew" | "too_old" | "app_invalid" | "app_duplicate" | "app_rate_limited" | "app_filtered" | "app_key_refused" | "app_origin_refused" | "app_rate_limited_ip" | "app_checkin_invalid" | "app_checkin_no_schedule" | "app_request_busy" | "app_request_too_large" | "app_details_skipped" | "app_minidump_unreadable" | "app_minidump_event_lost" | "app_spans_rate_limited" | "app_not_stored";
             /** Format: int64 */
             today: number;
             /** Format: int64 */
@@ -8969,6 +9140,15 @@ export interface components {
         };
         /** @description Authentication is required or invalid. */
         Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The account has no password (`password_set` is false) and its session has no recent confirmation. The problem's `code` is `reauth_required`. Also returned when the CSRF cookie and header are missing. */
+        ReauthRequired: {
             headers: {
                 [name: string]: unknown;
             };
@@ -9160,7 +9340,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description A user with this email already exists. */
+            /** @description A user with this email already exists, or password sign-in is off and people must be invited (code `password_signin_off`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9335,6 +9515,39 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["Busy"];
+        };
+    };
+    adminDisconnectIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: components["parameters"]["AdminUserID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The user is not connected (code `sso_not_connected`), or has no password, so nothing else would let them in (code `sso_last_sign_in`), or the provider is the only way to sign in to this server (code `password_signin_off`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     adminPasswordLinkState: {
@@ -10332,7 +10545,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Result; ok false carries the error text. */
+            /** @description Result; ok false carries the error text and sometimes its code. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10341,6 +10554,7 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                         error?: string;
+                        code?: string;
                     };
                 };
             };
@@ -11140,6 +11354,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: components["responses"]["ReauthRequired"];
             /** @description Transfer ownership or delete the organization first. */
             409: {
                 headers: {
@@ -11585,13 +11800,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted. A confirmation is sent to the new address unless it is already registered; the response is the same either way. */
+            /** @description Accepted. A confirmation is sent to the new address in the background unless it is already registered; the response is the same either way. The address stays unchanged until it is confirmed. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            403: components["responses"]["ReauthRequired"];
             /** @description SMTP is not configured. */
             409: {
                 headers: {
@@ -11599,7 +11815,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Too many password checks. */
+            /** @description Too many password checks or too many emails. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -11693,6 +11909,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ReauthRequired"];
             /** @description Too many password checks. */
             429: {
                 headers: {
@@ -12148,7 +12365,39 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description A submitted field is locked by an environment variable. */
+            /** @description A submitted field is locked by an environment variable, or the recordings of the last move are still being moved, or that move has left files in the old storage and a further one is asked for. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stopOldReplayStorage: {
+        parameters: {
+            query: {
+                /** @description The place of old_storage, so that never another storage is meant. */
+                place: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resolved storage settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayStorageSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The server does not use this storage as an old one, or no longer, or the files are being moved from it. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13139,6 +13388,36 @@ export interface operations {
                     "application/json": components["schemas"]["ErasureAccepted"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listOpenProfileErasures: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                site_id: components["parameters"]["SitePathID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erasures that are not finished */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenProfileErasureList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

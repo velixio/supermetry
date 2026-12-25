@@ -192,3 +192,15 @@ func TestWriterKeepsOtherSessionsWhenOneIsRefused(t *testing.T) {
 		t.Fatalf("stored %d, failed %d", r.N, st.get("session_write_failed"))
 	}
 }
+
+// Rows that wait during the deletion of their project are not written after it.
+func TestSessionsOfADeletedProjectAreNotStored(t *testing.T) {
+	pool := fixture(t)
+	if _, err := pool.Exec(t.Context(), `update sites set deleted_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	run(t, pool, upd("ok", 0))
+	if r := rows(t, pool); r.N != 0 {
+		t.Errorf("%+v", r)
+	}
+}
