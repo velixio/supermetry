@@ -80,10 +80,17 @@ func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("open replay S3 object: %w", fs.ErrNotExist)
 	}
 	if _, err := s.client.StatObject(ctx, s.bucket, objectKey, minio.StatObjectOptions{}); err != nil {
-		if isS3Missing(err) {
-			return nil, fmt.Errorf("open replay S3 object: %w", fs.ErrNotExist)
+		if !isS3Missing(err) {
+			return nil, fmt.Errorf("stat replay S3 object: %w", err)
 		}
-		return nil, fmt.Errorf("stat replay S3 object: %w", err)
+		// The answer to a HEAD request has no text. That to a GET request says whether only
+		// the file is missing.
+		if body, _, found, err := s.getObject(ctx, key); err != nil {
+			return nil, err
+		} else if found { // it came just now
+			return body, nil
+		}
+		return nil, fmt.Errorf("open replay S3 object: %w", fs.ErrNotExist)
 	}
 	object, err := s.client.GetObject(ctx, s.bucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
@@ -395,12 +402,13 @@ func (s *S3Store) objectKey(key string) string {
 // them too, with an error that has no code.
 func validObjectKey(key string) bool { return len(key) <= 1024 && utf8.ValidString(key) }
 
+// isS3Missing is false when the bucket is missing: then nobody knows about the file.
 func isS3Missing(err error) bool {
 	if err == nil {
 		return false
 	}
 	response := minio.ToErrorResponse(err)
-	return response.StatusCode == 404 || response.Code == "NoSuchKey" || response.Code == "NotFound"
+	return response.Code != "NoSuchBucket" && (response.StatusCode == 404 || response.Code == "NoSuchKey" || response.Code == "NotFound")
 }
 
 type sizedFile struct {

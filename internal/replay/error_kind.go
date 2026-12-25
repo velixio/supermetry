@@ -48,6 +48,8 @@ func ErrorKind(err error) string {
 		return errBlobPath.Error()
 	case errors.Is(err, gzip.ErrHeader), errors.Is(err, gzip.ErrChecksum), errors.As(err, &content):
 		return "the file is damaged"
+	case errors.As(err, &answer) && answer.Code == "NoSuchBucket":
+		return "the storage has no such bucket"
 	case errors.As(err, &answer):
 		return fmt.Sprintf("the storage answered with status %d", answer.StatusCode)
 	case errors.Is(err, context.Canceled):

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getReplayData, parseReplayNDJSON } from '@/lib/replay-api'
@@ -71,6 +71,19 @@ describe('ReplayPlayer', () => {
     render(<ReplayPlayer load={loadRecording} mountPlayer={() => undefined} />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('loads the recording again with the button of the error', async () => {
+    const recording = parseReplayNDJSON('{"type":4,"data":{"width":800,"height":600},"timestamp":1}\n')
+    const load = vi.fn<() => Promise<typeof recording>>().mockRejectedValueOnce(new Error('The storage is away.')).mockResolvedValue(recording)
+    const mountPlayer = vi.fn(() => () => undefined)
+    render(<ReplayPlayer load={load} mountPlayer={mountPlayer} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(mountPlayer).toHaveBeenCalledTimes(1))
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('resizes the mounted replay when its available stage changes', async () => {
