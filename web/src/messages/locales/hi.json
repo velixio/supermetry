@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} बदलें",
   "mainCohorts.actionDuplicate": "{name} की कॉपी बनाएं",
   "mainCohorts.actionDelete": "{name} डिलीट करें",
-  "mainCohorts.actionFilter": "{name} को डैशबोर्ड फ़िल्टर की तरह इस्तेमाल करें",
+  "mainCohorts.actionFilter": "फ़िल्टर की तरह इस्तेमाल करें: {name}",
   "mainCohorts.useAsFilter": "फ़िल्टर की तरह इस्तेमाल करें",
   "mainCohorts.deleteTitle": "कोहोर्ट डिलीट करें?",
   "mainCohorts.deleteBody": "“{name}” डिलीट करें? इसका इस्तेमाल करने वाले सेव किए डैशबोर्ड लिंक किसी से मेल नहीं खाएंगे। इसे वापस नहीं किया जा सकता।",

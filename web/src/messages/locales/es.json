@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Editar {name}",
   "mainCohorts.actionDuplicate": "Duplicar {name}",
   "mainCohorts.actionDelete": "Eliminar {name}",
-  "mainCohorts.actionFilter": "Usar {name} como filtro del panel",
+  "mainCohorts.actionFilter": "Usar como filtro: {name}",
   "mainCohorts.useAsFilter": "Usar como filtro",
   "mainCohorts.deleteTitle": "¿Eliminar la cohorte?",
   "mainCohorts.deleteBody": "¿Eliminar “{name}”? Los enlaces guardados del panel que la usan dejarán de coincidir con nadie. No se puede deshacer.",

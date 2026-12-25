@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} bearbeiten",
   "mainCohorts.actionDuplicate": "{name} duplizieren",
   "mainCohorts.actionDelete": "{name} löschen",
-  "mainCohorts.actionFilter": "{name} als Dashboard-Filter verwenden",
+  "mainCohorts.actionFilter": "Als Filter verwenden: {name}",
   "mainCohorts.useAsFilter": "Als Filter verwenden",
   "mainCohorts.deleteTitle": "Kohorte löschen?",
   "mainCohorts.deleteBody": "„{name}“ löschen? Gespeicherte Dashboard-Links, die sie verwenden, erfassen danach niemanden mehr. Dies kann nicht rückgängig gemacht werden.",

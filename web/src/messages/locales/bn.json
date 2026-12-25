@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} সম্পাদনা করুন",
   "mainCohorts.actionDuplicate": "{name} অনুলিপি করুন",
   "mainCohorts.actionDelete": "{name} মুছুন",
-  "mainCohorts.actionFilter": "{name} ড্যাশবোর্ড ফিল্টার হিসেবে ব্যবহার করুন",
+  "mainCohorts.actionFilter": "ফিল্টার হিসেবে ব্যবহার করুন: {name}",
   "mainCohorts.useAsFilter": "ফিল্টার হিসেবে ব্যবহার করুন",
   "mainCohorts.deleteTitle": "কোহর্ট মুছবেন?",
   "mainCohorts.deleteBody": "“{name}” মুছবেন? এটি ব্যবহার করা সংরক্ষিত ড্যাশবোর্ড লিংক আর কারও সঙ্গে মিলবে না। এটি ফিরিয়ে আনা যাবে না।",

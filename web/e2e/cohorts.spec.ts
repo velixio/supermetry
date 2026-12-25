@@ -95,7 +95,7 @@ test('cohorts: build, preview, save, evaluate, filter, duplicate, delete, power 
   await expect(copy).toHaveCount(0)
 
   // Use the saved cohort as a dashboard filter.
-  await row.getByRole('link', { name: 'Use E2E signups as a dashboard filter' }).click()
+  await row.getByRole('link', { name: 'Use as filter: E2E signups' }).click()
   await expect(page.getByRole('button', { name: 'Remove cohort filter E2E signups' })).toBeVisible()
   await page.goBack()
 
