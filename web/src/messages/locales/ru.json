@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "Только эти проекты",
   "mainApiKeys.sitesRequired": "Выберите хотя бы один проект",
   "mainApiKeys.expiry": "Дата окончания",
-  "mainApiKeys.expiryDescription": "Необязательно. Ключ перестанет работать в начале этой даты (UTC).",
+  "mainApiKeys.expiryDescription": "Ключ перестанет работать в начале этой даты (UTC).",
   "mainApiKeys.expiryFuture": "Дата окончания должна быть в будущем",
   "mainApiKeys.never": "Никогда",
   "mainApiKeys.active": "Активен",

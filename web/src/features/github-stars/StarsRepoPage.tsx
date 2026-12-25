@@ -89,7 +89,7 @@ function Counters({ summary }: { summary: StarsSummary }) {
   )
 }
 
-function GrowthChart({ repoId }: { repoId: number }) {
+function GrowthChart({ repoId, timeZone }: { repoId: number; timeZone: string }) {
   const [granularity, setGranularity] = useState<StarsGranularity>('day')
   const series = useStarsSeries(repoId, granularity)
   const annotations = useStarsAnnotations(repoId)
@@ -117,12 +117,13 @@ function GrowthChart({ repoId }: { repoId: number }) {
           <StarsChart points={series.data.data} granularity={granularity} timeZone={series.data.time_zone} annotations={annotations.data?.data ?? []} />
         </>
       )}
-      <StarsAnnotations repoId={repoId} annotations={annotations.data?.data ?? []} />
+      {/* With another zone, the time in the form would be another moment. */}
+      <StarsAnnotations key={timeZone} repoId={repoId} timeZone={timeZone} annotations={annotations.data?.data ?? []} />
     </section>
   )
 }
 
-function RepoView({ repoId }: { repoId: number }) {
+function RepoView({ repoId, timeZone }: { repoId: number; timeZone: string }) {
   const summary = useStarsSummary(repoId)
   return (
     <>
@@ -130,7 +131,7 @@ function RepoView({ repoId }: { repoId: number }) {
         <ErrorState level="page" detail={errorText(summary.error)} onRetry={() => void summary.refetch()} />
       ) : <Counters summary={summary.data} />}
       <StarsTrending repoId={repoId} />
-      <GrowthChart repoId={repoId} />
+      <GrowthChart repoId={repoId} timeZone={timeZone} />
       <StarsEvents repoId={repoId} />
     </>
   )
@@ -172,7 +173,7 @@ function RepoPageBody({ org, owner, name, onRemoved }: { org: string; owner: str
             <RepoPanel repo={repo} onReveal={setReveal} onRemoved={onRemoved} />
             <RepoImport repo={repo} />
             <StarsAlerts org={org} repoId={repo.id} />
-            <RepoView repoId={repo.id} />
+            <RepoView repoId={repo.id} timeZone={repo.time_zone} />
           </>
         )}
       </section>

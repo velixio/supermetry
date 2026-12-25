@@ -23,6 +23,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The lists of the administration can be searched for the words true and false.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
+- GitHub stars: the marker line of an annotation is clear on the bars of the chart, in light and in dark mode.
+- GitHub stars: the times of the annotations are in the time zone of the repository, as in the chart. Before, they were in that of the browser.
+- API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
 
 ## v0.2.0 (2026-12-25)
 

@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "Yalnızca bu projeler",
   "mainApiKeys.sitesRequired": "En az bir proje seçin",
   "mainApiKeys.expiry": "Son kullanma tarihi",
-  "mainApiKeys.expiryDescription": "İsteğe bağlı. Anahtar bu tarihin başında (UTC) çalışmayı durdurur.",
+  "mainApiKeys.expiryDescription": "Anahtar bu tarihin başında (UTC) çalışmayı durdurur.",
   "mainApiKeys.expiryFuture": "Son kullanma tarihi gelecekte olmalı",
   "mainApiKeys.never": "Hiçbir zaman",
   "mainApiKeys.active": "Etkin",
