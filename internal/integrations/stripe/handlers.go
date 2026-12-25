@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"supermetry/internal/clientip"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -225,8 +226,8 @@ func (h *AttributionHandler) token(r *http.Request, site sites.Site, found bool,
 	ua := r.UserAgent()
 	hit := session.Hit{SiteID: site.ID, TS: now, VisitorID: salts.VisitorID(salt, site.ID, ip.String(), ua)}
 	localNow := now.In(site.TZ)
-	midnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
-	if localNow.Sub(midnight) <= previousSaltWindow {
+	dayStart := localday.Start(localNow, site.TZ)
+	if localNow.Sub(dayStart) <= previousSaltWindow {
 		if previous, ok := h.Salts.For(day.AddDate(0, 0, -1)); ok {
 			hit.PrevVisitorID = salts.VisitorID(previous, site.ID, ip.String(), ua)
 		}

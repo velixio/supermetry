@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -155,8 +156,7 @@ group by s.day,s.visitor_id,s.session_id`)
 			return "", nil, err
 		}
 		fromArg, toArg := builder.arg(dateParam(hotFrom)), builder.arg(dateParam(to))
-		startTS := time.Date(hotFrom.Year(), hotFrom.Month(), hotFrom.Day(), 0, 0, 0, 0, location)
-		endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
+		startTS, endTS := localday.Range(hotFrom, to, location)
 		startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 		endedBeforeArg := builder.arg(now.Add(-session.IdleTimeout))
 		conditions = constrainReportEventTimes(conditions, startArg, endArg)

@@ -13,6 +13,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 )
 
@@ -86,12 +87,6 @@ func normalizeRevenueRequest(req RevenueReportRequest) (RevenueReportRequest, er
 	return req, nil
 }
 
-func revenueWindow(from, to time.Time, loc *time.Location) (time.Time, time.Time) {
-	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, loc)
-	end := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
-	return start, end
-}
-
 // RevenueReport breaks revenue down by one dimension with an attribution model.
 // Orders and visits come from retained raw events and sessions, so the range
 // must not start before the raw data that is left, and customer figures exist only when the
@@ -119,7 +114,7 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 	if err != nil {
 		return api.RevenueReport{}, err
 	}
-	start, end := revenueWindow(req.From, req.To, loc)
+	start, end := localday.Range(req.From, req.To, loc)
 	identified := e.trackingMode == privacy.Identified && site.ProfilesEnabled
 
 	orders, truncated, err := e.loadRevenueOrders(ctx, siteID, classes, start, end, identified)
@@ -362,7 +357,7 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	if err != nil {
 		return nil, err
 	}
-	start, end := revenueWindow(from, to, loc)
+	start, end := localday.Range(from, to, loc)
 	pattern := "%"
 	if search != "" {
 		pattern = "%" + escapeLike(search) + "%"

@@ -14,6 +14,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 )
 
@@ -280,8 +281,7 @@ func buildSessionExploreSources(siteID int32, location *time.Location, from, to 
 	if location == nil {
 		location = time.UTC
 	}
-	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
-	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
+	startTS, endTS := localday.Range(from, to, location)
 	builder := &sqlBuilder{classes: classes}
 	siteArg := builder.arg(siteID)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))

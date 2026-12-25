@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/query"
@@ -253,14 +254,12 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 		}
 		localNow := now.In(location)
 		start := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), localNow.Hour(), 0, 0, 0, location).Add(time.Duration(-(points - 1)) * time.Hour)
-		if period != Overview24Hours {
-			start = time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location).AddDate(0, 0, -(points - 1))
-		}
+		today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 		figure := overviewFigures{points: make([]OverviewPoint, points)}
 		for i := range figure.points {
 			at := start.Add(time.Duration(i) * time.Hour)
 			if period != Overview24Hours {
-				at = start.AddDate(0, 0, i)
+				at = localday.Start(today.AddDate(0, 0, i-(points-1)), location)
 			}
 			figure.points[i].Start = at
 		}

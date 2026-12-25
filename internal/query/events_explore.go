@@ -15,6 +15,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -332,8 +333,7 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, boundar
 		location = time.UTC
 	}
 	from, to := civilDate(req.From), civilDate(req.To)
-	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
-	end := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
+	start, end := localday.Range(from, to, location)
 	return normalizedEventExplore{
 		siteID: req.SiteID, retention: []int16{int16(site.Retention)}, from: from, to: to, start: start, end: end,
 		name: strings.TrimSpace(req.Name), filters: append([]api.Filter(nil), req.Filters...), after: after, limit: limit,
