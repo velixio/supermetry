@@ -494,7 +494,7 @@ jobs:
 
       # The server gets its sign-in provider from the settings, so these need servers of their own.
       - name: End-to-end single sign-on
-        if: matrix.group == 'a'
+        if: matrix.group == 'c'
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
