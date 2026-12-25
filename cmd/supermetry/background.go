@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -58,20 +57,6 @@ func (b *background) start(name string, run func(context.Context) error) *backgr
 		}
 	}()
 	return p
-}
-
-// stop ends the parts at the same time and waits for them. Each brings what it
-// holds to the database first, within a limit of its own.
-func stop(parts ...*backgroundPart) error {
-	for _, p := range parts {
-		p.cancel()
-	}
-	var err error
-	for _, p := range parts {
-		<-p.done
-		err = errors.Join(err, p.err)
-	}
-	return err
 }
 
 // waitFor waits for the group, but not longer than limit.
