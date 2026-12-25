@@ -25,12 +25,9 @@ describe('replay URL search', () => {
       q: 'x'.repeat(201), min_duration: -1, max_duration: 31_536_001,
       has_events: 'yes', saved: 1, layout: 'grid',
     })
-    expect(parsed).not.toHaveProperty('q')
-    expect(parsed).not.toHaveProperty('min_duration')
-    expect(parsed).not.toHaveProperty('max_duration')
-    expect(parsed).not.toHaveProperty('has_events')
-    expect(parsed).not.toHaveProperty('saved')
-    expect(parsed).not.toHaveProperty('layout')
+    // There as undefined: a value that is left out comes back from the address (routes/-invalid-address.test.tsx).
+    expect(parsed).toHaveProperty('layout', undefined)
+    expect(parsed).toEqual({ ...parseReplaySearch({}) })
   })
 
   it('clears cursor history when any filter changes but keeps an open replay', () => {

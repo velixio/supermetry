@@ -10,7 +10,7 @@ export function parseSSOSearch(value: unknown): SSOSearch {
   const outcome = outcomes.find((item) => item === search.sso)
   const reason = search.sso_error
   return {
-    ...(outcome ? { sso: outcome } : {}),
+    sso: outcome,
     // The value itself is never shown: ssoErrorText has one text for every reason that it does not know.
     ...(reason === undefined ? {} : { sso_error: typeof reason === 'string' && /^[a-z][a-z_]{0,39}$/.test(reason) ? reason : 'server' }),
   }

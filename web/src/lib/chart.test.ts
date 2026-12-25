@@ -27,8 +27,8 @@ describe('chart granularity', () => {
 
   it('keeps a valid granularity in the dashboard URL and drops an unknown one', () => {
     expect(dashboardSearch.parse({ granularity: 'hour' }).granularity).toBe('hour')
-    expect(dashboardSearch.parse({ granularity: 'minute' })).not.toHaveProperty('granularity')
-    expect(dashboardSearch.parse({})).not.toHaveProperty('granularity')
+    expect(dashboardSearch.parse({ granularity: 'minute' })).toHaveProperty('granularity', undefined)
+    expect(dashboardSearch.parse({}).granularity).toBeUndefined()
   })
 })
 
