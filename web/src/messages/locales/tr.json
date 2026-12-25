@@ -4991,7 +4991,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Trafik düşüşü",
   "uiAlerts.alerts.kinds.goal_reached": "Hedefe ulaşıldı",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Etkin ziyaretçiler, son 60 dakika.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "Bir hafta önceki aynı 24 saate göre ziyaretçi yüzdesi.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "Bir hafta önceki aynı 24 saate göre ziyaretçi yüzdesi. Rastlantı olabilecek düşüşler bildirilmez; bu nedenle günde yalnızca birkaç ziyaretçisi olan bir site hiç uyarı almayabilir.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Bugünkü dönüşümler.",
   "uiAlerts.alerts.threshold": "Eşik {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

@@ -4991,7 +4991,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Queda de tráfego",
   "uiAlerts.alerts.kinds.goal_reached": "Meta atingida",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Visitantes ativos nos últimos 60 minutos.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% de visitantes em relação às mesmas 24 h da semana anterior.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% de visitantes em relação às mesmas 24 h da semana anterior. Quedas que podem ser obra do acaso não são informadas; por isso, um site com poucos visitantes por dia pode não receber nenhum alerta.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Conversões de hoje.",
   "uiAlerts.alerts.threshold": "Limite {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

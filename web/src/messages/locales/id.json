@@ -4991,7 +4991,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Penurunan lalu lintas",
   "uiAlerts.alerts.kinds.goal_reached": "Sasaran tercapai",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Pengunjung aktif, 60 menit terakhir.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% pengunjung dibandingkan 24 jam yang sama seminggu sebelumnya.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% pengunjung dibandingkan 24 jam yang sama seminggu sebelumnya. Penurunan yang mungkin hanya kebetulan tidak dilaporkan, jadi situs dengan hanya sedikit pengunjung per hari mungkin tidak mendapat peringatan.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Konversi hari ini.",
   "uiAlerts.alerts.threshold": "Ambang batas {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

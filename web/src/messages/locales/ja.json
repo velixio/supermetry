@@ -4991,7 +4991,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "トラフィックの急減",
   "uiAlerts.alerts.kinds.goal_reached": "ゴールの達成",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "過去60分間のアクティブな訪問者です。",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "1週間前の同じ24時間と比べた訪問者の割合（%）です。",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "1週間前の同じ24時間と比べた訪問者の割合（%）です。偶然の可能性がある減少は通知されないため、1日の訪問者がごく少ないサイトではアラートが届かないことがあります。",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "今日のコンバージョンです。",
   "uiAlerts.alerts.threshold": "しきい値 {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",
