@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
+- Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 
 ## v0.2.0 (2026-12-25)
 

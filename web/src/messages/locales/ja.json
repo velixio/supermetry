@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name}を編集",
   "mainCohorts.actionDuplicate": "{name}を複製",
   "mainCohorts.actionDelete": "{name}を削除",
-  "mainCohorts.actionFilter": "{name}をダッシュボードのフィルターとして使用",
+  "mainCohorts.actionFilter": "フィルターとして使用：{name}",
   "mainCohorts.useAsFilter": "フィルターとして使用",
   "mainCohorts.deleteTitle": "コホートを削除しますか？",
   "mainCohorts.deleteBody": "「{name}」を削除しますか？これを使っている保存済みのダッシュボードリンクは、誰にも一致しなくなります。この操作は元に戻せません。",

@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} bewerken",
   "mainCohorts.actionDuplicate": "{name} dupliceren",
   "mainCohorts.actionDelete": "{name} verwijderen",
-  "mainCohorts.actionFilter": "{name} als dashboardfilter gebruiken",
+  "mainCohorts.actionFilter": "Als filter gebruiken: {name}",
   "mainCohorts.useAsFilter": "Als filter gebruiken",
   "mainCohorts.deleteTitle": "Cohort verwijderen?",
   "mainCohorts.deleteBody": "“{name}” verwijderen? Opgeslagen dashboardlinks die het gebruiken, komen met niemand meer overeen. Dit kan niet ongedaan worden gemaakt.",

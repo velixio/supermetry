@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Edit {name}",
   "mainCohorts.actionDuplicate": "Duplicate {name}",
   "mainCohorts.actionDelete": "Delete {name}",
-  "mainCohorts.actionFilter": "Use {name} as a dashboard filter",
+  "mainCohorts.actionFilter": "Use as filter: {name}",
   "mainCohorts.useAsFilter": "Use as filter",
   "mainCohorts.deleteTitle": "Delete cohort?",
   "mainCohorts.deleteBody": "Delete “{name}”? Saved dashboard links that use it stop matching anyone. This cannot be undone.",

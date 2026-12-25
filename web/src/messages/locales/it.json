@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Modifica {name}",
   "mainCohorts.actionDuplicate": "Duplica {name}",
   "mainCohorts.actionDelete": "Elimina {name}",
-  "mainCohorts.actionFilter": "Usa {name} come filtro della dashboard",
+  "mainCohorts.actionFilter": "Usa come filtro: {name}",
   "mainCohorts.useAsFilter": "Usa come filtro",
   "mainCohorts.deleteTitle": "Eliminare la coorte?",
   "mainCohorts.deleteBody": "Eliminare “{name}”? I link salvati della dashboard che la usano non corrisponderanno più a nessuno. L'operazione non può essere annullata.",

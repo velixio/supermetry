@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} kohortunu düzenle",
   "mainCohorts.actionDuplicate": "{name} kohortunu çoğalt",
   "mainCohorts.actionDelete": "{name} kohortunu sil",
-  "mainCohorts.actionFilter": "{name} kohortunu panel filtresi olarak kullan",
+  "mainCohorts.actionFilter": "Filtre olarak kullan: {name}",
   "mainCohorts.useAsFilter": "Filtre olarak kullan",
   "mainCohorts.deleteTitle": "Kohort silinsin mi?",
   "mainCohorts.deleteBody": "“{name}” silinsin mi? Onu kullanan kayıtlı panel bağlantıları artık kimseyle eşleşmez. Bu işlem geri alınamaz.",

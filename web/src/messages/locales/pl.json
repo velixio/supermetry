@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Edytuj: {name}",
   "mainCohorts.actionDuplicate": "Duplikuj: {name}",
   "mainCohorts.actionDelete": "Usuń: {name}",
-  "mainCohorts.actionFilter": "Użyj jako filtra pulpitu: {name}",
+  "mainCohorts.actionFilter": "Użyj jako filtra: {name}",
   "mainCohorts.useAsFilter": "Użyj jako filtra",
   "mainCohorts.deleteTitle": "Usunąć kohortę?",
   "mainCohorts.deleteBody": "Usunąć „{name}”? Zapisane linki do pulpitu, które jej używają, przestaną pasować do kogokolwiek. Tej operacji nie można cofnąć.",

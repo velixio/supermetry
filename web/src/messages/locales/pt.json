@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Editar {name}",
   "mainCohorts.actionDuplicate": "Duplicar {name}",
   "mainCohorts.actionDelete": "Excluir {name}",
-  "mainCohorts.actionFilter": "Usar {name} como filtro do painel",
+  "mainCohorts.actionFilter": "Usar como filtro: {name}",
   "mainCohorts.useAsFilter": "Usar como filtro",
   "mainCohorts.deleteTitle": "Excluir coorte?",
   "mainCohorts.deleteBody": "Excluir “{name}”? Os links de painel salvos que a usam deixam de corresponder a qualquer pessoa. Isso não pode ser desfeito.",

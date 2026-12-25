@@ -88,7 +88,7 @@ export const mainCohorts = {
   actionEdit: fmt('Edit {name}', (name: string) => ({ name })),
   actionDuplicate: fmt('Duplicate {name}', (name: string) => ({ name })),
   actionDelete: fmt('Delete {name}', (name: string) => ({ name })),
-  actionFilter: fmt('Use {name} as a dashboard filter', (name: string) => ({ name })),
+  actionFilter: fmt('Use as filter: {name}', (name: string) => ({ name })),
   useAsFilter: 'Use as filter',
   deleteTitle: 'Delete cohort?',
   deleteBody: fmt('Delete “{name}”? Saved dashboard links that use it stop matching anyone. This cannot be undone.', (name: string) => ({ name })),
