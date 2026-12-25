@@ -104,3 +104,112 @@ test('a one-time password link stays until it was used', async ({ page, owner, p
   await dialog.getByRole('button', { name: 'Close' }).first().click()
   await expect(dialog).toBeHidden()
 })
+
+const adminPages = ['users', 'organizations', 'sites', 'settings', 'email', 'security', 'audit', 'system', 'update']
+
+// German fits into one line only until the web font is there; Russian has the longest labels.
+for (const [locale, width, names] of [
+  ['de', 1440, ['users', 'security']],
+  ['de', 390, ['users', 'security', 'update']],
+  ['ru', 390, ['security']],
+] as const) {
+  test(`the administration pages do not move when the web font arrives (${locale}, ${width} px)`, async ({ page, owner }) => {
+    await page.addInitScript((code) => {
+      window.localStorage.setItem('supermetry.locale', code)
+      const seen = { shift: 0, heights: [] as number[] }
+      Object.assign(window, { seen })
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as (PerformanceEntry & { value: number })[]) seen.shift += entry.value
+      }).observe({ type: 'layout-shift', buffered: true })
+      const look = () => {
+        const height = document.querySelector('#main-content nav')?.clientHeight
+        if (height && seen.heights.at(-1) !== height) seen.heights.push(height)
+        requestAnimationFrame(look)
+      }
+      look()
+    }, locale)
+    // Late, so that every page is drawn in the other font first.
+    await page.route('**/*.woff2', async (route) => {
+      await new Promise((done) => setTimeout(done, 1_000))
+      await route.continue()
+    })
+    await page.setViewportSize({ width, height: 1000 })
+    await owner.login(page, '/app/account/profile')
+    const tabs = page.locator('#main-content nav').first()
+    const current = tabs.locator('[aria-current=page]')
+    const links = tabs.getByRole('link')
+    const fontArrived = async () => {
+      await page.waitForFunction(() => document.fonts.check('14px "Geist Variable"'))
+      await page.waitForTimeout(200)
+    }
+    for (const name of names) {
+      await page.goto(`/app/admin/${name}`)
+      await expect(current).toBeInViewport({ ratio: 1 })
+      await fontArrived()
+      const seen = await page.evaluate(() => (window as unknown as { seen: { shift: number; heights: number[] } }).seen)
+      expect(seen.heights, `height of the tabs, ${name}`).toHaveLength(1)
+      expect(seen.shift, name).toBeLessThan(0.1)
+      await expect(current, name).toBeInViewport({ ratio: 1 })
+    }
+    // One line, no label cut off or broken, and the keyboard reaches each of them, clear of the faded edges.
+    await expect(links).toHaveCount(adminPages.length)
+    expect(await links.evaluateAll((all) => new Set(all.map((link) => link.getBoundingClientRect().top)).size)).toBe(1)
+    expect(await links.evaluateAll((all) => all.filter((link) => link.scrollWidth > link.clientWidth || link.getClientRects().length > 1).length)).toBe(0)
+    await links.first().focus()
+    for (let index = 0; index < adminPages.length; index++) {
+      const link = links.nth(index)
+      await expect(link).toBeFocused()
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect(await link.evaluate((element) => {
+        const row = element.parentElement!
+        const [box, own] = [row.getBoundingClientRect(), element.getBoundingClientRect()]
+        const faded = (side: string) => (parseFloat(row.style.getPropertyValue(side)) || 0) * 16
+        return own.left - box.left >= faded('--more-left') && box.right - own.right >= faded('--more-right')
+      }), `focus clear of the fade, tab ${index + 1}`).toBe(true)
+      await page.keyboard.press('Tab')
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  })
+}
+
+test('the row of administration tabs follows a late font and another width', async ({ page, owner }) => {
+  let sendFont = () => {}
+  const font = new Promise<void>((done) => { sendFont = done })
+  await page.route('**/*.woff2', async (route) => { await font; await route.continue() })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await owner.login(page, '/app/admin/security')
+  const tabs = page.getByRole('navigation', { name: 'Instance administration sections' })
+  const [current, last] = [tabs.getByRole('link', { name: 'Security', exact: true }), tabs.getByRole('link').last()]
+  await expect(current).toBeInViewport({ ratio: 1 })
+
+  // The font arrives while the keyboard is at the end of the row: the row must not go back to the current tab.
+  await page.keyboard.press('Tab')
+  await last.focus()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  sendFont()
+  await page.waitForFunction(() => document.fonts.check('14px "Geist Variable"'))
+  await page.waitForTimeout(200)
+  await expect(last).toBeInViewport({ ratio: 1 })
+
+  // In a narrower window the current tab is in sight again.
+  await last.click()
+  await expect(last).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 320, height: 844 })
+  await expect(last).toBeInViewport({ ratio: 1 })
+})
+
+test('the current tab of the administration is in sight after Back', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await owner.login(page, '/app/admin/users')
+  const tabs = page.getByRole('navigation', { name: 'Instance administration sections' })
+  const [first, last] = [tabs.getByRole('link').first(), tabs.getByRole('link').last()]
+  await expect(first).toBeInViewport({ ratio: 1 })
+  await last.scrollIntoViewIfNeeded()
+  await last.click()
+  await expect(last).toHaveAttribute('aria-current', 'page')
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await page.goBack()
+  await expect(first).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Add user', exact: true })).toBeVisible()
+  await expect(first).toBeInViewport({ ratio: 1 })
+})
