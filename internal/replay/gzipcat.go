@@ -52,6 +52,8 @@ type ConcatReader struct {
 	wasted  int64
 	damaged bool // the last part was not complete
 	skipped Skipped
+
+	complete int64 // the bytes until the end of the last complete part
 }
 
 // Skipped says what a ConcatReader has not found complete until now.
@@ -92,7 +94,7 @@ func (r *ConcatReader) nextPart() {
 	r.part.Reset()
 	size, err := r.unpack(&r.source)
 	if err == nil {
-		r.damaged = false
+		r.damaged, r.complete = false, r.source.passed+int64(r.source.at)
 		r.packed += int64(r.source.at)
 		r.plain += size
 		if r.plain > freeBytes+maxRatio*r.packed {

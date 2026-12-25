@@ -23,6 +23,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 - Session replay: when the server was killed while it stored a part of a recording, the replay now also shows the complete events of that part. Before, it left out the whole part. The log says when a recording is played of which something is missing.
+- Moving recordings and release files to another storage: each file is read back from the new storage before the old copy is deleted. A folder or a waiting part of a recording that cannot be read no longer keeps the other files back, and the log names the files that were not moved; for recordings it names only the project and the day.
+- Moving recordings to another storage: a recording that goes on while it is moved is joined completely. Before, a part of it could stay in the old storage and was not shown.
 
 ## v0.2.0 (2026-12-25)
 

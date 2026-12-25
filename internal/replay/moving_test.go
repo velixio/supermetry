@@ -545,10 +545,10 @@ type hookTaker struct {
 	copied func()
 }
 
-func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error) {
-	taken, err := s.taker.take(ctx, key, source, size, mode)
+func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) error {
+	err := s.taker.take(ctx, key, source, size, mode)
 	s.copied()
-	return taken, err
+	return err
 }
 
 // Another server deletes the file in both storages before the copy has its name in the

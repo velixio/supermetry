@@ -326,6 +326,25 @@ func (s *DiskStore) List(ctx context.Context, prefix string) ([]BlobInfo, error)
 
 // Walk shows only the kind of its own errors. Those of visit keep their text.
 func (s *DiskStore) Walk(ctx context.Context, prefix string, visit func(BlobInfo) error) error {
+	return s.walk(ctx, prefix, visit, func(_ string, err error) error { return err })
+}
+
+// listReadable lists the files without the folders that cannot be read, and names those.
+func (s *DiskStore) listReadable(ctx context.Context, prefix string, skipped func(folder string, err error)) ([]BlobInfo, error) {
+	var blobs []BlobInfo
+	err := s.walk(ctx, prefix, func(blob BlobInfo) error {
+		blobs = append(blobs, blob)
+		return nil
+	}, func(folder string, err error) error {
+		skipped(filepath.ToSlash(folder), err)
+		return nil
+	})
+	return blobs, err
+}
+
+// walk calls unreadable for a folder that cannot be read, or that does not tell the size of a
+// file, and goes on if that returns nil.
+func (s *DiskStore) walk(ctx context.Context, prefix string, visit func(BlobInfo) error, unreadable func(folder string, err error) error) error {
 	name, err := validateBlobPath(prefix)
 	if err != nil {
 		return err
@@ -345,7 +364,7 @@ func (s *DiskStore) Walk(ctx context.Context, prefix string, visit func(BlobInfo
 			return nil
 		}
 		if err != nil {
-			return kindError{err}
+			return unreadable(dirName, kindError{err})
 		}
 		defer dir.Close()
 		for {
@@ -354,7 +373,7 @@ func (s *DiskStore) Walk(ctx context.Context, prefix string, visit func(BlobInfo
 				readErr = io.EOF // the folder was removed meanwhile
 			}
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				return kindError{readErr}
+				return unreadable(dirName, kindError{readErr})
 			}
 			for _, entry := range entries {
 				if err := ctx.Err(); err != nil {
@@ -382,7 +401,10 @@ func (s *DiskStore) Walk(ctx context.Context, prefix string, visit func(BlobInfo
 					continue // removed meanwhile
 				}
 				if err != nil {
-					return kindError{err}
+					if err := unreadable(dirName, kindError{err}); err != nil {
+						return err
+					}
+					continue
 				}
 				if err := visit(BlobInfo{Key: filepath.ToSlash(path), Size: info.Size(), Modified: info.ModTime()}); err != nil {
 					return err

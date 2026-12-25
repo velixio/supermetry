@@ -177,10 +177,10 @@ type afterCopy struct {
 	then func(key string)
 }
 
-func (s afterCopy) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error) {
-	taken, err := s.taker.take(ctx, key, source, size, mode)
+func (s afterCopy) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) error {
+	err := s.taker.take(ctx, key, source, size, mode)
 	s.then(key)
-	return taken, err
+	return err
 }
 
 // noSize is a storage that does not answer when it is asked for a size after the copy.

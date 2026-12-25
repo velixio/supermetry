@@ -3,10 +3,18 @@ package replay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"supermetry/internal/testpg"
@@ -76,8 +84,8 @@ func TestAnUnreadableFileDoesNotStopTheMove(t *testing.T) {
 	putBlobs(t, from, "text", append(bad, movedAtLast, "chunks/abc")...)
 	source := &failingSource{DiskStore: from, broken: func(key string) bool { return strings.HasPrefix(key, "replay/1/") }}
 	err := moveAll(ctx, pool, &MoveRequest{}, source, to)
-	if err == nil || !strings.Contains(err.Error(), "8 files were not moved") || strings.Contains(err.Error(), "replay/1") {
-		t.Fatalf("error = %v, want one with the number of files and no name", err)
+	if err == nil || !strings.Contains(err.Error(), "8 files were not moved and stay in the old storage: replay/1/2026-10-08/ (8); ") || strings.Contains(err.Error(), ".gz") {
+		t.Fatalf("error = %v, want one with the number of files and their folder, but without the ID of a visit", err)
 	}
 	assertBlob(t, ctx, to, movedAtLast, "text")
 	assertBlob(t, ctx, to, "chunks/abc", "text")
@@ -90,6 +98,211 @@ func TestAnUnreadableFileDoesNotStopTheMove(t *testing.T) {
 		assertBlob(t, ctx, to, key, "text")
 	}
 	assertLeft(t, pool, 0)
+}
+
+// badTarget takes files, but gives some of them back in another way.
+type badTarget struct {
+	taker
+	open func(key string, file io.ReadCloser) (io.ReadCloser, error)
+}
+
+func (s badTarget) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	file, err := s.taker.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return s.open(key, file)
+}
+
+// Nothing is deleted in the old storage before the new one has given it back.
+func TestAFileThatIsNotReadBackStays(t *testing.T) {
+	ctx := context.Background()
+	const sheet, artifact = "replay/1/css/abcdef.gz", "chunks/abc"
+	text := func(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(s)) }
+	for name, open := range map[string]func(string) (io.ReadCloser, error){
+		"cannot be opened": func(string) (io.ReadCloser, error) { return nil, errors.New("no answer") },
+		"is not there":     func(string) (io.ReadCloser, error) { return nil, fs.ErrNotExist },
+		"cannot be read to the end": func(string) (io.ReadCloser, error) {
+			return io.NopCloser(io.MultiReader(strings.NewReader("te"), iotest.ErrReader(errors.New("read error")))), nil
+		},
+		"is cut off": func(string) (io.ReadCloser, error) { return text("tex"), nil },
+		"is empty":   func(string) (io.ReadCloser, error) { return text(""), nil },
+		"is another recording": func(key string) (io.ReadCloser, error) {
+			if isRecording(key) {
+				return text("other"), nil
+			}
+			return nil, errors.New("no answer")
+		},
+		"is another one with this content, damaged": func(key string) (io.ReadCloser, error) {
+			if isRecording(key) {
+				return nil, errors.New("no answer")
+			}
+			return io.NopCloser(io.MultiReader(strings.NewReader("other"), iotest.ErrReader(errors.New("read error")))), nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
+			bad := []string{firstRecording, sheet, artifact}
+			putBlobs(t, from, "text", append(bad, movedAtLast, "difs/1/abc")...)
+			err := moveAll(ctx, pool, &MoveRequest{}, from, badTarget{to, func(key string, file io.ReadCloser) (io.ReadCloser, error) {
+				if !slices.Contains(bad, key) {
+					return file, nil
+				}
+				_ = file.Close()
+				return open(key)
+			}})
+			if err == nil || !strings.Contains(err.Error(), "3 files were not moved") {
+				t.Fatalf("error = %v", err)
+			}
+			for _, name := range []string{"replay/1/2026-10-08/", sheet, artifact} {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("the error does not name %s: %v", name, err)
+				}
+			}
+			for _, key := range bad {
+				assertBlob(t, ctx, from, key, "text")
+			}
+			for _, key := range []string{movedAtLast, "difs/1/abc"} {
+				assertBlob(t, ctx, to, key, "text")
+				assertBlobMissing(t, ctx, from, key)
+			}
+			if finished(t, pool) {
+				t.Error("the move is finished")
+			}
+			if err := moveAll(ctx, pool, &MoveRequest{}, from, to); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range bad {
+				assertBlob(t, ctx, to, key, "text")
+				assertBlobMissing(t, ctx, from, key)
+			}
+		})
+	}
+}
+
+// Neither an unreadable folder nor an unreadable waiting part keeps the others back.
+func TestTheOthersAreMoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	ctx := context.Background()
+	t.Run("folder", func(t *testing.T) {
+		pool, _ := testpg.New(t)
+		from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
+		putBlobs(t, from, "text", firstRecording, movedAtLast, "chunks/abc", "difs/1/abc")
+		mustIndex(t, pool, from)
+		folder := filepath.Join(from.dir, "replay/1/2026-10-08")
+		if err := os.Chmod(folder, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+		server := newMoving(pool, &MoveRequest{}, from, to)
+		if err := server.Move(ctx); err == nil || !strings.Contains(err.Error(), "replay/1/2026-10-08/; ") || !strings.Contains(err.Error(), "permission denied") {
+			t.Fatalf("error = %v, want one with the folder", err)
+		}
+		for _, key := range []string{movedAtLast, "chunks/abc", "difs/1/abc"} {
+			assertBlob(t, ctx, to, key, "text")
+		}
+		if finished(t, pool) {
+			t.Error("the move is finished")
+		}
+		if err := os.Chmod(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := server.Move(ctx); err != nil {
+			t.Fatal(err)
+		}
+		assertBlob(t, ctx, to, firstRecording, "text")
+		assertLeft(t, pool, 0)
+	})
+	t.Run("waiting part", func(t *testing.T) {
+		pool, _ := testpg.New(t)
+		f, to := newPartsFixture(t), newMigrationDiskStore(t)
+		f.add(t, f.S3Store, "one ")
+		const other = "replay/8/2026-10-08/1.gz"
+		if err := putPart(f.S3Store, other, "text"); err != nil {
+			t.Fatal(err)
+		}
+		mustIndex(t, pool, f.S3Store)
+		part, _ := f.spills.get(f.key)
+		if err := os.Chmod(part.path, 0); err != nil {
+			t.Fatal(err)
+		}
+		server := newMoving(pool, &MoveRequest{}, f.S3Store, to)
+		if err := server.Move(ctx); err == nil || !strings.Contains(err.Error(), "1 files were not moved") || !strings.Contains(err.Error(), path.Dir(f.key)) {
+			t.Fatalf("error = %v, want one with the folder of the recording", err)
+		}
+		assertBlob(t, ctx, to, other, "text")
+		if err := os.Chmod(part.path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := server.Move(ctx); err != nil {
+			t.Fatal(err)
+		}
+		assertBlob(t, ctx, to, f.key, "one ")
+		assertLeft(t, pool, 0)
+	})
+}
+
+func TestTheErrorOfARunNamesNotTooManyFiles(t *testing.T) {
+	var failed failedFiles
+	if err := failed.err(); err != nil {
+		t.Fatal(err)
+	}
+	first := errors.New("the first one")
+	for i := range 3 * mostNames {
+		failed.add(fmt.Sprintf("chunks/%d", i/2), first)
+	}
+	err := failed.err()
+	if !errors.Is(err, first) || !strings.Contains(err.Error(), "60 files") || !strings.Contains(err.Error(), "chunks/19 (2), and 10 more places; ") {
+		t.Fatal(err)
+	}
+}
+
+// The server before this one adds a part to the old file after its copy, and this one to the
+// new file. Whenever the move ends, each part is there once.
+func TestARecordingThatGrowsInBothPlaces(t *testing.T) {
+	ctx := context.Background()
+	line := func(n int) string { return fmt.Sprintf("{\"n\":%d}\n", n) }
+	part := func(n int) string { return string(gzipBody(t, []byte(line(n)))) }
+	for name, open := range map[string]func(*testing.T) taker{
+		"disk": func(t *testing.T) taker { return newMigrationDiskStore(t) },
+		"S3":   func(t *testing.T) taker { return newPartsFixture(t).S3Store },
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			from, to := newMigrationDiskStore(t), open(t)
+			putBlobs(t, from, part(1), firstRecording)
+			mustIndex(t, pool, from)
+			add := func(store BlobStore, n int) {
+				if _, err := store.Append(ctx, firstRecording, strings.NewReader(part(n))); err != nil {
+					t.Fatal(err)
+				}
+				if s3, ok := store.(*S3Store); ok {
+					if err := s3.CloseSession(ctx, firstRecording); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			server := newMoving(pool, &MoveRequest{}, from, hookTaker{to, sync.OnceFunc(func() { add(from, 2); add(to, 3) })})
+			for !finished(t, pool) {
+				if err := server.Move(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertLeft(t, pool, 0)
+			assertBlobMissing(t, ctx, from, firstRecording)
+			file, err := to.Open(ctx, firstRecording)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if got, err := io.ReadAll(NewConcatReader(file)); err != nil || string(got) != line(1)+line(2)+line(3) {
+				t.Fatalf("read %q, %v", got, err)
+			}
+		})
+	}
 }
 
 func TestMoveStopsWhenAStorageIsGone(t *testing.T) {
@@ -151,10 +364,10 @@ func TestKeptFiles(t *testing.T) {
 					}
 				}
 				store.changes.RLock() // a recording is being written
-				taken, err := store.take(ctx, key, source, 4, takeKeep)
+				err := store.take(ctx, key, source, 4, takeKeep)
 				store.changes.RUnlock()
-				if err != nil || !taken {
-					t.Fatalf("%s, %q: %v, %v", key, has, taken, err)
+				if err != nil {
+					t.Fatalf("%s, %q: %v", key, has, err)
 				}
 				want := "text"
 				if has == "other" {
@@ -182,8 +395,8 @@ func TestKeptFiles(t *testing.T) {
 			}
 			return false
 		})
-		if taken, err := f.take(ctx, sheet, source, 4, takeKeep); err != nil || !taken || uploads != 1 {
-			t.Fatalf("take = %v, %v with %d uploads, want one", taken, err, uploads)
+		if err := f.take(ctx, sheet, source, 4, takeKeep); err != nil || uploads != 1 {
+			t.Fatalf("take = %v with %d uploads, want one", err, uploads)
 		}
 		assertBlob(t, ctx, f.S3Store, sheet, "text")
 	})
