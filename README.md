@@ -44,7 +44,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 ## Why Supermetry
 
 - **Simple to run.** One Go binary and a PostgreSQL database. Redis is not needed. An installer sets both up with Docker, and backup and restore commands are built in.
-- **Private by design.** No cookies, no fingerprinting, no raw IP addresses stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
+- **Private by design.** No cookies, no fingerprinting, no IP addresses of visitors stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
 - **Light on pages.** A new site's script is 2.7 KB gzipped, with outbound-link, download, form and 404 tracking on; Web Vitals adds 0.8 KB after it. With all of those off it is 1.4 KB.
 - **Numbers you can check.** `make accuracy-ab` sends the same browser traffic to Supermetry and Plausible Community Edition and compares both with independently computed counts ([how it works](tools/bench/accuracy/ab/README.md)). `make soak` runs 200 events per second for 4 hours and reports memory, latency and lost events on your hardware ([how it works](tools/bench/soak/README.md)).
 - **Errors in the same place.** Point an unmodified Sentry SDK at Supermetry, or send logs, metrics and traces with OpenTelemetry. Emails, IP addresses and tokens it recognises are removed before an event is stored.
@@ -104,6 +104,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 
 **Product analytics**
 - Web Vitals (LCP, CLS, INP, FCP, TTFB), heatmaps with click and scroll maps, and session replay. Heatmaps and replay are opt-in per project, and replay also needs `SUPERMETRY_REPLAY_ENABLED=true` on the server.
+- Replays always mask hidden fields and fields marked for passwords, one-time codes or cards. **Mask page content** also hides texts and input, but not images.
 - A sessions explorer, an events explorer and user profiles with `identify` (on for new projects; you can turn them off per project).
 
 **App Monitoring**
@@ -116,9 +117,10 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 See [docs/features.md](docs/features.md) for the full list.
 
 **Teams and integrations**
-- Organizations and projects, roles, two-factor sign-in, shareable links and API keys. Sensitive actions ask for your password again.
+- Organizations and projects, roles, shareable links and API keys. Sensitive actions ask you to confirm who you are.
+- Two-factor sign-in, and [single sign-on](docs/guide/single-sign-on.md) with OpenID Connect, tested with Keycloak and Dex.
 - The dashboard in 17 languages: English, Spanish, German, French, Brazilian Portuguese, Italian, Dutch, Polish, Turkish, Russian, Arabic (right to left), Hindi, Bengali, Indonesian, Simplified Chinese, Japanese and Korean. The translations are machine-assisted and not yet reviewed by native speakers.
-- Alerts with email, webhook, Slack, Discord and Telegram delivery, and scheduled email reports.
+- Alerts with email, webhook, Slack, Discord, Telegram and PagerDuty delivery, and scheduled email reports.
 - A REST API and an MCP endpoint, CSV export, and scheduled exports to S3-compatible storage.
 - Imports with a preview and undo: files from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude, or pulled straight from the Plausible, Matomo and Google Analytics 4 APIs.
 
@@ -169,7 +171,7 @@ Leave out `sudo` if step 1 worked without it. Only the newest link works: every 
 
 - **No site yet?** Choose **Explore with demo data** after you sign in: 90 days of sample traffic in a project that deletes itself after 24 hours.
 - **Trying it on `localhost`?** Pages on `localhost` are ignored by default. Add a site with the domain `localhost` and put `data-allow-localhost` in the script tag.
-- **Nothing arrives?** `example.com` and `www.example.com` are different domains, so add the one you open. Browsers that send Do Not Track or Global Privacy Control are not counted, and an ad blocker can stop the script.
+- **Nothing arrives?** If the page is on another host than your domain (`www.` is included), the install page names it, with a button to allow it. Browsers that send Do Not Track or Global Privacy Control are not counted, and an ad blocker can stop the script.
 
 ### Going live
 
@@ -235,7 +237,7 @@ Supermetry collects page paths, referrers and campaigns by default, and never us
 | Sessions and events explorers, imports | no | yes |
 | Sources, channels, referrers, UTM campaigns, event properties, user profiles | no | yes, in projects with profiles on (the default for new projects) |
 
-Set `SUPERMETRY_TRACKING_MODE=anonymous` on the server to choose the strictest mode, and turn **profiles** off in a project's settings to stop keeping sources, referrers, campaigns and event properties for that project. Session replay and heatmaps are separate opt-ins. See [Tracking and privacy](docs/tracking-privacy.md) for exactly what each setting records.
+Set `SUPERMETRY_TRACKING_MODE=anonymous` on the server to choose the strictest mode, and turn **profiles** off in a project's settings to stop keeping sources, referrers, campaigns and event properties for that project. Session replay, with [masking](docs/tracking-privacy.md#what-masking-covers), and heatmaps are separate opt-ins. See [Tracking and privacy](docs/tracking-privacy.md) for exactly what each setting records.
 
 ## FAQ
 
@@ -256,7 +258,7 @@ Switching keeps your history: see [Migrate from Plausible](docs/guide/migrate-fr
 <details>
 <summary><b>Does it use cookies or store IP addresses?</b></summary>
 
-It sets no cookies. IP addresses are used to look up the country (and city, if you add MaxMind data) and to derive a daily-salted visitor ID, and are not stored. See [Tracking and privacy](docs/tracking-privacy.md).
+Visitors get no cookies. IP addresses are used to look up the country (and city, if you add MaxMind data) and to derive a daily-salted visitor ID, and are not stored. See [Tracking and privacy](docs/tracking-privacy.md).
 </details>
 
 <details>
@@ -274,7 +276,7 @@ The tracker sends events to neutral, per-site URLs with ordinary requests, which
 <details>
 <summary><b>Can I move my existing data in?</b></summary>
 
-Yes. The import wizard takes files from Google Analytics 4, Plausible, Umami, Mixpanel and Amplitude, and can pull history straight from the Plausible, Matomo and Google Analytics 4 APIs. Each import shows a preview first and can be undone. You can export to CSV at any time, or on a schedule to S3-compatible storage.
+Yes, from Google Analytics 4, Plausible, Matomo, Umami, Mixpanel and Amplitude. Each import shows a preview and can be undone. You can export to CSV, or on a schedule to S3-compatible storage.
 </details>
 
 <details>
@@ -292,15 +294,15 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 ## Documentation
 
 - [Configuration](docs/guide/configuration.md)
-- [Ad blockers](docs/guide/ad-blockers.md): proxy through your own domain, or send events from your server
-- [Desktop and mobile apps](docs/guide/apps.md): rules for sending events and failure reports from apps
+- [Ad blockers](docs/guide/ad-blockers.md)
+- [Desktop and mobile apps](docs/guide/apps.md)
 - App Health client kits: [TypeScript](sdk/typescript/README.md) and [Python](sdk/python/README.md), MIT licensed, no dependencies
 - SDKs and integrations (see [sdk/SPEC.md](sdk/SPEC.md)):
   - Browser and frameworks: [JavaScript](sdk/js/README.md), [React](sdk/react/README.md), [Vue](sdk/vue/README.md), [Next.js](sdk/nextjs/README.md), [Remix](sdk/remix/README.md), [Astro](sdk/astro/README.md)
   - Server: [Node.js](sdk/node/README.md), [Express](sdk/express/README.md), [Laravel](sdk/laravel/README.md), [Ruby](sdk/ruby/README.md), [Rust](sdk/rust/README.md)
   - Mobile: [iOS (Swift)](sdk/ios/README.md), [Android (Kotlin)](sdk/android/README.md), [React Native](sdk/react-native/README.md)
   - Platforms: [Ghost](sdk/ghost/README.md), [Shopify](sdk/shopify/README.md)
-- [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md): import your history and swap the script
+- [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md)
 - [Move from Sentry](docs/guide/migrate-from-sentry.md), [source maps](docs/guide/source-maps.md) and [observability](docs/guide/observability.md) for App Monitoring
 - [Collect errors without changing the app](docs/guide/collect-without-code.md)
 - [Instance admin API](docs/guide/instance-admin-api.md)
@@ -308,7 +310,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 - [Tracking and privacy](docs/tracking-privacy.md)
 - [API](docs/api.md) and [API authentication](docs/api-auth.md), with its [error codes](docs/api-errors.md)
 - [Authorization](docs/authorization.md)
-- [Single sign-on](docs/guide/single-sign-on.md) with Keycloak, Dex and other OpenID Connect providers
+- [Single sign-on](docs/guide/single-sign-on.md)
 - [Notifications](docs/guide/notifications.md)
 - [Stripe revenue](docs/guide/stripe.md)
 - Full docs at [supermetry.com/docs](https://supermetry.com/docs/?utm_source=github&utm_medium=readme&utm_campaign=supermetry-repo&utm_content=docs-link)
