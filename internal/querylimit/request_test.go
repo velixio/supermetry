@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -357,39 +358,47 @@ func waited(d time.Duration) context.Context {
 	return context.WithValue(context.Background(), scopeKey{}, scope(r))
 }
 
+// The bubble has a clock of its own, which stands still while the database works,
+// so the short waits are exact also on a slow machine.
 func TestOptionalReadTakesAFreePlace(t *testing.T) {
-	pool := smallPool(t, 2) // 1 place
-	places := NewPlaces(2)
-	short := places.Website(10 * time.Second).Within(time.Second) // the shortest wait
-	long := places.Website(0)
-	if short.wait != time.Second {
-		t.Fatalf("shortest wait = %v", short.wait)
-	}
-	if err := pgSleep(context.Background(), long, pool, "0"); err != nil { // opens a connection
+	pool := smallPool(t, 2)                                               // 1 place
+	if err := pgSleep(context.Background(), nil, pool, "0"); err != nil { // opens a connection
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		limiter *Limiter
+		limiter func(*Places) *Limiter
 		waited  time.Duration
 	}{
-		"shortest wait":     {short, 0},
-		"after a long wait": {long, maxWait - 800*time.Millisecond},
+		"shortest wait":     {func(p *Places) *Limiter { return p.Website(10 * time.Second).Within(time.Second) }, 0},
+		"after a long wait": {func(p *Places) *Limiter { return p.Website(0) }, maxWait - 800*time.Millisecond},
 	} {
-		if err := pgSleep(Optional(waited(tc.waited)), tc.limiter, pool, "0"); err != nil {
-			t.Errorf("%s, free place: %v", name, err)
-		}
-		_, done := begin(t, places.App(time.Minute), pool, "other")
-		var flights Flights
-		got := <-ask(waited(tc.waited), &flights, tc.limiter, func(ctx context.Context) (any, error) {
-			if err := pgSleep(Optional(ctx), tc.limiter, pool, "0"); !IsBusy(err) {
-				t.Errorf("%s, no place: %v, want busy", name, err)
-			}
-			return "answer", nil
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				places := NewPlaces(2)
+				limiter := tc.limiter(places)
+				if tc.waited == 0 && limiter.wait != time.Second {
+					t.Fatalf("shortest wait = %v", limiter.wait)
+				}
+				if err := pgSleep(Optional(waited(tc.waited)), limiter, pool, "0"); err != nil {
+					t.Errorf("free place: %v", err)
+				}
+				begin(t, places.App(time.Minute), pool, "other")
+				var flights Flights
+				start := time.Now()
+				got := <-ask(waited(tc.waited), &flights, limiter, func(ctx context.Context) (any, error) {
+					if err := pgSleep(Optional(ctx), limiter, pool, "0"); !IsBusy(err) {
+						t.Errorf("no place: %v, want busy", err)
+					}
+					return "answer", nil
+				})
+				if got.err != nil || got.value != "answer" {
+					t.Errorf("no place: report = %v, %v; want it without the read", got.value, got.err)
+				}
+				if took := time.Since(start); took != optionalLeast {
+					t.Errorf("no place: gave up after %v, want %v", took, optionalLeast)
+				}
+			})
 		})
-		if got.err != nil || got.value != "answer" {
-			t.Errorf("%s, no place: report = %v, %v; want it without the read", name, got.value, got.err)
-		}
-		done()
 	}
 }
 

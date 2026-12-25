@@ -43,12 +43,12 @@ export function parseReplaySearch(value: unknown): ReplaySearch {
     ...parseDashboardSearch(raw),
     ...parsePaginationSearch(raw),
     ...(replay ? { replay } : {}),
-    ...(query && [...query].length <= 200 ? { q: query } : {}),
-    ...(minDuration === undefined ? {} : { min_duration: minDuration }),
-    ...(maxDuration === undefined ? {} : { max_duration: maxDuration }),
-    ...(hasEvents === undefined ? {} : { has_events: hasEvents }),
-    ...(saved === undefined ? {} : { saved }),
-    ...((raw.layout === 'cards' || raw.layout === 'table') ? { layout: raw.layout } : {}),
+    q: query && [...query].length <= 200 ? query : undefined,
+    min_duration: minDuration,
+    max_duration: maxDuration,
+    has_events: hasEvents,
+    saved,
+    layout: raw.layout === 'cards' || raw.layout === 'table' ? raw.layout : undefined,
   }
 }
 

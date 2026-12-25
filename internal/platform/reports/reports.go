@@ -288,9 +288,10 @@ func deliveryBoundary(now time.Time, location *time.Location, cadence string) ti
 func reportRanges(boundary time.Time, cadence string, location *time.Location) (reportRange, reportRange) {
 	localBoundary := boundary.In(location)
 	if cadence == Monthly {
-		currentStart := time.Date(localBoundary.Year(), localBoundary.Month()-1, 1, 0, 0, 0, 0, location)
-		currentEnd := time.Date(localBoundary.Year(), localBoundary.Month(), 0, 0, 0, 0, 0, location)
-		previousStart := time.Date(localBoundary.Year(), localBoundary.Month()-2, 1, 0, 0, 0, 0, location)
+		// Only the dates count. In UTC each one has a midnight.
+		currentStart := time.Date(localBoundary.Year(), localBoundary.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+		currentEnd := time.Date(localBoundary.Year(), localBoundary.Month(), 0, 0, 0, 0, 0, time.UTC)
+		previousStart := time.Date(localBoundary.Year(), localBoundary.Month()-2, 1, 0, 0, 0, 0, time.UTC)
 		previousEnd := currentStart.AddDate(0, 0, -1)
 		return reportRange{from: currentStart, to: currentEnd}, reportRange{from: previousStart, to: previousEnd}
 	}

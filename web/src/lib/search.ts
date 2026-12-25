@@ -160,21 +160,25 @@ function searchDash(value: unknown): string | undefined {
   return text !== undefined && /^(builtin|[1-9][0-9]{0,11})$/.test(text) ? text : undefined
 }
 
+/**
+ * A value that is not valid is there as undefined, not left out: the router puts what a page does not return back
+ * from the address as it is. The same goes for the other pages.
+ */
 export function parseDashboardSearch(value: unknown): DashboardSearch {
   const search = searchRecord(value)
   const from = optionalSearchString(search.from)
   const to = optionalSearchString(search.to)
   return {
     period: searchEnum(search.period, periodValues, '30d'),
-    ...(from && validDate(from) ? { from } : {}),
-    ...(to && validDate(to) ? { to } : {}),
+    from: from && validDate(from) ? from : undefined,
+    to: to && validDate(to) ? to : undefined,
     compare: searchEnum(search.compare, compareValues, 'off'),
     f: Array.isArray(search.f) && search.f.every((filter) => typeof filter === 'string') ? search.f : [],
     metric: searchEnum(search.metric, metricValues, 'visitors'),
     ...(search.live === undefined ? {} : { live: searchBoolean(search.live) }),
     include_imported: search.include_imported === undefined || searchBoolean(search.include_imported),
-    ...(searchDash(search.dash) ? { dash: searchDash(search.dash) } : {}),
-    ...(isChartInterval(search.granularity) ? { granularity: search.granularity } : {}),
+    dash: searchDash(search.dash),
+    granularity: isChartInterval(search.granularity) ? search.granularity : undefined,
   }
 }
 

@@ -39,7 +39,7 @@ export function AdminTabs() {
     // The web font, larger text and a turned phone change the widths. The keyboard focus stays in sight then.
     const sizes = new ResizeObserver(() => {
       const focused = nav.querySelector(':focus-visible')
-      if (focused) showLink(focused)
+      if (focused) showLink(nav, focused)
       else showCurrent()
       fadeEdges(nav)
     })
@@ -48,7 +48,7 @@ export function AdminTabs() {
   }, [router])
   // A browser leaves a link that is partly in sight where it is. Not for a mouse: the link would move away under the click.
   const showFocused = (event: FocusEvent<HTMLElement>) => {
-    if (event.target.matches(':focus-visible')) showLink(event.target)
+    if (event.target.matches(':focus-visible')) showLink(event.currentTarget, event.target)
   }
   return (
     <nav ref={row} onFocus={showFocused} onScroll={(event) => fadeEdges(event.currentTarget)} aria-label={mainAdmin.nav} className="scroll-px-11 -m-1 -mb-4 flex h-10 items-start gap-1 overflow-x-auto overflow-y-hidden p-1 [mask-image:linear-gradient(to_right,transparent,#000_var(--more-left,0px),#000_calc(100%-var(--more-right,0px)),transparent)] [scrollbar-width:thin] max-sm:h-16">
@@ -59,13 +59,22 @@ export function AdminTabs() {
   )
 }
 
-const showLink = (link: Element) => link.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+/** Scrolls the row, and never the page, just far enough that the link is clear of both edges. */
+function showLink(nav: HTMLElement, link: Element) {
+  const [box, own] = [nav.getBoundingClientRect(), link.getBoundingClientRect()]
+  const room = parseFloat(getComputedStyle(nav).scrollPaddingLeft) || 0
+  const left = Math.min(own.left - box.left - room, 0) || Math.max(own.right - box.right + room, 0)
+  if (left) nav.scrollBy?.({ left, behavior: 'instant' })
+}
 
-/** Fades the row where it goes on. The fade is narrower than its scroll padding, so a focused link is never under it. */
+/**
+ * Fades the row where it goes on, unless only the empty edge of a tab (px-3) is hidden there.
+ * The fade is narrower than its scroll padding, so a focused link is never under it.
+ */
 function fadeEdges(nav: HTMLElement) {
   const hidden = nav.scrollWidth - nav.clientWidth
   // Right to left the position counts from 0 down.
   const left = getComputedStyle(nav).direction === 'rtl' ? hidden + nav.scrollLeft : nav.scrollLeft
-  nav.style.setProperty('--more-left', left > 1 ? '2.5rem' : '0px')
-  nav.style.setProperty('--more-right', hidden - left > 1 ? '2.5rem' : '0px')
+  nav.style.setProperty('--more-left', left > 12 ? '2.5rem' : '0px')
+  nav.style.setProperty('--more-right', hidden - left > 12 ? '2.5rem' : '0px')
 }

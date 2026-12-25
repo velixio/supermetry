@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,29 +14,39 @@ import (
 	"supermetry/internal/sites"
 )
 
-func TestEngineSourceMapsExactInstantsToInclusiveSiteCivilDates(t *testing.T) {
+// Without the visits of a week ago, the alert compares complete days only.
+func TestVisitorDropComparesWholeDaysWithoutRawVisits(t *testing.T) {
 	kathmandu := mustLocation(t, "Asia/Kathmandu")
-	query := &fakeQueryer{responses: []api.QueryResponse{{Totals: map[string]float64{"visitors": 42}}}}
+	total := func(visitors float64) api.QueryResponse {
+		return api.QueryResponse{Totals: map[string]float64{"visitors": visitors}}
+	}
+	query := &fakeQueryer{responses: []api.QueryResponse{total(42), total(60)}, lastDayErr: &api.RawRangeError{}}
 	source := NewEngineSource(query, staticGoals{})
 	if query.goals == nil {
 		t.Fatal("NewEngineSource did not attach goal definitions to query engine")
 	}
-	from := time.Date(2026, 10, 7, 17, 0, 0, 0, time.UTC)
-	to := time.Date(2026, 10, 8, 18, 14, 59, 0, time.UTC)
-
-	got, err := source.Visitors(context.Background(), sites.Site{ID: 9, TZ: kathmandu}, from, to)
+	now := time.Date(2026, 10, 7, 18, 30, 0, 0, time.UTC) // 8 October, 00:15
+	got, err := source.VisitorDrop(context.Background(), sites.Site{ID: 9, TZ: kathmandu}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != 42 {
-		t.Fatalf("Visitors() = %v, want 42", got)
+	midnight := now.Add(-15 * time.Minute)
+	if got.Value != 42 || got.Baseline != 60 || !got.WholeDay || !got.To.Equal(midnight) || !got.From.Equal(midnight.Add(-24*time.Hour)) {
+		t.Fatalf("VisitorDrop() = %+v", got)
 	}
-	request := query.requests[0]
-	if request.DateRange.From.Time.Format(time.DateOnly) != "2026-10-07" || request.DateRange.To.Time.Format(time.DateOnly) != "2026-10-08" {
-		t.Fatalf("date range = %s..%s", request.DateRange.From.Time.Format(time.DateOnly), request.DateRange.To.Time.Format(time.DateOnly))
+	for i, want := range []string{"2026-10-07", "2026-09-30"} {
+		request := query.requests[i]
+		if from, to := request.DateRange.From.String(), request.DateRange.To.String(); from != want || to != want {
+			t.Errorf("request %d is for %s..%s, want %s", i, from, to, want)
+		}
+		if request.Timezone == nil || *request.Timezone != "Asia/Kathmandu" || len(request.Metrics) != 1 || request.Metrics[0] != api.Visitors {
+			t.Errorf("request %d = %+v", i, request)
+		}
 	}
-	if request.Timezone == nil || *request.Timezone != "Asia/Kathmandu" || len(request.Metrics) != 1 || request.Metrics[0] != api.Visitors {
-		t.Fatalf("request = %+v", request)
+
+	query.lastDayErr = errors.New("database is away")
+	if _, err := source.VisitorDrop(context.Background(), sites.Site{ID: 9, TZ: kathmandu}, now); err == nil {
+		t.Error("another error is hidden")
 	}
 }
 
@@ -86,6 +97,12 @@ type fakeQueryer struct {
 	requests  []api.QueryRequest
 	responses []api.QueryResponse
 	goals     queryengine.GoalLookup
+
+	lastDayErr error
+}
+
+func (f *fakeQueryer) LastDayVisitors(context.Context, sites.Site, time.Time) (last, before float64, err error) {
+	return 0, 0, f.lastDayErr
 }
 
 func (f *fakeQueryer) SetGoalLookup(definitions queryengine.GoalLookup) { f.goals = definitions }
