@@ -12,11 +12,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 const (
 	defaultFlushEvery = 10 * time.Second
 	maxKeys           = 100_000
+	stopLimit         = 10 * time.Second // for the last flush, when the stop does not name one
 )
 
 type ViewKey struct {
@@ -89,9 +92,9 @@ func (r *Recorder) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			return r.Flush(flushCtx)
+			work, end := dbretry.Outlast(ctx, stopLimit)
+			defer end()
+			return dbretry.LastWrite(work, "pixel views", r.Flush)
 		case <-ticker.C:
 			if err := r.Flush(ctx); err != nil {
 				slog.Warn("pixel view flush failed", "err", err)

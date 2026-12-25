@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 // Classes of intake.
@@ -29,7 +31,7 @@ const FlushInterval = 60 * time.Second
 // historyDays is how long obs_ingest_daily rows are kept.
 const historyDays = 90
 
-// closeLimit is how long Close may take.
+// closeLimit is how long Close may take when the stop does not name a time.
 const closeLimit = 10 * time.Second
 
 type key struct {
@@ -228,16 +230,9 @@ func (t *Tracker) Flush(ctx context.Context) error {
 				bytes = obs_ingest_daily.bytes + $6`,
 			it.k.site, it.k.day, it.k.class, it.d.accepted, it.d.rejected, it.d.bytes)
 	}
-	res := t.pool.SendBatch(ctx, b)
-	var failed error
-	for range batch {
-		if _, err := res.Exec(); err != nil && failed == nil {
-			failed = err
-		}
-	}
-	if err := res.Close(); err != nil && failed == nil {
-		failed = err
-	}
+	// The commit is a message of its own. Without that, a batch whose client gave up would
+	// still be stored once the database gets to it, and then the next try counts again.
+	failed := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
 	if failed == nil {
 		return nil
 	}
@@ -295,22 +290,25 @@ func (t *Tracker) Start() {
 	}()
 }
 
-// Close stops the flush goroutine and writes what is left. Call it before the
-// pool closes. It returns within closeLimit; counts it could not write by then are lost.
-func (t *Tracker) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), t.closeLimit)
+// Close is CloseBy with the usual limit.
+func (t *Tracker) Close() { t.CloseBy(time.Now().Add(t.closeLimit)) }
+
+// CloseBy stops the flush goroutine and writes what is left. Call it before the pool
+// closes. Counts it could not write in time are lost.
+func (t *Tracker) CloseBy(until time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), until)
 	defer cancel()
 	if t.stop != nil {
 		close(t.stop)
-		// A flush under way gets half of the time. If that is not enough, it puts its
-		// counts back, and the flush below writes them.
-		cut := time.AfterFunc(t.closeLimit/2, t.stopWork)
+		// A flush under way gets the time of one attempt, and at most half of all. If that
+		// is not enough, it puts its counts back, and the flush below writes them.
+		cut := time.AfterFunc(min(dbretry.StopAttempt, time.Until(until)/2), t.stopWork)
 		<-t.done
 		cut.Stop()
 		t.stopWork()
 		t.stop = nil
 	}
-	if err := t.Flush(ctx); err != nil {
+	if err := dbretry.LastWrite(ctx, "counts for the daily quota", t.Flush); err != nil {
 		slog.Warn("obsquota: final flush", "err", err)
 	}
 }

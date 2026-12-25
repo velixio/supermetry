@@ -77,7 +77,7 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 	pending := make(map[heatmapCell]int32)
 	events := 0
 	flush := func() error {
-		attemptCtx, end := outlast(ctx, stopAttempt)
+		attemptCtx, end := dbretry.OutlastBy(ctx, stopAttempt)
 		defer end()
 		if err := writeHeatmaps(ctx, attemptCtx, w.heatmapRows, pending, write); err != nil {
 			return err
@@ -112,8 +112,9 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 
 func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, write func(context.Context, map[heatmapCell]int32) error) error {
 	w.stopAccepting()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := w.shutdownContext()
 	defer cancel()
+	w.heatmapRows.tries = dbretry.StopTries()
 	for {
 		for {
 			select {

@@ -103,8 +103,10 @@ type stream[T any] struct {
 	unplaced map[string]int // rows left out because of their partition
 
 	storing, making trouble
-	retry           time.Duration // the pause after errDayClosing for the held rows
-	overflow        func() int    // limits what collects elsewhere while nothing can be stored
+	tries           *dbretry.Tries // set when the stop begins
+	unmade          error          // why the last round did not make all partitions
+	retry           time.Duration  // the pause after errDayClosing for the held rows
+	overflow        func() int     // limits what collects elsewhere while nothing can be stored
 }
 
 // round is one attempt to make partitions.
@@ -183,8 +185,9 @@ func (s *stream[T]) flushHeld(waitCtx, attemptCtx context.Context, write func(co
 	return nil
 }
 
-// finish is the last flush of the held rows at a stop. It gives their partitions
-// one more chance. Rows that are still held afterwards are lost.
+// finish is the last flush of the held rows at a stop. It gives their partitions one more
+// chance, and others until ctx ends while the database is away or busy. Rows that are still
+// held afterwards are lost.
 func (s *stream[T]) finish(ctx context.Context, write func(context.Context, []T) error) error {
 	s.next = time.Time{}
 	for len(s.held) > 0 {
@@ -199,7 +202,11 @@ func (s *stream[T]) finish(ctx context.Context, write func(context.Context, []T)
 			s.advance()
 		}
 		if !s.changed {
-			break
+			if s.unmade == nil || missingAccess(s.unmade) || dbretry.Blame(s.unmade) != dbretry.Database || waitBackoff(ctx, time.Second) != nil {
+				break
+			}
+			s.next = time.Time{}
+			continue
 		}
 		err := s.flushHeld(ctx, ctx, write)
 		if errors.Is(err, errDayClosing) {
@@ -415,7 +422,7 @@ func (s *stream[T]) take(r *round) {
 		s.changed = true
 	}
 	maps.DeleteFunc(s.tried, func(_ partition, at time.Time) bool { return now.Sub(at) >= partitionEvery })
-	s.next = time.Time{}
+	s.next, s.unmade = time.Time{}, r.err
 	if r.err == nil {
 		return
 	}
@@ -427,13 +434,23 @@ func (s *stream[T]) take(r *round) {
 	s.making.goesOn(problem, r.err, "partition", r.failed.String(), "waiting", len(s.held))
 }
 
+// attempt runs operation once. During a stop it has its own limit.
+func (s *stream[T]) attempt(ctx context.Context, operation func(context.Context) error) error {
+	if s.tries == nil {
+		return operation(ctx)
+	}
+	one, end := s.tries.Begin(ctx, stopAttempt)
+	defer end()
+	return operation(one)
+}
+
 // try repeats operation until it works, the rows are at fault, or waitCtx ends. A
 // day that is being closed is no trouble: that is left to the caller, which goes on
 // with other rows.
 func (s *stream[T]) try(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
 	backoff := initialBackoff
 	for {
-		err := operation(attemptCtx)
+		err := s.attempt(attemptCtx, operation)
 		if err == nil || isPermanentWriteError(err) {
 			s.storing.ends() // the database answers
 			return err

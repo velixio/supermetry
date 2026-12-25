@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"supermetry/internal/dbretry"
 )
 
 // stopLimits say how long after its start a stop goes on to the next step, whatever still
@@ -14,7 +16,7 @@ import (
 type stopLimits struct {
 	requests time.Duration // running HTTP requests
 	jobs     time.Duration // scheduled jobs; an interrupted one runs again
-	data     time.Duration // visits, events and everything else that waits in memory
+	data     time.Duration // visits, events and all else that waits in memory; its parts stop side by side
 	counts   time.Duration // the drop statistics, with what the steps before have lost
 	erase    time.Duration // the erase of deleted projects goes on after the next start
 	uploads  time.Duration // so do the uploads of recordings, which are on the disk
@@ -49,9 +51,16 @@ func (s *stopping) start(name string, run func() error) *finishing {
 	return e
 }
 
-// part is start for a part that background has started.
-func (s *stopping) part(p *backgroundPart) *finishing {
-	p.cancel()
+// until is the time by which a part should have ended that is waited for until limit. It keeps
+// up to three seconds for the end of the last attempt and for counting what is lost.
+func (s *stopping) until(limit time.Duration) time.Time {
+	end := s.began.Add(limit)
+	return end.Add(-min(3*time.Second, time.Until(end)/10))
+}
+
+// part is start for a part that background has started. The part goes on until limit.
+func (s *stopping) part(p *backgroundPart, limit time.Duration) *finishing {
+	p.cancel(dbretry.StopBy(s.until(limit)))
 	return s.start(p.name, func() error {
 		<-p.done
 		return p.err

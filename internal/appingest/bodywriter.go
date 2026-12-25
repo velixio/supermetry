@@ -192,12 +192,9 @@ func (w *BodyWriter) close() {
 // Run flushes until ctx ends, then drains the queue and flushes the rest. It returns
 // within the shutdown limit; bodies it could not store by then are lost and counted.
 func (w *BodyWriter) Run(ctx context.Context) error {
-	work, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
-	defer context.AfterFunc(ctx, func() {
-		w.close()
-		time.AfterFunc(w.stopLimit, stop)
-	})()
+	work, end := dbretry.Outlast(ctx, w.stopLimit)
+	defer end()
+	defer context.AfterFunc(ctx, w.close)()
 	keep := &dbretry.Keeper{Stopping: ctx.Done(), Growing: true, Log: outage.Log{
 		Start: "app event details cannot be stored; they wait and are tried again", Still: "app event details still cannot be stored",
 		End: "app event details can be stored again"}}

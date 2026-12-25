@@ -118,8 +118,10 @@ const (
 	// symbolicationDrainTimeout is how long queued events may take to be resolved
 	// at shutdown.
 	symbolicationDrainTimeout = 10 * time.Second
-	partitionLookahead        = 7 * 24 * time.Hour
-	lateEventDays             = 30 // the highest max_report_age_days of an app project
+	// symbolicationEndTimeout is for handing over the events that are not resolved then.
+	symbolicationEndTimeout = 3 * time.Second
+	partitionLookahead      = 7 * 24 * time.Hour
+	lateEventDays           = 30 // the highest max_report_age_days of an app project
 )
 
 type clock interface {
@@ -955,7 +957,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	cancelScheduler()
 	cancelDemoResume()
 	jobsEnd := []*finishing{
-		ending.part(schedule), ending.part(tombstones),
+		ending.part(schedule, ending.jobs), ending.part(tombstones, ending.jobs),
 		ending.start("deleted visits", func() error { <-deletedVisitsDone; return nil }),
 		ending.start("demo projects", func() error { demoService.Close(); <-demoResumeDone; return nil }),
 	}
@@ -964,38 +966,42 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	ending.wait(ending.jobs, jobsEnd...)
 
-	// Nothing brings new work now, so everything that does not wait for another
-	// part is stopped at the same time: with the database away each of them uses
-	// up its limit.
-	closing := func(name string, run func()) {
-		waiting = append(waiting, ending.start(name, func() error { run(); return nil }))
+	// Nothing brings new work now, so everything that does not wait for another part is
+	// stopped at the same time. With the database away each of them tries until the same
+	// moment, and none has to wait for another.
+	closing := func(name string, closeBy func(until time.Time)) {
+		until := ending.until(ending.data)
+		waiting = append(waiting, ending.start(name, func() error { closeBy(until); return nil }))
 	}
-	closing("quota of logs, spans and metrics", obsQuota.Close)
-	closing("logs", logWriter.Close)
+	closing("quota of logs, spans and metrics", obsQuota.CloseBy)
+	closing("logs", logWriter.CloseBy)
 	if appSessions != nil {
-		closing("app sessions", appSessions.Close)
+		closing("app sessions", appSessions.CloseBy)
 	}
 	if appCheckins != nil {
-		closing("check-ins", appCheckins.Close)
+		closing("check-ins", appCheckins.CloseBy)
 	}
 	for _, p := range append(independent, siteWriter, spanEvents, metricPoints, reports, feedback) {
-		waiting = append(waiting, ending.part(p))
+		waiting = append(waiting, ending.part(p, ending.data))
 	}
-	// Symbolication hands its events to the app event queue, whose writer stops after it.
+	// Symbolication hands its events to the app event queue, whose writer stops after it and
+	// needs time of its own. What is not resolved by then is stored as it was sent.
+	left := time.Until(ending.until(ending.data))
+	drain := min(symbolicationDrainTimeout, left/3)
 	var feeding sync.WaitGroup
 	if symbolicator != nil {
-		feeding.Go(symbolicator.Close)
+		feeding.Go(func() { symbolicator.CloseWithin(drain) })
 	}
-	if !waitFor(&feeding, min(symbolicationDrainTimeout, time.Until(ending.began.Add(ending.data)))) {
+	if !waitFor(&feeding, min(drain+symbolicationEndTimeout, left/2)) {
 		slog.Warn("events still wait for symbolication at shutdown and are dropped")
 	}
 	// Workers may report misses until the queue drains; write what is left.
 	if symbolMisses != nil {
-		closing("missing debug files", symbolMisses.Close)
+		closing("missing debug files", symbolMisses.CloseBy)
 	}
-	ending.wait(ending.data, append(waiting, ending.part(appEvents), ending.part(bodies))...)
+	ending.wait(ending.data, append(waiting, ending.part(appEvents, ending.data), ending.part(bodies, ending.data))...)
 	// The others count what they lose, so this one comes after them.
-	ending.wait(ending.counts, ending.part(dropStats))
+	ending.wait(ending.counts, ending.part(dropStats, ending.counts))
 
 	ending.wait(ending.erase, ending.start("erase of deleted projects", func() error {
 		return eraseAtShutdown(pool, replayStore, settings.clock.Now(), min(eraseShutdownTimeout, time.Until(ending.began.Add(ending.erase))))

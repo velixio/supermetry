@@ -134,13 +134,17 @@ func TestAStopDoesNotWaitForWhatHangs(t *testing.T) {
 }
 
 // The whole server, with something to do for every part of the stop.
-func TestAStopEndsInTimeWithASilentDatabase(t *testing.T) {
-	for _, healthy := range []bool{true, false} {
-		t.Run(fmt.Sprintf("healthy %v", healthy), func(t *testing.T) { stopServerWithWork(t, healthy) })
+func TestAStopWithWorkForEveryPart(t *testing.T) {
+	for _, state := range []string{"working", "silent", "silent for a time"} {
+		t.Run("the database is "+state, func(t *testing.T) { stopServerWithWork(t, state) })
 	}
 }
 
-func stopServerWithWork(t *testing.T, healthy bool) {
+// stopServerWithWork stops a server whose database works, is silent, or is silent until 14
+// seconds after the stop has begun. In the last case the table of the events is also locked
+// until 20 seconds after it. The connections from before are lost for good.
+func stopServerWithWork(t *testing.T, state string) {
+	healthy, returns := state == "working", state == "silent for a time"
 	pool, dsn := appProjectDatabase(t)
 	ctx := t.Context()
 	for _, sql := range []string{
@@ -156,11 +160,15 @@ func stopServerWithWork(t *testing.T, healthy bool) {
 	cfg := intakeConfig(t, "5000")
 	cfg.DatabaseURL, cfg.DataDir, cfg.OpenCounters = dsn.String(), t.TempDir(), true
 	limits := usualStop
-	if !healthy {
+	if returns { // on a small server, whose pool has fewer connections than there are parts
+		limits = stopLimits{requests: time.Second, jobs: 2 * time.Second, data: 45 * time.Second, counts: 50 * time.Second,
+			erase: 51 * time.Second, uploads: 52 * time.Second, all: 53 * time.Second}
+		cfg.DatabaseURL += "&pool_max_conns=8"
+	} else if !healthy {
 		limits = stopLimits{requests: time.Second, jobs: 2 * time.Second, data: 5 * time.Second, counts: 6 * time.Second,
 			erase: 7 * time.Second, uploads: 8 * time.Second, all: 9 * time.Second}
 		storage, _ := silentLine(t, "")
-		cfg.Replay = config.ReplayEnv{Enabled: true, S3: &config.S3Env{Endpoint: "http://" + storage, Bucket: "b", Region: "us-east-1", AccessKey: "a", SecretKey: "s"}}
+		cfg.Replay = config.ReplayEnv{Enabled: true, S3: &config.S3Env{Endpoint: "http://" + storage, Bucket: "recordings", Region: "us-east-1", AccessKey: "a", SecretKey: "s"}}
 		// A recording that waits for its upload.
 		folder := replaySpillDir(cfg.DataDir)
 		if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -213,6 +221,7 @@ func stopServerWithWork(t *testing.T, healthy bool) {
 		}
 	}
 	const rounds = 5
+	var unlock func()
 	feed := func(i int) {
 		envelope(fmt.Sprintf("{}\n{\"type\":\"event\"}\n{\"event_id\":\"%032d\",\"platform\":\"native\",\"exception\":{\"values\":[{\"type\":\"E\",\"value\":\"m\",\"stacktrace\":{\"frames\":[{\"instruction_addr\":\"0x1010\",\"package\":\"libx.so\"}]}}]},\"debug_meta\":{\"images\":[{\"type\":\"elf\",\"debug_id\":\"%08x-1111-2222-3333-444444444444\",\"code_file\":\"libx.so\",\"image_addr\":\"0x1000\",\"image_size\":4096}]}}\n", i, i))
 		envelope(fmt.Sprintf("{}\n{\"type\":\"log\",\"item_count\":1,\"content_type\":\"application/vnd.sentry.items.log+json\"}\n{\"items\":[{\"timestamp\":%d,\"trace_id\":\"%032d\",\"level\":\"info\",\"body\":\"x\"}]}\n", now.Unix(), i))
@@ -232,7 +241,19 @@ func stopServerWithWork(t *testing.T, healthy bool) {
 		in.counters.View("some/key", today)
 	}
 	if !healthy {
-		feed(0)
+		if returns {
+			lock, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := lock.Exec(ctx, `lock table events in exclusive mode`); err != nil {
+				t.Fatal(err)
+			}
+			unlock = func() { _ = lock.Rollback(context.WithoutCancel(ctx)) }
+			defer unlock()
+		} else {
+			feed(0)
+		}
 		silent.Store(true)
 		for range 3 { // requests that hang
 			go func() {
@@ -254,6 +275,10 @@ func stopServerWithWork(t *testing.T, healthy bool) {
 
 	began := time.Now()
 	stopServer()
+	if returns {
+		time.AfterFunc(14*time.Second, func() { silent.Store(false) })
+		time.AfterFunc(20*time.Second, unlock)
+	}
 	var err error
 	select {
 	case err = <-served:
@@ -262,21 +287,26 @@ func stopServerWithWork(t *testing.T, healthy bool) {
 	}
 	took := time.Since(began)
 	t.Logf("stopped after %s", took.Round(10*time.Millisecond))
-	if !healthy {
+	if state == "silent" {
 		if took > limits.all+time.Second {
 			t.Errorf("the stop took %s, want at most %s\n%s", took, limits.all, logged)
 		}
 		if err == nil {
 			t.Error("the server ended without an error although it lost data")
 		}
-		for _, part := range []string{`"site events"`, `"drop statistics"`} {
-			if !strings.Contains(logged.String(), "part="+part) {
-				t.Errorf("the log does not say that %s was left out\n%s", part, logged)
+		// The parts end by themselves, and say what they could not store.
+		for _, line := range []string{"writer abandoned queued rows", "writer abandoned session rows", "app event writer stopped before everything was stored", "spans are lost", "uploads of recordings"} {
+			if !strings.Contains(logged.String(), line) {
+				t.Errorf("the log does not have %q\n%s", line, logged)
 			}
 		}
 		return
 	}
-	if err != nil || took > 5*time.Second || strings.Contains(logged.String(), "does not wait longer") {
+	if returns {
+		if took < 20*time.Second || took > 30*time.Second {
+			t.Errorf("the stop took %s, want little more than the 20 seconds of the lock\n%s", took, logged)
+		}
+	} else if err != nil || took > 5*time.Second || strings.Contains(logged.String(), "does not wait longer") {
 		t.Errorf("a stop with a working database took %s and ended with %v\n%s", took, err, logged)
 	}
 	for _, query := range []string{

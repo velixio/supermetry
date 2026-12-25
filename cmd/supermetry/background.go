@@ -31,7 +31,7 @@ type background struct {
 
 type backgroundPart struct {
 	name   string
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc // with dbretry.StopBy, so that the part knows its time
 	done   chan struct{}
 	err    error // set before done closes
 }
@@ -41,7 +41,7 @@ func newBackground() *background {
 }
 
 func (b *background) start(name string, run func(context.Context) error) *backgroundPart {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	p := &backgroundPart{name: name, cancel: cancel, done: make(chan struct{})}
 	b.parts = append(b.parts, p)
 	go func() {

@@ -670,3 +670,37 @@ func TestSymbolicateWithAMapInTheOldStorage(t *testing.T) {
 		t.Fatalf("frame = %+v, status %q", f, got.Symbolication)
 	}
 }
+
+// silentArtifacts never gives an answer, like a database that has gone silent.
+type silentArtifacts struct{ ArtifactStore }
+
+func (silentArtifacts) MapByDebugID(ctx context.Context, _ int32, _ string) (string, bool, error) {
+	<-ctx.Done()
+	return "", false, ctx.Err()
+}
+
+func (silentArtifacts) MapByURL(ctx context.Context, _ int32, _, _, _ string) (string, bool, error) {
+	<-ctx.Done()
+	return "", false, ctx.Err()
+}
+
+func TestAStopDeliversEventsThatCannotBeResolved(t *testing.T) {
+	v := loadVite(t)
+	s, col := newSymb(t, silentArtifacts{newFakeArtifacts()}, newMemBlobs())
+	const events = 10
+	for range events {
+		if ev, body := jsEvent(t, v, "https://shop.example.com/assets/app.js", "1.0.0", v.debugID); !s.Submit(ev, body, nil) {
+			t.Fatal("not queued")
+		}
+	}
+	began := time.Now()
+	s.CloseWithin(200 * time.Millisecond)
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("took %s", took)
+	}
+	col.mu.Lock()
+	defer col.mu.Unlock()
+	if len(col.evs) != events {
+		t.Errorf("%d of %d events were handed over", len(col.evs), events)
+	}
+}

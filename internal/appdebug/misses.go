@@ -15,13 +15,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/debugfile"
 )
 
 // DefaultMaxKeys bounds the keys held between flushes.
 const DefaultMaxKeys = 10000
 
-// closeLimit is how long Close may take.
+// closeLimit is how long Close may take when the stop does not name a time.
 const closeLimit = 10 * time.Second
 
 // Counter receives named counts (the ingest Stats satisfies it).
@@ -182,25 +183,28 @@ func (r *MissRecorder) Start() {
 	}()
 }
 
-// Close stops the flush loop (if started) and writes what is left. It returns within
-// closeLimit; misses it could not write by then are lost.
-func (r *MissRecorder) Close() {
+// Close is CloseBy with the usual limit.
+func (r *MissRecorder) Close() { r.CloseBy(time.Now().Add(r.closeLimit)) }
+
+// CloseBy stops the flush loop (if started) and writes what is left. Misses it could not
+// write in time are lost.
+func (r *MissRecorder) CloseBy(until time.Time) {
 	r.once.Do(func() {
 		r.mu.Lock()
 		started := r.started
 		r.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), r.closeLimit)
+		ctx, cancel := context.WithDeadline(context.Background(), until)
 		defer cancel()
 		close(r.stop)
 		if started {
-			// A flush under way gets half of the time. If that is not enough, it puts its
-			// misses back, and the flush below writes them.
-			cut := time.AfterFunc(r.closeLimit/2, r.stopWork)
+			// A flush under way gets the time of one attempt, and at most half of all. If that
+			// is not enough, it puts its misses back, and the flush below writes them.
+			cut := time.AfterFunc(min(dbretry.StopAttempt, time.Until(until)/2), r.stopWork)
 			<-r.done
 			cut.Stop()
 		}
 		r.stopWork()
-		if err := r.Flush(ctx); err != nil {
+		if err := dbretry.LastWrite(ctx, "missing debug files", r.Flush); err != nil {
 			slog.Error("appdebug: final flush of missing debug files", "err", err)
 		}
 	})
@@ -248,17 +252,10 @@ on conflict (site_id, kind, debug_id) do update set
 		v := batch[k]
 		b.Queue(q, k.site, k.kind, k.id, v.file, v.arch, v.first, v.last, v.events)
 	}
-	res := r.pool.SendBatch(ctx, b)
-	var firstErr error
-	for range keys {
-		if _, err := res.Exec(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	if err := res.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-	if firstErr != nil {
+	// The commit is a message of its own. Without that, a batch whose client gave up would
+	// still be stored once the database gets to it, and then the next try counts again.
+	failed := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
+	if failed != nil {
 		r.mu.Lock()
 		for k, v := range batch { // keep for the next flush, merging newer misses
 			if cur := r.pending[k]; cur != nil {
@@ -272,5 +269,5 @@ on conflict (site_id, kind, debug_id) do update set
 		}
 		r.mu.Unlock()
 	}
-	return firstErr
+	return failed
 }
