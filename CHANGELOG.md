@@ -10,7 +10,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
-- Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. Before, while one ran a job, the other one left the same job out. This works when both have this version.
+- Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 
 ## v0.2.0 (2026-12-25)
 

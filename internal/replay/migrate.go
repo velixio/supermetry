@@ -40,29 +40,55 @@ type migrationCheckpoint struct {
 	To   json.RawMessage `json:"to,omitempty"`
 }
 
+// Only one server of an installation moves files. As with the lock of scheduled jobs, the name
+// has the schema, because two installations can share a database. Servers up to 0.2.0 take a
+// lock without it, for the whole move; a new server takes that one too, but shared, so that an
+// old and a new server never move at the same time. Nobody waits: the job comes back soon.
+const (
+	moveLock    = `hashtext('supermetry:replay-migration:' || current_schema())`
+	oldMoveLock = `hashtext('supermetry:replay-migration')`
+
+	lockMoveSQL = `with own as materialized (select pg_try_advisory_lock(` + moveLock + `) as got)
+select got, case when got then pg_try_advisory_lock_shared(` + oldMoveLock + `) else false end from own`
+	unlockMoveSQL    = `select pg_advisory_unlock_shared(` + oldMoveLock + `), pg_advisory_unlock(` + moveLock + `)`
+	unlockOwnMoveSQL = `select pg_advisory_unlock(` + moveLock + `)`
+)
+
 // errOtherRequest stops a run whose request was replaced or ended by a save.
 var errOtherRequest = errors.New("the request of the move has changed")
 
 // Move moves the files. What the old storage still has is what is left to do, so it can
-// stop at any point and run again. A save that replaces the request ends the run.
+// stop at any point and run again. A save that replaces the request ends the run. It does
+// nothing while another server moves them.
 func (s *MovingStore) Move(ctx context.Context) (result error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire replay migration connection: %w", err)
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, `select pg_advisory_lock(hashtext('supermetry:replay-migration'))`); err != nil {
+	var own, old bool
+	if err := conn.QueryRow(ctx, lockMoveSQL).Scan(&own, &old); err != nil {
 		return fmt.Errorf("lock replay migration: %w", err)
+	}
+	if !own {
+		return nil
+	}
+	unlock := unlockMoveSQL
+	if !old {
+		unlock = unlockOwnMoveSQL
 	}
 	defer func() {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, unlockErr := conn.Exec(unlockCtx, `select pg_advisory_unlock(hashtext('supermetry:replay-migration'))`)
+		_, unlockErr := conn.Exec(unlockCtx, unlock)
 		if unlockErr != nil {
 			conn.Hijack().Close(unlockCtx)
 			result = errors.Join(result, fmt.Errorf("unlock replay migration: %w", unlockErr))
 		}
 	}()
+	if !old {
+		return nil // an old server moves files
+	}
 
 	checkpoint, err := loadMigrationCheckpoint(ctx, conn)
 	if err != nil {
@@ -72,8 +98,8 @@ func (s *MovingStore) Move(ctx context.Context) (result error) {
 		return nil // saved since the start of the server
 	}
 	err = s.runMove(ctx, conn, checkpoint)
-	var old oldSideError
-	s.oldFailed.Store(errors.As(err, &old) && ctx.Err() == nil)
+	var ofOldSide oldSideError
+	s.oldFailed.Store(errors.As(err, &ofOldSide) && ctx.Err() == nil)
 	if errors.Is(err, errOtherRequest) {
 		slog.InfoContext(ctx, "the move of the recordings stops: the storage settings were saved again")
 		return nil
