@@ -247,6 +247,7 @@ func runScheduler(s *Scheduler, ctx context.Context) <-chan error {
 	return done
 }
 
+// lockJob takes the lock of a job as servers up to 0.2.0 do.
 func lockJob(t *testing.T, pool *pgxpool.Pool, name string) func() {
 	t.Helper()
 	ctx := context.Background()

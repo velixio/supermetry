@@ -23,6 +23,26 @@ const (
 	unlockTimeout  = 5 * time.Second
 )
 
+// Two servers of one installation must not run a job at the same time, but two installations
+// can share a database, each with a schema of its own. So the lock of a job has the schema in
+// its name, and only one server gets it.
+//
+// Servers up to 0.2.0 take a lock without the schema. During an update such a server can run
+// beside a new one, so a new one takes the old lock as well, but shared: it keeps old servers
+// out and is kept out by them, while new servers of other schemas can hold it too.
+//
+// A session keeps both until it ends, so the first one must be given back if the second one is
+// not free. The materialized part runs once and before the rest.
+const (
+	jobLock    = `hashtext('supermetry:job:' || current_schema() || ':' || $1::text)`
+	oldJobLock = `hashtext('supermetry:job:' || $1::text)`
+
+	lockJobSQL = `with own as materialized (select pg_try_advisory_lock(` + jobLock + `) as got)
+select got, case when got then pg_try_advisory_lock_shared(` + oldJobLock + `) else false end from own`
+	unlockJobSQL    = `select pg_advisory_unlock_shared(` + oldJobLock + `) and pg_advisory_unlock(` + jobLock + `)`
+	unlockOwnJobSQL = `select pg_advisory_unlock(` + jobLock + `)`
+)
+
 // errUnlock marks an error of a run that was fine in itself.
 var errUnlock = errors.New("unlock job")
 
@@ -179,8 +199,8 @@ func (s *Scheduler) tryRun(ctx context.Context, locks *pgxpool.Pool, job Job) (r
 	}
 	defer conn.Release()
 
-	var acquired bool
-	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock(hashtext('supermetry:job:' || $1))`, job.Name).Scan(&acquired); err != nil {
+	var own, old bool
+	if err := conn.QueryRow(ctx, lockJobSQL, job.Name).Scan(&own, &old); err != nil {
 		// The server may have acquired the session lock before a cancellation
 		// or transport error hid the result. Never return an uncertain session.
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), unlockTimeout)
@@ -188,16 +208,20 @@ func (s *Scheduler) tryRun(ctx context.Context, locks *pgxpool.Pool, job Job) (r
 		closeErr := conn.Conn().Close(cleanupCtx)
 		return false, errors.Join(fmt.Errorf("lock job %q: %w", job.Name, err), closeErr)
 	}
-	if !acquired {
+	if !own {
 		return false, nil
 	}
 
+	unlock := unlockJobSQL
+	if !old {
+		unlock = unlockOwnJobSQL
+	}
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), unlockTimeout)
 		defer cancel()
 
 		var unlocked bool
-		unlockErr := conn.QueryRow(cleanupCtx, `select pg_advisory_unlock(hashtext('supermetry:job:' || $1))`, job.Name).Scan(&unlocked)
+		unlockErr := conn.QueryRow(cleanupCtx, unlock, job.Name).Scan(&unlocked)
 		if unlockErr == nil && unlocked {
 			return
 		}
@@ -208,6 +232,9 @@ func (s *Scheduler) tryRun(ctx context.Context, locks *pgxpool.Pool, job Job) (r
 		resultErr = errors.Join(resultErr, fmt.Errorf("%w %q: %w", errUnlock, job.Name, unlockErr), closeErr)
 	}()
 
+	if !old {
+		return false, nil // an old server runs the job
+	}
 	if err := job.Run(ctx); err != nil {
 		return true, fmt.Errorf("run job %q: %w", job.Name, err)
 	}
