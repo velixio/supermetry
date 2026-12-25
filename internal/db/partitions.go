@@ -63,8 +63,9 @@ func createPartitions(ctx context.Context, pool *pgxpool.Pool, create func(conte
 }
 
 // underPartitionLock runs create in a transaction. Every creation of a partition outside the
-// migrations goes through it. It tries again after a lock timeout, a deadlock or a connection
-// that has fallen silent.
+// migrations goes through it. It tries again after a lock timeout, a deadlock, a connection
+// that has fallen silent, or one that the database ended because this server was silent. Then
+// nothing is committed, and what create does can be done again.
 //
 // The transaction holds locks that stop every reader and writer of the parent tables, so it
 // must not outlive its client: the database ends it 10 seconds after the last statement. The
@@ -85,7 +86,7 @@ func underPartitionLock(ctx context.Context, pool *pgxpool.Pool, attempts int, c
 		})
 		silent := try.Err() != nil && ctx.Err() == nil
 		cancel()
-		if err == nil || !IsLockError(err) && !silent || attempt >= attempts {
+		if err == nil || !IsLockError(err) && !endedForSilence(err) && !silent || attempt >= attempts {
 			return err
 		}
 		select {
@@ -98,8 +99,24 @@ func underPartitionLock(ctx context.Context, pool *pgxpool.Pool, attempts int, c
 
 // IsLockError reports a deadlock (40P01) or lock timeout (55P03).
 func IsLockError(err error) bool {
+	return hasCode(err, "40P01", "55P03")
+}
+
+// endedForSilence reports that the database ended the connection because no statement came
+// for the time of idle_in_transaction_session_timeout.
+func endedForSilence(err error) bool {
+	return hasCode(err, "25P03")
+}
+
+func hasCode(err error, codes ...string) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03")
+	return errors.As(err, &pgErr) && slices.Contains(codes, pgErr.Code)
+}
+
+// IsPassing reports that a partition could not be created for a reason that passes by itself:
+// a lock, a timeout or a connection that fell silent.
+func IsPassing(err error) bool {
+	return IsLockError(err) || endedForSilence(err) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // RetentionClass is the number of days hot analytics data is retained.
