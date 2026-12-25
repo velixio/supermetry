@@ -218,3 +218,26 @@ func TestPointsOfADeletedProjectAreNotStored(t *testing.T) {
 		t.Errorf("%d stored", n)
 	}
 }
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestSeriesAreRegisteredInOneOrder(t *testing.T) {
+	pool := fixture(t)
+	w := newWriter(t, pool, WriterConfig{}, nil)
+	var points []Point
+	for i := range 30 {
+		points = append(points, gaugePoint("g", i, 1))
+	}
+	if err := w.resolve(t.Context(), points); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range points { // each has the ID of its own row
+		id, _ := w.reg.ID(7, p.Hash)
+		if n := count(t, pool, `select count(*) from metric_series where id=$1 and attrs_hash=$2`, id, p.Hash); n != 1 {
+			t.Fatalf("%d series with ID %d and its hash", n, id)
+		}
+	}
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(attrs_hash) order by ctid)=array_agg(row(attrs_hash) order by attrs_hash) from metric_series`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
+	}
+}

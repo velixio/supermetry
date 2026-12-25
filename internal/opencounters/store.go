@@ -1,7 +1,10 @@
 package opencounters
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,7 +16,10 @@ func PoolStore(pool *pgxpool.Pool) Store { return poolStore{pool: pool} }
 
 func (s poolStore) Upsert(ctx context.Context, rows map[ViewKey]int64) error {
 	batch := &pgx.Batch{}
-	for key, views := range rows {
+	// In one order: two servers that lock the same rows in different orders deadlock.
+	for _, key := range slices.SortedFunc(maps.Keys(rows), func(a, b ViewKey) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Day, b.Day))
+	}) {
 		batch.Queue(`
 			with counter as (
 				insert into open_counters(key,last_seen_day) values ($1,$2::date)
@@ -23,7 +29,7 @@ func (s poolStore) Upsert(ctx context.Context, rows map[ViewKey]int64) error {
 			insert into open_counter_views_daily(counter_id,day,views)
 			select id,$2::date,$3 from counter
 			on conflict (counter_id,day) do update set views=open_counter_views_daily.views+excluded.views`,
-			key.Key, key.Day, views)
+			key.Key, key.Day, rows[key])
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, batch).Close()

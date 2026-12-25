@@ -4,6 +4,12 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Fixed
+
+- When two servers with one database store errors of the same issues at the same time, their writes no longer end in a deadlock. Before, PostgreSQL ended one of them, and its errors were stored about a second later. Sessions, visits, profiles, heatmaps, metric series, span groups and the counters of links, pixels and quotas are written in one order now, too.
+
 ## v0.2.0 (2026-12-25)
 
 ### Before you update

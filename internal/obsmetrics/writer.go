@@ -1,10 +1,13 @@
 package obsmetrics
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -484,6 +487,10 @@ func (w *Writer) resolve(ctx context.Context, batch []Point) error {
 		}
 	}
 	if len(unknown) > 0 {
+		// In one order: two servers that lock the same rows in different orders deadlock.
+		slices.SortFunc(unknown, func(a, b *Point) int {
+			return cmp.Or(cmp.Compare(a.SiteID, b.SiteID), bytes.Compare(a.Hash, b.Hash))
+		})
 		b := &pgx.Batch{}
 		for _, p := range unknown {
 			attrs, err := json.Marshal(p.SeriesKey.Attrs)

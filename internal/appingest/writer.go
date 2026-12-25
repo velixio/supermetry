@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -226,6 +227,10 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		g.count += int64(e.Occurrences)
 		g.releases[e.Release] = struct{}{}
 	}
+
+	// All servers lock the issues in one order. In different ones, two that store events of the
+	// same issues at the same time wait for each other, until PostgreSQL ends one of them.
+	slices.SortFunc(order, func(a, b *issueGroup) int { return strings.Compare(a.key, b.key) })
 
 	var xid string // set once everything but the commit has succeeded
 	var looked []oldBuild

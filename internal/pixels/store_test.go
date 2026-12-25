@@ -122,3 +122,24 @@ func TestTotalsSurviveDailyRetention(t *testing.T) {
 		t.Fatalf("totals after daily retention = %v, %v", totals, err)
 	}
 }
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestViewsAreStoredInOneOrder(t *testing.T) {
+	pool, siteID := newDB(t)
+	if _, err := pool.Exec(t.Context(), `insert into pixels(id,site_id,public_id,name) overriding system value select n,$1,'p'||lpad(n::text,11,'0'),'P' from generate_series(1,30) n`, siteID); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[ViewKey]int64{}
+	for i := range int64(30) {
+		rows[ViewKey{PixelID: i + 1, Day: "2026-10-14", Via: "proxy"}] = 1
+	}
+	if err := PoolWriter(pool)(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	for table, key := range map[string]string{"pixels": "id", "pixel_views_daily": "pixel_id"} {
+		var sorted bool
+		if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(`+key+` order by ctid)=array_agg(`+key+` order by `+key+`) from `+table).Scan(&sorted); err != nil || !sorted {
+			t.Errorf("30 rows of %s in one order: %t, %v", table, sorted, err)
+		}
+	}
+}

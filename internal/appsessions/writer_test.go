@@ -2,6 +2,7 @@ package appsessions
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -202,5 +203,25 @@ func TestSessionsOfADeletedProjectAreNotStored(t *testing.T) {
 	run(t, pool, upd("ok", 0))
 	if r := rows(t, pool); r.N != 0 {
 		t.Errorf("%+v", r)
+	}
+}
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestSessionsAreStoredInOneOrder(t *testing.T) {
+	pool := fixture(t)
+	var batch []Update
+	for i := range 30 {
+		u := upd("ok", 0)
+		u.SessionHash = []byte(fmt.Sprintf("session-%02d", 29-i))
+		batch = append(batch, u)
+	}
+	w := NewWriter(pool, WriterConfig{}, nil)
+	defer w.Close()
+	if err := w.upsert(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(session_hash) order by ctid)=array_agg(row(session_hash) order by session_hash) from app_sessions`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
 	}
 }
