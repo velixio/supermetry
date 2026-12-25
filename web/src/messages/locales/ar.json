@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "تعديل {name}",
   "mainCohorts.actionDuplicate": "تكرار {name}",
   "mainCohorts.actionDelete": "حذف {name}",
-  "mainCohorts.actionFilter": "استخدام {name} كعامل تصفية للوحة المعلومات",
+  "mainCohorts.actionFilter": "استخدام كعامل تصفية: {name}",
   "mainCohorts.useAsFilter": "استخدام كعامل تصفية",
   "mainCohorts.deleteTitle": "حذف الفوج؟",
   "mainCohorts.deleteBody": "حذف “{name}”؟ ستتوقف روابط لوحة المعلومات المحفوظة التي تستخدمه عن مطابقة أي شخص. لا يمكن التراجع عن هذا.",

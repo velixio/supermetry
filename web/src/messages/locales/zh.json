@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "编辑 {name}",
   "mainCohorts.actionDuplicate": "复制 {name}",
   "mainCohorts.actionDelete": "删除 {name}",
-  "mainCohorts.actionFilter": "将 {name} 用作仪表板筛选",
+  "mainCohorts.actionFilter": "用作筛选：{name}",
   "mainCohorts.useAsFilter": "用作筛选",
   "mainCohorts.deleteTitle": "删除同期群？",
   "mainCohorts.deleteBody": "删除“{name}”？使用它的已保存仪表板链接将不再匹配任何人。此操作无法撤销。",

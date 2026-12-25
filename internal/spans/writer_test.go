@@ -2,6 +2,7 @@ package spans
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -321,5 +322,22 @@ func TestOnlySpansOfADroppedDayAreLost(t *testing.T) {
 	w.flushAll(t.Context(), newKeeper(nil))
 	if n := count(t, pool); n != 195 || lost != 5 {
 		t.Errorf("%d stored, %d lost; want 195 and 5", n, lost)
+	}
+}
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestGroupsAreStoredInOneOrder(t *testing.T) {
+	pool := fixture(t, "UTC")
+	w := newTestWriter(pool, WriterConfig{}, &countStats{}, nil)
+	var batch []Span
+	for i := range 30 {
+		s := mkSpan(1, testNow)
+		s.Description = fmt.Sprint("GET /", i)
+		batch = append(batch, s)
+	}
+	w.upsertGroups(t.Context(), batch)
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(group_hash) order by ctid)=array_agg(row(group_hash) order by group_hash) from span_groups`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
 	}
 }

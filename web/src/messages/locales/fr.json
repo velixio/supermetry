@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Modifier {name}",
   "mainCohorts.actionDuplicate": "Dupliquer {name}",
   "mainCohorts.actionDelete": "Supprimer {name}",
-  "mainCohorts.actionFilter": "Utiliser {name} comme filtre du tableau de bord",
+  "mainCohorts.actionFilter": "Utiliser comme filtre : {name}",
   "mainCohorts.useAsFilter": "Utiliser comme filtre",
   "mainCohorts.deleteTitle": "Supprimer la cohorte ?",
   "mainCohorts.deleteBody": "Supprimer « {name} » ? Les liens de tableau de bord enregistrés qui l'utilisent ne correspondront plus à personne. Cette action est irréversible.",

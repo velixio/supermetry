@@ -89,6 +89,20 @@ for (const enabled of [false, true]) {
   })
 }
 
+test('the buttons of a saved cohort have their visible text in their name in every language', async ({ page, owner }) => {
+  test.setTimeout(180_000)
+  const saved = await page.request.post(`/api/private/sites/${owner.siteId}/cohorts`, {
+    headers: owner.apiHeaders,
+    data: { name: 'Narrow cohort', definition: { match: 'all', window_days: 90, conditions: [{ type: 'activity', metric: 'sessions', min_count: 1 }] } },
+  })
+  expect(saved.status(), await saved.text()).toBe(201)
+  const { id } = await saved.json() as { id: number }
+  const path = `/app/${owner.orgSlug}/${owner.siteSlug}/cohorts`
+  await owner.login(page, path)
+  await inEveryLanguage(page, path, 'main tbody button', () => misnamed(page))
+  expect((await page.request.delete(`/api/private/cohorts/${id}`, { headers: owner.apiHeaders })).ok()).toBe(true)
+})
+
 /** Texts and controls that stick out of their card or lie under its button, and what overlaps in the bar above the page. */
 const outOfPlace = (page: Page) => page.evaluate(() => {
   const name = (element: Element) => `${element.tagName} ${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40)}`
