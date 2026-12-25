@@ -24,6 +24,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 - The list of replays can be searched for the words true and false.
 - The export and import page takes today from the time zone of the project. Before, it used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
+- GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
 
 ## v0.2.0 (2026-12-25)
 
