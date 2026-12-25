@@ -991,6 +991,44 @@ type readerFunc func([]byte) (int, error)
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 // A recording that the storage gives only in part must not look complete.
+// A part that a killed server left incomplete: its whole events and all later parts are
+// played, and the log says that something is missing.
+func TestReplayDataWithAPartThatIsNotComplete(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	key := replay.SessionKey(f.siteID, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), 987654321)
+	if _, err := f.pool.Pool.Exec(context.Background(), `insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key) values ($1,987654321,'2026-10-08 10:00Z','2026-10-08 10:01Z','2026-10-08',9,1,$2)`, f.siteID, key); err != nil {
+		t.Fatal(err)
+	}
+	pack := func(text string) []byte {
+		var packed bytes.Buffer
+		zw := gzip.NewWriter(&packed)
+		_, _ = io.WriteString(zw, text)
+		_ = zw.Close()
+		return packed.Bytes()
+	}
+	first, second := "{\"n\":1}\n", "{\"n\":2}\n"
+	torn := pack(first)
+	torn = torn[:len(torn)-8] // the end of a gzip file
+	if _, err := f.blobs.Append(context.Background(), key, bytes.NewReader(append(torn, pack(second)...))); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	response := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/replays/987654321/data", f.siteID), "")
+	zr, err := gzip.NewReader(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(zr); err != nil || string(got) != first+second {
+		t.Errorf("played %q, %v", got, err)
+	}
+	if got := logged.String(); !strings.Contains(got, fmt.Sprintf("incomplete_parts=1 their_bytes=%d their_events_shown=1", len(torn))) || strings.Contains(got, "987654321") {
+		t.Errorf("log = %q, want what is missing, without the visit", got)
+	}
+}
+
 func TestReplayDataWhenTheStorageFails(t *testing.T) {
 	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
 	key := replay.SessionKey(f.siteID, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), 123)

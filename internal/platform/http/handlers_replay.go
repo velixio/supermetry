@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -265,7 +266,8 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 	// The first bytes are read before the answer begins, so that an error before them gets an
 	// error status.
-	recording := bufio.NewReaderSize(replay.NewConcatReader(body), 32<<10)
+	parts := replay.NewConcatReader(body)
+	recording := bufio.NewReaderSize(parts, 32<<10)
 	if _, err := recording.Peek(1); err != nil && !errors.Is(err, io.EOF) {
 		if r.Context().Err() != nil { // the viewer has left
 			return
@@ -287,6 +289,10 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 		// The status is sent, so only a broken connection shows that the recording is
 		// incomplete. The gzip stream must not get its end either.
 		panic(http.ErrAbortHandler)
+	}
+	if skipped := parts.Skipped(); skipped.Any() {
+		slog.WarnContext(r.Context(), "a recording is played without what cannot be read of it", append(reqlog.Attrs(w, r),
+			"site_id", site.ID, "incomplete_parts", skipped.Places, "their_bytes", skipped.Bytes, "their_events_shown", skipped.Events, "ended_early", skipped.Limit)...)
 	}
 	_ = zw.Close() // fails only when the viewer has left
 }
