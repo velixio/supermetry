@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/health"
 	"supermetry/internal/retention"
 )
@@ -95,6 +96,7 @@ type stream[T any] struct {
 	last    string    // the partition that failed last; the next round starts after it
 
 	invalid  int
+	unclear  int            // rows whose commit got no answer until a stop had no time left
 	crowded  int            // rows left out because too many wait
 	untold   int            // those that are not in the log yet
 	told     time.Time      // when the log named the last ones
@@ -235,6 +237,9 @@ func (s *stream[T]) store(waitCtx, attemptCtx context.Context, rows []T, write f
 	switch {
 	case err == nil:
 		return done + len(rows), nil
+	case dbretry.Unanswered(err): // they may be stored, and nobody may store them twice
+		s.unclear += len(rows)
+		return done + len(rows), err
 	case missingPartition(err):
 		if parts = s.byPartition(rows); len(parts) == 1 {
 			s.misses(rows)
@@ -437,7 +442,7 @@ func (s *stream[T]) try(waitCtx, attemptCtx context.Context, operation func(cont
 			s.storing.ends()
 			return err
 		}
-		if attemptCtx.Err() != nil {
+		if attemptCtx.Err() != nil || dbretry.Unanswered(err) {
 			return err
 		}
 		if waitCtx.Err() == nil {
@@ -527,7 +532,12 @@ func (s *stream[T]) report() {
 		slog.Error("writer left out the oldest "+s.what+", because too many wait", "count", s.untold)
 		s.untold, s.told = 0, time.Now()
 	}
-	s.invalid, s.crowded = 0, 0
+	if count := s.unclear; count > 0 {
+		ShutdownAbandoned.Add(int64(count))
+		health.WriterShutdownAbandoned.Add(uint64(count))
+		slog.Error("the database did not say whether it has stored the last "+s.what+" before the stop", "count", count)
+	}
+	s.invalid, s.crowded, s.unclear = 0, 0, 0
 }
 
 // stop ends a round of making partitions that still runs.

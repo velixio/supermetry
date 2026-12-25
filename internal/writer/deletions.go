@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/deletedvisits"
 	"supermetry/internal/dict"
 )
@@ -84,6 +84,8 @@ type lateRows[T any] struct {
 	// end takes the visits of the deletions out of memory. It does not get those that are
 	// someone else's too: their last update may still wait there.
 	end func([]deletedRow)
+	// sample finds a stored row again; nil if rows can be stored twice without harm.
+	sample func(*T) *dbretry.Sample
 }
 
 // storeUndeleted stores rows with write in one transaction, without those that a
@@ -91,7 +93,7 @@ type lateRows[T any] struct {
 // check comes last, because write can wait for a lock. Transactions with late rows
 // run one after the other. It returns errDayClosing if it does not get a lock
 // within lockWait, or if a late row has to wait.
-func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, lockWait time.Duration, rows []T, late lateRows[T], write func(pgx.Tx, []T) error) error {
+func storeUndeleted[T any](ctx, work context.Context, once dbretry.Once, lockWait time.Duration, rows []T, late lateRows[T], write func(pgx.Tx, []T) error) error {
 	var deleted []deletedRow
 	alone := false
 	for i := range rows {
@@ -102,7 +104,7 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, lockWait tim
 	}
 	for {
 		covered := map[int]bool{}
-		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		store := func(tx pgx.Tx) error {
 			// Before any other lock: a transaction that waits here must not hold one
 			// that the transaction in front of it, or the job that closes days, needs.
 			if alone {
@@ -143,6 +145,12 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, lockWait tim
 			late.end(ownVisits(found, late.sharedBy))
 			deleted = append(deleted, found...)
 			return errDeleted
+		}
+		err := once.Do(ctx, work, func(_ context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
+			if err := store(tx); err != nil || len(rows) == 0 || late.sample == nil {
+				return nil, err
+			}
+			return late.sample(&rows[0]), nil
 		})
 		if errors.Is(err, errTurnLate) {
 			alone = true
