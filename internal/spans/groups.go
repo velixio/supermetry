@@ -1,9 +1,12 @@
 package spans
 
 import (
+	"cmp"
 	"container/list"
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -77,11 +80,14 @@ func (w *Writer) upsertGroups(ctx context.Context, batch []Span) {
 		return
 	}
 	b := &pgx.Batch{}
-	keys := make([]groupKey, 0, len(fresh))
-	for k, g := range fresh {
+	// In one order: two servers that lock the same rows in different orders deadlock.
+	keys := slices.SortedFunc(maps.Keys(fresh), func(a, b groupKey) int {
+		return cmp.Or(cmp.Compare(a.site, b.site), cmp.Compare(a.hash, b.hash))
+	})
+	for _, k := range keys {
+		g := fresh[k]
 		b.Queue(`insert into span_groups (site_id, group_hash, op, description) values ($1, $2, $3, $4)
 on conflict (site_id, group_hash) do nothing`, k.site, k.hash, g.op, g.description)
-		keys = append(keys, k)
 	}
 	res := w.pool.SendBatch(ctx, b)
 	defer res.Close()

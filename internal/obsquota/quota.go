@@ -5,9 +5,11 @@
 package obsquota
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -204,6 +206,10 @@ func (t *Tracker) Flush(ctx context.Context) error {
 	if len(batch) == 0 {
 		return nil
 	}
+	// In one order: two servers that lock the same rows in different orders deadlock.
+	slices.SortFunc(batch, func(x, y item) int {
+		return cmp.Or(cmp.Compare(x.k.site, y.k.site), cmp.Compare(x.k.day, y.k.day), cmp.Compare(x.k.class, y.k.class))
+	})
 	b := &pgx.Batch{}
 	for _, it := range batch {
 		b.Queue(`INSERT INTO obs_ingest_daily (site_id, day, class, accepted, rejected, bytes)

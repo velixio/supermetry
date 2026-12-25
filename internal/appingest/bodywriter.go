@@ -273,7 +273,13 @@ func (w *BodyWriter) store(work context.Context, keep *dbretry.Keeper, batch []b
 	}.Store(work, batch)
 	if err != nil {
 		health.AppBodyWriteFailed.Add(uint64(lost))
-		slog.Error("app event details are lost, their events are stored", "events", lost, "error", dbretry.Describe(err))
+		// The events have a writer of their own, so nothing is known about them here. At a stop
+		// without the database it has lost them as well, and says so itself.
+		message := "app event details are lost, the database does not take them; this does not affect their events"
+		if work.Err() != nil {
+			message = "the server stopped before all app event details were stored; their events may be lost too"
+		}
+		slog.Error(message, "events", lost, "error", dbretry.Describe(err))
 	}
 }
 

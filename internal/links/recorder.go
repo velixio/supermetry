@@ -1,8 +1,11 @@
 package links
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,6 +51,21 @@ type hourKey struct {
 	siteID   int32
 	hour     string
 	campaign string
+}
+
+func compareClicks(a, b clickKey) int {
+	return cmp.Or(cmp.Compare(a.linkID, b.linkID), cmp.Compare(a.day, b.day), cmp.Compare(a.country, b.country),
+		cmp.Compare(a.referrer, b.referrer), cmp.Compare(a.device, b.device))
+}
+
+// compareImpressions puts the hours of a day last, because they share the row of the day.
+func compareImpressions(a, b impressionKey) int {
+	return cmp.Or(cmp.Compare(a.siteID, b.siteID), cmp.Compare(a.hour[:len(time.DateOnly)], b.hour[:len(time.DateOnly)]), cmp.Compare(a.campaign, b.campaign),
+		cmp.Compare(a.place.Country, b.place.Country), cmp.Compare(a.place.City, b.place.City), cmp.Compare(a.place.Source, b.place.Source), cmp.Compare(a.hour, b.hour))
+}
+
+func compareHours(a, b hourKey) int {
+	return cmp.Or(cmp.Compare(a.siteID, b.siteID), cmp.Compare(a.campaign, b.campaign), cmp.Compare(a.hour, b.hour))
 }
 
 // hourLayout formats a site-local hour bucket; its first 10 bytes are the day.
@@ -218,7 +236,9 @@ func (r *Recorder) Flush(ctx context.Context) error {
 
 	perLink := make(map[int64]int64)
 	batch := &pgx.Batch{}
-	for key, n := range clicks {
+	// Each table in one order: two servers that lock the same rows in different orders deadlock.
+	for _, key := range slices.SortedFunc(maps.Keys(clicks), compareClicks) {
+		n := clicks[key]
 		perLink[key.linkID] += n
 		batch.Queue(`
 			insert into link_clicks_daily(link_id, day, country, referrer, device, clicks)
@@ -227,11 +247,12 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			do update set clicks = link_clicks_daily.clicks + excluded.clicks`,
 			key.linkID, key.day, key.country, key.referrer, key.device, n)
 	}
-	for id, n := range perLink {
-		batch.Queue(`update links set clicks = clicks + $2 where id=$1`, id, n)
+	for _, id := range slices.Sorted(maps.Keys(perLink)) {
+		batch.Queue(`update links set clicks = clicks + $2 where id=$1`, id, perLink[id])
 	}
 	hourly := make(map[hourKey]int64)
-	for key, n := range impressions {
+	for _, key := range slices.SortedFunc(maps.Keys(impressions), compareImpressions) {
+		n := impressions[key]
 		hourly[hourKey{key.siteID, key.hour, key.campaign}] += n
 		batch.Queue(`
 			insert into pixel_impressions_daily(site_id, day, campaign, country, city, source, impressions)
@@ -242,7 +263,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			do update set impressions = pixel_impressions_daily.impressions + excluded.impressions`,
 			key.siteID, key.hour[:len(time.DateOnly)], key.campaign, key.place.Country, truncateRunes(key.place.City, 100), key.place.Source, n)
 	}
-	for key, n := range hourly {
+	for _, key := range slices.SortedFunc(maps.Keys(hourly), compareHours) {
 		batch.Queue(`
 			insert into pixel_impressions_hourly(site_id, campaign, hour, impressions)
 			select $1, $2, $3::timestamp, $4 where exists (
@@ -250,7 +271,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			)
 			on conflict (site_id, campaign, hour)
 			do update set impressions = pixel_impressions_hourly.impressions + excluded.impressions`,
-			key.siteID, key.campaign, key.hour, n)
+			key.siteID, key.campaign, key.hour, hourly[key])
 	}
 
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
