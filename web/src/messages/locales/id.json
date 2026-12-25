@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "File masih dipindahkan dari {place}. Sampai selesai, server juga membaca dan menghapus file di sana.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, other {# file}} tertinggal di {place}. Pertahankan penyimpanan itu: server juga membaca dan menghapus file di sana, dan tanpanya penghapusan akan gagal.",
   "pagesSiteReplay.storage.oldNotBegun": "File akan dipindahkan dari {place}. Pemindahan dimulai sekitar lima menit setelah server dijalankan. Sampai saat itu, penghapusan menunggu dan dicoba lagi.",
-  "pagesSiteReplay.storage.oldUnreachable": "Server tidak dapat memakai {place}: penyimpanan tidak merespons atau filenya tidak ada, misalnya karena disk tidak terpasang. Penghapusan menunggu dan dicoba lagi. Jika penyimpanan sudah tidak ada, hentikan pemakaiannya di sini.",
+  "pagesSiteReplay.storage.oldUnreachable": "Server tidak dapat memakai {place}: penyimpanan tidak merespons, menolak penghapusan, atau filenya tidak ada, misalnya karena disk tidak terpasang. Penghapusan menunggu dan dicoba lagi. Jika penyimpanan sudah tidak ada, hentikan pemakaiannya di sini.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(tidak diketahui)",
   "pagesSiteReplay.storage.leaveEndsOld": "“Biarkan di tempat” juga mengakhiri pemakaian {place}. Supermetry tidak lagi membaca atau menghapus apa pun di sana. Anda harus menghapus sendiri yang tersisa, termasuk file milik orang yang penghapusannya telah diminta.",
   "pagesSiteReplay.storage.stopOld": "Berhenti memakai penyimpanan lama",

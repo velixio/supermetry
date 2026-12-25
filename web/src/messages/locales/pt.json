@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Ainda há arquivos sendo movidos de {place}. Até terminar, o servidor também lê e exclui arquivos lá.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# arquivo ficou} other {# arquivos ficaram}} em {place}. Mantenha esse armazenamento: o servidor também lê e exclui arquivos lá, e sem ele as exclusões falham.",
   "pagesSiteReplay.storage.oldNotBegun": "Arquivos serão movidos de {place}. A mudança começa cerca de cinco minutos após o início do servidor. Até lá, as exclusões aguardam e são tentadas novamente.",
-  "pagesSiteReplay.storage.oldUnreachable": "O servidor não consegue usar {place}: o armazenamento não responde ou seus arquivos estão ausentes, por exemplo porque um disco não está montado. As exclusões aguardam e são tentadas novamente. Se o armazenamento não existe mais, pare de usá-lo aqui.",
+  "pagesSiteReplay.storage.oldUnreachable": "O servidor não consegue usar {place}: o armazenamento não responde, recusa exclusões ou seus arquivos estão ausentes, por exemplo porque um disco não está montado. As exclusões aguardam e são tentadas novamente. Se o armazenamento não existe mais, pare de usá-lo aqui.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(desconhecido)",
   "pagesSiteReplay.storage.leaveEndsOld": "“Deixar no lugar” também encerra o uso de {place}. O Supermetry deixa de ler e excluir qualquer coisa lá. Você precisa excluir manualmente o que restar, também os arquivos de pessoas cuja exclusão foi solicitada.",
   "pagesSiteReplay.storage.stopOld": "Parar de usar o armazenamento antigo",

@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Des fichiers sont encore en cours de déplacement depuis {place}. D’ici la fin, le serveur y lit et y supprime aussi des fichiers.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# fichier est resté} other {# fichiers sont restés}} dans {place}. Conservez ce stockage : le serveur y lit et y supprime aussi des fichiers, et sans lui les suppressions échouent.",
   "pagesSiteReplay.storage.oldNotBegun": "Des fichiers vont être déplacés depuis {place}. Le déplacement commence environ cinq minutes après le démarrage du serveur. D’ici là, les suppressions attendent et sont retentées.",
-  "pagesSiteReplay.storage.oldUnreachable": "Le serveur ne peut pas utiliser {place} : le stockage ne répond pas ou ses fichiers sont absents, par exemple parce qu’un disque n’est pas monté. Les suppressions attendent et sont retentées. Si le stockage n’existe plus, cessez de l’utiliser ici.",
+  "pagesSiteReplay.storage.oldUnreachable": "Le serveur ne peut pas utiliser {place} : le stockage ne répond pas, refuse les suppressions ou ses fichiers sont absents, par exemple parce qu’un disque n’est pas monté. Les suppressions attendent et sont retentées. Si le stockage n’existe plus, cessez de l’utiliser ici.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(inconnu)",
   "pagesSiteReplay.storage.leaveEndsOld": "« Laisser sur place » met aussi fin à l’utilisation de {place}. Supermetry n’y lira et n’y supprimera alors plus rien. Vous devez supprimer à la main ce qui reste, y compris les fichiers des personnes dont la suppression a été demandée.",
   "pagesSiteReplay.storage.stopOld": "Ne plus utiliser l’ancien stockage",

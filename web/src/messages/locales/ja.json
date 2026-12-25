@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "ファイルはまだ {place} から移動中です。完了するまで、サーバーはそこでもファイルの読み取りと削除を行います。",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, other {# 個のファイル}}が {place} に残っています。そのストレージは残しておいてください。サーバーはそこでもファイルの読み取りと削除を行うため、ないと削除に失敗します。",
   "pagesSiteReplay.storage.oldNotBegun": "ファイルは {place} から移動されます。移動はサーバーの起動から約 5 分後に始まります。それまで削除は待機し、再試行されます。",
-  "pagesSiteReplay.storage.oldUnreachable": "サーバーは {place} を使用できません。ストレージが応答しないか、ディスクがマウントされていないなどの理由でファイルが見つかりません。削除は待機し、再試行されます。ストレージがもう存在しない場合は、ここで使用をやめてください。",
+  "pagesSiteReplay.storage.oldUnreachable": "サーバーは {place} を使用できません。ストレージが応答しないか、削除を拒否しているか、ディスクがマウントされていないなどの理由でファイルが見つかりません。削除は待機し、再試行されます。ストレージがもう存在しない場合は、ここで使用をやめてください。",
   "pagesSiteReplay.storage.oldUnknownPlace": "（不明）",
   "pagesSiteReplay.storage.leaveEndsOld": "「そのままにする」を選ぶと、{place} の使用も終了します。以後、Supermetry はそこの読み取りも削除も行いません。削除を依頼された人のファイルも含め、残っているものは手動で削除する必要があります。",
   "pagesSiteReplay.storage.stopOld": "以前のストレージの使用をやめる",

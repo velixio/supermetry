@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Todavía se están moviendo archivos desde {place}. Hasta que termine, el servidor también lee y elimina archivos allí.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {Ha quedado # archivo} other {Han quedado # archivos}} en {place}. Conserva ese almacenamiento: el servidor también lee y elimina archivos allí, y sin él las eliminaciones fallan.",
   "pagesSiteReplay.storage.oldNotBegun": "Se moverán archivos desde {place}. El traslado empieza unos cinco minutos después del inicio del servidor. Hasta entonces, las eliminaciones esperan y se vuelven a intentar.",
-  "pagesSiteReplay.storage.oldUnreachable": "El servidor no puede usar {place}: el almacenamiento no responde o faltan sus archivos, por ejemplo porque un disco no está montado. Las eliminaciones esperan y se vuelven a intentar. Si el almacenamiento ya no existe, deja de usarlo aquí.",
+  "pagesSiteReplay.storage.oldUnreachable": "El servidor no puede usar {place}: el almacenamiento no responde, rechaza las eliminaciones o faltan sus archivos, por ejemplo porque un disco no está montado. Las eliminaciones esperan y se vuelven a intentar. Si el almacenamiento ya no existe, deja de usarlo aquí.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(desconocido)",
   "pagesSiteReplay.storage.leaveEndsOld": "«Dejar donde están» también termina el uso de {place}. Supermetry ya no leerá ni eliminará nada allí. Tendrás que eliminar a mano lo que quede, también los archivos de personas cuya eliminación se solicitó.",
   "pagesSiteReplay.storage.stopOld": "Dejar de usar el almacenamiento anterior",

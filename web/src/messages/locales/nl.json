@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Er worden nog bestanden verplaatst uit {place}. Tot dat klaar is, leest en verwijdert de server ook daar bestanden.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# bestand is} other {# bestanden zijn}} achtergebleven in {place}. Bewaar die opslag: de server leest en verwijdert ook daar bestanden, en zonder die opslag mislukken verwijderingen.",
   "pagesSiteReplay.storage.oldNotBegun": "Er worden bestanden verplaatst uit {place}. Dat begint ongeveer vijf minuten na de start van de server. Tot dan wachten verwijderingen en worden ze opnieuw geprobeerd.",
-  "pagesSiteReplay.storage.oldUnreachable": "De server kan {place} niet gebruiken: de opslag antwoordt niet of de bestanden ontbreken, bijvoorbeeld omdat een schijf niet is gekoppeld. Verwijderingen wachten en worden opnieuw geprobeerd. Bestaat de opslag niet meer, stop dan hier met het gebruik ervan.",
+  "pagesSiteReplay.storage.oldUnreachable": "De server kan {place} niet gebruiken: de opslag antwoordt niet, weigert verwijderingen of de bestanden ontbreken, bijvoorbeeld omdat een schijf niet is gekoppeld. Verwijderingen wachten en worden opnieuw geprobeerd. Bestaat de opslag niet meer, stop dan hier met het gebruik ervan.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(onbekend)",
   "pagesSiteReplay.storage.leaveEndsOld": "‘Laten staan’ beëindigt ook het gebruik van {place}. Supermetry leest en verwijdert daar dan niets meer. Wat er nog staat, moet met de hand worden verwijderd, ook de bestanden van mensen van wie verwijdering is aangevraagd.",
   "pagesSiteReplay.storage.stopOld": "Oude opslag niet meer gebruiken",

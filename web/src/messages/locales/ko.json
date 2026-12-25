@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "파일을 아직 {place}에서 옮기는 중입니다. 완료될 때까지 서버는 그곳에서도 파일을 읽고 삭제합니다.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, other {파일 #개}}가 {place}에 남아 있습니다. 해당 저장소를 유지하세요. 서버는 그곳에서도 파일을 읽고 삭제하며, 저장소가 없으면 삭제가 실패합니다.",
   "pagesSiteReplay.storage.oldNotBegun": "파일을 {place}에서 옮길 예정입니다. 이동은 서버를 시작하고 약 5분 후에 시작됩니다. 그때까지 삭제는 대기하며 다시 시도됩니다.",
-  "pagesSiteReplay.storage.oldUnreachable": "서버가 {place}을(를) 사용할 수 없습니다. 저장소가 응답하지 않거나, 예를 들어 디스크가 마운트되지 않아 파일이 없습니다. 삭제는 대기하며 다시 시도됩니다. 저장소가 더 이상 없다면 여기에서 사용을 중지하세요.",
+  "pagesSiteReplay.storage.oldUnreachable": "서버가 {place}을(를) 사용할 수 없습니다. 저장소가 응답하지 않거나, 삭제를 거부하거나, 예를 들어 디스크가 마운트되지 않아 파일이 없습니다. 삭제는 대기하며 다시 시도됩니다. 저장소가 더 이상 없다면 여기에서 사용을 중지하세요.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(알 수 없음)",
   "pagesSiteReplay.storage.leaveEndsOld": "“그대로 두기”를 선택하면 {place} 사용도 끝납니다. 이후 Supermetry는 그곳에서 아무것도 읽거나 삭제하지 않습니다. 삭제가 요청된 사람의 파일을 포함하여 남은 것은 직접 삭제해야 합니다.",
   "pagesSiteReplay.storage.stopOld": "이전 저장소 사용 중지",

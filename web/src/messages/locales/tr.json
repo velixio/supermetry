@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Dosyalar hâlâ {place} konumundan taşınıyor. Bu bitene kadar sunucu dosyaları orada da okur ve siler.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# dosya} other {# dosya}} {place} konumunda kaldı. Bu depolamayı koruyun: sunucu dosyaları orada da okur ve siler; o olmadan silme işlemleri başarısız olur.",
   "pagesSiteReplay.storage.oldNotBegun": "Dosyalar {place} konumundan taşınacak. Taşıma, sunucunun başlamasından yaklaşık beş dakika sonra başlar. O zamana kadar silme işlemleri bekler ve yeniden denenir.",
-  "pagesSiteReplay.storage.oldUnreachable": "Sunucu {place} konumunu kullanamıyor: depolama yanıt vermiyor veya dosyaları yok, örneğin bir disk bağlı olmadığı için. Silme işlemleri bekler ve yeniden denenir. Depolama artık yoksa kullanımını buradan bırakın.",
+  "pagesSiteReplay.storage.oldUnreachable": "Sunucu {place} konumunu kullanamıyor: depolama yanıt vermiyor, silmeyi reddediyor veya dosyaları yok, örneğin bir disk bağlı olmadığı için. Silme işlemleri bekler ve yeniden denenir. Depolama artık yoksa kullanımını buradan bırakın.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(bilinmiyor)",
   "pagesSiteReplay.storage.leaveEndsOld": "“Yerinde bırak”, {place} konumunun kullanımını da sona erdirir. Supermetry artık orada hiçbir şey okumaz ve silmez. Silinmesi istenen kişilerin dosyaları dahil, orada kalanları elle silmeniz gerekir.",
   "pagesSiteReplay.storage.stopOld": "Eski depolamayı kullanmayı bırak",

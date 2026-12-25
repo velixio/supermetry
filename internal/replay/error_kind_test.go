@@ -143,11 +143,11 @@ func TestS3ErrorsOfAPrefixDoNotNameTheVisit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(store.spills.dir, 0o700) //nolint:errcheck
-	errorIn(t, "walk, spill", store.Walk(ctx, "replay/7", func(BlobInfo) error { return nil }), "stat replay spill: permission denied")
+	errorIn(t, "walk, spill", store.Walk(ctx, "replay/7", func(BlobInfo) error { return nil }), "stat replay spill: "+waitingPlace+": permission denied")
 	_, err = store.DeletePrefix(ctx, "replay/7")
-	errorIn(t, "delete, spill", err, "stat replay spill: permission denied")
+	errorIn(t, "delete, spill", err, "stat replay spill: "+waitingPlace+": permission denied")
 	_, err = store.Delete(ctx, key)
-	errorIn(t, "delete one, spill", err, "stat replay spill: permission denied")
+	errorIn(t, "delete one, spill", err, "stat replay spill: "+waitingPlace+": permission denied")
 	_, err = ioFileWithSize(filepath.Join(store.spills.dir, "123456789"))
-	errorIn(t, "open, spill", err, "open replay spill: permission denied")
+	errorIn(t, "open, spill", err, "open replay spill: "+waitingPlace+": permission denied")
 }

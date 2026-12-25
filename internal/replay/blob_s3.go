@@ -284,7 +284,7 @@ func (s *S3Store) spillInfos(ctx context.Context, prefix string) (map[string]spi
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("stat replay spill: %w", kindError{err})
+			return nil, fmt.Errorf("stat replay spill: %w", waitingError(err))
 		}
 		infos[key] = spillInfo{file: file, info: BlobInfo{Key: key, Size: stat.Size(), Modified: stat.ModTime()}}
 	}
@@ -320,7 +320,7 @@ func (s *S3Store) CloseIdleSessions(ctx context.Context, idleBefore time.Time) e
 			continue
 		}
 		if err != nil {
-			result = errors.Join(result, fmt.Errorf("stat replay spill: %w", kindError{err}))
+			result = errors.Join(result, fmt.Errorf("stat replay spill: %w", waitingError(err)))
 			spill.mu.Unlock()
 			continue
 		}
@@ -411,12 +411,12 @@ type sizedFile struct {
 func ioFileWithSize(name string) (*sizedFile, error) {
 	file, err := os.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("open replay spill: %w", kindError{err})
+		return nil, fmt.Errorf("open replay spill: %w", waitingError(err))
 	}
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("stat replay spill: %w", kindError{err})
+		return nil, fmt.Errorf("stat replay spill: %w", waitingError(err))
 	}
 	return &sizedFile{File: file, size: info.Size()}, nil
 }

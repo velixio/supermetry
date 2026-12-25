@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Dateien werden noch aus {place} verschoben. Bis das abgeschlossen ist, liest und löscht der Server auch dort Dateien.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# Datei ist} other {# Dateien sind}} in {place} geblieben. Behalten Sie diesen Speicher: Der Server liest und löscht auch dort Dateien, und ohne ihn schlagen Löschungen fehl.",
   "pagesSiteReplay.storage.oldNotBegun": "Dateien werden aus {place} verschoben. Das beginnt etwa fünf Minuten nach dem Start des Servers. Bis dahin warten Löschungen und werden erneut versucht.",
-  "pagesSiteReplay.storage.oldUnreachable": "Der Server kann {place} nicht verwenden: Der Speicher antwortet nicht, oder seine Dateien fehlen, zum Beispiel weil ein Datenträger nicht eingehängt ist. Löschungen warten und werden erneut versucht. Wenn es den Speicher nicht mehr gibt, beenden Sie hier seine Verwendung.",
+  "pagesSiteReplay.storage.oldUnreachable": "Der Server kann {place} nicht verwenden: Der Speicher antwortet nicht, er lehnt Löschungen ab, oder seine Dateien fehlen, zum Beispiel weil ein Datenträger nicht eingehängt ist. Löschungen warten und werden erneut versucht. Wenn es den Speicher nicht mehr gibt, beenden Sie hier seine Verwendung.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(unbekannt)",
   "pagesSiteReplay.storage.leaveEndsOld": "„Dort belassen“ beendet auch die Verwendung von {place}. Supermetry liest und löscht dort dann nichts mehr. Was noch dort ist, müssen Sie von Hand löschen, auch die Dateien von Personen, deren Löschung verlangt wurde.",
   "pagesSiteReplay.storage.stopOld": "Alten Speicher nicht mehr verwenden",

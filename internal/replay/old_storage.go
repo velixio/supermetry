@@ -19,7 +19,12 @@ var errNoMarker = errors.New("it has no marker of the move: is its disk mounted?
 // its cause: "not found" would read as "nothing to delete". Its text names no file.
 type OldStorageError struct{ cause error }
 
-func (e *OldStorageError) Error() string { return oldStorageText(ErrorKind(e.cause)) }
+func (e *OldStorageError) Error() string {
+	if inOtherPlace(e.cause) {
+		return OldStorageFailure + ": " + ErrorKind(e.cause) // to give the old storage up does not help
+	}
+	return oldStorageText(ErrorKind(e.cause))
+}
 
 func oldStorageText(kind string) string {
 	return OldStorageFailure + ": " + kind + " (" + oldStorageWayOut + ")"
@@ -28,12 +33,37 @@ func oldStorageText(kind string) string {
 // OldStorageText returns the text of an OldStorageError if it is in this one, and else "".
 func OldStorageText(text string) string {
 	_, rest, found := strings.Cut(text, OldStorageFailure+": ")
+	for _, place := range []string{newPlace, waitingPlace} {
+		if found && strings.HasPrefix(rest, place+": ") && !strings.ContainsAny(rest, "\n\"") {
+			return OldStorageFailure + ": " + rest
+		}
+	}
 	kind, _, whole := strings.Cut(rest, " ("+oldStorageWayOut+")")
 	if !found || !whole || strings.ContainsAny(kind, "\n\"") {
 		return ""
 	}
 	return oldStorageText(kind)
 }
+
+const (
+	newPlace     = "the new storage"
+	waitingPlace = "the folder for the waiting parts of recordings on this server"
+)
+
+// placeError is an error that comes up while the old storage is used, but is one of another
+// place. Its text has only the kind of the error.
+type placeError struct {
+	place string
+	err   error
+}
+
+func (e *placeError) Error() string { return e.place + ": " + ErrorKind(e.err) }
+
+func (e *placeError) Unwrap() error { return e.err }
+
+func waitingError(err error) error { return &placeError{waitingPlace, err} }
+
+func inOtherPlace(err error) bool { return errors.As(err, new(*placeError)) }
 
 // OldStorage is the storage of a move that the server still reads and cleans.
 type OldStorage struct {
@@ -49,7 +79,7 @@ const (
 	OldNotBegun    OldState = "not_begun" // the move begins some minutes after the start; deletions wait
 	OldMoving      OldState = "moving"
 	OldFilesLeft   OldState = "files_left"
-	OldUnreachable OldState = "unreachable" // or without its files, or it refuses the marker of the move; deletions wait
+	OldUnreachable OldState = "unreachable" // or without its files, or it refuses the marker of the move or deletions; deletions wait
 )
 
 // CanStop is false while the move goes on by itself.
@@ -69,12 +99,15 @@ func (o *OldStorage) Look(ctx context.Context, store BlobStore) {
 	switch {
 	case notBegun && moving.oldFailed.Load():
 		o.State = OldUnreachable
-	case errors.Is(err, errCheckpoint), errors.Is(err, context.Canceled):
+	case errors.Is(err, errCheckpoint), errors.Is(err, context.Canceled), inOtherPlace(err):
 		// That says nothing about the old storage.
 	case err != nil:
 		o.State = OldUnreachable
 	case !notBegun && o.State == OldNotBegun:
 		o.State = OldMoving
+		if moving.oldRefuses.Load() { // what a deletion says about it then has to be possible
+			o.State = OldUnreachable
+		}
 	}
 }
 

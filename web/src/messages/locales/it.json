@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "È ancora in corso lo spostamento di file da {place}. Fino al termine, il server legge ed elimina file anche lì.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# file è rimasto} other {# file sono rimasti}} in {place}. Conserva quell’archivio: il server legge ed elimina file anche lì e senza di esso le eliminazioni non riescono.",
   "pagesSiteReplay.storage.oldNotBegun": "I file verranno spostati da {place}. Lo spostamento inizia circa cinque minuti dopo l’avvio del server. Fino ad allora le eliminazioni attendono e vengono ritentate.",
-  "pagesSiteReplay.storage.oldUnreachable": "Il server non può usare {place}: l’archivio non risponde o i suoi file mancano, ad esempio perché un disco non è montato. Le eliminazioni attendono e vengono ritentate. Se l’archivio non esiste più, smetti di usarlo qui.",
+  "pagesSiteReplay.storage.oldUnreachable": "Il server non può usare {place}: l’archivio non risponde, rifiuta le eliminazioni o i suoi file mancano, ad esempio perché un disco non è montato. Le eliminazioni attendono e vengono ritentate. Se l’archivio non esiste più, smetti di usarlo qui.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(sconosciuto)",
   "pagesSiteReplay.storage.leaveEndsOld": "«Lascia dove sono» termina anche l’uso di {place}. Supermetry non leggerà né eliminerà più nulla lì. Devi eliminare a mano ciò che resta, anche i file delle persone di cui è stata richiesta l’eliminazione.",
   "pagesSiteReplay.storage.stopOld": "Non usare più il vecchio archivio",

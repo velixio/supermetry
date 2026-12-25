@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Pliki są jeszcze przenoszone z {place}. Do zakończenia serwer odczytuje i usuwa pliki także tam.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# plik pozostał} few {# pliki pozostały} many {# plików pozostało} other {# pliku pozostało}} w {place}. Zachowaj ten magazyn: serwer odczytuje i usuwa pliki także tam, a bez niego usuwanie się nie powiedzie.",
   "pagesSiteReplay.storage.oldNotBegun": "Pliki zostaną przeniesione z {place}. Przenoszenie zaczyna się około pięciu minut po uruchomieniu serwera. Do tego czasu usuwanie czeka, a próby są ponawiane.",
-  "pagesSiteReplay.storage.oldUnreachable": "Serwer nie może używać {place}: magazyn nie odpowiada albo brakuje jego plików, na przykład dlatego, że dysk nie jest zamontowany. Usuwanie czeka, a próby są ponawiane. Jeśli magazyn już nie istnieje, przestań go tutaj używać.",
+  "pagesSiteReplay.storage.oldUnreachable": "Serwer nie może używać {place}: magazyn nie odpowiada, odrzuca usuwanie albo brakuje jego plików, na przykład dlatego, że dysk nie jest zamontowany. Usuwanie czeka, a próby są ponawiane. Jeśli magazyn już nie istnieje, przestań go tutaj używać.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(nieznany)",
   "pagesSiteReplay.storage.leaveEndsOld": "„Zostaw na miejscu” kończy też używanie {place}. Supermetry nie będzie tam już niczego odczytywać ani usuwać. To, co zostanie, musisz usunąć ręcznie, także pliki osób, których usunięcia zażądano.",
   "pagesSiteReplay.storage.stopOld": "Przestań używać starego magazynu",

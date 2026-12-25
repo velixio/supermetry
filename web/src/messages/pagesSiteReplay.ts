@@ -138,7 +138,7 @@ export const pagesSiteReplay = {
     oldMoving: fmt('Files are still being moved from {place}. Until that is finished, the server also reads and deletes files there.', (place: string) => ({ place })),
     oldLeft: fmt('{count, plural, one {# file was} other {# files were}} left in {place}. Keep that storage: the server also reads and deletes files there, and deletions fail without it.', (count: number, place: string) => ({ count, place })),
     oldNotBegun: fmt('Files will be moved from {place}. The move begins about five minutes after the start of the server. Until then, deletions wait and are tried again.', (place: string) => ({ place })),
-    oldUnreachable: fmt('The server cannot use {place}: the storage does not answer, or its files are missing, for example because a disk is not mounted. Deletions wait and are tried again. If the storage is gone for good, stop using it here.', (place: string) => ({ place })),
+    oldUnreachable: fmt('The server cannot use {place}: the storage does not answer, it refuses deletions, or its files are missing, for example because a disk is not mounted. Deletions wait and are tried again. If the storage is gone for good, stop using it here.', (place: string) => ({ place })),
     oldUnknownPlace: '(unknown)',
     leaveEndsOld: fmt('“Leave in place” also ends the use of {place}. Supermetry then no longer reads or deletes anything there. You have to delete by hand what is left, also the files of people whose deletion was requested.', (place: string) => ({ place })),
     stopOld: 'Stop using the old storage',

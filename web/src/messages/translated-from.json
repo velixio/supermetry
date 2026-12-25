@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "Files are still being moved from {place}. Until that is finished, the server also reads and deletes files there.",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, one {# file was} other {# files were}} left in {place}. Keep that storage: the server also reads and deletes files there, and deletions fail without it.",
   "pagesSiteReplay.storage.oldNotBegun": "Files will be moved from {place}. The move begins about five minutes after the start of the server. Until then, deletions wait and are tried again.",
-  "pagesSiteReplay.storage.oldUnreachable": "The server cannot use {place}: the storage does not answer, or its files are missing, for example because a disk is not mounted. Deletions wait and are tried again. If the storage is gone for good, stop using it here.",
+  "pagesSiteReplay.storage.oldUnreachable": "The server cannot use {place}: the storage does not answer, it refuses deletions, or its files are missing, for example because a disk is not mounted. Deletions wait and are tried again. If the storage is gone for good, stop using it here.",
   "pagesSiteReplay.storage.oldUnknownPlace": "(unknown)",
   "pagesSiteReplay.storage.leaveEndsOld": "“Leave in place” also ends the use of {place}. Supermetry then no longer reads or deletes anything there. You have to delete by hand what is left, also the files of people whose deletion was requested.",
   "pagesSiteReplay.storage.stopOld": "Stop using the old storage",

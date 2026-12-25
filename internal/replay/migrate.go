@@ -61,6 +61,9 @@ var errOtherRequest = errors.New("the request of the move has changed")
 // stop at any point and run again. A save that replaces the request ends the run. It does
 // nothing while another server moves them.
 func (s *MovingStore) Move(ctx context.Context) (result error) {
+	if s.isPaused() {
+		return nil
+	}
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire replay migration connection: %w", err)
@@ -119,8 +122,8 @@ type oldSideError struct{ error }
 func (e oldSideError) Unwrap() error { return e.error }
 
 func ofOld(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || inOtherPlace(err) {
+		return err
 	}
 	return oldSideError{err}
 }
@@ -152,7 +155,8 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	if err != nil {
 		return err
 	}
-	var left, unstorable, young, deleted int64
+	var left, unstorable, young, deleted, moved, refused int64
+	var refusal error
 	inARow := 0
 	for _, blob := range blobs {
 		mode := takeKeep
@@ -169,6 +173,10 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		switch {
 		case errors.Is(err, errUnstorable):
 			unstorable++
+		case errors.Is(err, errDeleteOld) && !inOtherPlace(err):
+			if refused++; refusal == nil {
+				refusal = err
+			}
 		case err != nil:
 			// The others go on, and the next run tries this one again.
 			failed.add(shownName(blob.Key), err)
@@ -185,13 +193,21 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 			young++
 		case result == blobDeleted:
 			deleted++
+		case result == blobMoved:
+			moved++
 		}
 		inARow = 0
 	}
 	if deleted > 0 {
 		slog.InfoContext(ctx, "files of the old storage were deleted instead of moved, because what they belong to is deleted", "files", deleted)
 	}
-	if err := failed.err(); err != nil {
+	if refused > 0 {
+		if moved+deleted == 0 {
+			s.pause()
+		}
+		refusal = fmt.Errorf("the old storage did not delete %d files, so they are still there; what is needed of them is also in the new one (allow deletions there, or choose \"Stop using the old storage\" in the replay storage settings): %w", refused, refusal)
+	}
+	if err := errors.Join(failed.err(), refusal); err != nil {
 		return err
 	}
 	if young > 0 {
@@ -446,15 +462,15 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		}
 	}
 	if remove {
-		if _, err := from.Delete(ctx, blob.Key); err != nil {
-			return blobStays, fmt.Errorf("delete a file in the old storage: %w", kindError{err})
+		if err := s.deleteMoved(ctx, from, blob.Key); err != nil {
+			return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
 		}
 		return blobDeleted, nil
 	}
-	result, err := moveBlob(ctx, from, to, blob.Key, mode, &turn.unwanted)
+	result, err := s.moveBlob(ctx, from, to, blob.Key, mode, &turn.unwanted)
 	if turn.unwanted.Load() {
 		// The deletion waits for this turn, but it can have given up.
-		_, oldErr := from.Delete(ctx, blob.Key)
+		oldErr := s.deleteMoved(ctx, from, blob.Key)
 		_, newErr := to.Delete(ctx, blob.Key)
 		if err := errors.Join(oldErr, newErr); err != nil {
 			return blobStays, fmt.Errorf("delete a file during its move: %w", kindError{err})
@@ -568,8 +584,10 @@ var errSourceGone = errors.New("the file is gone from the old storage after its 
 // errNotReadBack: what the new storage gives back is not what it took.
 var errNotReadBack = errors.New("the new storage does not give back what was copied to it")
 
+var errDeleteOld = errors.New("delete a file in the old storage")
+
 // moveBlob copies a file, reads it back from the new storage and then deletes it in the old one.
-func moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode takeMode, unwanted *atomic.Bool) (moveResult, error) {
+func (s *MovingStore) moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode takeMode, unwanted *atomic.Bool) (moveResult, error) {
 	name, err := validateBlobPath(key)
 	if err != nil {
 		return blobStays, errors.Join(errUnstorable, err)
@@ -607,8 +625,8 @@ func moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode ta
 	case now != size:
 		return blobYoung, nil // the next run takes the rest
 	}
-	if _, err := from.Delete(ctx, key); err != nil {
-		return blobStays, fmt.Errorf("delete a file in the old storage: %w", kindError{err})
+	if err := s.deleteMoved(ctx, from, key); err != nil {
+		return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
 	}
 	return blobMoved, nil
 }

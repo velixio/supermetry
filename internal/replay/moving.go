@@ -32,7 +32,9 @@ type MovingStore struct {
 	recount atomic.Bool
 	// oldFailed: the last run ended with an error of the old storage.
 	oldFailed atomic.Bool
-	putOff    atomic.Bool // another server moved recordings at the last try
+	// oldRefuses: the last deletion in the old storage failed.
+	oldRefuses atomic.Bool
+	putOff     atomic.Bool // another server moved recordings at the last try
 
 	// oldWait is how long the deletion of one file waits for the old storage.
 	oldWait time.Duration
@@ -40,6 +42,7 @@ type MovingStore struct {
 	mu      sync.Mutex
 	old     BlobStore
 	counted time.Time
+	paused  time.Time // until then no run, while the old storage refuses deletions
 }
 
 // NewMovingStore returns a store that knows the old storage of the request. open is
@@ -187,7 +190,38 @@ func (s *MovingStore) deleteOld(ctx context.Context, remove removal) (int64, err
 		return 0, err
 	}
 	s.recount.Store(true)
-	return remove(ctx, old)
+	freed, err := remove(ctx, old)
+	s.noteDeletion(ctx, err)
+	return freed, err
+}
+
+func (s *MovingStore) noteDeletion(ctx context.Context, err error) {
+	if ctx.Err() == nil && !inOtherPlace(err) {
+		s.oldRefuses.Store(err != nil && !errors.Is(err, fs.ErrNotExist))
+	}
+}
+
+// deleteMoved deletes a file of the old storage during the move.
+func (s *MovingStore) deleteMoved(ctx context.Context, from BlobStore, key string) error {
+	_, err := from.Delete(ctx, key)
+	s.noteDeletion(ctx, err)
+	return err
+}
+
+// refusedPause is how long the move waits after a run in which the old storage refused every
+// deletion: the next one reads all its files again to compare them.
+const refusedPause = 15 * time.Minute
+
+func (s *MovingStore) pause() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.paused = time.Now().Add(refusedPause)
+}
+
+func (s *MovingStore) isPaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.oldRefuses.Load() && time.Now().Before(s.paused)
 }
 
 // markedOld returns the old storage if it has the marker, and nil if it has no files any

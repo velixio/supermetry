@@ -3982,7 +3982,7 @@
   "pagesSiteReplay.storage.oldMoving": "文件仍在从 {place} 移出。完成之前，服务器也会在那里读取和删除文件。",
   "pagesSiteReplay.storage.oldLeft": "{count, plural, other {# 个文件}}留在了 {place}。请保留该存储：服务器也会在那里读取和删除文件，没有它，删除会失败。",
   "pagesSiteReplay.storage.oldNotBegun": "文件将从 {place} 移出。移动会在服务器启动约五分钟后开始。在此之前，删除操作会等待并重试。",
-  "pagesSiteReplay.storage.oldUnreachable": "服务器无法使用 {place}：存储没有响应，或其文件缺失，例如磁盘未挂载。删除操作会等待并重试。如果该存储已不存在，请在此停止使用。",
+  "pagesSiteReplay.storage.oldUnreachable": "服务器无法使用 {place}：存储没有响应、拒绝删除，或其文件缺失，例如磁盘未挂载。删除操作会等待并重试。如果该存储已不存在，请在此停止使用。",
   "pagesSiteReplay.storage.oldUnknownPlace": "（未知）",
   "pagesSiteReplay.storage.leaveEndsOld": "“留在原处”也会结束对 {place} 的使用。此后 Supermetry 不再读取或删除其中的任何内容。您必须手动删除剩余内容，包括已请求删除的人员的文件。",
   "pagesSiteReplay.storage.stopOld": "停止使用旧存储",
