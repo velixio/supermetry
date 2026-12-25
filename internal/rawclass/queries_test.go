@@ -31,6 +31,7 @@ var allowed = map[string]string{
 	"internal/query/retention.go buildRetentionSQLFor": "two queries share one where with the class",
 	"internal/deletedvisits/rows.go DeleteRows":        "a deletion must reach all classes, within a few days",
 	"internal/deletedvisits/rows.go Shared":            "a deletion must reach all classes, within a few days",
+	"internal/writer/writer.go storedEvent":            "looks for one row that was just written, with its class",
 }
 
 var (
