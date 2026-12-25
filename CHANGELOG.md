@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- The System page of the administration shows how full each kind of stored names is, for example page addresses, sources, cities and browsers, and says what happens when one is full: new names of that kind are counted as "Other".
+
 ### Fixed
 
 - When two servers with one database store errors of the same issues at the same time, also of merged ones, they take the issues in one order. Before, this could end in a deadlock: PostgreSQL ended one of the writes, and its errors were stored about a second later. Sessions, visits, profiles, heatmaps, metric series, span groups and the counters of links, pixels and quotas are written in one order now, too.

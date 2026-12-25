@@ -5,6 +5,7 @@ import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminSystem } from './adminApi'
 import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
+import { StoredNames } from './StoredNames'
 
 const formatBytes = (value: number | null | undefined) => (value === null || value === undefined ? pagesAdmin.system.notAvailable : fmt.bytes(value))
 
@@ -45,6 +46,9 @@ export function AdminSystemPage() {
               <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
             </div>
             <p className="text-muted-foreground">{pagesAdmin.system.connections(s.database.connections, s.database.max_connections)}</p>
+          </Card>
+          <Card title={pagesAdmin.system.names.title}>
+            <StoredNames names={s.stored_names} />
           </Card>
           <Card title={pagesAdmin.system.diskFree}>
             <p>{pagesAdmin.system.dataFree(formatBytes(s.data_dir?.free_bytes))} <span className="text-muted-foreground">{s.data_dir?.path}</span></p>
