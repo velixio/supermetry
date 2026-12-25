@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Days on which the clock skips midnight begin at the right moment, for example in Chile, Cuba, Egypt, Lebanon and the Azores. On such a day and the day before, reports, the project overview, exports, alerts and the daily counts of apps could put an hour on the wrong day or leave it out, a visit that went on over midnight could count as two, and recordings could be kept a day less than set. Daily counts of apps that are already stored stay as they are.
 - The overview of all projects compares 7 and 30 days with the whole period before. For projects in time zones west of UTC, the first day of that period was missing, so the change was shown too high. Stored data was right.
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
