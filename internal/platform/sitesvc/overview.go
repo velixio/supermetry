@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/query"
@@ -253,14 +254,12 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 		}
 		localNow := now.In(location)
 		start := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), localNow.Hour(), 0, 0, 0, location).Add(time.Duration(-(points - 1)) * time.Hour)
-		if period != Overview24Hours {
-			start = time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location).AddDate(0, 0, -(points - 1))
-		}
+		today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 		figure := overviewFigures{points: make([]OverviewPoint, points)}
 		for i := range figure.points {
 			at := start.Add(time.Duration(i) * time.Hour)
 			if period != Overview24Hours {
-				at = start.AddDate(0, 0, i)
+				at = localday.Start(today.AddDate(0, 0, i-(points-1)), location)
 			}
 			figure.points[i].Start = at
 		}
@@ -384,8 +383,10 @@ select site_id,day,sum(visitors)::bigint from daily group by site_id,day order b
 			if period == Overview30Days {
 				periodDays = 30
 			}
-			previousStart := figure.points[0].Start.AddDate(0, 0, -periodDays)
-			if !day.Before(previousStart) && day.Before(figure.points[0].Start) {
+			// day is a date, which reads as midnight in UTC, so it is compared with a date.
+			first := figure.points[0].Start
+			start := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.UTC)
+			if day.Before(start) && !day.Before(start.AddDate(0, 0, -periodDays)) {
 				figure.previous += visitors
 			}
 		}

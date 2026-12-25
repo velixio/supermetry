@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/config"
+	"supermetry/internal/localday"
 	"supermetry/internal/sites"
 )
 
@@ -115,11 +116,10 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 		return err
 	}
 	localNow := now.In(site.location)
-	cutoff := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.location).
-		AddDate(0, 0, -site.settings.RetentionDays.V)
+	oldest := time.Date(localNow.Year(), localNow.Month(), localNow.Day()-site.settings.RetentionDays.V, 0, 0, 0, 0, time.UTC)
 
 	firstKept := 0
-	for firstKept < len(rows) && dayBefore(rows[firstKept].day, cutoff) {
+	for firstKept < len(rows) && rows[firstKept].day.Before(oldest) {
 		day := rows[firstKept].day
 		end := dayGroupEnd(rows, firstKept)
 		if err := deleteReplayDay(ctx, pool, store, site.id, day); err != nil {
@@ -169,7 +169,7 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 		rows = kept
 		break
 	}
-	return errors.Join(mergeErr, garbageCollectCSS(ctx, store, site.id, rows, cutoff))
+	return errors.Join(mergeErr, garbageCollectCSS(ctx, store, site.id, rows, localday.Start(oldest, site.location)))
 }
 
 // logRetention writes one line per site per run, with counts only. An
@@ -435,12 +435,6 @@ func EraseSessionsTx(ctx context.Context, tx pgx.Tx, store BlobStore, siteID int
 		return fmt.Errorf("erase replay sessions for site %d: database transaction and blob store are required", siteID)
 	}
 	return eraseSessions(ctx, tx, store, siteID, sessionIDs)
-}
-
-func dayBefore(day time.Time, cutoff time.Time) bool {
-	year, month, date := day.Date()
-	localDay := time.Date(year, month, date, 0, 0, 0, 0, cutoff.Location())
-	return localDay.Before(cutoff)
 }
 
 func dayGroupEnd(rows []retainedReplay, start int) int {

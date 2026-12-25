@@ -1,10 +1,13 @@
 package obsmetrics
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -484,6 +487,10 @@ func (w *Writer) resolve(ctx context.Context, batch []Point) error {
 		}
 	}
 	if len(unknown) > 0 {
+		// In one order: two servers that lock the same rows in different orders deadlock.
+		slices.SortFunc(unknown, func(a, b *Point) int {
+			return cmp.Or(cmp.Compare(a.SiteID, b.SiteID), bytes.Compare(a.Hash, b.Hash))
+		})
 		b := &pgx.Batch{}
 		for _, p := range unknown {
 			attrs, err := json.Marshal(p.SeriesKey.Attrs)
@@ -512,7 +519,10 @@ func (w *Writer) resolve(ctx context.Context, batch []Point) error {
 		}
 	}
 	if len(touch) > 0 {
-		if _, err := w.pool.Exec(ctx, `update metric_series set last_seen = $1 where id = any($2)`, now, touch); err != nil {
+		// In the same order as above.
+		if _, err := w.pool.Exec(ctx, `with due as materialized (
+  select id from metric_series where id = any($2) order by site_id, attrs_hash for no key update
+) update metric_series s set last_seen = $1 from due where s.id = due.id`, now, touch); err != nil {
 			return fmt.Errorf("touch metric series: %w", err)
 		}
 	}

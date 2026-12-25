@@ -32,6 +32,7 @@ type MovingStore struct {
 	recount atomic.Bool
 	// oldFailed: the last run ended with an error of the old storage.
 	oldFailed atomic.Bool
+	putOff    atomic.Bool // another server moved recordings at the last try
 
 	// oldWait is how long the deletion of one file waits for the old storage.
 	oldWait time.Duration

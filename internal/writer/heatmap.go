@@ -219,10 +219,12 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"heatmap_cells_stage"}, columns, pgx.CopyFromRows(rows)); err != nil {
 			return nil, err
 		}
+		// In one order: two servers that lock the same rows in different orders deadlock.
 		_, err := tx.Exec(ctx, `
 			insert into heatmap_cells (site_id, day, path_id, device, gx, gy, clicks)
 			select site_id, day, path_id, device, gx, gy, clicks from heatmap_cells_stage
 			where not exists (select 1 from sites where sites.id=site_id and (erasure_started_at is not null or erased_at is not null))
+			order by site_id, day, path_id, device, gx, gy
 			on conflict (site_id, day, path_id, device, gx, gy)
 			do update set clicks = heatmap_cells.clicks + excluded.clicks`)
 		if err != nil || len(rows) == 0 {

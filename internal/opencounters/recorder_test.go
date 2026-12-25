@@ -232,3 +232,22 @@ func TestPoolStoreRoundTrip(t *testing.T) {
 		t.Fatalf("last_seen_day = %q, %v", day, err)
 	}
 }
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestCountersAreStoredInOneOrder(t *testing.T) {
+	pool, _ := testpg.New(t)
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[ViewKey]int64{}
+	for i := range 30 {
+		rows[ViewKey{Key: fmt.Sprintf("github.com/a%02d", i), Day: "2026-10-13"}] = 1
+	}
+	if err := PoolStore(pool).Upsert(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(key) order by ctid)=array_agg(row(key) order by key) from open_counters`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
+	}
+}

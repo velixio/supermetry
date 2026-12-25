@@ -125,6 +125,7 @@ func TestBodiesAfterAnUnclearCommitAreStoredOnce(t *testing.T) {
 func TestStoppingBodyWriter(t *testing.T) {
 	for name, back := range map[string]bool{"the database comes back": true, "it stays away": false} {
 		t.Run(name, func(t *testing.T) {
+			log := captureLog(t)
 			o := startBodies(t, BodyWriterConfig{})
 			o.stopLimit = 4 * time.Second
 			o.link.Set(true)
@@ -143,11 +144,16 @@ func TestStoppingBodyWriter(t *testing.T) {
 			if n := countBodies(t, o.pool); n != want || o.drops() != drops || time.Since(began) > 6*time.Second {
 				t.Errorf("%d stored, dropped %q after %s", n, o.drops(), time.Since(began))
 			}
+			// Nobody knows here what became of the events.
+			if said := strings.Contains(log.String(), "their events may be lost too"); said == back || strings.Contains(log.String(), "app event details are lost") {
+				t.Errorf("log: %s", log)
+			}
 		})
 	}
 }
 
 func TestRefusedBodyIsCountedForItsProject(t *testing.T) {
+	log := captureLog(t)
 	o := startBodies(t, BodyWriterConfig{})
 	bad := testBody(7, "bad\x00")
 	o.Enqueue(testBody(7, "a"))
@@ -156,6 +162,9 @@ func TestRefusedBodyIsCountedForItsProject(t *testing.T) {
 	waitFor(t, o.empty)
 	if countBodies(t, o.pool) != 3 || o.drops() != "7 true" {
 		t.Errorf("%d stored, dropped %q", countBodies(t, o.pool), o.drops())
+	}
+	if !strings.Contains(log.String(), "the database does not take them; this does not affect their events") || strings.Contains(log.String(), "may be lost too") {
+		t.Errorf("log: %s", log)
 	}
 }
 

@@ -1074,11 +1074,13 @@ func upsertSiteLastEvents(ctx context.Context, tx pgx.Tx, events []Event) error 
 		siteIDs = append(siteIDs, int64(siteID))
 		timestamps = append(timestamps, at)
 	}
+	// In one order: two servers that lock the same rows in different orders deadlock.
 	_, err := tx.Exec(ctx, `
 insert into site_last_event(site_id,last_event_at)
 select accepted.site_id,accepted.last_event_at
 from unnest($1::bigint[],$2::timestamptz[]) as accepted(site_id,last_event_at)
 join sites on sites.id=accepted.site_id
+order by accepted.site_id
 on conflict (site_id) do update set
 last_event_at=greatest(site_last_event.last_event_at,excluded.last_event_at)`, siteIDs, timestamps)
 	if err != nil {
@@ -1190,6 +1192,7 @@ func upsertProfiles(ctx context.Context, tx pgx.Tx, events []Event) error {
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"profiles_stage"}, profileColumns, &profileSource{profiles: rowsToWrite}); err != nil {
 		return err
 	}
+	// In one order: two servers that lock the same rows in different orders deadlock.
 	rows, err := tx.Query(ctx, `
 		insert into profiles(site_id, external_id, traits, first_seen_at, last_seen_at)
 		select staged.site_id, staged.external_id, staged.traits, staged.first_seen_at, staged.last_seen_at
@@ -1199,6 +1202,7 @@ func upsertProfiles(ctx context.Context, tx pgx.Tx, events []Event) error {
 			where tombstone.site_id=staged.site_id
 				and tombstone.external_hash=staged.external_hash
 		)
+		order by staged.site_id, staged.external_id
 		on conflict (site_id, external_id) do update set
 			traits = case
 				when (select count(*) from jsonb_object_keys(profiles.traits || excluded.traits)) <= 20
@@ -1383,9 +1387,11 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 				}
 			}
 		}
+		// In one order: two servers that lock the same rows in different orders deadlock.
 		if _, err := tx.Exec(ctx, `
 			insert into sessions (`+strings.Join(sessionColumns, ", ")+`)
 			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
+			order by site_id, start, session_id, retention_class
 			on conflict (site_id, start, session_id, retention_class) do update set
 				last = excluded.last,
 				exit_path = excluded.exit_path,

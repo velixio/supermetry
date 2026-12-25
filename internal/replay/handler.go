@@ -24,6 +24,7 @@ import (
 	"supermetry/internal/health"
 	"supermetry/internal/ingest"
 	"supermetry/internal/intakeshare"
+	"supermetry/internal/localday"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -465,8 +466,8 @@ func (h *Handler) visitorIDs(site sites.Site, ip netip.Addr, userAgent string, n
 	}
 	current := salts.VisitorID(salt, site.ID, ip.String(), userAgent)
 	localNow := now.In(site.TZ)
-	localMidnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
-	if localNow.Sub(localMidnight) > previousSaltWindow {
+	dayStart := localday.Start(localNow, site.TZ)
+	if localNow.Sub(dayStart) > previousSaltWindow {
 		return current, 0, true
 	}
 	previousSalt, ok := h.deps.Salts.For(day.AddDate(0, 0, -1))
