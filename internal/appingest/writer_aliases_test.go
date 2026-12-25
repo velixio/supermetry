@@ -108,6 +108,54 @@ func TestWriterUpgradeFollowsAMergeAndItsUndo(t *testing.T) {
 	}
 }
 
+// An unmerge commits while an event of the merged issue is being stored. The event counts
+// for one of the two issues, the one that it is stored with.
+func TestAnEventDuringAnUnmergeCountsOnce(t *testing.T) {
+	pool, _, w := writerFixture(t)
+	ctx := context.Background()
+	old := testNow.Add(-time.Hour)
+	mustFlush(t, w, queued("1", "src", "1.0.0", old, 1), queued("2", "dst", "1.0.0", old, 1))
+	src, dst := readIssue(t, pool, "src"), readIssue(t, pool, "dst")
+	svc := appissues.New(pool, func() time.Time { return testNow })
+	if err := svc.Merge(ctx, 7, dst.ID, []int64{src.ID}, appissues.Actor{System: true}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := svc.UnmergeTx(ctx, tx, 7, dst.ID, [][]byte{sha256Of("src")}, appissues.Actor{System: true}); err != nil {
+		t.Fatal(err)
+	}
+	stored := make(chan error, 1)
+	go func() { stored <- w.flush(ctx, []Queued{queued("3", "src", "1.0.0", testNow.Add(-time.Minute), 1)}) }()
+	waitFor(t, func() bool {
+		var waits bool
+		if err := pool.QueryRow(ctx, `select exists(select from pg_stat_activity where datname=current_database() and wait_event_type='Lock')`).Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+		return waits
+	})
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stored; err != nil {
+		t.Fatal(err)
+	}
+	var counted, wrong int
+	if err := pool.QueryRow(ctx, `select sum(event_count), count(*) filter (where event_count <> (select coalesce(sum(occurrences), 0) from app_events e where e.issue_id = i.id)) from app_issues i`).Scan(&counted, &wrong); err != nil {
+		t.Fatal(err)
+	}
+	if counted != 3 || wrong != 0 {
+		t.Errorf("3 events count as %d, and %d issues have another number than events", counted, wrong)
+	}
+	mustFlush(t, w, queued("4", "src", "1.0.0", testNow, 1)) // the next one is an ordinary one
+	if a, b := readIssue(t, pool, "src"), readIssue(t, pool, "dst"); a.EventCount+b.EventCount != 4 || a.EventCount < 2 {
+		t.Errorf("source %+v target %+v", a, b)
+	}
+}
+
 // Two projects with the same error have the same keys. Neither an issue nor a
 // merge of the other project may take the event.
 func TestWriterAliasStaysInItsProject(t *testing.T) {
