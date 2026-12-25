@@ -34,8 +34,10 @@ const migrationLockTimeout = 15 * time.Second
 // the lock for as long as TCP takes to notice: hours. It is below the 30 seconds of the
 // updater.
 //
-// It never ends a migration that works: PostgreSQL counts only the time in which no statement
-// runs, and here there is none between two statements but a round trip. Limits of the
+// It does not end a migration that takes long: PostgreSQL counts only the time in which no
+// statement runs, and here there is none between two statements but a round trip. Only if the
+// network is away for all of that time just as a statement ends, the migration ends too, and
+// the next start does it again. Limits of the
 // connection itself, as in SilenceSettings, would break a long migration when the network is
 // away for a moment, so they are not used here. If the server vanishes while a statement runs,
 // the statement ends first; then the time begins.
@@ -79,6 +81,14 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration) (r
 	}
 	defer conn.Release()
 
+	// The pool keeps the connection, with the limits that it had before.
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), migrationCleanupTimeout)
+		defer cancel()
+		if _, err := conn.Exec(cleanupCtx, `reset idle_in_transaction_session_timeout; reset idle_session_timeout`); err != nil {
+			_ = conn.Conn().Close(cleanupCtx)
+		}
+	}()
 	// Before the lock, so that there is no moment with the lock and without the limits.
 	if _, err := conn.Exec(ctx, `select set_config('idle_in_transaction_session_timeout', $1, false), set_config('idle_session_timeout', $1, false)`, strconv.FormatInt(migrationSilence.Milliseconds(), 10)); err != nil {
 		return fmt.Errorf("limit the silence of the migration connection: %w", err)
@@ -93,10 +103,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration) (r
 		var unlocked bool
 		unlockErr := conn.QueryRow(cleanupCtx, `select pg_advisory_unlock(hashtext('supermetry:migrate:' || current_schema()))`).Scan(&unlocked)
 		if unlockErr == nil && unlocked {
-			// The pool keeps the connection, with the limits that it had before.
-			if _, err := conn.Exec(cleanupCtx, `reset idle_in_transaction_session_timeout; reset idle_session_timeout`); err != nil {
-				_ = conn.Conn().Close(cleanupCtx)
-			}
 			return
 		}
 		if unlockErr == nil {
