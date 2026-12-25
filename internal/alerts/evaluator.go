@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
@@ -238,7 +239,7 @@ func (e *Evaluator) evaluate(ctx context.Context, alert Alert, now time.Time) er
 			return errors.New("goal alert has no goal")
 		}
 		localNow := now.In(site.TZ)
-		from = time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
+		from = localday.Start(localNow, site.TZ)
 		to = now
 		if firedOnLocalDay(alert.LastFiredAt, localNow, site.TZ) {
 			return nil

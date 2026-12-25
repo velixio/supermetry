@@ -15,6 +15,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 )
@@ -38,12 +39,10 @@ func Due(now time.Time, reg sites.Registry, closed func(site int32, day time.Tim
 			location = time.UTC
 		}
 		localNow := now.In(location)
-		midnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location)
-		if localNow.Before(midnight.Add(closeDelay)) {
+		if localNow.Before(localday.Start(localNow, location).Add(closeDelay)) {
 			continue
 		}
-		previous := midnight.AddDate(0, 0, -1)
-		latest := time.Date(previous.Year(), previous.Month(), previous.Day(), 0, 0, 0, 0, time.UTC)
+		latest := time.Date(localNow.Year(), localNow.Month(), localNow.Day()-1, 0, 0, 0, 0, time.UTC)
 		first := latest
 		if len(starts) > 0 && starts[0] != nil {
 			if started := starts[0](site.ID); !started.IsZero() {

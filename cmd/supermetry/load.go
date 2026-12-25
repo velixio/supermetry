@@ -19,6 +19,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/enrich"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -232,8 +233,8 @@ func (l *ndjsonLoader) loadChunk(ctx context.Context, records []loadRecord) erro
 		}
 		var previousVisitorID int64
 		localNow := record.TS.In(site.TZ)
-		midnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
-		if localNow.Sub(midnight) <= 30*time.Minute {
+		dayStart := localday.Start(localNow, site.TZ)
+		if localNow.Sub(dayStart) <= 30*time.Minute {
 			previousVisitorID, err = l.visitorID(site.ID, localDay.AddDate(0, 0, -1), record.IP, record.UserAgent)
 			if err != nil {
 				return err

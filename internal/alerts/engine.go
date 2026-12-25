@@ -90,5 +90,5 @@ func metricRequest(site sites.Site, from, to time.Time, metric api.Metric, filte
 
 func civilDateIn(value time.Time, location *time.Location) time.Time {
 	local := value.In(location)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
