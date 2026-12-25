@@ -64,7 +64,7 @@ func TestTheHourThatAnOlderServerStoredWithTheNextDayIsCountedOnce(t *testing.T)
 		}
 		return installs, events
 	}
-	for _, lookback := range []int{1, 7, 10} {
+	for _, lookback := range []int{1, 2, 7, 10} {
 		for _, older := range []bool{true, false} {
 			for _, takesOver := range []int{0, 1, 6, 7, 9} { // days after the 6th
 				if _, err := p.Pool.Exec(ctx, `truncate app_active_day, app_release_daily`); err != nil {
@@ -114,5 +114,55 @@ func TestTheHourThatAnOlderServerStoredWithTheNextDayIsCountedOnce(t *testing.T)
 	installs6, events6 := count("2026-09-06", "last hour")
 	if installs5+installs6 != 1 || events5+events6 != 1 {
 		t.Errorf("after all days again: installs %d and %d, events %d and %d", installs5, installs6, events5, events6)
+	}
+}
+
+// The day after is over when it is counted for the last time, with the oldest day of the lookback.
+// What arrived since its last run must still be counted.
+func TestTheDayWithoutMidnightIsCountedAgainAfterItIsOver(t *testing.T) {
+	p := appfixture.NewProduct(t, "America/Santiago")
+	ctx := t.Context()
+	if err := db.EnsurePartitions(ctx, p.Pool, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnsureAppEventPartitions(ctx, p.Pool, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id string, at time.Time) {
+		t.Helper()
+		p.Add(t, appfixture.ProductHit{Install: id, At: at, Screen: "/", Release: "1", Platform: "ios"})
+		if _, err := p.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release) values($1,$2,$2,$3,'error','1')`, p.SiteID, at, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC) // of 6 September
+	add("last hour of the 5th", time.Date(2026, 9, 6, 3, 30, 0, 0, time.UTC))
+	add("noon", end.Add(-12*time.Hour))
+	late := false
+	for _, lookback := range []int{1, 2, 5, 6, 7} {
+		if _, err := p.Pool.Exec(ctx, `truncate app_active_day, app_release_daily`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Pool.Exec(ctx, `delete from app_events where event_id='five to twelve'`); err != nil {
+			t.Fatal(err)
+		}
+		run := func(now time.Time) {
+			t.Helper()
+			if _, err := approllup.RecomputeRecent(ctx, p.Pool, []approllup.Target{{SiteID: p.SiteID, LookbackDays: lookback}}, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run(end.Add(-10 * time.Minute))
+		if !late {
+			add("five to twelve", end.Add(-5*time.Minute))
+			late = true
+		} else if _, err := p.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release) values($1,$2,$2,'five to twelve','error','1')`, p.SiteID, end.Add(-5*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		run(end.Add(5 * time.Minute))
+		got := dump(t, &appfixture.Fixture{Pool: p.Pool}, `select to_char(day,'YYYY-MM-DD'), (select count(*) from app_active_day a where a.day=d.day), events from app_release_daily d`)
+		if want := []string{"2026-09-05 1 1", "2026-09-06 2 2"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("lookback %d: installs and events %q, want %q", lookback, got, want)
+		}
 	}
 }

@@ -127,7 +127,11 @@ func DayBounds(day time.Time, loc *time.Location) (start, end time.Time) {
 // lastHourMoved says whether servers up to 0.2.0 stored the last hour of the day with the day
 // after it, and returns where they ended the day. That was so in some zones when the day after
 // begins at 01:00. What they have stored stays as it is, so both days have to follow the same
-// rule, or that hour would be counted twice or not at all.
+// rule, or that hour would be counted twice or not at all. A new server sees to that. An older
+// one that still runs then does not: from min(lookback, 6) days after the day after on, it can
+// store that hour, 23:00 to 23:59, with the day after while the day before has it already, in the
+// active installs and, depending on the lookback, in the events too. With a lookback of one day
+// this can happen in an ordinary update, when both servers run on that day and the next.
 func lastHourMoved(day time.Time, loc *time.Location) (end time.Time, moved bool) {
 	_, right := DayBounds(day, loc)
 	y, m, d := day.Date()
@@ -316,8 +320,18 @@ func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, 
 				return done, errors.Join(append(errs, err)...)
 			}
 			d := time.Date(today.Year(), today.Month(), today.Day()-back, 0, 0, 0, 0, time.UTC)
-			if _, moved := lastHourMoved(d.AddDate(0, 0, -1), loc); moved && back > 0 && back == t.LookbackDays {
-				continue // the day before is not counted again, so this one is not either
+			if before := d.AddDate(0, 0, -1); back > 0 && back == t.LookbackDays {
+				if _, moved := lastHourMoved(before, loc); moved {
+					// Both days change together: the day before is counted again too, or neither.
+					if back >= completeDays {
+						continue
+					}
+					if err := recomputeDay(ctx, pool, t.SiteID, before, true, false, false); err != nil {
+						errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, before.Format(time.DateOnly), err))
+						continue
+					}
+					done++
+				}
 			}
 			if err := recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays, back-1 > completeDays); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, d.Format(time.DateOnly), err))
