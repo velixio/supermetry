@@ -4,16 +4,18 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"supermetry/internal/localday"
 )
 
 // firstRawDay is the first local day of which the raw rows are complete, or zero if the
 // range starts after the retention cutoff. The day of the cutoff itself is complete only if
-// the cutoff is its midnight.
+// the cutoff is its start.
 func (w window) firstRawDay() time.Time {
 	if !w.cutoff.After(w.dayStarts[0]) {
 		return time.Time{}
 	}
-	if w.midnight(w.cutoffDay).Before(w.cutoff) {
+	if localday.Start(w.cutoffDay, w.scope.loc()).Before(w.cutoff) {
 		return w.cutoffDay.AddDate(0, 0, 1)
 	}
 	return w.cutoffDay
@@ -27,17 +29,13 @@ func (w window) firstStoredDay() time.Time {
 	return w.cutoffDay
 }
 
-func (w window) midnight(day time.Time) time.Time {
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, w.scope.loc())
-}
-
 // availableFrom returns day (see firstRawDay and firstStoredDay) as YYYY-MM-DD, or "" if it
 // is zero or the project is so new that it never had older data.
 func (q *Querier) availableFrom(ctx context.Context, w window, day time.Time) (string, error) {
 	if day.IsZero() {
 		return "", nil
 	}
-	lost := w.midnight(day)
+	lost := localday.Start(day, w.scope.loc())
 	if w.cutoff.Before(lost) {
 		lost = w.cutoff
 	}

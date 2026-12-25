@@ -21,6 +21,7 @@ import (
 
 	"supermetry/internal/approllup"
 	"supermetry/internal/db"
+	"supermetry/internal/localday"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/rawclass"
 )
@@ -138,11 +139,10 @@ func (q *Querier) window(scope Scope, f Filter) (window, error) {
 	}
 	w := window{f: f, scope: scope, fromDay: from, toDay: to}
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		w.dayStarts = append(w.dayStarts, time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc))
+		w.dayStarts = append(w.dayStarts, localday.Start(d, loc))
 		w.days = append(w.days, d.Format(time.DateOnly))
 	}
-	w.start = w.dayStarts[0]
-	w.end = time.Date(to.Year(), to.Month(), to.Day()+1, 0, 0, 0, 0, loc)
+	w.start, w.end = localday.Range(from, to, loc)
 	w.cutoffDay = from
 	if scope.RetentionDays > 0 {
 		w.cutoff = q.now().AddDate(0, 0, -scope.RetentionDays)

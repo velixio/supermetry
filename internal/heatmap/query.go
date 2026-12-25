@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/retention"
 	"supermetry/internal/sites"
 )
@@ -119,12 +120,13 @@ func normalize(req api.HeatmapRequest, site sites.Site) (normalizedRequest, erro
 	if location == nil {
 		location = time.UTC
 	}
+	start, end := localday.Range(from, to, location)
 	return normalizedRequest{
 		siteID:        req.SiteId,
 		from:          from,
 		to:            to,
-		fromTimestamp: time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location),
-		toTimestamp:   time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1),
+		fromTimestamp: start,
+		toTimestamp:   end,
 		path:          req.Path,
 		device:        device,
 	}, nil

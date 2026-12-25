@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/spanrollup"
 )
@@ -621,6 +622,9 @@ func assemble(q MetricQuery, kind string, pl plan, order []*group) []Series {
 			ts := b
 			if !pl.raw { // a wall-clock bucket: the instant that local time starts
 				ts = time.Date(b.Year(), b.Month(), b.Day(), b.Hour(), b.Minute(), 0, 0, pl.loc).UTC()
+				if pl.step == 24*time.Hour {
+					ts = localday.Start(b, pl.loc).UTC()
+				}
 			}
 			s.Points = append(s.Points, SeriesPoint{TS: ts, Value: g.buckets[b].value(kind, q.Agg, g.bounds, pl.step)})
 		}

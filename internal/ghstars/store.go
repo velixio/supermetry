@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/localday"
 )
 
 // Event sources and actions as stored in github_star_events.
@@ -412,7 +414,11 @@ func (s *Store) Series(ctx context.Context, granularity string, from, to time.Ti
 		if err := rows.Scan(&local, &p.Gained, &p.Lost); err != nil {
 			return nil, err
 		}
-		p.Bucket = time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, s.loc)
+		if granularity == "hour" {
+			p.Bucket = time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, s.loc)
+		} else {
+			p.Bucket = localday.Start(local, s.loc)
+		}
 		p.Net = p.Gained - p.Lost
 		cumulative += p.Net
 		p.Cumulative = cumulative
@@ -551,14 +557,18 @@ func (s *Store) Location() *time.Location { return s.loc }
 // FirstActivity returns the earliest star event or daily snapshot on record, so
 // a default chart range does not start before the repository has any history.
 func (s *Store) FirstActivity(ctx context.Context) (time.Time, bool, error) {
-	var first *time.Time
+	var first, day *time.Time
 	err := s.pool.QueryRow(ctx, `
-		select least(
-			(select min(occurred_at) from github_star_events where repo_id=$1),
-			(select min(day)::timestamp at time zone $2 from github_star_snapshots where repo_id=$1))`,
-		s.repoID, s.loc.String()).Scan(&first)
+		select (select min(occurred_at) from github_star_events where repo_id=$1),
+			(select min(day) from github_star_snapshots where repo_id=$1)`,
+		s.repoID).Scan(&first, &day)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("read first star activity: %w", err)
+	}
+	if day != nil {
+		if start := localday.Start(*day, s.loc); first == nil || start.Before(*first) {
+			first = &start
+		}
 	}
 	if first == nil {
 		return time.Time{}, false, nil
