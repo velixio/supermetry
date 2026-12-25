@@ -1690,10 +1690,17 @@ func runReplayMigration(ctx context.Context, pool *pgxpool.Pool, store replay.Bl
 	} else if err != nil {
 		return err
 	}
-	// With files left behind it stays: what is deleted later is deleted there too.
-	_, err = pool.Exec(ctx, `
+	return endFinishedMove(ctx, pool)
+}
+
+// endFinishedMove removes the request of a move that is done. With files left behind it stays:
+// what is deleted later is deleted there too. One that an older version finished stays as well:
+// it runs again, and until then only the request knows the old storage.
+func endFinishedMove(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, `
 		update instance_settings set settings=settings-'replay_migration', updated_at=now()
-		where id and (settings->'replay_migration'->>'complete')::boolean and settings->'replay_migration'->'left' is null`)
+		where id and settings->'replay_migration'->'left' is null
+		  and jsonb_path_exists(settings->'replay_migration', 'strict $ ? (@.complete == true && @.version >= $version)', jsonb_build_object('version', $1::int))`, replay.MoveVersion)
 	return err
 }
 

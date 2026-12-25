@@ -211,7 +211,11 @@ func TestFeedbackIsStoredByASlowDatabase(t *testing.T) {
 		}
 	}
 	tick, _ := runFeedback(t, w)
-	go tick(time.Now())
+	go func() { // a tick can come before the writer has taken a report, so one or two are not enough
+		for w.Places() > 0 {
+			tick(time.Now())
+		}
+	}()
 	for end := time.Now().Add(20 * time.Second); w.Places() > 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("not stored")
